@@ -177,11 +177,12 @@ struct AllocDeinitConstPtrGuard<T> {
 
     fn childDone(*_, child_ptr: ChildPtr, exit_code: ExitCode): Yield {
         _.exit_code = exit_code;
-        if (child_ptr.ptr.is(Expansion) && exit_code != 0) {
+        if (child_ptr.ptr.is(Expansion)) {
             if (exit_code != 0) {
                 const e = _.state.expanding_redirect.expansion.state.err;
                 const _e_guard = AllocDeinitConstPtrGuard<@TypeOf(e)>{ ptr: unsafe { &e }, alloc: bun.default_allocator };
                 _.state.expanding_redirect.expansion.deinit();
+                _.state = .wait_write_err;
                 return _.writeFailingError("{f}\n", .{e});
             }
             child_ptr.deinit();

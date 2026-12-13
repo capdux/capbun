@@ -482,11 +482,19 @@ function closeNT(onClose: (err: Error) => void, err: Error | null) {
   onClose(err as Error);
 }
 
+function saslprep(password: string): string {
+  return password
+    .replace(/[\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000]/g, " ")
+    .replace(/\u034f|\u200d|[\ufe00-\ufe0f]|[\u00ad\u1806\u180b-\u180d\u200c\u2060\ufeff]/g, "")
+    .normalize("NFKC");
+}
+
 class PooledPostgresConnection {
   private static async createConnection(
     options: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions,
     onConnected: (err: Error | null, connection: $ZigGeneratedClasses.PostgresSQLConnection) => void,
     onClose: (err: Error | null) => void,
+    login: { saslprep: boolean; otherPassword?: boolean },
   ): Promise<$ZigGeneratedClasses.PostgresSQLConnection | null> {
     const ownOptions = { __proto__: null, ...options } as unknown as typeof options;
     const {
@@ -535,11 +543,17 @@ class PooledPostgresConnection {
         password = await password;
       }
 
+      const rawPassword = String(password || "");
+      const preparedPassword = saslprep(rawPassword);
+      login.otherPassword ??= preparedPassword !== rawPassword;
+      const channelBindingMode =
+        ownOptions.channelBinding === "disable" ? 0 : ownOptions.channelBinding === "require" ? 2 : 1;
+
       return createPostgresConnection(
         hostname,
         Number(port),
         username || "",
-        password || "",
+        rawPassword,
         database || "",
         // > The default value for sslmode is prefer. As is shown in the table, this
         // makes no sense from a security point of view, and it only promises
@@ -556,6 +570,8 @@ class PooledPostgresConnection {
         normalizedMaxLifetime,
         !prepare,
         transform?.column.from ?? null,
+        channelBindingMode,
+        login.saslprep ? preparedPassword : rawPassword,
       );
     } catch (e) {
       // defer so the callback never runs while the adapter is still filling
@@ -578,10 +594,14 @@ class PooledPostgresConnection {
   connectStartedAt: number = performance.now();
   connectAttempts: number = 0;
   retryTimer: ReturnType<typeof setTimeout> | null = null;
+  saslprep: boolean;
+  otherPassword: boolean | undefined = undefined;
 
   #onConnected(err, _) {
     if (err) {
       err = wrapPostgresError(err);
+    } else if (this.otherPassword !== undefined && this.adapter.saslprep === undefined) {
+      this.adapter.saslprep = this.saslprep;
     }
     const connectionInfo = this.connectionInfo;
     try {
@@ -656,6 +676,14 @@ class PooledPostgresConnection {
       this.retryTimer = setTimeout(PooledPostgresConnection.#retryTimerFired, delay, this, err);
       return;
     }
+    if (this.otherPassword && (err as any)?.errno === "28P01" && this.connection?.sasl === true) {
+      this.otherPassword = false;
+      this.saslprep = !this.saslprep;
+      this.connection = null;
+      this.storedError = null;
+      this.#startConnection();
+      return;
+    }
     this.#finishClose(err);
   }
 
@@ -670,7 +698,10 @@ class PooledPostgresConnection {
     this.adapter.readyConnections?.delete(this);
     const queries = new Set(this.queries);
     this.queries?.clear?.();
-    this.queryCount = 0;
+    if (this.queryCount > 0) {
+      this.adapter.totalQueries = Math.max(0, this.adapter.totalQueries - this.queryCount);
+      this.queryCount = 0;
+    }
     this.flags &= ~PooledConnectionFlags.reserved;
     this.flags &= ~PooledConnectionFlags.canBeConnected;
 
@@ -697,6 +728,7 @@ class PooledPostgresConnection {
     this.state = PooledConnectionState.pending;
     this.adapter = adapter;
     this.connectionInfo = connectionInfo;
+    this.saslprep = adapter.saslprep === true;
     this.#startConnection();
   }
 
@@ -705,6 +737,7 @@ class PooledPostgresConnection {
       this.connectionInfo,
       this.#onConnected.bind(this),
       this.#onClose.bind(this),
+      this,
     );
     if (this.onFinish && this.connection && this.state === PooledConnectionState.pending) {
       this.connection.close();
@@ -767,6 +800,9 @@ class PooledPostgresConnection {
         case "ERR_POSTGRES_INVALID_SERVER_SIGNATURE":
         case "ERR_POSTGRES_INVALID_SERVER_KEY":
         case "ERR_POSTGRES_AUTHENTICATION_FAILED_PBKDF2":
+        case "ERR_POSTGRES_CHANNEL_BINDING_FAILED":
+        case "ERR_POSTGRES_CHANNEL_BINDING_REQUIRED":
+        case "ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM":
           // we can't retry these are authentication errors
           return false;
         default:
@@ -800,6 +836,7 @@ class PostgresAdapter
   public closed: boolean = false;
   public totalQueries: number = 0;
   public onAllQueriesFinished: (() => void) | null = null;
+  public saslprep: boolean | undefined = undefined;
   public readonly callbackAsyncContext: any;
 
   constructor(connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions) {
@@ -1002,8 +1039,10 @@ class PostgresAdapter
 
   release(connection: PooledPostgresConnection, connectingEvent: boolean = false) {
     if (!connectingEvent) {
-      connection.queryCount--;
-      this.totalQueries--;
+      if (connection.queryCount > 0) {
+        connection.queryCount--;
+        this.totalQueries = Math.max(0, this.totalQueries - 1);
+      }
     }
     const currentQueryCount = connection.queryCount;
     if (currentQueryCount == 0) {

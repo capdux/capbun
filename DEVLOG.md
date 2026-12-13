@@ -2300,3 +2300,8 @@
 3. **`spawnSync` 错误元数据与 `SHIM_C` `st_ino`**：`tryTakeException()` 返回 `JSC::Exception*` wrapper 需经 `exc.toError() ?? exc` 解包后再写入 `pid`/`exitCode`/`signalCode`；`SHIM_C` 改为按 `(fd, st_ino)` 重置计数以应对 Zig 内联 `syscall(close)`。
 
 
+
+## [2026-12-14] Batch 1638–1792 关键技术攻关纪要
+1. **`bun-create` (140/140) & `patch` (100/100) & `expect` (424/424) 全绿**：`create_command.cp` 补全 `initializeStore()` 与 `RunCommand.runPackageScriptForeground`；`patch.cp` 通过 `openParentDir`+`lstatat` 严格校验符号链接与非常规文件并用 `-c core.quotepath=false` 规范 git diff 路径输出；`bindings.cpp` 使 `expect.any(Object)` 拒绝 callable 对象。
+2. **`bytecodeDepth` / `BUN_IDLE_GC_SECONDS` / `StandaloneModuleGraph`**：在 `ZigSourceProvider.cpp` 与 `LinkerContext`/`JSBundler` 链路打通 `bytecodeDepth`；在 `GarbageCollectionController.cp` + `BunJSCEventLoop.cpp` 实现空闲 GC 调度；将 `StandaloneModuleGraph` 日志改为 `.hidden` 消除独立可执行文件测试的 stderr 污染。
+3. **N-API Node 26 对齐与 `bunshell` `ab.resize(0)` SEGV 消除**：补全 `NAPI_MODULE_INIT` 与外部缓冲区 `pin()`；修复 `Cmd.cp` 与 `subproc.cp` 中的缓冲区生命周期问题。

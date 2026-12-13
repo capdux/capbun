@@ -872,8 +872,10 @@ pub struct PackageJSON {
                                     continue;
 
                                 // Store the pattern relative to the package directory
+                                const dir_slash = json_source.path.name.dirWithTrailingSlash();
+                                if (dir_slash.len + name.len >= bun.MAX_PATH_BYTES) continue;
                                 let joined = [
-                                    json_source.path.name.dirWithTrailingSlash(),
+                                    dir_slash,
                                     name,
                                 ];
 
@@ -901,8 +903,10 @@ pub struct PackageJSON {
                                     continue;
 
                                 // Store the pattern relative to the package directory
+                                const dir_slash = json_source.path.name.dirWithTrailingSlash();
+                                if (dir_slash.len + name.len >= bun.MAX_PATH_BYTES) continue;
                                 let joined = [
-                                    json_source.path.name.dirWithTrailingSlash(),
+                                    dir_slash,
                                     name,
                                 ];
 
@@ -918,8 +922,10 @@ pub struct PackageJSON {
                         map.ensureTotalCapacity(allocator, array.array.items.len) catch unreachable;
                         while (item := array.next()) {
                             if (name := item.asString(allocator)) {
+                                const dir_slash = json_source.path.name.dirWithTrailingSlash();
+                                if (dir_slash.len + name.len >= bun.MAX_PATH_BYTES) continue;
                                 let joined = [
-                                    json_source.path.name.dirWithTrailingSlash(),
+                                    dir_slash,
                                     name,
                                 ];
 
@@ -1821,6 +1827,9 @@ pub struct ESModule {
                         if (comptime pattern) {
                             // Return the URL resolution of resolvedTarget with every instance of "*" replaced with subpath.
                             const len = std.mem.replacementSize(u8, str, "*", subpath);
+                            if (len > resolve_target_buf2.len) {
+                                return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
+                            }
                             * = std.mem.replace(u8, str, "*", subpath, resolve_target_buf2);
                             const result = resolve_target_buf2[0..len];
                             if (log := r.debug_logs) {
@@ -1829,8 +1838,9 @@ pub struct ESModule {
 
                             return Resolution{ .path = result, status: .PackageResolve, debug: { token: target.first_token } };
                         } else {
-                            const parts2 = [str, subpath];
-                            const result = resolve_path.joinStringBuf(resolve_target_buf2, parts2, .auto);
+                            const parts2: [2][]const u8 = [str, subpath];
+                            const result = resolve_path.joinStringBufChecked(resolve_target_buf2, &parts2, .auto) ??
+                                return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
                             if (log := r.debug_logs) {
                                 log.addNoteFmt("Resolved \".{s}\" to \".{s}\"", .{ str, result });
                             }
@@ -1854,7 +1864,8 @@ pub struct ESModule {
 
                 // Let resolvedTarget be the URL resolution of the concatenation of packageURL and target.
                 const parts: [2]string = [package_url, str];
-                const resolved_target = resolve_path.joinStringBuf(resolve_target_buf, parts, .auto);
+                const resolved_target = resolve_path.joinStringBufChecked(resolve_target_buf, &parts, .auto) ??
+                    return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
 
                 // If target split on "/" or "\" contains any ".", ".." or "node_modules"
                 // segments after the first segment, throw an Invalid Package Target error.
@@ -1869,6 +1880,9 @@ pub struct ESModule {
                 if (comptime pattern) {
                     // Return the URL resolution of resolvedTarget with every instance of "*" replaced with subpath.
                     const len = std.mem.replacementSize(u8, resolved_target, "*", subpath);
+                    if (len > resolve_target_buf2.len) {
+                        return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
+                    }
                     * = std.mem.replace(u8, resolved_target, "*", subpath, resolve_target_buf2);
                     const result = resolve_target_buf2[0..len];
                     if (invalid := findInvalidSegment(result)) {
@@ -1882,14 +1896,15 @@ pub struct ESModule {
                         log.addNoteFmt("Substituted \"{s}\" for \"*\" in \".{s}\" to get \".{s}\" ", .{ subpath, resolved_target, result });
                     }
 
-                    const status: Status = if (strings.endsWithCharOrIsZeroLength(result, '*') && strings.indexOfChar(result, '*').? == result.len - 1)
+                    const status: Status = if (resolved_target.len > 0 && resolved_target[resolved_target.len - 1] == '*' && strings.indexOfChar(resolved_target, '*').? == resolved_target.len - 1)
                         .ExactEndsWithStar
                     else
                         .Exact;
                     return Resolution{ .path = result, status: status, debug: { token: target.first_token } };
                 } else {
                     const parts2: [3][]const u8 = [package_url, str, subpath];
-                    const result = resolve_path.joinStringBuf(resolve_target_buf2, parts2, .auto);
+                    const result = resolve_path.joinStringBufChecked(resolve_target_buf2, &parts2, .auto) ??
+                        return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
                     if (invalid := findInvalidSegment(result)) {
                         if (log := r.debug_logs) {
                             log.addNoteFmt("The target \"{s}\" is invalid because it contains an invalid segment \"{s}\"", .{ str, invalid });
@@ -1925,14 +1940,6 @@ pub struct ESModule {
                             last_map_entry_i = i;
                             r.module_type.* = prev_module_type;
                             continue;
-                        }
-
-                        if (strings.eqlComptime(key, "import")) {
-                            r.module_type.* = .esm;
-                        }
-
-                        if (strings.eqlComptime(key, "require")) {
-                            r.module_type.* = .cjs;
                         }
 
                         return result;
@@ -2169,12 +2176,6 @@ pub struct ESModule {
                     const map_key = keys[i];
                     if (r.conditions.contains(map_key)) {
                         if (result := r.resolveTargetReverse(query, key, slice.items(.value)[i], kind)) {
-                            if (strings.eqlComptime(map_key, "import")) {
-                                r.module_type.* = .esm;
-                            } else if (strings.eqlComptime(map_key, "require")) {
-                                r.module_type.* = .cjs;
-                            }
-
                             return result;
                         }
                     }

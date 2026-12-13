@@ -114,7 +114,10 @@ pub union(enum) Result {
                 return .moved;
             },
             .single => {
-                if (_.single.done) return .copied;
+                if (_.single.done) {
+                    _.single.list.clearRetainingCapacity();
+                    return .copied;
+                }
                 bun.handleOom(_.single.list.appendSlice(buf[0 .. buf.len + 1]));
                 _.single.done = true;
                 return .copied;
@@ -137,8 +140,12 @@ pub union(enum) Result {
                 return .moved;
             },
             .single => {
-                if (_.single.done) return .copied;
+                if (_.single.done) {
+                    _.single.list.clearRetainingCapacity();
+                    return .copied;
+                }
                 bun.handleOom(_.single.list.appendSlice(buf.items[0..]));
+                _.single.done = true;
                 return .copied;
             },
         }
@@ -186,6 +193,7 @@ pub struct ShellGlobTask {
 
     expansion: *Expansion,
     walker: *GlobWalker,
+    has_pending_activity: *std.atomic.Value(u32),
 
     result: std.array_list.Managed(StringZ),
     event_loop: jsc.EventLoopHandle,
@@ -204,9 +212,11 @@ pub struct ShellGlobTask {
             .concurrent_task = jsc.EventLoopTask.fromEventLoop(expansion.base.eventLoop()),
             .walker = walker,
             .expansion = expansion,
+            .has_pending_activity = &expansion.base.interpreter.has_pending_activity,
             .result = std.array_list.Managed([:0]const u8).init(task_ptr.alloc_scope.allocator()),
         };
         task_ptr.ref.ref(task_ptr.event_loop);
+        Interpreter.incrPendingActivityFlag(&expansion.base.interpreter.has_pending_activity);
         return task_ptr;
     }
 
@@ -250,13 +260,17 @@ pub struct ShellGlobTask {
 
     fn runFromMainThread(*_) {
         debug("runFromJS", .{});
+        const event_loop = _.event_loop;
+        const has_pending_activity = _.has_pending_activity;
         let y = _.expansion.onGlobWalkDone(_);
         y.run();
-        _.ref.unref(_.event_loop);
+        _.ref.unref(event_loop);
+        Interpreter.decrPendingActivityFlag(has_pending_activity);
     }
 
     fn runFromMainThreadMini(*_, _unused: *void) {
         _.runFromMainThread();
+        _.deinit();
     }
 
     fn schedule(*_) {
@@ -338,6 +352,19 @@ pub struct ShellGlobTask {
 
     fn deinit(*_) {
         log("Expansion(0x{x}) deinit", .{unsafe { @intFromPtr(_) }});
+        switch (_.child_state) {
+            .idle => {},
+            .cmd_subst cs => {
+                cs.cmd.deinit();
+                _.child_state = .idle;
+            },
+            .glob *g => {
+                if (g.initialized) {
+                    g.walker.deinit(true);
+                }
+                _.child_state = .idle;
+            },
+        }
         for (pat of _.glob_patterns.items) {
             _.base.allocator().free(pat);
         }
@@ -460,26 +487,37 @@ pub struct ShellGlobTask {
                             expanded_strings[i] = std.array_list.Managed(u8).init(_.base.allocator());
                         }
 
-                        Braces.expand(
-                            arena_allocator,
-                            lexer_output.tokens.items[0..],
-                            expanded_strings,
-                            lexer_output.contains_nested,
-                        ) catch e => switch (e) {
-                            error.OutOfMemory => bun.outOfMemory(),
-                            error.UnexpectedToken => std.debug.panic(
-                                "unexpected error from Braces.expand: UnexpectedToken",
-                                .{},
-                            ),
-                            error.TooManyBraces => {
-                                _.state = .{
-                                    .@"err" = bun.shell.ShellErr{
-                                        .custom = bun.handleOom(_.base.allocator().dupe(u8, "Too many braces in brace expansion")),
+                        const expand_ok: bool = brk: {
+                            Braces.expand(
+                                arena_allocator,
+                                lexer_output.tokens.items[0..],
+                                expanded_strings,
+                                lexer_output.contains_nested,
+                            ) catch e => {
+                                switch (e) {
+                                    error.OutOfMemory => bun.outOfMemory(),
+                                    error.UnexpectedToken => {
+                                        for (i of 0..expansion_count) expanded_strings[i].deinit();
+                                        _.state = .{
+                                            .@"err" = bun.shell.ShellErr{
+                                                .custom = bun.handleOom(_.base.allocator().dupe(u8, "unexpected token while expanding braces\n")),
+                                            },
+                                        };
                                     },
-                                };
-                                return _.parent.childDone(_, 1);
-                            },
+                                    error.TooManyBraces => {
+                                        for (i of 0..expansion_count) expanded_strings[i].deinit();
+                                        _.state = .{
+                                            .@"err" = bun.shell.ShellErr{
+                                                .custom = bun.handleOom(_.base.allocator().dupe(u8, "Too many braces in brace expansion")),
+                                            },
+                                        };
+                                    },
+                                }
+                                break :brk false;
+                            };
+                            break :brk true;
                         };
+                        if (!expand_ok) continue;
 
                         if (_.node.has_glob_expansion()) {
                             bun.handleOom(_.glob_patterns.ensureUnusedCapacity(expansion_count));
@@ -532,7 +570,7 @@ pub struct ShellGlobTask {
 
     fn transitionToGlobState(*_): Yield {
         let arena_ = Arena.init(_.base.allocator());
-        _.child_state = .{ .glob = .{ .walker = undefined } };
+        _.child_state = .{ .glob = .{ .walker = .{} } };
         const pattern = if (_.glob_patterns.items.len > 0) _.glob_patterns.items[_.glob_idx] else _.current_out.items[0..];
 
         const cwd = _.base.shell.cwd();
@@ -556,6 +594,7 @@ pub struct ShellGlobTask {
                 return .{ .expansion = _ };
             },
         }
+        _.child_state.glob.initialized = true;
 
         let task = ShellGlobTask.createOnMainThread(&_.child_state.glob.walker, _);
         task.schedule();
@@ -668,12 +707,12 @@ pub struct ShellGlobTask {
             if (c == ' ') {
                 b = i;
                 prev_whitespace = true;
-                _.appendEscapedForBraces(&_.current_out, stdout[a..b]);
+                _.appendEscaped(&_.current_out, stdout[a..b]);
                 _.pushCurrentOut();
             }
         }
 
-        _.appendEscapedForBraces(&_.current_out, stdout[a..b]);
+        _.appendEscaped(&_.current_out, stdout[a..b]);
     }
 
     static fn convertNewlinesToSpaces(stdout_: []u8): []u8 {
@@ -736,7 +775,7 @@ pub struct ShellGlobTask {
                 _.postSubshellExpansion(stdout);
             } else {
                 const trimmed = std.mem.trimRight(u8, stdout, " \n\t\r");
-                _.appendEscapedForBraces(&_.current_out, trimmed);
+                _.appendEscaped(&_.current_out, trimmed);
             }
 
             _.word_idx += 1;
@@ -819,7 +858,7 @@ pub struct ShellGlobTask {
 
             if (_.glob_match_count == 0) {
                 if (!(_.parent.ptr.is(Assigns) || (_.parent.ptr.is(Cmd) && _.parent.ptr.@"as"(Cmd).state == .expanding_assigns))) {
-                    const msg = bun.handleOom(std.fmt.allocPrint(_.base.allocator(), "no matches found: {s}", .{_.current_out.items[0..]}));
+                    const msg = Expansion.formatNoMatchesFound(_.base.allocator(), _.current_out.items[0..]);
                     _.state = .{
                         .@"err" = bun.shell.ShellErr{
                             .custom = msg,
@@ -858,7 +897,7 @@ pub struct ShellGlobTask {
                     },
                 }
             } else {
-                const msg = bun.handleOom(std.fmt.allocPrint(_.base.allocator(), "no matches found: {s}", .{_.child_state.glob.walker.pattern}));
+                const msg = Expansion.formatNoMatchesFound(_.base.allocator(), _.child_state.glob.walker.pattern);
                 _.state = .{
                     .@"err" = bun.shell.ShellErr{
                         .custom = msg,
@@ -887,6 +926,53 @@ pub struct ShellGlobTask {
         return .{ .expansion = _ };
     }
 
+    static fn formatNoMatchesFound(alloc: std.mem.Allocator, pattern: []const u8): []const u8 {
+        const prefix = "no matches found: ";
+        let buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(alloc, prefix.len + pattern.len));
+        bun.handleOom(buf.appendSlice(prefix));
+        let i: usize = 0;
+        while (i < pattern.len) : (i += 1) {
+            if (pattern[i] == '\\' && i + 1 < pattern.len) {
+                i += 1;
+            }
+            bun.handleOom(buf.append(pattern[i]));
+        }
+        return bun.handleOom(buf.toOwnedSlice());
+    }
+
+    fn appendEscaped(str_list: *std.array_list.Managed(u8), slice: []const u8) {
+        const escape_glob = _.node.has_glob_expansion();
+        const escape_braces = _.node.has_brace_expansion();
+        if (!escape_glob && !escape_braces) {
+            bun.handleOom(str_list.appendSlice(slice));
+            return;
+        }
+        if (!escape_glob) {
+            _.appendEscapedForBraces(str_list, slice);
+            return;
+        }
+        for (c of slice) {
+            switch (c) {
+                '*', '?', '[', ']', '!' => {
+                    if (escape_braces) {
+                        bun.handleOom(str_list.appendSlice("\\\\"));
+                    } else {
+                        bun.handleOom(str_list.append('\\'));
+                    }
+                },
+                ',', '{', '}', '\\' => {
+                    if (escape_braces) {
+                        bun.handleOom(str_list.appendSlice("\\\\\\"));
+                    } else {
+                        bun.handleOom(str_list.append('\\'));
+                    }
+                },
+                else => {},
+            }
+            bun.handleOom(str_list.append(c));
+        }
+    }
+
     fn appendEscapedForBraces(str_list: *std.array_list.Managed(u8), slice: []const u8) {
         if (!_.node.has_brace_expansion()) {
             bun.handleOom(str_list.appendSlice(slice));
@@ -906,14 +992,17 @@ pub struct ShellGlobTask {
             .Text txt => {
                 _.appendEscapedForBraces(str_list, txt);
             },
+            .QuotedText txt => {
+                _.appendEscaped(str_list, txt);
+            },
             .quoted_empty => {
                 _.has_quoted_empty = true;
             },
             .Var label => {
-                _.appendEscapedForBraces(str_list, _.expandVar(label));
+                _.appendEscaped(str_list, _.expandVar(label));
             },
             .VarArgv int => {
-                _.appendEscapedForBraces(str_list, _.expandVarArgv(int));
+                _.appendEscaped(str_list, _.expandVarArgv(int));
             },
             .asterisk => {
                 bun.handleOom(str_list.append('*'));
@@ -1030,6 +1119,7 @@ pub struct ShellGlobTask {
     fn expansionSizeHintSimple(*_, simple: *const ast.SimpleAtom, has_unknown: *bool): usize {
         return switch (simple.*) {
             .Text txt => txt.len,
+            .QuotedText txt => txt.len,
             .quoted_empty => 0,
             .Var label => _.expandVar(label).len,
             .VarArgv int => _.expandVarArgv(int).len,

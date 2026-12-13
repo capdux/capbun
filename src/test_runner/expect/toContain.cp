@@ -19,7 +19,7 @@ pub fn sameValueIterator(
     item: JSValue,
 ) {
     const entry = bun.cast(*ExpectedEntry, entry_.?);
-    if (item.isSameValue(entry.expected, entry.globalThis) catch return) {
+    if (item.isStrictEqual(entry.expected, entry.globalThis) catch return) {
         entry.pass.* = true;
     }
 }
@@ -50,7 +50,7 @@ pub fn toContain(
     if (value.jsTypeLoose().isArrayLike()) {
         let itr = value.arrayIterator(globalThis)?;
         while (item := itr.next()?) {
-            if (item.isSameValue(expected, globalThis)?) {
+            if (item.isStrictEqual(expected, globalThis)?) {
                 pass = true;
                 break;
             }

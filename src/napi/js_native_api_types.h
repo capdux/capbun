@@ -11,10 +11,19 @@
 typedef uint16_t char16_t;
 #endif
 
+#ifndef NAPI_CDECL
+#ifdef _WIN32
+#define NAPI_CDECL __cdecl
+#else
+#define NAPI_CDECL
+#endif
+#endif
+
 // JSVM API types are all opaque pointers for ABI stability
 // typedef undefined structs instead of void* for compile time type safety
 typedef struct NapiEnv* napi_env;
-typedef napi_env node_api_basic_env;
+typedef struct NapiEnv* node_api_nogc_env;
+typedef node_api_nogc_env node_api_basic_env;
 typedef struct napi_value__* napi_value;
 typedef struct napi_ref__* napi_ref;
 typedef struct napi_handle_scope__* napi_handle_scope;
@@ -101,8 +110,13 @@ typedef enum {
 //   * `const char* error_messages[]` in file napi.cpp with a brief
 //     message explaining the error.
 
-typedef napi_value (*napi_callback)(napi_env env, napi_callback_info info);
-typedef void (*napi_finalize)(napi_env env, void* finalize_data,
+typedef napi_value (NAPI_CDECL* napi_callback)(napi_env env,
+    napi_callback_info info);
+typedef void (NAPI_CDECL* napi_finalize)(napi_env env, void* finalize_data,
+    void* finalize_hint);
+typedef napi_finalize node_api_nogc_finalize;
+typedef node_api_nogc_finalize node_api_basic_finalize;
+typedef void (NAPI_CDECL* node_api_noenv_finalize)(void* finalize_data,
     void* finalize_hint);
 
 typedef struct {

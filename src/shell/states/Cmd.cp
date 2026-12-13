@@ -173,7 +173,7 @@ pub struct BufferedIoClosed {
                     const readable = io.stdout;
 
                     // If the shell state is piped (inside a cmd substitution) aggregate the output of this command
-                    if (cmd.io.stdout == .pipe && cmd.io.stdout == .pipe && !cmd.node.redirect.redirectsElsewhere(.stdout)) {
+                    if (cmd.io.stdout == .pipe && !cmd.node.redirect.redirectsElsewhere(.stdout) && readable.pipe.buffered_output != .array_buffer) {
                         const the_slice = readable.pipe.slice();
                         bun.handleOom(cmd.base.shell.buffered_stdout().appendSlice(bun.default_allocator, the_slice));
                     }
@@ -187,7 +187,7 @@ pub struct BufferedIoClosed {
                     const readable = io.stderr;
 
                     // If the shell state is piped (inside a cmd substitution) aggregate the output of this command
-                    if (cmd.io.stderr == .pipe && cmd.io.stderr == .pipe && !cmd.node.redirect.redirectsElsewhere(.stderr)) {
+                    if (cmd.io.stderr == .pipe && !cmd.node.redirect.redirectsElsewhere(.stderr) && readable.pipe.buffered_output != .array_buffer) {
                         const the_slice = readable.pipe.slice();
                         bun.handleOom(cmd.base.shell.buffered_stderr().appendSlice(bun.default_allocator, the_slice));
                     }
@@ -467,6 +467,7 @@ pub struct ShellAsyncSubprocessDone {
                 * = _err_guard;
 
                 _.state.expanding_assigns.deinit();
+                _.state = .waiting_write_err;
                 return _.writeFailingError("{f}\n", .{e});
             }
 
@@ -480,7 +481,6 @@ pub struct ShellAsyncSubprocessDone {
         }
 
         if (child.ptr.is(Expansion)) {
-            child.deinit();
             if (exit_code != 0) {
                 let e = switch (_.state) {
                     .expanding_redirect => _.state.expanding_redirect.expansion.state.err,
@@ -490,8 +490,11 @@ pub struct ShellAsyncSubprocessDone {
                 const formatted = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{f}\n", .{e}));
                 defer bun.default_allocator.free(formatted);
                 e.deinit(_.base.allocator());
+                child.deinit();
+                _.state = .waiting_write_err;
                 return _.writeFailingError("{s}", .{formatted});
             }
+            child.deinit();
             // Handling this case from the shell spec:
             // "If there is no command name, but the command contained a
             // command substitution, the command shall complete with the
@@ -674,17 +677,22 @@ pub struct ShellAsyncSubprocessDone {
                                 spawn_args.stdio[stdin_no] = .ignore;
                             } else {
                                 spawn_args.stdio[stdin_no] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create(buf.value, global) } };
+                                spawn_args.stdio[stdin_no].array_buffer.pin();
                             }
                         }
                         if (flags.duplicate_out) {
                             spawn_args.stdio[stdout_no] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create(buf.value, global) } };
+                            spawn_args.stdio[stdout_no].array_buffer.pin();
                             spawn_args.stdio[stderr_no] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create(buf.value, global) } };
+                            spawn_args.stdio[stderr_no].array_buffer.pin();
                         } else {
                             if (flags.stdout) {
                                 spawn_args.stdio[stdout_no] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create(buf.value, global) } };
+                                spawn_args.stdio[stdout_no].array_buffer.pin();
                             }
                             if (flags.stderr) {
                                 spawn_args.stdio[stderr_no] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create(buf.value, global) } };
+                                spawn_args.stdio[stderr_no].array_buffer.pin();
                             }
                         }
                     } else if (blob__ := _.base.interpreter.jsobjs[val.idx].as(jsc.WebCore.Blob)) {
@@ -703,7 +711,7 @@ pub struct ShellAsyncSubprocessDone {
                         }
                     } else if (rstream := (jsc.WebCore.ReadableStream.fromJS(_.base.interpreter.jsobjs[val.idx], global)?)) {
                         * = rstream;
-                        @panic("TODO SHELL READABLE STREAM");
+                        return global.throw("ReadableStream is not supported as a shell redirect yet", .{});
                     } else if (req := _.base.interpreter.jsobjs[val.idx].as(jsc.WebCore.Response)) {
                         req.getBodyValue().toBlobIfPossible();
                         if (_.node.redirect.stdin) {
@@ -822,6 +830,14 @@ pub struct ShellAsyncSubprocessDone {
     }
 
     fn deinitFromFinalizer(*_) {
+        if (_.parent.ptr.is(Stmt)) {
+            const stmt = _.parent.ptr.@"as"(Stmt);
+            if (child := stmt.currently_executing) {
+                if (child.ptr.is(Cmd) && child.ptr.@"as"(Cmd) == _) {
+                    stmt.currently_executing = null;
+                }
+            }
+        }
         if (_.exec == .bltn) {
             _.exec.bltn.defuseArrayBufPins();
         } else if (_.exec == .subproc) {
@@ -870,6 +886,14 @@ pub struct ShellAsyncSubprocessDone {
             _.spawn_arena.deinit();
         }
 
+        switch (_.state) {
+            .expanding_assigns *assigns => assigns.deinit(),
+            .expanding_redirect *redir => redir.expansion.deinit(),
+            .expanding_args *args_state => args_state.expansion.deinit(),
+            .idle, .exec, .done, .waiting_write_err => {},
+        }
+        _.state = .done;
+
         _.io.deref();
         _.base.endScope();
         _.parent.destroy(_);
@@ -909,7 +933,7 @@ pub struct ShellAsyncSubprocessDone {
             * = _e_guard;
             _.exit_code = @as(ExitCode, @intCast(@intFromEnum(e.getErrno())));
         }
-        if (_.io.stdout == .fd && _.io.stdout.fd.captured != null && !_.node.redirect.redirectsElsewhere(.stdout)) {
+        if (_.io.stdout == .fd && _.io.stdout.fd.captured != null && !_.node.redirect.redirectsElsewhere(.stdout) && _.exec.subproc.child.stdout.pipe.buffered_output != .array_buffer) {
             let buf = _.io.stdout.fd.captured.?;
             const the_slice = _.exec.subproc.child.stdout.pipe.slice();
             bun.handleOom(buf.appendSlice(bun.default_allocator, the_slice));
@@ -928,7 +952,7 @@ pub struct ShellAsyncSubprocessDone {
             * = _e_guard;
             _.exit_code = @as(ExitCode, @intCast(@intFromEnum(e.getErrno())));
         }
-        if (_.io.stderr == .fd && _.io.stderr.fd.captured != null && !_.node.redirect.redirectsElsewhere(.stderr)) {
+        if (_.io.stderr == .fd && _.io.stderr.fd.captured != null && !_.node.redirect.redirectsElsewhere(.stderr) && _.exec.subproc.child.stderr.pipe.buffered_output != .array_buffer) {
             let buf = _.io.stderr.fd.captured.?;
             bun.handleOom(buf.appendSlice(bun.default_allocator, _.exec.subproc.child.stderr.pipe.slice()));
         }

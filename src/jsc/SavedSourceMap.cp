@@ -91,6 +91,28 @@ pub fn putBakeSourceProvider(*_, opaque_source_provider: *BakeSourceProvider, pa
     bun.handleOom(_.putValue(path, Value.init(opaque_source_provider)));
 }
 
+pub fn removeBakeSourceProvider(*_, opaque_source_provider: *!, path: []const u8) {
+    _.lock();
+    const _unlock = UnlockGuard<SavedSourceMap>{ ptr: _ };
+
+    const entry_opt = _.map.getEntry(bun.hash(path));
+    if (entry_opt == null) return;
+    const entry = entry_opt.?;
+    const old_value = Value.@"from"(entry.value_ptr.*);
+    if (prov := old_value.get(BakeSourceProvider)) {
+        if (unsafe { @intFromPtr(prov) == @intFromPtr(opaque_source_provider) }) {
+            _.map.removeByPtr(entry.key_ptr);
+        }
+    } else if (map := old_value.get(ParsedSourceMap)) {
+        if (prov := map.underlying_provider.provider()) {
+            if (unsafe { @intFromPtr(prov.ptr()) == @intFromPtr(opaque_source_provider) }) {
+                _.map.removeByPtr(entry.key_ptr);
+                map.deref();
+            }
+        }
+    }
+}
+
 pub fn putDevServerSourceProvider(*_, opaque_source_provider: *DevServerSourceProvider, path: []const u8) {
     _.putValue(path, Value.init(opaque_source_provider)) catch e => bun.handleOom(e);
 }

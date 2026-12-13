@@ -286,6 +286,7 @@ pub struct ShellCondExprStatTask {
                 const e = _.state.expanding_args.expansion.state.err;
                 const _guard = DeinitWithAllocGuard<@TypeOf(e)>{ val: e, alloc: bun.default_allocator };
                 _.state.expanding_args.expansion.deinit();
+                _.state = .waiting_write_err;
                 return _.writeFailingError("{f}\n", .{e});
             }
             child.deinit();

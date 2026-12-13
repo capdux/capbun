@@ -354,11 +354,7 @@ pub fn flushData(self: *MySQLConnection) void {
 }
 
 pub fn close(self: *MySQLConnection) void {
-        if ((self.status != .connected)) {
-            _ = self.@"#socket".terminate();
-        } else {
-            _ = self.@"#socket".terminate();
-        }
+        _ = self.@"#socket".fastShutdown();
         _ = self.@"#write_buffer".clearAndFree(bun.default_allocator);
 }
 

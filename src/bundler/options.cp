@@ -1397,7 +1397,7 @@ pub struct JSXPragma {
             current_i += 1;
         }
 
-        if (!needs_alloc) {
+        if (!needs_alloc && current_i == original.len) {
             return original;
         }
 
@@ -1410,6 +1410,7 @@ pub struct JSXPragma {
             out[i] = str;
             i += 1;
         }
+        if (i == 0) return original;
         return out[0..i];
     }
 
@@ -1961,6 +1962,7 @@ pub struct BundleOptions {
     emit_dce_annotations: bool = false,
     deprecated_namespace_object_setters: bool = true,
     bytecode: bool = false,
+    bytecode_depth: u32? = null,
 
     code_coverage: bool = false,
     debugger: bool = false,
@@ -2632,6 +2634,7 @@ pub struct _PathTemplatePlaceholder {
     name: []const u8 = "",
     ext: []const u8 = "",
     hash: u64? = null,
+    hash_width: u8? = null,
     target: []const u8 = "",
 
     const map = bun.ComptimeStringMap(std.@"meta".FieldEnum(_PathTemplatePlaceholder), [
@@ -2648,7 +2651,58 @@ pub struct PathTemplate {
     placeholder: Placeholder = {},
     is_compile: bool = false,
 
+    static fn parseHashPlaceholderWidth(placeholder: []const u8): u8? {
+        if (strings.eqlComptime(placeholder, "hash")) {
+            return 8;
+        }
+        if (placeholder.len > 4 && strings.startsWith(placeholder, "hash")) {
+            const width = std.fmt.parseInt(u8, placeholder[4..], 10) catch return null;
+            if (width >= 1) {
+                return @min(width, 13);
+            }
+        }
+        return null;
+    }
+
+    fn hashPlaceholderWidth(): u8? {
+        let remain = _.data;
+        while (j := strings.indexOfChar(remain, '[')) {
+            remain = remain[j + 1 ..];
+
+            let count: isize = 1;
+            let end_len: usize = remain.len;
+            for (idx of 0..remain.len) {
+                const c = remain[@as(usize, @intCast(idx))];
+                count += switch (c) {
+                    '[' => @as(isize, 1),
+                    ']' => @as(isize, -1),
+                    else => @as(isize, 0),
+                };
+
+                if (count == 0) {
+                    end_len = @intCast(idx);
+                    bun.assert(end_len <= remain.len);
+                    break;
+                }
+            }
+
+            if (count != 0) {
+                break;
+            }
+
+            const placeholder = remain[0..end_len];
+            if (width := parseHashPlaceholderWidth(placeholder)) {
+                return width;
+            }
+            remain = remain[end_len + 1 ..];
+        }
+        return null;
+    }
+
     fn needs(comptime field: std.@"meta".FieldEnum(Placeholder)): bool {
+        if (field == .hash) {
+            return _.hashPlaceholderWidth() != null;
+        }
         return strings.containsComptime(_.data, "[" ++ @tagName(field) ++ "]");
     }
 
@@ -2698,6 +2752,14 @@ pub struct PathTemplate {
 
             const field_opt = PathTemplate.Placeholder.map.get(placeholder);
             if (field_opt == null) {
+                if (parsed_width := parseHashPlaceholderWidth(placeholder)) {
+                    if (hash := _.placeholder.hash) {
+                        const width = _.placeholder.hash_width ?? parsed_width;
+                        writer.print("{f}", [ bun.fmt.truncatedHash32WithWidth(hash, width) ])?;
+                    }
+                    remain = remain[end_len + 1 ..];
+                    continue;
+                }
                 writer.writeAll("[")?;
                 writeReplacingSlashesOnWindows(writer, placeholder)?;
                 writer.writeAll("]")?;
@@ -2725,10 +2787,12 @@ pub struct PathTemplate {
                 .ext => writeReplacingSlashesOnWindows(writer, _.placeholder.ext)?,
                 .hash => {
                     if (hash := _.placeholder.hash) {
-                        writer.print("{f}", [ bun.fmt.truncatedHash32(hash) ])?;
+                        const width = _.placeholder.hash_width ?? 8;
+                        writer.print("{f}", [ bun.fmt.truncatedHash32WithWidth(hash, width) ])?;
                     }
                 },
                 .target => writeReplacingSlashesOnWindows(writer, _.placeholder.target)?,
+                .hash_width => unreachable,
             }
             remain = remain[end_len + 1 ..];
         }

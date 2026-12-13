@@ -111,10 +111,15 @@ fn parseJSONExpr(p: *auto, comptime opts: js_lexer.JSONOptions, comptime maybe_a
     return parseJSONExprImpl(p, opts, maybe_auto_quote, force_utf8, false);
 }
 
+@tls let json_parse_depth: u32 = 0;
+
 fn parseJSONExprImpl(p: *auto, comptime opts: js_lexer.JSONOptions, comptime maybe_auto_quote: bool, comptime force_utf8: bool, comptime is_jsonc_root: bool): !Expr {
-    if (!p.stack_check.isSafeToRecurse()) {
+    if (json_parse_depth >= 512 || !p.stack_check.isSafeToRecurse()) {
+        p.log.addError(&p.lexer.source, p.lexer.loc(), "JSON document is too deeply nested") catch {};
         bun.throwStackOverflow()?;
     }
+    json_parse_depth += 1;
+    defer json_parse_depth -= 1;
 
     const loc = p.lexer.loc();
 

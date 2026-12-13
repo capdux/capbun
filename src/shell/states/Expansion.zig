@@ -161,6 +161,7 @@ _ = bun.handleOom(self.array_of_ptr.append((blk: {
 },
 .single => {
 if (self.single.done) {
+                _ = self.single.list.clearRetainingCapacity();
                 return .copied;
             }
             _ = bun.handleOom(self.single.list.appendSlice(buf[0..(buf.len + 1)]));
@@ -188,9 +189,11 @@ _ = bun.handleOom(self.array_of_ptr.append((blk: {
 },
 .single => {
 if (self.single.done) {
+                _ = self.single.list.clearRetainingCapacity();
                 return .copied;
             }
             _ = bun.handleOom(self.single.list.appendSlice(buf.items[0..]));
+            self.single.done = true;
             return .copied;
 },
 }
@@ -237,6 +240,7 @@ pub const ShellGlobTask = struct {
     task: WorkPoolTask = .{ .callback = (&ShellGlobTask.runFromThreadPool) },
     expansion: *Expansion,
     walker: *GlobWalker,
+    has_pending_activity: *std.atomic.Value(u32),
     result: std.array_list.Managed(StringZ),
     event_loop: jsc.EventLoopHandle,
     concurrent_task: jsc.EventLoopTask,
@@ -250,8 +254,9 @@ pub fn createOnMainThread(walker: *GlobWalker, expansion: *Expansion) *ShellGlob
             _ = &alloc_scope;
             var task_ptr = bun.handleOom(alloc_scope.allocator().create(ShellGlobTask));
             _ = &task_ptr;
-            task_ptr.* = .{ .alloc_scope = alloc_scope, .event_loop = expansion.base.eventLoop(), .concurrent_task = jsc.EventLoopTask.fromEventLoop(expansion.base.eventLoop()), .walker = walker, .expansion = expansion, .result = std.array_list.Managed([:0]const u8).init(task_ptr.alloc_scope.allocator()) };
+            task_ptr.* = .{ .alloc_scope = alloc_scope, .event_loop = expansion.base.eventLoop(), .concurrent_task = jsc.EventLoopTask.fromEventLoop(expansion.base.eventLoop()), .walker = walker, .expansion = expansion, .has_pending_activity = (&expansion.base.interpreter.has_pending_activity), .result = std.array_list.Managed([:0]const u8).init(task_ptr.alloc_scope.allocator()) };
             _ = task_ptr.ref.ref(task_ptr.event_loop);
+            _ = Interpreter.incrPendingActivityFlag((&expansion.base.interpreter.has_pending_activity));
             return task_ptr;
     }
 
@@ -307,15 +312,19 @@ if (matched_path) |path| {
 
 pub fn runFromMainThread(self: *ShellGlobTask) void {
             _ = debug("runFromJS", .{});
+            const event_loop = self.event_loop;
+            const has_pending_activity = self.has_pending_activity;
             var y = self.expansion.onGlobWalkDone(self);
             _ = &y;
             _ = y.run();
-            _ = self.ref.unref(self.event_loop);
+            _ = self.ref.unref(event_loop);
+            _ = Interpreter.decrPendingActivityFlag(has_pending_activity);
     }
 
 pub fn runFromMainThreadMini(self: *ShellGlobTask, _unused: *void) void {
         _ = _unused;
             _ = self.runFromMainThread();
+            _ = self.deinit();
     }
 
 pub fn schedule(self: *ShellGlobTask) void {
@@ -386,6 +395,21 @@ pub fn deinit(self: *Expansion) void {
         break :blk @intFromPtr(self);
 
 }) });
+        switch (self.child_state) {
+.idle => {
+
+},
+.cmd_subst => |cs| {
+_ = cs.cmd.deinit();
+        self.child_state = .idle;
+},
+.glob => |*g| {
+if (g.initialized) {
+            _ = g.walker.deinit(true);
+        }
+        self.child_state = .idle;
+},
+}
         for (self.glob_patterns.items) |pat| {
             _ = &pat;
             _ = self.base.allocator().free(pat);
@@ -518,8 +542,30 @@ _ = copy.clearRetainingCapacity();
                         expanded_strings[cp_cast_int(usize, i)] = std.array_list.Managed(u8).init(self.base.allocator());
                     }
                 }
-                if (Braces.expand(arena_allocator, lexer_output.tokens.items[0..], expanded_strings, lexer_output.contains_nested)) |_| {} else |e| { _ = &e; _ = (__sw_blk_3: { const __disc_3 = e; _ = &__disc_3; if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .OutOfMemory)) {  break :__sw_blk_3 cp_val(bun.outOfMemory()); } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .UnexpectedToken)) {  break :__sw_blk_3 cp_val(std.debug.panic("unexpected error from Braces.expand: UnexpectedToken", .{})); } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .TooManyBraces)) {  self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = bun.handleOom(self.base.allocator().dupe(u8, "Too many braces in brace expansion")) } };
-                return self.parent.childDone(self, 1); } }  unreachable; }); }
+                const expand_ok: bool = brk: {
+                if (Braces.expand(arena_allocator, lexer_output.tokens.items[0..], expanded_strings, lexer_output.contains_nested)) |_| {} else |e| { _ = &e; __sw_blk_3: { const __disc_3 = e; _ = &__disc_3; if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .OutOfMemory)) {  _ = bun.outOfMemory(); break :__sw_blk_3; } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .UnexpectedToken)) {  {
+                    var i: i32 = 0;
+                    _ = &i;
+                    const __end_4 = expansion_count;
+                    while (i < __end_4) : (i += 1) {
+                        _ = expanded_strings[@as(usize, @intCast(i))].deinit();
+                    }
+                }
+                self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = bun.handleOom(self.base.allocator().dupe(u8, "unexpected token while expanding braces\n")) } }; break :__sw_blk_3; } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .TooManyBraces)) {  {
+                    var i: i32 = 0;
+                    _ = &i;
+                    const __end_5 = expansion_count;
+                    while (i < __end_5) : (i += 1) {
+                        _ = expanded_strings[@as(usize, @intCast(i))].deinit();
+                    }
+                }
+                self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = bun.handleOom(self.base.allocator().dupe(u8, "Too many braces in brace expansion")) } }; break :__sw_blk_3; } }  }
+                break :brk false; }
+                break :brk true;
+};
+                if ((!expand_ok)) {
+                    continue;
+                }
                 if (self.node.has_glob_expansion()) {
                     _ = bun.handleOom(self.glob_patterns.ensureUnusedCapacity(expansion_count));
                 }
@@ -527,8 +573,8 @@ _ = copy.clearRetainingCapacity();
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_4 = expansion_count;
-                    while (i < __end_4) : (i += 1) {
+                    const __end_6 = expansion_count;
+                    while (i < __end_6) : (i += 1) {
                         if (self.node.has_glob_expansion()) {
                             _ = bun.handleOom(self.glob_patterns.append(bun.handleOom(self.base.allocator().dupe(u8, expanded_strings[@as(usize, @intCast(i))].items))));
                         }
@@ -572,7 +618,7 @@ _ = unreachable;
 pub fn transitionToGlobState(self: *Expansion) Yield {
         var arena_ = Arena.init(self.base.allocator());
         _ = &arena_;
-        self.child_state = .{ .glob = .{ .walker = undefined } };
+        self.child_state = .{ .glob = .{ .walker = .{} } };
         const pattern = (if ((self.glob_patterns.items.len > 0)) self.glob_patterns.items[@as(usize, @intCast(self.glob_idx))] else self.current_out.items[0..]);
         const cwd = self.base.shell.cwd();
         switch ((blk_catch_2: { break :blk_catch_2 ((GlobWalker.initWithCwd((&self.child_state.glob.walker), (&arena_), pattern, cwd, false, false, false, false, false)) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); })) {
@@ -586,6 +632,7 @@ _ = arena_.deinit();
         return .{ .expansion = self };
 },
 }
+        self.child_state.glob.initialized = true;
         var task = ShellGlobTask.createOnMainThread((&self.child_state.glob.walker), self);
         _ = &task;
         _ = task.schedule();
@@ -697,11 +744,11 @@ pub fn postSubshellExpansion(self: *Expansion, stdout_: []u8) void {
             if ((c == 32)) {
                 b = i;
                 prev_whitespace = true;
-                _ = self.appendEscapedForBraces((&self.current_out), stdout[a..b]);
+                _ = self.appendEscaped((&self.current_out), stdout[a..b]);
                 _ = self.pushCurrentOut();
             }
         }
-        _ = self.appendEscapedForBraces((&self.current_out), stdout[a..b]);
+        _ = self.appendEscaped((&self.current_out), stdout[a..b]);
 }
 
 pub fn convertNewlinesToSpaces(stdout_: []u8) []u8 {
@@ -763,7 +810,7 @@ pub fn childDone(self: *Expansion, child: ChildPtr, exit_code: ExitCode) Yield {
                 _ = self.postSubshellExpansion(stdout);
             } else {
                 const trimmed = std.mem.trimRight(u8, stdout, " \n\t\r");
-                _ = self.appendEscapedForBraces((&self.current_out), trimmed);
+                _ = self.appendEscaped((&self.current_out), trimmed);
             }
             self.word_idx = (self.word_idx + 1);
             self.child_state = .idle;
@@ -840,7 +887,7 @@ _ = self.base.allocator().free(duped);
             }
             if ((self.glob_match_count == 0)) {
                 if ((!(self.parent.ptr.is(Assigns) or (self.parent.ptr.is(Cmd) and (self.parent.ptr.@"as"(Cmd).state == .expanding_assigns))))) {
-                    const msg = bun.handleOom(std.fmt.allocPrint(self.base.allocator(), "no matches found: {s}", .{ self.current_out.items[0..] }));
+                    const msg = Expansion.formatNoMatchesFound(self.base.allocator(), self.current_out.items[0..]);
                     self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = msg } };
                     return .{ .expansion = self };
                 }
@@ -868,7 +915,7 @@ self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = bun.handleOom(self.base.
 },
 }
             } else {
-                const msg = bun.handleOom(std.fmt.allocPrint(self.base.allocator(), "no matches found: {s}", .{ self.child_state.glob.walker.pattern }));
+                const msg = Expansion.formatNoMatchesFound(self.base.allocator(), self.child_state.glob.walker.pattern);
                 self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = msg } };
             }
             _ = self.child_state.glob.walker.deinit(true);
@@ -892,6 +939,58 @@ _ = self.base.allocator().free(duped);
         self.child_state = .idle;
         self.state = .done;
         return .{ .expansion = self };
+}
+
+pub fn formatNoMatchesFound(alloc: std.mem.Allocator, pattern: []const u8) []const u8 {
+        const prefix: []const u8 = "no matches found: ";
+        var buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(alloc, (prefix.len + pattern.len)));
+        _ = &buf;
+        _ = bun.handleOom(buf.appendSlice(prefix));
+        var i: usize = 0;
+        _ = &i;
+        while ((i < pattern.len)) : (i = (i + 1)) {
+            if (((pattern[@as(usize, @intCast(i))] == 92) and ((i + 1) < pattern.len))) {
+                i = (i + 1);
+            }
+            _ = bun.handleOom(buf.append(pattern[@as(usize, @intCast(i))]));
+        }
+        return bun.handleOom(buf.toOwnedSlice());
+}
+
+pub fn appendEscaped(self: Expansion, str_list: *std.array_list.Managed(u8), slice: []const u8) void {
+        const escape_glob = self.node.has_glob_expansion();
+        const escape_braces = self.node.has_brace_expansion();
+        if (((!escape_glob) and (!escape_braces))) {
+            _ = bun.handleOom(str_list.appendSlice(slice));
+            return;
+        }
+        if ((!escape_glob)) {
+            _ = self.appendEscapedForBraces(str_list, slice);
+            return;
+        }
+        for (cp_iter_slice(slice)) |c| {
+            _ = &c;
+            switch (c) {
+'*', '?', '[', ']', '!' => {
+if (escape_braces) {
+                _ = bun.handleOom(str_list.appendSlice("\\\\"));
+            } else {
+                _ = bun.handleOom(str_list.append(92));
+            }
+},
+',', '{', '}', '\\' => {
+if (escape_braces) {
+                _ = bun.handleOom(str_list.appendSlice("\\\\\\"));
+            } else {
+                _ = bun.handleOom(str_list.append(92));
+            }
+},
+else => {
+
+},
+}
+            _ = bun.handleOom(str_list.append(c));
+        }
 }
 
 pub fn appendEscapedForBraces(self: Expansion, str_list: *std.array_list.Managed(u8), slice: []const u8) void {
@@ -918,14 +1017,17 @@ pub fn expandSimpleNoIO(self: *Expansion, atom: *const ast.SimpleAtom, str_list:
 .Text => |txt| {
 _ = self.appendEscapedForBraces(str_list, txt);
 },
+.QuotedText => |txt| {
+_ = self.appendEscaped(str_list, txt);
+},
 .quoted_empty => {
 self.has_quoted_empty = true;
 },
 .Var => |label| {
-_ = self.appendEscapedForBraces(str_list, self.expandVar(label));
+_ = self.appendEscaped(str_list, self.expandVar(label));
 },
 .VarArgv => |int| {
-_ = self.appendEscapedForBraces(str_list, self.expandVarArgv(int));
+_ = self.appendEscaped(str_list, self.expandVarArgv(int));
 },
 .asterisk => {
 _ = bun.handleOom(str_list.append(42));
@@ -1074,6 +1176,7 @@ pub fn expansionSizeHint(self: *Expansion, atom: *const ast.Atom, has_unknown: *
 pub fn expansionSizeHintSimple(self: *Expansion, simple: *const ast.SimpleAtom, has_unknown: *bool) usize {
         return (switch (simple.*) {
 .Text => |txt| txt.len,
+.QuotedText => |txt| txt.len,
 .quoted_empty => 0,
 .Var => |label| self.expandVar(label).len,
 .VarArgv => |int| self.expandVarArgv(int).len,

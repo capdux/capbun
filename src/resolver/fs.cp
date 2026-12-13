@@ -605,6 +605,7 @@ pub struct _EntryLookup {
 pub enum _EntryKind {
     dir,
     file,
+    missing,
 }
 
 pub struct _EntryCache {
@@ -896,8 +897,10 @@ pub struct _RealFSLimit {
                 defer entry.mutex.unlock();
                 if (entry.need_stat) {
                     entry.need_stat = false;
-                    // It is technically incorrect, but we are choosing not to handle errors here
-                    entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch return entry.cache.kind;
+                    entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch {
+                        entry.cache.kind = .missing;
+                        return .missing;
+                    };
                 }
             }
             return entry.cache.kind;
@@ -2148,7 +2151,17 @@ pub struct FileSystem {
     }
 
     static fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: auto): !string {
-        const joined = f.join(parts);
+        let total_len: usize = 0;
+        for (part of parts) {
+            total_len += part.len + 1;
+        }
+        if (total_len < join_buf.len) {
+            const joined = f.join(parts);
+            return allocator.dupe(u8, joined)?;
+        }
+        const buf = allocator.alloc(u8, total_len + 2)?;
+        defer allocator.free(buf);
+        const joined = path_handler.joinStringBuf(buf, parts, .loose);
         return allocator.dupe(u8, joined)?;
     }
 

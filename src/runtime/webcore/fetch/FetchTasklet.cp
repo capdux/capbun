@@ -184,8 +184,11 @@ struct ClearAbortSignalGuard {
 
 struct SignalUnrefGuard<T> {
     signal: T,
+    unref_pending_activity: bool = false,
     ~init() {
-        _.signal.pendingActivityUnref();
+        if (_.unref_pending_activity) {
+            _.signal.pendingActivityUnref();
+        }
         _.signal.unref();
     }
 }
@@ -358,6 +361,7 @@ export class FetchTasklet {
     url_proxy_buffer: []const u8 = "";
 
     signal: (*jsc.WebCore.AbortSignal)? = null;
+    signal_pending_activity: bool = false;
     signals: http.Signals = .{};
     signal_store: http.Signals.Store = .{};
     has_schedule_callback: AtomicValue(bool) = AtomicValue(bool).init(false);
@@ -991,7 +995,9 @@ export class FetchTasklet {
         if (_.signal == null) return;
         const signal = _.signal.?;
         _.signal = null;
-        const _guard_signal = SignalUnrefGuard<@TypeOf(signal)>{ signal: signal };
+        const unref_pending = _.signal_pending_activity;
+        _.signal_pending_activity = false;
+        const _guard_signal = SignalUnrefGuard<@TypeOf(signal)>{ signal: signal, unref_pending_activity: unref_pending };
 
         signal.cleanNativeBindings(_);
     }
@@ -1432,6 +1438,10 @@ export class FetchTasklet {
         _.response = jsc.Weak(FetchTasklet).create(response_js, _.global_this, .FetchResponse, _);
         _.native_response = response.ref();
         if (signal := _.signal) {
+            if (_.signal_pending_activity) {
+                _.signal_pending_activity = false;
+                signal.pendingActivityUnref();
+            }
             if (!signal.aborted()) {
                 if (comptime @hasDecl(Response, "attachAbortSignal")) {
                     response.attachAbortSignal(@as(*jsc.JSGlobalObject, _.global_this), signal);
@@ -1599,6 +1609,7 @@ export class FetchTasklet {
 
         if (signal := fetch_tasklet.signal) {
             signal.pendingActivityRef();
+            fetch_tasklet.signal_pending_activity = true;
             fetch_tasklet.signal = signal.listen(FetchTasklet, fetch_tasklet, FetchTasklet.abortListener);
         }
         return fetch_tasklet;
@@ -1851,10 +1862,37 @@ export class FetchTasklet {
                             .capacity = 0,
                         },
                     };
+                } else if (!result.has_more && task.response_buffer.list.items.len > 0 && task.response_buffer.list.capacity > task.scheduled_response_buffer.list.capacity && task.response_buffer.list.capacity - task.response_buffer.list.items.len >= task.scheduled_response_buffer.list.items.len) {
+                    const prev_len = task.scheduled_response_buffer.list.items.len;
+                    const cur_len = task.response_buffer.list.items.len;
+                    const total_len = prev_len + cur_len;
+                    if (prev_len > 0) {
+                        task.response_buffer.list.items.len = total_len;
+                        std.mem.copyBackwards(
+                            u8,
+                            task.response_buffer.list.items[prev_len..total_len],
+                            task.response_buffer.list.items[0..cur_len],
+                        );
+                        @memcpy(
+                            task.response_buffer.list.items[0..prev_len],
+                            task.scheduled_response_buffer.list.items,
+                        );
+                    }
+                    task.scheduled_response_buffer.deinit();
+                    task.scheduled_response_buffer = task.response_buffer;
+                    task.response_buffer = .{
+                        .allocator = default_allocator,
+                        .list = .{
+                            .items = &.{},
+                            .capacity = 0,
+                        },
+                    };
                 } else {
-                    if (task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0 && task.body_size == .content_length && task.signal_store.body_receive_mode.load(.acquire) == @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll)) {
+                    if (task.response_buffer.list.items.len > 0 && task.body_size == .content_length && task.signal_store.body_receive_mode.load(.acquire) == @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll)) {
                         const cl = task.body_size.content_length;
-                        if (cl > 0 && cl <= 512 * 1024 * 1024) handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                        if (cl > 0 && cl <= 512 * 1024 * 1024 && task.scheduled_response_buffer.list.capacity < cl) {
+                            handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                        }
                     }
                     * = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
                     if (result.has_more && task.signal_store.body_receive_mode.load(.acquire) != @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll) && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {

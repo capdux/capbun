@@ -222,6 +222,7 @@ using namespace JSC;
     macro(underlyingSink) \
     macro(underlyingSource) \
     macro(url) \
+    macro(untransferable) \
     macro(view) \
     macro(warning) \
     macro(writable) \

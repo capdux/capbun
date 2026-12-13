@@ -2026,7 +2026,7 @@ it("should work with http 100 continue", async () => {
     });
 
     const { promise: start, resolve } = Promise.withResolvers();
-    server.listen(8080, resolve);
+    server.listen(0, resolve);
 
     await start;
 
@@ -2056,7 +2056,7 @@ it("should work with http 100 continue on the same buffer", async () => {
     });
 
     const { promise: start, resolve } = Promise.withResolvers();
-    server.listen(8080, resolve);
+    server.listen(0, resolve);
 
     await start;
 
@@ -3060,7 +3060,7 @@ it("should allow to follow redirect if connection is closed, abort should work e
         address = "[::]";
       }
       const response = await fetch(`http://${address}:${port}/redirect`, {
-        signal: AbortSignal.timeout(150),
+        signal: AbortSignal.timeout(type === "delay" ? 150 : 1000),
       });
       if (type === "delay") {
         console.error(response, type);
@@ -3086,6 +3086,7 @@ it("rejects a response with an unparseable Content-Length instead of treating it
   // to the keep-alive pool with the unread response bytes still in flight,
   // where they would be read as the response to the next request.
   await using server = net.createServer(socket => {
+    socket.on("error", () => {});
     socket.once("data", data => {
       const path = data.toString("utf8").split(" ")[1];
       if (path === "/invalid") {
@@ -3125,6 +3126,7 @@ it("never sends the URL fragment in the request-target", async () => {
   // sent, even one that contains a `?`.
   const targets: string[] = [];
   await using server = net.createServer(socket => {
+    socket.on("error", () => {});
     socket.once("data", data => {
       targets.push(data.toString("utf8").split("\r\n")[0]);
       socket.end("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");

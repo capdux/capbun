@@ -45,6 +45,7 @@ struct BundlerOptions_ {
     deprecated_namespace_object_setters: bool = true;
     output_format: BundleEnums.Format = .esm;
     bytecode: bool = false;
+    bytecode_depth: u32? = null;
     banner: []const u8 = "";
     footer: []const u8 = "";
     css_chunking: bool = false;

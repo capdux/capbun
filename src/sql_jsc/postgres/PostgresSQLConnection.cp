@@ -385,9 +385,7 @@ pub struct DataReadGuard {
             _.conn.poll_ref.ref(_.vm);
         }
         _.conn.flags.is_processing_data = false;
-        if (_.conn.status == .connected) {
-            _.conn.resetConnectionTimeout();
-        }
+        _.conn.resetConnectionTimeout();
         _.conn.deref();
     }
 }
@@ -442,6 +440,12 @@ pub struct DataCellsGuard<P, C> {
     }
 }
 
+pub enum ChannelBinding: u8 {
+    disable = 0,
+    prefer = 1,
+    require = 2,
+}
+
 @root struct PostgresSQLConnection {
     socket: Socket,
     status: Status = Status.connecting,
@@ -468,6 +472,7 @@ pub struct DataCellsGuard<P, C> {
     database: []const u8 = "",
     user: []const u8 = "",
     password: []const u8 = "",
+    scram_password: []const u8 = "",
     path: []const u8 = "",
     options: []const u8 = "",
     options_buf: []const u8 = "",
@@ -478,6 +483,7 @@ pub struct DataCellsGuard<P, C> {
     tls_config: jsc.API.ServerConfig.SSLConfig = .{},
     tls_status: TLSStatus = .none,
     ssl_mode: SSLMode = .disable,
+    channel_binding: ChannelBinding = .disable,
 
     idle_timeout_interval_ms: u32 = 0,
     connection_timeout_ms: u32 = 0,
@@ -855,7 +861,7 @@ pub struct DataCellsGuard<P, C> {
     }
 
     pub fn onClose(*_)  {
-        if (_.status == .connected) {
+        if (_.status == .connected || _.status == .disconnected) {
             _.handleSocketFailure("Connection closed", error.ConnectionClosed);
         } else {
             _.handleSocketFailure("Connection closed before the connection was established", error.ConnectionFailed);
@@ -1228,8 +1234,21 @@ pub struct DataCellsGuard<P, C> {
         const path_str = arguments[8].toBunString(globalObject)?;
         const _path_str_deref_guard = DerefGuard<@TypeOf(path_str)>{ val: path_str };
 
+        const channel_binding_raw = if (arguments.len > 16) arguments[16].toInt32() else 0;
+        const channel_binding: ChannelBinding = switch (channel_binding_raw) {
+            1 => .prefer,
+            2 => .require,
+            else => .disable,
+        };
+        const scram_password_str = if (arguments.len > 17 && !arguments[17].isEmptyOrUndefinedOrNull())
+            arguments[17].toBunString(globalObject)?
+        else
+            password_str;
+        const _scram_password_deref_guard = DerefGuard<@TypeOf(scram_password_str)>{ val: if (arguments.len > 17 && !arguments[17].isEmptyOrUndefinedOrNull()) scram_password_str else bun.String.empty };
+        let scram_password: []const u8 = "";
+
         let b = bun.StringBuilder{};
-        b.cap += username_str.utf8ByteLength() + 1 + password_str.utf8ByteLength() + 1 + database_str.utf8ByteLength() + 1 + options_str.utf8ByteLength() + 1 + path_str.utf8ByteLength() + 1;
+        b.cap += username_str.utf8ByteLength() + 1 + password_str.utf8ByteLength() + 1 + scram_password_str.utf8ByteLength() + 1 + database_str.utf8ByteLength() + 1 + options_str.utf8ByteLength() + 1 + path_str.utf8ByteLength() + 1;
 
         b.allocate(bun.default_allocator) catch {};
         {
@@ -1240,6 +1259,10 @@ pub struct DataCellsGuard<P, C> {
             let p = password_str.toUTF8WithoutRef(bun.default_allocator);
             const _p_deinit_guard = DeinitGuard<@TypeOf(p)>{ val: p };
             password = b.append(p.slice());
+
+            let sp = scram_password_str.toUTF8WithoutRef(bun.default_allocator);
+            const _sp_deinit_guard = DeinitGuard<@TypeOf(sp)>{ val: sp };
+            scram_password = b.append(sp.slice());
 
             let d = database_str.toUTF8WithoutRef(bun.default_allocator);
             const _d_deinit_guard = DeinitGuard<@TypeOf(d)>{ val: d };
@@ -1293,6 +1316,7 @@ pub struct DataCellsGuard<P, C> {
                 database: database,
                 user: username,
                 password: password,
+                scram_password: scram_password,
                 path: path,
                 options: options,
                 options_buf: options_buf,
@@ -1302,6 +1326,7 @@ pub struct DataCellsGuard<P, C> {
                 tls_config: tls_config,
                 secure: secure,
                 ssl_mode: ssl_mode,
+                channel_binding: channel_binding,
                 tls_status: if (ssl_mode != .disable) .pending else .none,
                 idle_timeout_interval_ms: @intCast(idle_timeout),
                 connection_timeout_ms: @intCast(connection_timeout),
@@ -1446,11 +1471,11 @@ pub struct DataCellsGuard<P, C> {
     fn refAndClose(*_, js_reason: jsc.JSValue?)  {
         if (!_.socket.isClosed()) {
             if (_.status == .failed) {
-                _.socket.close();
+                _.socket.fastShutdown();
                 _.poll_ref.unref(_.vm);
             } else {
                 _.poll_ref.ref(_.vm);
-                _.socket.close();
+                _.socket.fastShutdown();
             }
         }
 
@@ -2155,18 +2180,100 @@ pub struct DataCellsGuard<P, C> {
                 const _auth_deinit_guard = DeinitGuard<@TypeOf(auth)>{ val: auth };
 
                 switch (auth) {
-                    .SASL => {
+                    .SASL => |sasl_mechs| {
                         if (_.authentication_state != .pending) {
                             debug("duplicate AuthenticationSASL", .{});
                             return error.UnexpectedMessage;
                         }
+                        _.flags.used_sasl = true;
+
+                        const is_tls = _.tls_status == .ssl_ok;
+                        let selected_mech: []const u8 = "SCRAM-SHA-256";
+                        let gs2_header: []const u8 = "n,,";
+                        let cert_hash_buf: [BoringSSL.c.EVP_MAX_MD_SIZE]u8 = undefined;
+                        let cert_hash: []const u8 = "";
+
+                        if (!sasl_mechs.scram_sha_256 && !sasl_mechs.scram_sha_256_plus) {
+                            _.failFmt("ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM", "none of the server's SASL authentication mechanisms are supported", .{});
+                            return;
+                        }
+
+                        switch (_.channel_binding) {
+                            .disable => {
+                                if (!sasl_mechs.scram_sha_256) {
+                                    _.failFmt("ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM", "none of the server's SASL authentication mechanisms are supported", .{});
+                                    return;
+                                }
+                                selected_mech = "SCRAM-SHA-256";
+                                gs2_header = "n,,";
+                            },
+                            .require => {
+                                if (!is_tls) {
+                                    _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required, but SSL not in use", .{});
+                                    return;
+                                }
+                                if (!sasl_mechs.scram_sha_256_plus) {
+                                    _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding is required, but server did not offer an authentication method that supports channel binding", .{});
+                                    return;
+                                }
+                                const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(_.socket.getNativeHandle()) };
+                                if (hash := getTlsServerEndPointHash(ssl_ptr, &cert_hash_buf)) {
+                                    selected_mech = "SCRAM-SHA-256-PLUS";
+                                    gs2_header = "p=tls-server-end-point,,";
+                                    cert_hash = hash;
+                                    _.flags.used_channel_binding = true;
+                                } else {
+                                    _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+                                    return;
+                                }
+                            },
+                            .prefer => {
+                                if (!is_tls) {
+                                    if (sasl_mechs.scram_sha_256_plus && _.ssl_mode != .disable) {
+                                        _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "server offered SCRAM-SHA-256-PLUS authentication over a non-SSL connection. channelBinding: \"disable\" connects without channel binding", .{});
+                                        return;
+                                    }
+                                    if (!sasl_mechs.scram_sha_256) {
+                                        _.failFmt("ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM", "none of the server's SASL authentication mechanisms are supported", .{});
+                                        return;
+                                    }
+                                    selected_mech = "SCRAM-SHA-256";
+                                    gs2_header = "n,,";
+                                } else if (sasl_mechs.scram_sha_256_plus) {
+                                    const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(_.socket.getNativeHandle()) };
+                                    if (hash := getTlsServerEndPointHash(ssl_ptr, &cert_hash_buf)) {
+                                        selected_mech = "SCRAM-SHA-256-PLUS";
+                                        gs2_header = "p=tls-server-end-point,,";
+                                        cert_hash = hash;
+                                        _.flags.used_channel_binding = true;
+                                    } else {
+                                        _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+                                        return;
+                                    }
+                                } else if (sasl_mechs.scram_sha_256) {
+                                    selected_mech = "SCRAM-SHA-256";
+                                    gs2_header = "y,,";
+                                }
+                            },
+                        }
+
                         _.authentication_state = { SASL: .{} };
+                        let cbind_raw_buf: [24 + BoringSSL.c.EVP_MAX_MD_SIZE]u8 = undefined;
+                        @memcpy(cbind_raw_buf[0..gs2_header.len], gs2_header);
+                        if (cert_hash.len > 0) {
+                            @memcpy(cbind_raw_buf[gs2_header.len .. gs2_header.len + cert_hash.len], cert_hash);
+                        }
+                        const cbind_total_len = gs2_header.len + cert_hash.len;
+                        _.authentication_state.SASL.cbind_input_len = @intCast(bun.base64.encode(
+                            &_.authentication_state.SASL.cbind_input_base64_bytes,
+                            cbind_raw_buf[0..cbind_total_len],
+                        ));
 
                         let mechanism_buf: [128]u8 = undefined;
-                        const mechanism = std.fmt.bufPrintZ(&mechanism_buf, "n,,n=*,r={s}", .{_.authentication_state.SASL.nonce()}) catch unreachable;
+                        const mechanism = std.fmt.bufPrintZ(&mechanism_buf, "{s}n=*,r={s}", .{ gs2_header, _.authentication_state.SASL.nonce() }) catch unreachable;
                         let response = protocol.SASLInitialResponse{
                             mechanism: {
-                                temporary: "SCRAM-SHA-256",
+                                temporary: selected_mech,
                             },
                             data: {
                                 temporary: mechanism,
@@ -2191,6 +2298,13 @@ pub struct DataCellsGuard<P, C> {
                         debug("SASLContinue", .{});
 
                         const iteration_count = cont.iterationCount()?;
+                        if (iteration_count < 4096 || iteration_count > 10_000_000) {
+                            _.failFmt("ERR_POSTGRES_SASL_ITERATION_COUNT_OUT_OF_RANGE", "SCRAM-SHA-256 iteration count {d} is out of range: it must be between 4096 and 10000000", .{iteration_count});
+                            return;
+                        }
+                        if (!std.mem.startsWith(u8, cont.r, _.authentication_state.SASL.nonce())) {
+                            return error.InvalidMessage;
+                        }
 
                         const server_salt_decoded_base64 = bun.base64.decodeAlloc(bun.z_allocator, cont.s) catch e => {
                             if (e == error.DecodingFailed) {
@@ -2202,14 +2316,16 @@ pub struct DataCellsGuard<P, C> {
                         const _server_salt_decoded_base64_zfree_guard = ZFreeGuard<@TypeOf(server_salt_decoded_base64)>{ slice: server_salt_decoded_base64 };
                         _.authentication_state.SASL.computeSaltedPassword(server_salt_decoded_base64, iteration_count, _)?;
 
+                        const cbind_b64 = _.authentication_state.SASL.cbindInputBase64();
                         const auth_string = std.fmt.allocPrint(
                             bun.z_allocator,
-                            "n=*,r={s},r={s},s={s},i={s},c=biws,r={s}",
+                            "n=*,r={s},r={s},s={s},i={s},c={s},r={s}",
                             .{
                                 _.authentication_state.SASL.nonce(),
                                 cont.r,
                                 cont.s,
                                 cont.i,
+                                cbind_b64,
                                 cont.r,
                             },
                         )?;
@@ -2228,8 +2344,8 @@ pub struct DataCellsGuard<P, C> {
 
                         const payload = std.fmt.allocPrint(
                             bun.z_allocator,
-                            "c=biws,r={s},p={s}",
-                            .{ cont.r, client_key_xor_base64_buf[0..xor_base64_len] },
+                            "c={s},r={s},p={s}",
+                            .{ cbind_b64, cont.r, client_key_xor_base64_buf[0..xor_base64_len] },
                         )?;
                         const _payload_zfree_guard = ZFreeGuard<@TypeOf(payload)>{ slice: payload };
 
@@ -2278,6 +2394,10 @@ pub struct DataCellsGuard<P, C> {
                             debug("AuthenticationOk before SASL exchange completed", .{});
                             return err.UnexpectedMessage;
                         }
+                        if (_.channel_binding == .require && !_.flags.used_channel_binding) {
+                            _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required, but server authenticated client without channel binding", .{});
+                            return;
+                        }
                         debug("Authentication OK", .{});
                         _.authentication_state.zero();
                         _.authentication_state = .ok;
@@ -2289,6 +2409,10 @@ pub struct DataCellsGuard<P, C> {
                         if (_.authentication_state != .pending) {
                             debug("duplicate AuthenticationCleartextPassword", .{});
                             return error.UnexpectedMessage;
+                        }
+                        if (_.channel_binding == .require) {
+                            _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required but not supported by server's authentication request", .{});
+                            return;
                         }
                         debug("ClearTextPassword", .{});
                         let response = protocol.PasswordMessage{
@@ -2305,6 +2429,10 @@ pub struct DataCellsGuard<P, C> {
                         if (_.authentication_state != .pending) {
                             debug("duplicate AuthenticationMD5Password", .{});
                             return error.UnexpectedMessage;
+                        }
+                        if (_.channel_binding == .require) {
+                            _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required but not supported by server's authentication request", .{});
+                            return;
                         }
                         debug("MD5Password", .{});
                         let first_hash_buf: bun.sha.MD5.Digest = undefined;
@@ -2465,6 +2593,67 @@ pub struct DataCellsGuard<P, C> {
 
     pub fn getConnected(_: *jsc.JSGlobalObject): JSValue {
         return JSValue.jsBoolean(_.status == Status.connected);
+    }
+
+    pub fn getSasl(*_, _: *jsc.JSGlobalObject): JSValue {
+        return JSValue.jsBoolean(_.flags.used_sasl);
+    }
+
+    pub extern fn X509_ALGOR_get0(out_obj: (*((*const BoringSSL.c.ASN1_OBJECT)?))?, out_param_type: [*c]c_int, out_param_value: [*c]*const !, alg: [*c]const BoringSSL.c.X509_ALGOR);
+
+    static fn getTlsServerEndPointHash(ssl_ptr: *BoringSSL.c.SSL, out_buf: *[BoringSSL.c.EVP_MAX_MD_SIZE]u8): ([]const u8)? {
+        const cert = BoringSSL.c.SSL_get_peer_certificate(ssl_ptr) ?? return null;
+        defer BoringSSL.c.X509_free(cert);
+
+        const sig_nid = BoringSSL.c.X509_get_signature_nid(cert);
+        let digest_nid: c_int = BoringSSL.c.NID_undef;
+        if (sig_nid == BoringSSL.c.NID_rsassaPss) {
+            let sig_alg: (*const BoringSSL.c.X509_ALGOR)? = null;
+            BoringSSL.c.X509_get0_signature(null, &sig_alg, cert);
+            if (alg := sig_alg) {
+                let ptype: c_int = 0;
+                let pval: *const ! = undefined;
+                X509_ALGOR_get0(null, &ptype, &pval, alg);
+                if (ptype == BoringSSL.c.V_ASN1_SEQUENCE) {
+                    const astr: *const BoringSSL.c.ASN1_STRING = unsafe { @ptrCast(@alignCast(pval)) };
+                    let p: [*c]const u8 = BoringSSL.c.ASN1_STRING_get0_data(astr);
+                    const plen: c_long = @intCast(BoringSSL.c.ASN1_STRING_length(astr));
+                    if (pss := BoringSSL.c.d2i_RSA_PSS_PARAMS(null, &p, plen)) {
+                        defer BoringSSL.c.RSA_PSS_PARAMS_free(pss);
+                        if (hash_alg := unsafe { pss.*.hashAlgorithm }) {
+                            let hash_oid: (*const BoringSSL.c.ASN1_OBJECT)? = null;
+                            let dummy_ptype: c_int = 0;
+                            let dummy_pval: *const ! = undefined;
+                            X509_ALGOR_get0(&hash_oid, &dummy_ptype, &dummy_pval, hash_alg);
+                            if (oid := hash_oid) {
+                                digest_nid = BoringSSL.c.OBJ_obj2nid(oid);
+                            }
+                        } else {
+                            digest_nid = BoringSSL.c.NID_sha1;
+                        }
+                    }
+                }
+            }
+        } else {
+            if (BoringSSL.c.OBJ_find_sigid_algs(sig_nid, &digest_nid, null) == 0) {
+                return null;
+            }
+        }
+
+        if (digest_nid == BoringSSL.c.NID_undef) {
+            return null;
+        }
+        const md = if (digest_nid == BoringSSL.c.NID_md5 || digest_nid == BoringSSL.c.NID_sha1)
+            BoringSSL.c.EVP_sha256()
+        else
+            BoringSSL.c.EVP_get_digestbynid(digest_nid);
+        if (md == null) return null;
+
+        let out_len: c_uint = 0;
+        if (BoringSSL.c.X509_digest(cert, md, out_buf, &out_len) != 1) {
+            return null;
+        }
+        return out_buf[0..out_len];
     }
 
     pub fn consumeOnConnectCallback(globalObject: *jsc.JSGlobalObject): jsc.JSValue? {

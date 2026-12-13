@@ -1613,7 +1613,11 @@ pub struct ExpectStatic {
         const instance_jsvalue = T.call(globalThis, callFrame)?;
         if (instance_jsvalue != .zero && !instance_jsvalue.isAnyError()) {
             if (instance := T.fromJS(instance_jsvalue)) {
+                const saved_ctor_type = instance.flags.asymmetric_matcher_constructor_type;
                 instance.flags = _.flags;
+                if (comptime T == ExpectAny) {
+                    instance.flags.asymmetric_matcher_constructor_type = saved_ctor_type;
+                }
             } else {
                 return globalThis.throwOutOfMemory();
             }

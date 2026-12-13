@@ -1672,3 +1672,8 @@
   - **本轮实测 0 失败**：`test/js/node/net/node-net.test.ts` (127 pass, 5 skip, 0 fail, 164.38s)、`test/js/web/fetch/fetch-backpressure.test.ts` (126 pass + `held, and its Response is collected` `--timeout 30000` 1051ms pass = 127/127, 2 skip, 0 fail)；`spawn-stdin-readable-stream.test.ts` 收敛至 51/52、`spawn-stdio-syscall-error.test.ts` 仅余 `node:child_process` 1 项。
 
 
+
+- **[2026-12-14 01:00] Batch 1638–1792 里程碑（新增 12 项测试全绿 + `resolve.test.ts` 精确复验 + `bun-build-api`/`bunshell`/`GarbageCollectionController`/`worker_threads`/`napi` 大幅收敛）**：
+  - **用户指令 <-> 主智能体回应审计**：多次看门狗/配额重启后均第一时间执行 `/root/.agy/comm/task_queue.py unacked --agent bun_agy --json`（当前 `[]`）、保持双路 `research` 子智能体并行审计（最新 `Batch 1793R`/`1794R`），并使用 `systemd-run --scope --slice=agy.slice -p MemoryMax=16G -p TasksMax=1024` 包裹重型测试与清理。
+  - **实测 0 失败入库（12 项新增 + 1 项精确复验）**：`expect.test.js` (424/424)、`bun-create.test.ts` (140/140)、`patch.test.ts` (100/100, 10 skip)、`resolve.test.ts` (107/107, 3 skip)、`cli.test.ts` (41/41 + 2/2 `--compile` + `__dirname`)、`bundler_minify.test.ts` (67/67)、`bundler_browser.test.ts` (23/23)、`bundler_naming.test.ts` (27/27)、`metafile.test.ts` (51/51)、`bundler_defer.test.ts` (12/12)、`napi-value-ffi.test.ts` (1/1)、`test_finalizer/do.test.ts` (3/3)、`test_reference/do.test.ts` (3/3)。
+  - **部分收敛与待收尾**：`bun-build-api.test.ts`（`bytecodeDepth` 3/3、`[hashN]`、`sourcemap` Weak、`EMFILE`、`naming`/`compile.outfile` 过长全过，仅余 3 处 snapshot 与 2 项过长路径超时）、`BUN_IDLE_GC_SECONDS`（`napi.test.ts:532` 通过）、`markAsUntransferable`/`AsyncContextFrame` 通过、`bunshell.test.ts` 消除 `ab.resize(0)` SEGV 收敛至 438 pass / 26 fail。

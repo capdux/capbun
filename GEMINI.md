@@ -398,3 +398,7 @@
 16. **2026-12-07 Debug/Release 分场合提速铁律（编译快 vs 运行快各司其职）**：
     - **(a) 平时单点/小批修复优先用 Debug 版（编译快、运行慢）**：日常定位崩溃（获取精确栈回溯）、修改少数 `.cp`/`.cpp`/`.ts` 后的单测复核与小范围迭代，**优先使用 `bun bd`（`./build/debug/bun-debug`）** 加速增量编译链接，严禁每改 1~2 个文件就触发耗时的 `bun run build:release`。
     - **(b) 仅在必要场合使用 Release 版（编译慢、运行快）**：只有在**大批量扫绿清库**、**重循环/高并发/GC/超时类性能测试**，或**攒批合并 10~15+ 个已验证修复准备阶段性全量收割**时，才执行一次 `bun run build:release` 并用 `./build/release/bun` 高速扫测。
+17. **2026-12-13 3h 审计固化（攒批编译零碰撞 + `edit_file` 唯一锚点 + 临时目录隔离）**：
+    - **(a) 只读子智能体禁跑 `bun bd`/`bun-debug test` 避免二进制踩踏**：只读调研子智能体严禁执行 `bun bd` 或长耗时 `bun-debug test`，防止与主智能体构建或验证任务发生可执行文件覆盖竞争（`ENOENT (deleted)`）；主智能体攒批完成多个 `.cp`/`.cpp` 修改并一次性通过 `for f in ...; do cpc --lib && zig ast-check; done` 校验后再触发单次 `bun bd`。
+    - **(b) `edit_file` 必须包含唯一上下文锚点**：修改高频片段（如 `NAPI_PREAMBLE(env);`、`_.running = false;`、`if (entry.kind != .file) continue;`）时，必须在 `Target` 中包含函数签名或前后唯一上下文行，防止全局多处误替换导致隐蔽回归或返工。
+    - **(c) 测试临时目录与环境变量显式隔离**：执行 `resolve.test.ts` 等依赖无上级 `node_modules` 的测试时，显式传入 `BUN_TMPDIR=/tmp TMPDIR=/tmp` 脱离仓库根目录 `/data/dev/bun/node_modules`；`bun bd` 不得包裹在 `-p TasksMax=128` 限流内（Zig LLVM 96 线程会触发 `error: SystemResources`），`TasksMax=128` 仅用于重型测试 `systemd-run`。

@@ -26,6 +26,13 @@ for (const type of types) {
         connected: {
           getter: "getConnected",
         },
+        ...(type === "PostgresSQL"
+          ? {
+              sasl: {
+                getter: "getSasl",
+              },
+            }
+          : {}),
         ref: {
           fn: "doRef",
         },

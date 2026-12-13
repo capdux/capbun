@@ -1102,7 +1102,7 @@ pub fn abort(self: *DeferredRequest) void {
 .server_handler => |*saved| {
 _ = debugLog("  request url: {s}", .{ saved.request.url.byteSlice() });
             _ = saved.ctx.setSignalAborted(.ConnectionClosed);
-            _ = saved.js_request.deinit();
+            _ = saved.deinit();
 },
 .bundled_html_page => |r| {
 _ = r.response.writeStatus("500 Internal Server Error");
@@ -3711,6 +3711,7 @@ if (html.cached_response) |blob| {
 .server_handler => |*saved| brk: {
                 const resp = saved.response;
                 _ = saved.deinit();
+                req.handler = .aborted;
                 break :brk DevResponse{ .http = resp };
 },
 .bundled_html_page => |ram| DevResponse{ .http = ram.response },

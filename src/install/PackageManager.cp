@@ -1127,14 +1127,14 @@ pub fn initWithRuntime(
     allocator: std.mem.Allocator,
     cli: CommandLineArguments,
     env: *DotEnv.Loader,
-): *PackageManager {
+): !*PackageManager {
     init_with_runtime_once.call(.{
         log,
         bun_install,
         allocator,
         cli,
         env,
-    });
+    })?;
     return PackageManager.get();
 }
 
@@ -1146,23 +1146,23 @@ pub fn initWithRuntimeOnce(
     allocator: std.mem.Allocator,
     cli: CommandLineArguments,
     env: *DotEnv.Loader,
-) {
+)! {
     if (env.get("BUN_INSTALL_VERBOSE") != null) {
         PackageManager.verbose_install = true;
     }
 
     const cpu_count = bun.getThreadCount();
-    PackageManager.allocatePackageManager();
-    const manager = PackageManager.get();
     let root_dir = Fs.FileSystem.instance.fs.readDirectory(
         Fs.FileSystem.instance.top_level_dir,
         null,
         0,
         true,
-    ) catch e => {
-        Output.err(e, "failed to read root directory: '{s}'", .{Fs.FileSystem.instance.top_level_dir});
-        @panic("Failed to initialize package manager");
-    };
+    )?;
+    if (std.meta.activeTag(root_dir.*) == .@"err") {
+        return root_dir.@"err".original_err;
+    }
+    PackageManager.allocatePackageManager();
+    const manager = PackageManager.get();
 
     // var progress = Progress{};
     // var node = progress.start(name: []const u8, estimated_total_items: usize)

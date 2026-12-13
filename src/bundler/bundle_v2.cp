@@ -227,6 +227,7 @@ struct ReachableFileVisitor {
     redirects: []u32,
     redirect_map: PathToSourceIndexMap,
     dynamic_import_entry_points: *std.AutoArrayHashMap(Index.Int, void),
+    split_requires: bool,
     /// Files which are Server Component Boundaries
     scb_bitset: bun.bit_set.DynamicBitSetUnmanaged?,
     scb_list: ServerComponentBoundary.List.Slice,
@@ -301,7 +302,7 @@ struct ReachableFileVisitor {
                         v.additional_files_needed_outside_css.set(import_record.source_index.get());
                     }
 
-                    v.visit(import_record.source_index, check_dynamic_imports && import_record.kind == .dynamic, check_dynamic_imports);
+                    v.visit(import_record.source_index, check_dynamic_imports && (import_record.kind == .dynamic || (v.split_requires && import_record.kind == .require)), check_dynamic_imports);
                 }
             }
 
@@ -616,6 +617,7 @@ pub struct BundleV2 {
             all_urls_for_css: all_urls_for_css,
             redirect_map: _.pathToSourceIndexMap(_.transpiler.options.target).*,
             dynamic_import_entry_points: &_.dynamic_import_entry_points,
+            split_requires: _.transpiler.options.target.isBun() && _.transpiler.options.code_splitting && _.transpiler.options.output_format == .esm,
             scb_bitset: scb_bitset,
             scb_list: if (scb_bitset != null)
                 _.graph.server_component_boundaries.slice()
@@ -1264,6 +1266,7 @@ pub struct BundleV2 {
         bundle.linker.options.target = transpiler.options.target;
         bundle.linker.options.output_format = transpiler.options.output_format;
         bundle.linker.options.generate_bytecode_cache = transpiler.options.bytecode;
+        bundle.linker.options.bytecode_depth = transpiler.options.bytecode_depth;
         bundle.linker.options.compile = transpiler.options.compile;
         bundle.linker.options.metafile = transpiler.options.metafile;
         bundle.linker.options.metafile_json_path = transpiler.options.metafile_json_path;
@@ -1843,11 +1846,10 @@ pub struct BundleV2 {
             return error.BuildFailed;
         }
 
-        bundle.enqueueEntryPoints(.normal, bundle.transpiler.options.entry_points)?;
-
-        if (bundle.transpiler.log.hasErrors()) {
-            return error.BuildFailed;
-        }
+        bundle.enqueueEntryPoints(.normal, bundle.transpiler.options.entry_points) catch e => {
+            bundle.waitForParse();
+            return e;
+        };
 
         bundle.waitForParse();
 
@@ -2171,6 +2173,11 @@ pub struct BundleV2 {
         const log = bundle.transpiler.log;
 
         // TODO: watcher
+
+        if (load.called_defer && bundle.graph.deferred_pending > 0) {
+            bundle.graph.deferred_pending -= 1;
+            bundle.incrementScanCounter();
+        }
 
         switch (load.value.consume()) {
             .no_match => {
@@ -3308,8 +3315,6 @@ pub struct BundleV2 {
                 }
 
                 if (strings.hasPrefixComptime(import_record.path.text, "bun:")) {
-                    import_record.path = Fs.Path.init(import_record.path.text["bun:".len..]);
-                    import_record.path.namespace = "bun";
                     import_record.source_index = Index.invalid;
                     import_record.flags.is_external_without_side_effects = true;
 

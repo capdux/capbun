@@ -196,7 +196,7 @@ pub fn transitionToExec(self: *Subshell) Yield {
 
 pub fn childDone(self: *Subshell, child_ptr: ChildPtr, exit_code: ExitCode) Yield {
         self.exit_code = exit_code;
-        if ((child_ptr.ptr.is(Expansion) and (exit_code != 0))) {
+        if (child_ptr.ptr.is(Expansion)) {
             if ((exit_code != 0)) {
                 const e = self.state.expanding_redirect.expansion.state.err;
                 var _e_guard = AllocDeinitConstPtrGuard(@TypeOf(e)){ .ptr = (blk: {
@@ -207,6 +207,7 @@ pub fn childDone(self: *Subshell, child_ptr: ChildPtr, exit_code: ExitCode) Yiel
                 var ___e_guard_moved = false; _ = &___e_guard_moved;
                 defer if (!___e_guard_moved) { ___e_guard_moved = true; const __T = @TypeOf(_e_guard); if (@typeInfo(__T) == .optional) { if (_e_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _e_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _e_guard; _drop_val.__cp_deinit(); } };
                 _ = self.state.expanding_redirect.expansion.deinit();
+                self.state = .wait_write_err;
                 return self.writeFailingError("{f}\n", .{ e });
             }
             _ = child_ptr.deinit();

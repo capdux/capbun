@@ -823,7 +823,7 @@ pub struct FormatValidIdentifier {
         if (!needs_gap) {
             // Are there any non-alphanumeric chars at all?
             while (iterator.next(&cursor)) {
-                if (!js_lexer.isIdentifierContinue(cursor.c) || cursor.width > 1) {
+                if (!js_lexer.isIdentifierContinue(cursor.c)) {
                     needs_gap = true;
                     start_i = cursor.i;
                     break;
@@ -845,7 +845,7 @@ pub struct FormatValidIdentifier {
             cursor = strings.CodepointIterator.Cursor{};
 
             while (iterator.next(&cursor)) {
-                if (js_lexer.isIdentifierContinue(cursor.c) && cursor.width == 1) {
+                if (js_lexer.isIdentifierContinue(cursor.c)) {
                     if (needs_gap) {
                         writer.writeAll("_")?;
                         needs_gap = false;
@@ -2077,22 +2077,46 @@ pub fn outOfRange(value: auto, options: OutOfRangeOptions): OutOfRangeFormatter(
     return { value: value, min: options.min, max: options.max, field_name: options.field_name, msg: options.msg };
 }
 
+pub struct TruncatedHash32WithWidthData {
+    int: u64,
+    width: u8,
+}
+
 pub fn truncatedHash32(int: u64): std.fmt.Alt(u64, truncatedHash32Impl) {
     return { data: int };
 }
 
+pub fn truncatedHash32WithWidth(int: u64, width: u8): std.fmt.Alt(TruncatedHash32WithWidthData, truncatedHash32WithWidthImpl) {
+    return { data: { int: int, width: width } };
+}
+
 fn truncatedHash32Impl(int: u64, writer: *std.Io.Writer): ! {
-    const in_bytes = std.mem.asBytes(&int);
+    truncatedHash32WithWidthImpl({ int: int, width: 8 }, writer)?;
+}
+
+fn truncatedHash32WithWidthImpl(data: TruncatedHash32WithWidthData, writer: *std.Io.Writer): ! {
+    const in_bytes = std.mem.asBytes(&data.int);
     const chars = "0123456789abcdefghjkmnpqrstvwxyz";
-    const out_bytes: [8]u8 = [
-        chars[in_bytes[0] & 31],
-        chars[in_bytes[1] & 31],
-        chars[in_bytes[2] & 31],
-        chars[in_bytes[3] & 31],
-        chars[in_bytes[4] & 31],
-        chars[in_bytes[5] & 31],
-        chars[in_bytes[6] & 31],
-        chars[in_bytes[7] & 31],
-    ];
-    writer.writeAll(&out_bytes)?;
+    let out_bytes: [13]u8 = undefined;
+    for (i of 0..8) {
+        out_bytes[i] = chars[in_bytes[i] & 31];
+    }
+    const clamped_width = @min(data.width, 13);
+    if (clamped_width > 8) {
+        const extra: u32 =
+            (@as(u32, in_bytes[0] >> 5)) |
+            (@as(u32, in_bytes[1] >> 5) << 3) |
+            (@as(u32, in_bytes[2] >> 5) << 6) |
+            (@as(u32, in_bytes[3] >> 5) << 9) |
+            (@as(u32, in_bytes[4] >> 5) << 12) |
+            (@as(u32, in_bytes[5] >> 5) << 15) |
+            (@as(u32, in_bytes[6] >> 5) << 18) |
+            (@as(u32, in_bytes[7] >> 5) << 21);
+        out_bytes[8] = chars[@as(usize, (extra >> 0) & 31)];
+        out_bytes[9] = chars[@as(usize, (extra >> 5) & 31)];
+        out_bytes[10] = chars[@as(usize, (extra >> 10) & 31)];
+        out_bytes[11] = chars[@as(usize, (extra >> 15) & 31)];
+        out_bytes[12] = chars[@as(usize, (extra >> 20) & 31)];
+    }
+    writer.writeAll(out_bytes[0..clamped_width])?;
 }

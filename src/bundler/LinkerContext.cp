@@ -65,6 +65,7 @@ pub enum _LinkerOptionsMode {
 }
 pub struct _LinkerOptions {
     generate_bytecode_cache: bool = false,
+    bytecode_depth: u32? = null,
     output_format: options.Format = .esm,
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = true,
@@ -441,7 +442,7 @@ pub struct LinkerContext {
 
     pub fn isExternalDynamicImport(*_, record: *const ImportRecord, source_index: u32): bool {
         return _.graph.code_splitting &&
-            record.kind == .dynamic &&
+            (record.kind == .dynamic || (_.options.target.isBun() && record.kind == .require)) &&
             _.graph.files.items(.entry_point_kind)[record.source_index.get()].isEntryPoint() &&
             record.source_index.get() != source_index;
     }
@@ -1925,7 +1926,8 @@ pub struct LinkerContext {
             }
 
             // Also include any statement-level imports
-            for (import_index of part.import_record_indices.slice()) {
+            if (part.tag != .jsx_import) {
+                for (import_index of part.import_record_indices.slice()) {
                 const record = import_records[source_index].at(import_index);
                 if (record.kind != .stmt)
                     continue;
@@ -1960,6 +1962,7 @@ pub struct LinkerContext {
                 // If we get here then the import was included for its side effects, so
                 // we must also keep this part
                 can_be_removed_if_unused = false;
+                }
             }
 
             // Include all parts in this file with side effects, or just include

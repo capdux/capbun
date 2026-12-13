@@ -169,6 +169,7 @@ pub const Opts = struct {
 
 pub const ShellLsTask = struct {
     ls: *Ls,
+    has_pending_activity: *std.atomic.Value(u32),
     opts: Opts,
     print_directory: bool = false,
     owned_string: bool,
@@ -193,9 +194,11 @@ pub fn create(ls: *Ls, opts: Opts, task_count: *std.atomic.Value(usize), cwd: bu
             if (owned_string) {
                 _ = ls.alloc_scope.assertInScope(path);
             }
+            const has_pending_activity = (&ls.bltn().parentCmdMut().base.interpreter.has_pending_activity);
             var task = bun.handleOom(ls.alloc_scope.allocator().create(ShellLsTask));
             _ = &task;
-            task.* = ShellLsTask{ .ls = ls, .opts = opts, .cwd = cwd, .concurrent_task = jsc.EventLoopTask.fromEventLoop(event_loop), .event_loop = event_loop, .poster = poster, .task_count = task_count, .path = path, .output = std.array_list.Managed(u8).init(ls.alloc_scope.allocator()), .owned_string = owned_string };
+            task.* = ShellLsTask{ .ls = ls, .has_pending_activity = has_pending_activity, .opts = opts, .cwd = cwd, .concurrent_task = jsc.EventLoopTask.fromEventLoop(event_loop), .event_loop = event_loop, .poster = poster, .task_count = task_count, .path = path, .output = std.array_list.Managed(u8).init(ls.alloc_scope.allocator()), .owned_string = owned_string };
+            _ = Interpreter.incrPendingActivityFlag(has_pending_activity);
             return task;
     }
 
@@ -669,6 +672,12 @@ pub fn onIOWriterChunk(self: *Ls, _: usize, e: ?jsc.SystemError) Yield {
 
 pub fn onShellLsTaskDone(self: *Ls, task: *ShellLsTask) void {
         self.state.exec.tasks_done = (self.state.exec.tasks_done + 1);
+        const has_pending_activity = task.has_pending_activity;
+        if (self.bltn().parentCmd().base.interpreter.flags.failed) {
+            _ = task.deinit();
+            _ = Interpreter.decrPendingActivityFlag(has_pending_activity);
+            return;
+        }
         var output = task.takeOutput();
         _ = &output;
         _ = self.alloc_scope.leakSlice(output.items);
@@ -691,12 +700,14 @@ pub fn onShellLsTaskDone(self: *Ls, task: *ShellLsTask) void {
             }
             task.err = null;
             _ = task.deinit();
+            _ = Interpreter.decrPendingActivityFlag(has_pending_activity);
             var y_err = output_task.start(error_string);
             _ = &y_err;
             _ = y_err.run();
             return;
         }
         _ = task.deinit();
+        _ = Interpreter.decrPendingActivityFlag(has_pending_activity);
         var y_ok = output_task.start(null);
         _ = &y_ok;
         _ = y_ok.run();

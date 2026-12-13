@@ -4,8 +4,8 @@ pub type BytecodeResult = [[]const u8, *CachedBytecode];
 type OptU8Ptr = ([*]u8)?;
 
 @c {
-    fn generateCachedModuleByteCodeFromSourceCode(sourceProviderURL: *bun.String, input_code: [*]const u8, inputSourceCodeSize: usize, outputByteCode: *OptU8Ptr, outputByteCodeSize: *usize, cached_bytecode: *(*CachedBytecode)?): bool;
-    fn generateCachedCommonJSProgramByteCodeFromSourceCode(sourceProviderURL: *bun.String, input_code: [*]const u8, inputSourceCodeSize: usize, outputByteCode: *OptU8Ptr, outputByteCodeSize: *usize, cached_bytecode: *(*CachedBytecode)?): bool;
+    fn generateCachedModuleByteCodeFromSourceCode(sourceProviderURL: *bun.String, input_code: [*]const u8, inputSourceCodeSize: usize, outputByteCode: *OptU8Ptr, outputByteCodeSize: *usize, cached_bytecode: *(*CachedBytecode)?, has_bytecode_depth: bool, bytecode_depth: u32): bool;
+    fn generateCachedCommonJSProgramByteCodeFromSourceCode(sourceProviderURL: *bun.String, input_code: [*]const u8, inputSourceCodeSize: usize, outputByteCode: *OptU8Ptr, outputByteCodeSize: *usize, cached_bytecode: *(*CachedBytecode)?, has_bytecode_depth: bool, bytecode_depth: u32): bool;
     fn CachedBytecode__deref(ptr: *CachedBytecode);
 }
 
@@ -25,23 +25,23 @@ fn vtableFree(ctx: *!, buf: []u8, alignment: std.mem.Alignment, ret_addr: usize)
 }
 
 @opaque pub struct CachedBytecode {
-    static fn generateForESM(sourceProviderURL: *bun.String, input: []const u8): BytecodeResult? {
+    static fn generateForESM(sourceProviderURL: *bun.String, input: []const u8, bytecode_depth: u32?): BytecodeResult? {
         let bytecode_ptr: (*CachedBytecode)? = null;
 
         let input_code_size: usize = 0;
         let input_code_ptr: ([*]u8)? = null;
-        if (generateCachedModuleByteCodeFromSourceCode(sourceProviderURL, input.ptr, input.len, &input_code_ptr, &input_code_size, &bytecode_ptr)) {
+        if (generateCachedModuleByteCodeFromSourceCode(sourceProviderURL, input.ptr, input.len, &input_code_ptr, &input_code_size, &bytecode_ptr, bytecode_depth != null, bytecode_depth ?? 0)) {
             return .{ input_code_ptr.?[0..input_code_size], bytecode_ptr.? };
         }
 
         return null;
     }
 
-    static fn generateForCJS(sourceProviderURL: *bun.String, input: []const u8): BytecodeResult? {
+    static fn generateForCJS(sourceProviderURL: *bun.String, input: []const u8, bytecode_depth: u32?): BytecodeResult? {
         let bytecode_ptr: (*CachedBytecode)? = null;
         let input_code_size: usize = 0;
         let input_code_ptr: ([*]u8)? = null;
-        if (generateCachedCommonJSProgramByteCodeFromSourceCode(sourceProviderURL, input.ptr, input.len, &input_code_ptr, &input_code_size, &bytecode_ptr)) {
+        if (generateCachedCommonJSProgramByteCodeFromSourceCode(sourceProviderURL, input.ptr, input.len, &input_code_ptr, &input_code_size, &bytecode_ptr, bytecode_depth != null, bytecode_depth ?? 0)) {
             return .{ input_code_ptr.?[0..input_code_size], bytecode_ptr.? };
         }
 
@@ -52,10 +52,10 @@ fn vtableFree(ctx: *!, buf: []u8, alignment: std.mem.Alignment, ret_addr: usize)
         return CachedBytecode__deref(_);
     }
 
-    static fn generate(format: bun.options.Format, input: []const u8, source_provider_url: *bun.String): BytecodeResult? {
+    static fn generate(format: bun.options.Format, input: []const u8, source_provider_url: *bun.String, bytecode_depth: u32?): BytecodeResult? {
         return switch (format) {
-            .esm => generateForESM(source_provider_url, input),
-            .cjs => generateForCJS(source_provider_url, input),
+            .esm => generateForESM(source_provider_url, input, bytecode_depth),
+            .cjs => generateForCJS(source_provider_url, input, bytecode_depth),
             else => null,
         };
     }

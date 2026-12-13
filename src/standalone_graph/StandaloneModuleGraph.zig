@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
@@ -195,8 +197,8 @@ pub const CompileResultError = union(enum) {
     pub fn has(s: []const u8) bool { if (comptime @typeInfo(@This()).@"union".tag_type) |TagType| { return std.meta.stringToEnum(TagType, s) != null; } return false; }
     pub fn name(self: @This()) []const u8 { return @tagName(self); }
 
-pub fn slice(self: CompileResultError) []const u8 {
-            return (switch (self) {
+pub fn slice(self: *const CompileResultError) []const u8 {
+            return (switch (self.*) {
 .message => |msg| msg,
 .reason => |r| r.message(),
 });
@@ -922,8 +924,8 @@ pub fn inject(bytes: []const u8, self_exe: [:0]const u8, inject_options: InjectO
                 _ = strings.copyU8IntoU16((&out_buf), zname);
                 out_buf[cp_cast_int(usize, zname.len)] = 0;
                 const out_path = out_buf[0..zname.len :0];
-                _ = (blk_catch_1: { break :blk_catch_1 ((bun.copyFile(in_path, out_path).unwrap()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to copy bun executable into temporary file: {s}", .{ @errorName(e) });
-                return bun.invalid_fd; }); });
+                if (bun.copyFile(in_path, out_path).unwrap()) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to copy bun executable into temporary file: {s}", .{ @errorName(e) });
+                return bun.invalid_fd; }
                 const file = (blk_catch_2: { break :blk_catch_2 ((bun.sys.openFileAtWindows(bun.invalid_fd, out_path, .{ .access_mask = (((w.SYNCHRONIZE | w.GENERIC_WRITE) | w.GENERIC_READ) | w.DELETE), .disposition = w.FILE_OPEN, .options = (w.FILE_SYNCHRONOUS_IO_NONALERT | w.FILE_OPEN_REPARSE_POINT) }).unwrap()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to open temporary file to copy bun into\n{}", .{ e });
                 return bun.invalid_fd; }); });
                 break :brk file;
@@ -1009,9 +1011,9 @@ else => {
             _ = &_guard_self_fd;
             var ___guard_self_fd_moved = false; _ = &___guard_self_fd_moved;
             defer if (!___guard_self_fd_moved) { ___guard_self_fd_moved = true; const __T = @TypeOf(_guard_self_fd); if (@typeInfo(__T) == .optional) { if (_guard_self_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_self_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_self_fd; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_4: { break :blk_catch_4 ((bun.copyFile(self_fd, fd).unwrap()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to copy bun executable into temporary file: {s}", .{ @errorName(e) });
+            if (bun.copyFile(self_fd, fd).unwrap()) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to copy bun executable into temporary file: {s}", .{ @errorName(e) });
             _ = cleanupTempFile(zname, fd);
-            return bun.invalid_fd; }); });
+            return bun.invalid_fd; }
             break :brk fd;
 };
             switch (target.os) {
@@ -1036,9 +1038,13 @@ var input_result = bun.sys.File.readToEnd(.{ .handle = cloned_executable_fd }, b
             _ = &_guard_macho;
             var ___guard_macho_moved = false; _ = &___guard_macho_moved;
             defer if (!___guard_macho_moved) { ___guard_macho_moved = true; const __T = @TypeOf(_guard_macho); if (@typeInfo(__T) == .optional) { if (_guard_macho) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_macho.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_macho; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_6: { break :blk_catch_6 ((macho_file.writeSection(bytes)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error writing standalone module graph: {}", .{ e });
+            if (macho_file.writeSection(bytes)) |_| {} else |e| { _ = &e; if (((e == error.ExecutableTooLarge) or (e == error.OffsetOverflow))) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> executable would exceed 4 GiB", .{});
+            } else {
+                _ = Output.prettyErrorln("Error writing standalone module graph: {}", .{ e });
+            }
             _ = cleanupTempFile(zname, cloned_executable_fd);
-            return bun.invalid_fd; }); });
+            return bun.invalid_fd; }
             switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
 .err => |e| {
 _ = Output.prettyErrorln("Error seeking to start of temporary file: {f}", .{ e });
@@ -1056,12 +1062,16 @@ else => {
             _ = &buffer;
             var buffered_writer = writer.adaptToNewApi((&buffer));
             _ = &buffered_writer;
-            const written_len = (blk_catch_7: { break :blk_catch_7 ((macho_file.buildAndSign((&buffered_writer.new_interface))) catch |e| { _ = &e; _ = Output.prettyErrorln("Error writing standalone module graph: {}", .{ e });
+            const written_len = (blk_catch_7: { break :blk_catch_7 ((macho_file.buildAndSign((&buffered_writer.new_interface))) catch |e| { _ = &e; if (((e == error.ExecutableTooLarge) or (e == error.OffsetOverflow))) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> executable would exceed 4 GiB", .{});
+            } else {
+                _ = Output.prettyErrorln("Error writing standalone module graph: {}", .{ e });
+            }
             _ = cleanupTempFile(zname, cloned_executable_fd);
             return bun.invalid_fd; }); });
-            _ = (blk_catch_8: { break :blk_catch_8 ((buffered_writer.new_interface.flush()) catch |e| { _ = &e; _ = Output.prettyErrorln("Error flushing standalone module graph: {}", .{ e });
+            if (buffered_writer.new_interface.flush()) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("Error flushing standalone module graph: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
-            return bun.invalid_fd; }); });
+            return bun.invalid_fd; }
             switch (Syscall.ftruncate(cloned_executable_fd, (if (comptime @typeInfo(@TypeOf(written_len)) == .@"enum") cp_cast_int(i64, @intFromEnum(written_len)) else cp_cast_int(i64, written_len)))) {
 .err => |e| {
 _ = Output.prettyErrorln("Error truncating standalone module graph: {f}", .{ e });
@@ -1099,13 +1109,13 @@ var input_result = bun.sys.File.readToEnd(.{ .handle = cloned_executable_fd }, b
             var ___guard_pe_moved = false; _ = &___guard_pe_moved;
             defer if (!___guard_pe_moved) { ___guard_pe_moved = true; const __T = @TypeOf(_guard_pe); if (@typeInfo(__T) == .optional) { if (_guard_pe) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pe.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pe; _drop_val.__cp_deinit(); } };
             if (inject_options.hide_console) {
-                _ = (blk_catch_10: { break :blk_catch_10 ((pe_file.setSubsystem(bun.pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error setting PE subsystem: {}", .{ e });
+                if (pe_file.setSubsystem(bun.pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("Error setting PE subsystem: {}", .{ e });
                 _ = cleanupTempFile(zname, cloned_executable_fd);
-                return bun.invalid_fd; }); });
+                return bun.invalid_fd; }
             }
-            _ = (blk_catch_11: { break :blk_catch_11 ((pe_file.addBunSection(bytes, .strip_always)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error adding Bun section to PE file: {}", .{ e });
+            if (pe_file.addBunSection(bytes, .strip_always)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("Error adding Bun section to PE file: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
-            return bun.invalid_fd; }); });
+            return bun.invalid_fd; }
             switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
 .err => |e| {
 _ = Output.prettyErrorln("Error seeking to start of temporary file: {f}", .{ e });
@@ -1119,9 +1129,9 @@ else => {
             var file = bun.sys.File{ .handle = cloned_executable_fd };
             _ = &file;
             const writer = file.writer();
-            _ = (blk_catch_12: { break :blk_catch_12 ((pe_file.write(writer)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error writing PE file: {}", .{ e });
+            if (pe_file.write(writer)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("Error writing PE file: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
-            return bun.invalid_fd; }); });
+            return bun.invalid_fd; }
             switch (Syscall.ftruncate(cloned_executable_fd, (if (comptime @typeInfo(@TypeOf(pe_file.len())) == .@"enum") cp_cast_int(i64, @intFromEnum(pe_file.len())) else cp_cast_int(i64, pe_file.len())))) {
 .err => |e| {
 _ = Output.prettyErrorln("Error truncating PE file: {f}", .{ e });
@@ -1159,9 +1169,9 @@ var input_result = bun.sys.File.readToEnd(.{ .handle = cloned_executable_fd }, b
             var ___guard_elf_moved = false; _ = &___guard_elf_moved;
             defer if (!___guard_elf_moved) { ___guard_elf_moved = true; const __T = @TypeOf(_guard_elf); if (@typeInfo(__T) == .optional) { if (_guard_elf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_elf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_elf; _drop_val.__cp_deinit(); } };
             _ = elf_file.normalizeInterpreter();
-            _ = (blk_catch_14: { break :blk_catch_14 ((elf_file.writeBunSection(bytes)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error writing .bun section to ELF: {}", .{ e });
+            if (elf_file.writeBunSection(bytes)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("Error writing .bun section to ELF: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
-            return bun.invalid_fd; }); });
+            return bun.invalid_fd; }
             switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
 .err => |e| {
 _ = Output.prettyErrorln("Error seeking to start of temporary file: {f}", .{ e });
@@ -1252,9 +1262,9 @@ _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write to temporary f
 },
 }
             if ((Environment.isWindows and inject_options.hide_console)) {
-                _ = (blk_catch_16: { break :blk_catch_16 ((bun.windows.editWin32BinarySubsystem(.{ .handle = cloned_executable_fd }, .windows_gui)) catch |e| { _ = &e; _ = Output.err(e, "failed to disable console on executable", &.{});
+                if (bun.windows.editWin32BinarySubsystem(.{ .handle = cloned_executable_fd }, .windows_gui)) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to disable console on executable", &.{});
                 _ = cleanupTempFile(zname, cloned_executable_fd);
-                return bun.invalid_fd; }); });
+                return bun.invalid_fd; }
             }
             if ((Environment.isWindows and ((((((inject_options.icon != null) or (inject_options.title != null)) or (inject_options.publisher != null)) or (inject_options.version != null)) or (inject_options.description != null)) or (inject_options.copyright != null)))) {
                 var zname_buf: bun.OSPathBuffer = undefined;
@@ -1262,9 +1272,9 @@ _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write to temporary f
                 const zname_w = (blk_catch_17: { break :blk_catch_17 ((bun.strings.toWPathNormalized((&zname_buf), zname)) catch |e| { _ = &e; _ = Output.err(e, "failed to resolve executable path", &.{});
                 _ = cleanupTempFile(zname, cloned_executable_fd);
                 return bun.invalid_fd; }); });
-                _ = (blk_catch_18: { break :blk_catch_18 ((bun.windows.rescle.setWindowsMetadata(zname_w.ptr, inject_options.icon, inject_options.title, inject_options.publisher, inject_options.version, inject_options.description, inject_options.copyright)) catch |e| { _ = &e; _ = Output.err(e, "failed to set Windows metadata on executable", &.{});
+                if (bun.windows.rescle.setWindowsMetadata(zname_w.ptr, inject_options.icon, inject_options.title, inject_options.publisher, inject_options.version, inject_options.description, inject_options.copyright)) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to set Windows metadata on executable", &.{});
                 _ = cleanupTempFile(zname, cloned_executable_fd);
-                return bun.invalid_fd; }); });
+                return bun.invalid_fd; }
             }
             return cloned_executable_fd;
     }
@@ -1281,7 +1291,7 @@ pub fn download(allocator: std.mem.Allocator, target: *const CompileTarget, env:
             if (needs_download) {
                 var target_mut = target.*;
                 _ = &target_mut;
-                _ = (blk_catch_19: { break :blk_catch_19 ((target_mut.downloadToPath(env, allocator, dest_z)) catch |e| { _ = &e; if ((e == error.TargetNotFound)) {
+                if (target_mut.downloadToPath(env, allocator, dest_z)) |_| {} else |e| { _ = &e; if ((e == error.TargetNotFound)) {
                     _ = Output.errGeneric("Does this target and version of Bun exist?\n\n404 downloading {} from npm registry", .{ target.* });
                 } else {
                     if ((e == error.NetworkError)) {
@@ -1298,7 +1308,7 @@ pub fn download(allocator: std.mem.Allocator, target: *const CompileTarget, env:
                         }
                     }
                 }
-                return error.DownloadFailed; }); });
+                return error.DownloadFailed; }
             }
             return try allocator.dupeZ(u8, dest_z);
     }
@@ -1329,7 +1339,7 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             _ = &needs_download;
             const dest_z = target.exePath((&exe_path_buf), version_str, env, (&needs_download));
             if (needs_download) {
-                _ = (blk_catch_22: { break :blk_catch_22 ((target.downloadToPath(env, allocator, dest_z)) catch |e| { _ = &e; if ((e == error.TargetNotFound)) {
+                if (target.downloadToPath(env, allocator, dest_z)) |_| {} else |e| { _ = &e; if ((e == error.TargetNotFound)) {
                     return StandaloneCompileResult.failFmt("Target platform '{f}' is not available for download. Check if this version of Bun supports this target.", .{ target });
                 } else {
                     if ((e == error.NetworkError)) {
@@ -1349,7 +1359,7 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
                             }
                         }
                     }
-                } }); });
+                } }
             }
             free_self_exe = true;
             break :blk bun.handleOom(allocator.dupeZ(u8, dest_z));
@@ -1364,6 +1374,9 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             _ = &_guard_fd;
             var ___guard_fd_moved = false; _ = &___guard_fd_moved;
             defer if (!___guard_fd_moved) { ___guard_fd_moved = true; const __T = @TypeOf(_guard_fd); if (@typeInfo(__T) == .optional) { if (_guard_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fd; _drop_val.__cp_deinit(); } };
+            if ((fd == bun.invalid_fd)) {
+                return StandaloneCompileResult.failFmt("failed to write compiled executable", .{});
+            }
             _ = bun.debugAssert((fd.kind == .system));
             if (Environment.isPosix) {
                 _ = Syscall.fchmod(fd, 493);
@@ -1404,7 +1417,7 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
                     }
                 }
                 if (((((((windows_options.icon != null) or (windows_options.title != null)) or (windows_options.publisher != null)) or (windows_options.version != null)) or (windows_options.description != null)) or (windows_options.copyright != null))) {
-                    _ = (blk_catch_25: { break :blk_catch_25 ((bun.windows.rescle.setWindowsMetadata(dest_buf_u16[0..dest_w.len :0].ptr, windows_options.icon, windows_options.title, windows_options.publisher, windows_options.version, windows_options.description, windows_options.copyright)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("Failed to set Windows metadata: {s}", .{ @errorName(e) }); }); });
+                    if (bun.windows.rescle.setWindowsMetadata(dest_buf_u16[0..dest_w.len :0].ptr, windows_options.icon, windows_options.title, windows_options.publisher, windows_options.version, windows_options.description, windows_options.copyright)) |_| {} else |e| { _ = &e; return StandaloneCompileResult.failFmt("Failed to set Windows metadata: {s}", .{ @errorName(e) }); }
                 }
                 return .success;
             }
@@ -1414,14 +1427,14 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             const temp_posix = (blk_catch_27: { break :blk_catch_27 ((std.posix.toPosixPath(temp_location)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("path too long: {s}", .{ @errorName(e) }); }); });
             const outfile_basename = std.fs.path.basename(outfile);
             const outfile_posix = (blk_catch_28: { break :blk_catch_28 ((std.posix.toPosixPath(outfile_basename)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("outfile name too long: {s}", .{ @errorName(e) }); }); });
-            _ = (blk_catch_29: { break :blk_catch_29 ((bun.sys.moveFileZWithHandle(fd, bun.FD.cwd(), bun.sliceTo((&temp_posix), 0), .fromStdDir(root_dir), bun.sliceTo((&outfile_posix), 0))) catch |e| { _ = &e; _ = fd.close();
+            if (bun.sys.moveFileZWithHandle(fd, bun.FD.cwd(), bun.sliceTo((&temp_posix), 0), .fromStdDir(root_dir), bun.sliceTo((&outfile_posix), 0))) |_| {} else |e| { _ = &e; _ = fd.close();
             fd = bun.invalid_fd;
             _ = Syscall.unlink((&temp_posix));
             if (((e == error.IsDir) or (e == error.EISDIR))) {
                 return StandaloneCompileResult.failFmt("{s} is a directory. Please choose a different --outfile or delete the directory", .{ outfile });
             } else {
                 return StandaloneCompileResult.failFmt("failed to rename {s} to {s}: {s}", .{ temp_location, outfile, @errorName(e) });
-            } }); });
+            } }
             return .success;
     }
 
@@ -1533,11 +1546,11 @@ pub fn hintSourcePagesDontNeed() void {
             {
                 const rc = std.c.madvise(@ptrFromInt(start), (end - start), std.posix.MADV.DONTNEED);
                 if ((rc != 0)) {
-                    _ = Output.debugWarn("hintSourcePagesDontNeed: madvise failed errno={d}", .{ (std.c._errno()).* });
+                    _ = scoped_log("hintSourcePagesDontNeed: madvise failed errno={d}", .{ (std.c._errno()).* });
                     return;
                 }
             }
-            _ = Output.debugWarn("hintSourcePagesDontNeed: MADV_DONTNEED {d} bytes", .{ (end - start) });
+            _ = scoped_log("hintSourcePagesDontNeed: MADV_DONTNEED {d} bytes", .{ (end - start) });
     }
 
 pub fn fromBytesAlloc(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: StandaloneOffsets) !*StandaloneModuleGraph {
@@ -1700,6 +1713,7 @@ const OptMutBytes = ?[]u8;
 const w = std.os.windows;
 const Environment = bun.Environment;
 const Output = bun.Output;
+const scoped_log = Output.scoped(.StandaloneModuleGraph, .hidden);
 const SourceMap = bun.SourceMap;
 const StringPointer = bun.StringPointer;
 const Syscall = bun.sys;

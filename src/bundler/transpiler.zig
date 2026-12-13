@@ -265,7 +265,7 @@ pub fn rejectDisabledEntryPoint(transpiler: *Transpiler, resolved: _resolver.Res
                 return resolved;
             }
             if (strings.eqlComptime(resolved.path_pair.primary.namespace, "node")) {
-                _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Cannot use Node.js builtin \"{s}\" as an entry point", .{ entry_point }));
+                _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Cannot use \"{s}\" as an entry point: it resolves to a builtin module", .{ entry_point }));
             } else {
                 _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "\"{s}\" is disabled due to \"browser\" field in package.json (entry point)", .{ entry_point }));
             }
@@ -516,7 +516,7 @@ pub fn buildWithResolveResultEager(transpiler: *Transpiler, resolve_result: _res
                 file_path = client_entry_point.source.path;
             }
             file_path.pretty = ((Linker.relative_paths_list.append(string, transpiler.fs.relativeTo(file_path.text))) catch unreachable);
-            var output_file = options.OutputFile{ .src_path = file_path, .dest_path = (if (transpiler.options.transform_only) file_path.pretty else ""), .loader = loader, .value = undefined, .side = null, .entry_point_index = null, .output_kind = .chunk };
+            var output_file = options.OutputFile{ .src_path = file_path, .dest_path = (if (transpiler.options.transform_only) file_path.pretty else ""), .loader = loader, .value = undefined, .side = null, .entry_point_index = null, .output_kind = (if (transpiler.options.transform_only) .@"entry-point" else .chunk) };
             _ = &output_file;
             switch (loader) {
 .jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => {
@@ -537,10 +537,11 @@ const parse_opts: _ParseOptions = .{ .allocator = transpiler.allocator, .path = 
             const buffer_writer = js_printer.BufferWriter.init(transpiler.allocator);
             var writer = js_printer.BufferPrinter.init(buffer_writer);
             _ = &writer;
-            output_file.size = (switch (transpiler.options.target) {
+            _ = (switch (transpiler.options.target) {
 .browser, .node => try transpiler.print(result, *js_printer.BufferPrinter, (&writer), .esm),
 .bun, .bun_macro, .bake_server_components_ssr => try transpiler.print(result, *js_printer.BufferPrinter, (&writer), .esm_ascii),
 });
+            output_file.size = writer.ctx.written.len;
             (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .buffer = .{ .allocator = transpiler.allocator, .bytes = writer.ctx.written } };
 },
 .dataurl, .base64 => {
@@ -591,6 +592,7 @@ const alloc = transpiler.allocator;
             }
 },
 });
+            output_file.size = result.code.len;
             (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .buffer = .{ .allocator = alloc, .bytes = result.code } };
 },
 .html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .napi => {
@@ -608,6 +610,42 @@ const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
             (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .copy = options.OutputFile.FileOperation{ .pathname = pathname, .dir = output_dir_fd, .is_outdir = true } };
 },
 }
+            if (transpiler.options.transform_only) {
+                const out_ext: []const u8 = (switch (loader) {
+.css => "css",
+.jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => "js",
+else => (if ((((if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).ext.len > 0) and ((if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).ext[0] == 46))) (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).ext[1..] else (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).ext),
+});
+                const naming = (if ((transpiler.options.entry_naming.len > 0)) transpiler.options.entry_naming else "[dir]/[name].[ext]");
+                var template = options.PathTemplate{ .data = naming, .placeholder = .{ .name = (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).base, .ext = out_ext } };
+                _ = &template;
+                if (strings.contains(naming, "[target]")) {
+                    template.placeholder.target = (switch (transpiler.options.target) {
+.browser => "browser",
+.bun => "bun",
+.node => "node",
+.bun_macro => "macro",
+.bake_server_components_ssr => "ssr",
+});
+                }
+                if (strings.contains(naming, "[dir]")) {
+                    const root_dir_path = (if ((transpiler.options.root_dir.len > 0)) transpiler.options.root_dir else transpiler.fs.top_level_dir);
+                    const dir_str = (if (((if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).dir.len > 0)) (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else file_path.name).dir else ".");
+                    const rel_dir = try bun.path.relativeAlloc(transpiler.allocator, root_dir_path, dir_str);
+                    template.placeholder.dir = rel_dir;
+                }
+                if (strings.contains(naming, "[hash]")) {
+                    var hasher = std.hash.XxHash64.init(0);
+                    _ = &hasher;
+                    const hash_bytes = (if (((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) == .buffer)) (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes else file_path.text);
+                    _ = hasher.update(std.mem.asBytes((&hash_bytes.len)));
+                    _ = hasher.update(hash_bytes);
+                    template.placeholder.hash = hasher.final();
+                }
+                const formatted = try std.fmt.allocPrint(transpiler.allocator, "{f}", .{ template });
+                _ = bun.path.platformToPosixInPlace(u8, formatted);
+                output_file.dest_path = formatted;
+            }
             return output_file;
     }
 
@@ -1011,6 +1049,44 @@ pub fn transform(transpiler: *Transpiler, allocator: std.mem.Allocator, log: *lo
             }
             if ((FeatureFlags.tracing and transpiler.options.log.level.atLeast(.info))) {
                 _ = Output.prettyErrorln("<r><d>\n---Tracing---\nResolve time:      {d}\nParsing time:      {d}\n---Tracing--\n\n<r>", .{ transpiler.resolver.elapsed, transpiler.elapsed });
+            }
+            if ((transpiler.options.transform_only and (transpiler.output_files.items.len > 1))) {
+                var path_map = bun.StringArrayHashMap(std.array_list.Managed(usize)).init(allocator);
+                _ = &path_map;
+                var has_duplicates = false;
+                _ = &has_duplicates;
+                var i: usize = 0;
+                _ = &i;
+                while ((i < transpiler.output_files.items.len)) : (i = (i + 1)) {
+                    const dest = transpiler.output_files.items[@as(usize, @intCast(i))].dest_path;
+                    const gop = try path_map.getOrPut(dest);
+                    if ((!gop.found_existing)) {
+                        gop.value_ptr.* = std.array_list.Managed(usize).init(allocator);
+                    } else {
+                        has_duplicates = true;
+                    }
+                    _ = try gop.value_ptr.append(i);
+                }
+                if (has_duplicates) {
+                    var msg_buf = std.array_list.Managed(u8).init(allocator);
+                    _ = &msg_buf;
+                    const writer = msg_buf.writer();
+                    _ = try writer.writeAll("Multiple files share the same output path\n");
+                    var it = path_map.iterator();
+                    _ = &it;
+                    while (it.next()) |entry| {
+                        if ((entry.value_ptr.items.len > 1)) {
+                            _ = try std.fmt.format(writer, "  {s}:\n", .{ entry.key_ptr.* });
+                            for (entry.value_ptr.items) |idx| {
+                                _ = &idx;
+                                _ = try std.fmt.format(writer, "    from input {s}\n", .{ transpiler.output_files.items[@as(usize, @intCast(idx))].src_path.pretty });
+                            }
+                        }
+                    }
+                    _ = try log.addError(null, logger.Loc.Empty, msg_buf.items);
+                    const naming_str = (if ((transpiler.options.entry_naming.len > 0)) transpiler.options.entry_naming else "[dir]/[name].[ext]");
+                    _ = try log.addMsg(.{ .kind = .note, .data = .{ .text = try std.fmt.allocPrint(allocator, "entry naming is '{s}', consider adding '[hash]' to make filenames unique", .{ naming_str }) } });
+                }
             }
             var final_result = try options.TransformResult.init(try allocator.dupe(u8, transpiler.result.outbase), try transpiler.output_files.toOwnedSlice(), log, allocator);
             _ = &final_result;

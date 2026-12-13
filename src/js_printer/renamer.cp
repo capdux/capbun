@@ -368,7 +368,7 @@ pub struct MinifyRenamer {
                 // with a "#" character.
                 switch (comptime ns) {
                     .default => {
-                        while (_.reserved_names.contains(name_buf.items)) {
+                        while (_.reserved_names.contains(name_buf.items) || std.mem.eql(u8, name_buf.items, "$")) {
                             name_minifier.numberToMinifiedName(&name_buf, next_name)?;
                             next_name += 1;
                         }

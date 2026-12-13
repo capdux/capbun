@@ -787,15 +787,19 @@ pub fn parse(base_: []const u8, extname: []const u8, entry: *Fs.FileSystem.Entry
                 } else {
                     var parts: [2][]const u8 = .{ entry.dir, entry.base() };
                     _ = &parts;
-                    abs_path_str = FileSystem.instance.absBuf((&parts), route_file_buf);
+                    abs_path_str = ((FileSystem.instance.absBufChecked((&parts), route_file_buf[0..(route_file_buf.len - 1)])) orelse (""));
+                    if ((abs_path_str.len == 0)) {
+                        _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "ENAMETOOLONG opening route: {s}/{s}", .{ entry.dir, entry.base() })) catch unreachable;
+                        return null;
+                    }
                     route_file_buf[cp_cast_int(usize, abs_path_str.len)] = 0;
                     const buf = route_file_buf[0..abs_path_str.len :0];
-                    file_guard.file = (blk_catch_20: { break :blk_catch_20 ((std.fs.openFileAbsoluteZ(buf, .{ .mode = .read_only })) catch |e| { _ = &e; _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} opening route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable;
+                    file_guard.file = (blk_catch_21: { break :blk_catch_21 ((std.fs.openFileAbsoluteZ(buf, .{ .mode = .read_only })) catch |e| { _ = &e; _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} opening route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable;
                     return null; }); });
                     file_guard.active = true;
                     _ = FileSystem.setMaxFd(file_guard.file.handle);
                 }
-                const _abs = (blk_catch_22: { break :blk_catch_22 ((bun.getFdPath(FD.fromStdFile(file_guard.file), route_file_buf)) catch |e| { _ = &e; _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} resolving route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable;
+                const _abs = (blk_catch_23: { break :blk_catch_23 ((bun.getFdPath(FD.fromStdFile(file_guard.file), route_file_buf)) catch |e| { _ = &e; _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} resolving route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable;
                 return null; }); });
                 abs_path_str = ((FileSystem.DirnameStore.instance.append(@TypeOf(_abs), _abs)) catch unreachable);
                 entry.abs_path = PathString.init(abs_path_str);
@@ -968,7 +972,7 @@ if (comptime allow_optional_catch_all) {
 pub fn validate(input: []const u8, allocator: std.mem.Allocator, log: *Logger.Log) ?ValidationResult {
             if (CodepointIterator.needsUTF8Decoding(input)) {
                 const source: Logger.Source = Logger.Source.initEmptyFile(input);
-                if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route name must be plaintext", .{})) |_| {} else |__ce_32| { _ = &__ce_32;  }
+                if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route name must be plaintext", .{})) |_| {} else |__ce_33| { _ = &__ce_33;  }
                 return null;
             }
             var count: u16 = 0;
@@ -980,24 +984,24 @@ pub fn validate(input: []const u8, allocator: std.mem.Allocator, log: *Logger.Lo
             _ = &kind;
             const end = (if (comptime @typeInfo(@TypeOf((input.len - 1))) == .@"enum") cp_cast_int(u32, @intFromEnum((input.len - 1))) else cp_cast_int(u32, (input.len - 1)));
             while ((offset < end)) {
-                const pattern: Pattern = (blk_catch_33: { break :blk_catch_33 ((Pattern.initUnhashed(input, offset)) catch |e| { _ = &e; const source: Logger.Source = Logger.Source.initEmptyFile(input);
+                const pattern: Pattern = (blk_catch_34: { break :blk_catch_34 ((Pattern.initUnhashed(input, offset)) catch |e| { _ = &e; const source: Logger.Source = Logger.Source.initEmptyFile(input);
                 if ((e == error.CatchAllMustBeAtTheEnd)) {
-                    if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Catch-all route must be at the end of the path", .{})) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                    if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Catch-all route must be at the end of the path", .{})) |_| {} else |__ce_35| { _ = &__ce_35;  }
                 } else {
                     if ((e == error.InvalidCatchAllRoute)) {
-                        if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid catch-all route, e.g. should be [...param]", .{})) |_| {} else |__ce_35| { _ = &__ce_35;  }
+                        if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid catch-all route, e.g. should be [...param]", .{})) |_| {} else |__ce_36| { _ = &__ce_36;  }
                     } else {
                         if ((e == error.InvalidOptionalCatchAllRoute)) {
-                            if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid optional catch-all route, e.g. should be [[...param]]", .{})) |_| {} else |__ce_36| { _ = &__ce_36;  }
+                            if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid optional catch-all route, e.g. should be [[...param]]", .{})) |_| {} else |__ce_37| { _ = &__ce_37;  }
                         } else {
                             if ((e == error.InvalidRoutePattern)) {
-                                if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid dynamic route", .{})) |_| {} else |__ce_37| { _ = &__ce_37;  }
+                                if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid dynamic route", .{})) |_| {} else |__ce_38| { _ = &__ce_38;  }
                             } else {
                                 if ((e == error.MissingParamName)) {
-                                    if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a parameter name, e.g. [param]", .{})) |_| {} else |__ce_38| { _ = &__ce_38;  }
+                                    if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a parameter name, e.g. [param]", .{})) |_| {} else |__ce_39| { _ = &__ce_39;  }
                                 } else {
                                     if ((e == error.PatternMissingClosingBracket)) {
-                                        if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a closing bracket]", .{})) |_| {} else |__ce_39| { _ = &__ce_39;  }
+                                        if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a closing bracket]", .{})) |_| {} else |__ce_40| { _ = &__ce_40;  }
                                     }
                                 }
                             }

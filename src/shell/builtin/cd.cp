@@ -45,38 +45,38 @@ struct DerefGuard<T> {
             return _.writeStderrNonBlocking("too many arguments\n", .{});
         }
 
-        if (args.len == 1) {
+        if (args.len == 0) {
+            const homedir = _.bltn().parentCmd().base.shell.getHomedir();
+            const _guard_home = DerefGuard<@TypeOf(homedir)>{ val: homedir };
+            const home_slice = homedir.slice();
+            if (home_slice.len == 0) {
+                return _.writeStderrNonBlocking("HOME not set\n", .{});
+            }
+            switch (_.bltn().parentCmd().base.shell.changeCwd(_.bltn().parentCmd().base.interpreter, home_slice)) {
+                .result => {},
+                .err e => {
+                    return _.handleChangeCwdErr(e, home_slice);
+                },
+            }
+        } else if (args.len == 1) {
             const first_arg = args[0][0..std.mem.len(args[0]) :0];
-            switch (first_arg[0]) {
-                '-' => {
-                    switch (_.bltn().parentCmd().base.shell.changePrevCwd(_.bltn().parentCmd().base.interpreter)) {
-                        .result => {},
-                        .err e => {
-                            return _.handleChangeCwdErr(
-                                e,
-                                _.bltn().parentCmd().base.shell.prevCwdZ(),
-                            );
-                        },
-                    }
-                },
-                '~' => {
-                    const homedir = _.bltn().parentCmd().base.shell.getHomedir();
-                    homedir.deref();
-                    switch (_.bltn().parentCmd().base.shell.changeCwd(_.bltn().parentCmd().base.interpreter, homedir.slice())) {
-                        .result => {},
-                        .err e => {
-                            return _.handleChangeCwdErr(e, homedir.slice());
-                        },
-                    }
-                },
-                else => {
-                    switch (_.bltn().parentCmd().base.shell.changeCwd(_.bltn().parentCmd().base.interpreter, first_arg)) {
-                        .result => {},
-                        .err e => {
-                            return _.handleChangeCwdErr(e, first_arg);
-                        },
-                    }
-                },
+            if (std.mem.eql(u8, first_arg, "-")) {
+                switch (_.bltn().parentCmd().base.shell.changePrevCwd(_.bltn().parentCmd().base.interpreter)) {
+                    .result => {},
+                    .err e => {
+                        return _.handleChangeCwdErr(
+                            e,
+                            _.bltn().parentCmd().base.shell.prevCwdZ(),
+                        );
+                    },
+                }
+            } else {
+                switch (_.bltn().parentCmd().base.shell.changeCwd(_.bltn().parentCmd().base.interpreter, first_arg)) {
+                    .result => {},
+                    .err e => {
+                        return _.handleChangeCwdErr(e, first_arg);
+                    },
+                }
             }
         }
 

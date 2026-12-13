@@ -143,7 +143,7 @@ beforeAll(async () => {
     const server = Bun.serve({ port: 0, fetch: () => new Response("ok") });
     server.stop(true);
   })();
-  await drainServerWrappers(1);
+  await drainServerWrappers(0);
   serverWrapperBaseline = liveServerWrappers();
 });
 

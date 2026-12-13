@@ -59,10 +59,8 @@ pub struct Shifter {
         const range_max = _.linkedit_fileoff + _.linkedit_filesize;
         if (value < range_min) return err.OffsetOutOfRange;
         if (value > range_max) return err.OffsetOutOfRange;
-        if (value > std.math.maxInt(u64) - _.amount) {
-            return err.OffsetOverflow;
-        }
-        return @as(u32, @intCast(value + _.amount));
+        const shifted = std.math.add(u64, value, _.amount) catch return err.OffsetOverflow;
+        return std.math.cast(u32, shifted) ?? return err.OffsetOverflow;
     }
 }
 
@@ -200,6 +198,13 @@ pub struct MachoSigner {
 
         const sig_structure_size = super_blob_header_size + blob_index_size + code_dir_length;
         bun.debugAssert(sig_structure_size == MachoSigner.computeSignatureSize(_.sig_off as u64));
+        if (_.sig_off > std.math.maxInt(u32) ||
+            sig_structure_size > std.math.maxInt(u32) ||
+            code_dir_length > std.math.maxInt(u32) ||
+            total_pages > std.math.maxInt(u32))
+        {
+            return err.ExecutableTooLarge;
+        }
         const total_sig_size = alignSize(sig_structure_size as u64, PAGE_SIZE as u64) as usize;
 
         const super_blob = SuperBlob{
@@ -397,11 +402,48 @@ pub struct MachoFile {
         const size_diff: u64 = std.math.sub(u64, aligned_size, original_segsize) catch return err.InvalidObject;
         const num_of_new_pages = @divExact(size_diff, PAGE_SIZE);
 
-        _.data.ensureUnusedCapacity(std.math.cast(usize, size_diff + num_of_new_pages * HASH_SIZE) ?? return err.OffsetOutOfRange)?;
-
         const linkedit_idx = linkedit_seg_idx ?? return err.MissingLinkeditSegment;
 
+        const cs_sz: usize = @sizeOf(macho.linkedit_data_command);
         let sig_size: usize = 0;
+        if (cs_idx := code_sign_cmd_idx) {
+            const cs_val = unsafe { std.mem.bytesAsValue(macho.linkedit_data_command, _.data.items[cs_idx..][0..cs_sz]).* };
+            sig_size = cs_val.datasize;
+        }
+
+        const seg_sz: usize = @sizeOf(macho.segment_command_64);
+        let linkedit_seg = unsafe { std.mem.bytesAsValue(macho.segment_command_64, _.data.items[linkedit_idx..][0..seg_sz]).* };
+
+        const new_linkedit_fileoff = std.math.add(u64, linkedit_seg.fileoff, size_diff) catch return err.ExecutableTooLarge;
+        const new_linkedit_vmaddr = std.math.add(u64, linkedit_seg.vmaddr, size_diff) catch return err.ExecutableTooLarge;
+        let new_linkedit_filesize = linkedit_seg.filesize;
+        let new_sig_size: usize = sig_size;
+        let has_new_sig = false;
+
+        if (cs_idx := code_sign_cmd_idx) {
+            if (_.header.cputype == macho.CPU_TYPE_ARM64 && !bun.feature_flag.BUN_NO_CODESIGN_MACHO_BINARY.get()) {
+                const cs_val = unsafe { std.mem.bytesAsValue(macho.linkedit_data_command, _.data.items[cs_idx..][0..cs_sz]).* };
+                const new_sig_dataoff = std.math.add(u64, cs_val.dataoff as u64, size_diff) catch return err.ExecutableTooLarge;
+                if (new_sig_dataoff > std.math.maxInt(u32)) {
+                    return err.ExecutableTooLarge;
+                }
+                new_sig_size = MachoSigner.computeSignatureSize(new_sig_dataoff);
+                if (new_sig_size > std.math.maxInt(u32)) {
+                    return err.ExecutableTooLarge;
+                }
+                const base_filesize = std.math.sub(u64, linkedit_seg.filesize, sig_size) catch return err.InvalidObject;
+                new_linkedit_filesize = std.math.add(u64, base_filesize, new_sig_size as u64) catch return err.ExecutableTooLarge;
+                has_new_sig = true;
+            }
+        }
+
+        const new_linkedit_end = std.math.add(u64, new_linkedit_fileoff, new_linkedit_filesize) catch return err.ExecutableTooLarge;
+        if (new_linkedit_end > std.math.maxInt(u32)) {
+            return err.ExecutableTooLarge;
+        }
+
+        const alloc_extra = std.math.add(u64, size_diff, num_of_new_pages * HASH_SIZE) catch return err.OffsetOutOfRange;
+        _.data.ensureUnusedCapacity(std.math.cast(usize, alloc_extra) ?? return err.OffsetOutOfRange)?;
 
         const prev_data_slice = _.data.items[(original_fileoff as usize)..];
         _.data.items.len += size_diff as usize;
@@ -416,27 +458,15 @@ pub struct MachoFile {
         const padding_bytes = _.data.items[(original_fileoff as usize)..][data.len + 8 .. (aligned_size as usize)];
         @memset(padding_bytes, 0);
 
-        const cs_sz: usize = @sizeOf(macho.linkedit_data_command);
-        if (cs_idx := code_sign_cmd_idx) {
-            const cs_val = unsafe { std.mem.bytesAsValue(macho.linkedit_data_command, _.data.items[cs_idx..][0..cs_sz]).* };
-            sig_size = cs_val.datasize;
-        }
-
-        const seg_sz: usize = @sizeOf(macho.segment_command_64);
-        let linkedit_seg = unsafe { std.mem.bytesAsValue(macho.segment_command_64, _.data.items[linkedit_idx..][0..seg_sz]).* };
-
         if (size_diff != 0) {
-            linkedit_seg.fileoff += size_diff as u64;
-            linkedit_seg.vmaddr += size_diff as u64;
+            linkedit_seg.fileoff = new_linkedit_fileoff;
+            linkedit_seg.vmaddr = new_linkedit_vmaddr;
         }
 
-        if (cs_idx := code_sign_cmd_idx) {
-            if (_.header.cputype == macho.CPU_TYPE_ARM64 && !bun.feature_flag.BUN_NO_CODESIGN_MACHO_BINARY.get()) {
+        if (has_new_sig) {
+            if (cs_idx := code_sign_cmd_idx) {
                 let cs_val = unsafe { std.mem.bytesAsValue(macho.linkedit_data_command, _.data.items[cs_idx..][0..cs_sz]).* };
-                const new_sig_dataoff: u64 = (cs_val.dataoff as u64) + (size_diff as u64);
-                const new_sig_size = MachoSigner.computeSignatureSize(new_sig_dataoff);
-
-                linkedit_seg.filesize = linkedit_seg.filesize - sig_size + new_sig_size;
+                linkedit_seg.filesize = new_linkedit_filesize;
                 linkedit_seg.vmsize = alignSize(linkedit_seg.filesize, PAGE_SIZE);
 
                 cs_val.datasize = new_sig_size as u32;

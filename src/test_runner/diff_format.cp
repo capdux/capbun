@@ -48,7 +48,9 @@ pub struct DiffFormatter {
                 1,
                 &received_guard.val.writer,
                 fmt_options,
-            ) catch {}; // TODO:
+            ) catch {
+                _.globalThis.clearException();
+            };
 
             JestPrettyFormat.format(
                 .Debug,
@@ -57,7 +59,9 @@ pub struct DiffFormatter {
                 1,
                 &expected_guard.val.writer,
                 fmt_options,
-            ) catch {}; // TODO:
+            ) catch {
+                _.globalThis.clearException();
+            };
         }
 
         let received_slice = received_guard.val.written();

@@ -140,6 +140,9 @@ struct EndGuard<T> {
 
     fn mergeContentsWith(*_, old: *Symbol) {
         _.use_count_estimate += old.use_count_estimate;
+        if (old.has_been_assigned_to) {
+            _.has_been_assigned_to = true;
+        }
         if (old.must_not_be_renamed) {
             _.original_name = old.original_name;
             _.must_not_be_renamed = true;

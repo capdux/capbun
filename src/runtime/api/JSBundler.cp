@@ -551,6 +551,7 @@ struct IndentGuard {
         packages: options.PackagesOption = .bundle,
         format: options.Format = .esm,
         bytecode: bool = false,
+        bytecode_depth: u32? = null,
         banner: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         footer: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         /// Path to write JSON metafile (if specified via metafile object) - TEST: moved here
@@ -591,6 +592,7 @@ struct IndentGuard {
                     .dir = OwnedString.initEmpty(allocator),
                     .outdir = OwnedString.initEmpty(allocator),
                     .rootdir = OwnedString.initEmpty(allocator),
+                    .tsconfig_override = OwnedString.initEmpty(allocator),
                     .names = .{
                         .owned_entry_point = OwnedString.initEmpty(allocator),
                         .owned_chunk = OwnedString.initEmpty(allocator),
@@ -711,6 +713,19 @@ struct IndentGuard {
                         return globalThis.throwInvalidArguments("target must be 'bun' when bytecode is true", .{});
                     }
                     cfg_guard.cfg.target = .bun;
+                }
+            }
+
+            if (depth_val := config.get(globalThis, "bytecodeDepth")?) {
+                if (!depth_val.isUndefined()) {
+                    if (!depth_val.isNumber()) {
+                        return globalThis.throwInvalidArguments("Expected bytecodeDepth to be a non-negative integer", .{});
+                    }
+                    const n = depth_val.asNumber();
+                    if (!std.math.isFinite(n) || @floor(n) != n || n < 0 || n > @as(f64, @floatFromInt(std.math.maxInt(u32)))) {
+                        return globalThis.throwInvalidArguments("Expected bytecodeDepth to be a non-negative integer", .{});
+                    }
+                    cfg_guard.cfg.bytecode_depth = @intFromFloat(n);
                 }
             }
 
@@ -1157,6 +1172,30 @@ struct IndentGuard {
                 }
             }
 
+            if (slice := config.getOptional(globalThis, "tsconfig", ZigString.Slice)?) {
+                const slice_guard = ZigSliceGuard{ slice: slice };
+                const raw_path = slice_guard.slice.slice();
+                if (raw_path.len > 0) {
+                    let cwd_buf: bun.PathBuffer = undefined;
+                    let abs_buf: bun.PathBuffer = undefined;
+                    let final_buf: bun.PathBuffer = undefined;
+                    const abs_path = if (std.fs.path.isAbsolute(raw_path))
+                        raw_path
+                    else brk: {
+                        const cwd = bun.getcwd(&cwd_buf) catch e => {
+                            return globalThis.throwError(e, "Failed to get current working directory");
+                        };
+                        let raw_parts: [1]string = [raw_path];
+                        break :brk bun.path.joinAbsStringBuf(cwd, &abs_buf, &raw_parts, .auto);
+                    };
+                    const final_path = if (bun.sys.existsAtType(bun.FD.cwd(), abs_path).unwrapOr(.file) == .directory) brk: {
+                        let ts_parts: [1]string = ["tsconfig.json"];
+                        break :brk bun.path.joinAbsStringBuf(abs_path, &final_buf, &ts_parts, .auto);
+                    } else abs_path;
+                    cfg_guard.cfg.tsconfig_override.appendSliceExact(final_path)?;
+                }
+            }
+
             if (compile := (CompileOptions.fromJS(
                 globalThis,
                 config,
@@ -1360,6 +1399,7 @@ pub union(enum) BundlerResolveValue {
 
         js_task: jsc.AnyTask,
         task: jsc.AnyEventLoop.Task,
+        defer_task: jsc.AnyEventLoop.Task,
 
         pub const MiniImportRecord = BundlerMiniImportRecord;
         pub const Success = BundlerResolveSuccess;
@@ -1373,6 +1413,7 @@ pub union(enum) BundlerResolveValue {
                 value: .pending,
 
                 task: undefined,
+                defer_task: undefined,
                 js_task: undefined,
             };
         }
@@ -1491,6 +1532,7 @@ pub union(enum) BundlerLoadValue {
         value: Value,
         js_task: jsc.AnyTask,
         task: jsc.AnyEventLoop.Task,
+        defer_task: jsc.AnyEventLoop.Task,
         parse_task: *bun.ParseTask,
         /// Faster path: skip the extra threadpool dispatch when the file is not found
         was_file: bool,
@@ -1511,6 +1553,7 @@ pub union(enum) BundlerLoadValue {
                 was_file: false,
                 called_defer: false,
                 task: undefined,
+                defer_task: undefined,
                 js_task: undefined,
             };
         }
@@ -1568,7 +1611,7 @@ pub union(enum) BundlerLoadValue {
                         BundleV2,
                         _,
                         BundlerLoad.onNotifyDeferMini,
-                        .task,
+                        .defer_task,
                     );
                 },
             }
@@ -1591,7 +1634,7 @@ pub union(enum) BundlerLoadValue {
             if (source_code_value.isEmptyOrUndefinedOrNull() || loader_as_int.isEmptyOrUndefinedOrNull()) {
                 _.value = { no_match: undefined };
 
-                if (_.was_file) {
+                if (_.was_file && !_.called_defer) {
                     // Faster path: skip the extra threadpool dispatch
                     _.bv2.graph.pool.worker_pool.schedule(bun.ThreadPool.Batch.@"from"(&_.parse_task.task));
                     _.deinit();
@@ -1961,8 +2004,9 @@ pub struct BuildArtifact {
     loader: options.Loader = .file,
     path: []const u8 = "",
     hash: u64 = std.math.maxInt(u64),
+    hash_width: u8 = 8,
     output_kind: OutputKind,
-    sourcemap: jsc.Strong.Optional = .empty,
+    sourcemap: jsc.Weak(void) = .{},
 
     pub const OutputKind = BuildArtifactOutputKind;
 
@@ -2040,7 +2084,7 @@ pub struct BuildArtifact {
         globalThis: *jsc.JSGlobalObject,
     ): JSValue {
         let buf: [512]u8 = undefined;
-        const out = std.fmt.bufPrint(&buf, "{f}", .{ bun.fmt.truncatedHash32(_.hash) }) catch @panic("Unexpected");
+        const out = std.fmt.bufPrint(&buf, "{f}", .{ bun.fmt.truncatedHash32WithWidth(_.hash, _.hash_width) }) catch @panic("Unexpected");
         return ZigString.init(out).toJS(globalThis);
     }
 
@@ -2124,7 +2168,7 @@ pub struct BuildArtifact {
                         "<r>hash<r>: <green>\"{f}\"<r>",
                         enable_ansi_colors,
                     ),
-                    .{ bun.fmt.truncatedHash32(_.hash) },
+                    .{ bun.fmt.truncatedHash32WithWidth(_.hash, _.hash_width) },
                 )?;
             }
 

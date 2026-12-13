@@ -45,21 +45,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -175,9 +177,9 @@ pub fn writeOutputFilesToDisk(c: *LinkerContext, root_path: []const u8, chunks: 
         var ___trace_guard_moved = false; _ = &___trace_guard_moved;
         defer if (!___trace_guard_moved) { ___trace_guard_moved = true; const __T = @TypeOf(_trace_guard); if (@typeInfo(__T) == .optional) { if (_trace_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _trace_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _trace_guard; _drop_val.__cp_deinit(); } };
         var root_dir = (blk_catch_0: { break :blk_catch_0 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; if ((e == error.NotDir)) {
-            _ = ((c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to create output directory {f} is a file. Please choose a different outdir or delete {f}", .{ bun.fmt.quote(root_path), bun.fmt.quote(root_path) })) catch unreachable);
+            _ = (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to create output directory {f} is a file. Please choose a different outdir or delete {f}", .{ bun.fmt.quote(root_path), bun.fmt.quote(root_path) })) catch unreachable;
         } else {
-            _ = ((c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to create output directory {s} {f}", .{ @errorName(e), bun.fmt.quote(root_path) })) catch unreachable);
+            _ = (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to create output directory {s} {f}", .{ @errorName(e), bun.fmt.quote(root_path) })) catch unreachable;
         }
         return e; }); });
         _ = &root_dir;
@@ -231,11 +233,15 @@ pub fn writeOutputFilesToDisk(c: *LinkerContext, root_path: []const u8, chunks: 
             _ = max_heap_allocator.reset();
             }
             const rel_path = chunk.final_rel_path;
+            if ((rel_path.len >= bun.MAX_PATH_BYTES)) {
+                _ = (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Output path for {f} is too long", .{ bun.fmt.quote(chunk.final_rel_path) })) catch unreachable;
+                return error.NameTooLong;
+            }
             if (std.fs.path.dirnamePosix(rel_path)) |rel_parent| {
                 _ = &rel_parent;
                 if ((rel_parent.len > 0)) {
-                    _ = (blk_catch_3: { break :blk_catch_3 ((root_dir.makePath(rel_parent)) catch |e| { _ = &e; _ = ((c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s} creating outdir {f} while saving chunk {f}", .{ @errorName(e), bun.fmt.quote(rel_parent), bun.fmt.quote(chunk.final_rel_path) })) catch unreachable);
-                    return e; }); });
+                    if (root_dir.makePath(rel_parent)) |_| {} else |e| { _ = &e; _ = (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s} creating outdir {f} while saving chunk {f}", .{ @errorName(e), bun.fmt.quote(rel_parent), bun.fmt.quote(chunk.final_rel_path) })) catch unreachable;
+                    return e; }
                 }
             }
             var display_size: usize = 0;
@@ -245,9 +251,9 @@ pub fn writeOutputFilesToDisk(c: *LinkerContext, root_path: []const u8, chunks: 
             _ = &code_result;
             if (standalone_chunk_contents) |scc| {
                 _ = &scc;
-                code_result = (blk_catch_5: { break :blk_catch_5 ((chunk.intermediate_output.codeStandalone(code_allocator, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), false, false, scc)) catch |e| { _ = &e; break :blk_catch_5 bun.Output.panic("Failed to create output chunk: {s}", .{ @errorName(e) }); }); });
+                code_result = (blk_catch_6: { break :blk_catch_6 ((chunk.intermediate_output.codeStandalone(code_allocator, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), false, false, scc)) catch |e| { _ = &e; break :blk_catch_6 bun.Output.panic("Failed to create output chunk: {s}", .{ @errorName(e) }); }); });
             } else {
-                code_result = (blk_catch_6: { break :blk_catch_6 ((chunk.intermediate_output.code(code_allocator, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), (c.resolver.opts.compile and (!chunk.flags.is_browser_chunk_from_server_build)), (chunk.content.sourcemap(c.options.source_maps) != .none))) catch |e| { _ = &e; break :blk_catch_6 bun.Output.panic("Failed to create output chunk: {s}", .{ @errorName(e) }); }); });
+                code_result = (blk_catch_7: { break :blk_catch_7 ((chunk.intermediate_output.code(code_allocator, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), (c.resolver.opts.compile and (!chunk.flags.is_browser_chunk_from_server_build)), (chunk.content.sourcemap(c.options.source_maps) != .none))) catch |e| { _ = &e; break :blk_catch_7 bun.Output.panic("Failed to create output chunk: {s}", .{ @errorName(e) }); }); });
             }
             var source_map_output_file: ?options.OutputFile = null;
             _ = &source_map_output_file;
@@ -255,15 +261,15 @@ pub fn writeOutputFilesToDisk(c: *LinkerContext, root_path: []const u8, chunks: 
             const sm_mode = chunk.content.sourcemap(c.options.source_maps);
             switch (sm_mode) {
 .external, .linked => {
-const output_source_map = (blk_catch_7: { break :blk_catch_7 ((chunk.output_source_map.finalize(source_map_allocator, code_result.shifts)) catch |__ce_7| { _ = &__ce_7; @panic("Failed to allocate memory for external source map"); }); });
-            const source_map_final_rel_path = (blk_catch_8: { break :blk_catch_8 ((strings.concat(default_allocator, (&.{ chunk.final_rel_path, ".map" }))) catch |__ce_8| { _ = &__ce_8; @panic("Failed to allocate memory for external source map path"); }); });
+const output_source_map = (blk_catch_8: { break :blk_catch_8 ((chunk.output_source_map.finalize(source_map_allocator, code_result.shifts)) catch |__ce_8| { _ = &__ce_8; @panic("Failed to allocate memory for external source map"); }); });
+            const source_map_final_rel_path = (blk_catch_9: { break :blk_catch_9 ((strings.concat(default_allocator, (&.{ chunk.final_rel_path, ".map" }))) catch |__ce_9| { _ = &__ce_9; @panic("Failed to allocate memory for external source map path"); }); });
             if ((sm_mode == .linked)) {
                 const pair: [2][]const u8 = (if ((public_path.len > 0)) cheapPrefixNormalizer(public_path, source_map_final_rel_path) else @as([2][]const u8, .{ "", std.fs.path.basename(source_map_final_rel_path) }));
                 const a = pair[0];
                 const b = pair[1];
                 const source_map_start: []const u8 = "//# sourceMappingURL=";
                 const total_len = ((((code_result.buffer.len + source_map_start.len) + a.len) + b.len) + "\n".len);
-                var buf = (blk_catch_9: { break :blk_catch_9 ((std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len)) catch |__ce_9| { _ = &__ce_9; @panic("Failed to allocate memory for output file with inline source map"); }); });
+                var buf = (blk_catch_10: { break :blk_catch_10 ((std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len)) catch |__ce_10| { _ = &__ce_10; @panic("Failed to allocate memory for output file with inline source map"); }); });
                 _ = &buf;
                 _ = buf.appendSliceAssumeCapacity(code_result.buffer);
                 _ = buf.appendSliceAssumeCapacity(source_map_start);
@@ -287,11 +293,11 @@ _ = try c.log.addSysError(bun.default_allocator, e, "writing sourcemap for chunk
             source_map_output_file = options.OutputFile.init(.{ .output_path = source_map_final_rel_path, .input_path = try strings.concat(bun.default_allocator, (&.{ input_path, ".map" })), .loader = .json, .input_loader = .file, .output_kind = .sourcemap, .size = @as(u32, @truncate(output_source_map.len)), .data = .{ .saved = 0 }, .side = .client, .entry_point_index = null, .is_executable = false });
 },
 .@"inline" => {
-const output_source_map = (blk_catch_10: { break :blk_catch_10 ((chunk.output_source_map.finalize(source_map_allocator, code_result.shifts)) catch |__ce_10| { _ = &__ce_10; @panic("Failed to allocate memory for external source map"); }); });
+const output_source_map = (blk_catch_11: { break :blk_catch_11 ((chunk.output_source_map.finalize(source_map_allocator, code_result.shifts)) catch |__ce_11| { _ = &__ce_11; @panic("Failed to allocate memory for external source map"); }); });
             const encode_len = base64.encodeLen(output_source_map);
             const source_map_start: []const u8 = "//# sourceMappingURL=data:application/json;base64,";
             const total_len = (((code_result.buffer.len + source_map_start.len) + encode_len) + 1);
-            var buf = (blk_catch_11: { break :blk_catch_11 ((std.array_list.Managed(u8).initCapacity(code_with_inline_source_map_allocator, total_len)) catch |__ce_11| { _ = &__ce_11; @panic("Failed to allocate memory for output file with inline source map"); }); });
+            var buf = (blk_catch_12: { break :blk_catch_12 ((std.array_list.Managed(u8).initCapacity(code_with_inline_source_map_allocator, total_len)) catch |__ce_12| { _ = &__ce_12; @panic("Failed to allocate memory for output file with inline source map"); }); });
             _ = &buf;
             _ = buf.appendSliceAssumeCapacity(code_result.buffer);
             _ = buf.appendSliceAssumeCapacity(source_map_start);
@@ -320,7 +326,7 @@ const output_source_map = (blk_catch_10: { break :blk_catch_10 ((chunk.output_so
                     _ = &_sp_url_guard;
                     var ___sp_url_guard_moved = false; _ = &___sp_url_guard_moved;
                     defer if (!___sp_url_guard_moved) { ___sp_url_guard_moved = true; const __T = @TypeOf(_sp_url_guard); if (@typeInfo(__T) == .optional) { if (_sp_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _sp_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _sp_url_guard; _drop_val.__cp_deinit(); } };
-                    if (jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, (&source_provider_url))) |result| {
+                    if (jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, (&source_provider_url), c.options.bytecode_depth)) |result| {
                         _ = &result;
                         var source_provider_url_str = source_provider_url.toSlice(bun.default_allocator);
                         _ = &source_provider_url_str;
@@ -345,7 +351,7 @@ const output_source_map = (blk_catch_10: { break :blk_catch_10 ((chunk.output_so
 
 },
 .err => |e| {
-_ = ((c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{f} writing bytecode for chunk {f}", .{ e, bun.fmt.quote(chunk.final_rel_path) })) catch unreachable);
+_ = (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{f} writing bytecode for chunk {f}", .{ e, bun.fmt.quote(chunk.final_rel_path) })) catch unreachable;
                         return error.WriteFailed;
 },
 }
@@ -369,7 +375,7 @@ _ = try c.log.addSysError(bun.default_allocator, e, "writing chunk {f}", .{ bun.
             const bytecode_index: ?u32 = (if ((bytecode_output_file != null)) try output_files.insertForSourcemapOrBytecode(bytecode_output_file.?) else null);
             const output_kind = (if ((chunk.content == .css)) .asset else (if (chunk.entry_point.is_entry_point) c.graph.files.items(.entry_point_kind)[@as(usize, @intCast(chunk.entry_point.source_index))].outputKind() else .chunk));
             chunk.final_output_size = code_result.buffer.len;
-            const chunk_index = output_files.insertForChunk(options.OutputFile.init(.{ .output_path = ((bun.default_allocator.dupe(u8, chunk.final_rel_path)) catch unreachable), .input_path = input_path, .input_loader = (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(chunk.entry_point.source_index))] else .js), .hash = chunk.template.placeholder.hash, .output_kind = output_kind, .loader = chunk.content.loader(), .source_map_index = source_map_index, .bytecode_index = bytecode_index, .size = @as(u32, @truncate(code_result.buffer.len)), .display_size = @as(u32, @truncate(display_size)), .is_executable = chunk.flags.is_executable, .data = .{ .saved = 0 }, .side = (if ((chunk.content == .css)) .client else (switch (c.graph.ast.items(.target)[@as(usize, @intCast(chunk.entry_point.source_index))]) {
+            const chunk_index = output_files.insertForChunk(options.OutputFile.init(.{ .output_path = ((bun.default_allocator.dupe(u8, chunk.final_rel_path)) catch unreachable), .input_path = input_path, .input_loader = (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(chunk.entry_point.source_index))] else .js), .hash = chunk.template.placeholder.hash, .hash_width = ((chunk.template.placeholder.hash_width) orelse (((chunk.template.hashPlaceholderWidth()) orelse (8)))), .output_kind = output_kind, .loader = chunk.content.loader(), .source_map_index = source_map_index, .bytecode_index = bytecode_index, .size = @as(u32, @truncate(code_result.buffer.len)), .display_size = @as(u32, @truncate(display_size)), .is_executable = chunk.flags.is_executable, .data = .{ .saved = 0 }, .side = (if ((chunk.content == .css)) .client else (switch (c.graph.ast.items(.target)[@as(usize, @intCast(chunk.entry_point.source_index))]) {
 .browser => .client,
 else => .server,
 })), .entry_point_index = (if ((output_kind == .@"entry-point")) (chunk.entry_point.source_index - (if (((c.framework != null) and (c.framework.?.server_components != null))) (if (comptime @typeInfo(@TypeOf(3)) == .@"enum") cp_cast_int(u32, @intFromEnum(3)) else cp_cast_int(u32, 3)) else (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else cp_cast_int(u32, 1)))) else null), .referenced_css_chunks = (switch (chunk.content) {
@@ -407,8 +413,8 @@ else => .server,
                 if (std.fs.path.dirname(src.dest_path)) |rel_parent| {
                     _ = &rel_parent;
                     if ((rel_parent.len > 0)) {
-                        _ = (blk_catch_16: { break :blk_catch_16 ((root_dir.makePath(rel_parent)) catch |e| { _ = &e; _ = ((c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s} creating outdir {f} while saving file {f}", .{ @errorName(e), bun.fmt.quote(rel_parent), bun.fmt.quote(src.dest_path) })) catch unreachable);
-                        return e; }); });
+                        if (root_dir.makePath(rel_parent)) |_| {} else |e| { _ = &e; _ = (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s} creating outdir {f} while saving file {f}", .{ @errorName(e), bun.fmt.quote(rel_parent), bun.fmt.quote(src.dest_path) })) catch unreachable;
+                        return e; }
                     }
                 }
                 switch (jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk: {
@@ -416,7 +422,7 @@ else => .server,
 
 }), .len = @as(u32, @truncate(bytes.len)), .byte_len = @as(u32, @truncate(bytes.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = jsc.Node.PathLike{ .string = bun.PathString.init(src.dest_path) } } })) {
 .err => |e| {
-_ = ((c.log.addSysError(bun.default_allocator, e, "writing file {f}", .{ bun.fmt.quote(src.src_path.text) })) catch unreachable);
+_ = (c.log.addSysError(bun.default_allocator, e, "writing file {f}", .{ bun.fmt.quote(src.src_path.text) })) catch unreachable;
                 return error.WriteFailed;
 },
 .result => {

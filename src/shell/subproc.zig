@@ -316,20 +316,44 @@ pub inline fn len(self: *SubprocBufferedOutput) usize {
 });
     }
 
-pub fn slice(self: *SubprocBufferedOutput) []const u8 {
+pub fn slice(self: *SubprocBufferedOutput, event_loop: jsc.EventLoopHandle) []const u8 {
             return (switch (self.*) {
 .bytelist => self.bytelist.slice(),
-.array_buffer => self.array_buffer.buf.slice(),
+.array_buffer => brk: {
+            const array_buf_slice: []u8 = (if ((event_loop == .js)) ab_brk: {
+            if (self.array_buffer.buf.held.get()) |js_val| {
+                _ = &js_val;
+                if (js_val.asArrayBuffer(event_loop.js.global)) |ab| {
+                    _ = &ab;
+                    break :ab_brk ab.slice();
+                }
+            }
+            break :ab_brk &.{};
+} else self.array_buffer.buf.slice());
+            break :brk array_buf_slice[0..@min(self.array_buffer.i, array_buf_slice.len)];
+},
 });
     }
 
-pub fn append(self: *SubprocBufferedOutput, bytes: []const u8) void {
+pub fn append(self: *SubprocBufferedOutput, bytes: []const u8, event_loop: jsc.EventLoopHandle) void {
             switch (self.*) {
 .bytelist => {
 _ = bun.handleOom(self.bytelist.appendSlice(bun.default_allocator, bytes));
 },
 .array_buffer => {
-const array_buf_slice = self.array_buffer.buf.slice();
+const array_buf_slice: []u8 = brk: {
+            if ((event_loop == .js)) {
+                if (self.array_buffer.buf.held.get()) |js_val| {
+                    _ = &js_val;
+                    if (js_val.asArrayBuffer(event_loop.js.global)) |ab| {
+                        _ = &ab;
+                        break :brk ab.slice();
+                    }
+                }
+                break :brk &.{};
+            }
+            break :brk self.array_buffer.buf.slice();
+};
             if ((self.array_buffer.i >= array_buf_slice.len)) {
                 return;
             }
@@ -1004,6 +1028,7 @@ pub fn defuseArrayBufferUnpins(self: *ShellSubprocess) void {
                     _ = &pipe;
                     if ((pipe.buffered_output == .array_buffer)) {
                         pipe.buffered_output.array_buffer.buf.held = .empty;
+                        pipe.buffered_output.array_buffer.buf.pinned = false;
                     }
                 }
             }
@@ -1344,7 +1369,7 @@ pub fn onReadChunk(ptr: *anyopaque, chunk: []const u8, has_more: bun.io.ReadStat
 
 });
             _ = &reader;
-            _ = reader.buffered_output.append(chunk);
+            _ = reader.buffered_output.append(chunk, reader.event_loop);
             {
                 _ = log("PipeReader(0x{x}, {s}) onReadChunk(chunk_len={d}, has_more={s})", .{ @intFromPtr(reader), @tagName(reader.out_type), chunk.len, @tagName(has_more) });
             }
@@ -1361,19 +1386,22 @@ pub fn onReaderDone(self: *PipeReader) void {
             if ((!self.isDone())) {
                 return;
             }
+            var done_yield = brk: {
             _ = self.ref();
             var _deref_guard = DerefGuard(PipeReader){ .ptr = self };
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-            var done_yield = self.trySignalDoneToCmd();
-            _ = &done_yield;
-            _ = done_yield.run();
+            const y = self.trySignalDoneToCmd();
             if (self.process) |process| {
                 _ = &process;
                 _ = process.onCloseIO(self.kind(process));
                 _ = self.deref();
             }
+            break :brk y;
+};
+            _ = &done_yield;
+            _ = done_yield.run();
     }
 
 pub fn trySignalDoneToCmd(self: *PipeReader) Yield {
@@ -1430,7 +1458,7 @@ pub fn takeBuffer(self: *PipeReader) std.array_list.Managed(u8) {
     }
 
 pub fn slice(self: *PipeReader) []const u8 {
-            return self.buffered_output.slice();
+            return self.buffered_output.slice(self.event_loop);
     }
 
 pub fn toOwnedSlice(self: *PipeReader) []u8 {
@@ -1506,19 +1534,22 @@ pub fn onReaderError(self: *PipeReader, e: bun.sys.Error) void {
             if ((!self.isDone())) {
                 return;
             }
+            var done_yield = brk: {
             _ = self.ref();
             var _deref_guard = DerefGuard(PipeReader){ .ptr = self };
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-            var done_yield = self.trySignalDoneToCmd();
-            _ = &done_yield;
-            _ = done_yield.run();
+            const y = self.trySignalDoneToCmd();
             if (self.process) |process| {
                 _ = &process;
                 _ = process.onCloseIO(self.kind(process));
                 _ = self.deref();
             }
+            break :brk y;
+};
+            _ = &done_yield;
+            _ = done_yield.run();
     }
 
 pub fn close(self: *PipeReader) void {

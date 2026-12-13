@@ -517,8 +517,21 @@ pub noinline fn computeChunks(
             const dir_path = if (pathname.dir.len > 0) pathname.dir else ".";
             let real_path_buf: bun.PathBuffer = undefined;
             let dir: []const u8 = "";
-            let open_res = bun.sys.openatA(.cwd(), dir_path, bun.O.PATH | bun.O.DIRECTORY, 0).unwrap() catch null;
+            let open_res: bun.FD? = switch (bun.sys.openatA(.cwd(), dir_path, bun.O.PATH | bun.O.DIRECTORY, 0)) {
+                .result => |fd| fd,
+                .err => |e| brk: {
+                    if (e.getErrno() == .NAMETOOLONG) {
+                        ctx.log.addErrorFmt(null, .Empty, ctx.allocator(), "{s}: Failed to get full path for directory '{s}'", .{ @tagName(e.getErrno()), dir_path })?;
+                        return error.BuildFailed;
+                    }
+                    break :brk null;
+                },
+            };
             if (open_res == null) {
+                if (dir_path.len >= real_path_buf.len) {
+                    ctx.log.addErrorFmt(null, .Empty, ctx.allocator(), "ENAMETOOLONG: Failed to get full path for directory '{s}'", .{ dir_path })?;
+                    return error.BuildFailed;
+                }
                 dir = bun.path.normalizeBuf(dir_path, &real_path_buf, .auto);
             } else {
                 let opened_dir = open_res.?;

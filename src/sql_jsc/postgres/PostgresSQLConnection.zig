@@ -94,6 +94,16 @@ pub const StatusMod = @import("../../sql/postgres/Status.zig");
 pub const TLSStatusMod = @import("../../sql/postgres/TLSStatus.zig");
 pub const AnyPostgresErrorMod = @import("../../sql/postgres/AnyPostgresError.zig");
 pub const X509 = @import("../../runtime/api/bun/x509.zig");
+pub const ChannelBinding = enum(u8) {
+    disable = 0,
+    prefer = 1,
+    require = 2,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const DataRowDecodeContext = struct {
     putter: *DataCell.Putter,
     cell_failed: bool = false,
@@ -481,9 +491,7 @@ pub fn __cp_deinit(self: *DataReadGuard) void {
                 }
             }
             self.conn.flags.is_processing_data = false;
-            if ((self.conn.status == .connected)) {
-                _ = self.conn.resetConnectionTimeout();
-            }
+            _ = self.conn.resetConnectionTimeout();
             _ = self.conn.deref();
     }
 };
@@ -589,6 +597,7 @@ backend_key_data: protocol.BackendKeyData = .{},
 database: []const u8 = "",
 user: []const u8 = "",
 password: []const u8 = "",
+scram_password: []const u8 = "",
 path: []const u8 = "",
 options: []const u8 = "",
 options_buf: []const u8 = "",
@@ -597,6 +606,7 @@ secure: ?*uws.SslCtx = null,
 tls_config: jsc.API.ServerConfig.SSLConfig = .{},
 tls_status: TLSStatus = .none,
 ssl_mode: SSLMode = .disable,
+channel_binding: ChannelBinding = .disable,
 idle_timeout_interval_ms: u32 = 0,
 connection_timeout_ms: u32 = 0,
 flags: ConnectionFlags = .{},
@@ -981,7 +991,7 @@ pub fn handleSocketFailure(self: *PostgresSQLConnection, message: []const u8, pg
 }
 
 pub fn onClose(self: *PostgresSQLConnection) void {
-        if ((self.status == .connected)) {
+        if (((self.status == .connected) or (self.status == .disconnected))) {
             _ = self.handleSocketFailure("Connection closed", error.ConnectionClosed);
         } else {
             _ = self.handleSocketFailure("Connection closed before the connection was established", error.ConnectionFailed);
@@ -1395,9 +1405,22 @@ else => .disable,
         _ = &_path_str_deref_guard;
         var ___path_str_deref_guard_moved = false; _ = &___path_str_deref_guard_moved;
         defer if (!___path_str_deref_guard_moved) { ___path_str_deref_guard_moved = true; const __T = @TypeOf(_path_str_deref_guard); if (@typeInfo(__T) == .optional) { if (_path_str_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_str_deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_str_deref_guard; _drop_val.__cp_deinit(); } };
+        const channel_binding_raw = (if ((arguments.len > 16)) arguments[16].toInt32() else 0);
+        const channel_binding: ChannelBinding = (switch (channel_binding_raw) {
+1 => .prefer,
+2 => .require,
+else => .disable,
+});
+        const scram_password_str = (if (((arguments.len > 17) and (!arguments[17].isEmptyOrUndefinedOrNull()))) try arguments[17].toBunString(globalObject) else password_str);
+        var _scram_password_deref_guard = DerefGuard(@TypeOf(scram_password_str)){ .val = (if (((arguments.len > 17) and (!arguments[17].isEmptyOrUndefinedOrNull()))) scram_password_str else bun.String.empty) };
+        _ = &_scram_password_deref_guard;
+        var ___scram_password_deref_guard_moved = false; _ = &___scram_password_deref_guard_moved;
+        defer if (!___scram_password_deref_guard_moved) { ___scram_password_deref_guard_moved = true; const __T = @TypeOf(_scram_password_deref_guard); if (@typeInfo(__T) == .optional) { if (_scram_password_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scram_password_deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scram_password_deref_guard; _drop_val.__cp_deinit(); } };
+        var scram_password: []const u8 = "";
+        _ = &scram_password;
         var b = bun.StringBuilder{  };
         _ = &b;
-        b.cap = (b.cap + (((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
+        b.cap = (b.cap + (((((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + scram_password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
         if (b.allocate(bun.default_allocator)) |_| {} else |__ce_17| { _ = &__ce_17;  }
         {
             var u = username_str.toUTF8WithoutRef(bun.default_allocator);
@@ -1414,6 +1437,13 @@ else => .disable,
             var ___p_deinit_guard_moved = false; _ = &___p_deinit_guard_moved;
             defer if (!___p_deinit_guard_moved) { ___p_deinit_guard_moved = true; const __T = @TypeOf(_p_deinit_guard); if (@typeInfo(__T) == .optional) { if (_p_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _p_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _p_deinit_guard; _drop_val.__cp_deinit(); } };
             password = b.append(p.slice());
+            var sp = scram_password_str.toUTF8WithoutRef(bun.default_allocator);
+            _ = &sp;
+            var _sp_deinit_guard = DeinitGuard(@TypeOf(sp)){ .val = sp };
+            _ = &_sp_deinit_guard;
+            var ___sp_deinit_guard_moved = false; _ = &___sp_deinit_guard_moved;
+            defer if (!___sp_deinit_guard_moved) { ___sp_deinit_guard_moved = true; const __T = @TypeOf(_sp_deinit_guard); if (@typeInfo(__T) == .optional) { if (_sp_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _sp_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _sp_deinit_guard; _drop_val.__cp_deinit(); } };
+            scram_password = b.append(sp.slice());
             var d = database_str.toUTF8WithoutRef(bun.default_allocator);
             _ = &d;
             var _d_deinit_guard = DeinitGuard(@TypeOf(d)){ .val = d };
@@ -1464,7 +1494,7 @@ else => .disable,
         var ptr: *PostgresSQLConnection = try bun.default_allocator.create(PostgresSQLConnection);
         _ = &ptr;
         {
-            ptr.* = PostgresSQLConnection{ .globalObject = globalObject, .vm = vm, .database = database, .user = username, .password = password, .path = path, .options = options, .options_buf = options_buf, .socket = Socket{ .SocketTCP = .{ .socket = .detached } }, .requests = PostgresRequest.Queue.init(bun.default_allocator), .statements = PreparedStatementsMap{  }, .tls_config = tls_config, .secure = secure, .ssl_mode = ssl_mode, .tls_status = (if ((ssl_mode != .disable)) .pending else .none), .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .flags = .{ .use_unnamed_prepared_statements = use_unnamed_prepared_statements }, .column_transform = column_transform, .check_server_identity = check_server_identity };
+            ptr.* = PostgresSQLConnection{ .globalObject = globalObject, .vm = vm, .database = database, .user = username, .password = password, .scram_password = scram_password, .path = path, .options = options, .options_buf = options_buf, .socket = Socket{ .SocketTCP = .{ .socket = .detached } }, .requests = PostgresRequest.Queue.init(bun.default_allocator), .statements = PreparedStatementsMap{  }, .tls_config = tls_config, .secure = secure, .ssl_mode = ssl_mode, .channel_binding = channel_binding, .tls_status = (if ((ssl_mode != .disable)) .pending else .none), .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .flags = .{ .use_unnamed_prepared_statements = use_unnamed_prepared_statements }, .column_transform = column_transform, .check_server_identity = check_server_identity };
         }
         check_server_identity = .empty;
         _tls_guard.active = false;
@@ -1604,11 +1634,11 @@ _ = self.finishRequest(request);
 pub fn refAndClose(self: *PostgresSQLConnection, js_reason: ?jsc.JSValue) void {
         if ((!self.socket.isClosed())) {
             if ((self.status == .failed)) {
-                _ = self.socket.close();
+                _ = self.socket.fastShutdown();
                 _ = self.poll_ref.unref(self.vm);
             } else {
                 _ = self.poll_ref.ref(self.vm);
-                _ = self.socket.close();
+                _ = self.socket.fastShutdown();
             }
         }
         _ = self.cleanUpRequests(js_reason);
@@ -2344,16 +2374,108 @@ var auth: protocol.Authentication = undefined;
         var ___auth_deinit_guard_moved = false; _ = &___auth_deinit_guard_moved;
         defer if (!___auth_deinit_guard_moved) { ___auth_deinit_guard_moved = true; const __T = @TypeOf(_auth_deinit_guard); if (@typeInfo(__T) == .optional) { if (_auth_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _auth_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _auth_deinit_guard; _drop_val.__cp_deinit(); } };
         switch (auth) {
-.SASL => {
+.SASL => |sasl_mechs| {
 if ((self.authentication_state != .pending)) {
             _ = debug("duplicate AuthenticationSASL", .{});
             return error.UnexpectedMessage;
         }
+        self.flags.used_sasl = true;
+        const is_tls = (self.tls_status == .ssl_ok);
+        var selected_mech: []const u8 = "SCRAM-SHA-256";
+        _ = &selected_mech;
+        var gs2_header: []const u8 = "n,,";
+        _ = &gs2_header;
+        var cert_hash_buf: [BoringSSL.c.EVP_MAX_MD_SIZE]u8 = undefined;
+        _ = &cert_hash_buf;
+        var cert_hash: []const u8 = "";
+        _ = &cert_hash;
+        if (((!sasl_mechs.scram_sha_256) and (!sasl_mechs.scram_sha_256_plus))) {
+            _ = self.failFmt("ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM", "none of the server's SASL authentication mechanisms are supported", .{});
+            return;
+        }
+        switch (self.channel_binding) {
+.disable => {
+if ((!sasl_mechs.scram_sha_256)) {
+            _ = self.failFmt("ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM", "none of the server's SASL authentication mechanisms are supported", .{});
+            return;
+        }
+        selected_mech = "SCRAM-SHA-256";
+        gs2_header = "n,,";
+},
+.require => {
+if ((!is_tls)) {
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required, but SSL not in use", .{});
+            return;
+        }
+        if ((!sasl_mechs.scram_sha_256_plus)) {
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding is required, but server did not offer an authentication method that supports channel binding", .{});
+            return;
+        }
+        const ssl_ptr: *BoringSSL.c.SSL = (blk: {
+        break :blk @ptrCast(self.socket.getNativeHandle());
+
+});
+        if (PostgresSQLConnection.getTlsServerEndPointHash(ssl_ptr, (&cert_hash_buf))) |hash| {
+            _ = &hash;
+            selected_mech = "SCRAM-SHA-256-PLUS";
+            gs2_header = "p=tls-server-end-point,,";
+            cert_hash = hash;
+            self.flags.used_channel_binding = true;
+        } else {
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+            return;
+        }
+},
+.prefer => {
+if ((!is_tls)) {
+            if ((sasl_mechs.scram_sha_256_plus and (self.ssl_mode != .disable))) {
+                _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "server offered SCRAM-SHA-256-PLUS authentication over a non-SSL connection. channelBinding: \"disable\" connects without channel binding", .{});
+                return;
+            }
+            if ((!sasl_mechs.scram_sha_256)) {
+                _ = self.failFmt("ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM", "none of the server's SASL authentication mechanisms are supported", .{});
+                return;
+            }
+            selected_mech = "SCRAM-SHA-256";
+            gs2_header = "n,,";
+        } else {
+            if (sasl_mechs.scram_sha_256_plus) {
+                const ssl_ptr: *BoringSSL.c.SSL = (blk: {
+                break :blk @ptrCast(self.socket.getNativeHandle());
+
+});
+                if (PostgresSQLConnection.getTlsServerEndPointHash(ssl_ptr, (&cert_hash_buf))) |hash| {
+                    _ = &hash;
+                    selected_mech = "SCRAM-SHA-256-PLUS";
+                    gs2_header = "p=tls-server-end-point,,";
+                    cert_hash = hash;
+                    self.flags.used_channel_binding = true;
+                } else {
+                    _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+                    return;
+                }
+            } else {
+                if (sasl_mechs.scram_sha_256) {
+                    selected_mech = "SCRAM-SHA-256";
+                    gs2_header = "y,,";
+                }
+            }
+        }
+},
+}
         self.authentication_state = .{ .SASL = .{} };
+        var cbind_raw_buf: [24 + BoringSSL.c.EVP_MAX_MD_SIZE]u8 = undefined;
+        _ = &cbind_raw_buf;
+        _ = @memcpy(cbind_raw_buf[0..gs2_header.len], gs2_header);
+        if ((cert_hash.len > 0)) {
+            _ = @memcpy(cbind_raw_buf[gs2_header.len..(gs2_header.len + cert_hash.len)], cert_hash);
+        }
+        const cbind_total_len = (gs2_header.len + cert_hash.len);
+        self.authentication_state.SASL.cbind_input_len = @intCast(bun.base64.encode((&self.authentication_state.SASL.cbind_input_base64_bytes), cbind_raw_buf[0..cbind_total_len]));
         var mechanism_buf: [128]u8 = undefined;
         _ = &mechanism_buf;
-        const mechanism = ((std.fmt.bufPrintZ((&mechanism_buf), "n,,n=*,r={s}", .{ self.authentication_state.SASL.nonce() })) catch unreachable);
-        var response = protocol.SASLInitialResponse{ .mechanism = .{ .temporary = "SCRAM-SHA-256" }, .data = .{ .temporary = mechanism } };
+        const mechanism = ((std.fmt.bufPrintZ((&mechanism_buf), "{s}n=*,r={s}", .{ gs2_header, self.authentication_state.SASL.nonce() })) catch unreachable);
+        var response = protocol.SASLInitialResponse{ .mechanism = .{ .temporary = selected_mech }, .data = .{ .temporary = mechanism } };
         _ = &response;
         _ = try response.writeInternal(Writer, self.writer());
         _ = debug("SASL", .{});
@@ -2374,6 +2496,13 @@ var sasl_cont = auth.SASLContinue;
         }
         _ = debug("SASLContinue", .{});
         const iteration_count = try cont.iterationCount();
+        if (((iteration_count < 4096) or (iteration_count > 10000000))) {
+            _ = self.failFmt("ERR_POSTGRES_SASL_ITERATION_COUNT_OUT_OF_RANGE", "SCRAM-SHA-256 iteration count {d} is out of range: it must be between 4096 and 10000000", .{ iteration_count });
+            return;
+        }
+        if ((!std.mem.startsWith(u8, cont.r, self.authentication_state.SASL.nonce()))) {
+            return error.InvalidMessage;
+        }
         const server_salt_decoded_base64 = (blk_catch_35: { break :blk_catch_35 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
             return error.SASL_SIGNATURE_INVALID_BASE64;
         } else {
@@ -2384,7 +2513,8 @@ var sasl_cont = auth.SASLContinue;
         var ___server_salt_decoded_base64_zfree_guard_moved = false; _ = &___server_salt_decoded_base64_zfree_guard_moved;
         defer if (!___server_salt_decoded_base64_zfree_guard_moved) { ___server_salt_decoded_base64_zfree_guard_moved = true; const __T = @TypeOf(_server_salt_decoded_base64_zfree_guard); if (@typeInfo(__T) == .optional) { if (_server_salt_decoded_base64_zfree_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _server_salt_decoded_base64_zfree_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _server_salt_decoded_base64_zfree_guard; _drop_val.__cp_deinit(); } };
         _ = try self.authentication_state.SASL.computeSaltedPassword(server_salt_decoded_base64, iteration_count, self);
-        const auth_string = try std.fmt.allocPrint(bun.z_allocator, "n=*,r={s},r={s},s={s},i={s},c=biws,r={s}", .{ self.authentication_state.SASL.nonce(), cont.r, cont.s, cont.i, cont.r });
+        const cbind_b64 = self.authentication_state.SASL.cbindInputBase64();
+        const auth_string = try std.fmt.allocPrint(bun.z_allocator, "n=*,r={s},r={s},s={s},i={s},c={s},r={s}", .{ self.authentication_state.SASL.nonce(), cont.r, cont.s, cont.i, cbind_b64, cont.r });
         var _auth_string_zfree_guard = ZFreeGuard(@TypeOf(auth_string)){ .slice = auth_string };
         _ = &_auth_string_zfree_guard;
         var ___auth_string_zfree_guard_moved = false; _ = &___auth_string_zfree_guard_moved;
@@ -2405,7 +2535,7 @@ var sasl_cont = auth.SASLContinue;
         var client_key_xor_base64_buf = std.mem.zeroes(Base64XorBuf);
         _ = &client_key_xor_base64_buf;
         const xor_base64_len = bun.base64.encode((&client_key_xor_base64_buf), (&client_key_xor_buffer));
-        const payload = try std.fmt.allocPrint(bun.z_allocator, "c=biws,r={s},p={s}", .{ cont.r, client_key_xor_base64_buf[0..xor_base64_len] });
+        const payload = try std.fmt.allocPrint(bun.z_allocator, "c={s},r={s},p={s}", .{ cbind_b64, cont.r, client_key_xor_base64_buf[0..xor_base64_len] });
         var _payload_zfree_guard = ZFreeGuard(@TypeOf(payload)){ .slice = payload };
         _ = &_payload_zfree_guard;
         var ___payload_zfree_guard_moved = false; _ = &___payload_zfree_guard_moved;
@@ -2444,6 +2574,10 @@ if ((self.authentication_state == .SASL)) {
             _ = debug("AuthenticationOk before SASL exchange completed", .{});
             return error.UnexpectedMessage;
         }
+        if (((self.channel_binding == .require) and (!self.flags.used_channel_binding))) {
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required, but server authenticated client without channel binding", .{});
+            return;
+        }
         _ = debug("Authentication OK", .{});
         _ = self.authentication_state.zero();
         self.authentication_state = .ok;
@@ -2456,6 +2590,10 @@ if ((self.authentication_state != .pending)) {
             _ = debug("duplicate AuthenticationCleartextPassword", .{});
             return error.UnexpectedMessage;
         }
+        if ((self.channel_binding == .require)) {
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required but not supported by server's authentication request", .{});
+            return;
+        }
         _ = debug("ClearTextPassword", .{});
         var response = protocol.PasswordMessage{ .password = .{ .temporary = self.password } };
         _ = &response;
@@ -2467,6 +2605,10 @@ if ((self.authentication_state != .pending)) {
 if ((self.authentication_state != .pending)) {
             _ = debug("duplicate AuthenticationMD5Password", .{});
             return error.UnexpectedMessage;
+        }
+        if ((self.channel_binding == .require)) {
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding required but not supported by server's authentication request", .{});
+            return;
         }
         _ = debug("MD5Password", .{});
         var first_hash_buf: bun.sha.MD5.Digest = undefined;
@@ -2668,6 +2810,86 @@ pub fn updateRef(self: *PostgresSQLConnection) void {
 
 pub fn getConnected(self: *PostgresSQLConnection, _: *jsc.JSGlobalObject) JSValue {
         return JSValue.jsBoolean((self.status == Status.connected));
+}
+
+pub fn getSasl(self: *PostgresSQLConnection, _: *jsc.JSGlobalObject) JSValue {
+        return JSValue.jsBoolean(self.flags.used_sasl);
+}
+
+pub extern "c" fn X509_ALGOR_get0(out_obj: ?*?*const BoringSSL.c.ASN1_OBJECT, out_param_type: [*c]c_int, out_param_value: [*c]*const anyopaque, alg: [*c]const BoringSSL.c.X509_ALGOR) callconv(.c) void;
+
+pub fn getTlsServerEndPointHash(ssl_ptr: *BoringSSL.c.SSL, out_buf: *[BoringSSL.c.EVP_MAX_MD_SIZE]u8) ?[]const u8 {
+        const cert = ((BoringSSL.c.SSL_get_peer_certificate(ssl_ptr)) orelse { return null; });
+        defer {
+        _ = BoringSSL.c.X509_free(cert);
+        }
+        const sig_nid = BoringSSL.c.X509_get_signature_nid(cert);
+        var digest_nid: c_int = BoringSSL.c.NID_undef;
+        _ = &digest_nid;
+        if ((sig_nid == BoringSSL.c.NID_rsassaPss)) {
+            var sig_alg: ?*const BoringSSL.c.X509_ALGOR = null;
+            _ = &sig_alg;
+            _ = BoringSSL.c.X509_get0_signature(null, (&sig_alg), cert);
+            if (sig_alg) |alg| {
+                _ = &alg;
+                var ptype: c_int = 0;
+                _ = &ptype;
+                var pval: *const anyopaque = undefined;
+                _ = &pval;
+                _ = X509_ALGOR_get0(null, (&ptype), (&pval), alg);
+                if ((ptype == BoringSSL.c.V_ASN1_SEQUENCE)) {
+                    const astr: *const BoringSSL.c.ASN1_STRING = (blk: {
+                    break :blk @ptrCast(@alignCast(pval));
+
+});
+                    var p: [*c]const u8 = BoringSSL.c.ASN1_STRING_get0_data(astr);
+                    _ = &p;
+                    const plen: c_long = @intCast(BoringSSL.c.ASN1_STRING_length(astr));
+                    if (BoringSSL.c.d2i_RSA_PSS_PARAMS(null, (&p), plen)) |pss| {
+                        _ = &pss;
+                        defer {
+                        _ = BoringSSL.c.RSA_PSS_PARAMS_free(pss);
+                        }
+                        if ((blk: {
+                        break :blk pss.*.hashAlgorithm;
+
+})) |hash_alg| {
+                            _ = &hash_alg;
+                            var hash_oid: ?*const BoringSSL.c.ASN1_OBJECT = null;
+                            _ = &hash_oid;
+                            var dummy_ptype: c_int = 0;
+                            _ = &dummy_ptype;
+                            var dummy_pval: *const anyopaque = undefined;
+                            _ = &dummy_pval;
+                            _ = X509_ALGOR_get0((&hash_oid), (&dummy_ptype), (&dummy_pval), hash_alg);
+                            if (hash_oid) |oid| {
+                                _ = &oid;
+                                digest_nid = BoringSSL.c.OBJ_obj2nid(oid);
+                            }
+                        } else {
+                            digest_nid = BoringSSL.c.NID_sha1;
+                        }
+                    }
+                }
+            }
+        } else {
+            if ((BoringSSL.c.OBJ_find_sigid_algs(sig_nid, (&digest_nid), null) == 0)) {
+                return null;
+            }
+        }
+        if ((digest_nid == BoringSSL.c.NID_undef)) {
+            return null;
+        }
+        const md = (if (((digest_nid == BoringSSL.c.NID_md5) or (digest_nid == BoringSSL.c.NID_sha1))) BoringSSL.c.EVP_sha256() else BoringSSL.c.EVP_get_digestbynid(digest_nid));
+        if ((md == null)) {
+            return null;
+        }
+        var out_len: c_uint = 0;
+        _ = &out_len;
+        if ((BoringSSL.c.X509_digest(cert, md, out_buf, (&out_len)) != 1)) {
+            return null;
+        }
+        return out_buf[0..out_len];
 }
 
 pub fn consumeOnConnectCallback(self: PostgresSQLConnection, globalObject: *jsc.JSGlobalObject) ?jsc.JSValue {

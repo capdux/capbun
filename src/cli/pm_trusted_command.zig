@@ -425,6 +425,13 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, args: [][:0]u8) !void {
                 scripts_node = root_node.start(PackageManager.ProgressStrings.script(), scripts_count);
                 pm.scripts_node = (&scripts_node);
             }
+            defer {
+            {
+                if (pm.options.log_level.showProgress()) {
+                    pm.scripts_node = null;
+                }
+            }
+            }
             {
                 var iter = std.mem.reverseIterator(scripts_at_depth.values());
                 _ = &iter;
@@ -465,7 +472,7 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, args: [][:0]u8) !void {
             var ___pkg_json_guard_moved = false; _ = &___pkg_json_guard_moved;
             defer if (!___pkg_json_guard_moved) { ___pkg_json_guard_moved = true; const __T = @TypeOf(_pkg_json_guard); if (@typeInfo(__T) == .optional) { if (_pkg_json_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _pkg_json_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _pkg_json_guard; _drop_val.__cp_deinit(); } };
             const package_json_source = logger.Source.initPathString(PackageManager.root_package_json_path, package_json_contents);
-            var package_json = (blk_catch_3: { break :blk_catch_3 ((bun.json.parseUTF8((&package_json_source), ctx.log, ctx.allocator)) catch |e| { _ = &e; _ = (blk_catch_4: { break :blk_catch_4 ((ctx.log.print(Output.errorWriter())) catch |__ce_4| { _ = &__ce_4;  }); });
+            var package_json = (blk_catch_3: { break :blk_catch_3 ((bun.json.parseUTF8((&package_json_source), ctx.log, ctx.allocator)) catch |e| { _ = &e; if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_4| { _ = &__ce_4;  }
             _ = Output.errGeneric("failed to parse package.json: {s}", .{ @errorName(e) });
             break :blk_catch_3 Global.crash(); }); });
             _ = &package_json;
@@ -514,11 +521,11 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, args: [][:0]u8) !void {
             buffer_writer.append_newline = ((package_json_contents.len > 0) and (package_json_contents[@as(usize, @intCast((package_json_contents.len - 1)))] == 10));
             var package_json_writer = bun.js_printer.BufferPrinter.init(buffer_writer);
             _ = &package_json_writer;
-            _ = (blk_catch_5: { break :blk_catch_5 ((bun.js_printer.printJSON(@TypeOf((&package_json_writer)), (&package_json_writer), package_json, (&package_json_source), .{ .mangled_props = null })) catch |e| { _ = &e; _ = Output.errGeneric("failed to print package.json: {s}", .{ @errorName(e) });
-            break :blk_catch_5 Global.crash(); }); });
+            if (bun.js_printer.printJSON(@TypeOf((&package_json_writer)), (&package_json_writer), package_json, (&package_json_source), .{ .mangled_props = null })) |_| {} else |e| { _ = &e; _ = Output.errGeneric("failed to print package.json: {s}", .{ @errorName(e) });
+            _ = Global.crash(); }
             const new_package_json_contents = package_json_writer.ctx.writtenWithoutTrailingZero();
             _ = try pm.root_package_json_file.pwriteAll(new_package_json_contents, 0);
-            _ = (blk_catch_6: { break :blk_catch_6 ((std.posix.ftruncate(pm.root_package_json_file.handle, new_package_json_contents.len)) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (std.posix.ftruncate(pm.root_package_json_file.handle, new_package_json_contents.len)) |_| {} else |__ce_6| { _ = &__ce_6;  }
             _ = pm.root_package_json_file.close();
             if (comptime Environment.allow_assert) {
                 _ = bun.assertWithLocation((total_scripts_ran > 0), @src());

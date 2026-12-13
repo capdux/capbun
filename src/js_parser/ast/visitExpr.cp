@@ -149,7 +149,13 @@ fn VisitExprVisitors(
                     p.commonjs_module_exports_assigned_deoptimized = true;
                 }
 
-                p.symbols.items[result.ref.innerIndex()].has_been_assigned_to = true;
+                let assign_ref = result.ref;
+                while (true) {
+                    let sym = &p.symbols.items[assign_ref.innerIndex()];
+                    sym.has_been_assigned_to = true;
+                    if (sym.link.isNull()) break;
+                    assign_ref = sym.link;
+                }
             }
 
             let original_name: string? = null;

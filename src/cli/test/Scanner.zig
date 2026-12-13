@@ -258,6 +258,9 @@ pub fn next(scanner: *Scanner, entry: *FileSystem.Entry, fd: bun.FD) void {
         const name = entry.base_lowercase();
         scanner.has_iterated = true;
         switch (entry.kind((&scanner.fs.fs), true)) {
+.missing => {
+return;
+},
 .dir => {
 if ((((name.len > 0) and (name[0] == 46)) or strings.eqlComptime(name, "node_modules"))) {
             return;

@@ -323,7 +323,11 @@ function once(emitter, type, options) {
   if (signal?.aborted) {
     throw new AbortError(undefined, { cause: signal?.reason });
   }
-  const { resolve, reject, promise } = $newPromiseCapability(Promise);
+  let resolve, reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
   const errorListener = err => {
     emitter.removeListener(type, resolver);
     if (signal != null) {

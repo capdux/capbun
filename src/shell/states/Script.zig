@@ -91,6 +91,7 @@ base: State,
 node: *const ast.Script,
 io: IO,
 parent: ParentPtr,
+currently_executing: ?*Stmt = null,
 state: ScriptState = ScriptState{ .normal = NormalState{  } },
 
 pub fn format(client: *const Script, writer: *std.Io.Writer) !void {
@@ -134,6 +135,7 @@ if ((self.state.normal.idx >= self.node.stmts.len)) {
         _ = &io;
         var stmt = Stmt.init(self.base.interpreter, self.base.shell, stmt_node, self, (io.ref()).*);
         _ = &stmt;
+        self.currently_executing = stmt;
         return stmt.start();
 },
 }
@@ -148,6 +150,7 @@ pub fn finish(self: *Script, exit_code: ExitCode) Yield {
 }
 
 pub fn childDone(self: *Script, child: ChildPtr, exit_code: ExitCode) Yield {
+        self.currently_executing = null;
         _ = child.deinit();
         if ((self.base.interpreter.flags.killed_by_sigint or (self.state.normal.idx >= self.node.stmts.len))) {
             return self.finish(exit_code);
@@ -160,6 +163,11 @@ pub fn deinit(self: *Script) void {
         break :blk @intFromPtr(self);
 
 }) });
+        if (self.currently_executing) |stmt| {
+            _ = &stmt;
+            self.currently_executing = null;
+            _ = stmt.deinit();
+        }
         _ = self.io.deref();
         if (((!self.parent.ptr.is(Interpreter)) and (!self.parent.ptr.is(Subshell)))) {
             _ = self.base.shell.deinit();

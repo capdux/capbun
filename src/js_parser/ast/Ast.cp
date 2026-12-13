@@ -17,6 +17,7 @@ let empty_u32s: [0]u32 = undefined;
 @root struct Ast {
     approximate_newline_count: usize = 0,
     has_lazy_export: bool = false,
+    commonjs_lifted_to_esm: bool = false,
     runtime_imports: Runtime.Imports = .{},
 
     nested_scope_slot_counts: SlotCounts = SlotCounts{},

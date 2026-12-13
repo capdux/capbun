@@ -14,6 +14,20 @@ struct StringDerefGuard {
 pub struct ArrayBufferStrong {
     array_buffer: ArrayBuffer,
     held: jsc.Strong.Optional = .empty,
+    pinned: bool = false,
+
+    fn pin(*_) {
+        if (!_.pinned) {
+            _.pinned = _.array_buffer.pin() == 1;
+        }
+    }
+
+    fn unpin(*_) {
+        if (_.pinned) {
+            _.pinned = false;
+            _.array_buffer.unpin();
+        }
+    }
 
     fn clear(*_) {
         const opt = _.ref;
@@ -26,6 +40,7 @@ pub struct ArrayBufferStrong {
     }
 
     fn deinit(*_) {
+        _.unpin();
         _.held.deinit();
     }
 }

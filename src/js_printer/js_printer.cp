@@ -209,6 +209,30 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
             .utf16 => 1,
         };
         const clamped_width = @min(@as(usize, width), n -| i);
+        if (comptime encoding == .utf8) {
+            if (text[i] >= 0x80) {
+                const is_valid_utf8_or_wtf8 = width > 1 && clamped_width == width;
+                const decoded: i32 = if (is_valid_utf8_or_wtf8)
+                    strings.decodeWTF8RuneT(
+                        &switch (clamped_width) {
+                            2 => text[i..][0..2].* ++ .{ 0, 0 },
+                            3 => text[i..][0..3].* ++ .{0},
+                            4 => text[i..][0..4].*,
+                            else => unreachable,
+                        },
+                        width,
+                        i32,
+                        0,
+                    )
+                else
+                    0;
+                if (decoded == 0) {
+                    writer.writeAll("\\ufffd")?;
+                    i += 1;
+                    continue;
+                }
+            }
+        }
         const c = switch (encoding) {
             .utf8 => strings.decodeWTF8RuneT(
                 &switch (clamped_width) {
@@ -917,7 +941,12 @@ fn NewPrinter(
         binary_expression_stack: std.array_list.Managed(BinaryExpressionVisitorStruct) = undefined,
 
         was_lazy_export: bool = false,
+        stack_check: bun.StackCheck? = null,
+        depth: u32 = 0,
+        stack_overflow: bool = false,
         module_info: if (may_have_module_info) (*analyze_transpiled_module.ModuleInfo)? else void = if (may_have_module_info) null else {},
+
+        const max_print_depth: u32 = 4096;
 
         const Printer = @This();
 
@@ -1974,7 +2003,9 @@ fn NewPrinter(
                     p.print("(");
                 }
 
-                if (sym_ref := p.options.require_ref) {
+                if (record.flags.imports_chunk) {
+                    p.print("import.meta.require");
+                } else if (sym_ref := p.options.require_ref) {
                     p.printSymbol(sym_ref);
                 } else {
                     p.print("require");
@@ -1985,6 +2016,11 @@ fn NewPrinter(
                 p.print(")");
 
                 if (wrap_with_to_esm) {
+                    if (p.options.input_module_type == .esm) {
+                        p.print(",");
+                        p.printSpace();
+                        p.print("1");
+                    }
                     p.print(")");
                 }
                 return;
@@ -2206,6 +2242,19 @@ fn NewPrinter(
         }
 
         static fn printExpr(p: *Printer, expr: Expr, level: Level, in_flags: ExprFlag.Set) {
+            if (p.stack_overflow) return;
+            if (p.depth >= max_print_depth) {
+                p.stack_overflow = true;
+                return;
+            }
+            if (sc := p.stack_check) {
+                if (!sc.isSafeToRecurse()) {
+                    p.stack_overflow = true;
+                    return;
+                }
+            }
+            p.depth += 1;
+            defer p.depth -= 1;
             let flags = in_flags;
 
             switch (expr.data) {
@@ -2776,7 +2825,7 @@ fn NewPrinter(
                     p.printWhitespacer(ws(" => "));
 
                     let wasPrinted = false;
-                    if (e.body.stmts.len == 1 && e.prefer_expr) {
+                    if (e.body.stmts.len == 1 && (e.prefer_expr || (p.options.minify_syntax && p.options.bundling))) {
                         switch (e.body.stmts[0].data) {
                             .s_return => {
                                 if (val := e.body.stmts[0].data.s_return.value) {
@@ -3510,6 +3559,19 @@ fn NewPrinter(
         }
 
         static fn printProperty(p: *Printer, item_in: G.Property) {
+            if (p.stack_overflow) return;
+            if (p.depth >= max_print_depth) {
+                p.stack_overflow = true;
+                return;
+            }
+            if (sc := p.stack_check) {
+                if (!sc.isSafeToRecurse()) {
+                    p.stack_overflow = true;
+                    return;
+                }
+            }
+            p.depth += 1;
+            defer p.depth -= 1;
             let item = item_in;
             if (comptime !is_json) {
                 if (item.kind == .spread) {
@@ -4005,6 +4067,15 @@ fn NewPrinter(
         }
 
         static fn printStmt(p: *Printer, stmt: Stmt, tlmtlo: TopLevel)! {
+            if (p.stack_check == null) {
+                p.stack_check = bun.StackCheck.init();
+            }
+            if (p.stack_overflow || !p.stack_check.?.isSafeToRecurse() || p.depth >= max_print_depth) {
+                p.stack_overflow = true;
+                return error.StackOverflow;
+            }
+            p.depth += 1;
+            defer p.depth -= 1;
             const prev_stmt_tag = p.prev_stmt_tag;
 
             defer {
@@ -5040,6 +5111,7 @@ fn NewPrinter(
                     Output.panic("Unexpected tag in printStmt: .{s}", {@tagName(std.meta.activeTag(stmt.data))});
                 },
             }
+            if (p.stack_overflow) return error.StackOverflow;
         }
 
         static fn printModuleExportSymbol(p: *Printer) {
@@ -6502,11 +6574,11 @@ pub fn printWithWriterAndPlatform(
         for (part of parts) {
             for (stmt of part.stmts) {
                 printer.printStmt(stmt, PrinterType.TopLevel.init(.yes)) catch e => {
-                    printer.source_map_builder.source_map.ctx.data.deinit();
+                    if (comptime generate_source_maps) printer.source_map_builder.source_map.ctx.data.deinit();
                     return { @"err": e };
                 };
                 printer.writer.getError() catch e => {
-                    printer.source_map_builder.source_map.ctx.data.deinit();
+                    if (comptime generate_source_maps) printer.source_map_builder.source_map.ctx.data.deinit();
                     return { @"err": e };
                 };
                 printer.printSemicolonIfNeeded();
@@ -6517,7 +6589,7 @@ pub fn printWithWriterAndPlatform(
     printer.writer.done() catch e => {
         // In bundle_v2, this is backed by an arena, but incremental uses
         // `dev.allocator` for this buffer, so it must be freed.
-        printer.source_map_builder.source_map.ctx.data.deinit();
+        if (comptime generate_source_maps) printer.source_map_builder.source_map.ctx.data.deinit();
 
         return { @"err": e };
     };

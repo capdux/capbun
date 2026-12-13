@@ -117,6 +117,7 @@ pub struct CrossChunkDependencies {
                         const other_chunk_index = entry_point_chunk_indices[import_record.source_index.get()];
                         import_record.path.text = _chunks[other_chunk_index].unique_key;
                         import_record.source_index = Index.invalid;
+                        import_record.flags.imports_chunk = true;
 
                         // Track this cross-chunk dynamic import so we make sure to
                         // include its hash when we're calculating the hashes of all

@@ -96,7 +96,7 @@ export @root struct Signals {
     }
 
     pub fn bodyReceiveMode(): BodyReceiveMode {
-        const ptr: *std.atomic.Value(u8) = _.body_receive_mode ?? return .Flowing;
+        const ptr: *std.atomic.Value(u8) = _.body_receive_mode ?? return .BufferAll;
         return BodyReceiveMode.fromU8(ptr.load(.acquire));
     }
 

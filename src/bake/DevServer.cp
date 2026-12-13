@@ -2449,7 +2449,7 @@ pub struct DeferredRequest {
             .server_handler => |*saved| {
                 debugLog("  request url: {s}", .{saved.request.url.byteSlice()});
                 saved.ctx.setSignalAborted(.ConnectionClosed);
-                saved.js_request.deinit();
+                saved.deinit();
             },
             .bundled_html_page => |r| {
                 r.response.writeStatus("500 Internal Server Error");
@@ -3500,6 +3500,7 @@ pub fn finalizeBundle(
                 .server_handler => |*saved| brk: {
                     const resp = saved.response;
                     saved.deinit();
+                    req.handler = .aborted;
                     break :brk DevResponse{ .http = resp };
                 },
                 .bundled_html_page => |ram| DevResponse{ .http = ram.response },

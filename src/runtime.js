@@ -25,24 +25,26 @@ function __accessProp(key) {
 // also copy the properties to "module.exports" in addition to our module's
 // internal ESM export object.
 export var __reExport = (target, mod, secondTarget) => {
-  var keys = __getOwnPropNames(mod);
-  for (let key of keys)
-    if (!__hasOwnProp.call(target, key) && key !== "default")
-      __defProp(target, key, {
-        get: __accessProp.bind(mod, key),
-        enumerable: true,
-      });
-
-  if (secondTarget) {
+  if ((mod && typeof mod === "object") || typeof mod === "function") {
+    var keys = __getOwnPropNames(mod);
     for (let key of keys)
-      if (!__hasOwnProp.call(secondTarget, key) && key !== "default")
-        __defProp(secondTarget, key, {
+      if (!__hasOwnProp.call(target, key) && key !== "default")
+        __defProp(target, key, {
           get: __accessProp.bind(mod, key),
           enumerable: true,
         });
 
-    return secondTarget;
+    if (secondTarget) {
+      for (let key of keys)
+        if (!__hasOwnProp.call(secondTarget, key) && key !== "default")
+          __defProp(secondTarget, key, {
+            get: __accessProp.bind(mod, key),
+            enumerable: true,
+          });
+    }
   }
+
+  return secondTarget;
 };
 
 /*__PURE__*/
@@ -63,18 +65,21 @@ export var __toESM = (mod, isNodeMode, target) => {
   }
   target = mod != null ? __create(__getProtoOf(mod)) : {};
   const to =
-    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
+    isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default")
+      ? __defProp(target, "default", { value: mod, enumerable: true })
+      : target;
 
   // If the importer is in node compatibility mode or this is not an ESM
   // file that has been converted to a CommonJS file using a Babel-
   // compatible transform (i.e. "__esModule" has not been set), then set
   // "default" to the CommonJS "module.exports" for node compatibility.
-  for (let key of __getOwnPropNames(mod))
-    if (!__hasOwnProp.call(to, key))
-      __defProp(to, key, {
-        get: __accessProp.bind(mod, key),
-        enumerable: true,
-      });
+  if ((mod && typeof mod === "object") || typeof mod === "function")
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: true,
+        });
 
   if (canCache) cache.set(mod, to);
   return to;

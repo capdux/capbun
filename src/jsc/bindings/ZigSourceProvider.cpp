@@ -195,7 +195,36 @@ static JSC::VM& getVMForBytecodeCache()
     return *vmForBytecodeCache;
 }
 
-extern "C" bool generateCachedModuleByteCodeFromSourceCode(BunString* sourceProviderURL, const Latin1Character* inputSourceCode, size_t inputSourceCodeSize, const uint8_t** outputByteCode, size_t* outputByteCodeSize, JSC::CachedBytecode** cachedBytecodePtr)
+static void pruneUnlinkedCodeBlockBytecode(JSC::VM& vm, const JSC::SourceCode& sourceCode, JSC::UnlinkedCodeBlock* codeBlock, uint32_t maxDepth, uint32_t currentDepth = 0)
+{
+    if (!codeBlock)
+        return;
+
+    auto pruneList = [&](std::span<const JSC::WriteBarrier<JSC::UnlinkedFunctionExecutable>> list) {
+        for (const auto& entry : list) {
+            JSC::UnlinkedFunctionExecutable* fn = entry.get();
+            if (!fn)
+                continue;
+            if (currentDepth >= maxDepth) {
+                fn->clearCode(vm);
+                continue;
+            }
+            JSC::ParserError parserError;
+            JSC::CodeSpecializationKind kind = fn->isClassConstructorFunction()
+                ? JSC::CodeSpecializationKind::CodeForConstruct
+                : JSC::CodeSpecializationKind::CodeForCall;
+            if (JSC::UnlinkedFunctionCodeBlock* fnCodeBlock = fn->unlinkedCodeBlockFor(vm, fn->linkedSourceCode(sourceCode), kind, {}, parserError, fn->parseMode())) {
+                if (!parserError.isValid())
+                    pruneUnlinkedCodeBlockBytecode(vm, sourceCode, fnCodeBlock, maxDepth, currentDepth + 1);
+            }
+        }
+    };
+
+    pruneList(codeBlock->functionDecls());
+    pruneList(codeBlock->functionExprs());
+}
+
+extern "C" bool generateCachedModuleByteCodeFromSourceCode(BunString* sourceProviderURL, const Latin1Character* inputSourceCode, size_t inputSourceCodeSize, const uint8_t** outputByteCode, size_t* outputByteCodeSize, JSC::CachedBytecode** cachedBytecodePtr, bool hasBytecodeDepth, uint32_t bytecodeDepth)
 {
     std::span<const Latin1Character> sourceCodeSpan(inputSourceCode, inputSourceCodeSize);
     JSC::SourceCode sourceCode = JSC::makeSource(WTF::String(sourceCodeSpan), toSourceOrigin(sourceProviderURL->toWTFString(), false), JSC::SourceTaintedOrigin::Untainted);
@@ -218,6 +247,9 @@ extern "C" bool generateCachedModuleByteCodeFromSourceCode(BunString* sourceProv
 
     dataLogLnIf(JSC::Options::verboseDiskCache(), "[Bytecode Build] generateModule url=", sourceProviderURL->toWTFString(), " origin=", sourceCode.provider()->sourceOrigin().url().string(), " sourceSize=", inputSourceCodeSize, " keyHash=", key.hash());
 
+    if (hasBytecodeDepth)
+        pruneUnlinkedCodeBlockBytecode(vm, sourceCode, unlinkedCodeBlock, bytecodeDepth);
+
     RefPtr<JSC::CachedBytecode> cachedBytecode = JSC::encodeCodeBlock(vm, key, unlinkedCodeBlock);
     if (!cachedBytecode)
         return false;
@@ -230,7 +262,7 @@ extern "C" bool generateCachedModuleByteCodeFromSourceCode(BunString* sourceProv
     return true;
 }
 
-extern "C" bool generateCachedCommonJSProgramByteCodeFromSourceCode(BunString* sourceProviderURL, const Latin1Character* inputSourceCode, size_t inputSourceCodeSize, const uint8_t** outputByteCode, size_t* outputByteCodeSize, JSC::CachedBytecode** cachedBytecodePtr)
+extern "C" bool generateCachedCommonJSProgramByteCodeFromSourceCode(BunString* sourceProviderURL, const Latin1Character* inputSourceCode, size_t inputSourceCodeSize, const uint8_t** outputByteCode, size_t* outputByteCodeSize, JSC::CachedBytecode** cachedBytecodePtr, bool hasBytecodeDepth, uint32_t bytecodeDepth)
 {
     std::span<const Latin1Character> sourceCodeSpan(inputSourceCode, inputSourceCodeSize);
 
@@ -252,6 +284,9 @@ extern "C" bool generateCachedCommonJSProgramByteCodeFromSourceCode(BunString* s
     auto key = JSC::sourceCodeKeyForSerializedProgram(vm, sourceCode);
 
     dataLogLnIf(JSC::Options::verboseDiskCache(), "[Bytecode Build] generateCJS url=", sourceProviderURL->toWTFString(), " origin=", sourceCode.provider()->sourceOrigin().url().string(), " sourceSize=", inputSourceCodeSize, " keyHash=", key.hash());
+
+    if (hasBytecodeDepth)
+        pruneUnlinkedCodeBlockBytecode(vm, sourceCode, unlinkedCodeBlock, bytecodeDepth == std::numeric_limits<uint32_t>::max() ? bytecodeDepth : bytecodeDepth + 1);
 
     RefPtr<JSC::CachedBytecode> cachedBytecode = JSC::encodeCodeBlock(vm, key, unlinkedCodeBlock);
     if (!cachedBytecode)

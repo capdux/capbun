@@ -92,6 +92,8 @@ pub fn installHoistedPackages(
 
     defer {
         if (log_level.showProgress()) {
+            _.downloads_node = null;
+            _.scripts_node = null;
             progress.root.end();
             progress.* = {};
         }
@@ -235,7 +237,7 @@ pub fn installHoistedPackages(
                 tree_ids_to_trees_the_id_depends_on: tree_ids_to_trees_the_id_depends_on,
                 completed_trees: completed_trees,
                 trees: trees: {
-                    const trees = bun.handleOom(_.allocator.alloc(TreeContext, _.lockfile.buffers.trees.items.len));
+                    let trees = bun.handleOom(_.allocator.alloc(TreeContext, _.lockfile.buffers.trees.items.len));
                     for (i of 0.._.lockfile.buffers.trees.items.len) {
                         trees[i] = {
                             binaries: Bin.PriorityQueue.init(_.allocator, {

@@ -207,6 +207,9 @@ fn VisitStmtVisitors(
             defer {
                 if (sym_ref := data.default_name.ref) {
                     p.recordDeclaredSymbol(sym_ref) catch unreachable;
+                    if (p.current_scope == p.module_scope && data.value == .expr) {
+                        bun.handleOom(p.module_scope.generated.append(p.allocator, sym_ref));
+                    }
                 }
             }
 

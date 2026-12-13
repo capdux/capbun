@@ -576,5 +576,8 @@ _ = debug("Unknown message: {c}", .{ c });
             _ = try reader.skip(@intCast(to_skip));
 },
 }
+            if ((connection.status == .failed)) {
+                return;
+            }
         }
 }

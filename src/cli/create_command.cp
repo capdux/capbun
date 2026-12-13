@@ -23,7 +23,6 @@ const skip_files: []const bun.OSPathSlice = &[
 const never_conflict: []const string = &[
     "README.md",
     "gitignore",
-    ".gitignore",
     ".git/",
 ];
 
@@ -66,68 +65,52 @@ struct UnsupportedPackages {
 }
 
 let bun_path: ([:0]const u8)? = null;
-fn execTask(allocator: std.mem.Allocator, task_: string, cwd: string, _: string, npm_client: NPMClient?) {
+fn execTask(
+    ctx: Command.Context,
+    task_: string,
+    lifecycle_event: string,
+    cwd: string,
+    env_loader: *DotEnv.Loader,
+    filesystem: *fs.FileSystem,
+    script_names: []const string,
+)! {
     const task = std.mem.trim(u8, task_, " \n\r\t");
     if (task.len == 0) return;
 
-    let splitter = std.mem.splitScalar(u8, task, ' ');
-    let count: usize = 0;
-    while (splitter.next() != null) {
-        count += 1;
-    }
-
-    const npm_args: usize = if (npm_client != null) 2 else 0;
-    const total = count + npm_args;
-    let argv = allocator.alloc(string, total) catch return;
-
-    if (client := npm_client) {
-        argv[0] = client.bin;
-        argv[1] = npm_task_args[0];
-    }
-
-    {
-        let i: usize = npm_args;
-
-        splitter = std.mem.splitScalar(u8, task, ' ');
-        while (split := splitter.next()) {
-            argv[i] = split;
-            i += 1;
+    let cmd = task;
+    for (script_name of script_names) {
+        if (std.mem.eql(u8, task, script_name)) {
+            cmd = std.fmt.allocPrint(ctx.allocator, "bun run {s}", .{ task })?;
+            break;
         }
     }
 
-    if (npm_client != null && strings.startsWith(task, "bun ")) {
-        argv = argv[2..];
-    }
+    let original_path: []const u8 = "";
+    const new_path = RunCommand.configurePathForRunWithEnv(
+        ctx,
+        "",
+        env_loader,
+        filesystem,
+        &original_path,
+        cwd,
+        true,
+    )?;
+    bun.handleOom(env_loader.map.put("PATH", new_path));
+    defer bun.handleOom(env_loader.map.put("PATH", original_path));
 
-    Output.pretty("\n<r><d>$<b>", .{});
-    for (i of 0..argv.len) {
-        const arg = argv[i];
-        if (i > argv.len - 1) {
-            Output.print(" {s} ", .{ arg});
-        } else {
-            Output.print(" {s}", .{ arg});
-        }
-    }
-    Output.pretty("<r>", .{});
-    Output.print("\n", .{});
-    Output.flush();
-
-    Output.disableBuffering();
-    defer Output.enableBuffering();
-
-    * = bun.spawnSync(&{
-        argv: argv,
-        envp: null,
-
-        cwd: cwd,
-        stderr: .inherit,
-        stdout: .inherit,
-        stdin: .inherit,
-
-        windows: if (Environment.isWindows) .{
-            loop: bun.jsc.EventLoopHandle.init(bun.jsc.MiniEventLoop.initGlobal(null, null)),
-        } else @as(void, undefined),
-    }) catch return;
+    const empty_passthrough: [0]string = undefined;
+    RunCommand.runPackageScriptForeground(
+        ctx,
+        ctx.allocator,
+        cmd,
+        lifecycle_event,
+        cwd,
+        env_loader,
+        empty_passthrough[0..0],
+        false,
+        ctx.debug.use_system_shell,
+        original_path,
+    ) catch {};
 }
 
 // We don't want to allocate memory each time
@@ -163,6 +146,7 @@ struct CreateOptions {
     positionals: []const string,
     verbose: bool = false,
     open: bool = false,
+    ignore_scripts: bool = false,
 
     const params = [_]clap.Param(clap.Help){
         clap.parseParam("-h, --help                     Print this menu") catch unreachable,
@@ -172,6 +156,7 @@ struct CreateOptions {
         clap.parseParam("--verbose                      Too many logs") catch unreachable,
         clap.parseParam("--no-package-json              Disable package.json transforms") catch unreachable,
         clap.parseParam("--open                         On finish, start bun & open in-browser") catch unreachable,
+        clap.parseParam("--ignore-scripts               Don't run lifecycle scripts or bun-create tasks") catch unreachable,
         clap.parseParam("<POS>...                       ") catch unreachable,
     };
 
@@ -199,6 +184,7 @@ struct CreateOptions {
         opts.skip_install = args.flag("--no-install");
         opts.skip_git = args.flag("--no-git");
         opts.overwrite = args.flag("--force");
+        opts.ignore_scripts = args.flag("--ignore-scripts");
 
         return opts;
     }
@@ -456,6 +442,40 @@ struct _CreateFileCopier {
             }
             if (entry.kind != .file) continue;
 
+            if (comptime Environment.isPosix) {
+                let cur_fd: bun.FD = bun.FD.fromNative(destination_dir_.fd);
+                let owned_fd: bun.FD = undefined;
+                let has_owned_fd = false;
+                defer if (has_owned_fd) owned_fd.close();
+                let comp_buf: bun.PathBuffer = undefined;
+                let comp_it = std.mem.tokenizeAny(u8, entry.path, "/\\");
+                while (comp := comp_it.next()) {
+                    if (comp.len >= comp_buf.len) break;
+                    bun.copy(u8, &comp_buf, comp);
+                    comp_buf[comp.len] = 0;
+                    const comp_z: [:0]const u8 = comp_buf[0..comp.len :0];
+                    const st = switch (bun.sys.lstatat(cur_fd, comp_z)) {
+                        .result s => s,
+                        .err => break,
+                    };
+                    if (bun.S.ISLNK(@as(u32, @intCast(st.mode)))) {
+                        * = bun.sys.unlinkat(cur_fd, comp_z);
+                        break;
+                    }
+                    if (comp_it.rest().len > 0) {
+                        if (!bun.S.ISDIR(@as(u32, @intCast(st.mode)))) break;
+                        const next_fd = switch (bun.sys.openat(cur_fd, comp_z, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.NOFOLLOW, 0)) {
+                            .result fd => fd,
+                            .err => break,
+                        };
+                        if (has_owned_fd) owned_fd.close();
+                        owned_fd = next_fd;
+                        has_owned_fd = true;
+                        cur_fd = owned_fd;
+                    }
+                }
+            }
+
             let outfile = bun.FD.fromStdFile(destination_dir_.createFile(entry.path, .{}) catch brk: {
                 if (entry_dirname := bun.Dirname.dirname(bun.OSPathChar, entry.path)) {
                     bun.MakePath.makePath(bun.OSPathChar, destination_dir_, entry_dirname) catch {};
@@ -531,7 +551,39 @@ pub struct CreateCommand {
             break :brk DotEnv.Loader.init(map, ctx.allocator);
         };
 
+        initializeStore();
         env_loader.loadProcess()?;
+
+        if (!ctx.debug.loaded_bunfig) {
+            bun.cli.Arguments.loadConfigPath(ctx.allocator, true, "bunfig.toml", ctx, .InstallCommand) catch {};
+        }
+        {
+            const install_cfg = ctx.install ?? brk: {
+                const install_ = bun.handleOom(ctx.allocator.create(bun.schema.api.BunInstall));
+                install_.* = std.mem.zeroes(bun.schema.api.BunInstall);
+                ctx.install = install_;
+                break :brk install_;
+            };
+            if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
+                let npmrc_buf: bun.PathBuffer = undefined;
+                const npmrc_parts: [1]string = [ "./.npmrc" ];
+                const npmrc_paths: [2][:0]const u8 = [
+                    resolve_path.joinAbsStringBufZ(data_dir, &npmrc_buf, &npmrc_parts, .auto),
+                    ".npmrc",
+                ];
+                bun.ini.loadNpmrcConfig(ctx.allocator, install_cfg, &env_loader, true, &npmrc_paths);
+            } else {
+                const default_npmrc: [1][:0]const u8 = [ ".npmrc" ];
+                bun.ini.loadNpmrcConfig(ctx.allocator, install_cfg, &env_loader, true, &default_npmrc);
+            }
+        }
+        const env_ignore_scripts = brk: {
+            if (v := env_loader.get("NPM_CONFIG_IGNORE_SCRIPTS") ?? env_loader.get("npm_config_ignore_scripts")) {
+                break :brk strings.eqlComptime(v, "true") || strings.eqlComptime(v, "1");
+            }
+            break :brk false;
+        };
+        const ignore_scripts = create_options.ignore_scripts || (ctx.install != null && (ctx.install.?.ignore_scripts ?? false)) || env_ignore_scripts;
 
         const dirname: string = brk: {
             if (positionals.len == 1) {
@@ -568,6 +620,9 @@ pub struct CreateCommand {
 
         let package_json_contents: MutableString = undefined;
         let package_json_file: std.fs.File? = null;
+        let template_has_dot_gitignore = false;
+        let template_has_gitignore = false;
+        let template_has_npmignore = false;
         defer if (pkg := package_json_file) pkg.close();
 
         if (example_tag != .local_folder) {
@@ -610,7 +665,19 @@ pub struct CreateCommand {
                             progress.refresh();
 
                             Output.prettyError("\n<r><red>error:<r> GitHub returned 403. This usually means GitHub is rate limiting your requests.\nTo fix this, either:<r>  <b>A) pass a <r><cyan>GITHUB_ACCESS_TOKEN<r> environment variable to bun<r>\n  <b>B)Wait a little and try again<r>\n", .{});
-                            Global.crash();
+                            Global.exit(1);
+                        } else if (e == error.HTTPTooManyRequests) {
+                            node.end();
+                            progress.refresh();
+
+                            Output.prettyError("\n<r><red>error:<r> GitHub returned 429. This usually means GitHub is rate limiting your requests.\nTo fix this, either:<r>  <b>A) pass a <r><cyan>GITHUB_ACCESS_TOKEN<r> environment variable to bun<r>\n  <b>B)Wait a little and try again<r>\n", .{});
+                            Global.exit(1);
+                        } else if (e == error.NPMIsDown) {
+                            node.end();
+                            progress.refresh();
+
+                            Output.prettyErrorln("\n<r><red>error:<r> GitHub returned a server error. Please try again later.", .{});
+                            Global.exit(1);
                         } else if (e == error.GitHubRepositoryNotFound) {
                             node.end();
                             progress.refresh();
@@ -675,8 +742,29 @@ pub struct CreateCommand {
                         1,
                     )?;
 
-                    inline for (never_conflict_path of never_conflict) {
-                        * = archive_context.overwrite_list.swapRemove(never_conflict_path);
+                    if (dest_dir := std.fs.cwd().openDir(destination, .{}) catch null) {
+                        let d = dest_dir;
+                        defer d.close();
+                        inline for (never_conflict_path of never_conflict) {
+                            let is_link = false;
+                            if (never_conflict_path.len > 0 && never_conflict_path[never_conflict_path.len - 1] != '/') {
+                                let nc_buf: bun.PathBuffer = undefined;
+                                if (never_conflict_path.len < nc_buf.len) {
+                                    bun.copy(u8, &nc_buf, never_conflict_path);
+                                    nc_buf[never_conflict_path.len] = 0;
+                                    if (st := bun.sys.lstatat(bun.FD.fromNative(d.fd), nc_buf[0..never_conflict_path.len :0]).unwrap() catch null) {
+                                        is_link = bun.S.ISLNK(@as(u32, @intCast(st.mode)));
+                                    }
+                                }
+                            }
+                            if (!is_link) {
+                                * = archive_context.overwrite_list.swapRemove(never_conflict_path);
+                            }
+                        }
+                    } else {
+                        inline for (never_conflict_path of never_conflict) {
+                            * = archive_context.overwrite_list.swapRemove(never_conflict_path);
+                        }
                     }
 
                     if (archive_context.overwrite_list.count() > 0) {
@@ -685,21 +773,21 @@ pub struct CreateCommand {
 
                         // Thank you create-react-app for this copy (and idea)
                         Output.prettyErrorln(
-                            "<r>\n<red>error<r><d>: <r>The directory <b><blue>{s}<r>/ contains files that could conflict:\n\n",
-                            .{ 
-                                std.fs.path.basename(destination),
+                            "<r>\n<red>error<r><d>: <r>The directory <b><blue>{f}<r>/ contains files that could conflict:\n\n",
+                            .{
+                                bun.fmt.escapeControlChars(std.fs.path.basename(destination)),
                             },
                         );
                         for (path of archive_context.overwrite_list.keys()) {
                             if (strings.endsWith(path, std.fs.path.sep_str)) {
-                                Output.prettyError("<r>  <blue>{s}<r>", .{ path[0 .. @max(path.len, 1) - 1]});
+                                Output.prettyError("<r>  <blue>{f}<r>", .{ bun.fmt.escapeControlChars(path[0 .. @max(path.len, 1) - 1]) });
                                 Output.prettyErrorln(std.fs.path.sep_str, .{});
                             } else {
-                                Output.prettyErrorln("<r>  {s}", .{ path});
+                                Output.prettyErrorln("<r>  {f}", .{ bun.fmt.escapeControlChars(path) });
                             }
                         }
 
-                        Output.prettyErrorln("<r>\n<d>To download {s} anyway, use --force<r>", .{ template});
+                        Output.prettyErrorln("<r>\n<d>To overwrite them, use --force<r>", .{});
                         Global.exit(1);
                     }
                 }
@@ -715,6 +803,9 @@ pub struct CreateCommand {
                         depth_to_skip: 1,
                     },
                 )?;
+                template_has_dot_gitignore = archive_context.has_dot_gitignore;
+                template_has_gitignore = archive_context.has_gitignore;
+                template_has_npmignore = archive_context.has_npmignore;
 
                 if (!create_options.skip_package_json) {
                     const plucker = pluckers[0];
@@ -744,6 +835,58 @@ pub struct CreateCommand {
                 };
                 errdefer template_dir.close();
 
+                let real_tmpl_buf: bun.PathBuffer = undefined;
+                if (real_tmpl := bun.FD.fromStdDir(template_dir).getFdPath(&real_tmpl_buf) catch null) {
+                    let check_path: []const u8 = destination;
+                    let tail_parts: std.ArrayListUnmanaged(string) = .empty;
+                    defer tail_parts.deinit(ctx.allocator);
+                    let resolved_dest: []const u8 = "";
+                    let ancestor_buf: bun.PathBuffer = undefined;
+                    while (true) {
+                        if (d := std.fs.cwd().openDir(check_path, .{}) catch null) {
+                            let dd = d;
+                            defer dd.close();
+                            if (rp := bun.FD.fromStdDir(dd).getFdPath(&ancestor_buf) catch null) {
+                                resolved_dest = rp;
+                            }
+                            break;
+                        }
+                        const base = std.fs.path.basename(check_path);
+                        if (base.len > 0) tail_parts.append(ctx.allocator, base) catch {};
+                        const parent = std.fs.path.dirname(check_path) orelse break;
+                        if (strings.eql(parent, check_path)) break;
+                        check_path = parent;
+                    }
+                    if (resolved_dest.len > 0) {
+                        let full_dest_buf: bun.PathBuffer = undefined;
+                        @memcpy(full_dest_buf[0..resolved_dest.len], resolved_dest);
+                        let full_len = resolved_dest.len;
+                        let ti = tail_parts.items.len;
+                        while (ti > 0) {
+                            ti -= 1;
+                            const part = tail_parts.items[ti];
+                            if (full_len + 1 + part.len < full_dest_buf.len) {
+                                full_dest_buf[full_len] = '/';
+                                full_len += 1;
+                                @memcpy(full_dest_buf[full_len .. full_len + part.len], part);
+                                full_len += part.len;
+                            }
+                        }
+                        const full_dest = full_dest_buf[0..full_len];
+                        if (strings.eql(full_dest, real_tmpl) || (strings.startsWith(full_dest, real_tmpl) && full_dest.len > real_tmpl.len && full_dest[real_tmpl.len] == '/')) {
+                            node.end();
+                            progress.refresh();
+                            Output.errGeneric("\"{s}\" is inside template \"{s}\"", .{ destination, template });
+                            Global.exit(1);
+                        }
+                    }
+                }
+
+                const template_has_package_json = (template_dir.statFile("package.json") catch null) != null;
+                template_has_dot_gitignore = (template_dir.statFile(".gitignore") catch null) != null;
+                template_has_gitignore = (template_dir.statFile("gitignore") catch null) != null;
+                template_has_npmignore = (template_dir.statFile(".npmignore") catch null) != null;
+
                 let destination_dir__ = std.fs.cwd().makeOpenPath(destination, .{}) catch e => {
                     node.end();
 
@@ -757,7 +900,14 @@ pub struct CreateCommand {
                 const destination_dir = destination_dir__;
 
                 if (!create_options.overwrite) {
-                    let check_walker = Walker.walk(.fromStdDir(template_dir), ctx.allocator, skip_files, skip_dirs)?;
+                    let check_template_dir = std.fs.openDirAbsolute(abs_template_path, { iterate: true }) catch e => {
+                        node.end();
+                        progress.refresh();
+                        Output.prettyErrorln("<r><red>{s}<r>: opening dir {s}", .{ @errorName(e), template });
+                        Global.exit(1);
+                    };
+                    defer check_template_dir.close();
+                    let check_walker = Walker.walk(.fromStdDir(check_template_dir), ctx.allocator, skip_files, skip_dirs)?;
                     const _guard_check_walker = DeinitGuard<Walker>{ ptr: &check_walker };
                     let conflicts = std.array_list.Managed(string).init(ctx.allocator);
                     defer conflicts.deinit();
@@ -765,24 +915,55 @@ pub struct CreateCommand {
                     while (entry := check_walker.next().unwrap()?) {
                         if (entry.kind != .file) continue;
                         let is_conflict = false;
-                        if (stat := destination_dir.statFile(entry.path) catch e => brk_stat: {
-                            if (e == error.NotDir) {
+                        let is_symlink_or_dir = false;
+                        let cur_fd: bun.FD = bun.FD.fromNative(destination_dir.fd);
+                        let owned_fd: bun.FD = undefined;
+                        let has_owned_fd = false;
+                        defer if (has_owned_fd) owned_fd.close();
+                        let comp_buf: bun.PathBuffer = undefined;
+                        let comp_it = std.mem.tokenizeAny(u8, entry.path, "/\\");
+                        while (comp := comp_it.next()) {
+                            if (comp.len >= comp_buf.len) break;
+                            bun.copy(u8, &comp_buf, comp);
+                            comp_buf[comp.len] = 0;
+                            const comp_z: [:0]const u8 = comp_buf[0..comp.len :0];
+                            const st = switch (bun.sys.lstatat(cur_fd, comp_z)) {
+                                .result s => s,
+                                .err => break,
+                            };
+                            if (bun.S.ISLNK(@as(u32, @intCast(st.mode)))) {
                                 is_conflict = true;
+                                is_symlink_or_dir = true;
+                                break;
                             }
-                            break :brk_stat null;
-                        }) {
-                            if (stat.kind == .directory) {
-                                is_conflict = true;
-                            } else {
-                                let in_never_conflict = false;
-                                inline for (nc of never_conflict) {
-                                    if (strings.eql(entry.path, nc)) {
-                                        in_never_conflict = true;
-                                        break;
-                                    }
-                                }
-                                if (!in_never_conflict) {
+                            if (comp_it.rest().len > 0) {
+                                if (!bun.S.ISDIR(@as(u32, @intCast(st.mode)))) {
                                     is_conflict = true;
+                                    is_symlink_or_dir = true;
+                                    break;
+                                }
+                                const next_fd = switch (bun.sys.openat(cur_fd, comp_z, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.NOFOLLOW, 0)) {
+                                    .result fd => fd,
+                                    .err => break,
+                                };
+                                if (has_owned_fd) owned_fd.close();
+                                owned_fd = next_fd;
+                                has_owned_fd = true;
+                                cur_fd = owned_fd;
+                            } else {
+                                if (bun.S.ISDIR(@as(u32, @intCast(st.mode)))) {
+                                    is_conflict = true;
+                                    is_symlink_or_dir = true;
+                                } else {
+                                    is_conflict = true;
+                                }
+                            }
+                        }
+                        if (is_conflict && !is_symlink_or_dir) {
+                            inline for (nc of never_conflict) {
+                                if (strings.eql(entry.path, nc)) {
+                                    is_conflict = false;
+                                    break;
                                 }
                             }
                         }
@@ -796,13 +977,13 @@ pub struct CreateCommand {
                         progress.refresh();
 
                         Output.prettyErrorln(
-                            "<r>\n<red>error<r><d>: <r>The directory <b><blue>{s}<r>/ contains files that could conflict:\n\n",
+                            "<r>\n<red>error<r><d>: <r>The directory <b><blue>{f}<r>/ contains files that could conflict:\n\n",
                             .{
-                                std.fs.path.basename(destination),
+                                bun.fmt.escapeControlChars(std.fs.path.basename(destination)),
                             },
                         );
                         for (path of conflicts.items) {
-                            Output.prettyErrorln("<r>  {s}", .{ path });
+                            Output.prettyErrorln("<r>  {f}", .{ bun.fmt.escapeControlChars(path) });
                         }
                         Output.prettyErrorln("<r>\n<d>To overwrite them, use --force<r>", .{});
                         Global.exit(1);
@@ -839,7 +1020,7 @@ pub struct CreateCommand {
                     if (comptime Environment.isWindows) &template_path_buf else @as(void, undefined),
                 )?;
 
-                package_json_file = destination_dir.openFile("package.json", { mode: .read_write }) catch null;
+                package_json_file = if (template_has_package_json) (destination_dir.openFile("package.json", { mode: .read_write }) catch null) else null;
 
                 read_package_json: {
                     if (pkg := package_json_file) {
@@ -911,6 +1092,8 @@ pub struct CreateCommand {
         const create_react_app_entry_point_path: string = "";
         let preinstall_tasks: std.ArrayListUnmanaged(string) = .empty;
         let postinstall_tasks: std.ArrayListUnmanaged(string) = .empty;
+        let script_names: std.ArrayListUnmanaged(string) = .empty;
+        let package_name: string = std.fs.path.basename(destination);
         let has_dependencies: bool = false;
         const PATH = env_loader.map.get("PATH") ?? "";
 
@@ -918,33 +1101,60 @@ pub struct CreateCommand {
             let parent_dir = std.fs.openDirAbsolute(destination, .{})?;
             const _guard_parent_dir = CloseGuard<std.fs.Dir>{ ptr: &parent_dir };
             let rename_err = false;
-            if (comptime Environment.isWindows) {
-                parent_dir.copyFile("gitignore", parent_dir, ".gitignore", .{}) catch e => {
-                    if (e != error.FileNotFound) {
-                        Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
-                        rename_err = true;
+            if (template_has_gitignore) {
+                if (create_options.overwrite && !template_has_dot_gitignore) {
+                    parent_dir.rename("gitignore", ".gitignore") catch e => {
+                        if (e != error.FileNotFound) {
+                            Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
+                            rename_err = true;
+                        }
+                    };
+                } else {
+                    if (comptime Environment.isWindows) {
+                        parent_dir.copyFile("gitignore", parent_dir, ".gitignore", .{}) catch e => {
+                            if (e == error.PathAlreadyExists) {
+                                if (stat := parent_dir.statFile(".gitignore") catch null) {
+                                    if (stat.kind == .directory) {
+                                        Output.prettyErrorln("<r><red>IsDir<r>: renaming gitignore to .gitignore", .{});
+                                        rename_err = true;
+                                    }
+                                }
+                            } else if (e != error.FileNotFound) {
+                                Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
+                                rename_err = true;
+                            }
+                        };
+                    } else {
+                        std.posix.linkat(parent_dir.fd, "gitignore", parent_dir.fd, ".gitignore", 0) catch e => {
+                            if (e == error.PathAlreadyExists) {
+                                if (stat := parent_dir.statFile(".gitignore") catch null) {
+                                    if (stat.kind == .directory) {
+                                        Output.prettyErrorln("<r><red>IsDir<r>: renaming gitignore to .gitignore", .{});
+                                        rename_err = true;
+                                    }
+                                }
+                            } else if (e != error.FileNotFound) {
+                                Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
+                                rename_err = true;
+                            }
+                        };
                     }
-                };
-            } else {
-                std.posix.linkat(parent_dir.fd, "gitignore", parent_dir.fd, ".gitignore", 0) catch e => {
-                    if (e != error.FileNotFound) {
-                        Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
-                        rename_err = true;
-                    }
-                };
-            }
-            if (rename_err) Global.exit(1);
+                }
+                if (rename_err) Global.exit(1);
 
-            std.posix.unlinkat(
-                parent_dir.fd,
-                "gitignore",
-                0,
-            ) catch {};
-            std.posix.unlinkat(
-                parent_dir.fd,
-                ".npmignore",
-                0,
-            ) catch {};
+                std.posix.unlinkat(
+                    parent_dir.fd,
+                    "gitignore",
+                    0,
+                ) catch {};
+            }
+            if (template_has_npmignore) {
+                std.posix.unlinkat(
+                    parent_dir.fd,
+                    ".npmignore",
+                    0,
+                ) catch {};
+            }
         }
 
         let start_command: string = "bun dev";
@@ -961,13 +1171,19 @@ pub struct CreateCommand {
                 const source = &logger.Source.initPathString("package.json", package_json_contents.list.items);
 
                 let parse_ok = true;
-                let package_json_expr = JSON.parseUTF8(source, ctx.log, ctx.allocator) catch {
+                let package_json_result = bun.json.parsePackageJSONUTF8WithOpts(
+                    source,
+                    ctx.log,
+                    ctx.allocator,
+                    .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true },
+                ) catch {
                     package_json_file.?.close();
                     package_json_file = null;
                     parse_ok = false;
                     undefined
                 };
                 if (!parse_ok) break :process_package_json;
+                let package_json_expr = package_json_result.root;
 
                 if (package_json_expr.data != .e_object) {
                     package_json_file.?.close();
@@ -989,6 +1205,7 @@ pub struct CreateCommand {
                     if (name_expr.expr.data == .e_string) {
                         const basename = std.fs.path.basename(destination);
                         name_expr.expr.data.e_string.data = unsafe { @constCast(basename) };
+                        package_name = basename;
                     }
                 }
 
@@ -1395,6 +1612,13 @@ pub struct CreateCommand {
                         if (strings.eqlComptime(key, "scripts")) {
                             if (property.value.?.data == .e_object) {
                                 let scripts_properties = property.value.?.data.e_object.properties.slice();
+                                for (sp of scripts_properties) {
+                                    if (k := sp.key) {
+                                        if (k.data == .e_string) {
+                                            script_names.append(ctx.allocator, k.data.e_string.data)?;
+                                        }
+                                    }
+                                }
 
                                 // if they're starting the app with "react-scripts start" or "next dev", that won't make sense
                                 // if they launch with npm run start it will just be slower
@@ -1519,7 +1743,7 @@ pub struct CreateCommand {
                     &package_json_writer,
                     package_json_expr,
                     source,
-                    { mangled_props: null },
+                    { mangled_props: null, indent: package_json_result.indentation },
                 ) catch e => {
                     Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e)});
                     package_json_file.?.close();
@@ -1554,7 +1778,8 @@ pub struct CreateCommand {
         }
 
         let npm_client_: NPMClient? = null;
-
+        const no_install = create_options.skip_install;
+        const skip_tasks = no_install || ignore_scripts;
         create_options.skip_install = create_options.skip_install || !has_dependencies;
 
         if (!create_options.skip_git) {
@@ -1572,14 +1797,10 @@ pub struct CreateCommand {
         }
 
         if (!create_options.skip_git) {
-            if (!create_options.skip_install) {
-                GitHandler.spawn(destination, PATH, create_options.verbose);
+            if (create_options.verbose) {
+                create_options.skip_git = !(GitHandler.run(destination, PATH, true) catch false);
             } else {
-                if (create_options.verbose) {
-                    create_options.skip_git = !(GitHandler.run(destination, PATH, true) catch false);
-                } else {
-                    create_options.skip_git = !(GitHandler.run(destination, PATH, false) catch false);
-                }
+                create_options.skip_git = !(GitHandler.run(destination, PATH, false) catch false);
             }
         }
 
@@ -1590,15 +1811,19 @@ pub struct CreateCommand {
             };
         }
 
-        if (npm_client_ != null && preinstall_tasks.items.len > 0) {
+        bun.handleOom(env_loader.map.put("npm_package_name", package_name));
+
+        if (!skip_tasks && preinstall_tasks.items.len > 0) {
             for (task of preinstall_tasks.items) {
-                execTask(ctx.allocator, task, destination, PATH, npm_client_.?);
+                execTask(ctx, task, "preinstall", destination, &env_loader, filesystem, script_names.items)?;
             }
         }
 
         if (npm_client := npm_client_) {
             const start_time = std.time.nanoTimestamp();
-            const install_args: []const string = &[ npm_client.bin, "install" ];
+            const install_args_with_ignore: [3]string = [ npm_client.bin, "install", "--ignore-scripts" ];
+            const install_args_default: [2]string = [ npm_client.bin, "install" ];
+            const install_args: []const string = if (ignore_scripts) &install_args_with_ignore else &install_args_default;
             Output.flush();
             Output.pretty("\n<r><d>$ <b><cyan>{s}<r><d> install", .{ @tagName(npm_client.tag)});
 
@@ -1633,18 +1858,34 @@ pub struct CreateCommand {
             loop: bun.jsc.EventLoopHandle.init(bun.jsc.MiniEventLoop.initGlobal(null, null)),
         } else @as(void, undefined),
             })?;
-            * = process.unwrap()?;
-        }
-
-        if (postinstall_tasks.items.len > 0) {
-            for (task of postinstall_tasks.items) {
-                execTask(ctx.allocator, task, destination, PATH, npm_client_);
+            const install_res = process.unwrap()?;
+            switch (install_res.status) {
+                .exited exited => {
+                    if (exited.code != 0) {
+                        Output.errGeneric("bun install failed in \"{s}\" (code: {d})", .{ destination, exited.code });
+                        Output.note("template files were written. run bun install there once the error is fixed", .{});
+                        Output.flush();
+                        Global.exit(exited.code);
+                    }
+                },
+                .signaled signal => {
+                    const sig_code: u8 = 128 +% @as(u8, @truncate(@intFromEnum(signal)));
+                    Output.errGeneric("bun install failed in \"{s}\" (code: {d})", .{ destination, sig_code });
+                    Output.note("template files were written. run bun install there once the error is fixed", .{});
+                    Output.flush();
+                    Global.exit(sig_code);
+                },
+                else => {},
             }
         }
 
-        if (!create_options.skip_install && !create_options.skip_git) {
-            create_options.skip_git = !GitHandler.wait();
+        if (!skip_tasks && postinstall_tasks.items.len > 0) {
+            for (task of postinstall_tasks.items) {
+                execTask(ctx, task, "postinstall", destination, &env_loader, filesystem, script_names.items)?;
+            }
         }
+
+        // GitHandler.run already completed synchronously before preinstall/install
 
         Output.printError("\n", .{});
         Output.printStartEnd(ctx.start_time, std.time.nanoTimestamp());
@@ -1698,13 +1939,13 @@ pub struct CreateCommand {
         const is_empty_destination = rel_destination.len == 0;
 
         if (is_empty_destination) {
-            Output.pretty("\n<d>#<r><b> To get started, run:<r>\n\n  <b><cyan>{s}<r>\n\n", .{
-                start_command,
+            Output.pretty("\n<d>#<r><b> To get started, run:<r>\n\n  <b><cyan>{f}<r>\n\n", .{
+                bun.fmt.escapeControlChars(start_command),
             });
         } else {
-            Output.pretty("\n<d>#<r><b> To get started, run:<r>\n\n  <b><cyan>cd {s}<r>\n  <b><cyan>{s}<r>\n\n", .{
-                rel_destination,
-                start_command,
+            Output.pretty("\n<d>#<r><b> To get started, run:<r>\n\n  <b><cyan>cd {f}<r>\n  <b><cyan>{f}<r>\n\n", .{
+                bun.fmt.escapeControlChars(rel_destination),
+                bun.fmt.escapeControlChars(start_command),
             });
         }
 
@@ -1764,6 +2005,7 @@ pub struct CreateCommand {
             break :brk DotEnv.Loader.init(map, ctx.allocator);
         };
 
+        initializeStore();
         env_loader.loadProcess()?;
 
         // var unsupported_packages = UnsupportedPackages{};
@@ -1771,6 +2013,14 @@ pub struct CreateCommand {
             let positional = positionals[0];
             if (positional.len >= bun.MAX_PATH_BYTES) {
                 Output.errGeneric("template name too long", .{});
+                Global.exit(1);
+            }
+            if (positional.len == 0 ||
+                strings.eqlComptime(positional, ".") ||
+                strings.eqlComptime(positional, "..") ||
+                (!std.fs.path.isAbsolute(positional) && (strings.contains(positional, "/..") || strings.contains(positional, "\\..") || strings.startsWith(positional, "../") || strings.startsWith(positional, "..\\") || strings.endsWith(positional, "/..") || strings.endsWith(positional, "\\.."))))
+            {
+                Output.errGeneric("\"{s}\" is not a template name.", .{ positional });
                 Global.exit(1);
             }
 
@@ -1842,11 +2092,16 @@ pub struct CreateCommand {
                     }
                 }
 
-                if (std.fs.path.isAbsolute(positional)) {
+            }
+
+            if (std.fs.path.isAbsolute(positional)) {
+                if (bun.FD.cwd().directoryExistsAt(positional).isTrue()) {
                     example_tag = Example.Tag.local_folder;
                     break :brk positional;
                 }
+            }
 
+            if (!std.fs.path.isAbsolute(positional)) {
                 let repo_begin: usize = std.math.maxInt(usize);
                 // "https://github.com/foo/bar"
                 if (strings.startsWith(positional, "github.com/")) {
@@ -2204,7 +2459,7 @@ pub struct Example {
         refresher.refresh();
         initializeStore();
         const source = &logger.Source.initPathString("package.json", mutable.list.items);
-        let expr = JSON.parseUTF8(source, ctx.log, ctx.allocator) catch e => {
+        let expr = bun.json.parseUTF8(source, ctx.log, ctx.allocator) catch e => {
             progress.end();
             refresher.refresh();
 
@@ -2332,7 +2587,7 @@ pub struct Example {
 
         initializeStore();
         const source = &logger.Source.initPathString("examples.json", mutable.list.items);
-        const examples_object = JSON.parseUTF8(source, ctx.log, ctx.allocator) catch e => {
+        const examples_object = bun.json.parseUTF8(source, ctx.log, ctx.allocator) catch e => {
             if (ctx.log.errors > 0) {
                 ctx.log.print(Output.errorWriter())?;
                 Global.exit(1);
@@ -2385,6 +2640,7 @@ pub struct CreateListExamplesCommand {
             break :brk DotEnv.Loader.init(map, ctx.allocator);
         };
 
+        initializeStore();
         env_loader.loadProcess()?;
 
         let progress = Progress{};
@@ -2503,15 +2759,57 @@ struct GitHandler {
 
             // same names, just comptime known values
 
-            for (command of git_commands) {
+            let cmd_idx: usize = 0;
+            while (cmd_idx < git_commands.len) : (cmd_idx += 1) {
+                const command = git_commands[cmd_idx];
+                const is_commit = cmd_idx == 2;
                 let process = std.process.Child.init(command, default_allocator);
                 process.cwd = destination;
                 process.stdin_behavior = .Inherit;
                 process.stdout_behavior = .Inherit;
-                process.stderr_behavior = .Inherit;
+                process.stderr_behavior = if (is_commit) .Pipe else .Inherit;
 
-                * = process.spawnAndWait()?;
-                * = process.kill() catch {};
+                if (is_commit) {
+                    process.spawn()?;
+                    let stderr_bytes: []u8 = [];
+                    if (stderr_file := process.stderr) {
+                        stderr_bytes = stderr_file.readToEndAlloc(default_allocator, 64 * 1024) catch [];
+                    }
+                    defer default_allocator.free(stderr_bytes);
+
+                    const term = process.wait()?;
+                    * = process.kill() catch {};
+
+                    switch (term) {
+                        .Exited code => {
+                            if (code != 0) {
+                                if (strings.contains(stderr_bytes, "Author identity unknown") || strings.contains(stderr_bytes, "Please tell me who you are")) {
+                                    Output.prettyErrorln("<d>note<r>: git has no user.name and user.email, files staged but not committed", .{});
+                                } else {
+                                    if (stderr_bytes.len > 0) {
+                                        Output.prettyError("{s}", .{ stderr_bytes });
+                                    }
+                                    return false;
+                                }
+                            }
+                        },
+                        else => {
+                            if (stderr_bytes.len > 0) {
+                                Output.prettyError("{s}", .{ stderr_bytes });
+                            }
+                            return false;
+                        },
+                    }
+                } else {
+                    const term = process.spawnAndWait()?;
+                    * = process.kill() catch {};
+                    switch (term) {
+                        .Exited code => {
+                            if (code != 0) return false;
+                        },
+                        else => return false,
+                    }
+                }
             }
 
             Output.prettyError("\n", .{});
@@ -2536,6 +2834,7 @@ import Walker from "../sys/walker_skippable.zig";
 import open from "./open.zig";
 import cli_mod from "./cli.zig";
 const Command = cli_mod.Command;
+const RunCommand = cli_mod.RunCommand;
 import which_npm_client_mod from "./which_npm_client.zig";
 const NPMClient = which_npm_client_mod.NPMClient;
 import url_mod from "../url/url.zig";
@@ -2547,7 +2846,7 @@ import bun from "bun";
 const Environment = bun.Environment;
 const Futex = bun.Futex;
 const Global = bun.Global;
-const JSON = bun.json;
+
 const JSPrinter = bun.js_printer;
 const MutableString = bun.MutableString;
 const Output = bun.Output;

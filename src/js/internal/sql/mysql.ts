@@ -436,7 +436,10 @@ class PooledMySQLConnection {
     this.adapter.readyConnections.delete(this);
     const queries = new Set(this.queries);
     this.queries?.clear?.();
-    this.queryCount = 0;
+    if (this.queryCount > 0) {
+      this.adapter.totalQueries = Math.max(0, this.adapter.totalQueries - this.queryCount);
+      this.queryCount = 0;
+    }
     this.flags &= ~PooledConnectionFlags.reserved;
     this.flags &= ~PooledConnectionFlags.canBeConnected;
 
@@ -752,8 +755,10 @@ class MySQLAdapter
 
   release(connection: PooledMySQLConnection, connectingEvent: boolean = false) {
     if (!connectingEvent) {
-      connection.queryCount--;
-      this.totalQueries--;
+      if (connection.queryCount > 0) {
+        connection.queryCount--;
+        this.totalQueries = Math.max(0, this.totalQueries - 1);
+      }
     }
     const currentQueryCount = connection.queryCount;
     if (currentQueryCount == 0) {

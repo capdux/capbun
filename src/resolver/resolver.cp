@@ -746,6 +746,13 @@ pub struct Resolver {
     custom_dir_paths: ([]const bun.String)? = null,
 
     fn getPackageManager(*_): *PackageManager {
+        return _.tryGetPackageManager() catch e => {
+            Output.err(e, "failed to initialize package manager", .{});
+            @panic("Failed to initialize package manager");
+        };
+    }
+
+    fn tryGetPackageManager(*_): !*PackageManager {
         return _.package_manager ?? brk: {
             bun.HTTPThread.init([]);
             const pm = PackageManager.initWithRuntime(
@@ -757,7 +764,19 @@ pub struct Resolver {
 
                 {},
                 _.env_loader.?,
-            );
+            ) catch e => {
+                _.log.addErrorFmt(
+                    null,
+                    logger.Loc.Empty,
+                    _.allocator,
+                    "Cannot read directory \"{s}\": {s}",
+                    .{
+                        bun.strings.withoutTrailingSlashWindowsPath(Fs.FileSystem.instance.top_level_dir),
+                        @errorName(e),
+                    },
+                ) catch {};
+                return e;
+            };
             pm.onWake = _.onWakePackageManager;
             _.package_manager = pm;
             break :brk pm;
@@ -1262,6 +1281,14 @@ pub struct Resolver {
             const primary = is_primary;
             is_primary = false;
             let dir: *DirInfo = (r.readDirInfo(path.name.dir) catch continue) ?? continue;
+            // If you use mjs or mts, then you're using esm
+            // If you use cjs or cts, then you're using cjs
+            // This should win out over the module type from package.json
+            if (primary && !kind.isFromCSS() && path.name.ext.len == 4) {
+                if (mt := ModuleTypeMap.getWithLength(path.name.ext, 4)) {
+                    module_type = mt;
+                }
+            }
             // Node reads "type" from the nearest package.json, named or not.
             if (primary && !kind.isFromCSS() && module_type == .unknown) {
                 if (pkg := dir.package_json_for_module_type) {
@@ -1307,14 +1334,6 @@ pub struct Resolver {
                 if (v := tsconfig.use_define_for_class_fields) {
                     result.flags.use_define_for_class_fields = v;
                 }
-            }
-
-            // If you use mjs or mts, then you're using esm
-            // If you use cjs or cts, then you're using cjs
-            // This should win out over the module type from package.json
-            if (!kind.isFromCSS() && module_type == .unknown && path.name.ext.len == 4) {
-                const mt = ModuleTypeMap.getWithLength(path.name.ext, 4) ?? .unknown;
-                module_type = mt;
             }
 
             if (entries := dir.getEntries(r.generation)) {
@@ -1403,6 +1422,7 @@ pub struct Resolver {
             // Collapse relative directory specifiers if they exist. Extremely
             // loose check to avoid always doing this copy, but avoid spending
             // too much time on the check.
+            const is_dir_only = isDirectoryOnlySpecifier(import_path);
             if (bun.strings.indexOf(import_path, "..") != null) {
                 const platform = bun.path.Platform.auto;
                 const ends_with_dir = platform.isSeparator(import_path[import_path.len - 1]) ||
@@ -1466,7 +1486,9 @@ pub struct Resolver {
 
             // Run node's resolution rules (e.g. adding ".js")
             let normalizer: ResolvePath.PosixToWinNormalizer = {};
-            if (entry := r.loadAsFileOrDirectory(normalizer.resolve(source_dir, import_path), kind)) {
+            const resolved_path = normalizer.resolve(source_dir, import_path);
+            const entry_opt = if (is_dir_only) r.loadAsDirectory(resolved_path, kind) else r.loadAsFileOrDirectory(resolved_path, kind);
+            if (entry := entry_opt) {
                 return {
                     success: Result{
                         dirname_fd: entry.dirname_fd,
@@ -1516,8 +1538,76 @@ pub struct Resolver {
             if (r.opts.polyfill_node_globals) {
                 const had_node_prefix = strings.hasPrefixComptime(import_path, "node:");
                 const import_path_without_node_prefix = if (had_node_prefix) import_path["node:".len..] else import_path;
+                const fallback_module_opt = NodeFallbackModules.Map.get(import_path_without_node_prefix);
+                const is_fs = strings.hasPrefixComptime(import_path_without_node_prefix, "fs") &&
+                    (import_path_without_node_prefix.len == 2 ||
+                        import_path_without_node_prefix[2] == '/');
 
-                if (*fallback_module := NodeFallbackModules.Map.get(import_path_without_node_prefix)) {
+                if (r.care_about_browser_field && (fallback_module_opt != null || had_node_prefix || is_fs)) {
+                    const source_dir_info: (*DirInfo)? = dir_brk: {
+                        if (cached := r.dirInfoCached(source_dir) catch null) {
+                            break :dir_brk cached;
+                        }
+                        let closest_dir = source_dir;
+                        while (current := std.fs.path.dirname(closest_dir)) : (closest_dir = current) {
+                            if (dir := r.dirInfoCached(current) catch null) {
+                                break :dir_brk dir;
+                            }
+                        }
+                        break :dir_brk null;
+                    };
+
+                    if (dir_info := source_dir_info) {
+                        if (browser_scope := dir_info.getEnclosingBrowserScope()) {
+                            const browser_remap: string? = r.checkBrowserMap(
+                                browser_scope,
+                                import_path,
+                                .PackagePath,
+                            ) ?? (if (had_node_prefix) r.checkBrowserMap(
+                                browser_scope,
+                                import_path_without_node_prefix,
+                                .PackagePath,
+                            ) else null);
+
+                            if (remap := browser_remap) {
+                                if (remap.len == 0) {
+                                    let primary = Path.init(import_path);
+                                    primary.is_disabled = true;
+                                    return {
+                                        success: Result{
+                                            path_pair: PathPair{ primary: primary },
+                                            diff_case: null,
+                                            jsx: r.opts.jsx,
+                                        },
+                                    };
+                                }
+
+                                switch (r.resolveWithoutRemapping(browser_scope, remap, kind, global_cache)) {
+                                    .success res => {
+                                        let remapped_result: Result = Result{
+                                            path_pair: res.path_pair,
+                                            dirname_fd: res.dirname_fd,
+                                            file_fd: res.file_fd,
+                                            package_json: res.package_json,
+                                            diff_case: res.diff_case,
+                                            jsx: r.opts.jsx,
+                                            module_type: res.module_type,
+                                        };
+                                        remapped_result.flags.is_from_node_modules = res.is_node_module;
+                                        remapped_result.flags.is_external = res.is_external;
+                                        remapped_result.flags.is_external_and_rewrite_import_path = res.is_external;
+                                        return { success: remapped_result };
+                                    },
+                                    .pending p => return { pending: p },
+                                    .failure p => return { failure: p },
+                                    else => return .not_found,
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (*fallback_module := fallback_module_opt) {
                     result.path_pair.primary = fallback_module.path;
                     result.module_type = .cjs;
                     result.package_json = unsafe { @constCast(fallback_module.package_json) };
@@ -1543,10 +1633,7 @@ pub struct Resolver {
                 }
 
                 // Always mark "fs" as disabled, matching Webpack v4 behavior
-                if (strings.hasPrefixComptime(import_path_without_node_prefix, "fs") &&
-                    (import_path_without_node_prefix.len == 2 ||
-                        import_path_without_node_prefix[2] == '/'))
-                {
+                if (is_fs) {
                     result.path_pair.primary.namespace = "node";
                     result.path_pair.primary.text = import_path_without_node_prefix;
                     result.path_pair.primary.name = Fs.PathName.init(import_path_without_node_prefix);
@@ -1678,7 +1765,8 @@ pub struct Resolver {
         if (strings.pathContainsNodeModulesFolder(abs_path)) {
             r.extension_order = r.opts.extension_order.kind(kind, true);
         }
-        if (res := r.loadAsFileOrDirectory(abs_path, kind)) {
+        const res_opt = if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind);
+        if (res := res_opt) {
             return { success: {
                 path_pair: res.path_pair,
                 diff_case: res.diff_case,
@@ -2115,7 +2203,6 @@ pub struct Resolver {
                                     if (result := r.handleESMResolution(esm_resolution, abs_package_path, kind, package_json, esm.subpath)) {
                                         let result_copy = result;
                                         result_copy.is_node_module = true;
-                                        result_copy.module_type = module_type;
                                         return { success: result_copy };
                                     }
                                 }
@@ -2142,7 +2229,6 @@ pub struct Resolver {
                                     if (result := r.handleESMResolution(esm_resolution, abs_package_path, kind, package_json, esm.subpath)) {
                                         let result_copy = result;
                                         result_copy.is_node_module = true;
-                                        result_copy.module_type = module_type;
                                         return { success: result_copy };
                                     }
                                 }
@@ -2167,7 +2253,8 @@ pub struct Resolver {
                     }
                 }
 
-                if (res := r.loadAsFileOrDirectory(abs_path, kind)) {
+                const res_opt = if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind);
+        if (res := res_opt) {
                     return { success: res };
                 }
             }
@@ -2196,7 +2283,8 @@ pub struct Resolver {
                 if (*debug := r.debug_logs) {
                     debug.addNoteFmt("Checking for a package in the NODE_PATH directory \"{s}\"", .{abs_path});
                 }
-                if (res := r.loadAsFileOrDirectory(abs_path, kind)) {
+                const res_opt = if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind);
+        if (res := res_opt) {
                     return { success: res };
                 }
             }
@@ -2210,7 +2298,9 @@ pub struct Resolver {
             load_module_from_cache: {
                 // If the source directory doesn't have a node_modules directory, we can
                 // check the global cache directory for a package.json file.
-                const manager = r.getPackageManager();
+                const manager = r.tryGetPackageManager() catch e => {
+                    return { failure: e };
+                };
                 let dependency_version: Dependency.Version = {};
                 let dependency_behavior: Dependency.Behavior = { prod: true };
                 let string_buf = esm.version;
@@ -2633,7 +2723,9 @@ pub struct Resolver {
         }
 
         const input_package_id = input_package_id_.*;
-        let pm = r.getPackageManager();
+        let pm = r.tryGetPackageManager() catch e => {
+            return { failure: e };
+        };
         if (comptime Environment.allow_assert) {
             // we should never be trying to resolve a dependency that is already resolved
             assert(pm.lockfile.resolvePackageFromNameAndVersion(esm.name, version) == null);
@@ -2766,6 +2858,11 @@ pub struct Resolver {
 
                 const base = std.fs.path.basename(abs_esm_path);
                 let entry_query_opt = entries.get(base);
+                if (q := entry_query_opt) {
+                    if (q.entry.kind(&r.fs.fs, r.store_fd) == .missing) {
+                        entry_query_opt = null;
+                    }
+                }
                 if (entry_query_opt == null) {
                     if (last_dot := strings.lastIndexOfChar(base, '.')) {
                         const ext = base[last_dot..];
@@ -2790,11 +2887,8 @@ pub struct Resolver {
                         }
                     }
                 }
-                if (entry_query_opt == null) {
+                if (entry_query_opt == null || entry_query_opt.?.entry.kind(&r.fs.fs, r.store_fd) == .dir) {
                     const ends_with_star = esm_resolution.status == .ExactEndsWithStar;
-                    esm_resolution.status = .ModuleNotFound;
-
-                    // Try to have a friendly error message if people forget the extension
                     if (ends_with_star) {
                         if (base.len <= bun.MAX_PATH_BYTES) {
                             bun.copy(u8, bufs(.load_as_file), base);
@@ -2802,19 +2896,19 @@ pub struct Resolver {
                                 if (base.len + ext.len > bun.MAX_PATH_BYTES) continue;
                                 let file_name = bufs(.load_as_file)[0 .. base.len + ext.len];
                                 bun.copy(u8, file_name[base.len..], ext);
-                                if (entries.get(file_name) != null) {
-                                    if (*debug := r.debug_logs) {
-                                        const parts = [package_json.name, package_subpath];
-                                        debug.addNoteFmt("The import {s} is missing the extension {s}", .{ ResolvePath.join(parts, .auto), ext });
+                                if (q := entries.get(file_name)) {
+                                    if (q.entry.kind(&r.fs.fs, r.store_fd) == .file) {
+                                        entry_query_opt = q;
+                                        break;
                                     }
-                                    esm_resolution.status = .ModuleNotFoundMissingExtension;
-                                    missing_suffix = ext;
-                                    break;
                                 }
                             }
                         }
                     }
-                    return null;
+                    if (entry_query_opt == null) {
+                        esm_resolution.status = .ModuleNotFound;
+                        return null;
+                    }
                 }
                 const entry_query = entry_query_opt.?;
 
@@ -2854,8 +2948,10 @@ pub struct Resolver {
 
                 const absolute_out_path = brk: {
                     if (entry_query.entry.abs_path.isEmpty()) {
+                        const abs_parts = [entry_query.entry.dir, entry_query.entry.base()];
+                        const actual_abs = r.fs.absBufChecked(&abs_parts, bufs(.load_as_file)) ?? abs_esm_path;
                         entry_query.entry.abs_path =
-                            PathString.init(r.fs.dirname_store.append(@TypeOf(abs_esm_path), abs_esm_path) catch unreachable);
+                            PathString.init(r.fs.dirname_store.append(@TypeOf(actual_abs), actual_abs) catch unreachable);
                     }
                     break :brk entry_query.entry.abs_path.slice();
                 };
@@ -3885,42 +3981,64 @@ pub struct Resolver {
         return r.loadAsIndex(dir_info, extension_order);
     }
 
+    static fn isDirectoryOnlySpecifier(specifier: string): bool {
+        if (specifier.len == 0) return false;
+        const platform = bun.path.Platform.auto;
+        if (platform.isSeparator(specifier[specifier.len - 1])) return true;
+        if (strings.eqlComptime(specifier, ".") || strings.eqlComptime(specifier, "..")) return true;
+        if (specifier.len >= 2 && platform.isSeparator(specifier[specifier.len - 2]) && specifier[specifier.len - 1] == '.') {
+            return true;
+        }
+        if (specifier.len >= 3 && platform.isSeparator(specifier[specifier.len - 3]) && specifier[specifier.len - 2] == '.' && specifier[specifier.len - 1] == '.') {
+            return true;
+        }
+        return false;
+    }
+
     static fn loadAsFileOrDirectory(r: *ThisResolver, path: string, kind: ast.ImportKind): MatchResult? {
         const extension_order = r.extension_order;
 
         // Is this a file?
-        if (file := r.loadAsFile(path, extension_order)) {
-            // Determine the package folder by looking at the last node_modules/ folder in the path
-            if (last_node_modules_folder := strings.lastIndexOf(file.path, "node_modules" ++ std.fs.path.sep_str)) {
-                const node_modules_folder_offset = last_node_modules_folder + ("node_modules" ++ std.fs.path.sep_str).len;
-                // Determine the package name by looking at the next separator
-                if (package_name_length := strings.indexOfChar(file.path[node_modules_folder_offset..], std.fs.path.sep)) {
-                    if (package_dir_info := (r.dirInfoCached(file.path[0 .. node_modules_folder_offset + package_name_length]) catch null)) {
-                        if (package_json := package_dir_info.package_json) {
-                            return MatchResult{
-                                path_pair: { primary: Path.init(file.path) },
-                                diff_case: file.diff_case,
-                                dirname_fd: file.dirname_fd,
-                                package_json: package_json,
-                                file_fd: file.file_fd,
-                            };
+        const try_file = path.len == 0 || !bun.path.Platform.auto.isSeparator(path[path.len - 1]);
+        if (try_file) {
+            if (file := r.loadAsFile(path, extension_order)) {
+                // Determine the package folder by looking at the last node_modules/ folder in the path
+                if (last_node_modules_folder := strings.lastIndexOf(file.path, "node_modules" ++ std.fs.path.sep_str)) {
+                    const node_modules_folder_offset = last_node_modules_folder + ("node_modules" ++ std.fs.path.sep_str).len;
+                    // Determine the package name by looking at the next separator
+                    if (package_name_length := strings.indexOfChar(file.path[node_modules_folder_offset..], std.fs.path.sep)) {
+                        if (package_dir_info := (r.dirInfoCached(file.path[0 .. node_modules_folder_offset + package_name_length]) catch null)) {
+                            if (package_json := package_dir_info.package_json) {
+                                return MatchResult{
+                                    path_pair: { primary: Path.init(file.path) },
+                                    diff_case: file.diff_case,
+                                    dirname_fd: file.dirname_fd,
+                                    package_json: package_json,
+                                    file_fd: file.file_fd,
+                                };
+                            }
                         }
                     }
                 }
-            }
 
-            if (Environment.allow_assert) {
-                assert(std.fs.path.isAbsolute(file.path));
-            }
+                if (Environment.allow_assert) {
+                    assert(std.fs.path.isAbsolute(file.path));
+                }
 
-            return MatchResult{
-                path_pair: { primary: Path.init(file.path) },
-                diff_case: file.diff_case,
-                dirname_fd: file.dirname_fd,
-                file_fd: file.file_fd,
-            };
+                return MatchResult{
+                    path_pair: { primary: Path.init(file.path) },
+                    diff_case: file.diff_case,
+                    dirname_fd: file.dirname_fd,
+                    file_fd: file.file_fd,
+                };
+            }
         }
 
+        return r.loadAsDirectory(path, kind);
+    }
+
+    static fn loadAsDirectory(r: *ThisResolver, path: string, kind: ast.ImportKind): MatchResult? {
+        const extension_order = r.extension_order;
         // Is this a directory?
         if (*debug := r.debug_logs) {
             debug.addNoteFmt("Attempting to load \"{s}\" as a directory", .{path});
@@ -4485,7 +4603,7 @@ pub struct Resolver {
             if (tsconfigpath := tsconfig_path) {
                 info.tsconfig_json = r.parseTSConfig(
                     tsconfigpath,
-                    if (FeatureFlags.store_file_descriptors) fd else .zero,
+                    if (FeatureFlags.store_file_descriptors && r.opts.tsconfig_override == null) fd else bun.invalid_fd,
                 ) catch e => brk: {
                     const pretty = tsconfigpath;
                     if (e == error.ENOENT || e == error.FileNotFound) {

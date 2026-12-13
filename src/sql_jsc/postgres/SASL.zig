@@ -24,11 +24,18 @@ server_signature_base64_bytes: [server_signature_base64_len]u8 = std.mem.zeroes(
 server_signature_len: u8 = 0,
 salted_password_bytes: [salted_password_byte_len]u8 = std.mem.zeroes([salted_password_byte_len]u8),
 salted_password_created: bool = false,
+cbind_input_base64_bytes: [cbind_input_base64_max_len]u8 = std.mem.zeroes([cbind_input_base64_max_len]u8),
+cbind_input_len: u8 = 0,
 status: SASLStatus = .init,
+
+pub fn cbindInputBase64(self: *SASL) []const u8 {
+        _ = assert((self.cbind_input_len > 0));
+        return self.cbind_input_base64_bytes[0..self.cbind_input_len];
+}
 
 pub fn computeSaltedPassword(self: *SASL, salt_bytes: []const u8, iteration_count: u32, connection: *PostgresSQLConnection) !void {
         self.salted_password_created = true;
-        if ((Crypto.EVP.pbkdf2((&self.salted_password_bytes), connection.password, salt_bytes, iteration_count, .sha256) == null)) {
+        if ((Crypto.EVP.pbkdf2((&self.salted_password_bytes), connection.scram_password, salt_bytes, iteration_count, .sha256) == null)) {
             return error.PBKDFD2;
         }
 }
@@ -85,6 +92,7 @@ pub fn deinit(self: *SASL) void {
         self.nonce_len = 0;
         self.salted_password_created = false;
         self.server_signature_len = 0;
+        self.cbind_input_len = 0;
         self.status = .init;
 }
 const assert = bun.assert;
@@ -95,6 +103,8 @@ const nonce_base64_len = bun.base64.encodeLenFromSize(nonce_byte_len);
 const server_signature_byte_len = 32;
 const server_signature_base64_len = bun.base64.encodeLenFromSize(server_signature_byte_len);
 const salted_password_byte_len = 32;
+const cbind_input_max_len = (24 + bun.BoringSSL.c.EVP_MAX_MD_SIZE);
+const cbind_input_base64_max_len = bun.base64.encodeLenFromSize(cbind_input_max_len);
 
 pub fn hmac(password: []const u8, data: []const u8) ?[32]u8 {
         var buf = std.mem.zeroes([bun.BoringSSL.c.EVP_MAX_MD_SIZE]u8);

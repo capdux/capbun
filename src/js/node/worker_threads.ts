@@ -22,6 +22,8 @@ const {
   5: MessageChannel,
   6: BroadcastChannel,
   7: WebWorker,
+  8: markAsUntransferable,
+  9: isMarkedAsUntransferable,
 } = $cpp("Worker.cpp", "createNodeWorkerThreadsBinding") as [
   unknown,
   number,
@@ -31,6 +33,8 @@ const {
   typeof globalThis.MessageChannel,
   typeof globalThis.BroadcastChannel,
   WebWorkerConstructor,
+  (object: object) => void,
+  (object: unknown) => boolean,
 ];
 
 type NodeWorkerOptions = import("node:worker_threads").WorkerOptions;
@@ -214,10 +218,6 @@ function setEnvironmentData(key: unknown, value: unknown): void {
   } else {
     environmentData.set(key, value);
   }
-}
-
-function markAsUntransferable() {
-  throwNotImplemented("worker_threads.markAsUntransferable");
 }
 
 function moveMessagePortToContext() {
@@ -437,6 +437,7 @@ export default {
     return {};
   },
   markAsUntransferable,
+  isMarkedAsUntransferable,
   moveMessagePortToContext,
   receiveMessageOnPort,
   SHARE_ENV,

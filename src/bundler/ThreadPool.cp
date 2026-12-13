@@ -305,6 +305,7 @@ pub struct Worker_ {
 
         _.has_created = true;
         Output.Source.configureThread();
+        bun.StackCheck.configureThread();
         _.heap = ThreadLocalArena.init();
         _.allocator = _.heap.allocator();
 

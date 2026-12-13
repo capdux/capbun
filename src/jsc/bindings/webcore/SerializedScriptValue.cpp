@@ -27,6 +27,7 @@
 #include "config.h"
 #include "SerializedScriptValue.h"
 #include "BunString.h"
+#include "BunBuiltinNames.h"
 // #include "BlobRegistry.h"
 // #include "ByteArrayPixelBuffer.h"
 #include "CryptoAlgorithmChaCha20Poly1305.h"
@@ -6450,14 +6451,17 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
             }
         }
 
+        if (transferable.get()->getDirect(vm, Bun::builtinNames(vm).untransferablePrivateName()))
+            return Exception { DataCloneError };
+
         if (auto arrayBuffer = toPossiblySharedArrayBuffer(vm, transferable.get())) {
-            if (arrayBuffer->isDetached() || arrayBuffer->isShared())
-                return Exception { DataCloneError };
             if (arrayBuffer->isLocked()) {
                 auto scope = DECLARE_THROW_SCOPE(vm);
                 throwVMTypeError(&lexicalGlobalObject, scope, errorMessageForTransfer(arrayBuffer));
                 RELEASE_AND_RETURN(scope, Exception { ExistingExceptionError });
             }
+            if (arrayBuffer->isDetached() || arrayBuffer->isShared() || !arrayBuffer->isDetachable())
+                return Exception { DataCloneError };
             arrayBuffers.append(WTF::move(arrayBuffer));
             continue;
         }
@@ -6573,6 +6577,11 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
     for (auto& port : messagePorts) {
         if (port->isDetached())
             RELEASE_AND_RETURN(scope, (Exception { DataCloneError, "MessagePort in transfer list is already detached"_s }));
+    }
+
+    for (auto& ab : arrayBuffers) {
+        if (ab->isDetached() || ab->isShared() || !ab->isDetachable())
+            RELEASE_AND_RETURN(scope, (Exception { DataCloneError }));
     }
 
     auto arrayBufferContentsArray = transferArrayBuffers(vm, arrayBuffers);

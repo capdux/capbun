@@ -36,6 +36,10 @@ pub struct MD5PasswordAuth {
 pub struct DataAuth {
     data: Data,
 }
+pub struct SASLMechanismsAuth {
+    scram_sha_256: bool = false,
+    scram_sha_256_plus: bool = false,
+}
 pub struct SASLContinueAuth {
     data: Data,
     r: []const u8,
@@ -43,7 +47,7 @@ pub struct SASLContinueAuth {
     i: []const u8,
 
     pub fn iterationCount(): u32! {
-        return std.fmt.parseInt(u32, _.i, 0)?;
+        return std.fmt.parseInt(u32, _.i, 10)?;
     }
 }
 
@@ -56,7 +60,7 @@ pub union(enum) Authentication {
     GSS: EmptyAuth,
     GSSContinue: DataAuth,
     SSPI: EmptyAuth,
-    SASL: EmptyAuth,
+    SASL: SASLMechanismsAuth,
     SASLContinue: SASLContinueAuth,
     SASLFinal: DataAuth,
     Unknown: void,
@@ -117,8 +121,18 @@ pub union(enum) Authentication {
             },
             10 => {
                 if (message_length < 9) return err.InvalidMessageLength;
-                reader.skip(@intCast(message_length - 8))?;
-                unsafe { _.* = { SASL: EmptyAuth{} }; }
+                let bytes_guard = DataGuard{ data: reader.bytes(@intCast(message_length - 8))? };
+                let mechs = SASLMechanismsAuth{};
+                let iter = bun.strings.split(bytes_guard.data.slice(), "\x00");
+                while (mech := iter.next()) {
+                    if (mech.len == 0) break;
+                    if (std.mem.eql(u8, mech, "SCRAM-SHA-256")) {
+                        mechs.scram_sha_256 = true;
+                    } else if (std.mem.eql(u8, mech, "SCRAM-SHA-256-PLUS")) {
+                        mechs.scram_sha_256_plus = true;
+                    }
+                }
+                unsafe { _.* = { SASL: mechs }; }
             },
             11 => {
                 if (message_length < 9) return err.InvalidMessageLength;
@@ -130,7 +144,10 @@ pub union(enum) Authentication {
                 let s: ([]const u8)? = null;
 
                 while (item := iter.next()) {
-                    if (item.len > 2) {
+                    if (std.mem.startsWith(u8, item, "m=")) {
+                        return err.InvalidMessage;
+                    }
+                    if (item.len > 2 && item[1] == '=') {
                         const key = item[0];
                         const after_equals = item[2..];
                         if (key == 'r') {

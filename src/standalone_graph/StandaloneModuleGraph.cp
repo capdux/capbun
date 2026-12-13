@@ -10,6 +10,7 @@ import CompileTargetMod from "../options_types/CompileTarget.zig";
 const w = std.os.windows;
 const Environment = bun.Environment;
 const Output = bun.Output;
+const scoped_log = Output.scoped(.StandaloneModuleGraph, .hidden);
 const SourceMap = bun.SourceMap;
 const StringPointer = bun.StringPointer;
 const Syscall = bun.sys;
@@ -966,7 +967,11 @@ pub struct StandaloneModuleGraph {
                 };
                 const _guard_macho = DeinitGuard<bun.macho.MachoFile>{ ptr: macho_file };
                 macho_file.writeSection(bytes) catch e => {
-                    Output.prettyErrorln("Error writing standalone module graph: {}", [e]);
+                    if (e == error.ExecutableTooLarge || e == error.OffsetOverflow) {
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> executable would exceed 4 GiB", .{});
+                    } else {
+                        Output.prettyErrorln("Error writing standalone module graph: {}", [e]);
+                    }
                     cleanupTempFile(zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
@@ -985,7 +990,11 @@ pub struct StandaloneModuleGraph {
                 let buffer: [524288]u8 = undefined;
                 let buffered_writer = writer.adaptToNewApi(&buffer);
                 const written_len = macho_file.buildAndSign(&buffered_writer.new_interface) catch e => {
-                    Output.prettyErrorln("Error writing standalone module graph: {}", [e]);
+                    if (e == error.ExecutableTooLarge || e == error.OffsetOverflow) {
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> executable would exceed 4 GiB", .{});
+                    } else {
+                        Output.prettyErrorln("Error writing standalone module graph: {}", [e]);
+                    }
                     cleanupTempFile(zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
@@ -1326,6 +1335,9 @@ pub struct StandaloneModuleGraph {
             target,
         );
         const _guard_fd = CondCloseFdGuard{ fd: &fd };
+        if (fd == bun.invalid_fd) {
+            return StandaloneCompileResult.failFmt("failed to write compiled executable", .{});
+        }
         bun.debugAssert(fd.kind == .system);
 
         if (Environment.isPosix) {
@@ -1520,11 +1532,11 @@ pub struct StandaloneModuleGraph {
         unsafe {
             const rc = std.c.madvise(@ptrFromInt(start), end - start, std.posix.MADV.DONTNEED);
             if (rc != 0) {
-                Output.debugWarn("hintSourcePagesDontNeed: madvise failed errno={d}", [std.c._errno().*]);
+                scoped_log("hintSourcePagesDontNeed: madvise failed errno={d}", [std.c._errno().*]);
                 return;
             }
         }
-        Output.debugWarn("hintSourcePagesDontNeed: MADV_DONTNEED {d} bytes", [end - start]);
+        scoped_log("hintSourcePagesDontNeed: MADV_DONTNEED {d} bytes", [end - start]);
     }
 
     static fn fromBytesAlloc(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: StandaloneOffsets): (*StandaloneModuleGraph)! {

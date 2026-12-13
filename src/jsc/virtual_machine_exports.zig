@@ -290,6 +290,18 @@ pub export fn Bun__addBakeSourceProviderSourceMap(vm: *VirtualMachine, opaque_so
         }
 }
 
+pub export fn Bun__removeBakeSourceProviderSourceMap(vm: *VirtualMachine, opaque_source_provider: *anyopaque, specifier: *bun.String) callconv(.c) void {
+        var sfb = std.heap.stackFallback(4096, bun.default_allocator);
+        _ = &sfb;
+        var slice = DeinitGuard(@TypeOf(specifier.toUTF8(sfb.get()))){ .val = specifier.toUTF8(sfb.get()) };
+        _ = &slice;
+        var __slice_moved = false; _ = &__slice_moved;
+        defer if (!__slice_moved) { __slice_moved = true; const __T = @TypeOf(slice); if (@typeInfo(__T) == .optional) { if (slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice; _drop_val.__cp_deinit(); } };
+        {
+            _ = vm.source_mappings.removeBakeSourceProvider(@ptrCast(opaque_source_provider), slice.val.slice());
+        }
+}
+
 pub export fn Bun__addDevServerSourceProvider(vm: *VirtualMachine, opaque_source_provider: *anyopaque, specifier: *bun.String) callconv(.c) void {
         var sfb = std.heap.stackFallback(4096, bun.default_allocator);
         _ = &sfb;

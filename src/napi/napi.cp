@@ -841,16 +841,15 @@ pub extern fn napi_get_reference_value(env: napi_env, ref: napi_ref, result: *na
         else
             .js_undefined,
         call_args,
-    ) catch e => // TODO: handle errors correctly
-        env.toJS().takeException(e);
+    ) catch e => {
+        if (e == error.OutOfMemory) {
+            if (env.toJS().throwOutOfMemory() == error.JSError) {}
+        }
+        return env.setLastError(.pending_exception);
+    };
 
     if (result := maybe_result) {
         result.set(env, res);
-    }
-
-    // TODO: this is likely incorrect
-    if (res.isAnyError()) {
-        return env.setLastError(.pending_exception);
     }
 
     return env.ok();
@@ -993,7 +992,11 @@ pub extern fn napi_get_and_clear_last_exception(env: napi_env, result: *napi_val
     if (value == .zero) {
         return env.invalidArg();
     }
-    result.* = !value.isNumber() && value.jsTypeLoose() == .ArrayBuffer;
+    if (ab := value.asArrayBuffer(env.toJS())) {
+        result.* = ab.typed_array_type == .ArrayBuffer && !ab.shared;
+    } else {
+        result.* = false;
+    }
     return env.ok();
 }
 pub extern fn napi_create_arraybuffer(env: napi_env, byte_length: usize, data: [*]const u8, result: *napi_value): napi_status ;
@@ -1024,54 +1027,15 @@ pub extern fn napi_create_external_arraybuffer(env: napi_env, external_data: *!?
 
 pub extern fn napi_is_typedarray(napi_env, napi_value, bool): napi_status ;
 
-@export @c fn napi_get_typedarray_info(
+pub extern fn napi_get_typedarray_info(
     env_: napi_env,
     typedarray_: napi_value,
     maybe_type: (*napi_typedarray_type)?,
     maybe_length: (*usize)?,
     maybe_data: (*NullableU8MultiPtr)?,
     maybe_arraybuffer: (*napi_value)?,
-    maybe_byte_offset: (*usize)?, // note: this is always 0
-): napi_status {
-    log("napi_get_typedarray_info", {});
-    if (env_ == null) {
-        return envIsNull();
-    }
-    const env = env_.?;
-    env.checkGC();
-    const typedarray = typedarray_.get();
-    if (typedarray.isEmptyOrUndefinedOrNull())
-        return env.invalidArg();
-    defer typedarray.ensureStillAlive();
-
-    const array_buffer_opt = typedarray.asArrayBuffer(env.toJS());
-    if (array_buffer_opt == null) { return env.invalidArg(); }
-    const array_buffer = array_buffer_opt.?;
-    if (ta_type := maybe_type) {
-        if (napi_ta := array_buffer.typed_array_type.toTypedArrayType().toNapi()) {
-            ta_type.* = napi_ta;
-        } else {
-            return env.invalidArg();
-        }
-    }
-
-    // TODO: handle detached
-    if (data := maybe_data)
-        data.* = array_buffer.ptr;
-
-    if (length := maybe_length)
-        length.* = array_buffer.len;
-
-    if (arraybuffer := maybe_arraybuffer)
-        arraybuffer.set(env, JSValue.c(jsc.C.JSObjectGetTypedArrayBuffer(env.toJS().ref(), typedarray.asObjectRef(), null)));
-
-    if (byte_offset := maybe_byte_offset)
-        // `jsc.ArrayBuffer` used to have an `offset` field, but it was always 0 because `ptr`
-        // already had the offset applied. See <https://github.com/oven-sh/bun/issues/561>.
-        //byte_offset.* = array_buffer.offset;
-        byte_offset.* = 0;
-    return env.ok();
-}
+    maybe_byte_offset: (*usize)?,
+): napi_status ;
 pub extern fn napi_create_dataview(env: napi_env, length: usize, arraybuffer: napi_value, byte_offset: usize, result: *napi_value): napi_status ;
 @export @c fn napi_is_dataview(env_: napi_env, value_: napi_value, result_: (*bool)?): napi_status {
     log("napi_is_dataview", {});
@@ -1426,32 +1390,7 @@ fn napiSpan(ptr: auto, len: usize): []const u8 {
 }
 pub extern fn napi_create_buffer(env: napi_env, length: usize, data: **!?, result: *napi_value): napi_status ;
 pub extern fn napi_create_external_buffer(env: napi_env, length: usize, data: *!?, finalize_cb: napi_finalize, finalize_hint: *!?, result: *napi_value): napi_status ;
-@export @c fn napi_create_buffer_copy(env_: napi_env, length: usize, data: [*]u8, result_data: (*(*!?))?, result_: (*napi_value)?): napi_status {
-    log("napi_create_buffer_copy: {d}", .{length});
-    if (env_ == null) {
-        return envIsNull();
-    }
-    const env = env_.?;
-    if (result_ == null) {
-        return env.invalidArg();
-    }
-    const result = result_.?;
-    let buffer = jsc.JSValue.createBufferFromLength(env.toJS(), length) catch return env.setLastError(.pending_exception);
-    if (array_buf := buffer.asArrayBuffer(env.toJS())) {
-        if (length > 0) {
-            unsafe {
-                @memcpy(array_buf.slice()[0..length], data[0..length]);
-            }
-        }
-        if (ptr := result_data) {
-            ptr.* = if (length > 0) array_buf.ptr else null;
-        }
-    }
-
-    result.set(env, buffer);
-
-    return env.ok();
-}
+pub extern fn napi_create_buffer_copy(env: napi_env, length: usize, data: [*]const u8, result_data: (*(*!?))?, result: (*napi_value)?): napi_status ;
 extern fn napi_is_buffer(napi_env, napi_value, bool): napi_status ;
 @export @c fn napi_get_buffer_info(env_: napi_env, value_: napi_value, data: (*NullableU8MultiPtr)?, length: (*usize)?): napi_status {
     log("napi_get_buffer_info", {});
@@ -1756,7 +1695,7 @@ pub struct ThreadSafeFunction {
     dispatch_state: DispatchState.Atomic = DispatchState.Atomic.init(.idle),
     blocking_condvar: std.Thread.Condition = {},
     closing: std.atomic.Value(ClosingState) = std.atomic.Value(ClosingState).init(.not_closing),
-    aborted: std.atomic.Value(bool) = std.atomic.Value(bool).init(true),
+    aborted: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
     pub const new = bun.TrivialNew(ThreadSafeFunction);
 
@@ -1799,6 +1738,16 @@ pub struct ThreadSafeFunction {
         return _.closing.load(.seq_cst) != .not_closing;
     }
 
+    static fn runDeinitAsCleanupHook(ptr: *!?) {
+        const tsfn: *ThreadSafeFunction = unsafe { @ptrCast(@alignCast(ptr.?)) };
+        tsfn.deinit();
+    }
+
+    static fn runDispatchAsCleanupHook(ptr: *!?) {
+        const tsfn: *ThreadSafeFunction = unsafe { @ptrCast(@alignCast(ptr.?)) };
+        tsfn.onDispatch();
+    }
+
     fn maybeQueueFinalizer(*_) {
         switch (_.closing.swap(.closed, .seq_cst)) {
             .closing, .not_closing => {
@@ -1807,7 +1756,12 @@ pub struct ThreadSafeFunction {
                     _.has_queued_finalizer = true;
                     _.callback.deinit();
                     _.poll_ref.disable();
-                    _.event_loop.enqueueTask(jsc.Task.init(_));
+                    const vm = _.env.get().toJS().bunVM();
+                    if (vm.isShuttingDown()) {
+                        vm.rareData().pushCleanupHook(vm.global, _, runDeinitAsCleanupHook);
+                    } else {
+                        _.event_loop.enqueueTask(jsc.Task.init(_));
+                    }
                 }
             },
             .closed => {
@@ -1867,6 +1821,15 @@ pub struct ThreadSafeFunction {
     /// See: https://github.com/nodejs/node/pull/38506
     /// In that case, we need to drain microtasks.
     fn call(*_, task: *!?, is_first: bool): bun.JSTerminated!void {
+        if (_.aborted.load(.seq_cst)) {
+            switch (_.callback) {
+                .js => { return; },
+                .c cb => {
+                    cb.napi_threadsafe_function_call_js(null, @enumFromInt(0), _.ctx, task);
+                    return;
+                },
+            }
+        }
         const env = _.env.get();
         if (!is_first) {
             _.event_loop.drainMicrotasks()?;
@@ -1887,11 +1850,10 @@ pub struct ThreadSafeFunction {
                     globalObject.reportActiveExceptionAsUnhandled(e);
             },
             .c cb => {
-                const js: JSValue = cb.js.get() ?? .js_undefined;
-
                 const handle_scope = NapiHandleScope.open(env, false);
                 const _scope_guard = HandleScopeGuard{ scope: handle_scope, env: env };
-                cb.napi_threadsafe_function_call_js(env, napi_value.create(env, js), _.ctx, task);
+                const js_val: napi_value = if (js := cb.js.get()) napi_value.create(env, js) else @enumFromInt(0);
+                cb.napi_threadsafe_function_call_js(env, js_val, _.ctx, task);
             },
         }
     }
@@ -1929,7 +1891,12 @@ pub struct ThreadSafeFunction {
     fn scheduleDispatch(*_) {
         switch (_.dispatch_state.swap(.pending, .seq_cst)) {
             .idle => {
-                _.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(_));
+                const vm_pair = _.env.get().toJS().tryBunVM();
+                if (vm_pair[1] == .main && vm_pair[0].isShuttingDown()) {
+                    vm_pair[0].rareData().pushCleanupHook(vm_pair[0].global, _, runDispatchAsCleanupHook);
+                } else {
+                    _.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(_));
+                }
             },
             .running => {
                 // it will check if it has more work to do

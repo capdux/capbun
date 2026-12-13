@@ -1284,21 +1284,23 @@ else => null,
         return .{ manager, original_cwd_clone };
 }
 
-pub fn initWithRuntime(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader) *PackageManager {
-        _ = init_with_runtime_once.call(.{ log, bun_install, allocator, cli, env });
+pub fn initWithRuntime(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader) !*PackageManager {
+        _ = try init_with_runtime_once.call(.{ log, bun_install, allocator, cli, env });
         return PackageManager.get();
 }
 
-pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader) void {
+pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader) !void {
         if ((env.get("BUN_INSTALL_VERBOSE") != null)) {
             PackageManager.verbose_install = true;
         }
         const cpu_count = bun.getThreadCount();
+        var root_dir = try Fs.FileSystem.instance.fs.readDirectory(Fs.FileSystem.instance.top_level_dir, null, 0, true);
+        _ = &root_dir;
+        if ((std.meta.activeTag(root_dir.*) == .@"err")) {
+            return root_dir.@"err".original_err;
+        }
         _ = PackageManager.allocatePackageManager();
         const manager = PackageManager.get();
-        var root_dir = (blk_catch_13: { break :blk_catch_13 ((Fs.FileSystem.instance.fs.readDirectory(Fs.FileSystem.instance.top_level_dir, null, 0, true)) catch |e| { _ = &e; _ = Output.err(e, "failed to read root directory: '{s}'", .{ Fs.FileSystem.instance.top_level_dir });
-        @panic("Failed to initialize package manager"); }); });
-        _ = &root_dir;
         const top_level_dir_no_trailing_slash = strings.withoutTrailingSlash(Fs.FileSystem.instance.top_level_dir);
         var original_package_json_path = bun.handleOom(allocator.allocSentinel(u8, (top_level_dir_no_trailing_slash.len + "/package.json".len), 0));
         _ = &original_package_json_path;

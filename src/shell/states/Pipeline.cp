@@ -147,6 +147,7 @@ pub union(enum) PipelineState {
                 }
                 const system_err = err_val.toShellSystemError();
                 const err_guard = DerefGuard<@TypeOf(system_err)>{ val: system_err };
+                _.state = .waiting_write_err;
                 return _.writeFailingError("bun: {f}\n", .{err_guard.val.message});
             }
         }

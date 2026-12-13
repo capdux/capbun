@@ -119,7 +119,7 @@ pub struct DefineData {
 
     static fn initStaticString(str: *const js_ast.E.String): DefineData {
         return DefineData{
-            value: { e_string: @constCast(str) },
+            value: { e_string: unsafe { @constCast(str) } },
             flags: { can_be_removed_if_unused: true },
         };
     }
@@ -211,8 +211,12 @@ pub struct DefineData {
             path: defines_path,
         };
         const expr = json_parser.parseEnvJSON(source, _log, allocator)?;
-        let cloned = expr.data.deepClone(allocator)?;
-        clearLocs(&cloned);
+        const cloned = cloneDefineExprData(&expr.data, allocator, bun.StackCheck.init()) catch e => {
+            if (e == error.StackOverflow) {
+                log.addError(source, logger.Loc.Empty, "JSON document is too deeply nested") catch {};
+            }
+            return e;
+        };
         return DefineData{
             value: cloned,
             original_name_ptr: if (value_str.len > 0) value_str.ptr else null,
@@ -254,6 +258,68 @@ fn arePartsEqual(a: []const string, b: []const string): bool {
         }
     }
     return true;
+}
+
+fn cloneDefineExprData(
+    data: *const js_ast.Expr.Data,
+    allocator: std.mem.Allocator,
+    stack_check: bun.StackCheck,
+): js_ast.Expr.Data! {
+    if (!stack_check.isSafeToRecurse()) {
+        bun.throwStackOverflow()?;
+    }
+    switch (data.*) {
+        .e_array el => {
+            const slice = el.items.slice();
+            let items = allocator.alloc(js_ast.Expr, slice.len)?;
+            for (i of 0..slice.len) {
+                items[i] = js_ast.Expr{
+                    loc: logger.Loc.Empty,
+                    data: cloneDefineExprData(&slice[i].data, allocator, stack_check)?,
+                };
+            }
+            const item = bun.create(allocator, js_ast.E.Array, js_ast.E.Array{
+                items: js_ast.ExprNodeList.fromOwnedSlice(items),
+                comma_after_spread: el.comma_after_spread,
+                was_originally_macro: el.was_originally_macro,
+                is_single_line: el.is_single_line,
+                is_parenthesized: el.is_parenthesized,
+                close_bracket_loc: logger.Loc.Empty,
+            });
+            return { e_array: item };
+        },
+        .e_object el => {
+            const slice = el.properties.slice();
+            let props = allocator.alloc(js_ast.G.Property, slice.len)?;
+            for (i of 0..slice.len) {
+                let prop = slice[i];
+                if (k := prop.key) {
+                    prop.key = js_ast.Expr{
+                        loc: logger.Loc.Empty,
+                        data: cloneDefineExprData(&k.data, allocator, stack_check)?,
+                    };
+                }
+                if (v := prop.value) {
+                    prop.value = js_ast.Expr{
+                        loc: logger.Loc.Empty,
+                        data: cloneDefineExprData(&v.data, allocator, stack_check)?,
+                    };
+                }
+                prop.initializer = null;
+                props[i] = prop;
+            }
+            const item = bun.create(allocator, js_ast.E.Object, js_ast.E.Object{
+                properties: js_ast.G.Property.List.fromOwnedSlice(props),
+                comma_after_spread: el.comma_after_spread,
+                is_single_line: el.is_single_line,
+                is_parenthesized: el.is_parenthesized,
+                was_originally_macro: el.was_originally_macro,
+                close_brace_loc: logger.Loc.Empty,
+            });
+            return { e_object: item };
+        },
+        else => return data.deepClone(allocator),
+    }
 }
 
 /// The positions are in the text of the define, and the printer takes them for ones in the file.

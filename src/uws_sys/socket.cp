@@ -641,6 +641,13 @@ export enum AnySocket {
         }
     }
 
+    pub fn fastShutdown() {
+        switch (_) {
+            .SocketTCP(s) => s.close(us_socket_t.CloseCode.fast_shutdown),
+            .SocketTLS(s) => s.close(us_socket_t.CloseCode.fast_shutdown),
+        }
+    }
+
     pub fn write(data: string): i32 {
         return switch (_) {
             .SocketTCP(sock) => sock.write(data),

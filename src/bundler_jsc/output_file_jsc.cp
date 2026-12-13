@@ -63,6 +63,7 @@ pub fn toJS(
             let build_output = bun.new(jsc.API.BuildArtifact, {
                 blob: jsc.WebCore.Blob.initWithStore(file_blob, globalObject),
                 hash: out.hash,
+                hash_width: out.hash_width,
                 loader: out.input_loader,
                 output_kind: out.output_kind,
                 path: bun.default_allocator.dupe(u8, copy.pathname) catch @panic("Failed to allocate path"),
@@ -102,6 +103,7 @@ pub fn toJS(
                 build_output.* = jsc.API.BuildArtifact{
                     blob: jsc.WebCore.Blob.initWithStore(file_blob, globalObject),
                     hash: out.hash,
+                hash_width: out.hash_width,
                     loader: out.input_loader,
                     output_kind: out.output_kind,
                     path: bun.default_allocator.dupe(u8, path_to_use) catch @panic("Failed to allocate path"),
@@ -126,6 +128,7 @@ pub fn toJS(
                 build_output.* = jsc.API.BuildArtifact{
                     blob: blob,
                     hash: out.hash,
+                hash_width: out.hash_width,
                     loader: out.input_loader,
                     output_kind: out.output_kind,
                     path: owned_pathname ?? (bun.default_allocator.dupe(u8, out.src_path.text) catch unreachable),

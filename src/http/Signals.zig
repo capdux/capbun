@@ -147,7 +147,7 @@ pub fn get(self: Signals, comptime field: std.meta.FieldEnum(Signals)) bool {
 }
 
 pub fn bodyReceiveMode(self: Signals) BodyReceiveMode {
-        const ptr: *std.atomic.Value(u8) = ((self.body_receive_mode) orelse { return .Flowing; });
+        const ptr: *std.atomic.Value(u8) = ((self.body_receive_mode) orelse { return .BufferAll; });
         return BodyReceiveMode.fromU8(ptr.load(.acquire));
 }
 

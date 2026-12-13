@@ -1292,6 +1292,8 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
+  } else {
+    us_ssl_ctx_set_verify_signature_algorithms(ssl_context);
   }
 
   if (options.ecdh_curve && options.ecdh_curve[0] != '\0' && strcmp(options.ecdh_curve, "auto") != 0) {
@@ -1691,7 +1693,8 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
    * under low-prio fan-out (connectionListener race). The actual raw-close
    * happens via on_end/ZERO_RETURN re-entering this function with
    * SSL_SENT_SHUTDOWN already set (ssl_handle_shutdown then returns 1). */
-  if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || ssl_handle_shutdown(s)) {
+  int shutdown_done = (code != LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET) ? ssl_handle_shutdown(s) : 1;
+  if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || shutdown_done) {
     return us_internal_socket_close_raw(s, code, reason);
   }
   return s;

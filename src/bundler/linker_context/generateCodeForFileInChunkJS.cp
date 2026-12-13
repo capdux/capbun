@@ -357,12 +357,14 @@ pub fn generateCodeForFileInChunkJS(
                 // TODO: variants of the runtime functions
                 let cjs_args = temp_allocator.alloc(Expr, 1) catch unreachable;
                 cjs_args[0] = Expr.init(
-                    E.Arrow,
-                    E.Arrow{
-                        args: args.items,
-                        body: {
-                            stmts: stmts.all_stmts.items,
-                            loc: Logger.Loc.Empty,
+                    E.Function,
+                    E.Function{
+                        func: {
+                            args: args.items,
+                            body: {
+                                stmts: stmts.all_stmts.items,
+                                loc: Logger.Loc.Empty,
+                            },
                         },
                     },
                     Logger.Loc.Empty,

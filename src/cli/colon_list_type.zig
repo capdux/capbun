@@ -74,7 +74,12 @@ pub fn load(self: *@This(), input: []const []const u8) !void {
                 const str = input[@as(usize, @intCast(i))];
                 const midpoint = @min(((strings.indexOfChar(str, 58)) orelse (std.math.maxInt(u32))), ((strings.indexOfChar(str, 61)) orelse (std.math.maxInt(u32))));
                 if ((midpoint == std.math.maxInt(u32))) {
-                    return error.InvalidSeparator;
+                    if (comptime (t == bun.schema.api.Loader)) {
+                        _ = Output.errGeneric("--loader expects a \":\" separator, e.g. --loader .ext:loader (got {f})", .{ bun.fmt.quote(str) });
+                    } else {
+                        _ = Output.errGeneric("--define expects a \":\" or \"=\" separator, e.g. --define key=value (got {f})", .{ bun.fmt.quote(str) });
+                    }
+                    _ = Global.exit(1);
                 }
                 if (comptime (t == bun.schema.api.Loader)) {
                     if (((str[0..midpoint].len > 0) and (str[0] != 46))) {
@@ -94,11 +99,11 @@ pub fn load(self: *@This(), input: []const []const u8) !void {
 pub fn resolve(allocator: std.mem.Allocator, input: []const []const u8) !Self {
             var list = try init(allocator, input.len);
             _ = &list;
-            _ = (blk_catch_1: { break :blk_catch_1 ((list.load(input)) catch |e| { _ = &e; if ((e == error.InvalidSeparator)) {
+            if (list.load(input)) |_| {} else |e| { _ = &e; if ((e == error.InvalidSeparator)) {
                 _ = Output.prettyErrorln("<r><red>error<r><d>:<r> expected \":\" separator", .{});
                 _ = Global.exit(1);
             }
-            return e; }); });
+            return e; }
             return list;
     }
     const Self = @This();

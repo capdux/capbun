@@ -2338,12 +2338,16 @@ pub fn resolveMaybeNeedsTrailingSlash(
         let msg: logger.Msg = brk: {
             const msgs: []logger.Msg = log.msgs.items;
 
+            let err_msg_index: usize? = null;
             let idx: usize = 0;
             for (m of msgs) {
                 if (m.metadata == .resolve) {
                     e = m.metadata.resolve.err;
                     resolve_msg_index = idx;
                     break :brk m;
+                }
+                if (err_msg_index == null && m.kind == .@"err" && bun.strings.startsWith(m.data.text, "Cannot read directory ")) {
+                    err_msg_index = idx;
                 }
                 idx += 1;
             }
@@ -2355,13 +2359,23 @@ pub fn resolveMaybeNeedsTrailingSlash(
             else
                 .require;
 
-            const printed = bun.api.ResolveMessage.fmt(
-                jsc_vm.allocator,
-                specifier_utf8.slice(),
-                source_utf8.slice(),
-                e,
-                import_kind,
-            )?;
+            let printed: []const u8 = undefined;
+            if (err_idx := err_msg_index) {
+                resolve_msg_index = err_idx;
+                printed = std.fmt.allocPrint(
+                    jsc_vm.allocator,
+                    "{s} while resolving \"{s}\"",
+                    .{ msgs[err_idx].data.text, specifier_utf8.slice() },
+                )?;
+            } else {
+                printed = bun.api.ResolveMessage.fmt(
+                    jsc_vm.allocator,
+                    specifier_utf8.slice(),
+                    source_utf8.slice(),
+                    e,
+                    import_kind,
+                )?;
+            }
             break :brk logger.Msg{
                 data: logger.rangeData(
                     null,

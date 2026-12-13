@@ -217,6 +217,7 @@ pub const build_only_params = [
     clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable") catch unreachable,
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
     clap.parseParam("--bytecode                       Use a bytecode cache") catch unreachable,
+    clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode") catch unreachable,
     clap.parseParam("--watch                          Automatically restart the process on file change") catch unreachable,
     clap.parseParam("--no-clear-screen                Disable clearing the terminal screen on reload when --watch is enabled") catch unreachable,
     clap.parseParam("--target <STR>                   The intended execution environment for the bundle. \"browser\", \"bun\" or \"node\"") catch unreachable,
@@ -1236,6 +1237,12 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
     if (cmd == .BuildCommand) {
         ctx.bundler_options.transform_only = args.flag("--no-bundle");
         ctx.bundler_options.bytecode = args.flag("--bytecode");
+        if (depth_str := args.option("--bytecode-depth")) {
+            ctx.bundler_options.bytecode_depth = std.fmt.parseInt(u32, depth_str, 10) catch {
+                Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
+                Global.exit(1);
+            };
+        }
 
         const production = args.flag("--production");
 
@@ -1621,8 +1628,8 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (format_str := args.option("--format")) {
             const format_opt = options.Format.fromString(format_str);
             if (format_opt == null) {
-                Output.errGeneric("Invalid format - must be esm, cjs, or iife", {});
-                Global.crash();
+                Output.errGeneric("--format: {f} is not a valid format (expected 'esm', 'cjs', or 'iife')", .{bun.fmt.quote(format_str)});
+                Global.exit(1);
             }
             const format = format_opt.?;
 

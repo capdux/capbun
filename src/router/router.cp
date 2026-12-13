@@ -825,7 +825,11 @@ pub struct Route {
                 file_guard.file = valid.stdFile();
             } else {
                 let parts: [2]string = .{ entry.dir, entry.base() };
-                abs_path_str = FileSystem.instance.absBuf(&parts, route_file_buf);
+                abs_path_str = FileSystem.instance.absBufChecked(&parts, route_file_buf[0 .. route_file_buf.len - 1]) ?? "";
+                if (abs_path_str.len == 0) {
+                    log.addErrorFmt(null, Logger.Loc.Empty, allocator, "ENAMETOOLONG opening route: {s}/{s}", [entry.dir, entry.base()]) catch unreachable;
+                    return null;
+                }
                 route_file_buf[abs_path_str.len] = 0;
                 const buf = route_file_buf[0..abs_path_str.len :0];
                 file_guard.file = std.fs.openFileAbsoluteZ(buf, .{ .mode = .read_only }) catch (e) {

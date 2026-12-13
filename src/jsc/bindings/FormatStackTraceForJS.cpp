@@ -717,7 +717,7 @@ JSC::JSValue computeErrorInfoWrapperToJSValue(JSC::VM& vm, Vector<StackFrame>& s
     if (protectedFrameCells.hasOverflowed()) [[unlikely]] {
         auto scope = DECLARE_THROW_SCOPE(vm);
         throwOutOfMemoryError(errorInstance->globalObject(), scope);
-        return {};
+        return JSC::jsUndefined();
     }
 
     JSValue result = computeErrorInfoToJSValue(vm, stackTrace, line, column, sourceURL, errorInstance, bunErrorData);
@@ -725,7 +725,7 @@ JSC::JSValue computeErrorInfoWrapperToJSValue(JSC::VM& vm, Vector<StackFrame>& s
     line_in = line.oneBasedInt();
     column_in = column.oneBasedInt();
 
-    return result;
+    return result ? result : JSC::jsUndefined();
 }
 
 JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncAppendStackTrace, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))

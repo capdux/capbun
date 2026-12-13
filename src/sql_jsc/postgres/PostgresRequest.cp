@@ -491,5 +491,6 @@ pub fn onData(
                 reader.skip(@intCast(to_skip))?;
             },
         }
+        if (connection.status == .failed) return;
     }
 }

@@ -632,7 +632,7 @@ pub fn format(self: FormatValidIdentifier, writer: *std.Io.Writer) !void {
             needs_gap = (!js_lexer.isIdentifierStart(cursor.c));
             if ((!needs_gap)) {
                 while (iterator.next((&cursor))) {
-                    if (((!js_lexer.isIdentifierContinue(cursor.c)) or (cursor.width > 1))) {
+                    if ((!js_lexer.isIdentifierContinue(cursor.c))) {
                         needs_gap = true;
                         start_i = cursor.i;
                         break;
@@ -650,7 +650,7 @@ pub fn format(self: FormatValidIdentifier, writer: *std.Io.Writer) !void {
                 iterator = strings.CodepointIterator.init(slice);
                 cursor = strings.CodepointIterator.Cursor{  };
                 while (iterator.next((&cursor))) {
-                    if ((js_lexer.isIdentifierContinue(cursor.c) and (cursor.width == 1))) {
+                    if (js_lexer.isIdentifierContinue(cursor.c)) {
                         if (needs_gap) {
                             _ = try writer.writeAll("_");
                             needs_gap = false;
@@ -1220,6 +1220,11 @@ pub const OutOfRangeOptions = struct {
     max: i64 = std.math.maxInt(i64),
     field_name: []const u8,
     msg: []const u8 = "",
+};
+
+pub const TruncatedHash32WithWidthData = struct {
+    int: u64,
+    width: u8,
 };
 
 const ConstU8Slice = []const u8;
@@ -2110,9 +2115,35 @@ pub fn truncatedHash32(int: u64) std.fmt.Alt(u64, truncatedHash32Impl) {
         return .{ .data = int };
 }
 
+pub fn truncatedHash32WithWidth(int: u64, width: u8) std.fmt.Alt(TruncatedHash32WithWidthData, truncatedHash32WithWidthImpl) {
+        return .{ .data = .{ .int = int, .width = width } };
+}
+
 pub fn truncatedHash32Impl(int: u64, writer: *std.Io.Writer) !void {
-        const in_bytes = std.mem.asBytes((&int));
+        _ = try truncatedHash32WithWidthImpl(.{ .int = int, .width = 8 }, writer);
+}
+
+pub fn truncatedHash32WithWidthImpl(data: TruncatedHash32WithWidthData, writer: *std.Io.Writer) !void {
+        const in_bytes = std.mem.asBytes((&data.int));
         const chars: []const u8 = "0123456789abcdefghjkmnpqrstvwxyz";
-        const out_bytes: [8]u8 = .{ chars[@as(usize, @intCast((in_bytes[0] & 31)))], chars[@as(usize, @intCast((in_bytes[1] & 31)))], chars[@as(usize, @intCast((in_bytes[2] & 31)))], chars[@as(usize, @intCast((in_bytes[3] & 31)))], chars[@as(usize, @intCast((in_bytes[4] & 31)))], chars[@as(usize, @intCast((in_bytes[5] & 31)))], chars[@as(usize, @intCast((in_bytes[6] & 31)))], chars[@as(usize, @intCast((in_bytes[7] & 31)))] };
-        _ = try writer.writeAll((&out_bytes));
+        var out_bytes: [13]u8 = undefined;
+        _ = &out_bytes;
+        {
+            var i: i32 = 0;
+            _ = &i;
+            const __end_1 = 8;
+            while (i < __end_1) : (i += 1) {
+                out_bytes[cp_cast_int(usize, i)] = chars[@as(usize, @intCast((in_bytes[@as(usize, @intCast(i))] & 31)))];
+            }
+        }
+        const clamped_width = @min(data.width, 13);
+        if ((clamped_width > 8)) {
+            const extra: u32 = ((((((((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[0], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[0], 5))) else cp_cast_int(u32, cp_shr(in_bytes[0], 5))) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[1], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[1], 5))) else cp_cast_int(u32, cp_shr(in_bytes[1], 5))), 3)) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[2], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[2], 5))) else cp_cast_int(u32, cp_shr(in_bytes[2], 5))), 6)) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[3], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[3], 5))) else cp_cast_int(u32, cp_shr(in_bytes[3], 5))), 9)) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[4], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[4], 5))) else cp_cast_int(u32, cp_shr(in_bytes[4], 5))), 12)) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[5], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[5], 5))) else cp_cast_int(u32, cp_shr(in_bytes[5], 5))), 15)) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[6], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[6], 5))) else cp_cast_int(u32, cp_shr(in_bytes[6], 5))), 18)) | cp_shl((if (comptime @typeInfo(@TypeOf(cp_shr(in_bytes[7], 5))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shr(in_bytes[7], 5))) else cp_cast_int(u32, cp_shr(in_bytes[7], 5))), 21));
+            out_bytes[cp_cast_int(usize, 8)] = chars[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cp_shr(extra, 0) & 31))) == .@"enum") cp_cast_int(usize, @intFromEnum((cp_shr(extra, 0) & 31))) else cp_cast_int(usize, (cp_shr(extra, 0) & 31)))))];
+            out_bytes[cp_cast_int(usize, 9)] = chars[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cp_shr(extra, 5) & 31))) == .@"enum") cp_cast_int(usize, @intFromEnum((cp_shr(extra, 5) & 31))) else cp_cast_int(usize, (cp_shr(extra, 5) & 31)))))];
+            out_bytes[cp_cast_int(usize, 10)] = chars[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cp_shr(extra, 10) & 31))) == .@"enum") cp_cast_int(usize, @intFromEnum((cp_shr(extra, 10) & 31))) else cp_cast_int(usize, (cp_shr(extra, 10) & 31)))))];
+            out_bytes[cp_cast_int(usize, 11)] = chars[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cp_shr(extra, 15) & 31))) == .@"enum") cp_cast_int(usize, @intFromEnum((cp_shr(extra, 15) & 31))) else cp_cast_int(usize, (cp_shr(extra, 15) & 31)))))];
+            out_bytes[cp_cast_int(usize, 12)] = chars[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cp_shr(extra, 20) & 31))) == .@"enum") cp_cast_int(usize, @intFromEnum((cp_shr(extra, 20) & 31))) else cp_cast_int(usize, (cp_shr(extra, 20) & 31)))))];
+        }
+        _ = try writer.writeAll(out_bytes[0..clamped_width]);
 }

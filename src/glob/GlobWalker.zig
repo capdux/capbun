@@ -306,18 +306,17 @@ pub const DirEntryDirIter = struct {
 pub inline fn next(self: *DirEntryDirIter) Maybe(OptDirEntryIterResult) {
             if (self.value) |*value| {
                 _ = &value;
-                const maybe_nextval = (value.*).next();
-                if ((maybe_nextval == null)) {
-                    return .{ .result = null };
-                }
-                const nextval = maybe_nextval.?;
-                const name = nextval.key_ptr.*;
-                const kind = nextval.value_ptr.*.kind((&DirEntryFS.instance.fs), true);
-                const fskind = (switch (kind) {
+                while ((value.*).next()) |nextval| {
+                    const name = nextval.key_ptr.*;
+                    const kind = nextval.value_ptr.*.kind((&DirEntryFS.instance.fs), true);
+                    const fskind = (switch (kind) {
 .file => std.fs.File.Kind.file,
 .dir => std.fs.File.Kind.directory,
+.missing => continue,
 });
-                return .{ .result = .{ .name = DirEntryNameWrapper{ .value = name }, .kind = fskind } };
+                    return .{ .result = .{ .name = DirEntryNameWrapper{ .value = name }, .kind = fskind } };
+                }
+                return .{ .result = null };
             } else {
                 return .{ .result = null };
             }

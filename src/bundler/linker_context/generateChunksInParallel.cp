@@ -340,8 +340,8 @@ pub fn generateChunksInParallel(
 
     // TODO: enforceNoCyclicChunkImports()
     {
-        let path_names_map = bun.StringHashMap(void).init(c.allocator());
-        const _guard_path_names = DeinitGuard<bun.StringHashMap(void)>{ ptr: &path_names_map };
+        let path_names_map = bun.StringHashMap(usize).init(c.allocator());
+        const _guard_path_names = DeinitGuard<bun.StringHashMap(usize)>{ ptr: &path_names_map };
 
         let duplicates_map: bun.StringArrayHashMapUnmanaged(DuplicateEntry) = {};
         const _guard_duplicates = DuplicatesMapGuard{ map: &duplicates_map };
@@ -360,17 +360,40 @@ pub fn generateChunksInParallel(
             chunk_visit_map.setAll(false);
             chunk.template.placeholder.hash = hash.digest();
 
-            const rel_path = bun.handleOom(std.fmt.allocPrint(c.allocator(), "{f}", [ chunk.template ]));
+            let rel_path = bun.handleOom(std.fmt.allocPrint(c.allocator(), "{f}", [ chunk.template ]));
             bun.path.platformToPosixInPlace(u8, rel_path);
 
-            const gop = path_names_map.getOrPut(rel_path)?;
+            let gop = path_names_map.getOrPut(rel_path)?;
+            if (gop.found_existing) {
+                if (base_width := chunk.template.hashPlaceholderWidth()) {
+                    let width: u8 = base_width + 1;
+                    while (width <= 13) : (width += 1) {
+                        chunk.template.placeholder.hash_width = width;
+                        const widened_path = bun.handleOom(std.fmt.allocPrint(c.allocator(), "{f}", [ chunk.template ]));
+                        bun.path.platformToPosixInPlace(u8, widened_path);
+                        const widened_gop = path_names_map.getOrPut(widened_path)?;
+                        if (!widened_gop.found_existing) {
+                            rel_path = widened_path;
+                            gop = widened_gop;
+                            break;
+                        }
+                    }
+                    if (gop.found_existing) {
+                        chunk.template.placeholder.hash_width = null;
+                    }
+                }
+            }
             if (gop.found_existing) {
                 // collect all duplicates in a list
                 const dup = duplicates_map.getOrPut(bun.default_allocator, rel_path)?;
-                if (!dup.found_existing) dup.value_ptr.* = {};
+                if (!dup.found_existing) {
+                    dup.value_ptr.* = {};
+                    dup.value_ptr.sources.append(bun.default_allocator, &chunks[gop.value_ptr.*])?;
+                }
                 dup.value_ptr.sources.append(bun.default_allocator, chunk)?;
                 continue;
             }
+            gop.value_ptr.* = index;
 
             // resolve any /./ and /../ occurrences
             // use resolvePosix since we asserted above all seps are '/'
@@ -537,13 +560,14 @@ pub fn generateChunksInParallel(
             const chunk_item = &chunks[ci];
             if (chunk_item.content == .html) continue;
             let ds: usize = 0;
+            const sm_kind = chunk_item.content.sourcemap(c.options.source_maps);
             // Pass `scc` so that `.asset` pieces (e.g. `import logo from "./logo.svg"` with
             // the file loader) are resolved to data: URIs from `url_for_css` instead of
             // being written as paths to sidecar files that don't exist in standalone mode.
             // Sibling JS/CSS chunks may still be null at this point; `.chunk` pieces fall
             // back to file paths when their entry in `scc` is null, matching the previous
             // behavior for inter-chunk imports.
-            scc[ci] = (chunk_item.intermediate_output.codeStandalone(
+            const code_res = chunk_item.intermediate_output.codeStandalone(
                 null,
                 c.parse_graph,
                 &c.graph,
@@ -552,9 +576,27 @@ pub fn generateChunksInParallel(
                 chunks,
                 &ds,
                 false,
-                false,
+                sm_kind != .none,
                 scc,
-            ) catch e => bun.handleOom(e)).buffer;
+            ) catch e => bun.handleOom(e);
+            let buf_slice = code_res.buffer;
+            if (sm_kind == .@"inline") {
+                const output_source_map = chunk_item.output_source_map.finalize(bun.default_allocator, code_res.shifts) catch @panic("Failed to allocate memory for external source map");
+                defer bun.default_allocator.free(output_source_map);
+                const encode_len = base64.encodeLen(output_source_map);
+                const source_map_start = "//# sourceMappingURL=data:application/json;base64,";
+                const total_len = buf_slice.len + source_map_start.len + encode_len + 1;
+                let buf = std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len) catch @panic("Failed to allocate memory for output file with inline source map");
+                buf.appendSliceAssumeCapacity(buf_slice);
+                buf.appendSliceAssumeCapacity(source_map_start);
+                buf.items.len += encode_len;
+                * = base64.encode(buf.items[buf.items.len - encode_len ..], output_source_map);
+                buf.appendAssumeCapacity('\n');
+                Chunk.IntermediateOutput.allocatorForSize(buf_slice.len).free(buf_slice);
+                buf_slice = buf.items;
+            }
+            chunk_item.final_output_size = buf_slice.len;
+            scc[ci] = buf_slice;
         }
     }
 
@@ -738,7 +780,7 @@ pub fn generateChunksInParallel(
                         source_provider_url.ref();
                         const _guard_spu = DerefGuard<bun.String>{ ptr: &source_provider_url };
 
-                        if (result := jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, &source_provider_url)) {
+                        if (result := jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, &source_provider_url, c.options.bytecode_depth)) {
                             const bytecode = result[0];
                             const cached_bytecode = result[1];
                             let source_provider_url_str = source_provider_url.toSlice(bun.default_allocator);
@@ -851,6 +893,7 @@ pub fn generateChunksInParallel(
                     },
                 },
                 hash: chunk.template.placeholder.hash,
+                hash_width: chunk.template.placeholder.hash_width ?? chunk.template.hashPlaceholderWidth() ?? 8,
                 loader: chunk.content.loader(),
                 input_path: input_path,
                 display_size: @as(u32, @truncate(display_size)),

@@ -309,6 +309,7 @@ pub fn exportAll() void {
             _ = @export((&@field(BunObject, "enableANSIColors")), .{ .name = lazyPropertyCallbackName("enableANSIColors") });
             _ = @export((&@field(BunObject, "hash")), .{ .name = lazyPropertyCallbackName("hash") });
             _ = @export((&@field(BunObject, "inspect")), .{ .name = lazyPropertyCallbackName("inspect") });
+            _ = @export((&@field(BunObject, "isStandaloneExecutable")), .{ .name = lazyPropertyCallbackName("isStandaloneExecutable") });
             _ = @export((&@field(BunObject, "origin")), .{ .name = lazyPropertyCallbackName("origin") });
             _ = @export((&@field(BunObject, "unsafe")), .{ .name = lazyPropertyCallbackName("unsafe") });
             _ = @export((&@field(BunObject, "semver")), .{ .name = lazyPropertyCallbackName("semver") });
@@ -426,6 +427,7 @@ pub fn exportAll() void {
     pub const enableANSIColors = toJSLazyPropertyCallback(Bun.enableANSIColors);
     pub const hash = toJSLazyPropertyCallback(Bun.getHashObject);
     pub const inspect = toJSLazyPropertyCallback(Bun.getInspect);
+    pub const isStandaloneExecutable = toJSLazyPropertyCallback(Bun.getIsStandaloneExecutable);
     pub const origin = toJSLazyPropertyCallback(Bun.getOrigin);
     pub const semver = toJSLazyPropertyCallback(Bun.getSemver);
     pub const unsafe = toJSLazyPropertyCallback(Bun.getUnsafe);
@@ -1200,10 +1202,7 @@ pub fn mmapDeallocator(ptr: ?*anyopaque, size: ?*anyopaque) callconv(.c) void {
 
 pub fn shellEscape(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.arguments_old(1);
-        if ((arguments.len < 1)) {
-            return globalThis.throw("shell escape expected at least 1 argument", .{});
-        }
-        const jsval = arguments.ptr[0];
+        const jsval = (if ((arguments.len >= 1)) arguments.ptr[0] else JSValue.js_undefined);
         const bunstr = try jsval.toBunString(globalThis);
         if (globalThis.hasException()) {
             return JSValue.zero;
@@ -1225,7 +1224,7 @@ pub fn shellEscape(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             _ = &str;
             return str.transferToJS(globalThis);
         }
-        return jsval;
+        return bunstr.toJS(globalThis);
 }
 
 pub fn bracesJS(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -1547,6 +1546,10 @@ pub fn getOrigin(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSValue 
 pub fn enableANSIColors(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSValue {
         _ = &globalThis;
         return JSValue.jsBoolean((Output.enable_ansi_colors_stdout or Output.enable_ansi_colors_stderr));
+}
+
+pub fn getIsStandaloneExecutable(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSValue {
+        return JSValue.jsBoolean((globalThis.bunVM().standalone_module_graph != null));
 }
 
 pub fn getMain(globalThis: *jsc.JSGlobalObject) callconv(jsc.conv) jsc.JSValue {

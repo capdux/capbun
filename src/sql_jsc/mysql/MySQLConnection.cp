@@ -333,11 +333,7 @@ export struct Reader {
     }
 
     pub fn close(*_)  {
-        if (_.status != .connected) {
-            _.@"#socket".terminate();
-        } else {
-            _.@"#socket".terminate();
-        }
+        _.@"#socket".fastShutdown();
         _.@"#write_buffer".clearAndFree(bun.default_allocator);
     }
 

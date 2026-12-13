@@ -2365,6 +2365,8 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
         _ = &resolve_msg_index;
         var msg: logger.Msg = brk: {
         const msgs: []logger.Msg = log.msgs.items;
+        var err_msg_index: ?usize = null;
+        _ = &err_msg_index;
         var idx: usize = 0;
         _ = &idx;
         for (cp_iter_slice(msgs)) |m| {
@@ -2374,10 +2376,21 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
                 resolve_msg_index = idx;
                 break :brk m;
             }
+            if ((((err_msg_index == null) and (m.kind == .@"err")) and bun.strings.startsWith(m.data.text, "Cannot read directory "))) {
+                err_msg_index = idx;
+            }
             idx = (idx + 1);
         }
         const import_kind: bun.ImportKind = (if (is_esm) .stmt else (if (is_user_require_resolve) .require_resolve else .require));
-        const printed = try bun.api.ResolveMessage.fmt(jsc_vm.allocator, specifier_utf8.slice(), source_utf8.slice(), e, import_kind);
+        var printed: []const u8 = undefined;
+        _ = &printed;
+        if (err_msg_index) |err_idx| {
+            _ = &err_idx;
+            resolve_msg_index = err_idx;
+            printed = try std.fmt.allocPrint(jsc_vm.allocator, "{s} while resolving \"{s}\"", .{ msgs[@as(usize, @intCast(err_idx))].data.text, specifier_utf8.slice() });
+        } else {
+            printed = try bun.api.ResolveMessage.fmt(jsc_vm.allocator, specifier_utf8.slice(), source_utf8.slice(), e, import_kind);
+        }
         break :brk logger.Msg{ .data = logger.rangeData(null, logger.Range.None, printed), .metadata = .{ .resolve = .{ .specifier = logger.BabyString.@"in"(printed, specifier_utf8.slice()), .import_kind = import_kind } } };
 };
         _ = &msg;

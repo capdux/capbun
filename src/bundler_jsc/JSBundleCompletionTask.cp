@@ -94,7 +94,24 @@ pub fn createAndScheduleCompletionTask(
 
     * = jsc.WorkPool.get();
 
-    JSBundleThread.singleton.enqueue(completion);
+    JSBundleThread.singleton.enqueue(completion) catch e => {
+        const err_name = switch (e) {
+            error.ProcessFdQuotaExceeded => "EMFILE",
+            error.SystemFdQuotaExceeded => "ENFILE",
+            else => @errorName(e),
+        };
+        bun.handleOom(completion.log.addErrorFmt(
+            null,
+            Logger.Loc.Empty,
+            bun.default_allocator,
+            "Failed to start the bundler thread: {s}",
+            .{ err_name },
+        ));
+        completion.result = .{ .@"err" = e };
+        completion.poll_ref.ref(globalThis.bunVM());
+        completion.completeOnBundleThread();
+        return completion;
+    };
 
     completion.poll_ref.ref(globalThis.bunVM());
 
@@ -169,6 +186,7 @@ pub struct JSBundleCompletionTask {
                     drop: config.drop.map.keys(),
                     bunfig_path: transpiler.options.bunfig_path,
                     jsx: jsx_api,
+                    tsconfig_override: if (config.tsconfig_override.list.items.len > 0) config.tsconfig_override.slice() else null,
                 },
                 _.env,
             )?;
@@ -215,6 +233,7 @@ pub struct JSBundleCompletionTask {
 
         transpiler.options.output_format = config.format;
         transpiler.options.bytecode = config.bytecode;
+        transpiler.options.bytecode_depth = config.bytecode_depth;
         transpiler.options.compile = config.compile != null;
 
         if (compile_opts := config.compile) {
@@ -314,15 +333,21 @@ pub struct JSBundleCompletionTask {
         const outbuf = bun.path_buffer_pool.get();
         const _outbuf_guard = PathBufferPoolGuard<@TypeOf(outbuf)>{ buf: outbuf };
 
+        const outfile_slice = compile_options.outfile.slice();
+        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
         let full_outfile_path = if (_.config.outdir.slice().len > 0) brk: {
             const outdir_slice = _.config.outdir.slice();
-            const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
-            break :brk bun.path.joinAbsStringBuf(top_level_dir, outbuf, &[outdir_slice, compile_options.outfile.slice()], .auto);
-        } else if (std.fs.path.isAbsolute(compile_options.outfile.slice()))
-            compile_options.outfile.slice()
+            if (top_level_dir.len + outdir_slice.len + outfile_slice.len + 2 >= outbuf.len) {
+                return bun.StandaloneModuleGraph.CompileResult.failFmt("Output path is too long: {s}", [outfile_slice]);
+            }
+            break :brk bun.path.joinAbsStringBuf(top_level_dir, outbuf, &[outdir_slice, outfile_slice], .auto);
+        } else if (std.fs.path.isAbsolute(outfile_slice))
+            outfile_slice
         else brk: {
-            const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
-            break :brk bun.path.joinAbsStringBuf(top_level_dir, outbuf, &[compile_options.outfile.slice()], .auto);
+            if (top_level_dir.len + outfile_slice.len + 1 >= outbuf.len) {
+                return bun.StandaloneModuleGraph.CompileResult.failFmt("Output path is too long: {s}", [outfile_slice]);
+            }
+            break :brk bun.path.joinAbsStringBuf(top_level_dir, outbuf, &[outfile_slice], .auto);
         };
 
         if (compile_options.compile_target.os == .windows && !strings.hasSuffixComptime(full_outfile_path, ".exe")) {
@@ -587,7 +612,7 @@ pub struct JSBundleCompletionTask {
                     if (to_assign_on_sourcemap != .zero) {
                         jsc.Codegen.JSBuildArtifact.sourcemapSetCached(to_assign_on_sourcemap, globalThis, result);
                         if (to_assign_on_sourcemap_artifact := to_assign_on_sourcemap.as(jsc.API.BuildArtifact)) {
-                            to_assign_on_sourcemap_artifact.sourcemap.set(globalThis, result);
+                            to_assign_on_sourcemap_artifact.sourcemap = jsc.Weak(void).createPassive(result, globalThis);
                         }
                         to_assign_on_sourcemap = .zero;
                     }

@@ -267,6 +267,9 @@ export struct ArchiverContext {
     pluckers: []ArchiverPlucker = EMPTY_PLUCKERS_SLICE,
     overwrite_list: bun.StringArrayHashMap(void),
     all_files: std.ArrayHashMap(u64, [*c]u8, ArchiverU64Context, false),
+    has_dot_gitignore: bool = false,
+    has_gitignore: bool = false,
+    has_npmignore: bool = false,
 
     pub const EntryMap = std.ArrayHashMap(u64, [*c]u8, ArchiverU64Context, false);
     pub const U64Context = ArchiverU64Context;
@@ -316,46 +319,98 @@ export struct Archiver {
                 .retry => { continue :loop; },
                 .failed | .fatal => return error.Fail,
                 else => {
-                    let pathname = entry.pathname();
-                    let tokenizer = std.mem.tokenizeScalar(u8, bun.asByteSlice(pathname), std.fs.path.sep);
+                    const raw_pathname = bun.asByteSlice(entry.pathname());
+                    if (raw_pathname.len == 0 || std.fs.path.isAbsolutePosix(raw_pathname) || std.fs.path.isAbsoluteWindows(raw_pathname)) {
+                        continue :loop;
+                    }
+
+                    let tokenizer = std.mem.tokenizeAny(u8, raw_pathname, "/\\");
                     inline for (_ of 0..depth_to_skip) {
                         if (tokenizer.next() == null) continue :loop;
                     }
 
-                    const pathname_ = tokenizer.rest();
-                    unsafe {
-                        pathname = std.mem.sliceTo(pathname_.ptr[0..pathname_.len :0], 0);
+                    const rest = tokenizer.rest();
+                    if (rest.len == 0 || std.fs.path.isAbsolutePosix(rest) || std.fs.path.isAbsoluteWindows(rest)) {
+                        continue :loop;
                     }
-                    const dirname = std.mem.trim(u8, std.fs.path.dirname(bun.asByteSlice(pathname)) ?? "", std.fs.path.sep_str);
+
+                    let components: [256][]const u8 = undefined;
+                    let components_len: usize = 0;
+                    let comp_it = std.mem.tokenizeAny(u8, rest, "/\\");
+                    while (comp := comp_it.next()) {
+                        if (std.mem.eql(u8, comp, ".")) {
+                            continue;
+                        }
+                        if (std.mem.eql(u8, comp, "..")) {
+                            if (components_len == 0) continue :loop;
+                            components_len -= 1;
+                            continue;
+                        }
+                        if (components_len >= components.len) continue :loop;
+                        components[components_len] = comp;
+                        components_len += 1;
+                    }
+                    if (components_len == 0) continue :loop;
 
                     const size: usize = usize(@max(entry.size(), 0));
                     if (size > 0) {
-                        if (opened_val := (dir.openFileZ(pathname, { mode: .write_only }) catch null)) {
-                            let opened = opened_val;
-                            const _opened_guard = CloseGuard<std.fs.File>{ ptr: &opened };
-                            const stat_size = opened.getEndPos()?;
+                        let cur_fd: bun.FD = bun.FD.fromNative(dir.fd);
+                        let owned_fd: bun.FD = undefined;
+                        let _owned_fd_guard = CloseGuard<bun.FD>{ ptr: null };
+                        let has_conflict = false;
+                        let comp_buf: bun.PathBuffer = undefined;
 
-                            if (stat_size > 0) {
-                                const is_already_top_level = dirname.len == 0;
-                                const __pathname: string = bun.asByteSlice(pathname);
-                                let path_to_use_: string = __pathname;
-                                if (!is_already_top_level) {
-                                    const index = std.mem.indexOfScalar(u8, __pathname, std.fs.path.sep).?;
-                                    path_to_use_ = __pathname[0..index];
-                                }
-                                let temp_buf: [1024]u8 = undefined;
-                                bun.copy(u8, *temp_buf, path_to_use_);
-                                let path_to_use: string = temp_buf[0..path_to_use_.len];
-                                if (!is_already_top_level) {
-                                    temp_buf[path_to_use_.len] = std.fs.path.sep;
-                                    path_to_use = temp_buf[0 .. path_to_use_.len + 1];
-                                }
+                        let i: usize = 0;
+                        while (i < components_len) : (i += 1) {
+                            const comp = components[i];
+                            if (comp.len >= comp_buf.len) continue :loop;
+                            bun.copy(u8, &comp_buf, comp);
+                            comp_buf[comp.len] = 0;
+                            const comp_z: [:0]const u8 = comp_buf[0..comp.len :0];
 
-                                const overwrite_entry = ctx.overwrite_list.getOrPut(path_to_use)?;
-                                if (!overwrite_entry.found_existing) {
-                                    unsafe {
-                                        overwrite_entry.key_ptr.* = appender.append(@TypeOf(path_to_use), path_to_use)?;
-                                    }
+                            const st = switch (bun.sys.lstatat(cur_fd, comp_z)) {
+                                .result s => s,
+                                .err => break,
+                            };
+
+                            if (bun.S.ISLNK(@as(u32, @intCast(st.mode)))) {
+                                has_conflict = true;
+                                break;
+                            }
+
+                            if (i + 1 < components_len) {
+                                if (!bun.S.ISDIR(@as(u32, @intCast(st.mode)))) break;
+                                const next_fd = switch (bun.sys.openat(cur_fd, comp_z, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.NOFOLLOW, 0)) {
+                                    .result fd => fd,
+                                    .err => break,
+                                };
+                                if (_owned_fd_guard.ptr != null) {
+                                    owned_fd.close();
+                                }
+                                owned_fd = next_fd;
+                                _owned_fd_guard.ptr = &owned_fd;
+                                cur_fd = owned_fd;
+                            } else if (bun.S.ISREG(@as(u32, @intCast(st.mode))) && st.size > 0) {
+                                has_conflict = true;
+                            }
+                        }
+
+                        if (has_conflict) {
+                            const is_already_top_level = components_len == 1;
+                            const path_to_use_: string = components[0];
+                            let temp_buf: [1024]u8 = undefined;
+                            if (path_to_use_.len + 1 > temp_buf.len) continue :loop;
+                            bun.copy(u8, &temp_buf, path_to_use_);
+                            let path_to_use: string = temp_buf[0..path_to_use_.len];
+                            if (!is_already_top_level) {
+                                temp_buf[path_to_use_.len] = std.fs.path.sep;
+                                path_to_use = temp_buf[0 .. path_to_use_.len + 1];
+                            }
+
+                            const overwrite_entry = ctx.overwrite_list.getOrPut(path_to_use)?;
+                            if (!overwrite_entry.found_existing) {
+                                unsafe {
+                                    overwrite_entry.key_ptr.* = appender.append(@TypeOf(path_to_use), path_to_use)?;
                                 }
                             }
                         }
@@ -459,12 +514,61 @@ export struct Archiver {
                     }
 
                     const path_slice = unsafe { path.ptr[0..path.len] };
+                    if (ctx_ := ctx) {
+                        if (std.mem.eql(bun.OSPathChar, path_slice, comptime strings.literal(bun.OSPathChar, ".gitignore"))) {
+                            ctx_.has_dot_gitignore = true;
+                        } else if (std.mem.eql(bun.OSPathChar, path_slice, comptime strings.literal(bun.OSPathChar, "gitignore"))) {
+                            ctx_.has_gitignore = true;
+                        } else if (std.mem.eql(bun.OSPathChar, path_slice, comptime strings.literal(bun.OSPathChar, ".npmignore"))) {
+                            ctx_.has_npmignore = true;
+                        }
+                    }
 
                     if (options.log) {
                         Output.prettyln(" {f}", [bun.fmt.fmtOSPath(path_slice, {})]);
                     }
 
                     count += 1;
+
+                    if (comptime Environment.isPosix) {
+                        if (kind == .directory || kind == .file) {
+                            let cur_fd: bun.FD = bun.FD.fromNative(dir_fd);
+                            let owned_fd: bun.FD = undefined;
+                            let _owned_fd_guard = CloseGuard<bun.FD>{ ptr: null };
+                            let comp_buf: bun.PathBuffer = undefined;
+                            let comp_it = std.mem.tokenizeScalar(u8, path_slice, '/');
+                            while (comp := comp_it.next()) {
+                                if (comp.len >= comp_buf.len) break;
+                                bun.copy(u8, &comp_buf, comp);
+                                comp_buf[comp.len] = 0;
+                                const comp_z: [:0]const u8 = comp_buf[0..comp.len :0];
+
+                                const st = switch (bun.sys.lstatat(cur_fd, comp_z)) {
+                                    .result s => s,
+                                    .err => break,
+                                };
+
+                                if (bun.S.ISLNK(@as(u32, @intCast(st.mode)))) {
+                                    * = bun.sys.unlinkat(cur_fd, comp_z);
+                                    break;
+                                }
+
+                                if (comp_it.rest().len > 0) {
+                                    if (!bun.S.ISDIR(@as(u32, @intCast(st.mode)))) break;
+                                    const next_fd = switch (bun.sys.openat(cur_fd, comp_z, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.NOFOLLOW, 0)) {
+                                        .result fd => fd,
+                                        .err => break,
+                                    };
+                                    if (_owned_fd_guard.ptr != null) {
+                                        owned_fd.close();
+                                    }
+                                    owned_fd = next_fd;
+                                    _owned_fd_guard.ptr = &owned_fd;
+                                    cur_fd = owned_fd;
+                                }
+                            }
+                        }
+                    }
 
                     switch (kind) {
                         .directory => {
@@ -575,11 +679,24 @@ export struct Archiver {
 
                                     for (*plucker_ of ctx_.pluckers) {
                                         if (plucker_.filename_hash == hash) {
-                                            plucker_.contents.inflate(size)?;
-                                            plucker_.contents.list.expandToCapacity();
-                                            const read = archive.readData(plucker_.contents.list.items);
-                                            plucker_.contents.inflate(usize(read))?;
-                                            plucker_.found = read > 0;
+                                            plucker_.contents.list.items.len = 0;
+                                            let chunk_buf: [8192]u8 = undefined;
+                                            while (true) {
+                                                const read = archive.readData(&chunk_buf);
+                                                if (read < 0) {
+                                                    if (options.log) {
+                                                        const archive_error = bun.sliceTo(Archive.errorString(archive), 0);
+                                                        Output.err("libarchive error", "extracting {f}: {s}", [
+                                                            bun.fmt.fmtOSPath(path_slice, {}),
+                                                            archive_error,
+                                                        ]);
+                                                    }
+                                                    return error.Unexpected;
+                                                }
+                                                if (read == 0) break;
+                                                plucker_.contents.append(chunk_buf[0..usize(read)])?;
+                                            }
+                                            plucker_.found = plucker_.contents.list.items.len > 0;
                                             plucker_.fd = file_handle;
                                             _file_handle_guard.ptr = null;
                                             continue :loop;

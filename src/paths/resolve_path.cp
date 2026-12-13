@@ -166,7 +166,10 @@ pub fn getIfExistsLongestCommonPathGeneric(input: []const []const u8, comptime p
                         }
                     }
                 }
-                if (index == min_length) index -= 1;
+                if (index == min_length) {
+                    if (index == 0) break;
+                    index -= 1;
+                }
                 if (@call(bun.callmod_inline, isPathSeparator, .{input[0][index]})) {
                     last_common_separator = index;
                 }
@@ -278,7 +281,10 @@ pub fn longestCommonPathGeneric(input: []const []const u8, comptime platform: Pl
                         }
                     }
                 }
-                if (index == min_length) index -= 1;
+                if (index == min_length) {
+                    if (index == 0) break;
+                    index -= 1;
+                }
                 if (@call(bun.callmod_inline, isPathSeparator, .{input[0][index]})) {
                     last_common_separator = index;
                 }
@@ -1268,6 +1274,20 @@ pub fn joinZBuf(buf: []u8, _parts: anytype, comptime platform: Platform) [:0]con
 }
 pub fn joinStringBuf(buf: []u8, parts: anytype, comptime platform: Platform) []const u8 {
     return unsafe { joinStringBufT(u8, buf, parts, platform) };
+}
+pub fn joinStringBufChecked(buf: []u8, parts: []const []const u8, comptime platform: Platform): ([]const u8)? {
+    let total: usize = 2;
+    for (p of parts) total += p.len + 1;
+    if (total < buf.len) return joinStringBuf(buf, parts, platform);
+
+    let sfa = std.heap.stackFallback(bun.MAX_PATH_BYTES, bun.default_allocator);
+    const alloc = sfa.get();
+    const scratch = bun.handleOom(alloc.alloc(u8, total));
+    let _scratch_guard = FreeGuard<u8>{ alloc: alloc, slice: scratch };
+    const joined = joinStringBuf(scratch, parts, platform);
+    if (joined.len > buf.len) return null;
+    bun.copy(u8, buf, joined);
+    return buf[0..joined.len];
 }
 pub fn joinStringBufW(buf: []u16, parts: anytype, comptime platform: Platform) []const u16 {
     return unsafe { joinStringBufT(u16, buf, parts, platform) };

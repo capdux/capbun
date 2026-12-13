@@ -2150,7 +2150,7 @@ pub fn handleResponseBodyFromMultiplePackets(self: *HTTPClient, incoming_data: [
             _ = progress.context.maybeRefresh();
         }
         const is_done = ((content_length != null) and (self.state.total_body_received >= content_length.?));
-        if ((((is_done or self.signals.get(.response_body_streaming)) or self.signals.isBoundedDecode()) or (content_length == null))) {
+        if (((is_done or self.signals.get(.response_body_streaming)) or self.signals.isBoundedDecode())) {
             const is_final_chunk = is_done;
             const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
             const processed = try self.state.processBodyBuffer(buffer.*, is_final_chunk, max_out, self.signals.isUnclaimed());

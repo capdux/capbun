@@ -325,16 +325,24 @@ pub fn generate(
                 }
                 first_import = false;
 
+                const imp_path = if (record.source_index.isValid() &&
+                    !record.source_index.isRuntime() &&
+                    record.source_index.get() < sources.len &&
+                    sources[record.source_index.get()].path.pretty.len > 0)
+                    sources[record.source_index.get()].path.pretty
+                else
+                    record.path.text;
+
                 j.pushStatic("\n        {\n          \"path\": ");
                 // Write path with JSON escaping - chunk references (unique_keys) will be resolved
                 // by breakOutputIntoPieces && code() below
-                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(record.path.text, .{})})?, allocator);
+                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(imp_path, .{})})?, allocator);
                 j.pushStatic(",\n          \"kind\": \"");
                 j.pushStatic(record.kind.label());
                 j.pushStatic("\"");
 
                 // Add "original" field if different from path
-                if (record.original_path.len > 0 && !std.mem.eql(u8, record.original_path, record.path.text)) {
+                if (record.original_path.len > 0 && !std.mem.eql(u8, record.original_path, imp_path)) {
                     j.pushStatic(",\n          \"original\": ");
                     j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(record.original_path, .{})})?, allocator);
                 }
@@ -971,7 +979,7 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
             writer.writeAll("\n")?;
         } else {
             // This is likely an entry point
-            writer.writeAll("- **Imported by**: (entry point || orphan)\n")?;
+            writer.writeAll("- **Imported by**: (entry point or orphan)\n")?;
         }
 
         // What does this file import?

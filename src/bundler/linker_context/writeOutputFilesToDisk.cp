@@ -133,6 +133,12 @@ pub fn writeOutputFilesToDisk(
         defer max_heap_allocator.reset();
 
         const rel_path = chunk.final_rel_path;
+        if (rel_path.len >= bun.MAX_PATH_BYTES) {
+            c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Output path for {f} is too long", [
+                bun.fmt.quote(chunk.final_rel_path),
+            ]) catch unreachable;
+            return error.NameTooLong;
+        }
         if (rel_parent := std.fs.path.dirnamePosix(rel_path)) {
             if (rel_parent.len > 0) {
                 root_dir.makePath(rel_parent) catch e => {
@@ -302,7 +308,7 @@ pub fn writeOutputFilesToDisk(
 
                 const _sp_url_guard = DerefGuard<bun.String>{ ptr: &source_provider_url };
 
-                if (result := jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, &source_provider_url)) {
+                if (result := jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, &source_provider_url, c.options.bytecode_depth)) {
                     let source_provider_url_str = source_provider_url.toSlice(bun.default_allocator);
                     const _sp_url_str_guard = DeinitGuard<@TypeOf(source_provider_url_str)>{ ptr: &source_provider_url_str };
                     const bytecode = result[0];
@@ -423,6 +429,7 @@ pub fn writeOutputFilesToDisk(
             else
                 .js,
             hash: chunk.template.placeholder.hash,
+            hash_width: chunk.template.placeholder.hash_width ?? chunk.template.hashPlaceholderWidth() ?? 8,
             output_kind: output_kind,
             loader: chunk.content.loader(),
             source_map_index: source_map_index,

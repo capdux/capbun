@@ -210,6 +210,12 @@ struct DeinitGuard<T> {
     unsafe { vm.source_mappings.putBakeSourceProvider(@ptrCast(opaque_source_provider), slice.val.slice()); }
 }
 
+@export @c fn Bun__removeBakeSourceProviderSourceMap(vm: *VirtualMachine, opaque_source_provider: *!, specifier: *bun.String) {
+    let sfb = std.heap.stackFallback(4096, bun.default_allocator);
+    const slice = DeinitGuard<@TypeOf(specifier.toUTF8(sfb.get()))>{ val: specifier.toUTF8(sfb.get()) };
+    unsafe { vm.source_mappings.removeBakeSourceProvider(@ptrCast(opaque_source_provider), slice.val.slice()); }
+}
+
 @export @c fn Bun__addDevServerSourceProvider(vm: *VirtualMachine, opaque_source_provider: *!, specifier: *bun.String) {
     let sfb = std.heap.stackFallback(4096, bun.default_allocator);
     const slice = DeinitGuard<@TypeOf(specifier.toUTF8(sfb.get()))>{ val: specifier.toUTF8(sfb.get()) };

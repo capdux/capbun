@@ -170,9 +170,14 @@ export function createBunShellTemplateFunction(createShellInterpreter_, createPa
       if (!this.#hasRun) {
         this.#hasRun = true;
 
-        let interp = createShellInterpreter(this.#resolve, this.#reject, this.#args!);
-        this.#args = undefined;
-        interp.run();
+        try {
+          let interp = createShellInterpreter(this.#resolve, this.#reject, this.#args!);
+          this.#args = undefined;
+          interp.run();
+        } catch (err) {
+          this.#args = undefined;
+          this.#reject(err);
+        }
       }
     }
 

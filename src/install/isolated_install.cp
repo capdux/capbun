@@ -1448,6 +1448,15 @@ pub fn installIsolatedPackages(
             manager.downloads_node = &download_node;
         }
 
+        defer {
+            if (manager.options.log_level.showProgress()) {
+                manager.downloads_node = null;
+                manager.scripts_node = null;
+                progress.root.end();
+                progress.* = {};
+            }
+        }
+
         const nodes_slice = store.nodes.slice();
         const node_pkg_ids = nodes_slice.items(.pkg_id);
         const node_dep_ids = nodes_slice.items(.dep_id);
@@ -1918,11 +1927,6 @@ pub fn installIsolatedPackages(
                 Output.err(e, "failed to install packages", {});
                 Global.exit(1);
             }
-        }
-
-        if (manager.options.log_level.showProgress()) {
-            progress.root.end();
-            progress.* = {};
         }
 
         if (comptime Environment.ci_assert) {

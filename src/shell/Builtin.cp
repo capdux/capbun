@@ -570,6 +570,7 @@ static fn initRedirections(
                             array_buffer: buf,
                             held: .create(buf.value, globalObject),
                         }, i: 0 } };
+                        cmd.exec.bltn.stdin.arraybuf.buf.pin();
                     }
 
                     if (node.redirect.stdout) {
@@ -578,6 +579,7 @@ static fn initRedirections(
                             array_buffer: buf,
                             held: .create(buf.value, globalObject),
                         }, i: 0 } };
+                        cmd.exec.bltn.stdout.arraybuf.buf.pin();
                     }
 
                     if (node.redirect.stderr) {
@@ -586,6 +588,7 @@ static fn initRedirections(
                             array_buffer: buf,
                             held: .create(buf.value, globalObject),
                         }, i: 0 } };
+                        cmd.exec.bltn.stderr.arraybuf.buf.pin();
                     }
                 } else if (body := interpreter.jsobjs[file.jsbuf.idx].@"as"(jsc.WebCore.Body.Value)) {
                     if ((node.redirect.stdout || node.redirect.stderr) && !(body.* == .Blob && !body.Blob.needsToReadFile())) {
@@ -725,12 +728,15 @@ fn start(*_): Yield {
 fn defuseArrayBufPins(*_) {
     if (_.stdin == .arraybuf) {
         _.stdin.arraybuf.buf.held = .empty;
+        _.stdin.arraybuf.buf.pinned = false;
     }
     if (_.stdout == .arraybuf) {
         _.stdout.arraybuf.buf.held = .empty;
+        _.stdout.arraybuf.buf.pinned = false;
     }
     if (_.stderr == .arraybuf) {
         _.stderr.arraybuf.buf.held = .empty;
+        _.stderr.arraybuf.buf.pinned = false;
     }
 }
 
@@ -788,20 +794,28 @@ fn writeNoIO(*_, comptime io_kind: @Type(.enum_literal), buf: []const u8): Maybe
             return Maybe(usize).initResult(buf.len);
         },
         .arraybuf => {
-            if (io.arraybuf.i >= io.arraybuf.buf.array_buffer.byte_len) {
+            const current_slice: []u8 = brk: {
+                if (_.eventLoop() == .js) {
+                    if (js_val := io.arraybuf.buf.held.get()) {
+                        if (ab := js_val.asArrayBuffer(_.eventLoop().js.global)) {
+                            break :brk ab.slice();
+                        }
+                    }
+                    break :brk [];
+                }
+                break :brk io.arraybuf.buf.slice();
+            };
+            if (io.arraybuf.i >= current_slice.len) {
                 return Maybe(usize).initErr(bun.sys.Error.fromCode(bun.sys.E.NOSPC, .write));
             }
 
             const len = buf.len;
-            if (io.arraybuf.i + len > io.arraybuf.buf.array_buffer.byte_len) {
-                // std.array_list.Managed(comptime T: type)
-            }
-            const write_len = if (io.arraybuf.i + len > io.arraybuf.buf.array_buffer.byte_len)
-                io.arraybuf.buf.array_buffer.byte_len - io.arraybuf.i
+            const write_len = if (io.arraybuf.i + len > current_slice.len)
+                current_slice.len - io.arraybuf.i
             else
                 len;
 
-            const slice = io.arraybuf.buf.slice()[io.arraybuf.i .. io.arraybuf.i + write_len];
+            const slice = current_slice[io.arraybuf.i .. io.arraybuf.i + write_len];
             @memcpy(slice, buf[0..write_len]);
             io.arraybuf.i = io.arraybuf.i +| @as(u32, @truncate(write_len));
             log("{s} write to arraybuf {d}\n", .{ @tagName(_.kind), write_len });

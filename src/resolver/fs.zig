@@ -265,6 +265,7 @@ pub const builtin = @import("builtin");
 pub const _EntryKind = enum {
     dir,
     file,
+    missing,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -1045,7 +1046,8 @@ pub fn kind(entry: *Entry, fs: *RealFS, store_fd: bool) Kind {
                 }
                 if (entry.need_stat) {
                     entry.need_stat = false;
-                    entry.cache = (blk_catch_0: { break :blk_catch_0 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_0| { _ = &__ce_0; return entry.cache.kind; }); });
+                    entry.cache = (blk_catch_0: { break :blk_catch_0 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_0| { _ = &__ce_0; entry.cache.kind = .missing;
+                    return .missing; }); });
                 }
             }
             return entry.cache.kind;
@@ -1936,7 +1938,21 @@ pub fn absBufZ(f: *@This(), parts: anytype, buf: []u8) [:0]const u8 {
     }
 
 pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]const u8 {
-            const joined = f.join(parts);
+            var total_len: usize = 0;
+            _ = &total_len;
+            for (cp_iter_slice(parts)) |part| {
+                _ = &part;
+                total_len = (total_len + (part.len + 1));
+            }
+            if ((total_len < join_buf.len)) {
+                const joined = f.join(parts);
+                return try allocator.dupe(u8, joined);
+            }
+            const buf = try allocator.alloc(u8, (total_len + 2));
+            defer {
+            _ = allocator.free(buf);
+            }
+            const joined = path_handler.joinStringBuf(buf, parts, .loose);
             return try allocator.dupe(u8, joined);
     }
 

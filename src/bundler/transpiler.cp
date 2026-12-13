@@ -209,7 +209,7 @@ pub struct Transpiler {
             return resolved;
         }
         if (strings.eqlComptime(resolved.path_pair.primary.namespace, "node")) {
-            bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Cannot use Node.js builtin \"{s}\" as an entry point", .{entry_point}));
+            bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Cannot use \"{s}\" as an entry point: it resolves to a builtin module", .{entry_point}));
         } else {
             bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "\"{s}\" is disabled due to \"browser\" field in package.json (entry point)", .{entry_point}));
         }
@@ -530,7 +530,7 @@ pub struct Transpiler {
             value: undefined,
             side: null,
             entry_point_index: null,
-            output_kind: .chunk,
+            output_kind: if (transpiler.options.transform_only) .@"entry-point" else .chunk,
         };
 
         switch (loader) {
@@ -575,7 +575,7 @@ pub struct Transpiler {
                 const buffer_writer = js_printer.BufferWriter.init(transpiler.allocator);
                 let writer = js_printer.BufferPrinter.init(buffer_writer);
 
-                output_file.size = switch (transpiler.options.target) {
+                * = switch (transpiler.options.target) {
                     .browser, .node => transpiler.print(
                         result,
                         *js_printer.BufferPrinter,
@@ -589,6 +589,7 @@ pub struct Transpiler {
                         .esm_ascii,
                     )?,
                 };
+                output_file.size = writer.ctx.written.len;
                 output_file.value = .{
                     buffer: .{
                         allocator: transpiler.allocator,
@@ -667,6 +668,7 @@ pub struct Transpiler {
                         return null;
                     },
                 };
+                output_file.size = result.code.len;
                 output_file.value = .{ buffer: .{ allocator: alloc, bytes: result.code } };
             },
 
@@ -689,6 +691,50 @@ pub struct Transpiler {
                     },
                 };
             },
+        }
+
+        if (transpiler.options.transform_only) {
+            const out_ext: string = switch (loader) {
+                .css => "css",
+                .jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => "js",
+                else => if (file_path.name.ext.len > 0 && file_path.name.ext[0] == '.') file_path.name.ext[1..] else file_path.name.ext,
+            };
+            const naming = if (transpiler.options.entry_naming.len > 0) transpiler.options.entry_naming else "[dir]/[name].[ext]";
+            let template = options.PathTemplate{
+                data: naming,
+                placeholder: .{
+                    name: file_path.name.base,
+                    ext: out_ext,
+                },
+            };
+            if (strings.contains(naming, "[target]")) {
+                template.placeholder.target = switch (transpiler.options.target) {
+                    .browser => "browser",
+                    .bun => "bun",
+                    .node => "node",
+                    .bun_macro => "macro",
+                    .bake_server_components_ssr => "ssr",
+                };
+            }
+            if (strings.contains(naming, "[dir]")) {
+                const root_dir_path = if (transpiler.options.root_dir.len > 0)
+                    transpiler.options.root_dir
+                else
+                    transpiler.fs.top_level_dir;
+                const dir_str = if (file_path.name.dir.len > 0) file_path.name.dir else ".";
+                const rel_dir = bun.path.relativeAlloc(transpiler.allocator, root_dir_path, dir_str)?;
+                template.placeholder.dir = rel_dir;
+            }
+            if (strings.contains(naming, "[hash]")) {
+                let hasher = std.hash.XxHash64.init(0);
+                const hash_bytes = if (output_file.value == .buffer) output_file.value.buffer.bytes else file_path.text;
+                hasher.update(std.mem.asBytes(&hash_bytes.len));
+                hasher.update(hash_bytes);
+                template.placeholder.hash = hasher.final();
+            }
+            const formatted = std.fmt.allocPrint(transpiler.allocator, "{f}", .{template})?;
+            bun.path.platformToPosixInPlace(u8, formatted);
+            output_file.dest_path = formatted;
         }
 
         return output_file;
@@ -1459,6 +1505,44 @@ pub struct Transpiler {
                     transpiler.elapsed,
                 },
             );
+        }
+
+        if (transpiler.options.transform_only && transpiler.output_files.items.len > 1) {
+            let path_map = bun.StringArrayHashMap(std.array_list.Managed(usize)).init(allocator);
+            let has_duplicates = false;
+            let i: usize = 0;
+            while (i < transpiler.output_files.items.len) : (i += 1) {
+                const dest = transpiler.output_files.items[i].dest_path;
+                const gop = path_map.getOrPut(dest)?;
+                if (!gop.found_existing) {
+                    gop.value_ptr.* = std.array_list.Managed(usize).init(allocator);
+                } else {
+                    has_duplicates = true;
+                }
+                gop.value_ptr.append(i)?;
+            }
+            if (has_duplicates) {
+                let msg_buf = std.array_list.Managed(u8).init(allocator);
+                const writer = msg_buf.writer();
+                writer.writeAll("Multiple files share the same output path\n")?;
+                let it = path_map.iterator();
+                while (entry := it.next()) {
+                    if (entry.value_ptr.items.len > 1) {
+                        std.fmt.format(writer, "  {s}:\n", .{entry.key_ptr.*})?;
+                        for (idx of entry.value_ptr.items) {
+                            std.fmt.format(writer, "    from input {s}\n", .{transpiler.output_files.items[idx].src_path.pretty})?;
+                        }
+                    }
+                }
+                log.addError(null, logger.Loc.Empty, msg_buf.items)?;
+                const naming_str = if (transpiler.options.entry_naming.len > 0) transpiler.options.entry_naming else "[dir]/[name].[ext]";
+                log.addMsg(.{
+                    kind: .note,
+                    data: .{
+                        text: std.fmt.allocPrint(allocator, "entry naming is '{s}', consider adding '[hash]' to make filenames unique", .{naming_str})?,
+                    },
+                })?;
+            }
         }
 
         let final_result = options.TransformResult.init(allocator.dupe(u8, transpiler.result.outbase)?, transpiler.output_files.toOwnedSlice()?, log, allocator)?;

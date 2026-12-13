@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -187,6 +189,8 @@ pub const ParseErr = error{
     rename_from_and_to_not_give,
     no_path_given_for_file_deletion,
     no_path_given_for_file_creation,
+    no_path_given_for_hunk,
+    git_binary_patch_not_supported,
     bad_file_mode,
 };
 
@@ -316,6 +320,12 @@ pub const HunkApplyError = struct {
     expected_line: u32,
 };
 
+pub const SafeParent = struct {
+    fd: bun.FD,
+    owned: bool,
+    leaf: [:0]const u8,
+};
+
 pub const PatchFile = struct {
     parts: List(PatchFilePart) = .{},
 
@@ -348,71 +358,156 @@ pub fn apply(self: PatchFile, allocator: Allocator, patch_dir: bun.FD) ?ApplyErr
                 }
                 switch (part) {
 .file_deletion => {
-const pathz = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_deletion.path));
-                if (bun.sys.unlinkat(patch_dir, pathz).asErr()) |e| {
-                    _ = &e;
-                    return .{ .sys = e.withoutPath() };
+if (comptime bun.Environment.isPosix) {
+                    const parent = (switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_deletion.path, false)) {
+.result => |p| p,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+                    var parent_guard = CloseGuard(bun.FD){ .val = (if (parent.owned) parent.fd else null) };
+                    _ = &parent_guard;
+                    var __parent_guard_moved = false; _ = &__parent_guard_moved;
+                    defer if (!__parent_guard_moved) { __parent_guard_moved = true; const __T = @TypeOf(parent_guard); if (@typeInfo(__T) == .optional) { if (parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = parent_guard; _drop_val.__cp_deinit(); } };
+                    if (bun.sys.unlinkat(parent.fd, parent.leaf).asErr()) |e| {
+                        _ = &e;
+                        return .{ .sys = e.withPath(part.file_deletion.path) };
+                    }
+                } else {
+                    if ((!isSafePatchPath(part.file_deletion.path))) {
+                        return .{ .sys = bun.sys.Error.fromCode(.INVAL, .unlink) };
+                    }
+                    const pathz = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_deletion.path));
+                    if (bun.sys.unlinkat(patch_dir, pathz).asErr()) |e| {
+                        _ = &e;
+                        return .{ .sys = e.withoutPath() };
+                    }
                 }
 },
 .file_rename => {
-if (((!isSafePatchPath(part.file_rename.from_path)) or (!isSafePatchPath(part.file_rename.to_path)))) {
-                    return .{ .sys = bun.sys.Error.fromCode(.INVAL, .rename) };
-                }
-                const from_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.from_path));
-                const to_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.to_path));
-                if (std.fs.path.dirname(to_path)) |todir| {
-                    _ = &todir;
-                    const abs_patch_dir = (switch (state.patchDirAbsPath(patch_dir)) {
+if (comptime bun.Environment.isPosix) {
+                    const from_parent = (switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_rename.from_path, false)) {
+.result => |p| p,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+                    var from_guard = CloseGuard(bun.FD){ .val = (if (from_parent.owned) from_parent.fd else null) };
+                    _ = &from_guard;
+                    var __from_guard_moved = false; _ = &__from_guard_moved;
+                    defer if (!__from_guard_moved) { __from_guard_moved = true; const __T = @TypeOf(from_guard); if (@typeInfo(__T) == .optional) { if (from_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { from_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = from_guard; _drop_val.__cp_deinit(); } };
+                    const to_parent = (switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_rename.to_path, true)) {
+.result => |p| p,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+                    var to_guard = CloseGuard(bun.FD){ .val = (if (to_parent.owned) to_parent.fd else null) };
+                    _ = &to_guard;
+                    var __to_guard_moved = false; _ = &__to_guard_moved;
+                    defer if (!__to_guard_moved) { __to_guard_moved = true; const __T = @TypeOf(to_guard); if (@typeInfo(__T) == .optional) { if (to_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { to_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = to_guard; _drop_val.__cp_deinit(); } };
+                    if (bun.sys.renameat(from_parent.fd, from_parent.leaf, to_parent.fd, to_parent.leaf).asErr()) |e| {
+                        _ = &e;
+                        return .{ .sys = e.withPath(part.file_rename.to_path) };
+                    }
+                } else {
+                    if (((!isSafePatchPath(part.file_rename.from_path)) or (!isSafePatchPath(part.file_rename.to_path)))) {
+                        return .{ .sys = bun.sys.Error.fromCode(.INVAL, .rename) };
+                    }
+                    const from_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.from_path));
+                    const to_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.to_path));
+                    if (std.fs.path.dirname(to_path)) |todir| {
+                        _ = &todir;
+                        const abs_patch_dir = (switch (state.patchDirAbsPath(patch_dir)) {
 .result => |p| p,
 .err => |e| {
 return .{ .sys = e.withoutPath() };
 },
 });
-                    if ((((abs_patch_dir.len + 1) + todir.len) >= (bun.MAX_PATH_BYTES - 2))) {
-                        return .{ .sys = bun.sys.Error.fromCode(.NAMETOOLONG, .mkdir) };
+                        if ((((abs_patch_dir.len + 1) + todir.len) >= (bun.MAX_PATH_BYTES - 2))) {
+                            return .{ .sys = bun.sys.Error.fromCode(.NAMETOOLONG, .mkdir) };
+                        }
+                        const path_to_make = bun.path.joinZ((&.{ abs_patch_dir, todir }), .auto);
+                        var nodefs = bun.api.node.fs.NodeFS{  };
+                        _ = &nodefs;
+                        if (nodefs.mkdirRecursive(.{ .path = .{ .string = bun.PathString.init(path_to_make) }, .recursive = true, .mode = 493 }).asErr()) |e| {
+                            _ = &e;
+                            return .{ .sys = e.withoutPath() };
+                        }
                     }
-                    const path_to_make = bun.path.joinZ((&.{ abs_patch_dir, todir }), .auto);
-                    var nodefs = bun.api.node.fs.NodeFS{  };
-                    _ = &nodefs;
-                    if (nodefs.mkdirRecursive(.{ .path = .{ .string = bun.PathString.init(path_to_make) }, .recursive = true, .mode = 493 }).asErr()) |e| {
+                    if (bun.sys.renameat(patch_dir, from_path, patch_dir, to_path).asErr()) |e| {
                         _ = &e;
                         return .{ .sys = e.withoutPath() };
                     }
-                }
-                if (bun.sys.renameat(patch_dir, from_path, patch_dir, to_path).asErr()) |e| {
-                    _ = &e;
-                    return .{ .sys = e.withoutPath() };
                 }
 },
 .file_creation => {
-const filepath = bun.PathString.init(bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_creation.path)));
-                const filedir = bun.path.dirname(filepath.slice(), .auto);
-                const mode = part.file_creation.mode;
-                var nodefs = bun.api.node.fs.NodeFS{  };
-                _ = &nodefs;
-                if ((filedir.len > 0)) {
-                    const abs_patch_dir = (switch (state.patchDirAbsPath(patch_dir)) {
+const mode = part.file_creation.mode;
+                var newfile_fd: bun.FD = undefined;
+                _ = &newfile_fd;
+                if (comptime bun.Environment.isPosix) {
+                    const parent = (switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_creation.path, true)) {
+.result => |p| p,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+                    var parent_guard = CloseGuard(bun.FD){ .val = (if (parent.owned) parent.fd else null) };
+                    _ = &parent_guard;
+                    var __parent_guard_moved = false; _ = &__parent_guard_moved;
+                    defer if (!__parent_guard_moved) { __parent_guard_moved = true; const __T = @TypeOf(parent_guard); if (@typeInfo(__T) == .optional) { if (parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = parent_guard; _drop_val.__cp_deinit(); } };
+                    newfile_fd = (switch (bun.sys.openat(parent.fd, parent.leaf, (((bun.O.CREAT | bun.O.WRONLY) | bun.O.NOFOLLOW) | bun.O.NONBLOCK), mode.toBunMode())) {
+.result => |fd| fd,
+.err => |e| {
+return .{ .sys = e.withPath(part.file_creation.path) };
+},
+});
+                } else {
+                    if ((!isSafePatchPath(part.file_creation.path))) {
+                        return .{ .sys = bun.sys.Error.fromCode(.INVAL, .open) };
+                    }
+                    const filepath = bun.PathString.init(bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_creation.path)));
+                    const filedir = bun.path.dirname(filepath.slice(), .auto);
+                    var nodefs = bun.api.node.fs.NodeFS{  };
+                    _ = &nodefs;
+                    if ((filedir.len > 0)) {
+                        const abs_patch_dir = (switch (state.patchDirAbsPath(patch_dir)) {
 .result => |p| p,
 .err => |e| {
 return .{ .sys = e.withoutPath() };
 },
 });
-                    const path_to_make = bun.path.joinZ((&.{ abs_patch_dir, filedir }), .auto);
-                    if (nodefs.mkdirRecursive(.{ .path = .{ .string = bun.PathString.init(path_to_make) }, .recursive = true, .mode = 493 }).asErr()) |e| {
-                        _ = &e;
-                        return .{ .sys = e.withoutPath() };
+                        const path_to_make = bun.path.joinZ((&.{ abs_patch_dir, filedir }), .auto);
+                        if (nodefs.mkdirRecursive(.{ .path = .{ .string = bun.PathString.init(path_to_make) }, .recursive = true, .mode = 493 }).asErr()) |e| {
+                            _ = &e;
+                            return .{ .sys = e.withoutPath() };
+                        }
                     }
-                }
-                const newfile_fd = (switch (bun.sys.openat(patch_dir, filepath.sliceAssumeZ(), ((bun.O.CREAT | bun.O.WRONLY) | bun.O.TRUNC), mode.toBunMode())) {
+                    newfile_fd = (switch (bun.sys.openat(patch_dir, filepath.sliceAssumeZ(), ((bun.O.CREAT | bun.O.WRONLY) | bun.O.TRUNC), mode.toBunMode())) {
 .result => |fd| fd,
 .err => |e| {
 return .{ .sys = e.withoutPath() };
 },
 });
+                }
                 var newfile_fd_guard = CloseGuard(bun.FD){ .val = newfile_fd };
                 _ = &newfile_fd_guard;
                 var __newfile_fd_guard_moved = false; _ = &__newfile_fd_guard_moved;
                 defer if (!__newfile_fd_guard_moved) { __newfile_fd_guard_moved = true; const __T = @TypeOf(newfile_fd_guard); if (@typeInfo(__T) == .optional) { if (newfile_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { newfile_fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = newfile_fd_guard; _drop_val.__cp_deinit(); } };
+                if (comptime bun.Environment.isPosix) {
+                    const stat = (switch (validateRegularFileFd(newfile_fd, part.file_creation.path)) {
+.result => |s| s,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+                    if ((stat.size > 0)) {
+                        if (bun.sys.ftruncate(newfile_fd, 0).asErr()) |e| {
+                            _ = &e;
+                            return .{ .sys = e.withPath(part.file_creation.path) };
+                        }
+                    }
+                }
                 if ((part.file_creation.hunk == null)) {
                     continue;
                 }
@@ -484,40 +579,67 @@ if ((!isSafePatchPath(part.file_patch.path))) {
                 }
 },
 .file_mode_change => {
-if ((!isSafePatchPath(part.file_mode_change.path))) {
-                    return .{ .sys = bun.sys.Error.fromCode(.INVAL, .fchmodat) };
-                }
-                const newmode = part.file_mode_change.new_mode;
-                const filepath = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_mode_change.path));
+const newmode = part.file_mode_change.new_mode;
                 if (comptime bun.Environment.isPosix) {
-                    if (bun.sys.fchmodat(patch_dir, filepath, newmode.toBunMode(), 0).asErr()) |e| {
-                        _ = &e;
-                        return .{ .sys = e.withoutPath() };
-                    }
-                }
-                if (comptime bun.Environment.isWindows) {
-                    const absfilepath = (switch (state.patchDirAbsPath(patch_dir)) {
+                    const parent = (switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_mode_change.path, false)) {
 .result => |p| p,
 .err => |e| {
-return .{ .sys = e.withoutPath() };
+return .{ .sys = e };
 },
 });
-                    var buf: bun.PathBuffer = undefined;
-                    _ = &buf;
-                    const joined_absfilepath = bun.path.joinZBuf((&buf), (&.{ absfilepath, filepath }), .auto);
-                    const fd = (switch (bun.sys.open(joined_absfilepath, bun.O.RDWR, 0)) {
+                    var parent_guard = CloseGuard(bun.FD){ .val = (if (parent.owned) parent.fd else null) };
+                    _ = &parent_guard;
+                    var __parent_guard_moved = false; _ = &__parent_guard_moved;
+                    defer if (!__parent_guard_moved) { __parent_guard_moved = true; const __T = @TypeOf(parent_guard); if (@typeInfo(__T) == .optional) { if (parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = parent_guard; _drop_val.__cp_deinit(); } };
+                    const fd = (switch (bun.sys.openat(parent.fd, parent.leaf, ((bun.O.RDONLY | bun.O.NOFOLLOW) | bun.O.NONBLOCK), 0)) {
+.result => |fd| fd,
 .err => |e| {
-return .{ .sys = e.withoutPath() };
+return .{ .sys = e.withPath(part.file_mode_change.path) };
 },
-.result => |f| f,
 });
                     var fd_guard = CloseGuard(bun.FD){ .val = fd };
                     _ = &fd_guard;
                     var __fd_guard_moved = false; _ = &__fd_guard_moved;
                     defer if (!__fd_guard_moved) { __fd_guard_moved = true; const __T = @TypeOf(fd_guard); if (@typeInfo(__T) == .optional) { if (fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = fd_guard; _drop_val.__cp_deinit(); } };
+                    _ = (switch (validateRegularFileFd(fd, part.file_mode_change.path)) {
+.result => |s| s,
+.err => |e| {
+return .{ .sys = e };
+},
+});
                     if (bun.sys.fchmod(fd, newmode.toBunMode()).asErr()) |e| {
                         _ = &e;
-                        return .{ .sys = e.withoutPath() };
+                        return .{ .sys = e.withPath(part.file_mode_change.path) };
+                    }
+                } else {
+                    if (comptime bun.Environment.isWindows) {
+                        if ((!isSafePatchPath(part.file_mode_change.path))) {
+                            return .{ .sys = bun.sys.Error.fromCode(.INVAL, .fchmodat) };
+                        }
+                        const filepath = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_mode_change.path));
+                        const absfilepath = (switch (state.patchDirAbsPath(patch_dir)) {
+.result => |p| p,
+.err => |e| {
+return .{ .sys = e.withoutPath() };
+},
+});
+                        var buf: bun.PathBuffer = undefined;
+                        _ = &buf;
+                        const joined_absfilepath = bun.path.joinZBuf((&buf), (&.{ absfilepath, filepath }), .auto);
+                        const fd = (switch (bun.sys.open(joined_absfilepath, bun.O.RDWR, 0)) {
+.err => |e| {
+return .{ .sys = e.withoutPath() };
+},
+.result => |f| f,
+});
+                        var fd_guard = CloseGuard(bun.FD){ .val = fd };
+                        _ = &fd_guard;
+                        var __fd_guard_moved = false; _ = &__fd_guard_moved;
+                        defer if (!__fd_guard_moved) { __fd_guard_moved = true; const __T = @TypeOf(fd_guard); if (@typeInfo(__T) == .optional) { if (fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = fd_guard; _drop_val.__cp_deinit(); } };
+                        if (bun.sys.fchmod(fd, newmode.toBunMode()).asErr()) |e| {
+                            _ = &e;
+                            return .{ .sys = e.withoutPath() };
+                        }
                     }
                 }
 },
@@ -529,6 +651,8 @@ return .{ .sys = e.withoutPath() };
 pub fn hunkMatchesAt(lines: []const StrSlice, hunk: Hunk, start: usize) bool {
             var new_side_ended = false;
             _ = &new_side_ended;
+            var insertion_ended_new_side = false;
+            _ = &insertion_ended_new_side;
             var old_side_ended = false;
             _ = &old_side_ended;
             var pos = start;
@@ -547,7 +671,7 @@ if (new_side_ended) {
                 }
 },
 .deletion => {
-if ((old_side_ended or new_side_ended)) {
+if ((old_side_ended or insertion_ended_new_side)) {
                     return false;
                 }
 },
@@ -559,6 +683,7 @@ new_side_ended = true;
 },
 .insertion => {
 new_side_ended = true;
+                    insertion_ended_new_side = true;
 },
 .deletion => {
 old_side_ended = true;
@@ -585,20 +710,64 @@ old_side_ended = true;
 
 pub fn applyPatch(patch: *const FilePatch, arena_alloc: *bun.ArenaAllocator, patch_dir: bun.FD, state: *ApplyState) ?ApplyError {
             const file_path: [:0]const u8 = bun.handleOom(arena_alloc.allocator().dupeZ(u8, patch.path));
-            const stat = (switch ((if (bun.Environment.isPosix) bun.sys.fstatat(patch_dir, file_path) else bun.sys.stat((switch (state.patchDirAbsPath(patch_dir)) {
+            var posix_parent: ?SafeParent = null;
+            _ = &posix_parent;
+            if (comptime bun.Environment.isPosix) {
+                posix_parent = (switch (openParentDir(patch_dir, arena_alloc.allocator(), patch.path, false)) {
+.result => |p| p,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+            }
+            var posix_parent_guard = CloseGuard(bun.FD){ .val = (if (((posix_parent != null) and posix_parent.?.owned)) posix_parent.?.fd else null) };
+            _ = &posix_parent_guard;
+            var __posix_parent_guard_moved = false; _ = &__posix_parent_guard_moved;
+            defer if (!__posix_parent_guard_moved) { __posix_parent_guard_moved = true; const __T = @TypeOf(posix_parent_guard); if (@typeInfo(__T) == .optional) { if (posix_parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { posix_parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = posix_parent_guard; _drop_val.__cp_deinit(); } };
+            var stat: bun.Stat = undefined;
+            _ = &stat;
+            var filebuf: []u8 = undefined;
+            _ = &filebuf;
+            var use_arena: bool = true;
+            _ = &use_arena;
+            var file_alloc: Allocator = arena_alloc.allocator();
+            _ = &file_alloc;
+            if (comptime bun.Environment.isPosix) {
+                const read_fd = (switch (bun.sys.openat(posix_parent.?.fd, posix_parent.?.leaf, ((bun.O.RDONLY | bun.O.NOFOLLOW) | bun.O.NONBLOCK), 0)) {
+.result => |fd| fd,
+.err => |e| {
+return .{ .sys = e.withPath(patch.path) };
+},
+});
+                var read_fd_guard = CloseGuard(bun.FD){ .val = read_fd };
+                _ = &read_fd_guard;
+                var __read_fd_guard_moved = false; _ = &__read_fd_guard_moved;
+                defer if (!__read_fd_guard_moved) { __read_fd_guard_moved = true; const __T = @TypeOf(read_fd_guard); if (@typeInfo(__T) == .optional) { if (read_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { read_fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = read_fd_guard; _drop_val.__cp_deinit(); } };
+                stat = (switch (validateRegularFileFd(read_fd, patch.path)) {
+.result => |s| s,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+                use_arena = (stat.size <= PAGE_SIZE);
+                file_alloc = (if (use_arena) arena_alloc.allocator() else bun.default_allocator);
+                filebuf = (blk_catch_0: { break :blk_catch_0 ((read_fd.stdFile().readToEndAlloc(file_alloc, (((1024 * 1024) * 1024) * 4))) catch |__ce_0| { _ = &__ce_0; return .{ .sys = bun.sys.Error.fromCode(.INVAL, .read).withPath(patch.path) }; }); });
+            } else {
+                stat = (switch (bun.sys.stat((switch (state.patchDirAbsPath(patch_dir)) {
 .result => |p| bun.path.joinZ((&.{ p, file_path }), .auto),
 .err => |e| {
 return .{ .sys = e };
 },
-})))) {
+}))) {
 .err => |e| {
 return .{ .sys = e.withPath(file_path) };
 },
 .result => |s| s,
 });
-            const use_arena: bool = (stat.size <= PAGE_SIZE);
-            const file_alloc = (if (use_arena) arena_alloc.allocator() else bun.default_allocator);
-            const filebuf = (blk_catch_0: { break :blk_catch_0 ((patch_dir.stdDir().readFileAlloc(file_alloc, file_path, (((1024 * 1024) * 1024) * 4))) catch |__ce_0| { _ = &__ce_0; return .{ .sys = bun.sys.Error.fromCode(.INVAL, .read).withPath(file_path) }; }); });
+                use_arena = (stat.size <= PAGE_SIZE);
+                file_alloc = (if (use_arena) arena_alloc.allocator() else bun.default_allocator);
+                filebuf = (blk_catch_1: { break :blk_catch_1 ((patch_dir.stdDir().readFileAlloc(file_alloc, file_path, (((1024 * 1024) * 1024) * 4))) catch |__ce_1| { _ = &__ce_1; return .{ .sys = bun.sys.Error.fromCode(.INVAL, .read).withPath(file_path) }; }); });
+            }
             var filebuf_guard = FreeGuard(u8){ .alloc = file_alloc, .slice = filebuf };
             _ = &filebuf_guard;
             var __filebuf_guard_moved = false; _ = &__filebuf_guard_moved;
@@ -791,12 +960,33 @@ if (((line_cursor + part.lines.items.len) > lines.items.len)) {
 }
                 }
             }
-            const file_fd = (switch (bun.sys.openat(patch_dir, file_path, ((bun.O.CREAT | bun.O.WRONLY) | bun.O.TRUNC), (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(stat.mode)) == .int or @typeInfo(@TypeOf(stat.mode)) == .comptime_int)) @as(bun.Mode, @enumFromInt(stat.mode)) else @as(bun.Mode, stat.mode)))) {
+            const file_fd = (if (comptime bun.Environment.isPosix) brk: {
+            const fd = (switch (bun.sys.openat(posix_parent.?.fd, posix_parent.?.leaf, ((bun.O.WRONLY | bun.O.NOFOLLOW) | bun.O.NONBLOCK), (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(stat.mode)) == .int or @typeInfo(@TypeOf(stat.mode)) == .comptime_int)) @as(bun.Mode, @enumFromInt(stat.mode)) else @as(bun.Mode, stat.mode)))) {
 .err => |e| {
 return .{ .sys = e.withPath(file_path) };
 },
 .result => |fd| fd,
 });
+            errdefer {
+            _ = fd.close();
+            }
+            _ = (switch (validateRegularFileFd(fd, patch.path)) {
+.result => |s| s,
+.err => |e| {
+return .{ .sys = e };
+},
+});
+            if (bun.sys.ftruncate(fd, 0).asErr()) |e| {
+                _ = &e;
+                return .{ .sys = e.withPath(file_path) };
+            }
+            break :brk fd;
+} else (switch (bun.sys.openat(patch_dir, file_path, ((bun.O.CREAT | bun.O.WRONLY) | bun.O.TRUNC), (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(stat.mode)) == .int or @typeInfo(@TypeOf(stat.mode)) == .comptime_int)) @as(bun.Mode, @enumFromInt(stat.mode)) else @as(bun.Mode, stat.mode)))) {
+.err => |e| {
+return .{ .sys = e.withPath(file_path) };
+},
+.result => |fd| fd,
+}));
             var file_fd_guard = CloseGuard(bun.FD){ .val = file_fd };
             _ = &file_fd_guard;
             var __file_fd_guard_moved = false; _ = &__file_fd_guard_moved;
@@ -896,6 +1086,15 @@ pub fn deinit(self: *Hunk, allocator: Allocator) void {
                 _ = (part.*).deinit(allocator);
             }
             _ = self.parts.deinit(allocator);
+    }
+
+pub fn jsonStringify(self: Hunk, writer: anytype) !void {
+            _ = try writer.beginObject();
+            _ = try writer.objectField("header");
+            _ = try writer.write(self.header);
+            _ = try writer.objectField("parts");
+            _ = try writer.write(self.parts);
+            _ = try writer.endObject();
     }
 
 pub fn verifyIntegrity(self: Hunk) bool {
@@ -1032,6 +1231,8 @@ pub const PatchLinesParser = struct {
     state: State = .parsing_header,
     current_hunk: ?Hunk = null,
     current_hunk_mutation_part: ?PatchMutationPart = null,
+    current_hunk_original_lines: usize = 0,
+    current_hunk_patched_lines: usize = 0,
 
 pub fn deinit(self: *PatchLinesParser, allocator: Allocator, comptime clear_result_retaining_capacity: bool) void {
             _ = self.current_file_patch.deinit(allocator);
@@ -1061,6 +1262,7 @@ pub fn reset(self: *PatchLinesParser, allocator: Allocator) void {
     }
 
 pub fn parse(self: *PatchLinesParser, file_: []const u8, opts: ParseOpts, error_offset: *usize) ParseErr!void {
+        _ = opts;
             if ((file_.len == 0)) {
                 return;
             }
@@ -1137,6 +1339,10 @@ if (bun.strings.hasPrefix(line, "@@")) {
                                                         if (bun.strings.hasPrefix(line, "+++ ")) {
                                                             const to_slice = (if ((line.len >= "+++ b/".len)) line["+++ b/".len..] else "");
                                                             self.current_file_patch.to_path = std.mem.trim(u8, to_slice, WHITESPACE);
+                                                        } else {
+                                                            if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
+                                                                return error.git_binary_patch_not_supported;
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1150,11 +1356,16 @@ if (bun.strings.hasPrefix(line, "@@")) {
                 }
 },
 .parsing_hunks => {
-if ((opts.support_legacy_diffs and bun.strings.hasPrefix(line, "--- a/"))) {
-                    self.state = .parsing_header;
-                    _ = self.commitFilePatch();
-                    _ = lines.back();
-                    continue;
+if (bun.strings.hasPrefix(line, "--- a/")) {
+                    if (self.current_hunk) |hunk| {
+                        _ = &hunk;
+                        if (((self.current_hunk_original_lines == hunk.header.original.len) and (self.current_hunk_patched_lines == hunk.header.patched.len))) {
+                            self.state = .parsing_header;
+                            _ = self.commitFilePatch();
+                            _ = lines.back();
+                            continue;
+                        }
+                    }
                 }
                 const hunk_line_type: HunkLineType = brk: {
                 if ((line.len == 0)) {
@@ -1210,6 +1421,21 @@ if ((self.current_hunk == null)) {
                     self.current_hunk_mutation_part = .{ .type = @enumFromInt(@intFromEnum(hunk_line_type)) };
                 }
                 _ = (self.current_hunk_mutation_part.?.lines.append(bun.default_allocator, line[@min(1, line.len)..])) catch unreachable;
+                switch (hunk_line_type) {
+.context => {
+self.current_hunk_original_lines = (self.current_hunk_original_lines + 1);
+                self.current_hunk_patched_lines = (self.current_hunk_patched_lines + 1);
+},
+.deletion => {
+self.current_hunk_original_lines = (self.current_hunk_original_lines + 1);
+},
+.insertion => {
+self.current_hunk_patched_lines = (self.current_hunk_patched_lines + 1);
+},
+else => {
+
+},
+}
 },
 }
 },
@@ -1241,6 +1467,8 @@ pub fn commitHunk(self: *PatchLinesParser) void {
                 _ = (self.current_file_patch.hunks.append(bun.default_allocator, (hunk.*))) catch unreachable;
                 self.current_hunk = null;
             }
+            self.current_hunk_original_lines = 0;
+            self.current_hunk_patched_lines = 0;
     }
 
 pub fn commitFilePatch(self: *PatchLinesParser) void {
@@ -1323,7 +1551,7 @@ pub fn parseHunkHeaderLineImpl(text_: []const u8) ParseErr!HunkHeaderPart {
                 line_nr_count = text[first_col_start..first_col_end];
                 text = text[first_col_end..];
             }
-            return HunkHeaderPart{ .line_nr = @max(1, (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(u32, line_nr, 10)) catch |__ce_6| { _ = &__ce_6; return error.bad_header_line; }); })), .line_count = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseInt(u32, line_nr_count, 10)) catch |__ce_7| { _ = &__ce_7; return error.bad_header_line; }); }), .rest = text };
+            return HunkHeaderPart{ .line_nr = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseInt(u32, line_nr, 10)) catch |__ce_7| { _ = &__ce_7; return error.bad_header_line; }); }), .line_count = (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseInt(u32, line_nr_count, 10)) catch |__ce_8| { _ = &__ce_8; return error.bad_header_line; }); }), .rest = text };
     }
 
 pub fn parseHunkHeaderLine(line_: []const u8) ParseErr!Hunk {
@@ -1351,7 +1579,6 @@ pub fn parseHunkHeaderLine(line_: []const u8) ParseErr!Hunk {
     }
 
 pub fn parseDiffHashes(line: []const u8) ?[2][]const u8 {
-            _ = bun.debugAssert((!bun.strings.hasPrefix(line, "index ")));
             const delimiter_start_opt = std.mem.indexOf(u8, line, "..");
             if ((delimiter_start_opt == null)) {
                 return null;
@@ -1506,6 +1733,107 @@ pub fn isSafePatchPath(path: []const u8) bool {
         return true;
 }
 
+pub fn openParentDir(patch_dir: bun.FD, alloc: Allocator, full_path: []const u8, create_parents: bool) bun.sys.Maybe(SafeParent) {
+        if ((!isSafePatchPath(full_path))) {
+            return .{ .err = bun.sys.Error.fromCode(.INVAL, .open).withPath(full_path) };
+        }
+        var cur_fd = patch_dir;
+        _ = &cur_fd;
+        var owned = false;
+        _ = &owned;
+        var pending_seg: ?[]const u8 = null;
+        _ = &pending_seg;
+        var it = std.mem.tokenizeScalar(u8, full_path, 47);
+        _ = &it;
+        while (it.next()) |seg| {
+            if (std.mem.eql(u8, seg, ".")) {
+                continue;
+            }
+            if (pending_seg) |parent_seg| {
+                _ = &parent_seg;
+                const seg_z = bun.handleOom(alloc.dupeZ(u8, parent_seg));
+                const dir_flags = ((bun.O.RDONLY | bun.O.DIRECTORY) | bun.O.NOFOLLOW);
+                const next_fd = (switch (bun.sys.openat(cur_fd, seg_z, dir_flags, 0)) {
+.result => |fd| fd,
+.err => |e| brk: {
+                if (comptime bun.Environment.isLinux) {
+                    if ((e.getErrno() == .NOTDIR)) {
+                        switch (bun.sys.lstatat(cur_fd, seg_z)) {
+.result => |st| {
+if (bun.S.ISLNK(@intCast(st.mode))) {
+                            if (owned) {
+                                _ = cur_fd.close();
+                            }
+                            return .{ .err = bun.sys.Error.fromCode(.LOOP, .open).withPath(full_path) };
+                        }
+},
+.err => {
+
+},
+}
+                    }
+                }
+                if ((create_parents and (e.getErrno() == .NOENT))) {
+                    if (bun.sys.mkdiratZ(cur_fd, seg_z, 493).asErr()) |me| {
+                        _ = &me;
+                        if ((me.getErrno() != .EXIST)) {
+                            if (owned) {
+                                _ = cur_fd.close();
+                            }
+                            return .{ .err = me.withPath(full_path) };
+                        }
+                    }
+                    switch (bun.sys.openat(cur_fd, seg_z, dir_flags, 0)) {
+.result => |fd2| {
+break :brk fd2;
+},
+.err => |e2| {
+if (owned) {
+                        _ = cur_fd.close();
+                    }
+                    return .{ .err = e2.withPath(full_path) };
+},
+}
+                }
+                if (owned) {
+                    _ = cur_fd.close();
+                }
+                return .{ .err = e.withPath(full_path) };
+},
+});
+                if (owned) {
+                    _ = cur_fd.close();
+                }
+                cur_fd = next_fd;
+                owned = true;
+            }
+            pending_seg = seg;
+        }
+        const leaf = ((pending_seg) orelse {
+        if (owned) {
+            _ = cur_fd.close();
+        }
+        return .{ .err = bun.sys.Error.fromCode(.INVAL, .open).withPath(full_path) };
+});
+        return .{ .result = SafeParent{ .fd = cur_fd, .owned = owned, .leaf = bun.handleOom(alloc.dupeZ(u8, leaf)) } };
+}
+
+pub fn validateRegularFileFd(fd: bun.FD, full_path: []const u8) bun.sys.Maybe(bun.Stat) {
+        const stat = (switch (bun.sys.fstat(fd)) {
+.result => |s| s,
+.err => |e| {
+return .{ .err = e.withPath(full_path) };
+},
+});
+        if ((!bun.S.ISREG(@intCast(stat.mode)))) {
+            return .{ .err = bun.sys.Error.fromCode(.INVAL, .fstat).withPath(full_path) };
+        }
+        if ((stat.nlink > 1)) {
+            return .{ .err = bun.sys.Error.fromCode(.MLINK, .fstat).withPath(full_path) };
+        }
+        return .{ .result = stat };
+}
+
 pub fn parsePatchFile(file: []const u8) ParseErr!PatchFile {
         var dummy_offset: usize = 0;
         _ = &dummy_offset;
@@ -1525,12 +1853,7 @@ pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize) Par
         _ = &lines_parser_guard;
         var __lines_parser_guard_moved = false; _ = &__lines_parser_guard_moved;
         defer if (!__lines_parser_guard_moved) { __lines_parser_guard_moved = true; const __T = @TypeOf(lines_parser_guard); if (@typeInfo(__T) == .optional) { if (lines_parser_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { lines_parser_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = lines_parser_guard; _drop_val.__cp_deinit(); } };
-        if (lines_parser.parse(file, .{}, error_offset)) |_| {} else |e| { _ = &e; if ((e == ParseErr.hunk_header_integrity_check_failed)) {
-            _ = lines_parser.reset(bun.default_allocator);
-            _ = try lines_parser.parse(file, .{ .support_legacy_diffs = true }, error_offset);
-        } else {
-            return e;
-        } }
+        _ = try lines_parser.parse(file, .{}, error_offset);
         const files = lines_parser.result.items;
         return try patchFileSecondPass(files);
 }
@@ -1552,54 +1875,40 @@ if ((((file.*).rename_from == null) or ((file.*).rename_to == null))) {
             destination_file_path = (file.*).rename_to;
 },
 .file_deletion => {
-const path_opt = (((file.*).diff_line_from_path) orelse ((file.*).from_path));
-            if ((path_opt == null)) {
-                return error.no_path_given_for_file_deletion;
-            }
-            const path = path_opt.?;
-            const deleted_mode = parseFileMode((file.*).deleted_file_mode.?);
-            if ((deleted_mode == null)) {
-                return error.bad_file_mode;
-            }
-            _ = (result.parts.append(bun.default_allocator, .{ .file_deletion = bun.new(FileDeletion, FileDeletion{ .hunk = (if (((file.*).hunks.items.len > 0)) brk: {
+const path = (((((file.*).diff_line_from_path) orelse ((file.*).from_path))) orelse { return error.no_path_given_for_file_deletion; });
+            const deleted_mode = ((parseFileMode((file.*).deleted_file_mode.?)) orelse { return error.bad_file_mode; });
+            const hunk_ptr: ?*Hunk = (if (((file.*).hunks.items.len > 0)) brk: {
             const value = (file.*).hunks.items[0];
             (file.*).hunks.items[cp_cast_int(usize, 0)] = .{ .header = Hunk.Header.empty };
             break :brk bun.new(Hunk, value);
-} else null), .path = path, .mode = deleted_mode.?, .hash = (file.*).before_hash }) })) catch unreachable;
+} else null);
+            _ = (result.parts.append(bun.default_allocator, .{ .file_deletion = bun.new(FileDeletion, FileDeletion{ .hunk = hunk_ptr, .path = path, .mode = deleted_mode, .hash = (file.*).before_hash }) })) catch unreachable;
 },
 .file_creation => {
-const path_opt = (((file.*).diff_line_to_path) orelse ((file.*).to_path));
-            if ((path_opt == null)) {
-                return error.no_path_given_for_file_creation;
-            }
-            const path = path_opt.?;
-            const new_mode = parseFileMode((file.*).new_file_mode.?);
-            if ((new_mode == null)) {
-                return error.bad_file_mode;
-            }
-            _ = (result.parts.append(bun.default_allocator, .{ .file_creation = bun.new(FileCreation, FileCreation{ .hunk = (if (((file.*).hunks.items.len > 0)) brk: {
+const path = (((((file.*).diff_line_to_path) orelse ((file.*).to_path))) orelse { return error.no_path_given_for_file_creation; });
+            const new_mode = ((parseFileMode((file.*).new_file_mode.?)) orelse { return error.bad_file_mode; });
+            const hunk_ptr: ?*Hunk = (if (((file.*).hunks.items.len > 0)) brk: {
             const value = (file.*).hunks.items[0];
             (file.*).hunks.items[cp_cast_int(usize, 0)] = .{ .header = Hunk.Header.empty };
             break :brk bun.new(Hunk, value);
-} else null), .path = path, .mode = new_mode.?, .hash = (file.*).after_hash }) })) catch unreachable;
+} else null);
+            _ = (result.parts.append(bun.default_allocator, .{ .file_creation = bun.new(FileCreation, FileCreation{ .hunk = hunk_ptr, .path = path, .mode = new_mode, .hash = (file.*).after_hash }) })) catch unreachable;
 },
 .file_patch, .file_mode_change => {
 destination_file_path = (((file.*).to_path) orelse ((file.*).diff_line_to_path));
 },
 }
             if (((((destination_file_path != null) and ((file.*).old_mode != null)) and ((file.*).new_mode != null)) and (!std.mem.eql(u8, (file.*).old_mode.?, (file.*).new_mode.?)))) {
-                const old_mode = parseFileMode((file.*).old_mode.?);
-                if ((old_mode == null)) {
-                    return error.bad_file_mode;
-                }
-                const new_mode = parseFileMode((file.*).new_mode.?);
-                if ((new_mode == null)) {
-                    return error.bad_file_mode;
-                }
-                _ = (result.parts.append(bun.default_allocator, .{ .file_mode_change = bun.new(FileModeChange, FileModeChange{ .path = destination_file_path.?, .old_mode = old_mode.?, .new_mode = new_mode.? }) })) catch unreachable;
+                const old_mode = ((parseFileMode((file.*).old_mode.?)) orelse { return error.bad_file_mode; });
+                const new_mode = ((parseFileMode((file.*).new_mode.?)) orelse { return error.bad_file_mode; });
+                _ = (result.parts.append(bun.default_allocator, .{ .file_mode_change = bun.new(FileModeChange, FileModeChange{ .path = destination_file_path.?, .old_mode = old_mode, .new_mode = new_mode }) })) catch unreachable;
             }
             if (((destination_file_path != null) and ((file.*).hunks.items.len > 0))) {
                 _ = (result.parts.append(bun.default_allocator, .{ .file_patch = bun.new(FilePatch, FilePatch{ .path = destination_file_path.?, .hunks = (file.*).takeHunks(), .before_hash = (file.*).before_hash, .after_hash = (file.*).after_hash }) })) catch unreachable;
+            } else {
+                if (((ty == .file_patch) and ((file.*).hunks.items.len > 0))) {
+                    return error.no_path_given_for_hunk;
+                }
             }
         }
         return result;
@@ -1612,7 +1921,7 @@ pub fn parseFileMode(mode: []const u8) ?FileMode {
 
 pub fn spawnOpts(old_folder: []const u8, new_folder: []const u8, cwd: [:0]const u8, git: [:0]const u8, loop: *jsc.AnyEventLoop) bun.spawn.sync.Options {
         const argv: []const []const u8 = brk: {
-        const ARGV: [10][:0]const u8 = .{ "git", "-c", "core.safecrlf=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index" };
+        const ARGV: [12][:0]const u8 = .{ "git", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index" };
         var argv_buf = bun.handleOom(bun.default_allocator.alloc(StrSlice, (ARGV.len + 2)));
         _ = &argv_buf;
         argv_buf[cp_cast_int(usize, 0)] = git;
@@ -1742,7 +2051,7 @@ pub fn gitDiffInternal(allocator: std.mem.Allocator, old_folder_: []const u8, ne
         _ = &new_folder_guard;
         var __new_folder_guard_moved = false; _ = &__new_folder_guard_moved;
         defer if (!__new_folder_guard_moved) { __new_folder_guard_moved = true; const __T = @TypeOf(new_folder_guard); if (@typeInfo(__T) == .optional) { if (new_folder_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { new_folder_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = new_folder_guard; _drop_val.__cp_deinit(); } };
-        var child_proc = std.process.Child.init((&.{ "git", "-c", "core.safecrlf=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index", old_folder, new_folder }), allocator);
+        var child_proc = std.process.Child.init((&.{ "git", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index", old_folder, new_folder }), allocator);
         _ = &child_proc;
         child_proc.stdout_behavior = .Pipe;
         child_proc.stderr_behavior = .Pipe;
@@ -1817,49 +2126,122 @@ pub fn gitDiffPostprocess(stdout: *std.array_list.Managed(u8), old_folder: []con
         _ = @memcpy(new_buf[2..][0..new_folder_trimmed.len], new_folder_trimmed);
         new_buf[cp_cast_int(usize, (2 + new_folder_trimmed.len))] = 47;
         const b_new_folder = new_buf[0..((2 + new_folder_trimmed.len) + 1)];
+        var a_new_buf: bun.PathBuffer = undefined;
+        _ = &a_new_buf;
+        var b_old_buf: bun.PathBuffer = undefined;
+        _ = &b_old_buf;
+        a_new_buf[cp_cast_int(usize, 0)] = 97;
+        a_new_buf[cp_cast_int(usize, 1)] = 47;
+        _ = @memcpy(a_new_buf[2..][0..new_folder_trimmed.len], new_folder_trimmed);
+        a_new_buf[cp_cast_int(usize, (2 + new_folder_trimmed.len))] = 47;
+        const a_new_folder = a_new_buf[0..((2 + new_folder_trimmed.len) + 1)];
+        b_old_buf[cp_cast_int(usize, 0)] = 98;
+        b_old_buf[cp_cast_int(usize, 1)] = 47;
+        _ = @memcpy(b_old_buf[2..][0..old_folder_trimmed.len], old_folder_trimmed);
+        b_old_buf[cp_cast_int(usize, (2 + old_folder_trimmed.len))] = 47;
+        const b_old_folder = b_old_buf[0..((2 + old_folder_trimmed.len) + 1)];
+        {
+            var pos: usize = 0;
+            _ = &pos;
+            while ((pos < stdout.items.len)) {
+                if (std.mem.startsWith(u8, stdout.items[pos..], "diff --git ")) {
+                    const nl1 = ((std.mem.indexOfScalarPos(u8, stdout.items, pos, 10)) orelse break);
+                    const rest = stdout.items[(nl1 + 1)..];
+                    if ((std.mem.startsWith(u8, rest, "deleted file mode 120000\n") or std.mem.eql(u8, rest, "deleted file mode 120000"))) {
+                        var end_pos = stdout.items.len;
+                        _ = &end_pos;
+                        if (std.mem.indexOfPos(u8, stdout.items, (nl1 + 1), "\ndiff --git ")) |nd| {
+                            _ = &nd;
+                            end_pos = (nd + 1);
+                        }
+                        _ = try stdout.replaceRange(pos, (end_pos - pos), "");
+                        continue;
+                    }
+                }
+                const next_nl = ((std.mem.indexOfScalarPos(u8, stdout.items, pos, 10)) orelse break);
+                pos = (next_nl + 1);
+            }
+        }
+        var saw_a_folder: ?usize = null;
+        _ = &saw_a_folder;
+        var saw_b_folder: ?usize = null;
+        _ = &saw_b_folder;
+        var line_idx: u32 = 0;
+        _ = &line_idx;
         var line_iter = std.mem.splitScalar(u8, stdout.items, 10);
         _ = &line_iter;
         while (line_iter.next()) |line| {
             if ((!shouldSkipLine(line))) {
+                var line_start = (stdout.items.len - line.len);
+                _ = &line_start;
+                if (line_iter.index) |idx_end| {
+                    _ = &idx_end;
+                    line_start = ((idx_end - 1) - line.len);
+                }
                 if (std.mem.indexOf(u8, line, a_old_folder)) |idx| {
                     _ = &idx;
                     const old_folder_start = (idx + 2);
-                    const line_start = ((line_iter.index.? - 1) - line.len);
-                    line_iter.index.? = (line_iter.index.? - (1 + line.len));
                     _ = try stdout.replaceRange((line_start + old_folder_start), (old_folder_trimmed.len + 1), "");
+                    line_iter.index = line_start;
                     line_iter.buffer = stdout.items;
+                    saw_a_folder = line_idx;
                     continue;
                 }
                 if (std.mem.indexOf(u8, line, b_new_folder)) |idx| {
                     _ = &idx;
                     const new_folder_start = (idx + 2);
-                    const line_start = ((line_iter.index.? - 1) - line.len);
-                    line_iter.index.? = (line_iter.index.? - (1 + line.len));
                     _ = try stdout.replaceRange((line_start + new_folder_start), (new_folder_trimmed.len + 1), "");
+                    line_iter.index = line_start;
                     line_iter.buffer = stdout.items;
+                    saw_b_folder = line_idx;
                     continue;
                 }
-                if (std.mem.indexOf(u8, line, old_folder)) |idx| {
+                if (std.mem.indexOf(u8, line, a_new_folder)) |idx| {
                     _ = &idx;
-                    if ((((idx + old_folder.len) < line.len) and (line[@as(usize, @intCast((idx + old_folder.len)))] == 47))) {
-                        const line_start = ((line_iter.index.? - 1) - line.len);
-                        line_iter.index.? = (line_iter.index.? - (1 + line.len));
-                        _ = try stdout.replaceRange((line_start + idx), (old_folder.len + 1), "");
-                        line_iter.buffer = stdout.items;
-                        continue;
+                    const folder_start = (idx + 2);
+                    _ = try stdout.replaceRange((line_start + folder_start), (new_folder_trimmed.len + 1), "");
+                    line_iter.index = line_start;
+                    line_iter.buffer = stdout.items;
+                    saw_a_folder = line_idx;
+                    continue;
+                }
+                if (std.mem.indexOf(u8, line, b_old_folder)) |idx| {
+                    _ = &idx;
+                    const folder_start = (idx + 2);
+                    _ = try stdout.replaceRange((line_start + folder_start), (old_folder_trimmed.len + 1), "");
+                    line_iter.index = line_start;
+                    line_iter.buffer = stdout.items;
+                    saw_b_folder = line_idx;
+                    continue;
+                }
+                if (((saw_a_folder == null) or (saw_a_folder.? != line_idx))) {
+                    if (std.mem.indexOf(u8, line, old_folder)) |idx| {
+                        _ = &idx;
+                        if ((((idx + old_folder.len) < line.len) and (line[@as(usize, @intCast((idx + old_folder.len)))] == 47))) {
+                            _ = try stdout.replaceRange((line_start + idx), (old_folder.len + 1), "");
+                            line_iter.index = line_start;
+                            line_iter.buffer = stdout.items;
+                            saw_a_folder = line_idx;
+                            continue;
+                        }
                     }
                 }
-                if (std.mem.indexOf(u8, line, new_folder)) |idx| {
-                    _ = &idx;
-                    if ((((idx + new_folder.len) < line.len) and (line[@as(usize, @intCast((idx + new_folder.len)))] == 47))) {
-                        const line_start = ((line_iter.index.? - 1) - line.len);
-                        line_iter.index.? = (line_iter.index.? - (1 + line.len));
-                        _ = try stdout.replaceRange((line_start + idx), (new_folder.len + 1), "");
-                        line_iter.buffer = stdout.items;
-                        continue;
+                if (((saw_b_folder == null) or (saw_b_folder.? != line_idx))) {
+                    if (std.mem.indexOf(u8, line, new_folder)) |idx| {
+                        _ = &idx;
+                        if ((((idx + new_folder.len) < line.len) and (line[@as(usize, @intCast((idx + new_folder.len)))] == 47))) {
+                            _ = try stdout.replaceRange((line_start + idx), (new_folder.len + 1), "");
+                            line_iter.index = line_start;
+                            line_iter.buffer = stdout.items;
+                            saw_b_folder = line_idx;
+                            continue;
+                        }
                     }
                 }
             }
+            line_idx = (line_idx + 1);
+            saw_a_folder = null;
+            saw_b_folder = null;
         }
 }
 

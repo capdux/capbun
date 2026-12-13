@@ -453,7 +453,7 @@ struct TlsSetupGuard {
                 // now so nothing (timer callbacks, doClose) dereferences it after
                 // the free.
                 conn.#connection.setSocket(uws.AnySocket{ SocketTCP: { socket: .detached } });
-                if (conn.#connection.status == .connected) {
+                if (conn.#connection.status == .connected || conn.#connection.status == .disconnected) {
                     conn.fail("Connection closed", err.ConnectionClosed);
                 } else {
                     conn.fail("Connection closed before the connection was established", err.ConnectionFailed);

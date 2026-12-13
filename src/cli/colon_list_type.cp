@@ -30,7 +30,12 @@ pub fn ColonListType(comptime t: type, comptime value_resolver: auto): type {
                 // but "=" is what esbuild uses and I want this to be somewhat familiar for people using esbuild
                 const midpoint = @min(strings.indexOfChar(str, ':') ?? std.math.maxInt(u32), strings.indexOfChar(str, '=') ?? std.math.maxInt(u32));
                 if (midpoint == std.math.maxInt(u32)) {
-                    return error.InvalidSeparator;
+                    if (comptime t == bun.schema.api.Loader) {
+                        Output.errGeneric("--loader expects a \":\" separator, e.g. --loader .ext:loader (got {f})", .{bun.fmt.quote(str)});
+                    } else {
+                        Output.errGeneric("--define expects a \":\" or \"=\" separator, e.g. --define key=value (got {f})", .{bun.fmt.quote(str)});
+                    }
+                    Global.exit(1);
                 }
 
                 if (comptime t == bun.schema.api.Loader) {

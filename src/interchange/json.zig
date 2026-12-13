@@ -303,6 +303,7 @@ const PoolHashMap = std.HashMap(u64, void, IdentityContext, 80);
 const PoolLinkedList = bun.deprecated.SinglyLinkedList(PoolHashMap);
 threadlocal var pool_list: PoolLinkedList = undefined;
 threadlocal var pool_loaded: bool = false;
+threadlocal var json_parse_depth: u32 = 0;
 const package_json_version_checker_opts = (if (LEXER_DEBUGGER_WORKAROUND) js_lexer.JSONOptions{  } else js_lexer.JSONOptions{ .is_json = true, .json_warn_duplicate_keys = false, .allow_trailing_commas = true, .allow_comments = true });
 const PackageJSONLexer = js_lexer.NewLexer(package_json_version_checker_opts);
 const JSONParser = JSONLikeParser(js_lexer.JSONOptions{ .is_json = true });
@@ -381,8 +382,13 @@ pub fn parseJSONExpr(p: anytype, comptime opts: js_lexer.JSONOptions, comptime m
 }
 
 pub fn parseJSONExprImpl(p: anytype, comptime opts: js_lexer.JSONOptions, comptime maybe_auto_quote: bool, comptime force_utf8: bool, comptime is_jsonc_root: bool) !Expr {
-        if ((!p.stack_check.isSafeToRecurse())) {
+        if (((json_parse_depth >= 512) or (!p.stack_check.isSafeToRecurse()))) {
+            if (p.log.addError((&p.lexer.source), p.lexer.loc(), "JSON document is too deeply nested")) |_| {} else |__ce_3| { _ = &__ce_3;  }
             _ = try bun.throwStackOverflow();
+        }
+        json_parse_depth = (json_parse_depth + 1);
+        defer {
+        json_parse_depth = (json_parse_depth - 1);
         }
         const loc = p.lexer.loc();
         switch (p.lexer.token) {
@@ -675,7 +681,7 @@ if (value) |_value| {
         }
 },
 .@"enum" => {
-if (std.meta.intToEnum(Type, @intFromEnum(value))) |_| {} else |__ce_8| { _ = &__ce_8; return Expr{ .data = .{ .e_null = .{} }, .loc = logger.Loc{  } }; }
+if (std.meta.intToEnum(Type, @intFromEnum(value))) |_| {} else |__ce_9| { _ = &__ce_9; return Expr{ .data = .{ .e_null = .{} }, .loc = logger.Loc{  } }; }
         return toAST(allocator, string, @as([]const u8, @tagName(value)));
 },
 .error_set => {
@@ -1000,16 +1006,16 @@ pub fn validateJSONCTrailing(source: *const logger.Source, log: *logger.Log, sta
                         }
                     }
                     if ((!closed)) {
-                        if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unterminated comment")) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                        if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unterminated comment")) |_| {} else |__ce_10| { _ = &__ce_10;  }
                         return error.SyntaxError;
                     }
                     continue;
                 }
-                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected '/'")) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected '/'")) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 return error.SyntaxError;
             }
             if ((c == 0)) {
-                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte")) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte")) |_| {} else |__ce_12| { _ = &__ce_12;  }
                 return error.SyntaxError;
             }
             break;
@@ -1023,7 +1029,7 @@ pub fn parseJSONC(source: *const logger.Source, log: *logger.Log, allocator: std
         if (((expr.data == .e_number) and (parser.lexer.end < source.contents.len))) {
             const next_ch = source.contents[@as(usize, @intCast(parser.lexer.end))];
             if (((((((((next_ch != 32) and (next_ch != 9)) and (next_ch != 10)) and (next_ch != 13)) and (next_ch != 47)) and (next_ch != 93)) and (next_ch != 125)) and (next_ch != 44))) {
-                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(parser.lexer.end)) }, "Unexpected trailing token")) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(parser.lexer.end)) }, "Unexpected trailing token")) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 return error.SyntaxError;
             }
         }

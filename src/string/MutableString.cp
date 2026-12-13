@@ -256,7 +256,7 @@ pub struct MutableStringBufferedWriter {
         needs_gap = !js_lexer.isIdentifierStart(cursor.c);
         if (!needs_gap) {
             while (iterator.next(&cursor)) {
-                if (!js_lexer.isIdentifierContinue(cursor.c) || cursor.width > 1) {
+                if (!js_lexer.isIdentifierContinue(cursor.c)) {
                     needs_gap = true;
                     start_i = cursor.i;
                     break;
@@ -277,7 +277,7 @@ pub struct MutableStringBufferedWriter {
             cursor = strings.CodepointIterator.Cursor{};
 
             while (iterator.next(&cursor)) {
-                if (js_lexer.isIdentifierContinue(cursor.c) && cursor.width == 1) {
+                if (js_lexer.isIdentifierContinue(cursor.c)) {
                     if (needs_gap) {
                         mut_str.appendChar('_')?;
                         needs_gap = false;

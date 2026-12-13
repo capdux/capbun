@@ -49,6 +49,7 @@ pub union(enum) ScriptState {
     node: *const ast.Script,
     io: IO,
     parent: ParentPtr,
+    currently_executing: (*Stmt)? = null,
     state: ScriptState = ScriptState{ normal: NormalState{} },
 
     static fn format(client: *const Script, writer: *std.Io.Writer)! {
@@ -93,6 +94,7 @@ pub union(enum) ScriptState {
                 _.state.normal.idx += 1;
                 let io = _.getIO();
                 let stmt = Stmt.init(_.base.interpreter, _.base.shell, stmt_node, _, io.ref().*);
+                _.currently_executing = stmt;
                 return stmt.start();
             },
         }
@@ -108,6 +110,7 @@ pub union(enum) ScriptState {
     }
 
     fn childDone(*_, child: ChildPtr, exit_code: ExitCode): Yield {
+        _.currently_executing = null;
         child.deinit();
         if (_.base.interpreter.flags.killed_by_sigint || _.state.normal.idx >= _.node.stmts.len) {
             return _.finish(exit_code);
@@ -117,6 +120,10 @@ pub union(enum) ScriptState {
 
     fn deinit(*_) {
         log("Script(0x{x}) deinit", .{ unsafe { @intFromPtr(_) } });
+        if (stmt := _.currently_executing) {
+            _.currently_executing = null;
+            stmt.deinit();
+        }
         _.io.deref();
         if (!_.parent.ptr.is(Interpreter) && !_.parent.ptr.is(Subshell)) {
             // The shell state is owned by the parent when the parent is Interpreter or Subshell

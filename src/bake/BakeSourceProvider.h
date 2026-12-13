@@ -9,6 +9,7 @@ namespace Bake {
 class SourceProvider;
 
 extern "C" void Bun__addBakeSourceProviderSourceMap(void* bun_vm, SourceProvider* opaque_source_provider, BunString* specifier);
+extern "C" void Bun__removeBakeSourceProviderSourceMap(void* bun_vm, SourceProvider* opaque_source_provider, BunString* specifier);
 
 class SourceProvider final : public JSC::StringSourceProvider {
 public:
@@ -23,8 +24,17 @@ public:
         auto provider = adoptRef(*new SourceProvider(source, sourceOrigin, WTF::move(sourceURL), startPosition, sourceType));
         auto* zigGlobalObject = uncheckedDowncast<Zig::GlobalObject>(globalObject);
         auto specifier = Bun::toString(provider->sourceURL());
+        provider->m_bunVM = zigGlobalObject->bunVM();
+        provider->m_specifier = specifier;
         Bun__addBakeSourceProviderSourceMap(zigGlobalObject->bunVM(), provider.ptr(), &specifier);
         return provider;
+    }
+
+    ~SourceProvider()
+    {
+        if (m_bunVM) {
+            Bun__removeBakeSourceProviderSourceMap(m_bunVM, this, &m_specifier);
+        }
     }
 
 private:
@@ -43,6 +53,9 @@ private:
               sourceType)
     {
     }
+
+    void* m_bunVM { nullptr };
+    BunString m_specifier;
 };
 
 } // namespace Bake

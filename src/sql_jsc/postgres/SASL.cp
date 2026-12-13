@@ -11,6 +11,8 @@ const nonce_base64_len = bun.base64.encodeLenFromSize(nonce_byte_len);
 const server_signature_byte_len = 32;
 const server_signature_base64_len = bun.base64.encodeLenFromSize(server_signature_byte_len);
 const salted_password_byte_len = 32;
+const cbind_input_max_len = 24 + bun.BoringSSL.c.EVP_MAX_MD_SIZE;
+const cbind_input_base64_max_len = bun.base64.encodeLenFromSize(cbind_input_max_len);
 
 pub enum SASLStatus {
     init,
@@ -36,11 +38,19 @@ fn hmac(password: []const u8, data: []const u8): ([32]u8)? {
     salted_password_bytes: [salted_password_byte_len]u8 = std.mem.zeroes([salted_password_byte_len]u8),
     salted_password_created: bool = false,
 
+    cbind_input_base64_bytes: [cbind_input_base64_max_len]u8 = std.mem.zeroes([cbind_input_base64_max_len]u8),
+    cbind_input_len: u8 = 0,
+
     status: SASLStatus = .init,
+
+    pub fn cbindInputBase64(*_): []const u8 {
+        assert(_.cbind_input_len > 0);
+        return _.cbind_input_base64_bytes[0.._.cbind_input_len];
+    }
 
     pub fn computeSaltedPassword(*_, salt_bytes: []const u8, iteration_count: u32, connection: *PostgresSQLConnection): void! {
         _.salted_password_created = true;
-        if (Crypto.EVP.pbkdf2(&_.salted_password_bytes, connection.password, salt_bytes, iteration_count, .sha256) == null) {
+        if (Crypto.EVP.pbkdf2(&_.salted_password_bytes, connection.scram_password, salt_bytes, iteration_count, .sha256) == null) {
             return err.PBKDFD2;
         }
     }
@@ -91,6 +101,7 @@ fn hmac(password: []const u8, data: []const u8): ([32]u8)? {
         _.nonce_len = 0;
         _.salted_password_created = false;
         _.server_signature_len = 0;
+        _.cbind_input_len = 0;
         _.status = .init;
     }
 }

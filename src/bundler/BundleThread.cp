@@ -79,12 +79,14 @@ pub fn BundleThread(CompletionStruct: type): type {
 
         waker: bun.Async.Waker,
         ready_event: std.Thread.ResetEvent,
+        init_error: anyerror? = null,
         queue: bun.UnboundedQueue(CompletionStruct, .next),
         generation: bun.Generation = 0,
 
         /// To initialize, put this somewhere in memory, and then call `spawn()`
         pub const uninitialized: Self = {
             waker: undefined,
+            init_error: null,
             queue: {},
             generation: 0,
             ready_event: {},
@@ -93,6 +95,10 @@ pub fn BundleThread(CompletionStruct: type): type {
         pub static fn spawn(instance: *Self): !std.Thread {
             const thread = std.Thread.spawn(.{}, threadMain, .{ instance })?;
             instance.ready_event.wait();
+            if (init_err := instance.init_error) {
+                thread.join();
+                return init_err;
+            }
             return thread;
         }
 
@@ -101,29 +107,32 @@ pub fn BundleThread(CompletionStruct: type): type {
         /// Lazily-initialized singleton. This is used for `Bun.build` since the
         /// bundle thread may not be needed.
         pub const singleton = struct {
-            let once = std.once(loadOnceImpl);
-            let instance: SingletonInstancePtr = null;
+            static let mutex: std.Thread.Mutex = {};
+            static let instance: SingletonInstancePtr = null;
 
-            // Blocks the calling thread until the bun build thread is created.
-            // std.once also blocks other callers of this function until the first caller is done.
-            fn loadOnceImpl() void {
+            static fn get(): !*Self {
+                if (inst := @atomicLoad(SingletonInstancePtr, &instance, .acquire)) {
+                    return inst;
+                }
+                mutex.lock();
+                defer mutex.unlock();
+                if (inst := instance) {
+                    return inst;
+                }
                 const bundle_thread = bun.handleOom(bun.default_allocator.create(Self));
                 bundle_thread.* = uninitialized;
-                instance = bundle_thread;
-
-                // 2. Spawn the bun build thread.
-                const os_thread = bundle_thread.spawn() catch
-                    Output.panic("Failed to spawn bun build thread", {});
+                const os_thread = bundle_thread.spawn() catch e => {
+                    bun.default_allocator.destroy(bundle_thread);
+                    return e;
+                };
                 os_thread.detach();
+                @atomicStore(SingletonInstancePtr, &instance, bundle_thread, .release);
+                return bundle_thread;
             }
 
-            pub fn get(): *Self {
-                once.call();
-                return instance.?;
-            }
-
-            pub fn enqueue(completion: *CompletionStruct) void {
-                get().enqueue(completion);
+            static fn enqueue(completion: *CompletionStruct)! {
+                const inst = get()?;
+                inst.enqueue(completion);
             }
         };
 
@@ -135,7 +144,11 @@ pub fn BundleThread(CompletionStruct: type): type {
         static fn threadMain(instance: *Self) {
             Output.Source.configureNamedThread("Bundler");
 
-            instance.waker = bun.Async.Waker.init() catch @panic("Failed to create waker");
+            instance.waker = bun.Async.Waker.init() catch e => {
+                instance.init_error = e;
+                instance.ready_event.set();
+                return;
+            };
 
             // Unblock the calling thread so it can continue.
             instance.ready_event.set();

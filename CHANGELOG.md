@@ -3016,3 +3016,13 @@
 - `test/stats.md`: 收录 `node-net.test.ts` (127 pass, 5 skip, 0 fail)、`fetch-backpressure.test.ts` (127 pass, 2 skip, 0 fail) 与冻结 `serve-body-leak.test.ts`（非 h2 8/8），累计 `1,986` 绿 + `344` 冻结 = `2,330 / 2,339 (99.6%)`，账面剩余 `9`。
 
 
+
+## 2026-12-14 Batch 1638–1792
+- `src/test_runner/{diff_format,expect,expect/toContain}.{cp,zig}`, `src/jsc/bindings/bindings.cpp`: 修复 `expect.any(Object)` 对可调用对象匹配、`toContain` `isStrictEqual` 与 `diff_format`。
+- `src/cli/create_command.{cp,zig}`, `src/http/{Signals,http}.{cp,zig}`, `src/libarchive/libarchive.{cp,zig}`: 修复 `bun create` `initializeStore()`、`execTask`、`--ignore-scripts`/`.npmrc`/`bunfig.toml`、GitHub 429/503 错误、`is not a template name`/`is inside template` 与 `.gitignore`/`.npmignore` 标志。
+- `src/patch/patch.{cp,zig}`: 修复 `Hunk.jsonStringify`、`no_path_given_for_hunk`、`git_binary_patch_not_supported`、`parseHunkHeaderLineImpl`、`openParentDir`+`validateRegularFileFd`、`gitDiffPostprocess` `-c core.quotepath=false` 与 `hunkMatchesAt`（压缩至 `1.192x`）。
+- `src/resolver/resolver.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`, `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`: 修复 `resolve` 路径与 `StandaloneModuleGraph` 默认隐藏日志 (`Output.scoped(..., .hidden)`)。
+- `src/napi/{js_native_api_types.h,node_api_types.h,node_api.h,napi.{cp,zig}}`, `src/jsc/bindings/{napi.cpp,napi_handle_scope.cpp}`: 补全 Node 26 N-API 类型、`NAPI_MODULE_INIT`、`napi_create_external_*` `pin()`、`napi_create_buffer_copy` 与 `NapiHandleScope__append` 空指针守卫。
+- `src/jsc/{CachedBytecode,GarbageCollectionController,VM}.{cp,zig}`, `src/jsc/bindings/{ZigSourceProvider.cpp,BunJSCEventLoop.cpp,headers.h}`, `src/bundler/*`, `src/cli/{Arguments,build_command}.{cp,zig}`, `src/options_types/Context.{cp,zig}`: 实现 `bytecodeDepth`/`--bytecode-depth`、`BUN_IDLE_GC_SECONDS`、`BundleThread` `EMFILE` 与多项 bundler 修复。
+- `src/js/builtins/BunBuiltinNames.h`, `src/jsc/bindings/webcore/{Worker.cpp,SerializedScriptValue.cpp}`, `src/js/node/worker_threads.ts`, `src/shell/**`: 实现 `markAsUntransferable`、`AsyncContextFrame` 与 `bunshell` `ab.resize(0)` SEGV 修复。
+- `test/stats.md`: 记录 12 项新全绿套件及 `resolve.test.ts` 精确复验归位。

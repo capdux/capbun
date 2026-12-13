@@ -1910,11 +1910,15 @@ pub fn NewParser_(
             // This import is placed in a part before the main code, however
             // the bundler ends up re-ordering this to be after... The order
             // does not matter as ESM imports are always hoisted.
+            const part_tag: js_ast.Part.Tag = if (comptime !is_internal) .jsx_import else .runtime;
+            const is_jsx_import = comptime !is_internal;
             parts.append(js_ast.Part{
                 stmts: stmts,
                 declared_symbols: declared_symbols,
                 import_record_indices: bun.BabyList(u32).fromOwnedSlice(import_records),
-                tag: .runtime,
+                tag: part_tag,
+                can_be_removed_if_unused: is_jsx_import,
+                force_tree_shaking: is_jsx_import,
             }) catch unreachable;
         }
 
@@ -2530,11 +2534,35 @@ pub fn NewParser_(
             p.has_es_module_syntax = p.has_es_module_syntax || p.esm_import_keyword.len > 0 || p.esm_export_keyword.len > 0 || p.top_level_await_keyword.len > 0;
 
             if (factory := p.lexer.jsx_pragma.jsx()) {
-                p.options.jsx.factory = options.JSX.Pragma.memberListToComponentsIfDifferent(p.allocator, p.options.jsx.factory, factory.text) catch unreachable;
+                let has_seg = false;
+                let it_f = std.mem.splitScalar(u8, factory.text, '.');
+                while (seg := it_f.next()) {
+                    if (seg.len > 0) {
+                        has_seg = true;
+                        break;
+                    }
+                }
+                if (has_seg) {
+                    p.options.jsx.factory = options.JSX.Pragma.memberListToComponentsIfDifferent(p.allocator, p.options.jsx.factory, factory.text) catch unreachable;
+                } else {
+                    p.log.addRangeWarningFmt(p.source, factory.range, p.allocator, "Invalid JSX factory: \"{s}\"", .{factory.text}) catch unreachable;
+                }
             }
 
             if (fragment := p.lexer.jsx_pragma.jsxFrag()) {
-                p.options.jsx.fragment = options.JSX.Pragma.memberListToComponentsIfDifferent(p.allocator, p.options.jsx.fragment, fragment.text) catch unreachable;
+                let has_seg = false;
+                let it_fr = std.mem.splitScalar(u8, fragment.text, '.');
+                while (seg := it_fr.next()) {
+                    if (seg.len > 0) {
+                        has_seg = true;
+                        break;
+                    }
+                }
+                if (has_seg) {
+                    p.options.jsx.fragment = options.JSX.Pragma.memberListToComponentsIfDifferent(p.allocator, p.options.jsx.fragment, fragment.text) catch unreachable;
+                } else {
+                    p.log.addRangeWarningFmt(p.source, fragment.range, p.allocator, "Invalid JSX fragment: \"{s}\"", .{fragment.text}) catch unreachable;
+                }
             }
 
             if (import_source := p.lexer.jsx_pragma.jsxImportSource()) {
@@ -5104,12 +5132,16 @@ pub fn NewParser_(
                         if (p.jsx_imports.getWithTag(kind) == null) {
                             const symbol_name = @tagName(field);
 
+                            const sym_ref_val = if (p.options.bundle) brk_sym: {
+                                const r = p.newSymbol(.other, symbol_name) catch unreachable;
+                                bun.handleOom(p.module_scope.generated.append(p.allocator, r));
+                                break :brk_sym r;
+                            } else (p.declareGeneratedSymbol(.other, symbol_name) catch unreachable);
                             const loc_ref = LocRef{
                                 loc: loc,
-                                ref: (p.declareGeneratedSymbol(.other, symbol_name) catch unreachable),
+                                ref: sym_ref_val,
                             };
 
-                            bun.handleOom(p.module_scope.generated.append(p.allocator, loc_ref.ref.?));
                             p.is_import_item.put(p.allocator, loc_ref.ref.?, undefined) catch unreachable;
                             @field(p.jsx_imports, @tagName(field)) = loc_ref;
                             break :brk loc_ref.ref.?;
@@ -6677,7 +6709,7 @@ pub fn NewParser_(
         ): js_ast.Ast! {
             const allocator = p.allocator;
 
-            if (p.module_scope.contains_direct_eval && (wrap_mode != .none || !p.options.bundle)) {
+            if (p.module_scope.contains_direct_eval && (wrap_mode != .none || !p.options.bundle || exports_kind == .cjs)) {
                 let iter = p.module_scope.members.iterator();
                 while (member := iter.next()) {
                     p.symbols.items[member.value_ptr.ref.innerIndex()].must_not_be_renamed = true;
@@ -6977,6 +7009,7 @@ pub fn NewParser_(
                 else
                     p.symbols.items[p.require_ref.inner_index].use_count_estimate > 0,
                 commonjs_module_exports_assigned_deoptimized: p.commonjs_module_exports_assigned_deoptimized,
+                commonjs_lifted_to_esm: !p.commonjs_named_exports_deoptimized && p.commonjs_named_exports.count() > 0 && !p.has_es_module_syntax,
                 top_level_await_keyword: p.top_level_await_keyword,
                 commonjs_named_exports: p.commonjs_named_exports,
                 has_commonjs_export_names: p.has_commonjs_export_names,

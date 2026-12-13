@@ -243,7 +243,7 @@ pub fn close(self: *BufferedIoClosed, cmd: *Cmd, io: BufferedIoCloseTarget) void
 if (self.stdout) |*stdout| {
                 _ = &stdout;
                 const readable = io.stdout;
-                if ((((cmd.io.stdout == .pipe) and (cmd.io.stdout == .pipe)) and (!cmd.node.redirect.redirectsElsewhere(.stdout)))) {
+                if ((((cmd.io.stdout == .pipe) and (!cmd.node.redirect.redirectsElsewhere(.stdout))) and (readable.pipe.buffered_output != .array_buffer))) {
                     const the_slice = readable.pipe.slice();
                     _ = bun.handleOom(cmd.base.shell.buffered_stdout().appendSlice(bun.default_allocator, the_slice));
                 }
@@ -256,7 +256,7 @@ if (self.stdout) |*stdout| {
 if (self.stderr) |*stderr| {
                 _ = &stderr;
                 const readable = io.stderr;
-                if ((((cmd.io.stderr == .pipe) and (cmd.io.stderr == .pipe)) and (!cmd.node.redirect.redirectsElsewhere(.stderr)))) {
+                if ((((cmd.io.stderr == .pipe) and (!cmd.node.redirect.redirectsElsewhere(.stderr))) and (readable.pipe.buffered_output != .array_buffer))) {
                     const the_slice = readable.pipe.slice();
                     _ = bun.handleOom(cmd.base.shell.buffered_stderr().appendSlice(bun.default_allocator, the_slice));
                 }
@@ -490,6 +490,7 @@ pub fn childDone(self: *Cmd, child: ChildPtr, exit_code: ExitCode) Yield {
                 defer if (!___err_guard_moved) { ___err_guard_moved = true; const __T = @TypeOf(_err_guard); if (@typeInfo(__T) == .optional) { if (_err_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _err_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _err_guard; _drop_val.__cp_deinit(); } };
                 _ = &_err_guard;
                 _ = self.state.expanding_assigns.deinit();
+                self.state = .waiting_write_err;
                 return self.writeFailingError("{f}\n", .{ e });
             }
             _ = self.state.expanding_assigns.deinit();
@@ -497,7 +498,6 @@ pub fn childDone(self: *Cmd, child: ChildPtr, exit_code: ExitCode) Yield {
             return .{ .cmd = self };
         }
         if (child.ptr.is(Expansion)) {
-            _ = child.deinit();
             if ((exit_code != 0)) {
                 var e = (switch (self.state) {
 .expanding_redirect => self.state.expanding_redirect.expansion.state.err,
@@ -510,8 +510,11 @@ else => @panic("Invalid state"),
                 _ = bun.default_allocator.free(formatted);
                 }
                 _ = e.deinit(self.base.allocator());
+                _ = child.deinit();
+                self.state = .waiting_write_err;
                 return self.writeFailingError("{s}", .{ formatted });
             }
+            _ = child.deinit();
             const exp: *Expansion = child.ptr.as(Expansion);
             if ((((((self.state == .expanding_args) and (exp.node.* == .simple)) and (exp.node.simple == .cmd_subst)) and (self.state.expanding_args.idx == 1)) and (self.node.name_and_args.len == 1))) {
                 self.exit_code = exp.out_exit_code;
@@ -682,17 +685,22 @@ if ((self.base.eventLoop() != .js)) {
                             spawn_args.stdio[cp_cast_int(usize, stdin_no)] = .ignore;
                         } else {
                             spawn_args.stdio[cp_cast_int(usize, stdin_no)] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), global) } };
+                            _ = spawn_args.stdio[@as(usize, @intCast(stdin_no))].array_buffer.pin();
                         }
                     }
                     if (flags.duplicate_out) {
                         spawn_args.stdio[cp_cast_int(usize, stdout_no)] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), global) } };
+                        _ = spawn_args.stdio[@as(usize, @intCast(stdout_no))].array_buffer.pin();
                         spawn_args.stdio[cp_cast_int(usize, stderr_no)] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), global) } };
+                        _ = spawn_args.stdio[@as(usize, @intCast(stderr_no))].array_buffer.pin();
                     } else {
                         if (flags.stdout) {
                             spawn_args.stdio[cp_cast_int(usize, stdout_no)] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), global) } };
+                            _ = spawn_args.stdio[@as(usize, @intCast(stdout_no))].array_buffer.pin();
                         }
                         if (flags.stderr) {
                             spawn_args.stdio[cp_cast_int(usize, stderr_no)] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), global) } };
+                            _ = spawn_args.stdio[@as(usize, @intCast(stderr_no))].array_buffer.pin();
                         }
                     }
                 } else {
@@ -725,7 +733,7 @@ if ((self.base.eventLoop() != .js)) {
                         if (try jsc.WebCore.ReadableStream.fromJS(self.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))], global)) |rstream| {
                             _ = &rstream;
                             _ = &rstream;
-                            _ = @panic("TODO SHELL READABLE STREAM");
+                            return global.throw("ReadableStream is not supported as a shell redirect yet", .{});
                         } else {
                             if (self.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))].as(jsc.WebCore.Response)) |req| {
                                 _ = &req;
@@ -861,6 +869,15 @@ pub fn onExit(self: *Cmd, exit_code: ExitCode) void {
 }
 
 pub fn deinitFromFinalizer(self: *Cmd) void {
+        if (self.parent.ptr.is(Stmt)) {
+            const stmt = self.parent.ptr.@"as"(Stmt);
+            if (stmt.currently_executing) |child| {
+                _ = &child;
+                if ((child.ptr.is(Cmd) and (child.ptr.@"as"(Cmd) == self))) {
+                    stmt.currently_executing = null;
+                }
+            }
+        }
         if ((self.exec == .bltn)) {
             _ = self.exec.bltn.defuseArrayBufPins();
         } else {
@@ -912,6 +929,21 @@ pub fn deinit(self: *Cmd) void {
             _ = log("Spawn arena free", .{});
             _ = self.spawn_arena.deinit();
         }
+        switch (self.state) {
+.expanding_assigns => |*assigns| {
+_ = assigns.deinit();
+},
+.expanding_redirect => |*redir| {
+_ = redir.expansion.deinit();
+},
+.expanding_args => |*args_state| {
+_ = args_state.expansion.deinit();
+},
+.idle, .exec, .done, .waiting_write_err => {
+
+},
+}
+        self.state = .done;
         _ = self.io.deref();
         _ = self.base.endScope();
         _ = self.parent.destroy(self);
@@ -960,7 +992,7 @@ pub fn bufferedOutputCloseStdout(self: *Cmd, err_opt: ?jsc.SystemError) void {
             _ = &_e_guard;
             self.exit_code = @as(ExitCode, @intCast(@intFromEnum(e.getErrno())));
         }
-        if ((((self.io.stdout == .fd) and (self.io.stdout.fd.captured != null)) and (!self.node.redirect.redirectsElsewhere(.stdout)))) {
+        if (((((self.io.stdout == .fd) and (self.io.stdout.fd.captured != null)) and (!self.node.redirect.redirectsElsewhere(.stdout))) and (self.exec.subproc.child.stdout.pipe.buffered_output != .array_buffer))) {
             var buf = self.io.stdout.fd.captured.?;
             _ = &buf;
             const the_slice = self.exec.subproc.child.stdout.pipe.slice();
@@ -987,7 +1019,7 @@ pub fn bufferedOutputCloseStderr(self: *Cmd, err_opt: ?jsc.SystemError) void {
             _ = &_e_guard;
             self.exit_code = @as(ExitCode, @intCast(@intFromEnum(e.getErrno())));
         }
-        if ((((self.io.stderr == .fd) and (self.io.stderr.fd.captured != null)) and (!self.node.redirect.redirectsElsewhere(.stderr)))) {
+        if (((((self.io.stderr == .fd) and (self.io.stderr.fd.captured != null)) and (!self.node.redirect.redirectsElsewhere(.stderr))) and (self.exec.subproc.child.stderr.pipe.buffered_output != .array_buffer))) {
             var buf = self.io.stderr.fd.captured.?;
             _ = &buf;
             _ = bun.handleOom(buf.appendSlice(bun.default_allocator, self.exec.subproc.child.stderr.pipe.slice()));

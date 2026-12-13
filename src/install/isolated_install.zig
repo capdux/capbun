@@ -1859,6 +1859,16 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                 manager.scripts_node = (&scripts_node);
                 manager.downloads_node = (&download_node);
             }
+            defer {
+            {
+                if (manager.options.log_level.showProgress()) {
+                    manager.downloads_node = null;
+                    manager.scripts_node = null;
+                    _ = progress.root.end();
+                    progress.* = .{};
+                }
+            }
+            }
             const nodes_slice = store.nodes.slice();
             const node_pkg_ids = nodes_slice.items(.pkg_id);
             const node_dep_ids = nodes_slice.items(.dep_id);
@@ -2289,10 +2299,6 @@ _ = (comptime unreachable);
                     _ = Output.err(e, "failed to install packages", .{});
                     _ = Global.exit(1);
                 }
-            }
-            if (manager.options.log_level.showProgress()) {
-                _ = progress.root.end();
-                progress.* = .{};
             }
             if (comptime Environment.ci_assert) {
                 var done = true;

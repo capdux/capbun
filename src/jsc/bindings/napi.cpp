@@ -1807,6 +1807,95 @@ extern "C" napi_status napi_create_typedarray(
     NAPI_RETURN_SUCCESS(env);
 }
 
+static bool getNAPITypedArrayType(JSC::JSType type, napi_typedarray_type* out)
+{
+    switch (type) {
+    case JSC::JSType::Int8ArrayType:
+        *out = napi_int8_array;
+        return true;
+    case JSC::JSType::Uint8ArrayType:
+        *out = napi_uint8_array;
+        return true;
+    case JSC::JSType::Uint8ClampedArrayType:
+        *out = napi_uint8_clamped_array;
+        return true;
+    case JSC::JSType::Int16ArrayType:
+        *out = napi_int16_array;
+        return true;
+    case JSC::JSType::Uint16ArrayType:
+        *out = napi_uint16_array;
+        return true;
+    case JSC::JSType::Int32ArrayType:
+        *out = napi_int32_array;
+        return true;
+    case JSC::JSType::Uint32ArrayType:
+        *out = napi_uint32_array;
+        return true;
+    case JSC::JSType::Float32ArrayType:
+        *out = napi_float32_array;
+        return true;
+    case JSC::JSType::Float64ArrayType:
+        *out = napi_float64_array;
+        return true;
+    case JSC::JSType::BigInt64ArrayType:
+        *out = napi_bigint64_array;
+        return true;
+    case JSC::JSType::BigUint64ArrayType:
+        *out = napi_biguint64_array;
+        return true;
+    default:
+        return false;
+    }
+}
+
+extern "C" napi_status napi_get_typedarray_info(
+    napi_env env,
+    napi_value typedarray,
+    napi_typedarray_type* type,
+    size_t* length,
+    void** data,
+    napi_value* arraybuffer,
+    size_t* byte_offset)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, typedarray);
+
+    Zig::GlobalObject* globalObject = toJS(env);
+    JSValue jsValue = toJS(typedarray);
+    auto* view = dynamicDowncast<JSC::JSArrayBufferView>(jsValue);
+    NAPI_RETURN_EARLY_IF_FALSE(env, view && JSC::isTypedArrayType(view->type()), napi_invalid_arg);
+
+    napi_typedarray_type napiType;
+    NAPI_RETURN_EARLY_IF_FALSE(env, getNAPITypedArrayType(view->type(), &napiType), napi_invalid_arg);
+    if (type) {
+        *type = napiType;
+    }
+
+    if (arraybuffer) {
+        auto* ab = view->possiblySharedBuffer();
+        if (!ab) {
+            return napi_set_last_error(env, napi_generic_failure);
+        }
+        auto& vm = JSC::getVM(globalObject);
+        auto* jsAb = JSC::JSArrayBuffer::create(vm, globalObject->arrayBufferStructure(ab->sharingMode()), ab);
+        *arraybuffer = toNapi(jsAb, globalObject);
+    } else if (data) {
+        view->possiblySharedBuffer();
+    }
+
+    if (data) {
+        *data = view->vector();
+    }
+    if (length) {
+        *length = view->length();
+    }
+    if (byte_offset) {
+        *byte_offset = view->byteOffset();
+    }
+
+    NAPI_RETURN_SUCCESS(env);
+}
+
 namespace Zig {
 
 extern "C" napi_status napi_get_all_property_names(
@@ -2036,7 +2125,44 @@ extern "C" napi_status napi_create_buffer(napi_env env, size_t length,
         // Node.js' code looks like this:
         //    *data = node::Buffer::Data(buffer);
         // That means they unconditionally update the data pointer.
+        if (length > 0) {
+            uint8Array->possiblySharedBuffer();
+        }
         *data = length > 0 ? uint8Array->typedVector() : nullptr;
+    }
+
+    *result = toNapi(uint8Array, globalObject);
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" napi_status napi_create_buffer_copy(napi_env env, size_t length,
+    const void* data,
+    void** result_data,
+    napi_value* result)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, result);
+    if (length > 0) {
+        NAPI_CHECK_ARG(env, data);
+    }
+
+    Zig::GlobalObject* globalObject = toJS(env);
+    auto* subclassStructure = globalObject->JSBufferSubclassStructure();
+
+    auto* uint8Array = JSC::JSUint8Array::createUninitialized(globalObject, subclassStructure, length);
+    NAPI_RETURN_IF_EXCEPTION(env);
+
+    if (length > 0) {
+        if (result_data != nullptr) {
+            uint8Array->possiblySharedBuffer();
+        }
+        void* dst = uint8Array->typedVector();
+        memcpy(dst, data, length);
+        if (result_data != nullptr) {
+            *result_data = dst;
+        }
+    } else if (result_data != nullptr) {
+        *result_data = nullptr;
     }
 
     *result = toNapi(uint8Array, globalObject);
@@ -2097,6 +2223,7 @@ extern "C" napi_status napi_create_external_buffer(napi_env env, size_t length,
 
         // TODO: is there a way to create a detached uint8 array?
         auto arrayBuffer = JSC::ArrayBuffer::createUninitialized(0, 1);
+        arrayBuffer->pin();
         auto* buffer = JSC::JSUint8Array::create(globalObject, subclassStructure, WTF::move(arrayBuffer), 0, 0);
         NAPI_RETURN_IF_EXCEPTION(env);
         buffer->existingBuffer()->detach(vm);
@@ -2116,9 +2243,7 @@ extern "C" napi_status napi_create_external_buffer(napi_env env, size_t length,
     // Get pointer before using WTF::move
     auto* destructorPtr = destructor.ptr();
     auto arrayBuffer = ArrayBuffer::createFromBytes({ reinterpret_cast<const uint8_t*>(data), length }, WTF::move(destructor));
-    if (finalize_cb) {
-        arrayBuffer->pin();
-    }
+    arrayBuffer->pin();
 
     auto* buffer = JSC::JSUint8Array::create(globalObject, subclassStructure, WTF::move(arrayBuffer), 0, length);
     NAPI_RETURN_IF_EXCEPTION(env);
@@ -2158,9 +2283,7 @@ extern "C" napi_status napi_create_external_arraybuffer(napi_env env, void* exte
     // Get pointer before using WTF::move
     auto* destructorPtr = destructor.ptr();
     auto arrayBuffer = ArrayBuffer::createFromBytes({ reinterpret_cast<const uint8_t*>(external_data), byte_length }, WTF::move(destructor));
-    if (finalize_cb) {
-        arrayBuffer->pin();
-    }
+    arrayBuffer->pin();
 
     auto* buffer = JSC::JSArrayBuffer::create(vm, globalObject->arrayBufferStructure(ArrayBufferSharingMode::Default), WTF::move(arrayBuffer));
     // Arm only after successful creation so that if a future change makes
@@ -2849,6 +2972,9 @@ extern "C" napi_status napi_new_instance(napi_env env, napi_value constructor,
 extern "C" napi_status napi_instanceof(napi_env env, napi_value object, napi_value constructor, bool* result)
 {
     NAPI_PREAMBLE(env);
+    if (env->hasPendingException()) [[unlikely]] {
+        return napi_set_last_error(env, napi_pending_exception);
+    }
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, object);
     NAPI_CHECK_ARG(env, constructor);

@@ -57,6 +57,7 @@ pub const Ast = @This();
 
 approximate_newline_count: usize = 0,
 has_lazy_export: bool = false,
+commonjs_lifted_to_esm: bool = false,
 runtime_imports: Runtime.Imports = .{},
 nested_scope_slot_counts: SlotCounts = SlotCounts{  },
 runtime_import_record_id: ?u32 = null,

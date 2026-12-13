@@ -309,6 +309,17 @@ _ = s.close(us_socket_t.CloseCode.failure);
 }
     }
 
+pub fn fastShutdown(self: AnySocket) void {
+            switch (self) {
+.SocketTCP => |s| {
+_ = s.close(us_socket_t.CloseCode.fast_shutdown);
+},
+.SocketTLS => |s| {
+_ = s.close(us_socket_t.CloseCode.fast_shutdown);
+},
+}
+    }
+
 pub fn write(self: AnySocket, data: []const u8) i32 {
             return (switch (self) {
 .SocketTCP => |sock| sock.write(data),

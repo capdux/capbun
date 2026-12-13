@@ -478,9 +478,11 @@ pub struct Run {
         if (vm.isEventLoopAlive() ||
             vm.eventLoop().tickConcurrentWithCount() > 0)
         {
-            vm.global.vm().releaseWeakRefs();
-            * = vm.@"arena".gc();
-            * = vm.global.vm().runGC(false);
+            if (vm.standalone_module_graph == null) {
+                vm.global.vm().releaseWeakRefs();
+                * = vm.@"arena".gc();
+                * = vm.global.vm().runGC(false);
+            }
             vm.tick();
         }
 

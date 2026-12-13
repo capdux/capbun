@@ -398,10 +398,10 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         }
 
         case AsymmetricMatcherConstructorType::Object: {
-            if (otherProp.isObject()) {
+            if (otherProp.isNull() || (otherProp.isObject() && !otherProp.isCallable())) {
                 return AsymmetricMatcherResult::PASS;
             }
-            break;
+            return AsymmetricMatcherResult::FAIL;
         }
 
         case AsymmetricMatcherConstructorType::InstanceOf: {
@@ -550,7 +550,9 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         JSValue digitsValue = expectCloseTo->m_digitsValue.get();
 
         double received = otherProp.toNumber(globalObject);
+        RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
         double expected = expectedValue.toNumber(globalObject);
+        RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
 
         constexpr double infinity = std::numeric_limits<double>::infinity();
 
@@ -559,6 +561,7 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
             return AsymmetricMatcherResult::PASS;
         } else {
             int32_t digits = digitsValue.toInt32(globalObject);
+            RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
 
             double threshold = 0.5 * std::pow(10.0, -digits);
             bool isClose = std::abs(expected - received) < threshold;
@@ -573,6 +576,7 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         flags = flags & ~FLAG_NOT;
 
         bool passed = ExpectCustomAsymmetricMatcher__execute(customMatcher->wrapped(), JSValue::encode(matcherProp), globalObject, JSValue::encode(otherProp));
+        RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
         return passed ? AsymmetricMatcherResult::PASS : AsymmetricMatcherResult::FAIL;
     }
 
@@ -2894,10 +2898,19 @@ void JSC__JSGlobalObject__deleteModuleRegistryEntry(JSC::JSGlobalObject* global,
     global->moduleLoader()->removeEntry(identifier);
 }
 
+extern "C" void Bun__noteIdleGCRequested();
+
 void JSC__VM__collectAsync(JSC::VM* vm)
 {
     JSC::JSLockHolder lock(*vm);
     vm->heap.collectAsync();
+}
+
+void JSC__VM__collectAsyncFull(JSC::VM* vm)
+{
+    Bun__noteIdleGCRequested();
+    JSC::JSLockHolder lock(*vm);
+    vm->heap.collectAsync(JSC::CollectionScope::Full);
 }
 
 extern "C" bool JSC__VM__hasExecutionTimeLimit(JSC::VM* vm)

@@ -203,9 +203,11 @@ static fn createParsedShellScriptImpl(globalThis: *jsc.JSGlobalObject, callframe
             return globalThis.throwPretty("{s}", .{str});
         }
 
-        if (parser.errors.items.len > 0) {
-            const errstr = parser.combineErrors();
-            return globalThis.throwPretty("{s}", .{errstr});
+        if (*p := parser) {
+            if (p.errors.items.len > 0) {
+                const errstr = p.combineErrors();
+                return globalThis.throwPretty("{s}", .{errstr});
+            }
         }
 
         return globalThis.throwError(e, "failed to lex/parse shell");

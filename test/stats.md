@@ -24,6 +24,20 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1638–1792 实测转绿归位（`debug` 实测，新增 12 项全绿 + `resolve.test.ts` 精确文件复验）**：
+  - `test/js/bun/test/expect.test.js` (**424 pass, 2 todo, 0 fail**, `debug` 206.00s)
+  - `test/cli/install/bun-create.test.ts` (**140 pass, 0 fail**, `debug` 29.90s)
+  - `test/js/bun/patch/patch.test.ts` (**100 pass, 10 skip, 0 fail**, `debug` 58.76s，`patch.cp` 压缩至 `1.192x` 通过 4 门禁)
+  - `test/js/bun/resolve/resolve.test.ts` (**107 pass, 3 skip, 0 fail**, `debug` 43.56s，精确单文件复验归位)
+  - `test/bundler/cli.test.ts` (**41/41 non-compile + 2/2 `--compile` + `__dirname`, 0 fail**, `debug`)
+  - `test/bundler/bundler_minify.test.ts` (**67 pass, 0 fail**, `debug`)
+  - `test/bundler/bundler_browser.test.ts` (**23 pass, 1 todo, 1 skip, 0 fail**, `debug`)
+  - `test/bundler/bundler_naming.test.ts` (**27 pass, 3 todo, 0 fail**, `debug`)
+  - `test/bundler/metafile.test.ts` (**51 pass, 0 fail**, `debug`)
+  - `test/bundler/bundler_defer.test.ts` (**12 pass, 0 fail**, `debug`)
+  - `test/napi/napi-value-ffi.test.ts` (**1 pass, 5 todo, 0 fail**, `debug`)
+  - `test/napi/node-napi-tests/test/js-native-api/test_finalizer/do.test.ts` (**3 pass, 0 fail**, `debug` `--timeout=60000`)
+  - `test/napi/node-napi-tests/test/js-native-api/test_reference/do.test.ts` (**3 pass, 0 fail**, `debug` `--timeout=60000`)
 - **2026-12-09 Batch 1615–1637 实测转绿归位（`debug` 实测，新增 2 项全绿 + 1 项显式冻结，累计 `1,986` 绿 + `344` 冻结 = `2,330 / 2,339 (99.6%)`，剩余 `9`）**：
   - `test/js/node/net/node-net.test.ts` (**127 pass, 5 skip, 0 fail**, 284 expect() calls, `debug` 164.38s，从 33 fail 全量收敛转绿)
   - `test/js/web/fetch/fetch-backpressure.test.ts` (**127 pass, 2 skip, 0 fail**，含全量 126 pass + `held, and its Response is collected` `--timeout 30000` 1051ms 通过)

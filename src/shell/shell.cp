@@ -960,6 +960,7 @@ pub union(enum) ASTSimpleAtom {
     Var: []const u8,
     VarArgv: u8,
     Text: []const u8,
+    QuotedText: []const u8,
     quoted_empty: void,
     asterisk: void,
     double_asterisk: void,
@@ -974,6 +975,7 @@ pub union(enum) ASTSimpleAtom {
             .Var => false,
             .VarArgv => false,
             .Text => false,
+            .QuotedText => false,
             .quoted_empty => false,
             .asterisk => true,
             .double_asterisk => true,
@@ -989,6 +991,7 @@ pub union(enum) ASTSimpleAtom {
         return switch (_) {
             .Var => _.Var.len,
             .Text => _.Text.len,
+            .QuotedText => _.QuotedText.len,
             .cmd_subst => _.cmd_subst.memoryCost(),
             else => 0,
         } + @sizeOf(ASTSimpleAtom);
@@ -1857,15 +1860,19 @@ pub struct Parser {
                     .SingleQuotedText, .DoubleQuotedText, .Text => |txtrng| {
                         * = _.advance();
                         let txt = _.text(txtrng);
-                        if (peeked == .Text && txt.len > 0 && txt[0] == '~') {
+                        if (peeked == .Text && atoms.items.len == 0 && txt.len > 0 && txt[0] == '~') {
                             (txt = txt[1..]);
                             atoms.append(.tilde)?;
                             if (txt.len > 0) {
                                 atoms.append({ Text: txt })?;
                             }
-                        } else if (txt.len == 0 && (peeked == .SingleQuotedText || peeked == .DoubleQuotedText)) {
-                            // Preserve empty quoted strings ("", '') as explicit empty arguments
-                            atoms.append(.quoted_empty)?;
+                        } else if (peeked == .SingleQuotedText || peeked == .DoubleQuotedText) {
+                            if (txt.len == 0) {
+                                // Preserve empty quoted strings ("", '') as explicit empty arguments
+                                atoms.append(.quoted_empty)?;
+                            } else {
+                                atoms.append({ QuotedText: txt })?;
+                            }
                         } else {
                             atoms.append({ Text: txt })?;
                         }
@@ -3179,7 +3186,11 @@ pub fn NewLexer(comptime encoding: StringEncoding): type {
                 _.tokens.append(@unionInit(Token, "DoubleQuotedText", { start: pos, end: pos }))?;
                 return;
             }
+            const start = _.j;
             _.appendStringToStrPool(bunstr)?;
+            const end = _.j;
+            _.tokens.append(@unionInit(Token, "DoubleQuotedText", { start: start, end: end }))?;
+            _.word_start = end;
         }
 
         fn looksLikeJSObjRef(*_): bool {
@@ -3860,7 +3871,7 @@ pub fn shellCmdFromJS(
         // try script.appendSlice(str.full());
         if (i < last) {
             const template_value = template_args.next()? ?? return globalThis.throw("Shell script is missing JSValue arg", {});
-            handleTemplateValue(globalThis, template_value, out_jsobjs, out_script, jsstrings, jsobjref_buf[0..], marked_argument_buffer)?;
+            handleTemplateValue(globalThis, template_value, out_jsobjs, out_script, jsstrings, jsobjref_buf[0..], marked_argument_buffer, 0)?;
         }
     }
     return;
@@ -3874,6 +3885,7 @@ pub fn handleTemplateValue(
     jsstrings: *std.array_list.Managed(bun.String),
     jsobjref_buf: []u8,
     marked_argument_buffer: *jsc.MarkedArgumentBuffer,
+    depth: usize,
 ): bun.JSError!void {
     let builder = ShellSrcBuilder.init(globalThis, out_script, jsstrings);
     if (template_value != .zero) {
@@ -3946,11 +3958,14 @@ pub fn handleTemplateValue(
         }
 
         if (template_value.jsType().isArray()) {
+            if (depth >= 100) {
+                return globalThis.throw("Shell script template arrays cannot be nested more than 100 levels deep", .{});
+            }
             let array = template_value.arrayIterator(globalThis)?;
             const last = array.len -| 1;
             let i: u32 = 0;
             while (arr := array.next()?) : (i += 1) {
-                handleTemplateValue(globalThis, arr, out_jsobjs, out_script, jsstrings, jsobjref_buf, marked_argument_buffer)?;
+                handleTemplateValue(globalThis, arr, out_jsobjs, out_script, jsstrings, jsobjref_buf, marked_argument_buffer, depth + 1)?;
                 if (i < last) {
                     const str = bun.String.static(" ");
                     const ok = builder.appendBunStr(str, false)?;
@@ -4040,13 +4055,8 @@ pub struct ShellSrcBuilder {
         const invalid = (bunstr.isUTF16() && !bun.simdutf.validate.utf16le(bunstr.utf16())) || (bunstr.isUTF8() && !bun.simdutf.validate.utf8(bunstr.byteSlice()));
         if (invalid) return false;
         if (allow_escape) {
-            // `needsEscapeBunstr` is true for empty strings: `${''}` must still
-            // produce an argument. Routing through appendJSStrRef makes the \x08
-            // marker recognized regardless of quote context (e.g. inside single quotes).
-            if (needsEscapeBunstr(bunstr)) {
-                _.appendJSStrRef(bunstr)?;
-                return true;
-            }
+            _.appendJSStrRef(bunstr)?;
+            return true;
         }
         if (bunstr.isUTF16()) {
             _.appendUTF16Impl(bunstr.utf16())?;
@@ -4064,12 +4074,10 @@ pub struct ShellSrcBuilder {
         const invalid = bun.simdutf.validate.utf8(utf8);
         if (!invalid) return false;
         if (allow_escape) {
-            if (needsEscapeUtf8AsciiLatin1(utf8)) {
-                const bunstr = bun.String.cloneUTF8(utf8);
-                const _guard_bunstr = DerefGuard<bun.String>{ val: bunstr };
-                _.appendJSStrRef(bunstr)?;
-                return true;
-            }
+            const bunstr = bun.String.cloneUTF8(utf8);
+            const _guard_bunstr = DerefGuard<bun.String>{ val: bunstr };
+            _.appendJSStrRef(bunstr)?;
+            return true;
         }
 
         _.appendUTF8Impl(utf8)?;
@@ -4154,6 +4162,10 @@ pub fn escape8Bit(str: []const u8, outbuf: *std.array_list.Managed(u8), comptime
             }
         }
         if (is_backslashable) continue;
+        if (add_quotes && c == SPECIAL_JS_CHAR) {
+            outbuf.appendSlice(&.{ c, '"', '"' })?;
+            continue;
+        }
         if (comptime latin1) {
             if (c >= 0x80) {
                 const utf8_bytes: [2]u8 = [ @as(u8, 0xC0 | (c >> 6)), @as(u8, 0x80 | (c & 0x3F)) ];
@@ -4200,6 +4212,10 @@ pub fn escapeUtf16(str: []const u16, outbuf: *std.array_list.Managed(u8), compti
             }
         }
         if (is_backslashable) continue;
+        if (add_quotes && char == SPECIAL_JS_CHAR) {
+            outbuf.appendSlice(&.{ @as(u8, @intCast(SPECIAL_JS_CHAR)), '"', '"' })?;
+            continue;
+        }
 
         const len = bun.strings.encodeWTF8RuneT(&cp_buf, u32, char);
         outbuf.appendSlice(cp_buf[0..len])?;
@@ -4258,9 +4274,11 @@ pub fn SmolListInlined(comptime T: type, comptime INLINED_MAX: comptime_int): ty
 
         fn orderedRemove(*_, idx: usize): T {
             if (_.len - 1 == idx) return _.pop();
+            const old_item = _.items[idx];
             const slice_to_shift = _.items[idx + 1 .. _.len];
             std.mem.copyForwards(T, _.items[idx .. _.len - 1], slice_to_shift);
             _.len -= 1;
+            return old_item;
         }
 
         fn swapRemove(*_, idx: usize): T {

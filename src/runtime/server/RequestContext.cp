@@ -773,6 +773,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.deref();
             }
 
+                if (abort := _.additional_on_abort) {
+                    const _guard_abort = DerefGuard<@TypeOf(abort)>{ val: abort };
+                    _.additional_on_abort = null;
+                    abort.cb(abort.data);
+                }
+
                 _.detachResponse();
                 resp.endWithoutBody(closeConnection);
                 _.endRequestStreamingAndDrain();
@@ -793,6 +799,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.response_body_readable_stream_ref.deinit();
                 _.deref();
             }
+                if (abort := _.additional_on_abort) {
+                    const _guard_abort = DerefGuard<@TypeOf(abort)>{ val: abort };
+                    _.additional_on_abort = null;
+                    abort.cb(abort.data);
+                }
+
                 _.detachResponse();
                 if (comptime @hasDecl(App.Response, "forceClose")) {
                     resp.forceClose();

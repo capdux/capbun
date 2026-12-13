@@ -45,21 +45,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
@@ -283,7 +285,10 @@ pub fn s_export_default(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.
             {
                 if (data.default_name.ref) |sym_ref| {
                     _ = &sym_ref;
-                    _ = ((p.recordDeclaredSymbol(sym_ref)) catch unreachable);
+                    _ = (p.recordDeclaredSymbol(sym_ref)) catch unreachable;
+                    if (((p.current_scope == p.module_scope) and ((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) == .expr))) {
+                        _ = bun.handleOom(p.module_scope.generated.append(p.allocator, sym_ref));
+                    }
                 }
             }
             }
@@ -448,7 +453,7 @@ var name: []const u8 = js_ast.ClauseItem.default_alias;
                 _ = try p.current_scope.generated.append(p.allocator, temp_id);
                 break :brk temp_id;
 };
-                _ = (blk_catch_4: { break :blk_catch_4 ((stmts.append(Stmt.alloc(S.Local, .{ .kind = .k_const, .decls = try G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = Binding.alloc(p.allocator, B.Identifier{ .ref = ref_to_use }, stmt.loc), .value = (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value).expr } })) }, stmt.loc))) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+                if (stmts.append(Stmt.alloc(S.Local, .{ .kind = .k_const, .decls = try G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = Binding.alloc(p.allocator, B.Identifier{ .ref = ref_to_use }, stmt.loc), .value = (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value).expr } })) }, stmt.loc))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) = .{ .expr = .initIdentifier(ref_to_use, stmt.loc) };
                 break :emit_temp_var ref_to_use;
 } else data.default_name.ref.?);
@@ -500,11 +505,11 @@ _ = p.visitClass(s2.loc, (&cls.class), data.default_name.ref.?);
                     break;
                 }
             }
-            _ = (blk_catch_6: { break :blk_catch_6 ((stmts.appendSlice(class_stmts[0..class_stmt_idx])) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (stmts.appendSlice(class_stmts[0..class_stmt_idx])) |_| {} else |__ce_6| { _ = &__ce_6;  }
             (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value).stmt = class_stmts[@as(usize, @intCast(class_stmt_idx))];
-            _ = (blk_catch_7: { break :blk_catch_7 ((stmts.append(stmt.*)) catch |__ce_7| { _ = &__ce_7;  }); });
+            if (stmts.append(stmt.*)) |_| {} else |__ce_7| { _ = &__ce_7;  }
             if (((class_stmt_idx + 1) < class_stmts.len)) {
-                _ = (blk_catch_8: { break :blk_catch_8 ((stmts.appendSlice(class_stmts[(class_stmt_idx + 1)..])) catch |__ce_8| { _ = &__ce_8;  }); });
+                if (stmts.appendSlice(class_stmts[(class_stmt_idx + 1)..])) |_| {} else |__ce_8| { _ = &__ce_8;  }
             }
             if (p.options.features.server_components.wrapsExports()) {
                 (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) = .{ .expr = p.wrapValueForServerComponentReference(p.newExpr(cls.class, stmt.loc), "default") };
@@ -605,7 +610,7 @@ pub fn s_class(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Class) !v
             }
             const lowered = p.lowerClass(js_ast.StmtOrExpr{ .stmt = stmt.* });
             if (((!mark_as_dead) or was_export_inside_namespace)) {
-                _ = ((stmts.appendSlice(lowered)) catch unreachable);
+                _ = (stmts.appendSlice(lowered)) catch unreachable;
             } else {
                 const sym_ref = data.class.class_name.?.ref.?;
                 if (p.options.features.replace_exports.getPtr(p.loadNameFromRef(sym_ref))) |replacement| {
@@ -616,13 +621,13 @@ pub fn s_class(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Class) !v
                 }
             }
             if (was_export_inside_namespace) {
-                _ = ((stmts.append(Stmt.assign(p.newExpr(E.Dot{ .target = p.newExpr(E.Identifier{ .ref = p.enclosing_namespace_arg_ref.? }, stmt.loc), .name = p.symbols.items[@as(usize, @intCast(data.class.class_name.?.ref.?.innerIndex()))].original_name, .name_loc = data.class.class_name.?.loc }, stmt.loc), p.newExpr(E.Identifier{ .ref = data.class.class_name.?.ref.? }, data.class.class_name.?.loc)))) catch unreachable);
+                _ = (stmts.append(Stmt.assign(p.newExpr(E.Dot{ .target = p.newExpr(E.Identifier{ .ref = p.enclosing_namespace_arg_ref.? }, stmt.loc), .name = p.symbols.items[@as(usize, @intCast(data.class.class_name.?.ref.?.innerIndex()))].original_name, .name_loc = data.class.class_name.?.loc }, stmt.loc), p.newExpr(E.Identifier{ .ref = data.class.class_name.?.ref.? }, data.class.class_name.?.loc)))) catch unreachable;
             }
             return;
     }
 
 pub fn s_export_equals(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ExportEquals) !void {
-            _ = ((stmts.append(Stmt.assign(p.@"module.exports"(stmt.loc), p.visitExpr((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value))))) catch unreachable);
+            _ = (stmts.append(Stmt.assign(p.@"module.exports"(stmt.loc), p.visitExpr((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value))))) catch unreachable;
             _ = p.recordUsage(p.module_ref);
             return;
     }
@@ -640,7 +645,7 @@ pub fn s_break(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Break) !v
             } else {
                 if (((!p.fn_or_arrow_data_visit.is_inside_loop) and (!p.fn_or_arrow_data_visit.is_inside_switch))) {
                     const r = js_lexer.rangeOfIdentifier(p.source, stmt.loc);
-                    _ = ((p.log.addRangeError(p.source, r, "Cannot use \"break\" here")) catch unreachable);
+                    _ = (p.log.addRangeError(p.source, r, "Cannot use \"break\" here")) catch unreachable;
                 }
             }
             _ = try stmts.append(stmt.*);
@@ -654,19 +659,19 @@ pub fn s_continue(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Contin
                 (label.*).ref = res.ref;
                 if ((res.found and (!res.is_loop))) {
                     const r = js_lexer.rangeOfIdentifier(p.source, stmt.loc);
-                    _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Cannot \"continue\" to label {s}", .{ name })) catch unreachable);
+                    _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Cannot \"continue\" to label {s}", .{ name })) catch unreachable;
                 }
             } else {
                 if ((!p.fn_or_arrow_data_visit.is_inside_loop)) {
                     const r = js_lexer.rangeOfIdentifier(p.source, stmt.loc);
-                    _ = ((p.log.addRangeError(p.source, r, "Cannot use \"continue\" here")) catch unreachable);
+                    _ = (p.log.addRangeError(p.source, r, "Cannot use \"continue\" here")) catch unreachable;
                 }
             }
             _ = try stmts.append(stmt.*);
     }
 
 pub fn s_label(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Label) !void {
-            _ = ((p.pushScopeForVisitPass(.label, stmt.loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.label, stmt.loc)) catch unreachable;
             const name = p.loadNameFromRef((if (@typeInfo(@TypeOf(data)) == .@"enum" or @typeInfo(@TypeOf(data)) == .@"union") @tagName(data) else data.name).ref.?);
             const sym_ref = ((p.newSymbol(.label, name)) catch unreachable);
             (if (@typeInfo(@TypeOf(data)) == .@"enum" or @typeInfo(@TypeOf(data)) == .@"union") @tagName(data) else data.name).ref = sym_ref;
@@ -712,8 +717,8 @@ pub fn s_local(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Local, wa
                     _ = &d;
                     if ((if (@typeInfo(@TypeOf((d.*))) == .@"enum") @intFromEnum((d.*)) else (d.*).value)) |val| {
                         _ = &val;
-                        _ = p.recordUsage(((p.enclosing_namespace_arg_ref) orelse (unreachable)));
-                        _ = ((stmts.append(p.s(S.SExpr{ .value = Expr.assign(Binding.toExpr((&(d.*).binding), p.to_expr_wrapper_namespace), val) }, stmt.loc))) catch unreachable);
+                        _ = p.recordUsage(((p.enclosing_namespace_arg_ref) orelse unreachable));
+                        _ = (stmts.append(p.s(S.SExpr{ .value = Expr.assign(Binding.toExpr((&(d.*).binding), p.to_expr_wrapper_namespace), val) }, stmt.loc))) catch unreachable;
                     }
                 }
                 return;
@@ -737,7 +742,7 @@ pub fn s_local(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Local, wa
                 if (relocated.ok) {
                     if (relocated.stmt) |new_stmt| {
                         _ = &new_stmt;
-                        _ = ((stmts.append(new_stmt)) catch unreachable);
+                        _ = (stmts.append(new_stmt)) catch unreachable;
                     }
                     return;
                 }
@@ -840,7 +845,7 @@ pub fn s_expr(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.SExpr) !vo
                                 _ = &decls;
                                 const sym_ref = bin.left.data.e_commonjs_export_identifier.ref;
                                 decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = sym_ref }, bin.left.loc), .value = bin.right };
-                                _ = ((p.declared_symbols.append(p.allocator, .{ .ref = sym_ref, .is_top_level = true })) catch unreachable);
+                                _ = (p.declared_symbols.append(p.allocator, .{ .ref = sym_ref, .is_top_level = true })) catch unreachable;
                                 p.esm_export_keyword.loc = stmt.loc;
                                 p.esm_export_keyword.len = 5;
                                 p.had_commonjs_named_exports_this_visit = true;
@@ -848,7 +853,7 @@ pub fn s_expr(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.SExpr) !vo
                                 _ = &clause_items;
                                 clause_items[cp_cast_int(usize, 0)] = js_ast.ClauseItem{ .alias = p.commonjs_named_exports.keys()[@as(usize, @intCast(to_convert))], .alias_loc = bin.left.loc, .name = .{ .ref = sym_ref, .loc = last.loc_ref.loc } };
                                 const cjs_stmts = .{ p.s(S.Local{ .kind = .k_var, .is_export = false, .was_commonjs_export = true, .decls = G.Decl.List.fromOwnedSlice(decls) }, stmt.loc), p.s(S.ExportClause{ .items = clause_items, .is_single_line = true }, stmt.loc) };
-                                _ = ((stmts.appendSlice((&cjs_stmts))) catch unreachable);
+                                _ = (stmts.appendSlice((&cjs_stmts))) catch unreachable;
                                 return;
                             }
 };
@@ -859,7 +864,7 @@ pub fn s_expr(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.SExpr) !vo
                                     stmts.capacity = p.commonjs_replacement_stmts.len;
                                     p.commonjs_replacement_stmts.len = 0;
                                 } else {
-                                    _ = ((stmts.appendSlice(p.commonjs_replacement_stmts)) catch unreachable);
+                                    _ = (stmts.appendSlice(p.commonjs_replacement_stmts)) catch unreachable;
                                     p.commonjs_replacement_stmts.len = 0;
                                 }
                                 return;
@@ -890,7 +895,7 @@ pub fn s_return(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Return) 
                 }
 };
                 if ((where.len > 0)) {
-                    _ = ((p.log.addRangeError(p.source, where, "Top-level return cannot be used inside an ECMAScript module")) catch unreachable);
+                    _ = (p.log.addRangeError(p.source, where, "Top-level return cannot be used inside an ECMAScript module")) catch unreachable;
                 }
             }
             if ((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)) |val| {
@@ -905,21 +910,21 @@ pub fn s_return(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Return) 
 
 pub fn s_block(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Block) !void {
             {
-                _ = ((p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable);
+                _ = (p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable;
                 const kind = (if (std.@"meta".eql(p.loop_body, stmt.data)) StmtsKind.loop_body else StmtsKind.none);
                 var _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, data.stmts);
                 _ = &_stmts;
-                _ = ((p.visitStmts((&_stmts), kind)) catch unreachable);
+                _ = (p.visitStmts((&_stmts), kind)) catch unreachable;
                 data.stmts = _stmts.items;
                 _ = p.popScope();
             }
             if (p.options.features.minify_syntax) {
                 if ((data.stmts.len == 0)) {
-                    _ = ((stmts.append(Stmt{ .data = Prefill.Data.SEmpty, .loc = stmt.loc })) catch unreachable);
+                    _ = (stmts.append(Stmt{ .data = Prefill.Data.SEmpty, .loc = stmt.loc })) catch unreachable;
                     return;
                 } else {
                     if (((data.stmts.len == 1) and (!statementCaresAboutScope(data.stmts[0])))) {
-                        _ = ((stmts.append(data.stmts[0])) catch unreachable);
+                        _ = (stmts.append(data.stmts[0])) catch unreachable;
                         return;
                     }
                 }
@@ -929,7 +934,7 @@ pub fn s_block(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Block) !v
 
 pub fn s_with(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.With) !void {
             (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) = p.visitExpr((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value));
-            _ = ((p.pushScopeForVisitPass(.with, data.body_loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.with, data.body_loc)) catch unreachable;
             data.body = p.visitSingleStmt(data.body, StmtsKind.none);
             _ = p.popScope();
             _ = try stmts.append(stmt.*);
@@ -1003,7 +1008,7 @@ else => false,
                             if ((effects.side_effects == .could_have_side_effects)) {
                                 if (SideEffects.simplifyUnusedExpr(p, data.test_)) |test_| {
                                     _ = &test_;
-                                    _ = ((stmts.append(p.s(S.SExpr{ .value = test_ }, test_.loc))) catch unreachable);
+                                    _ = (stmts.append(p.s(S.SExpr{ .value = test_ }, test_.loc))) catch unreachable;
                                 }
                             }
                             return try p.appendIfBodyPreservingScope(stmts, data.yes);
@@ -1014,7 +1019,7 @@ else => false,
                             if ((effects.side_effects == .could_have_side_effects)) {
                                 if (SideEffects.simplifyUnusedExpr(p, data.test_)) |test_| {
                                     _ = &test_;
-                                    _ = ((stmts.append(p.s(S.SExpr{ .value = test_ }, test_.loc))) catch unreachable);
+                                    _ = (stmts.append(p.s(S.SExpr{ .value = test_ }, test_.loc))) catch unreachable;
                                 }
                             }
                             if ((data.no == null)) {
@@ -1059,7 +1064,7 @@ else => {
     }
 
 pub fn s_for(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.For) !void {
-            _ = ((p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable;
             if (data.init) |initst| {
                 _ = &initst;
                 data.init = p.visitForLoopInit(initst, false);
@@ -1095,7 +1100,7 @@ pub fn s_for(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.For) !void 
 
 pub fn s_for_in(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForIn) !void {
             {
-                _ = ((p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable);
+                _ = (p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable;
                 defer {
                 _ = p.popScope();
                 }
@@ -1111,7 +1116,7 @@ pub fn s_for_in(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForIn) !
                         if ((decl.binding.data == .b_identifier)) {
                             if ((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value)) |val| {
                                 _ = &val;
-                                _ = ((stmts.append(Stmt.assign(Expr.initIdentifier(decl.binding.data.b_identifier.ref, decl.binding.loc), val))) catch unreachable);
+                                _ = (stmts.append(Stmt.assign(Expr.initIdentifier(decl.binding.data.b_identifier.ref, decl.binding.loc), val))) catch unreachable;
                                 (if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) = null;
                             }
                         }
@@ -1127,7 +1132,7 @@ pub fn s_for_in(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForIn) !
     }
 
 pub fn s_for_of(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForOf) !void {
-            _ = ((p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable;
             defer {
             _ = p.popScope();
             }
@@ -1180,19 +1185,19 @@ pub fn s_for_of(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForOf) !
     }
 
 pub fn s_try(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Try) !void {
-            _ = ((p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable;
             {
                 var _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, data.body);
                 _ = &_stmts;
                 p.fn_or_arrow_data_visit.try_body_count = (p.fn_or_arrow_data_visit.try_body_count + 1);
-                _ = ((p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable);
+                _ = (p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable;
                 p.fn_or_arrow_data_visit.try_body_count = (p.fn_or_arrow_data_visit.try_body_count - 1);
                 data.body = _stmts.items;
             }
             _ = p.popScope();
             if (data.catch_) |*catch_| {
                 _ = &catch_;
-                _ = ((p.pushScopeForVisitPass(.catch_binding, (catch_.*).loc)) catch unreachable);
+                _ = (p.pushScopeForVisitPass(.catch_binding, (catch_.*).loc)) catch unreachable;
                 {
                     if ((catch_.*).binding) |catch_binding| {
                         _ = &catch_binding;
@@ -1200,8 +1205,8 @@ pub fn s_try(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Try) !void 
                     }
                     var _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, (catch_.*).body);
                     _ = &_stmts;
-                    _ = ((p.pushScopeForVisitPass(.block, (catch_.*).body_loc)) catch unreachable);
-                    _ = ((p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable);
+                    _ = (p.pushScopeForVisitPass(.block, (catch_.*).body_loc)) catch unreachable;
+                    _ = (p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable;
                     _ = p.popScope();
                     (catch_.*).body = _stmts.items;
                 }
@@ -1209,11 +1214,11 @@ pub fn s_try(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Try) !void 
             }
             if (data.finally) |*finally| {
                 _ = &finally;
-                _ = ((p.pushScopeForVisitPass(.block, (finally.*).loc)) catch unreachable);
+                _ = (p.pushScopeForVisitPass(.block, (finally.*).loc)) catch unreachable;
                 {
                     var _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, (finally.*).stmts);
                     _ = &_stmts;
-                    _ = ((p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable);
+                    _ = (p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable;
                     (finally.*).stmts = _stmts.items;
                 }
                 _ = p.popScope();
@@ -1224,7 +1229,7 @@ pub fn s_try(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Try) !void 
 pub fn s_switch(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Switch) !void {
             data.test_ = p.visitExpr(data.test_);
             {
-                _ = ((p.pushScopeForVisitPass(.block, data.body_loc)) catch unreachable);
+                _ = (p.pushScopeForVisitPass(.block, data.body_loc)) catch unreachable;
                 defer {
                 _ = p.popScope();
                 }
@@ -1243,7 +1248,7 @@ pub fn s_switch(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Switch) 
                     }
                     var _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, case.body);
                     _ = &_stmts;
-                    _ = ((p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable);
+                    _ = (p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable;
                     data.cases[@as(usize, @intCast(i))].body = _stmts.items;
                 }
             }
@@ -1291,14 +1296,14 @@ pub fn s_enum(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Enum, was_
                     switch (underlying_value.data) {
 .e_number => |num| {
 (exported_members.getPtr(name)).?.data = .{ .enum_number = (if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value) };
-                    _ = (blk_catch_45: { break :blk_catch_45 ((p.ref_to_ts_namespace_member.put(p.allocator, (value.*).ref, .{ .enum_number = (if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value) })) catch |e| { _ = &e; break :blk_catch_45 bun.handleOom(e); }); });
+                    if (p.ref_to_ts_namespace_member.put(p.allocator, (value.*).ref, .{ .enum_number = (if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     next_numeric_value = ((if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value) + 1.0);
 },
 .e_string => |str| {
 has_string_value = true;
                     _ = str.resolveRopeIfNeeded(p.allocator);
                     (exported_members.getPtr(name)).?.data = .{ .enum_string = str };
-                    _ = (blk_catch_46: { break :blk_catch_46 ((p.ref_to_ts_namespace_member.put(p.allocator, (value.*).ref, .{ .enum_string = str })) catch |e| { _ = &e; break :blk_catch_46 bun.handleOom(e); }); });
+                    if (p.ref_to_ts_namespace_member.put(p.allocator, (value.*).ref, .{ .enum_string = str })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
 },
 else => {
 if ((visited.knownPrimitive() == .@"string")) {
@@ -1315,7 +1320,7 @@ if ((visited.knownPrimitive() == .@"string")) {
                         (if (@typeInfo(@TypeOf((value.*))) == .@"enum") @intFromEnum((value.*)) else (value.*).value) = p.newExpr(E.Number{ .value = num }, (value.*).loc);
                         next_numeric_value = (num + 1);
                         (exported_members.getPtr(name)).?.data = .{ .enum_number = num };
-                        _ = (blk_catch_47: { break :blk_catch_47 ((p.ref_to_ts_namespace_member.put(p.allocator, (value.*).ref, .{ .enum_number = num })) catch |e| { _ = &e; break :blk_catch_47 bun.handleOom(e); }); });
+                        if (p.ref_to_ts_namespace_member.put(p.allocator, (value.*).ref, .{ .enum_number = num })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     } else {
                         (if (@typeInfo(@TypeOf((value.*))) == .@"enum") @intFromEnum((value.*)) else (value.*).value) = p.newExpr(E.Undefined, (value.*).loc);
                     }
@@ -1327,7 +1332,7 @@ if ((visited.knownPrimitive() == .@"string")) {
                 if (has_string_value) {
                     _ = bun.handleOom(value_exprs.append(assign_target));
                 } else {
-                    _ = (blk_catch_48: { break :blk_catch_48 ((value_exprs.append(Expr.assign(p.newExpr(E.Index{ .target = p.newExpr(E.Identifier{ .ref = data.arg }, (value.*).loc), .index = assign_target }, (value.*).loc), name_as_e_string.?))) catch |e| { _ = &e; break :blk_catch_48 bun.handleOom(e); }); });
+                    if (value_exprs.append(Expr.assign(p.newExpr(E.Index{ .target = p.newExpr(E.Identifier{ .ref = data.arg }, (value.*).loc), .index = assign_target }, (value.*).loc), name_as_e_string.?))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     _ = p.recordUsage(data.arg);
                 }
             }
@@ -1344,7 +1349,7 @@ if ((visited.knownPrimitive() == .@"string")) {
     }
 
 pub fn s_namespace(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Namespace) !void {
-            _ = ((p.recordDeclaredSymbol((if (@typeInfo(@TypeOf(data)) == .@"enum" or @typeInfo(@TypeOf(data)) == .@"union") @tagName(data) else data.name).ref.?)) catch unreachable);
+            _ = (p.recordDeclaredSymbol((if (@typeInfo(@TypeOf(data)) == .@"enum" or @typeInfo(@TypeOf(data)) == .@"union") @tagName(data) else data.name).ref.?)) catch unreachable;
             for (cp_iter_slice(data.stmts)) |child_stmt| {
                 _ = &child_stmt;
                 switch (child_stmt.data) {
@@ -1364,8 +1369,8 @@ else => {
             _ = &prepend_list;
             const old_enclosing_namespace_arg_ref = p.enclosing_namespace_arg_ref;
             p.enclosing_namespace_arg_ref = data.arg;
-            _ = ((p.pushScopeForVisitPass(.entry, stmt.loc)) catch unreachable);
-            _ = ((p.recordDeclaredSymbol(data.arg)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.entry, stmt.loc)) catch unreachable;
+            _ = (p.recordDeclaredSymbol(data.arg)) catch unreachable;
             _ = try p.visitStmtsAndPrependTempRefs((&prepend_list), (&prepend_temp_refs));
             _ = p.popScope();
             p.enclosing_namespace_arg_ref = old_enclosing_namespace_arg_ref;

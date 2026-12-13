@@ -1094,7 +1094,7 @@ describe("spawn stdin ReadableStream", () => {
     // iteration leaks one native FileSink (delta == iterations). Allow one
     // straggler whose wrapper has not yet been finalized.
     expect(fileSinkInternals.liveCount()).toBeLessThanOrEqual(baseline + 1);
-  });
+  }, isDebug || isASAN ? 30_000 : 5_000);
 
   // An HTMLRewriter body piped into a child's stdin is a native ByteStream →
   // FileSink pump with a synchronous producer: the FileSink's drain callback

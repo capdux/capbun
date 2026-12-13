@@ -872,7 +872,11 @@ else => {
                                             if (strings.eqlComptime(std.fs.path.extension(name), ".css")) {
                                                 continue;
                                             }
-                                            var joined = .{ (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dirWithTrailingSlash(), name };
+                                            const dir_slash = (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dirWithTrailingSlash();
+                                            if (((dir_slash.len + name.len) >= bun.MAX_PATH_BYTES)) {
+                                                continue;
+                                            }
+                                            var joined = .{ dir_slash, name };
                                             _ = &joined;
                                             const pattern = r.fs.join((&joined));
                                             if ((((strings.containsChar(name, 42) or strings.containsChar(name, 63)) or strings.containsChar(name, 91)) or strings.containsChar(name, 123))) {
@@ -896,7 +900,11 @@ else => {
                                                 if (strings.eqlComptime(std.fs.path.extension(name), ".css")) {
                                                     continue;
                                                 }
-                                                var joined = .{ (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dirWithTrailingSlash(), name };
+                                                const dir_slash = (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dirWithTrailingSlash();
+                                                if (((dir_slash.len + name.len) >= bun.MAX_PATH_BYTES)) {
+                                                    continue;
+                                                }
+                                                var joined = .{ dir_slash, name };
                                                 _ = &joined;
                                                 const pattern = r.fs.join((&joined));
                                                 const normalized_pattern = (blk_catch_42: { break :blk_catch_42 ((normalizePathForGlob(allocator, pattern)) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 @as([]u8, (blk: {
@@ -912,7 +920,11 @@ else => {
                                         while (array.next()) |item| {
                                             if (item.asString(allocator)) |name| {
                                                 _ = &name;
-                                                var joined = .{ (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dirWithTrailingSlash(), name };
+                                                const dir_slash = (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dirWithTrailingSlash();
+                                                if (((dir_slash.len + name.len) >= bun.MAX_PATH_BYTES)) {
+                                                    continue;
+                                                }
+                                                var joined = .{ dir_slash, name };
                                                 _ = &joined;
                                                 _ = map.getOrPutAssumeCapacity(bun.StringHashMapUnowned.Key.init(r.fs.join((&joined))));
                                             }
@@ -1584,6 +1596,9 @@ if (r.debug_logs) |log| {
                 if (((internal and (!strings.hasPrefixComptime(str, "../"))) and (!strings.hasPrefix(str, "/")))) {
                     if (comptime pattern) {
                         const len = std.mem.replacementSize(u8, str, "*", subpath);
+                        if ((len > resolve_target_buf2.len)) {
+                            return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } };
+                        }
                         _ = std.mem.replace(u8, str, "*", subpath, resolve_target_buf2);
                         const result = resolve_target_buf2[0..len];
                         if (r.debug_logs) |log| {
@@ -1592,8 +1607,8 @@ if (r.debug_logs) |log| {
                         }
                         return Resolution{ .path = result, .status = .PackageResolve, .debug = .{ .token = target.first_token } };
                     } else {
-                        const parts2 = .{ str, subpath };
-                        const result = resolve_path.joinStringBuf(resolve_target_buf2, parts2, .auto);
+                        const parts2: [2][]const u8 = .{ str, subpath };
+                        const result = ((resolve_path.joinStringBufChecked(resolve_target_buf2, (&parts2), .auto)) orelse { return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } }; });
                         if (r.debug_logs) |log| {
                             _ = &log;
                             _ = log.addNoteFmt("Resolved \".{s}\" to \".{s}\"", .{ str, result });
@@ -1612,7 +1627,7 @@ if (r.debug_logs) |log| {
                 return Resolution{ .path = str, .status = .InvalidPackageTarget, .debug = .{ .token = target.first_token } };
             }
             const parts: [2][]const u8 = .{ package_url, str };
-            const resolved_target = resolve_path.joinStringBuf(resolve_target_buf, parts, .auto);
+            const resolved_target = ((resolve_path.joinStringBufChecked(resolve_target_buf, (&parts), .auto)) orelse { return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } }; });
             if (findInvalidSegment(resolved_target)) |invalid| {
                 _ = &invalid;
                 if (r.debug_logs) |log| {
@@ -1623,6 +1638,9 @@ if (r.debug_logs) |log| {
             }
             if (comptime pattern) {
                 const len = std.mem.replacementSize(u8, resolved_target, "*", subpath);
+                if ((len > resolve_target_buf2.len)) {
+                    return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } };
+                }
                 _ = std.mem.replace(u8, resolved_target, "*", subpath, resolve_target_buf2);
                 const result = resolve_target_buf2[0..len];
                 if (findInvalidSegment(result)) |invalid| {
@@ -1637,11 +1655,11 @@ if (r.debug_logs) |log| {
                     _ = &log;
                     _ = log.addNoteFmt("Substituted \"{s}\" for \"*\" in \".{s}\" to get \".{s}\" ", .{ subpath, resolved_target, result });
                 }
-                const status: Status = (if ((strings.endsWithCharOrIsZeroLength(result, 42) and ((strings.indexOfChar(result, 42)).? == (result.len - 1)))) .ExactEndsWithStar else .Exact);
+                const status: Status = (if ((((resolved_target.len > 0) and (resolved_target[@as(usize, @intCast((resolved_target.len - 1)))] == 42)) and ((strings.indexOfChar(resolved_target, 42)).? == (resolved_target.len - 1)))) .ExactEndsWithStar else .Exact);
                 return Resolution{ .path = result, .status = status, .debug = .{ .token = target.first_token } };
             } else {
                 const parts2: [3][]const u8 = .{ package_url, str, subpath };
-                const result = resolve_path.joinStringBuf(resolve_target_buf2, parts2, .auto);
+                const result = ((resolve_path.joinStringBufChecked(resolve_target_buf2, (&parts2), .auto)) orelse { return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } }; });
                 if (findInvalidSegment(result)) |invalid| {
                     _ = &invalid;
                     if (r.debug_logs) |log| {
@@ -1681,12 +1699,6 @@ var did_find_map_entry = false;
                         last_map_entry_i = i;
                         r.module_type.* = prev_module_type;
                         continue;
-                    }
-                    if (strings.eqlComptime(key, "import")) {
-                        r.module_type.* = .esm;
-                    }
-                    if (strings.eqlComptime(key, "require")) {
-                        r.module_type.* = .cjs;
                     }
                     return result;
                 }
@@ -1850,13 +1862,6 @@ const slice = map.list.slice();
                 if (r.conditions.contains(map_key)) {
                     if (r.resolveTargetReverse(query, key, slice.items(.value)[@as(usize, @intCast(i))], kind)) |result| {
                         _ = &result;
-                        if (strings.eqlComptime(map_key, "import")) {
-                            r.module_type.* = .esm;
-                        } else {
-                            if (strings.eqlComptime(map_key, "require")) {
-                                r.module_type.* = .cjs;
-                            }
-                        }
                         return result;
                     }
                 }

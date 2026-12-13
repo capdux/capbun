@@ -123,6 +123,7 @@ pub struct BuildCommand {
         }
 
         this_transpiler.options.bytecode = ctx.bundler_options.bytecode;
+        this_transpiler.options.bytecode_depth = ctx.bundler_options.bytecode_depth;
         let was_renamed_from_index = false;
 
         if (ctx.bundler_options.compile) {
@@ -266,7 +267,15 @@ pub struct BuildCommand {
             this_transpiler.env.map.put("NODE_ENV", "production")?;
         }
 
-        this_transpiler.configureDefines()?;
+        this_transpiler.configureDefines() catch e => {
+            if (log.msgs.items.len > 0) {
+                log.print(Output.errorWriter()) catch {};
+            } else {
+                Output.errorWriter().print("error: {s}\n", .{@errorName(e)}) catch {};
+            }
+            Output.flush();
+            exitOrWatch(1, ctx.debug.hot_reload == .watch);
+        };
         this_transpiler.configureLinker();
 
         if (!this_transpiler.options.production) {
@@ -527,7 +536,7 @@ pub struct BuildCommand {
                 all_paths[i] = output_files[i].dest_path;
             }
 
-            const from_path = resolve_path.longestCommonPath(all_paths);
+            const from_path = if (this_transpiler.options.transform_only) "" else resolve_path.longestCommonPath(all_paths);
 
             let size_padding: usize = 0;
 

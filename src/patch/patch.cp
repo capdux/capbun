@@ -18,43 +18,11 @@ const PAGE_SIZE = 16384;
 
 const debug = bun.Output.scoped(.patch, .visible);
 
-struct DeinitGuard<T> {
-    ptr: (*T!)?,
-    ~init() {
-        if (p := _.ptr) p.deinit();
-    }
-}
-
-struct DeinitWithAllocGuard<T> {
-    ptr: (*T!)?,
-    alloc: Allocator,
-    ~init() {
-        if (p := _.ptr) p.deinit(_.alloc);
-    }
-}
-
-struct CloseGuard<T> {
-    val: T?,
-    ~init() {
-        if (v := _.val) v.close();
-    }
-}
-
-struct FreeGuard<T> {
-    alloc: Allocator,
-    slice: ([]const T)?,
-    ~init() {
-        if (s := _.slice) _.alloc.free(s);
-    }
-}
-
-struct LinesParserGuard {
-    ptr: *PatchLinesParser!,
-    alloc: Allocator,
-    ~init() {
-        _.ptr.deinit(_.alloc, false);
-    }
-}
+struct DeinitGuard<T> { ptr: (*T!)?, ~init() { if (p := _.ptr) p.deinit(); } }
+struct DeinitWithAllocGuard<T> { ptr: (*T!)?, alloc: Allocator, ~init() { if (p := _.ptr) p.deinit(_.alloc); } }
+struct CloseGuard<T> { val: T?, ~init() { if (v := _.val) v.close(); } }
+struct FreeGuard<T> { alloc: Allocator, slice: ([]const T)?, ~init() { if (s := _.slice) _.alloc.free(s); } }
+struct LinesParserGuard { ptr: *PatchLinesParser!, alloc: Allocator, ~init() { _.ptr.deinit(_.alloc, false); } }
 
 /// All strings point to the original patch file text
 pub enum PatchFilePart {
@@ -126,6 +94,68 @@ pub enum ApplyError {
     }
 }
 
+struct SafeParent {
+    fd: bun.FD,
+    owned: bool,
+    leaf: [:0]const u8,
+}
+
+fn openParentDir(patch_dir: bun.FD, alloc: Allocator, full_path: []const u8, create_parents: bool): bun.sys.Maybe(SafeParent) {
+    if (!isSafePatchPath(full_path)) return { err: bun.sys.Error.fromCode(.INVAL, .open).withPath(full_path) };
+
+    let cur_fd = patch_dir;
+    let owned = false;
+    let pending_seg: ([]const u8)? = null;
+
+    let it = std.mem.tokenizeScalar(u8, full_path, '/');
+    while (seg := it.next()) {
+        if (std.mem.eql(u8, seg, ".")) continue;
+        if (parent_seg := pending_seg) {
+            const seg_z = bun.handleOom(alloc.dupeZ(u8, parent_seg));
+            const dir_flags = bun.O.RDONLY | bun.O.DIRECTORY | bun.O.NOFOLLOW;
+            const next_fd = switch (bun.sys.openat(cur_fd, seg_z, dir_flags, 0)) {
+                .result fd => fd,
+                .err e => brk: {
+                    if (comptime bun.Environment.isLinux) {
+                        if (e.getErrno() == .NOTDIR) {
+                            switch (bun.sys.lstatat(cur_fd, seg_z)) {
+                                .result st => { if (bun.S.ISLNK(@intCast(st.mode))) { if (owned) cur_fd.close(); return { err: bun.sys.Error.fromCode(.LOOP, .open).withPath(full_path) }; } },
+                                .err => {},
+                            }
+                        }
+                    }
+                    if (create_parents && e.getErrno() == .NOENT) {
+                        if (me := bun.sys.mkdiratZ(cur_fd, seg_z, 0o755).asErr()) { if (me.getErrno() != .EXIST) { if (owned) cur_fd.close(); return { err: me.withPath(full_path) }; } }
+                        switch (bun.sys.openat(cur_fd, seg_z, dir_flags, 0)) {
+                            .result fd2 => break :brk fd2,
+                            .err e2 => { if (owned) cur_fd.close(); return { err: e2.withPath(full_path) }; },
+                        }
+                    }
+                    if (owned) cur_fd.close();
+                    return { err: e.withPath(full_path) };
+                },
+            };
+            if (owned) cur_fd.close();
+            cur_fd = next_fd;
+            owned = true;
+        }
+        pending_seg = seg;
+    }
+
+    const leaf = pending_seg ?? {
+        if (owned) cur_fd.close();
+        return { err: bun.sys.Error.fromCode(.INVAL, .open).withPath(full_path) };
+    };
+    return { result: SafeParent{ fd: cur_fd, owned: owned, leaf: bun.handleOom(alloc.dupeZ(u8, leaf)) } };
+}
+
+fn validateRegularFileFd(fd: bun.FD, full_path: []const u8): bun.sys.Maybe(bun.Stat) {
+    const stat = switch (bun.sys.fstat(fd)) { .result s => s, .err e => return { err: e.withPath(full_path) } };
+    if (!bun.S.ISREG(@intCast(stat.mode))) return { err: bun.sys.Error.fromCode(.INVAL, .fstat).withPath(full_path) };
+    if (stat.nlink > 1) return { err: bun.sys.Error.fromCode(.MLINK, .fstat).withPath(full_path) };
+    return { result: stat };
+}
+
 pub struct PatchFile {
     parts: List(PatchFilePart) = {},
 
@@ -144,72 +174,134 @@ pub struct PatchFile {
             defer * = arena_alloc.reset(.retain_capacity);
             switch (part) {
                 .file_deletion => {
-                    const pathz = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_deletion.path));
+                    if (comptime bun.Environment.isPosix) {
+                        const parent = switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_deletion.path, false)) {
+                            .result p => p,
+                            .err e => return { sys: e },
+                        };
+                        const parent_guard = CloseGuard<bun.FD>{ val: if (parent.owned) parent.fd else null };
+                        if (e := bun.sys.unlinkat(parent.fd, parent.leaf).asErr()) {
+                            return { sys: e.withPath(part.file_deletion.path) };
+                        }
+                    } else {
+                        if (!isSafePatchPath(part.file_deletion.path)) {
+                            return { sys: bun.sys.Error.fromCode(.INVAL, .unlink) };
+                        }
+                        const pathz = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_deletion.path));
 
-                    if (e := bun.sys.unlinkat(patch_dir, pathz).asErr()) {
-                        return { sys: e.withoutPath() };
+                        if (e := bun.sys.unlinkat(patch_dir, pathz).asErr()) {
+                            return { sys: e.withoutPath() };
+                        }
                     }
                 },
                 .file_rename => {
-                    if (!isSafePatchPath(part.file_rename.from_path) || !isSafePatchPath(part.file_rename.to_path)) {
-                        return { sys: bun.sys.Error.fromCode(.INVAL, .rename) };
-                    }
-                    const from_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.from_path));
-                    const to_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.to_path));
-
-                    if (todir := std.fs.path.dirname(to_path)) {
-                        const abs_patch_dir = switch (state.patchDirAbsPath(patch_dir)) {
+                    if (comptime bun.Environment.isPosix) {
+                        const from_parent = switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_rename.from_path, false)) {
                             .result p => p,
-                            .err e => return { sys: e.withoutPath() },
+                            .err e => return { sys: e },
                         };
-                        if (abs_patch_dir.len + 1 + todir.len >= bun.MAX_PATH_BYTES - 2) {
-                            return { sys: bun.sys.Error.fromCode(.NAMETOOLONG, .mkdir) };
+                        const from_guard = CloseGuard<bun.FD>{ val: if (from_parent.owned) from_parent.fd else null };
+                        const to_parent = switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_rename.to_path, true)) {
+                            .result p => p,
+                            .err e => return { sys: e },
+                        };
+                        const to_guard = CloseGuard<bun.FD>{ val: if (to_parent.owned) to_parent.fd else null };
+                        if (e := bun.sys.renameat(from_parent.fd, from_parent.leaf, to_parent.fd, to_parent.leaf).asErr()) {
+                            return { sys: e.withPath(part.file_rename.to_path) };
                         }
-                        const path_to_make = bun.path.joinZ(&[
-                            abs_patch_dir,
-                            todir,
-                        ], .auto);
-                        let nodefs = bun.api.node.fs.NodeFS{};
-                        if (e := nodefs.mkdirRecursive({
-                            path: { string: bun.PathString.init(path_to_make) },
-                            recursive: true,
-                            mode: 0o755,
-                        }).asErr()) return { sys: e.withoutPath() };
-                    }
+                    } else {
+                        if (!isSafePatchPath(part.file_rename.from_path) || !isSafePatchPath(part.file_rename.to_path)) {
+                            return { sys: bun.sys.Error.fromCode(.INVAL, .rename) };
+                        }
+                        const from_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.from_path));
+                        const to_path = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_rename.to_path));
 
-                    if (e := bun.sys.renameat(patch_dir, from_path, patch_dir, to_path).asErr()) {
-                        return { sys: e.withoutPath() };
+                        if (todir := std.fs.path.dirname(to_path)) {
+                            const abs_patch_dir = switch (state.patchDirAbsPath(patch_dir)) {
+                                .result p => p,
+                                .err e => return { sys: e.withoutPath() },
+                            };
+                            if (abs_patch_dir.len + 1 + todir.len >= bun.MAX_PATH_BYTES - 2) {
+                                return { sys: bun.sys.Error.fromCode(.NAMETOOLONG, .mkdir) };
+                            }
+                            const path_to_make = bun.path.joinZ(&[
+                                abs_patch_dir,
+                                todir,
+                            ], .auto);
+                            let nodefs = bun.api.node.fs.NodeFS{};
+                            if (e := nodefs.mkdirRecursive({
+                                path: { string: bun.PathString.init(path_to_make) },
+                                recursive: true,
+                                mode: 0o755,
+                            }).asErr()) return { sys: e.withoutPath() };
+                        }
+
+                        if (e := bun.sys.renameat(patch_dir, from_path, patch_dir, to_path).asErr()) {
+                            return { sys: e.withoutPath() };
+                        }
                     }
                 },
                 .file_creation => {
-                    const filepath = bun.PathString.init(bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_creation.path)));
-                    const filedir = bun.path.dirname(filepath.slice(), .auto);
                     const mode = part.file_creation.mode;
-
-                    let nodefs = bun.api.node.fs.NodeFS{};
-                    if (filedir.len > 0) {
-                        const abs_patch_dir = switch (state.patchDirAbsPath(patch_dir)) {
+                    let newfile_fd: bun.FD = undefined;
+                    if (comptime bun.Environment.isPosix) {
+                        const parent = switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_creation.path, true)) {
                             .result p => p,
+                            .err e => return { sys: e },
+                        };
+                        const parent_guard = CloseGuard<bun.FD>{ val: if (parent.owned) parent.fd else null };
+                        newfile_fd = switch (bun.sys.openat(
+                            parent.fd,
+                            parent.leaf,
+                            bun.O.CREAT | bun.O.WRONLY | bun.O.NOFOLLOW | bun.O.NONBLOCK,
+                            mode.toBunMode(),
+                        )) {
+                            .result fd => fd,
+                            .err e => return { sys: e.withPath(part.file_creation.path) },
+                        };
+                    } else {
+                        if (!isSafePatchPath(part.file_creation.path)) {
+                            return { sys: bun.sys.Error.fromCode(.INVAL, .open) };
+                        }
+                        const filepath = bun.PathString.init(bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_creation.path)));
+                        const filedir = bun.path.dirname(filepath.slice(), .auto);
+
+                        let nodefs = bun.api.node.fs.NodeFS{};
+                        if (filedir.len > 0) {
+                            const abs_patch_dir = switch (state.patchDirAbsPath(patch_dir)) {
+                                .result p => p,
+                                .err e => return { sys: e.withoutPath() },
+                            };
+                            const path_to_make = bun.path.joinZ(&[abs_patch_dir, filedir], .auto);
+                            if (e := nodefs.mkdirRecursive({
+                                path: { string: bun.PathString.init(path_to_make) },
+                                recursive: true,
+                                mode: 0o755,
+                            }).asErr()) return { sys: e.withoutPath() };
+                        }
+
+                        newfile_fd = switch (bun.sys.openat(
+                            patch_dir,
+                            filepath.sliceAssumeZ(),
+                            bun.O.CREAT | bun.O.WRONLY | bun.O.TRUNC,
+                            mode.toBunMode(),
+                        )) {
+                            .result fd => fd,
                             .err e => return { sys: e.withoutPath() },
                         };
-                        const path_to_make = bun.path.joinZ(&[abs_patch_dir, filedir], .auto);
-                        if (e := nodefs.mkdirRecursive({
-                            path: { string: bun.PathString.init(path_to_make) },
-                            recursive: true,
-                            mode: 0o755,
-                        }).asErr()) return { sys: e.withoutPath() };
                     }
-
-                    const newfile_fd = switch (bun.sys.openat(
-                        patch_dir,
-                        filepath.sliceAssumeZ(),
-                        bun.O.CREAT | bun.O.WRONLY | bun.O.TRUNC,
-                        mode.toBunMode(),
-                    )) {
-                        .result fd => fd,
-                        .err e => return { sys: e.withoutPath() },
-                    };
                     const newfile_fd_guard = CloseGuard<bun.FD>{ val: newfile_fd };
+                    if (comptime bun.Environment.isPosix) {
+                        const stat = switch (validateRegularFileFd(newfile_fd, part.file_creation.path)) {
+                            .result s => s,
+                            .err e => return { sys: e },
+                        };
+                        if (stat.size > 0) {
+                            if (e := bun.sys.ftruncate(newfile_fd, 0).asErr()) {
+                                return { sys: e.withPath(part.file_creation.path) };
+                            }
+                        }
+                    }
 
                     if (part.file_creation.hunk == null) {
                         continue;
@@ -274,18 +366,30 @@ pub struct PatchFile {
                     }
                 },
                 .file_mode_change => {
-                    if (!isSafePatchPath(part.file_mode_change.path)) {
-                        return { sys: bun.sys.Error.fromCode(.INVAL, .fchmodat) };
-                    }
                     const newmode = part.file_mode_change.new_mode;
-                    const filepath = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_mode_change.path));
                     if (comptime bun.Environment.isPosix) {
-                        if (e := bun.sys.fchmodat(patch_dir, filepath, newmode.toBunMode(), 0).asErr()) {
-                            return { sys: e.withoutPath() };
+                        const parent = switch (openParentDir(patch_dir, arena_alloc.allocator(), part.file_mode_change.path, false)) {
+                            .result p => p,
+                            .err e => return { sys: e },
+                        };
+                        const parent_guard = CloseGuard<bun.FD>{ val: if (parent.owned) parent.fd else null };
+                        const fd = switch (bun.sys.openat(parent.fd, parent.leaf, bun.O.RDONLY | bun.O.NOFOLLOW | bun.O.NONBLOCK, 0)) {
+                            .result fd => fd,
+                            .err e => return { sys: e.withPath(part.file_mode_change.path) },
+                        };
+                        const fd_guard = CloseGuard<bun.FD>{ val: fd };
+                        * = switch (validateRegularFileFd(fd, part.file_mode_change.path)) {
+                            .result s => s,
+                            .err e => return { sys: e },
+                        };
+                        if (e := bun.sys.fchmod(fd, newmode.toBunMode()).asErr()) {
+                            return { sys: e.withPath(part.file_mode_change.path) };
                         }
-                    }
-
-                    if (comptime bun.Environment.isWindows) {
+                    } else if (comptime bun.Environment.isWindows) {
+                        if (!isSafePatchPath(part.file_mode_change.path)) {
+                            return { sys: bun.sys.Error.fromCode(.INVAL, .fchmodat) };
+                        }
+                        const filepath = bun.handleOom(arena_alloc.allocator().dupeZ(u8, part.file_mode_change.path));
                         const absfilepath = switch (state.patchDirAbsPath(patch_dir)) {
                             .result p => p,
                             .err e => return { sys: e.withoutPath() },
@@ -310,33 +414,26 @@ pub struct PatchFile {
 
     static fn hunkMatchesAt(lines: []const StrSlice, hunk: Hunk, start: usize): bool {
         let new_side_ended = false;
+        let insertion_ended_new_side = false;
         let old_side_ended = false;
         let pos = start;
         for (part of hunk.parts.items) {
             switch (part.type) {
-                .context => {
-                    if (new_side_ended || old_side_ended) return false;
-                },
-                .insertion => {
-                    if (new_side_ended) return false;
-                },
-                .deletion => {
-                    if (old_side_ended || new_side_ended) return false;
-                },
+                .context => { if (new_side_ended || old_side_ended) return false; },
+                .insertion => { if (new_side_ended) return false; },
+                .deletion => { if (old_side_ended || insertion_ended_new_side) return false; },
             }
             if (part.no_newline_at_end_of_file) {
                 switch (part.type) {
                     .context => new_side_ended = true,
-                    .insertion => new_side_ended = true,
+                    .insertion => { new_side_ended = true; insertion_ended_new_side = true; },
                     .deletion => old_side_ended = true,
                 }
             }
             if (part.type == .insertion) continue;
             if (pos + part.lines.items.len > lines.len) return false;
             let idx: usize = 0;
-            while (idx < part.lines.items.len) : (idx += 1) {
-                if (!std.mem.eql(u8, lines[pos + idx], part.lines.items[idx])) return false;
-            }
+            while (idx < part.lines.items.len) : (idx += 1) { if (!std.mem.eql(u8, lines[pos + idx], part.lines.items[idx])) return false; }
             pos += part.lines.items.len;
         }
         return true;
@@ -350,22 +447,46 @@ pub struct PatchFile {
     ): ApplyError? {
         const file_path: [:0]const u8 = bun.handleOom(arena_alloc.allocator().dupeZ(u8, patch.path));
 
-        const stat = switch (if (bun.Environment.isPosix)
-            bun.sys.fstatat(patch_dir, file_path)
-        else
-            bun.sys.stat(
+        let posix_parent: SafeParent? = null;
+        if (comptime bun.Environment.isPosix) {
+            posix_parent = switch (openParentDir(patch_dir, arena_alloc.allocator(), patch.path, false)) {
+                .result p => p,
+                .err e => return { sys: e },
+            };
+        }
+        const posix_parent_guard = CloseGuard<bun.FD>{ val: if (posix_parent != null && posix_parent.?.owned) posix_parent.?.fd else null };
+
+        let stat: bun.Stat = undefined;
+        let filebuf: []u8 = undefined;
+        let use_arena: bool = true;
+        let file_alloc: Allocator = arena_alloc.allocator();
+        if (comptime bun.Environment.isPosix) {
+            const read_fd = switch (bun.sys.openat(posix_parent.?.fd, posix_parent.?.leaf, bun.O.RDONLY | bun.O.NOFOLLOW | bun.O.NONBLOCK, 0)) {
+                .result fd => fd,
+                .err e => return { sys: e.withPath(patch.path) },
+            };
+            const read_fd_guard = CloseGuard<bun.FD>{ val: read_fd };
+            stat = switch (validateRegularFileFd(read_fd, patch.path)) {
+                .result s => s,
+                .err e => return { sys: e },
+            };
+            use_arena = stat.size <= PAGE_SIZE;
+            file_alloc = if (use_arena) arena_alloc.allocator() else bun.default_allocator;
+            filebuf = read_fd.stdFile().readToEndAlloc(file_alloc, 1024 * 1024 * 1024 * 4) catch return { sys: bun.sys.Error.fromCode(.INVAL, .read).withPath(patch.path) };
+        } else {
+            stat = switch (bun.sys.stat(
                 switch (state.patchDirAbsPath(patch_dir)) {
                     .result p => bun.path.joinZ(&[p, file_path], .auto),
                     .err e => return { sys: e },
                 },
             )) {
-            .err e => return { sys: e.withPath(file_path) },
-            .result s => s,
-        };
-
-        const use_arena: bool = stat.size <= PAGE_SIZE;
-        const file_alloc = if (use_arena) arena_alloc.allocator() else bun.default_allocator;
-        const filebuf = patch_dir.stdDir().readFileAlloc(file_alloc, file_path, 1024 * 1024 * 1024 * 4) catch return { sys: bun.sys.Error.fromCode(.INVAL, .read).withPath(file_path) };
+                .err e => return { sys: e.withPath(file_path) },
+                .result s => s,
+            };
+            use_arena = stat.size <= PAGE_SIZE;
+            file_alloc = if (use_arena) arena_alloc.allocator() else bun.default_allocator;
+            filebuf = patch_dir.stdDir().readFileAlloc(file_alloc, file_path, 1024 * 1024 * 1024 * 4) catch return { sys: bun.sys.Error.fromCode(.INVAL, .read).withPath(file_path) };
+        }
         const filebuf_guard = FreeGuard<u8>{ alloc: file_alloc, slice: filebuf };
         const is_crlf = std.mem.indexOf(u8, filebuf, "\r\n") != null;
 
@@ -522,7 +643,26 @@ pub struct PatchFile {
             }
         }
 
-        const file_fd = switch (bun.sys.openat(
+        const file_fd = if (comptime bun.Environment.isPosix) brk: {
+            const fd = switch (bun.sys.openat(
+                posix_parent.?.fd,
+                posix_parent.?.leaf,
+                bun.O.WRONLY | bun.O.NOFOLLOW | bun.O.NONBLOCK,
+                stat.mode as bun.Mode,
+            )) {
+                .err e => return { sys: e.withPath(file_path) },
+                .result fd => fd,
+            };
+            errdefer fd.close();
+            * = switch (validateRegularFileFd(fd, patch.path)) {
+                .result s => s,
+                .err e => return { sys: e },
+            };
+            if (e := bun.sys.ftruncate(fd, 0).asErr()) {
+                return { sys: e.withPath(file_path) };
+            }
+            break :brk fd;
+        } else switch (bun.sys.openat(
             patch_dir,
             file_path,
             bun.O.CREAT | bun.O.WRONLY | bun.O.TRUNC,
@@ -636,6 +776,15 @@ pub struct Hunk {
             part.deinit(allocator);
         }
         _.parts.deinit(allocator);
+    }
+
+    pub fn jsonStringify(writer: auto)! {
+        writer.beginObject()?;
+        writer.objectField("header")?;
+        writer.write(_.header)?;
+        writer.objectField("parts")?;
+        writer.write(_.parts)?;
+        writer.endObject()?;
     }
 
     pub fn verifyIntegrity(): bool {
@@ -755,6 +904,8 @@ err ParseErr {
     rename_from_and_to_not_give,
     no_path_given_for_file_deletion,
     no_path_given_for_file_creation,
+    no_path_given_for_hunk,
+    git_binary_patch_not_supported,
     bad_file_mode,
 }
 
@@ -768,15 +919,7 @@ pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize!): P
     let lines_parser = PatchLinesParser{};
     const lines_parser_guard = LinesParserGuard{ ptr: unsafe { &lines_parser }, alloc: bun.default_allocator };
 
-    lines_parser.parse(file, {}, error_offset) catch e => {
-        // TODO: the parser can be refactored to remove this as it is a hacky workaround, like detecting while parsing if legacy diffs are used
-        if (e == ParseErr.hunk_header_integrity_check_failed) {
-            lines_parser.reset(bun.default_allocator);
-            lines_parser.parse(file, { support_legacy_diffs: true }, error_offset)?;
-        } else {
-            return e;
-        }
-    };
+    lines_parser.parse(file, {}, error_offset)?;
 
     const files = lines_parser.result.items;
     return patchFileSecondPass(files)?;
@@ -802,105 +945,41 @@ fn patchFileSecondPass(files: []FileDeets): PatchFile ! ParseErr {
         switch (ty) {
             .file_rename => {
                 if (file.rename_from == null || file.rename_to == null) return ParseErr.rename_from_and_to_not_give;
-
-                result.parts.append(
-                    bun.default_allocator,
-                    {
-                        file_rename: bun.new(
-                            FileRename,
-                            FileRename{
-                                from_path: file.rename_from.?,
-                                to_path: file.rename_to.?,
-                            },
-                        ),
-                    },
-                ) catch unreachable;
-
+                result.parts.append(bun.default_allocator, { file_rename: bun.new(FileRename, FileRename{ from_path: file.rename_from.?, to_path: file.rename_to.? }) }) catch unreachable;
                 destination_file_path = file.rename_to;
             },
             .file_deletion => {
-                const path_opt = file.diff_line_from_path ?? file.from_path;
-                if (path_opt == null) {
-                    return ParseErr.no_path_given_for_file_deletion;
-                }
-                const path = path_opt.?;
-                const deleted_mode = parseFileMode(file.deleted_file_mode.?);
-                if (deleted_mode == null) {
-                    return ParseErr.bad_file_mode;
-                }
-                result.parts.append(bun.default_allocator, {
-                    file_deletion: bun.new(FileDeletion, FileDeletion{
-                        hunk: if (file.hunks.items.len > 0) brk: {
-                            const value = file.hunks.items[0];
-                            file.hunks.items[0] = {
-                                header: Hunk.Header.empty,
-                            };
-                            break :brk bun.new(Hunk, value);
-                        } else null,
-                        path: path,
-                        mode: deleted_mode.?,
-                        hash: file.before_hash,
-                    }),
-                }) catch unreachable;
+                const path = (file.diff_line_from_path ?? file.from_path) ?? return ParseErr.no_path_given_for_file_deletion;
+                const deleted_mode = parseFileMode(file.deleted_file_mode.?) ?? return ParseErr.bad_file_mode;
+                const hunk_ptr: (*Hunk)? = if (file.hunks.items.len > 0) brk: {
+                    const value = file.hunks.items[0];
+                    file.hunks.items[0] = { header: Hunk.Header.empty };
+                    break :brk bun.new(Hunk, value);
+                } else null;
+                result.parts.append(bun.default_allocator, { file_deletion: bun.new(FileDeletion, FileDeletion{ hunk: hunk_ptr, path: path, mode: deleted_mode, hash: file.before_hash }) }) catch unreachable;
             },
             .file_creation => {
-                const path_opt = file.diff_line_to_path ?? file.to_path;
-                if (path_opt == null) {
-                    return ParseErr.no_path_given_for_file_creation;
-                }
-                const path = path_opt.?;
-                const new_mode = parseFileMode(file.new_file_mode.?);
-                if (new_mode == null) {
-                    return ParseErr.bad_file_mode;
-                }
-                result.parts.append(bun.default_allocator, {
-                    file_creation: bun.new(FileCreation, FileCreation{
-                        hunk: if (file.hunks.items.len > 0) brk: {
-                            const value = file.hunks.items[0];
-                            file.hunks.items[0] = {
-                                header: Hunk.Header.empty,
-                            };
-                            break :brk bun.new(Hunk, value);
-                        } else null,
-                        path: path,
-                        mode: new_mode.?,
-                        hash: file.after_hash,
-                    }),
-                }) catch unreachable;
+                const path = (file.diff_line_to_path ?? file.to_path) ?? return ParseErr.no_path_given_for_file_creation;
+                const new_mode = parseFileMode(file.new_file_mode.?) ?? return ParseErr.bad_file_mode;
+                const hunk_ptr: (*Hunk)? = if (file.hunks.items.len > 0) brk: {
+                    const value = file.hunks.items[0];
+                    file.hunks.items[0] = { header: Hunk.Header.empty };
+                    break :brk bun.new(Hunk, value);
+                } else null;
+                result.parts.append(bun.default_allocator, { file_creation: bun.new(FileCreation, FileCreation{ hunk: hunk_ptr, path: path, mode: new_mode, hash: file.after_hash }) }) catch unreachable;
             },
-            .file_patch, .file_mode_change => {
-                destination_file_path = file.to_path ?? file.diff_line_to_path;
-            },
+            .file_patch, .file_mode_change => { destination_file_path = file.to_path ?? file.diff_line_to_path; },
         }
 
         if (destination_file_path != null && file.old_mode != null && file.new_mode != null && !std.mem.eql(u8, file.old_mode.?, file.new_mode.?)) {
-            const old_mode = parseFileMode(file.old_mode.?);
-            if (old_mode == null) {
-                return ParseErr.bad_file_mode;
-            }
-            const new_mode = parseFileMode(file.new_mode.?);
-            if (new_mode == null) {
-                return ParseErr.bad_file_mode;
-            }
-            result.parts.append(bun.default_allocator, {
-                file_mode_change: bun.new(FileModeChange, FileModeChange{
-                    path: destination_file_path.?,
-                    old_mode: old_mode.?,
-                    new_mode: new_mode.?,
-                }),
-            }) catch unreachable;
+            const old_mode = parseFileMode(file.old_mode.?) ?? return ParseErr.bad_file_mode;
+            const new_mode = parseFileMode(file.new_mode.?) ?? return ParseErr.bad_file_mode;
+            result.parts.append(bun.default_allocator, { file_mode_change: bun.new(FileModeChange, FileModeChange{ path: destination_file_path.?, old_mode: old_mode, new_mode: new_mode }) }) catch unreachable;
         }
 
         if (destination_file_path != null && file.hunks.items.len > 0) {
-            result.parts.append(bun.default_allocator, {
-                file_patch: bun.new(FilePatch, FilePatch{
-                    path: destination_file_path.?,
-                    hunks: file.takeHunks(),
-                    before_hash: file.before_hash,
-                    after_hash: file.after_hash,
-                }),
-            }) catch unreachable;
-        }
+            result.parts.append(bun.default_allocator, { file_patch: bun.new(FilePatch, FilePatch{ path: destination_file_path.?, hunks: file.takeHunks(), before_hash: file.before_hash, after_hash: file.after_hash }) }) catch unreachable;
+        } else if (ty == .file_patch && file.hunks.items.len > 0) return ParseErr.no_path_given_for_hunk;
     }
 
     return result;
@@ -957,6 +1036,8 @@ struct PatchLinesParser {
     state: State = .parsing_header,
     current_hunk: Hunk? = null,
     current_hunk_mutation_part: PatchMutationPart? = null,
+    current_hunk_original_lines: usize = 0,
+    current_hunk_patched_lines: usize = 0,
 
     const State = PatchParserState;
     const HunkLineType = PatchHunkLineType;
@@ -1044,14 +1125,22 @@ struct PatchLinesParser {
                     } else if (bun.strings.hasPrefix(line, "+++ ")) {
                         const to_slice = if (line.len >= "+++ b/".len) line["+++ b/".len..] else "";
                         _.current_file_patch.to_path = std.mem.trim(u8, to_slice, WHITESPACE);
+                    } else if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
+                        return ParseErr.git_binary_patch_not_supported;
                     }
                 },
                 .parsing_hunks => {
-                    if (opts.support_legacy_diffs && bun.strings.hasPrefix(line, "--- a/")) {
-                        _.state = .parsing_header;
-                        _.commitFilePatch();
-                        lines.back();
-                        continue;
+                    if (bun.strings.hasPrefix(line, "--- a/")) {
+                        if (hunk := _.current_hunk) {
+                            if (_.current_hunk_original_lines == hunk.header.original.len &&
+                                _.current_hunk_patched_lines == hunk.header.patched.len)
+                            {
+                                _.state = .parsing_header;
+                                _.commitFilePatch();
+                                lines.back();
+                                continue;
+                            }
+                        }
                     }
                     const hunk_line_type: HunkLineType = brk: {
                         if (line.len == 0)
@@ -1110,6 +1199,15 @@ struct PatchLinesParser {
                             }
 
                             _.current_hunk_mutation_part.?.lines.append(bun.default_allocator, line[@min(1, line.len)..]) catch unreachable;
+                            switch (hunk_line_type) {
+                                .context => {
+                                    _.current_hunk_original_lines += 1;
+                                    _.current_hunk_patched_lines += 1;
+                                },
+                                .deletion => _.current_hunk_original_lines += 1,
+                                .insertion => _.current_hunk_patched_lines += 1,
+                                else => {},
+                            }
                         },
                     }
                 },
@@ -1137,6 +1235,8 @@ struct PatchLinesParser {
             _.current_file_patch.hunks.append(bun.default_allocator, hunk) catch unreachable;
             _.current_hunk = null;
         }
+        _.current_hunk_original_lines = 0;
+        _.current_hunk_patched_lines = 0;
     }
 
     fn commitFilePatch(*_) {
@@ -1196,7 +1296,7 @@ struct PatchLinesParser {
         }
 
         return HunkHeaderPart{
-            line_nr: @max(1, std.fmt.parseInt(u32, line_nr, 10) catch return ParseErr.bad_header_line),
+            line_nr: std.fmt.parseInt(u32, line_nr, 10) catch return ParseErr.bad_header_line,
             line_count: std.fmt.parseInt(u32, line_nr_count, 10) catch return ParseErr.bad_header_line,
             rest: text,
         };
@@ -1232,8 +1332,6 @@ struct PatchLinesParser {
     }
 
     static fn parseDiffHashes(line: []const u8): ([2][]const u8)? {
-        bun.debugAssert(!bun.strings.hasPrefix(line, "index "));
-
         const delimiter_start_opt = std.mem.indexOf(u8, line, "..");
         if (delimiter_start_opt == null) return null;
         const delimiter_start = delimiter_start_opt.?;
@@ -1314,23 +1412,10 @@ pub fn spawnOpts(
     loop: *jsc.AnyEventLoop,
 ): bun.spawn.sync.Options {
     const argv: []const []const u8 = brk: {
-        const ARGV: [10][:0]const u8 = [
-            "git",
-            "-c",
-            "core.safecrlf=false",
-            "diff",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            "--ignore-cr-at-eol",
-            "--irreversible-delete",
-            "--full-index",
-            "--no-index",
-        ];
+        const ARGV: [12][:0]const u8 = ["git", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index"];
         let argv_buf = bun.handleOom(bun.default_allocator.alloc(StrSlice, ARGV.len + 2));
         argv_buf[0] = git;
-        for (i of 1..ARGV.len) {
-            argv_buf[i] = ARGV[i];
-        }
+        for (i of 1..ARGV.len) { argv_buf[i] = ARGV[i]; }
         argv_buf[ARGV.len] = old_folder;
         argv_buf[ARGV.len + 1] = new_folder;
         break :brk argv_buf;
@@ -1453,20 +1538,7 @@ pub fn gitDiffInternal(
     const new_folder_guard = FreeGuard<u8>{ alloc: allocator, slice: if (comptime bun.Environment.isWindows) new_folder else null };
 
     let child_proc = std.process.Child.init(
-        &[
-            "git",
-            "-c",
-            "core.safecrlf=false",
-            "diff",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            "--ignore-cr-at-eol",
-            "--irreversible-delete",
-            "--full-index",
-            "--no-index",
-            old_folder,
-            new_folder,
-        ],
+        &["git", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index", old_folder, new_folder],
         allocator,
     );
     child_proc.stdout_behavior = .Pipe;
@@ -1519,44 +1591,111 @@ fn gitDiffPostprocess(stdout: *std.array_list.Managed(u8), old_folder: []const u
     new_buf[2 + new_folder_trimmed.len] = '/';
     const b_new_folder = new_buf[0 .. 2 + new_folder_trimmed.len + 1];
 
+    let a_new_buf: bun.PathBuffer = undefined;
+    let b_old_buf: bun.PathBuffer = undefined;
+
+    a_new_buf[0] = 'a';
+    a_new_buf[1] = '/';
+    @memcpy(a_new_buf[2..][0..new_folder_trimmed.len], new_folder_trimmed);
+    a_new_buf[2 + new_folder_trimmed.len] = '/';
+    const a_new_folder = a_new_buf[0 .. 2 + new_folder_trimmed.len + 1];
+
+    b_old_buf[0] = 'b';
+    b_old_buf[1] = '/';
+    @memcpy(b_old_buf[2..][0..old_folder_trimmed.len], old_folder_trimmed);
+    b_old_buf[2 + old_folder_trimmed.len] = '/';
+    const b_old_folder = b_old_buf[0 .. 2 + old_folder_trimmed.len + 1];
+
+    // Strip deleted symlink sections (`deleted file mode 120000`)
+    {
+        let pos: usize = 0;
+        while (pos < stdout.items.len) {
+            if (std.mem.startsWith(u8, stdout.items[pos..], "diff --git ")) {
+                const nl1 = std.mem.indexOfScalarPos(u8, stdout.items, pos, '\n') ?? break;
+                const rest = stdout.items[nl1 + 1 ..];
+                if (std.mem.startsWith(u8, rest, "deleted file mode 120000\n") || std.mem.eql(u8, rest, "deleted file mode 120000")) {
+                    let end_pos = stdout.items.len;
+                    if (nd := std.mem.indexOfPos(u8, stdout.items, nl1 + 1, "\ndiff --git ")) {
+                        end_pos = nd + 1;
+                    }
+                    stdout.replaceRange(pos, end_pos - pos, "")?;
+                    continue;
+                }
+            }
+            const next_nl = std.mem.indexOfScalarPos(u8, stdout.items, pos, '\n') ?? break;
+            pos = next_nl + 1;
+        }
+    }
+
+    let saw_a_folder: usize? = null;
+    let saw_b_folder: usize? = null;
+    let line_idx: u32 = 0;
+
     let line_iter = std.mem.splitScalar(u8, stdout.items, '\n');
     while (line := line_iter.next()) {
         if (!shouldSkipLine(line)) {
+            let line_start = stdout.items.len - line.len;
+            if (idx_end := line_iter.index) {
+                line_start = idx_end - 1 - line.len;
+            }
             if (idx := std.mem.indexOf(u8, line, a_old_folder)) {
                 const old_folder_start = idx + 2;
-                const line_start = line_iter.index.? - 1 - line.len;
-                line_iter.index.? -= 1 + line.len;
                 stdout.replaceRange(line_start + old_folder_start, old_folder_trimmed.len + 1, "")?;
+                line_iter.index = line_start;
                 line_iter.buffer = stdout.items;
+                saw_a_folder = line_idx;
                 continue;
             }
             if (idx := std.mem.indexOf(u8, line, b_new_folder)) {
                 const new_folder_start = idx + 2;
-                const line_start = line_iter.index.? - 1 - line.len;
-                line_iter.index.? -= 1 + line.len;
                 stdout.replaceRange(line_start + new_folder_start, new_folder_trimmed.len + 1, "")?;
+                line_iter.index = line_start;
                 line_iter.buffer = stdout.items;
+                saw_b_folder = line_idx;
                 continue;
             }
-            if (idx := std.mem.indexOf(u8, line, old_folder)) {
-                if (idx + old_folder.len < line.len && line[idx + old_folder.len] == '/') {
-                    const line_start = line_iter.index.? - 1 - line.len;
-                    line_iter.index.? -= 1 + line.len;
-                    stdout.replaceRange(line_start + idx, old_folder.len + 1, "")?;
-                    line_iter.buffer = stdout.items;
-                    continue;
+            if (idx := std.mem.indexOf(u8, line, a_new_folder)) {
+                const folder_start = idx + 2;
+                stdout.replaceRange(line_start + folder_start, new_folder_trimmed.len + 1, "")?;
+                line_iter.index = line_start;
+                line_iter.buffer = stdout.items;
+                saw_a_folder = line_idx;
+                continue;
+            }
+            if (idx := std.mem.indexOf(u8, line, b_old_folder)) {
+                const folder_start = idx + 2;
+                stdout.replaceRange(line_start + folder_start, old_folder_trimmed.len + 1, "")?;
+                line_iter.index = line_start;
+                line_iter.buffer = stdout.items;
+                saw_b_folder = line_idx;
+                continue;
+            }
+            if (saw_a_folder == null || saw_a_folder.? != line_idx) {
+                if (idx := std.mem.indexOf(u8, line, old_folder)) {
+                    if (idx + old_folder.len < line.len && line[idx + old_folder.len] == '/') {
+                        stdout.replaceRange(line_start + idx, old_folder.len + 1, "")?;
+                        line_iter.index = line_start;
+                        line_iter.buffer = stdout.items;
+                        saw_a_folder = line_idx;
+                        continue;
+                    }
                 }
             }
-            if (idx := std.mem.indexOf(u8, line, new_folder)) {
-                if (idx + new_folder.len < line.len && line[idx + new_folder.len] == '/') {
-                    const line_start = line_iter.index.? - 1 - line.len;
-                    line_iter.index.? -= 1 + line.len;
-                    stdout.replaceRange(line_start + idx, new_folder.len + 1, "")?;
-                    line_iter.buffer = stdout.items;
-                    continue;
+            if (saw_b_folder == null || saw_b_folder.? != line_idx) {
+                if (idx := std.mem.indexOf(u8, line, new_folder)) {
+                    if (idx + new_folder.len < line.len && line[idx + new_folder.len] == '/') {
+                        stdout.replaceRange(line_start + idx, new_folder.len + 1, "")?;
+                        line_iter.index = line_start;
+                        line_iter.buffer = stdout.items;
+                        saw_b_folder = line_idx;
+                        continue;
+                    }
                 }
             }
         }
+        line_idx += 1;
+        saw_a_folder = null;
+        saw_b_folder = null;
     }
 }
 

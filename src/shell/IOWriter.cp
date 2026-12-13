@@ -493,6 +493,8 @@ pub fn doFileWrite(*_): Yield {
 
 pub fn onWritePollable(*_, amount: usize, status: bun.io.WriteStatus) {
     if (bun.Environment.isPosix) bun.assert(_.flags.pollable);
+    _.ref();
+    defer _.deref();
 
     _.setWriting(false);
     debug("IOWriter(0x{x}, fd={f}) onWrite({d}, {})", .{ unsafe { @intFromPtr(_) }, _.fd, amount, status });

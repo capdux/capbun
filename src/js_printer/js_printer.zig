@@ -987,6 +987,22 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
 .utf16 => 1,
 });
             const clamped_width = @min((if (comptime @typeInfo(@TypeOf(width)) == .@"enum") cp_cast_int(usize, @intFromEnum(width)) else cp_cast_int(usize, width)), (n -| i));
+            if (comptime (encoding == .utf8)) {
+                if ((text[@as(usize, @intCast(i))] >= 128)) {
+                    const is_valid_utf8_or_wtf8 = ((width > 1) and (clamped_width == width));
+                    const decoded: i32 = (if (is_valid_utf8_or_wtf8) strings.decodeWTF8RuneT((&(switch (clamped_width) {
+2 => ((text[i..][0..2]).* ++ .{ 0, 0 }),
+3 => ((text[i..][0..3]).* ++ .{ 0 }),
+4 => (text[i..][0..4]).*,
+else => unreachable,
+})), width, i32, 0) else 0);
+                    if ((decoded == 0)) {
+                        _ = try writer.writeAll("\\ufffd");
+                        i = (i + 1);
+                        continue;
+                    }
+                }
+            }
             const c = (switch (encoding) {
 .utf8 => strings.decodeWTF8RuneT((&(switch (clamped_width) {
 1 => .{ text[@as(usize, @intCast(i))], 0, 0, 0 },
@@ -1202,6 +1218,9 @@ pub fn NewPrinter(comptime ascii_only: bool, comptime Writer: type, comptime rew
     temporary_bindings: std.ArrayListUnmanaged(B.Property) = .{},
     binary_expression_stack: std.array_list.Managed(BinaryExpressionVisitorStruct) = undefined,
     was_lazy_export: bool = false,
+    stack_check: ?bun.StackCheck = null,
+    depth: u32 = 0,
+    stack_overflow: bool = false,
     module_info: if (may_have_module_info) ?*analyze_transpiled_module.ModuleInfo else void = (if (may_have_module_info) null else ({
 })),
 
@@ -2173,16 +2192,25 @@ else => {
                         _ = p.print("(");
                     }
                 }
-                if (p.options.require_ref) |sym_ref| {
-                    _ = &sym_ref;
-                    _ = p.printSymbol(sym_ref);
+                if (record.flags.imports_chunk) {
+                    _ = p.print("import.meta.require");
                 } else {
-                    _ = p.print("require");
+                    if (p.options.require_ref) |sym_ref| {
+                        _ = &sym_ref;
+                        _ = p.printSymbol(sym_ref);
+                    } else {
+                        _ = p.print("require");
+                    }
                 }
                 _ = p.print("(");
                 _ = p.printImportRecordPath(record);
                 _ = p.print(")");
                 if (wrap_with_to_esm) {
+                    if ((p.options.input_module_type == .esm)) {
+                        _ = p.print(",");
+                        _ = p.printSpace();
+                        _ = p.print("1");
+                    }
                     _ = p.print(")");
                 }
                 return;
@@ -2350,6 +2378,24 @@ _ = p.print("\\u{");
     }
 
 pub fn printExpr(p: *Printer, expr: Expr, level: Level, in_flags: ExprFlag.Set) void {
+            if (p.stack_overflow) {
+                return;
+            }
+            if ((p.depth >= max_print_depth)) {
+                p.stack_overflow = true;
+                return;
+            }
+            if (p.stack_check) |sc| {
+                _ = &sc;
+                if ((!sc.isSafeToRecurse())) {
+                    p.stack_overflow = true;
+                    return;
+                }
+            }
+            p.depth = (p.depth + 1);
+            defer {
+            p.depth = (p.depth - 1);
+            }
             var flags = in_flags;
             _ = &flags;
             switch (expr.data) {
@@ -2858,7 +2904,7 @@ const wrap = level.gte(.assign);
             _ = p.printWhitespacer(ws(" => "));
             var wasPrinted = false;
             _ = &wasPrinted;
-            if (((e.body.stmts.len == 1) and e.prefer_expr)) {
+            if (((e.body.stmts.len == 1) and (e.prefer_expr or (p.options.minify_syntax and p.options.bundling)))) {
                 switch (e.body.stmts[0].data) {
 .s_return => {
 if ((if (@typeInfo(@TypeOf(e.body.stmts[0].data.s_return)) == .@"enum") @intFromEnum(e.body.stmts[0].data.s_return) else e.body.stmts[0].data.s_return.value)) |val| {
@@ -3476,6 +3522,24 @@ else => false,
     }
 
 pub fn printProperty(p: *Printer, item_in: G.Property) void {
+            if (p.stack_overflow) {
+                return;
+            }
+            if ((p.depth >= max_print_depth)) {
+                p.stack_overflow = true;
+                return;
+            }
+            if (p.stack_check) |sc| {
+                _ = &sc;
+                if ((!sc.isSafeToRecurse())) {
+                    p.stack_overflow = true;
+                    return;
+                }
+            }
+            p.depth = (p.depth + 1);
+            defer {
+            p.depth = (p.depth - 1);
+            }
             var item = item_in;
             _ = &item;
             if (comptime (!is_json)) {
@@ -3960,6 +4024,17 @@ pub fn maybePrintDefaultBindingValue(p: *Printer, property: anytype) void {
     }
 
 pub fn printStmt(p: *Printer, stmt: Stmt, tlmtlo: TopLevel) !void {
+            if ((p.stack_check == null)) {
+                p.stack_check = bun.StackCheck.init();
+            }
+            if (((p.stack_overflow or (!p.stack_check.?.isSafeToRecurse())) or (p.depth >= max_print_depth))) {
+                p.stack_overflow = true;
+                return error.StackOverflow;
+            }
+            p.depth = (p.depth + 1);
+            defer {
+            p.depth = (p.depth - 1);
+            }
             const prev_stmt_tag = p.prev_stmt_tag;
             defer {
             {
@@ -4999,6 +5074,9 @@ else => {
 _ = Output.panic("Unexpected tag in printStmt: .{s}", .{ @tagName(std.meta.activeTag(stmt.data)) });
 },
 }
+            if (p.stack_overflow) {
+                return error.StackOverflow;
+            }
     }
 
 pub fn printModuleExportSymbol(p: *Printer) void {
@@ -5696,6 +5774,7 @@ pub fn printDevServerModule(p: *Printer, source: *const logger.Source, ast: *con
             }
             _ = p.unindent();
     }
+    const max_print_depth: u32 = 4096;
     const Printer = @This();
     const may_have_module_info = (is_bun_platform and (!rewrite_esm_to_cjs));
     const TopLevelAndIsExport = (if ((!may_have_module_info)) TopLevelAndIsExportEmpty else TopLevelAndIsExportFull);
@@ -6117,15 +6196,21 @@ pub fn printWithWriterAndPlatform(comptime Writer: type, writer: Writer, comptim
                 _ = &part;
                 for (cp_iter_slice(part.stmts)) |stmt| {
                     _ = &stmt;
-                    if (printer.printStmt(stmt, PrinterType.TopLevel.init(.yes))) |_| {} else |e| { _ = &e; _ = printer.source_map_builder.source_map.ctx.data.deinit();
+                    if (printer.printStmt(stmt, PrinterType.TopLevel.init(.yes))) |_| {} else |e| { _ = &e; if (comptime generate_source_maps) {
+                        _ = printer.source_map_builder.source_map.ctx.data.deinit();
+                    }
                     return .{ .@"err" = e }; }
-                    if (printer.writer.getError()) |_| {} else |e| { _ = &e; _ = printer.source_map_builder.source_map.ctx.data.deinit();
+                    if (printer.writer.getError()) |_| {} else |e| { _ = &e; if (comptime generate_source_maps) {
+                        _ = printer.source_map_builder.source_map.ctx.data.deinit();
+                    }
                     return .{ .@"err" = e }; }
                     _ = printer.printSemicolonIfNeeded();
                 }
             }
         }
-        if (printer.writer.done()) |_| {} else |e| { _ = &e; _ = printer.source_map_builder.source_map.ctx.data.deinit();
+        if (printer.writer.done()) |_| {} else |e| { _ = &e; if (comptime generate_source_maps) {
+            _ = printer.source_map_builder.source_map.ctx.data.deinit();
+        }
         return .{ .@"err" = e }; }
         const written = printer.writer.ctx.getWritten();
         const source_map: ?SourceMap.Chunk = (if (generate_source_maps) brk: {

@@ -5,6 +5,12 @@
 #include <JavaScriptCore/Heap.h>
 
 extern "C" int Bun__defaultRemainingRunsUntilSkipReleaseAccess;
+static thread_local int pendingIdleGCWaitSteps = 0;
+
+extern "C" void Bun__noteIdleGCRequested()
+{
+    pendingIdleGCWaitSteps = 8;
+}
 
 extern "C" void Bun__JSC_onBeforeWait(JSC::VM* _Nonnull vm)
 {
@@ -59,7 +65,9 @@ extern "C" void Bun__JSC_onBeforeWait(JSC::VM* _Nonnull vm)
             remainingRunsUntilSkipReleaseAccess = defaultRemainingRunsUntilSkipReleaseAccess;
         }
 
-        if (remainingRunsUntilSkipReleaseAccess-- > 0) {
+        if (remainingRunsUntilSkipReleaseAccess-- > 0 || pendingIdleGCWaitSteps > 0) {
+            if (pendingIdleGCWaitSteps > 0)
+                pendingIdleGCWaitSteps--;
             // Constellation:
             // > If you are not moving a VM to the different thread, then you can aquire the access and do not need to release
             vm->heap.stopIfNecessary();

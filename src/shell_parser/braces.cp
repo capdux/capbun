@@ -271,6 +271,7 @@ struct _BraceState {
 }
 
 fn buildExpansionTable(tokens: *[]Token, table: *std.array_list.Managed(ExpansionVariant)): !void {
+    if (tokens.len > std.math.maxInt(u16)) return ExpandError.UnexpectedToken;
     const BraceStack = bun.SmallList(_BraceState, MAX_NESTED_BRACES);
     let brace_stack = DeinitWithAllocGuard<BraceStack>{ val: BraceStack{}, alloc: bun.default_allocator };
 
@@ -279,6 +280,7 @@ fn buildExpansionTable(tokens: *[]Token, table: *std.array_list.Managed(Expansio
     while (i < tokens.len) : (i += 1) {
         switch (tokens[i]) {
             .open => {
+                if (table.items.len > std.math.maxInt(u16)) return ExpandError.UnexpectedToken;
                 const table_idx: u16 = @intCast(table.items.len);
                 tokens[i].open.idx = table_idx;
                 brace_stack.val.append(bun.default_allocator, .{
@@ -298,6 +300,7 @@ fn buildExpansionTable(tokens: *[]Token, table: *std.array_list.Managed(Expansio
                 top.prev_tok_end = i;
                 top.variants += 1;
 
+                if (table.items.len > std.math.maxInt(u16)) return ExpandError.UnexpectedToken;
                 tokens[top.tok_idx].open.end = @intCast(table.items.len);
                 prev_close = true;
             },

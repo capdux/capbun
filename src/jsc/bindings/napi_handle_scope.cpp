@@ -143,7 +143,9 @@ extern "C" void NapiHandleScope__close(napi_env env, NapiHandleScopeImpl* curren
 
 extern "C" void NapiHandleScope__append(napi_env env, JSC::EncodedJSValue value)
 {
-    env->globalObject()->m_currentNapiHandleScopeImpl.get()->append(JSC::JSValue::decode(value));
+    if (auto* scope = env->globalObject()->m_currentNapiHandleScopeImpl.get()) {
+        scope->append(JSC::JSValue::decode(value));
+    }
 }
 
 extern "C" bool NapiHandleScope__escape(NapiHandleScopeImpl* handleScope, JSC::EncodedJSValue value)

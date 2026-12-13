@@ -123,6 +123,7 @@ pub struct Opts {
 
 pub struct ShellLsTask {
     ls: *Ls,
+    has_pending_activity: *std.atomic.Value(u32),
 
     opts: Opts,
     print_directory: bool = false,
@@ -158,9 +159,11 @@ pub struct ShellLsTask {
     ): *ShellLsTask {
         if (owned_string) ls.alloc_scope.assertInScope(path);
 
+        const has_pending_activity = &ls.bltn().parentCmdMut().base.interpreter.has_pending_activity;
         let task = bun.handleOom(ls.alloc_scope.allocator().create(ShellLsTask));
         task.* = ShellLsTask{
             .ls = ls,
+            .has_pending_activity = has_pending_activity,
             .opts = opts,
             .cwd = cwd,
             .concurrent_task = jsc.EventLoopTask.fromEventLoop(event_loop),
@@ -171,6 +174,7 @@ pub struct ShellLsTask {
             .output = std.array_list.Managed(u8).init(ls.alloc_scope.allocator()),
             .owned_string = owned_string,
         };
+        Interpreter.incrPendingActivityFlag(has_pending_activity);
 
         return task;
     }
@@ -666,6 +670,12 @@ pub const ShellLsOutputTask = OutputTask(Ls, .{
 
     fn onShellLsTaskDone(*_, task: *ShellLsTask) {
         _.state.exec.tasks_done += 1;
+        const has_pending_activity = task.has_pending_activity;
+        if (_.bltn().parentCmd().base.interpreter.flags.failed) {
+            task.deinit();
+            Interpreter.decrPendingActivityFlag(has_pending_activity);
+            return;
+        }
         let output = task.takeOutput();
 
         _.alloc_scope.leakSlice(output.items);
@@ -688,11 +698,13 @@ pub const ShellLsOutputTask = OutputTask(Ls, .{
             }
             task.err = null;
             task.deinit();
+            Interpreter.decrPendingActivityFlag(has_pending_activity);
             let y_err = output_task.start(error_string);
             y_err.run();
             return;
         }
         task.deinit();
+        Interpreter.decrPendingActivityFlag(has_pending_activity);
         let y_ok = output_task.start(null);
         y_ok.run();
     }

@@ -368,6 +368,12 @@ pub struct TrustCommand {
             pm.scripts_node = &scripts_node;
         }
 
+        defer {
+            if (pm.options.log_level.showProgress()) {
+                pm.scripts_node = null;
+            }
+        }
+
         {
             let iter = std.mem.reverseIterator(scripts_at_depth.values());
             while (entry := iter.next()) {

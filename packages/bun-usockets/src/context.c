@@ -863,7 +863,7 @@ void us_internal_socket_after_open(struct us_socket_t *s, int error) {
         if (c) {
             for (struct us_socket_t *next = c->connecting_head; next; next = next->connect_next) {
                 if (next != s) {
-                    us_socket_close(next, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, 0);
+                    us_socket_close(next, 0, 0);
                 }
             }
             /* Attach TLS now that we know which candidate won. */

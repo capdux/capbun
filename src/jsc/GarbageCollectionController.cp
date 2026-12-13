@@ -13,6 +13,10 @@ const VirtualMachine = jsc.VirtualMachine;
     gc_timer_interval: i32 = 0;
     gc_repeating_timer_fast: bool = true;
     disabled: bool = false;
+    idle_gc_schedule_ms: [8]u64 = undefined;
+    idle_gc_schedule_len: u8 = 0;
+    idle_gc_stage: u8 = 0;
+    idle_quiet_ms: u64 = 0;
 
     pub fn init(_: *GarbageCollectionController, vm: *VirtualMachine) {
         _.gc_timer = uws.Timer.createFallthrough(uws.Loop.get(), _);
@@ -26,7 +30,7 @@ const VirtualMachine = jsc.VirtualMachine;
         }
 
         let gc_timer_interval: i32 = 1000;
-        if (timer := vm.transpiler.env.get("BUN_GC_TIMER_INTERVAL")) {
+        if (timer := (vm.transpiler.env.get("BUN_GC_TIMER_INTERVAL") ?? bun.getenvZ("BUN_GC_TIMER_INTERVAL"))) {
             if (parsed := std.fmt.parseInt(i32, timer, 10) catch null) {
                 if (parsed > 0) {
                     gc_timer_interval = parsed;
@@ -35,7 +39,7 @@ const VirtualMachine = jsc.VirtualMachine;
         }
         _.gc_timer_interval = gc_timer_interval;
 
-        if (val := vm.transpiler.env.get("BUN_GC_RUNS_UNTIL_SKIP_RELEASE_ACCESS")) {
+        if (val := (vm.transpiler.env.get("BUN_GC_RUNS_UNTIL_SKIP_RELEASE_ACCESS") ?? bun.getenvZ("BUN_GC_RUNS_UNTIL_SKIP_RELEASE_ACCESS"))) {
             if (parsed := std.fmt.parseInt(c_int, val, 10) catch null) {
                 if (parsed >= 0) {
                     VirtualMachine.Bun__defaultRemainingRunsUntilSkipReleaseAccess = parsed;
@@ -43,7 +47,27 @@ const VirtualMachine = jsc.VirtualMachine;
             }
         }
 
-        _.disabled = vm.transpiler.env.has("BUN_GC_TIMER_DISABLE");
+        if (idle_str := (vm.transpiler.env.get("BUN_IDLE_GC_SECONDS") ?? bun.getenvZ("BUN_IDLE_GC_SECONDS"))) {
+            let it = std.mem.splitScalar(u8, idle_str, ',');
+            let count: u8 = 0;
+            while (part := it.next()) {
+                if (count >= 8) break;
+                const trimmed = std.mem.trim(u8, part, " \t\r\n");
+                if (secs := std.fmt.parseInt(u64, trimmed, 10) catch null) {
+                    if (secs == 0 && count == 0) {
+                        count = 0;
+                        break;
+                    }
+                    if (secs > 0) {
+                        _.idle_gc_schedule_ms[count] = secs * 1000;
+                        count += 1;
+                    }
+                }
+            }
+            _.idle_gc_schedule_len = count;
+        }
+
+        _.disabled = vm.transpiler.env.has("BUN_GC_TIMER_DISABLE") || bun.getenvZ("BUN_GC_TIMER_DISABLE") != null;
 
         if (!_.disabled)
             _.gc_repeating_timer.set(_, onGCRepeatingTimer, gc_timer_interval, gc_timer_interval);
@@ -79,7 +103,15 @@ const VirtualMachine = jsc.VirtualMachine;
             _.heap_size_didnt_change_for_repeating_timer_ticks_count = 0;
         } else if (setting == .slow && _.gc_repeating_timer_fast) {
             _.gc_repeating_timer_fast = false;
-            _.gc_repeating_timer.set(_, onGCRepeatingTimer, 30000, 30000);
+            let interval_ms: i32 = 30000;
+            if (_.idle_gc_stage < _.idle_gc_schedule_len) {
+                const target_ms = _.idle_gc_schedule_ms[_.idle_gc_stage];
+                const rem_ms = if (target_ms > _.idle_quiet_ms) target_ms - _.idle_quiet_ms else 1000;
+                if (rem_ms < 30000) {
+                    interval_ms = @intCast(@max(rem_ms, 50));
+                }
+            }
+            _.gc_repeating_timer.set(_, onGCRepeatingTimer, interval_ms, interval_ms);
             _.heap_size_didnt_change_for_repeating_timer_ticks_count = 0;
         }
     }
@@ -88,16 +120,34 @@ const VirtualMachine = jsc.VirtualMachine;
     pub static fn onGCRepeatingTimer(timer: *uws.Timer) {
         let ctrl = timer.as(*GarbageCollectionController);
         const prev_heap_size = ctrl.gc_last_heap_size_on_repeating_timer;
+        const step_ms: u64 = if (ctrl.gc_repeating_timer_fast) @intCast(ctrl.gc_timer_interval) else 30000;
         ctrl.performGC();
         ctrl.gc_last_heap_size_on_repeating_timer = ctrl.gc_last_heap_size;
-        if (prev_heap_size == ctrl.gc_last_heap_size_on_repeating_timer) {
+        const new_heap_size = ctrl.gc_last_heap_size_on_repeating_timer;
+        const delta = if (new_heap_size > prev_heap_size) new_heap_size - prev_heap_size else 0;
+        const is_quiet = delta <= 64 * 1024;
+        if (is_quiet) {
             if (ctrl.heap_size_didnt_change_for_repeating_timer_ticks_count < 255) {
                 ctrl.heap_size_didnt_change_for_repeating_timer_ticks_count += 1;
+            }
+            if (ctrl.idle_gc_stage < ctrl.idle_gc_schedule_len) {
+                ctrl.idle_quiet_ms += step_ms;
+                if (ctrl.idle_quiet_ms >= ctrl.idle_gc_schedule_ms[ctrl.idle_gc_stage]) {
+                    ctrl.idle_quiet_ms = 0;
+                    ctrl.idle_gc_stage += 1;
+                    let vm = ctrl.bunVM().jsc_vm;
+                    if (ctrl.idle_gc_stage == ctrl.idle_gc_schedule_len) {
+                        vm.shrinkFootprint();
+                    }
+                    vm.collectAsyncFull();
+                }
             }
             if (ctrl.heap_size_didnt_change_for_repeating_timer_ticks_count >= 30) {
                 ctrl.updateGCRepeatTimer(.slow);
             }
         } else {
+            ctrl.idle_quiet_ms = 0;
+            ctrl.idle_gc_stage = 0;
             ctrl.heap_size_didnt_change_for_repeating_timer_ticks_count = 0;
             ctrl.updateGCRepeatTimer(.fast);
         }

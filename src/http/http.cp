@@ -2925,7 +2925,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             // done or streaming
             const is_done = content_length != null && _.state.total_body_received >= content_length.?;
-            if (is_done || _.signals.get(.response_body_streaming) || _.signals.isBoundedDecode() || content_length == null) {
+            if (is_done || _.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) {
                 const is_final_chunk = is_done;
                 const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                 const processed = _.state.processBodyBuffer(buffer.*, is_final_chunk, max_out, _.signals.isUnclaimed())?;

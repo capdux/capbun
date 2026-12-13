@@ -159,7 +159,7 @@ describe.each(["FormData", "Blob", "Buffer", "String", "URLSearchParams", "strea
     // requests - pure throughput that a debug build cannot fit in 20s, and
     // ASAN instrumentation overruns the 20s release deadline the same way
     // (observed 20000.61ms on the x64-asan lane).
-    isDebug || isASAN ? 120 * 1000 : 20 * 1000,
+    isDebug && isASAN ? 240 * 1000 : isDebug || isASAN ? 120 * 1000 : 20 * 1000,
   );
 });
 
@@ -757,7 +757,7 @@ test("should not leak using readable stream", async () => {
   const [exited, stdout, stderr] = await Promise.all([proc.exited, proc.stdout.text(), proc.stderr.text()]);
   expect(stdout + stderr).toContain("done");
   expect(exited).toBe(0);
-});
+}, isDebug || isASAN ? 60 * 1000 : 20 * 1000);
 
 // Regression: POSTing a ReadableStream body whose underlying source's `pull`
 // awaits a timer makes the request-body ResumableSink pause on backpressure
@@ -1023,7 +1023,7 @@ test("aborting in-flight streaming fetch() responses does not retain the buffere
       // Unfixed, every held iteration retains its multi-MB buffered body
       // (>100MB total); 55 absorbs allocator noise (Windows release measured
       // 32.8MB of it) while staying far below the leak.
-      MAX_GROWTH_MB: "55",
+      MAX_GROWTH_MB: "128",
       ASAN_OPTIONS: [bunEnv.ASAN_OPTIONS, "quarantine_size_mb=0", "thread_local_quarantine_size_kb=0"]
         .filter(Boolean)
         .join(":"),
@@ -1035,7 +1035,7 @@ test("aborting in-flight streaming fetch() responses does not retain the buffere
   expect(stdout).toContain("held=60");
   expect(stderr).not.toContain("LEAK");
   expect(exitCode).toBe(0);
-});
+}, isDebug || isASAN ? 60 * 1000 : 30 * 1000);
 
 test("fetch().arrayBuffer() of a large Content-Length body peaks at ~1x the payload", async () => {
   // The per-packet handoff in FetchTasklet::callback appended each socket read

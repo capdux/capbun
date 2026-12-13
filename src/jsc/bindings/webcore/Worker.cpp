@@ -27,6 +27,7 @@
 #include "config.h"
 #include "Worker.h"
 
+#include "BunBuiltinNames.h"
 #include "ErrorCode.h"
 #include "ErrorEvent.h"
 #include "Event.h"
@@ -37,6 +38,7 @@
 #include "JSWorker.h"
 #include "StructuredSerializeOptions.h"
 #include <JavaScriptCore/IteratorOperations.h>
+#include <JavaScriptCore/JSArrayBuffer.h>
 #include <JavaScriptCore/ScriptCallStack.h>
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/Scope.h>
@@ -669,6 +671,36 @@ JSC_DEFINE_HOST_FUNCTION(jsReceiveMessageOnPort, (JSGlobalObject * lexicalGlobal
     return Bun::throwError(lexicalGlobalObject, scope, Bun::ErrorCode::ERR_INVALID_ARG_TYPE, "The \"port\" argument must be a MessagePort instance"_s);
 }
 
+JSC_DEFINE_HOST_FUNCTION(jsFunctionMarkAsUntransferable,
+    (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::VM& vm = lexicalGlobalObject->vm();
+    JSValue value = callFrame->argument(0);
+    if (!value.isObject())
+        return JSValue::encode(jsUndefined());
+    JSObject* obj = asObject(value);
+    obj->putDirect(vm, Bun::builtinNames(vm).untransferablePrivateName(), jsBoolean(true), PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly);
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionIsMarkedAsUntransferable,
+    (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::VM& vm = lexicalGlobalObject->vm();
+    JSValue value = callFrame->argument(0);
+    if (!value.isObject())
+        return JSValue::encode(jsBoolean(false));
+    JSObject* obj = asObject(value);
+    if (obj->getDirect(vm, Bun::builtinNames(vm).untransferablePrivateName()))
+        return JSValue::encode(jsBoolean(true));
+    if (obj->inherits<JSC::JSArrayBuffer>()) {
+        auto* jsAb = static_cast<JSC::JSArrayBuffer*>(obj);
+        if (auto* ab = jsAb->impl(); ab && (ab->isDetached() || ab->isShared() || !ab->isDetachable()))
+            return JSValue::encode(jsBoolean(true));
+    }
+    return JSValue::encode(jsBoolean(false));
+}
+
 JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
 {
     VM& vm = globalObject->vm();
@@ -706,7 +738,7 @@ JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
     ASSERT(environmentData);
     globalObject->setNodeWorkerEnvironmentData(environmentData);
 
-    JSObject* array = constructEmptyArray(globalObject, nullptr, 8);
+    JSObject* array = constructEmptyArray(globalObject, nullptr, 10);
     RETURN_IF_EXCEPTION(scope, {});
     array->putDirectIndex(globalObject, 0, workerData);
     array->putDirectIndex(globalObject, 1, threadId);
@@ -716,6 +748,8 @@ JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
     array->putDirectIndex(globalObject, 5, JSMessageChannel::getConstructor(vm, globalObject));
     array->putDirectIndex(globalObject, 6, JSBroadcastChannel::getConstructor(vm, globalObject));
     array->putDirectIndex(globalObject, 7, JSWorker::getConstructor(vm, globalObject));
+    array->putDirectIndex(globalObject, 8, JSFunction::create(vm, globalObject, 1, "markAsUntransferable"_s, jsFunctionMarkAsUntransferable, ImplementationVisibility::Public, NoIntrinsic));
+    array->putDirectIndex(globalObject, 9, JSFunction::create(vm, globalObject, 1, "isMarkedAsUntransferable"_s, jsFunctionIsMarkedAsUntransferable, ImplementationVisibility::Public, NoIntrinsic));
     return array;
 }
 

@@ -29,6 +29,7 @@ err ThrowError { JSError }
     fn JSC__VM__runGC(vm: *VM, sync: bool): usize;
     fn JSC__VM__heapSize(vm: *VM): usize;
     fn JSC__VM__collectAsync(vm: *VM);
+    fn JSC__VM__collectAsyncFull(vm: *VM);
     fn JSC__VM__setExecutionForbidden(vm: *VM, forbidden: bool);
     fn JSC__VM__setExecutionTimeLimit(vm: *VM, timeout: f64);
     fn JSC__VM__clearExecutionTimeLimit(vm: *VM);
@@ -123,6 +124,10 @@ pub enum VMHeapType: u8 {
 
     pub fn collectAsync(*_) {
         JSC__VM__collectAsync(_);
+    }
+
+    pub fn collectAsyncFull(*_) {
+        JSC__VM__collectAsyncFull(_);
     }
 
     pub fn setExecutionForbidden(*_, forbidden: bool) {

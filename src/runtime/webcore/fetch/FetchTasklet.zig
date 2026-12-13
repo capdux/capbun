@@ -450,12 +450,15 @@ pub fn __cp_deinit(self: *ClearAbortSignalGuard) void {
 pub fn SignalUnrefGuard(comptime T: type) type {
     return struct {
         signal: T,
+        unref_pending_activity: bool = false,
         __cp_dropped: bool = false,
 
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.signal.pendingActivityUnref();
+                if (self.unref_pending_activity) {
+                    _ = self.signal.pendingActivityUnref();
+                }
                 _ = self.signal.unref();
         }
     };
@@ -642,6 +645,7 @@ pub const FetchTasklet = struct {
     body_size: http.HTTPClientResult.BodySize = .unknown,
     url_proxy_buffer: []const u8 = "",
     signal: ?*jsc.WebCore.AbortSignal = null,
+    signal_pending_activity: bool = false,
     signals: http.Signals = .{},
     signal_store: http.Signals.Store = .{},
     has_schedule_callback: AtomicValue(bool) = AtomicValue(bool).init(false),
@@ -658,7 +662,7 @@ pub const FetchTasklet = struct {
     tracker: jsc.Debugger.AsyncTaskTracker,
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1),
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.ticket = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.expected_request_body_len = null; self_ptr.streamed_request_bytes_written = 0; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.byte_stream_ptr = null; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.ticket = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.expected_request_body_len = null; self_ptr.streamed_request_bytes_written = 0; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.byte_stream_ptr = null; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signal_pending_activity = false; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
 
 pub fn ref(self: *FetchTasklet) void {
             const count = self.ref_count.fetchAdd(1, .monotonic);
@@ -1275,7 +1279,9 @@ pub fn clearAbortSignal(self: *FetchTasklet) void {
             }
             const signal = self.signal.?;
             self.signal = null;
-            var _guard_signal = SignalUnrefGuard(@TypeOf(signal)){ .signal = signal };
+            const unref_pending = self.signal_pending_activity;
+            self.signal_pending_activity = false;
+            var _guard_signal = SignalUnrefGuard(@TypeOf(signal)){ .signal = signal, .unref_pending_activity = unref_pending };
             _ = &_guard_signal;
             var ___guard_signal_moved = false; _ = &___guard_signal_moved;
             defer if (!___guard_signal_moved) { ___guard_signal_moved = true; const __T = @TypeOf(_guard_signal); if (@typeInfo(__T) == .optional) { if (_guard_signal) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_signal.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_signal; _drop_val.__cp_deinit(); } };
@@ -1586,6 +1592,10 @@ pub fn onResolve(self: *FetchTasklet) JSValue {
             self.native_response = response.ref();
             if (self.signal) |signal| {
                 _ = &signal;
+                if (self.signal_pending_activity) {
+                    self.signal_pending_activity = false;
+                    _ = signal.pendingActivityUnref();
+                }
                 if ((!signal.aborted())) {
                     if (comptime @hasDecl(Response, "attachAbortSignal")) {
                         _ = response.attachAbortSignal(@as(*jsc.JSGlobalObject, @ptrCast(@alignCast(self.global_this))), signal);
@@ -1695,6 +1705,7 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             if (fetch_tasklet.signal) |signal| {
                 _ = &signal;
                 _ = signal.pendingActivityRef();
+                fetch_tasklet.signal_pending_activity = true;
                 fetch_tasklet.signal = signal.listen(FetchTasklet, fetch_tasklet, FetchTasklet.abortListener);
             }
             return fetch_tasklet;
@@ -1975,17 +1986,31 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                         task.scheduled_response_buffer = task.response_buffer;
                         task.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
                     } else {
-                        if (((((task.response_buffer.list.items.len > 0) and (task.scheduled_response_buffer.list.capacity == 0)) and (task.body_size == .content_length)) and (task.signal_store.body_receive_mode.load(.acquire) == @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll)))) {
-                            const cl = task.body_size.content_length;
-                            if (((cl > 0) and (cl <= ((512 * 1024) * 1024)))) {
-                                _ = handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                        if (((((!result.has_more) and (task.response_buffer.list.items.len > 0)) and (task.response_buffer.list.capacity > task.scheduled_response_buffer.list.capacity)) and ((task.response_buffer.list.capacity - task.response_buffer.list.items.len) >= task.scheduled_response_buffer.list.items.len))) {
+                            const prev_len = task.scheduled_response_buffer.list.items.len;
+                            const cur_len = task.response_buffer.list.items.len;
+                            const total_len = (prev_len + cur_len);
+                            if ((prev_len > 0)) {
+                                task.response_buffer.list.items.len = total_len;
+                                _ = std.mem.copyBackwards(u8, task.response_buffer.list.items[prev_len..total_len], task.response_buffer.list.items[0..cur_len]);
+                                _ = @memcpy(task.response_buffer.list.items[0..prev_len], task.scheduled_response_buffer.list.items);
                             }
+                            _ = task.scheduled_response_buffer.deinit();
+                            task.scheduled_response_buffer = task.response_buffer;
+                            task.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
+                        } else {
+                            if ((((task.response_buffer.list.items.len > 0) and (task.body_size == .content_length)) and (task.signal_store.body_receive_mode.load(.acquire) == @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll)))) {
+                                const cl = task.body_size.content_length;
+                                if ((((cl > 0) and (cl <= ((512 * 1024) * 1024))) and (task.scheduled_response_buffer.list.capacity < cl))) {
+                                    _ = handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                                }
+                            }
+                            _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
+                            if (((result.has_more and (task.signal_store.body_receive_mode.load(.acquire) != @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll))) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
+                                _ = task.signal_store.pauseReceive();
+                            }
+                            _ = task.response_buffer.reset();
                         }
-                        _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                        if (((result.has_more and (task.signal_store.body_receive_mode.load(.acquire) != @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll))) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
-                            _ = task.signal_store.pauseReceive();
-                        }
-                        _ = task.response_buffer.reset();
                     }
                 } else {
                     if ((task.response_buffer.list.capacity > 0)) {

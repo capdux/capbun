@@ -127,7 +127,7 @@ pub struct HtmlImports {
         transpiler.thread_lock.assertLocked();
 
         if (_.deferred_pending > 0) {
-            _.pending_items += _.deferred_pending;
+            _.pending_items += _.deferred_pending + 1;
             _.deferred_pending = 0;
 
             transpiler.drain_defer_task.init();

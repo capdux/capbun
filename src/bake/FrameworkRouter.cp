@@ -1393,6 +1393,7 @@ fn scanInner(
             const file = entry.value_ptr.*;
             const base = file.base();
             switch (file.kind(fs_impl, false)) {
+                .missing => {},
                 .dir => {
                     if (t.ignore_underscores && bun.strings.hasPrefixComptime(base, "_"))
                         continue :outer;

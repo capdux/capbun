@@ -221,20 +221,40 @@ pub union(enum) SubprocBufferedOutput {
         };
     }
 
-    fn slice(*_): []const u8 {
+    fn slice(*_, event_loop: jsc.EventLoopHandle): []const u8 {
         return switch (_.*) {
             .bytelist => _.bytelist.slice(),
-            .array_buffer => _.array_buffer.buf.slice(),
+            .array_buffer => brk: {
+                const array_buf_slice: []u8 = if (event_loop == .js) ab_brk: {
+                    if (js_val := _.array_buffer.buf.held.get()) {
+                        if (ab := js_val.asArrayBuffer(event_loop.js.global)) {
+                            break :ab_brk ab.slice();
+                        }
+                    }
+                    break :ab_brk [];
+                } else _.array_buffer.buf.slice();
+                break :brk array_buf_slice[0..@min(_.array_buffer.i, array_buf_slice.len)];
+            },
         };
     }
 
-    fn append(*_, bytes: []const u8) {
+    fn append(*_, bytes: []const u8, event_loop: jsc.EventLoopHandle) {
         switch (_.*) {
             .bytelist => {
                 bun.handleOom(_.bytelist.appendSlice(bun.default_allocator, bytes));
             },
             .array_buffer => {
-                const array_buf_slice = _.array_buffer.buf.slice();
+                const array_buf_slice: []u8 = brk: {
+                    if (event_loop == .js) {
+                        if (js_val := _.array_buffer.buf.held.get()) {
+                            if (ab := js_val.asArrayBuffer(event_loop.js.global)) {
+                                break :brk ab.slice();
+                            }
+                        }
+                        break :brk [];
+                    }
+                    break :brk _.array_buffer.buf.slice();
+                };
                 // TODO: We should probably throw error here?
                 if (_.array_buffer.i >= array_buf_slice.len) return;
                 const length = @min(array_buf_slice.len - _.array_buffer.i, bytes.len);
@@ -919,6 +939,7 @@ pub struct ShellSubprocess {
                 let pipe = slot.pipe;
                 if (pipe.buffered_output == .array_buffer) {
                     pipe.buffered_output.array_buffer.buf.held = .empty;
+                    pipe.buffered_output.array_buffer.buf.pinned = false;
                 }
             }
         }
@@ -1324,7 +1345,7 @@ pub struct PipeReader {
 
     static fn onReadChunk(ptr: *!, chunk: []const u8, has_more: bun.io.ReadState): bool {
         let reader: *PipeReader = unsafe { @ptrCast(@alignCast(ptr)) };
-        reader.buffered_output.append(chunk);
+        reader.buffered_output.append(chunk, reader.event_loop);
         unsafe { log("PipeReader(0x{x}, {s}) onReadChunk(chunk_len={d}, has_more={s})", .{ @intFromPtr(reader), @tagName(reader.out_type), chunk.len, @tagName(has_more) }); }
 
         reader.captured_writer.doWrite(chunk);
@@ -1338,16 +1359,18 @@ pub struct PipeReader {
         _.state = { done: owned };
         if (!_.isDone()) return;
         // we need to ref because the process might be done and deref inside signalDoneToCmd and we wanna to keep it alive to check this.process
-        _.ref();
-        let _deref_guard = DerefGuard<PipeReader>{ ptr: _ };
-        let done_yield = _.trySignalDoneToCmd();
+        let done_yield = brk: {
+            _.ref();
+            let _deref_guard = DerefGuard<PipeReader>{ ptr: _ };
+            const y = _.trySignalDoneToCmd();
+            if (process := _.process) {
+                // this.process = null;
+                process.onCloseIO(_.kind(process));
+                _.deref();
+            }
+            break :brk y;
+        };
         done_yield.run();
-
-        if (process := _.process) {
-            // this.process = null;
-            process.onCloseIO(_.kind(process));
-            _.deref();
-        }
     }
 
     fn trySignalDoneToCmd(
@@ -1399,7 +1422,7 @@ pub struct PipeReader {
     }
 
     fn slice(*_): []const u8 {
-        return _.buffered_output.slice();
+        return _.buffered_output.slice(_.event_loop);
     }
 
     fn toOwnedSlice(*_): []u8 {
@@ -1469,15 +1492,18 @@ pub struct PipeReader {
         _.state = { err: e.toSystemError() };
         if (!_.isDone()) return;
         // we need to ref because the process might be done and deref inside signalDoneToCmd and we wanna to keep it alive to check this.process
-        _.ref();
-        let _deref_guard = DerefGuard<PipeReader>{ ptr: _ };
-        let done_yield = _.trySignalDoneToCmd();
+        let done_yield = brk: {
+            _.ref();
+            let _deref_guard = DerefGuard<PipeReader>{ ptr: _ };
+            const y = _.trySignalDoneToCmd();
+            if (process := _.process) {
+                // this.process = null;
+                process.onCloseIO(_.kind(process));
+                _.deref();
+            }
+            break :brk y;
+        };
         done_yield.run();
-        if (process := _.process) {
-            // this.process = null;
-            process.onCloseIO(_.kind(process));
-            _.deref();
-        }
     }
 
     fn close(*_) {

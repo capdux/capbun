@@ -67,8 +67,9 @@ pub struct FreeContext {
 
     @callconv("c")
     static fn onFree(ctx: *FreeContext, buffer: *!, len: u32) {
+        const n: usize = len;
         unsafe {
-            ctx.allocator.free(@as([*]u8, buffer)[0..len]);
+            ctx.allocator.free(@as([*]u8, buffer)[0..n]);
         }
         bun.destroy(ctx);
     }
@@ -141,6 +142,7 @@ pub struct Options {
     loader: Loader,
     input_loader: Loader,
     hash: u64? = null,
+    hash_width: u8 = 8,
     source_map_index: u32? = null,
     bytecode_index: u32? = null,
     module_info_index: u32? = null,
@@ -166,6 +168,7 @@ pub struct Options {
     size: usize = 0,
     size_without_sourcemap: usize = 0,
     hash: u64 = 0,
+    hash_width: u8 = 8,
     is_executable: bool = false,
     source_map_index: u32 = std.math.maxInt(u32),
     bytecode_index: u32 = std.math.maxInt(u32),
@@ -255,6 +258,7 @@ pub struct Options {
             size: computed_size,
             size_without_sourcemap: options.display_size,
             hash: options.hash ?? 0,
+            hash_width: options.hash_width,
             output_kind: options.output_kind,
             bytecode_index: options.bytecode_index ?? std.math.maxInt(u32),
             module_info_index: options.module_info_index ?? std.math.maxInt(u32),
