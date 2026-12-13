@@ -2496,9 +2496,7 @@ pub fn getEmbeddedFiles(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) bun.J
         for (sort_indices_g.val.items) |index| {
             _ = &index;
             const file = (&unsorted_files[@as(usize, @intCast(index))]);
-            const input_blob = file.blob(globalThis);
-            const blob = jsc.WebCore.Blob.new(input_blob.dupeWithContentType(true));
-            (if (@typeInfo(@TypeOf(blob)) == .@"enum" or @typeInfo(@TypeOf(blob)) == .@"union") @tagName(blob) else blob.name) = (if (@typeInfo(@TypeOf(input_blob)) == .@"enum" or @typeInfo(@TypeOf(input_blob)) == .@"union") @tagName(input_blob) else input_blob.name).dupeRef();
+            const blob = file.blob(globalThis);
             _ = try array.putIndex(globalThis, i, blob.toJS(globalThis));
             i = (i + 1);
         }

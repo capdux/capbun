@@ -122,19 +122,54 @@ Ref<SourceProvider> SourceProvider::create(
             };
             const auto destructor = resolvedSource.needsDeref ? destructorPtr : destructorNoOp;
 
-            auto origin = getSourceOrigin();
+            bool valid = resolvedSource.bytecode_cache_size >= 64 + 24;
+            size_t payloadSize = 0;
+            if (valid) {
+                const uint8_t* bytes = resolvedSource.bytecode_cache;
+                const uint8_t* trailer = bytes + resolvedSource.bytecode_cache_size - 24;
+                if (memcmp(trailer, "BUNJSC01", 8) == 0) {
+                    uint64_t expectedSize = 0;
+                    uint64_t expectedHash = 0;
+                    memcpy(&expectedSize, trailer + 8, 8);
+                    memcpy(&expectedHash, trailer + 16, 8);
+                    if (expectedSize == resolvedSource.bytecode_cache_size - 24) {
+                        uint64_t h = 0xcbf29ce484222325ULL;
+                        for (size_t i = 0; i < expectedSize; ++i) {
+                            h ^= static_cast<uint64_t>(bytes[i]);
+                            h *= 0x100000001b3ULL;
+                        }
+                        if (h == expectedHash) {
+                            payloadSize = expectedSize;
+                        } else {
+                            valid = false;
+                        }
+                    } else {
+                        valid = false;
+                    }
+                } else {
+                    valid = false;
+                }
+            }
 
-            Ref<JSC::CachedBytecode> bytecode = JSC::CachedBytecode::create(std::span<uint8_t>(resolvedSource.bytecode_cache, resolvedSource.bytecode_cache_size), destructor, {});
-            auto provider = adoptRef(*new SourceProvider(
-                globalObject->bunVM(),
-                resolvedSource,
-                string.isNull() ? *StringImpl::empty() : *string.impl(),
-                JSC::SourceTaintedOrigin::Untainted,
-                origin,
-                sourceURLString.impl(), TextPosition(),
-                sourceType));
-            provider->m_cachedBytecode = WTF::move(bytecode);
-            return provider;
+            if (!valid) {
+                destructor(resolvedSource.bytecode_cache);
+                resolvedSource.bytecode_cache = nullptr;
+                resolvedSource.bytecode_cache_size = 0;
+            } else {
+                auto origin = getSourceOrigin();
+
+                Ref<JSC::CachedBytecode> bytecode = JSC::CachedBytecode::create(std::span<uint8_t>(resolvedSource.bytecode_cache, payloadSize), destructor, {});
+                auto provider = adoptRef(*new SourceProvider(
+                    globalObject->bunVM(),
+                    resolvedSource,
+                    string.isNull() ? *StringImpl::empty() : *string.impl(),
+                    JSC::SourceTaintedOrigin::Untainted,
+                    origin,
+                    sourceURLString.impl(), TextPosition(),
+                    sourceType));
+                provider->m_cachedBytecode = WTF::move(bytecode);
+                return provider;
+            }
         }
 
         return adoptRef(*new SourceProvider(

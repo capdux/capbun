@@ -233,6 +233,7 @@ _node_api_create_property_key_utf8
 _node_api_create_syntax_error
 _node_api_get_module_file_name
 _node_api_post_finalizer
+_node_api_set_prototype
 _node_api_symbol_for
 _node_api_throw_syntax_error
 _node_module_register

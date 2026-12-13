@@ -113,7 +113,7 @@ private:
 
 using HookSet = std::unordered_set<EitherCleanupHook, EitherCleanupHook::Hash>;
 
-void defineProperty(napi_env env, JSC::JSObject* to, const napi_property_descriptor& property, bool isInstance, JSC::ThrowScope& scope);
+napi_status defineProperty(napi_env env, JSC::JSObject* to, const napi_property_descriptor& property, bool isInstance, JSC::ThrowScope& scope);
 }
 
 // Owned by the addon: allocated by napi_add_async_cleanup_hook and freed only
@@ -175,6 +175,7 @@ public:
 
     void cleanup()
     {
+        m_canCallIntoJS = false;
         while (!m_cleanupHooks.empty()) {
             drain();
         }
@@ -390,6 +391,7 @@ public:
     }
 
     inline bool isFinishingFinalizers() const { return m_isFinishingFinalizers; }
+    inline bool canCallIntoJS() const { return m_canCallIntoJS && !isVMTerminating(); }
 
     // Almost all NAPI functions should set error_code to the status they're returning right before
     // they return it
@@ -466,6 +468,8 @@ public:
         };
     };
 
+    int64_t m_externalMemoryDelta = 0;
+
 private:
     Zig::GlobalObject* m_globalObject = nullptr;
     napi_module m_napiModule;
@@ -473,6 +477,7 @@ private:
     // (LIFO), matching Node.js teardown semantics for napi_wrap references.
     WTF::ListHashSet<BoundFinalizer, BoundFinalizer::Hash> m_finalizers;
     bool m_isFinishingFinalizers = false;
+    bool m_canCallIntoJS = true;
     JSC::VM& m_vm;
     Napi::HookSet m_cleanupHooks;
     JSC::Strong<JSC::Unknown> m_pendingException;
@@ -715,7 +720,7 @@ public:
         // calling the finalizer
         Bun::NapiFinalizer saved_finalizer = this->finalizer;
         this->finalizer.clear();
-        saved_finalizer.call(env.ptr(), nativeObject, !env->mustDeferFinalizers() || !env->inGC());
+        saved_finalizer.call(env.ptr(), nativeObject, !env->mustDeferFinalizers() || !env->inGC(), &queuedFinalizerTask);
     }
 
     ~NapiRef()
@@ -742,6 +747,7 @@ public:
     Bun::NapiFinalizer finalizer;
     const NapiEnv::BoundFinalizer* boundCleanup = nullptr;
     void* nativeObject = nullptr;
+    void* queuedFinalizerTask = nullptr;
     uint32_t refCount = 0;
     bool releaseOnWeaken = false;
 

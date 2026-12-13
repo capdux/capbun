@@ -614,34 +614,23 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
         backing_buf: [count]ValueType;
         backing_buf_used: u16;
 
-        pub static let instance: *Self! = undefined;
-        static let loaded: bool = false;
-
         pub static fn init(allocator: std.mem.Allocator): *Self! {
-            if (!Self.loaded) {
-                // Avoid struct initialization syntax.
-                // This makes Bun start about 1ms faster.
-                // https://github.com/ziglang/zig/issues/24313
-                Self.instance = bun.handleOom(bun.default_allocator.create(Self));
-                Self.instance.index = IndexMap{};
-                Self.instance.allocator = allocator;
-                Self.instance.overflow_list.zero();
-                Self.instance.backing_buf_used = 0;
-                Self.instance.mutex = bun.threading.Mutex{};
-                Self.loaded = true;
-            }
-
-            return Self.instance;
+            const inst = bun.handleOom(bun.default_allocator.create(Self));
+            inst.index = IndexMap{};
+            inst.allocator = allocator;
+            inst.overflow_list.zero();
+            inst.backing_buf_used = 0;
+            inst.mutex = bun.threading.Mutex{};
+            return inst;
         }
 
         pub fn deinit(*_) {
             _.index.deinit(_.allocator);
-            bun.default_allocator.destroy(Self.instance);
-            Self.loaded = false;
+            bun.default_allocator.destroy(_);
         }
 
-        pub static fn isOverflowing(): bool {
-            return Self.instance.backing_buf_used >= @as(u16, count);
+        pub fn isOverflowing(*_): bool {
+            return _.backing_buf_used >= @as(u16, count);
         }
 
         pub fn getOrPut(*_, denormalized_key: []const u8): Result! {
@@ -697,7 +686,7 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
             if (index.is_overflow) {
                 return _.overflow_list.atIndexMut(index);
             } else {
-                return &Self.instance.backing_buf[index.index];
+                return &_.backing_buf[index.index];
             }
         }
 
@@ -705,12 +694,12 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
             const _lock = MutexGuard.acquire(&_.mutex);
 
             if (result.index.index == NotFound.index || result.index.index == Unassigned.index) {
-                result.index.is_overflow = Self.instance.backing_buf_used > max_index;
+                result.index.is_overflow = _.backing_buf_used > max_index;
                 if (result.index.is_overflow) {
                     result.index.index = _.overflow_list.len();
                 } else {
-                    result.index.index = Self.instance.backing_buf_used;
-                    Self.instance.backing_buf_used += 1;
+                    result.index.index = _.backing_buf_used;
+                    _.backing_buf_used += 1;
                 }
             }
 
@@ -726,8 +715,8 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
                     ret = ptr;
                 }
             } else {
-                Self.instance.backing_buf[result.index.index] = value;
-                ret = &Self.instance.backing_buf[result.index.index];
+                _.backing_buf[result.index.index] = value;
+                ret = &_.backing_buf[result.index.index];
             }
 
             _.index.put(_.allocator, result.hash, result.index)?;
@@ -765,32 +754,22 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
         key_list_overflow: KeyOverflow = KeyOverflow{};
 
         const Self = @This();
-        pub static let instance: *Self! = undefined;
-        pub static let instance_loaded: bool = false;
 
         pub static fn init(allocator: std.mem.Allocator): *Self! {
-            if (!Self.instance_loaded) {
-                Self.instance = bun.handleOom(bun.default_allocator.create(Self));
-                // Avoid struct initialization syntax.
-                // This makes Bun start about 1ms faster.
-                // https://github.com/ziglang/zig/issues/24313
-                Self.instance.map = BSSMapType.init(allocator);
-                Self.instance.key_list_buffer_used = 0;
-                Self.instance.key_list_overflow.zero();
-                Self.instance_loaded = true;
-            }
-
-            return Self.instance;
+            const inst = bun.handleOom(bun.default_allocator.create(Self));
+            inst.map = BSSMapType.init(allocator);
+            inst.key_list_buffer_used = 0;
+            inst.key_list_overflow.zero();
+            return inst;
         }
 
         pub fn deinit(*_) {
             _.map.deinit();
-            bun.default_allocator.destroy(Self.instance);
-            Self.instance_loaded = false;
+            bun.default_allocator.destroy(_);
         }
 
-        pub static fn isOverflowing(): bool {
-            return Self.instance.map.backing_buf_used >= count;
+        pub fn isOverflowing(*_): bool {
+            return _.map.backing_buf_used >= count;
         }
         pub fn getOrPut(*_, key: []const u8): Result! {
             return _.map.getOrPut(key)?;
@@ -810,9 +789,9 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
                 return null;
             } else {
                 if (!index.is_overflow) {
-                    return Self.instance.key_list_slices[index.index];
+                    return _.key_list_slices[index.index];
                 } else {
-                    return Self.instance.key_list_overflow.items[index.index];
+                    return _.key_list_overflow.items[index.index];
                 }
             }
         }
@@ -826,8 +805,8 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
             return ptr;
         }
 
-        pub static fn isKeyStaticallyAllocated(key: auto): bool {
-            return isSliceInBuffer(key, &Self.instance.key_list_buffer);
+        pub fn isKeyStaticallyAllocated(*_, key: auto): bool {
+            return isSliceInBuffer(key, &_.key_list_buffer);
         }
 
         // There's two parts to this.
@@ -838,12 +817,12 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
             let slice: []u8 = undefined;
 
             // Is this actually a slice into the map? Don't free it.
-            if (isKeyStaticallyAllocated(key)) {
+            if (_.isKeyStaticallyAllocated(key)) {
                 slice = key;
-            } else if (Self.instance.key_list_buffer_used + key.len < Self.instance.key_list_buffer.len) {
-                const start = Self.instance.key_list_buffer_used;
-                Self.instance.key_list_buffer_used += key.len;
-                slice = Self.instance.key_list_buffer[start..Self.instance.key_list_buffer_used];
+            } else if (_.key_list_buffer_used + key.len < _.key_list_buffer.len) {
+                const start = _.key_list_buffer_used;
+                _.key_list_buffer_used += key.len;
+                slice = _.key_list_buffer[start.._.key_list_buffer_used];
                 bun.copy(u8, slice, key);
             } else {
                 slice = _.map.allocator.dupe(u8, key)?;
@@ -854,16 +833,16 @@ pub fn BSSMap(comptime ValueType: type, comptime count: auto, comptime store_key
             }
 
             if (!result.index.is_overflow) {
-                Self.instance.key_list_slices[result.index.index] = slice;
+                _.key_list_slices[result.index.index] = slice;
             } else {
-                if (@as(u31, @intCast(Self.instance.key_list_overflow.items.len)) > result.index.index) {
-                    const existing_slice = Self.instance.key_list_overflow.items[result.index.index];
-                    if (!isKeyStaticallyAllocated(existing_slice)) {
+                if (@as(u31, @intCast(_.key_list_overflow.items.len)) > result.index.index) {
+                    const existing_slice = _.key_list_overflow.items[result.index.index];
+                    if (!_.isKeyStaticallyAllocated(existing_slice)) {
                         _.map.allocator.free(existing_slice);
                     }
-                    Self.instance.key_list_overflow.items[result.index.index] = slice;
+                    _.key_list_overflow.items[result.index.index] = slice;
                 } else {
-                    Self.instance.key_list_overflow.append(_.map.allocator, slice)?;
+                    _.key_list_overflow.append(_.map.allocator, slice)?;
                 }
             }
         }

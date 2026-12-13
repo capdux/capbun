@@ -1129,7 +1129,10 @@ pub struct Transpiler {
                                     @memcpy(path_buf2[0..path.text.len], path.text);
                                     path_buf2[path.text.len..][0..bun.bytecode_extension.len].* = bun.bytecode_extension.*;
                                     const bytecode = (bun.sys.File.toSourceAt(dirname_fd.unwrapValid() ?? bun.FD.cwd(), path_buf2[0 .. path.text.len + bun.bytecode_extension.len], bun.default_allocator, .{}).asValue()) ?? break :brk default_value;
-                                    if (bytecode.contents.len == 0) {
+                                    if (bytecode.contents.len < 64) {
+                                        if (bytecode.contents.len > 0) {
+                                            bun.default_allocator.free(bytecode.contents);
+                                        }
                                         break :brk default_value;
                                     }
                                     break :brk if (already_bundled == .bytecode_cjs) .{ bytecode_cjs: unsafe { @constCast(bytecode.contents) } } else .{ bytecode: unsafe { @constCast(bytecode.contents) } };

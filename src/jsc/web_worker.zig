@@ -852,44 +852,22 @@ pub fn resolveEntryPointSpecifier(parent: *jsc.VirtualMachine, str: []const u8, 
             if ((graph.find(str) != null)) {
                 return str;
             }
+            if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(str)) {
+                if (graph.resolveVirtualPath(str)) |file| {
+                    _ = &file;
+                    return (if (@typeInfo(@TypeOf(file)) == .@"enum" or @typeInfo(@TypeOf(file)) == .@"union") @tagName(file) else file.name);
+                }
+            }
             if ((bun.strings.hasPrefixComptime(str, "./") or bun.strings.hasPrefixComptime(str, "../"))) {
-                _ = try_from_extension: {
                 var pathbuf: bun.PathBuffer = undefined;
                 _ = &pathbuf;
-                var base = str;
-                _ = &base;
-                base = bun.path.joinAbsStringBuf(bun.StandaloneModuleGraph.base_public_path_with_default_suffix, (&pathbuf), (&.{ str }), .loose);
-                const extname = std.fs.path.extension(base);
-                if ((extname.len == 0)) {
-                    _ = @memcpy(pathbuf[base.len..][0..3], ".js");
-                    if (graph.find(pathbuf[0..(base.len + 3)])) |js_file| {
-                        _ = &js_file;
-                        return (if (@typeInfo(@TypeOf(js_file)) == .@"enum" or @typeInfo(@TypeOf(js_file)) == .@"union") @tagName(js_file) else js_file.name);
-                    }
-                    break :try_from_extension;
-                }
-                if (bun.strings.eqlComptime(extname, ".ts")) {
-                    _ = @memcpy(pathbuf[(base.len - 3)..base.len][0..3], ".js");
-                    if (graph.find(pathbuf[0..base.len])) |js_file| {
-                        _ = &js_file;
-                        return (if (@typeInfo(@TypeOf(js_file)) == .@"enum" or @typeInfo(@TypeOf(js_file)) == .@"union") @tagName(js_file) else js_file.name);
-                    }
-                    break :try_from_extension;
-                }
-                if ((extname.len == 4)) {
-                    inline for (.{ ".tsx", ".jsx", ".mjs", ".mts", ".cts", ".cjs" }) |ext| {
-                        if (bun.strings.eqlComptime(extname, ext)) {
-                            _ = @memcpy(pathbuf[(base.len - ext.len)..][0..".js".len], ".js");
-                            const as_js = pathbuf[0..((base.len - ext.len) + ".js".len)];
-                            if (graph.find(as_js)) |js_file| {
-                                _ = &js_file;
-                                return (if (@typeInfo(@TypeOf(js_file)) == .@"enum" or @typeInfo(@TypeOf(js_file)) == .@"union") @tagName(js_file) else js_file.name);
-                            }
-                            break :try_from_extension;
-                        }
+                if (bun.path.joinAbsStringBufChecked(bun.StandaloneModuleGraph.base_public_path_with_default_suffix, (&pathbuf), (&.{ str }), .loose)) |joined| {
+                    _ = &joined;
+                    if (graph.resolveVirtualPath(joined)) |file| {
+                        _ = &file;
+                        return (if (@typeInfo(@TypeOf(file)) == .@"enum" or @typeInfo(@TypeOf(file)) == .@"union") @tagName(file) else file.name);
                     }
                 }
-};
             }
         }
         if (bun.webcore.ObjectURLRegistry.isBlobURL(str)) {

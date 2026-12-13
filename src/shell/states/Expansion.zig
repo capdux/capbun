@@ -368,6 +368,7 @@ has_quoted_empty: bool = false,
 glob_patterns: std.array_list.Managed([]const u8),
 glob_idx: u32 = 0,
 glob_match_count: usize = 0,
+skip_word_split: bool = false,
 
 pub fn format(expansion: *const Expansion, writer: *std.Io.Writer) !void {
         _ = try writer.print("Expansion(0x{x})", .{ (blk: {
@@ -551,7 +552,7 @@ _ = copy.clearRetainingCapacity();
                         _ = expanded_strings[@as(usize, @intCast(i))].deinit();
                     }
                 }
-                self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = bun.handleOom(self.base.allocator().dupe(u8, "unexpected token while expanding braces\n")) } }; break :__sw_blk_3; } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .TooManyBraces)) {  {
+                self.state = .{ .@"err" = bun.shell.ShellErr{ .custom = bun.handleOom(self.base.allocator().dupe(u8, "unexpected token while expanding braces")) } }; break :__sw_blk_3; } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .TooManyBraces)) {  {
                     var i: i32 = 0;
                     _ = &i;
                     const __end_5 = expansion_count;
@@ -621,7 +622,7 @@ pub fn transitionToGlobState(self: *Expansion) Yield {
         self.child_state = .{ .glob = .{ .walker = .{} } };
         const pattern = (if ((self.glob_patterns.items.len > 0)) self.glob_patterns.items[@as(usize, @intCast(self.glob_idx))] else self.current_out.items[0..]);
         const cwd = self.base.shell.cwd();
-        switch ((blk_catch_2: { break :blk_catch_2 ((GlobWalker.initWithCwd((&self.child_state.glob.walker), (&arena_), pattern, cwd, false, false, false, false, false)) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); })) {
+        switch ((blk_catch_2: { break :blk_catch_2 ((GlobWalker.initWithCwd((&self.child_state.glob.walker), (&arena_), pattern, cwd, false, false, true, false, false)) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); })) {
 .result => {
 
 },
@@ -805,11 +806,38 @@ pub fn childDone(self: *Expansion, child: ChildPtr, exit_code: ExitCode) Yield {
             if ((((exit_code != 0) and (self.node.* == .simple)) and (self.node.simple == .cmd_subst))) {
                 self.out_exit_code = exit_code;
             }
-            const stdout = self.child_state.cmd_subst.cmd.base.shell.buffered_stdout().slice();
-            if ((!self.child_state.cmd_subst.quoted)) {
+            var stdout = self.child_state.cmd_subst.cmd.base.shell.buffered_stdout().slice();
+            _ = &stdout;
+            var nul_buf: ?[]u8 = null;
+            _ = &nul_buf;
+            defer {
+            if (nul_buf) |b| {
+                _ = &b;
+                _ = self.base.allocator().free(b);
+            }
+            }
+            if ((std.mem.indexOfScalar(u8, stdout, 0) != null)) {
+                var buf = bun.handleOom(self.base.allocator().alloc(u8, stdout.len));
+                _ = &buf;
+                nul_buf = buf;
+                var write_idx: usize = 0;
+                _ = &write_idx;
+                for (cp_iter_slice(stdout)) |b| {
+                    _ = &b;
+                    if ((b != 0)) {
+                        buf[cp_cast_int(usize, write_idx)] = b;
+                        write_idx = (write_idx + 1);
+                    }
+                }
+                stdout = buf[0..write_idx];
+            }
+            if ((((!self.child_state.cmd_subst.quoted) and (!self.skip_word_split)) and (!self.parent.ptr.is(Assigns)))) {
                 _ = self.postSubshellExpansion(stdout);
             } else {
-                const trimmed = std.mem.trimRight(u8, stdout, " \n\t\r");
+                const trimmed = std.mem.trimRight(u8, stdout, "\n");
+                if ((self.child_state.cmd_subst.quoted and (trimmed.len == 0))) {
+                    self.has_quoted_empty = true;
+                }
                 _ = self.appendEscaped((&self.current_out), trimmed);
             }
             self.word_idx = (self.word_idx + 1);
@@ -971,7 +999,7 @@ pub fn appendEscaped(self: Expansion, str_list: *std.array_list.Managed(u8), sli
         for (cp_iter_slice(slice)) |c| {
             _ = &c;
             switch (c) {
-'*', '?', '[', ']', '!' => {
+'*', '?', '[', ']', '!', '(', ')' => {
 if (escape_braces) {
                 _ = bun.handleOom(str_list.appendSlice("\\\\"));
             } else {

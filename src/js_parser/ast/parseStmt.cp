@@ -1026,12 +1026,34 @@ pub fn ParseStmt(
                         return error.SyntaxError;
                     }
 
+                    const is_defer_keyword = p.lexer.isContextualKeyword("defer");
                     let default_name = p.lexer.identifier;
+                    const default_loc = p.lexer.loc();
+                    p.lexer.next()?;
+
+                    if (is_defer_keyword && p.lexer.token == .t_asterisk) {
+                        if (opts.is_export || (!opts.is_module_scope && (!opts.is_namespace_scope || !opts.is_typescript_declare))) {
+                            p.lexer.unexpected()?;
+                            return error.SyntaxError;
+                        }
+                        p.lexer.next()?;
+                        p.lexer.expectContextualKeyword("as")?;
+                        stmt = S.Import{
+                            namespace_ref: p.storeNameInRef(p.lexer.identifier)?,
+                            star_name_loc: p.lexer.loc(),
+                            import_record_index: std.math.maxInt(u32),
+                        };
+                        p.lexer.expect(.t_identifier)?;
+                        p.lexer.expectContextualKeyword("from")?;
+                        const path = p.parsePath()?;
+                        p.lexer.expectOrInsertSemicolon()?;
+                        return p.processImportStatement(stmt, path, loc, was_originally_bare_import)?;
+                    }
+
                     stmt = S.Import{ namespace_ref: Ref.None, import_record_index: std.math.maxInt(u32), default_name: LocRef{
-                        loc: p.lexer.loc(),
+                        loc: default_loc,
                         @"ref": p.storeNameInRef(default_name)?,
                     } };
-                    p.lexer.next()?;
 
                     if (comptime is_typescript_enabled) {
                         // Skip over type-only imports

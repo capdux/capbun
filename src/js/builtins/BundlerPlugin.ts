@@ -204,6 +204,10 @@ export function runSetupFunction(
       throw new TypeError("filter must be a RegExp");
     }
 
+    if (filter.global || filter.sticky) {
+      filter = new RegExp(filter.source, filter.flags.replace(/[gy]/g, ""));
+    }
+
     if (namespace && !(typeof namespace === "string")) {
       throw new TypeError("namespace must be a string");
     }

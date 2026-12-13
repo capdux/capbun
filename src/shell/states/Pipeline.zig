@@ -394,6 +394,18 @@ pub fn deinit(self: *Pipeline) void {
             for (cp_mut_slice(&cmds)) |*cmd_or_result| {
                 _ = &cmd_or_result;
                 if (((cmd_or_result.*) == .cmd)) {
+                    const child = (cmd_or_result.*).cmd;
+                    if (child.is(Cmd)) {
+                        _ = child.as(Cmd).base.shell.deinit();
+                    } else {
+                        if (child.is(If)) {
+                            _ = child.as(If).base.shell.deinit();
+                        } else {
+                            if (child.is(CondExpr)) {
+                                _ = child.as(CondExpr).base.shell.deinit();
+                            }
+                        }
+                    }
                     _ = (cmd_or_result.*).cmd.call("deinit", .{}, void);
                 }
             }

@@ -315,6 +315,14 @@ pub union(enum) PipelineState {
         if (cmds := _.cmds) {
             for (*cmd_or_result of cmds) {
                 if (cmd_or_result == .cmd) {
+                    const child = cmd_or_result.cmd;
+                    if (child.is(Cmd)) {
+                        child.as(Cmd).base.shell.deinit();
+                    } else if (child.is(If)) {
+                        child.as(If).base.shell.deinit();
+                    } else if (child.is(CondExpr)) {
+                        child.as(CondExpr).base.shell.deinit();
+                    }
                     cmd_or_result.cmd.call("deinit", .{}, void);
                 }
             }

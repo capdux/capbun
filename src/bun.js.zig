@@ -412,7 +412,7 @@ else => {
                     _ = Output.flush();
                 }
                 vm.exit_handler.exit_code = 1;
-                _ = vm.onExit();
+                _ = vm.onExitWithOptions(false);
                 if (run.any_unhandled) {
                     printed_sourcemap_warning_and_version = true;
                     _ = bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
@@ -429,7 +429,7 @@ else => {
                         _ = vm.eventLoop().tickPossiblyForever();
                     } else {
                         vm.exit_handler.exit_code = 1;
-                        _ = vm.onExit();
+                        _ = vm.onExitWithOptions(false);
                         if (run.any_unhandled) {
                             printed_sourcemap_warning_and_version = true;
                             _ = bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
@@ -507,7 +507,7 @@ break :brk promise.result(vm.jsc_vm);
             }
             vm.onUnhandledRejection = (&onUnhandledRejectionBeforeClose);
             _ = vm.global.handleRejectedPromises();
-            _ = vm.onExit();
+            _ = vm.onExitWithOptions(((!run.any_unhandled) and (vm.unhandled_error_counter == 0)));
             if ((self.any_unhandled and (!printed_sourcemap_warning_and_version))) {
                 self.vm.exit_handler.exit_code = 1;
                 _ = bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();

@@ -73,6 +73,12 @@ pub struct Visitor {
             return;
         }
 
+        if (from_this_file) {
+            _.inner_visited.set(css_ref.innerIndex());
+        } else {
+            _.composes_visited.put(css_ref.toRealRef(idx), undefined) catch unreachable;
+        }
+
         _.visitComposes(ast, css_ref, idx);
         _.parts.append(E.TemplatePart{
             value: Expr.init(
@@ -87,12 +93,6 @@ pub struct Visitor {
             },
             tail_loc: _.loc,
         }) catch e => bun.handleOom(e);
-
-        if (from_this_file) {
-            _.inner_visited.set(css_ref.innerIndex());
-        } else {
-            _.composes_visited.put(css_ref.toRealRef(idx), undefined) catch unreachable;
-        }
     }
 
     pub fn warnNonSingleClassComposes(*_, ast: *bun.css.BundlerStyleSheet, css_ref: bun.css.CssRef, idx: Index.Int, compose_loc: Loc) {

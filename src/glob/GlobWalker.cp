@@ -1534,7 +1534,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
             return filepath.len > 0 && filepath[0] == '.';
         }
 
-        const syntax_tokens = "*[{?!";
+        const syntax_tokens = "*[{?!\\";
 
         static fn checkSpecialSyntax(pattern: []const u8): bool {
             return bun.strings.indexOfAny(pattern, syntax_tokens) != null;
@@ -1593,7 +1593,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                     {
                         for (c of pattern[component.start + 2 ..]) {
                             switch (c) {
-                                '[', '{', '?', '*' => break :out_of_check_wildcard_filepath,
+                                '[', '{', '?', '*', '\\' => break :out_of_check_wildcard_filepath,
                                 else => {},
                             }
                         }

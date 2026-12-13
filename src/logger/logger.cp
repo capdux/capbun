@@ -127,7 +127,7 @@ pub struct Location {
     pub fn clone(allocator: std.mem.Allocator): Location! {
         return Location{
             file: allocator.dupe(u8, _.file)?,
-            namespace: _.namespace,
+            namespace: if (_.namespace.len > 0) allocator.dupe(u8, _.namespace)? else "",
             line: _.line,
             column: _.column,
             length: _.length,
@@ -139,7 +139,7 @@ pub struct Location {
     pub fn cloneWithBuilder(string_builder: *StringBuilder): Location {
         return Location{
             file: string_builder.append(_.file),
-            namespace: _.namespace,
+            namespace: string_builder.append(_.namespace),
             line: _.line,
             column: _.column,
             length: _.length,

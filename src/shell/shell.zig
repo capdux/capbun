@@ -2757,7 +2757,7 @@ pub fn appendLatin1Impl(self: *ShellSrcBuilder, latin1: []const u8) !void {
 
 pub fn appendJSStrRef(self: *ShellSrcBuilder, bunstr: bun.String) !void {
             const idx = self.jsstrs_to_escape.items.len;
-            const str = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint(self.jsstr_ref_buf[0..], "{s}{d}", .{ LEX_JS_STRING_PREFIX, idx })) catch |__ce_2| { _ = &__ce_2; @panic("Impossible"); }); });
+            const str = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint(self.jsstr_ref_buf[0..], "{s}{d}_", .{ LEX_JS_STRING_PREFIX, idx })) catch |__ce_2| { _ = &__ce_2; @panic("Impossible"); }); });
             _ = try self.outbuf.appendSlice(str);
             _ = bunstr.ref();
             _ = try self.jsstrs_to_escape.append(bunstr);
@@ -3911,9 +3911,16 @@ break;
                 if ((!validate(self, idx))) {
                     return none;
                 }
+                var prev_ascii_char: ?u7 = (if ((digit_buf_count == 1)) null else @truncate(digit_buf[@as(usize, @intCast((digit_buf_count - 2)))]));
+                _ = &prev_ascii_char;
+                var cur_ascii_char: u7 = @truncate(digit_buf[@as(usize, @intCast((digit_buf_count - 1)))]);
+                _ = &cur_ascii_char;
+                if (((i < bytes.len) and (bytes[@as(usize, @intCast(i))] == 95))) {
+                    i = (i + 1);
+                    prev_ascii_char = cur_ascii_char;
+                    cur_ascii_char = 95;
+                }
                 const new_idx = (self.chars.cursorPos() + i);
-                const prev_ascii_char: ?u7 = (if ((digit_buf_count == 1)) null else @truncate(digit_buf[@as(usize, @intCast((digit_buf_count - 2)))]));
-                const cur_ascii_char: u7 = @truncate(digit_buf[@as(usize, @intCast((digit_buf_count - 1)))]);
                 _ = self.bumpCursorAscii(new_idx, prev_ascii_char, cur_ascii_char);
                 return idx;
             }
@@ -4307,7 +4314,7 @@ pub fn handleTemplateValue(globalThis: *jsc.JSGlobalObject, template_value: JSVa
                 const idx = out_jsobjs.items.len;
                 _ = marked_argument_buffer.append(template_value);
                 _ = try out_jsobjs.append(template_value);
-                const slice = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_6| { _ = &__ce_6; return globalThis.throwOutOfMemory(); }); });
+                const slice = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_6| { _ = &__ce_6; return globalThis.throwOutOfMemory(); }); });
                 _ = try out_script.appendSlice(slice);
                 return;
             }
@@ -4332,7 +4339,7 @@ pub fn handleTemplateValue(globalThis: *jsc.JSGlobalObject, template_value: JSVa
                 const idx = out_jsobjs.items.len;
                 _ = marked_argument_buffer.append(template_value);
                 _ = try out_jsobjs.append(template_value);
-                const slice = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_7| { _ = &__ce_7; return globalThis.throwOutOfMemory(); }); });
+                const slice = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_7| { _ = &__ce_7; return globalThis.throwOutOfMemory(); }); });
                 _ = try out_script.appendSlice(slice);
                 return;
             }
@@ -4342,7 +4349,7 @@ pub fn handleTemplateValue(globalThis: *jsc.JSGlobalObject, template_value: JSVa
                 const idx = out_jsobjs.items.len;
                 _ = marked_argument_buffer.append(template_value);
                 _ = try out_jsobjs.append(template_value);
-                const slice = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_8| { _ = &__ce_8; return globalThis.throwOutOfMemory(); }); });
+                const slice = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_8| { _ = &__ce_8; return globalThis.throwOutOfMemory(); }); });
                 _ = try out_script.appendSlice(slice);
                 return;
             }
@@ -4352,7 +4359,7 @@ pub fn handleTemplateValue(globalThis: *jsc.JSGlobalObject, template_value: JSVa
                 const idx = out_jsobjs.items.len;
                 _ = marked_argument_buffer.append(template_value);
                 _ = try out_jsobjs.append(template_value);
-                const slice = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_9| { _ = &__ce_9; return globalThis.throwOutOfMemory(); }); });
+                const slice = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx })) catch |__ce_9| { _ = &__ce_9; return globalThis.throwOutOfMemory(); }); });
                 _ = try out_script.appendSlice(slice);
                 return;
             }

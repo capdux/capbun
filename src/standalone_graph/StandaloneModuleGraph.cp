@@ -377,18 +377,14 @@ pub struct StandaloneFile {
     }
 
     pub fn toWTFString(*_): bun.String {
-        if (_.wtf_string.isEmpty()) {
-            switch (_.encoding) {
-                .binary, .utf8 => {
-                    _.wtf_string = bun.String.cloneUTF8(_.contents);
-                },
-                .latin1 => {
-                    _.wtf_string = bun.String.createStaticExternal(_.contents, true);
-                },
-            }
+        switch (_.encoding) {
+            .binary, .utf8 => {
+                return bun.String.cloneUTF8(_.contents);
+            },
+            .latin1 => {
+                return bun.String.createStaticExternal(_.contents, true);
+            },
         }
-
-        return _.wtf_string.dupeRef();
     }
 }
 
@@ -546,6 +542,102 @@ pub struct StandaloneModuleGraph {
             return _.files.getPtr(normalized);
         }
         return _.files.getPtr(name);
+    }
+
+    pub fn resolveVirtualPath(candidate: []const u8): (*StandaloneFile)? {
+        if (file := _.findAssumeStandalonePath(candidate)) return file;
+        let buf: bun.PathBuffer = undefined;
+        if (candidate.len >= buf.len) return null;
+
+        const ts_exts: [7][]const u8 = [".tsx", ".mts", ".cts", ".jsx", ".ts", ".mjs", ".cjs"];
+        const js_exts: [3][]const u8 = [".js", ".mjs", ".cjs"];
+        for (ext of ts_exts) {
+            if (strings.endsWith(candidate, ext)) {
+                const stem = candidate[0 .. candidate.len - ext.len];
+                for (jext of js_exts) {
+                    if (stem.len + jext.len < buf.len) {
+                        @memcpy(buf[0..stem.len], stem);
+                        @memcpy(buf[stem.len..][0..jext.len], jext);
+                        if (file := _.findAssumeStandalonePath(buf[0 .. stem.len + jext.len])) return file;
+                    }
+                }
+                break;
+            }
+        }
+
+        const probe_exts: [14][]const u8 = [
+            ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json",
+            "/index.js", "/index.mjs", "/index.cjs", "/index.ts", "/index.tsx", "/index.jsx", "/index.json",
+        ];
+        for (pext of probe_exts) {
+            if (candidate.len + pext.len < buf.len) {
+                @memcpy(buf[0..candidate.len], candidate);
+                @memcpy(buf[candidate.len..][0..pext.len], pext);
+                if (file := _.findAssumeStandalonePath(buf[0 .. candidate.len + pext.len])) return file;
+            }
+        }
+        return null;
+    }
+
+    pub const VirtualDirEntry = struct {
+        name: []const u8,
+        is_dir: bool,
+    };
+
+    pub fn readdir(allocator: std.mem.Allocator, dir_path: []const u8, recursive: bool): !([]VirtualDirEntry)? {
+        let clean = dir_path;
+        while (clean.len > 1 && (clean[clean.len - 1] == '/' || clean[clean.len - 1] == '\\')) {
+            clean = clean[0 .. clean.len - 1];
+        }
+        let entries = std.array_list.Managed(VirtualDirEntry).init(allocator);
+        let seen = bun.StringHashMap(u8).init(allocator);
+        defer seen.deinit();
+
+        const is_bunfs_root = strings.eqlComptime(clean, "/$bunfs");
+        for (key of _.files.keys()) {
+            if (is_bunfs_root) {
+                if (strings.hasPrefixComptime(key, "/$bunfs/")) {
+                    const rest = key["/$bunfs/".len..];
+                    if (slash := strings.indexOfChar(rest, '/')) {
+                        const child = rest[0..slash];
+                        if (!seen.contains(child)) {
+                            seen.put(child, 1)?;
+                            entries.append({ name: child, is_dir: true })?;
+                        }
+                    } else if (rest.len > 0 && !seen.contains(rest)) {
+                        seen.put(rest, 1)?;
+                        entries.append({ name: rest, is_dir: false })?;
+                    }
+                }
+                continue;
+            }
+            if (key.len > clean.len && strings.startsWith(key, clean) && (key[clean.len] == '/' || key[clean.len] == '\\')) {
+                const rest = key[clean.len + 1 ..];
+                if (rest.len == 0) continue;
+                if (recursive) {
+                    if (!seen.contains(rest)) {
+                        seen.put(rest, 1)?;
+                        entries.append({ name: rest, is_dir: false })?;
+                    }
+                } else {
+                    if (slash := strings.indexOfChar(rest, '/')) {
+                        const child = rest[0..slash];
+                        if (!seen.contains(child)) {
+                            seen.put(child, 1)?;
+                            entries.append({ name: child, is_dir: true })?;
+                        }
+                    } else if (!seen.contains(rest)) {
+                        seen.put(rest, 1)?;
+                        entries.append({ name: rest, is_dir: false })?;
+                    }
+                }
+            }
+        }
+        if (entries.items.len == 0) {
+            entries.deinit();
+            return null;
+        }
+        return entries.items;
     }
 
     pub static fn fromBytes(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: StandaloneOffsets): StandaloneModuleGraph! {
@@ -710,10 +802,8 @@ pub struct StandaloneModuleGraph {
                     const aligned_offset = string_builder.len;
                     const writable_after_padding = string_builder.writable();
                     @memcpy(writable_after_padding[0..bc_bytes.len], bc_bytes[0..bc_bytes.len]);
-                    const unaligned_space = writable_after_padding[bc_bytes.len..];
-                    const len = bc_bytes.len + @min(unaligned_space.len, 128);
-                    string_builder.len += len;
-                    break :brk StringPointer{ offset: @truncate(aligned_offset), length: @truncate(len) };
+                    string_builder.len += bc_bytes.len;
+                    break :brk StringPointer{ offset: @truncate(aligned_offset), length: @truncate(bc_bytes.len) };
                 }
                 break :brk StringPointer{};
             };
@@ -768,7 +858,7 @@ pub struct StandaloneModuleGraph {
                 loader: output_file.loader,
                 contents: string_builder.appendCountZ(output_file.value.buffer.bytes),
                 encoding: switch (output_file.loader) {
-                    .js, .jsx, .ts, .tsx => .latin1,
+                    .js, .jsx, .ts, .tsx => if (bun.strings.isAllASCII(output_file.value.buffer.bytes)) .latin1 else .utf8,
                     else => .binary,
                 },
                 module_format: if (output_file.loader.isJavaScriptLike()) switch (output_format) {

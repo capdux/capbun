@@ -394,3 +394,15 @@ export const isolatedModuleCacheSourceType: (specifier: string) => string | null
   "IsolatedModuleCache.cpp",
   "createIsolatedModuleCacheSourceTypeForTesting",
 );
+
+export const bundlerWorkerLiveCount: () => number = $newZigFunction(
+  "bundler/ThreadPool.zig",
+  "TestingAPIs.bundlerWorkerLiveCount",
+  0,
+);
+
+export const napiThreadsafeFunctionLiveCount: () => number = $newZigFunction(
+  "napi/napi.zig",
+  "ThreadSafeFunction.napiThreadsafeFunctionLiveCount",
+  0,
+);

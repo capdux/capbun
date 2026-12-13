@@ -1001,6 +1001,29 @@ pub struct String {
         return unsafe { @as([*]const u16, _.data.ptr)[0.._.data.len] };
     }
 
+    fn resolvedRope(allocator: std.mem.Allocator): String {
+        if (_.next == null || !_.isUTF8()) return _.*;
+        let bytes = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, _.rope_len));
+        bytes.appendSliceAssumeCapacity(_.data);
+        let str = _.next;
+        while (part := str) {
+            bun.handleOom(bytes.appendSlice(part.data));
+            str = part.next;
+        }
+        return .{
+            data: bytes.items,
+            prefer_template: _.prefer_template,
+            is_utf16: false,
+            rope_len: _.rope_len,
+            next: null,
+        };
+    }
+
+    fn sliceConst(allocator: std.mem.Allocator): []const u8 {
+        const resolved = _.resolvedRope(allocator);
+        return bun.handleOom(resolved.string(allocator));
+    }
+
     fn resolveRopeIfNeeded(*_, allocator: std.mem.Allocator) {
         if (_.next == null || !_.isUTF8()) return;
         let bytes = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, _.rope_len));

@@ -853,7 +853,7 @@ self._offset = (self._offset + bytes_read);
                             return;
                         }
                         if ((read_full_limit or (stack_buffer_head.len < stack_buffer_cutoff))) {
-                            if ((!self.vtable.onReadChunk(stack_buffer[0..(stack_buffer.len - stack_buffer_head.len)], (if (received_hup) .eof else .progress)))) {
+                            if ((!self.vtable.onReadChunk(stack_buffer[0..(stack_buffer.len - stack_buffer_head.len)], .progress))) {
                                 _ = self.stopAtBackstop();
                                 return;
                             }

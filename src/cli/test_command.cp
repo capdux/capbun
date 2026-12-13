@@ -2494,8 +2494,18 @@ pub struct TestCommand {
         } else if (reporter.jest.unhandled_errors_between_tests > 0) {
             vm.exit_handler.exit_code = 1;
         }
+        if (val := bun.getenvZ("BUN_TEST_DRAIN_EVENT_LOOP")) {
+            if (val.len > 0 && !bun.strings.eqlComptime(val, "0")) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
+        }
         vm.is_shutting_down = true;
         vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+    }
+
+    static fn drainEventLoopAndExitHooks(vm: *jsc.VirtualMachine) {
+        while (vm.isEventLoopAlive()) { vm.tick(); vm.eventLoop().autoTickActive(); }
+        vm.onBeforeExit();
+        vm.global.handleRejectedPromises();
+        vm.onExit();
     }
 
     static fn runEventLoopForWatch(vm: *jsc.VirtualMachine) {

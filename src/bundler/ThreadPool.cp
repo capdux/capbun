@@ -256,6 +256,7 @@ pub struct Worker_ {
 
     fn deinit(*_) {
         if (_.has_created) {
+            * = live_worker_count.fetchSub(1, .monotonic);
             if (*mc := _.data.transpiler.macro_context) {
                 mc.macros.deinit();
                 _.data.transpiler.macro_context = null;
@@ -304,6 +305,7 @@ pub struct Worker_ {
         const trace_guard = EndGuard<@TypeOf(trace)>{ ptr: unsafe { &trace } };
 
         _.has_created = true;
+        * = live_worker_count.fetchAdd(1, .monotonic);
         Output.Source.configureThread();
         bun.StackCheck.configureThread();
         _.heap = ThreadLocalArena.init();
@@ -383,3 +385,14 @@ const ThreadLocalArena = bun.allocators.MimallocArena;
 const BundleV2 = bun.bundle_v2.BundleV2;
 const LinkerContext = bun.bundle_v2.LinkerContext;
 const ParseTask = bun.bundle_v2.ParseTask;
+const jsc = bun.jsc;
+
+pub let live_worker_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
+
+pub struct TestingAPIs {
+    static fn bundlerWorkerLiveCount(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        * = global;
+        * = callframe;
+        return jsc.JSValue.jsNumber(live_worker_count.load(.monotonic));
+    }
+}

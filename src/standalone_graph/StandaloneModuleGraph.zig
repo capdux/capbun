@@ -563,17 +563,14 @@ pub fn lessThanByIndex(ctx: []const StandaloneFile, lhs_i: u32, rhs_i: u32) bool
     }
 
 pub fn toWTFString(self: *StandaloneFile) bun.String {
-            if (self.wtf_string.isEmpty()) {
-                switch (self.encoding) {
+            switch (self.encoding) {
 .binary, .utf8 => {
-self.wtf_string = bun.String.cloneUTF8(self.contents);
+return bun.String.cloneUTF8(self.contents);
 },
 .latin1 => {
-self.wtf_string = bun.String.createStaticExternal(self.contents, true);
+return bun.String.createStaticExternal(self.contents, true);
 },
 }
-            }
-            return self.wtf_string.dupeRef();
     }
     pub const blob = StandaloneGraphJsc.fileBlob;
 };
@@ -657,6 +654,120 @@ pub fn findAssumeStandalonePath(self: *const StandaloneModuleGraph, name: []cons
                 return self.files.getPtr(normalized);
             }
             return self.files.getPtr(name);
+    }
+
+pub fn resolveVirtualPath(self: *const StandaloneModuleGraph, candidate: []const u8) ?*StandaloneFile {
+            if (self.findAssumeStandalonePath(candidate)) |file| {
+                _ = &file;
+                return file;
+            }
+            var buf: bun.PathBuffer = undefined;
+            _ = &buf;
+            if ((candidate.len >= buf.len)) {
+                return null;
+            }
+            const ts_exts: [7][]const u8 = .{ ".tsx", ".mts", ".cts", ".jsx", ".ts", ".mjs", ".cjs" };
+            const js_exts: [3][]const u8 = .{ ".js", ".mjs", ".cjs" };
+            for (cp_iter_slice(ts_exts)) |ext| {
+                _ = &ext;
+                if (strings.endsWith(candidate, ext)) {
+                    const stem = candidate[0..(candidate.len - ext.len)];
+                    for (cp_iter_slice(js_exts)) |jext| {
+                        _ = &jext;
+                        if (((stem.len + jext.len) < buf.len)) {
+                            _ = @memcpy(buf[0..stem.len], stem);
+                            _ = @memcpy(buf[stem.len..][0..jext.len], jext);
+                            if (self.findAssumeStandalonePath(buf[0..(stem.len + jext.len)])) |file| {
+                                _ = &file;
+                                return file;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            const probe_exts: [14][]const u8 = .{ ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", "/index.js", "/index.mjs", "/index.cjs", "/index.ts", "/index.tsx", "/index.jsx", "/index.json" };
+            for (cp_iter_slice(probe_exts)) |pext| {
+                _ = &pext;
+                if (((candidate.len + pext.len) < buf.len)) {
+                    _ = @memcpy(buf[0..candidate.len], candidate);
+                    _ = @memcpy(buf[candidate.len..][0..pext.len], pext);
+                    if (self.findAssumeStandalonePath(buf[0..(candidate.len + pext.len)])) |file| {
+                        _ = &file;
+                        return file;
+                    }
+                }
+            }
+            return null;
+    }
+
+pub fn readdir(self: *const StandaloneModuleGraph, allocator: std.mem.Allocator, dir_path: []const u8, recursive: bool) !?[]VirtualDirEntry {
+            var clean = dir_path;
+            _ = &clean;
+            while (((clean.len > 1) and ((clean[@as(usize, @intCast((clean.len - 1)))] == 47) or (clean[@as(usize, @intCast((clean.len - 1)))] == 92)))) {
+                clean = clean[0..(clean.len - 1)];
+            }
+            var entries = std.array_list.Managed(VirtualDirEntry).init(allocator);
+            _ = &entries;
+            var seen = bun.StringHashMap(u8).init(allocator);
+            _ = &seen;
+            defer {
+            _ = seen.deinit();
+            }
+            const is_bunfs_root = strings.eqlComptime(clean, "/$bunfs");
+            for (cp_iter_slice(self.files.keys())) |key| {
+                _ = &key;
+                if (is_bunfs_root) {
+                    if (strings.hasPrefixComptime(key, "/$bunfs/")) {
+                        const rest = key["/$bunfs/".len..];
+                        if (strings.indexOfChar(rest, 47)) |slash| {
+                            _ = &slash;
+                            const child = rest[0..slash];
+                            if ((!seen.contains(child))) {
+                                _ = try seen.put(child, 1);
+                                _ = try entries.append(.{ .name = child, .is_dir = true });
+                            }
+                        } else {
+                            if (((rest.len > 0) and (!seen.contains(rest)))) {
+                                _ = try seen.put(rest, 1);
+                                _ = try entries.append(.{ .name = rest, .is_dir = false });
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if ((((key.len > clean.len) and strings.startsWith(key, clean)) and ((key[@as(usize, @intCast(clean.len))] == 47) or (key[@as(usize, @intCast(clean.len))] == 92)))) {
+                    const rest = key[(clean.len + 1)..];
+                    if ((rest.len == 0)) {
+                        continue;
+                    }
+                    if (recursive) {
+                        if ((!seen.contains(rest))) {
+                            _ = try seen.put(rest, 1);
+                            _ = try entries.append(.{ .name = rest, .is_dir = false });
+                        }
+                    } else {
+                        if (strings.indexOfChar(rest, 47)) |slash| {
+                            _ = &slash;
+                            const child = rest[0..slash];
+                            if ((!seen.contains(child))) {
+                                _ = try seen.put(child, 1);
+                                _ = try entries.append(.{ .name = child, .is_dir = true });
+                            }
+                        } else {
+                            if ((!seen.contains(rest))) {
+                                _ = try seen.put(rest, 1);
+                                _ = try entries.append(.{ .name = rest, .is_dir = false });
+                            }
+                        }
+                    }
+                }
+            }
+            if ((entries.items.len == 0)) {
+                _ = entries.deinit();
+                return null;
+            }
+            return entries.items;
     }
 
 pub fn fromBytes(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: StandaloneOffsets) !StandaloneModuleGraph {
@@ -808,10 +919,8 @@ pub fn toBytes(allocator: std.mem.Allocator, prefix: []const u8, output_files: [
                     const aligned_offset = string_builder.len;
                     const writable_after_padding = string_builder.writable();
                     _ = @memcpy(writable_after_padding[0..bc_bytes.len], bc_bytes[0..bc_bytes.len]);
-                    const unaligned_space = writable_after_padding[bc_bytes.len..];
-                    const len = (bc_bytes.len + @min(unaligned_space.len, 128));
-                    string_builder.len = (string_builder.len + len);
-                    break :brk StringPointer{ .offset = @truncate(aligned_offset), .length = @truncate(len) };
+                    string_builder.len = (string_builder.len + bc_bytes.len);
+                    break :brk StringPointer{ .offset = @truncate(aligned_offset), .length = @truncate(bc_bytes.len) };
                 }
                 break :brk StringPointer{  };
 };
@@ -859,7 +968,7 @@ var mut_file = file;
                 }
                 const bytecode_origin_path: StringPointer = (if ((output_file.bytecode_index != std.math.maxInt(u32))) string_builder.appendCountZ(output_files[@as(usize, @intCast(output_file.bytecode_index))].dest_path) else StringPointer{  });
                 var module = StandaloneCompiledModuleGraphFile{ .name = string_builder.fmtAppendCountZ("{s}{s}", .{ prefix, dest_path }), .loader = output_file.loader, .contents = string_builder.appendCountZ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes), .encoding = (switch (output_file.loader) {
-.js, .jsx, .ts, .tsx => .latin1,
+.js, .jsx, .ts, .tsx => (if (bun.strings.isAllASCII((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes)) .latin1 else .utf8),
 else => .binary,
 }), .module_format = (if (output_file.loader.isJavaScriptLike()) (switch (output_format) {
 .cjs => .cjs,
@@ -982,8 +1091,8 @@ attempt = 3;
             {
                 var retry: i32 = 0;
                 _ = &retry;
-                const __end_4 = 3;
-                while (retry < __end_4) : (retry += 1) {
+                const __end_8 = 3;
+                while (retry < __end_8) : (retry += 1) {
                     switch (Syscall.open(self_exe, (bun.O.CLOEXEC | bun.O.RDONLY), 0)) {
 .result => |res| {
 self_fd = res;
@@ -1705,6 +1814,10 @@ pub fn sanitizeDumpParentDirs(input: []const u8, buf: []u8) []const u8 {
     pub const LazySourceMap = StandaloneLazySourceMap;
     pub const SerializedSourceMap = StandaloneSerializedSourceMap;
     pub const CompileResult = StandaloneCompileResult;
+    pub const VirtualDirEntry = struct {
+        name: []const u8,
+        is_dir: bool,
+    };
 };
 
 const StrSlice = []const u8;

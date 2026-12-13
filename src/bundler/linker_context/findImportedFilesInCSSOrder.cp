@@ -41,133 +41,132 @@ pub struct Visitor {
     visited: BabyList(Index),
     order: BabyList(Chunk.CssImportOrder) = .{},
 
-    pub fn visit(
-        *_,
+    const VisitFrame = struct {
         source_index: Index,
+        rule_idx: usize = 0,
+        composes_idx: usize = 0,
+        entered: bool = false,
         wrapping_conditions: *BabyList(bun.css.ImportConditions),
         wrapping_import_records: *BabyList(ImportRecord),
+        owned_cond: bool = false,
+    };
+
+    pub fn visit(
+        *_,
+        start_source_index: Index,
+        start_wrapping_conditions: *BabyList(bun.css.ImportConditions),
+        start_wrapping_import_records: *BabyList(ImportRecord),
     ) {
-        debug(
-            "Visit file: {d}={s}",
-            .{ source_index.get(), _.parse_graph.input_files.items(.source)[source_index.get()].path.pretty },
-        );
-        // The CSS specification strangely does not describe what to do when there
-        // is a cycle. So we are left with reverse-engineering the behavior from a
-        // real browser. Here's what the WebKit code base has to say about this:
-        //
-        //   "Check for a cycle in our import chain. If we encounter a stylesheet
-        //   in our parent chain with the same URL, then just bail."
-        //
-        // So that's what we do here. See "StyleRuleImport::requestStyleSheet()" in
-        // WebKit for more information.
-        for (visitedSourceIndex of _.visited.slice()) {
-            if (visitedSourceIndex.get() == source_index.get()) {
-                debug(
-                    "Skip file: {d}={s}",
-                    .{ source_index.get(), _.parse_graph.input_files.items(.source)[source_index.get()].path.pretty },
-                );
-                return;
-            }
-        }
+        let stack = std.ArrayListUnmanaged(VisitFrame).empty;
+        defer stack.deinit(_.temp_allocator);
+        stack.append(_.temp_allocator, VisitFrame{
+            source_index: start_source_index,
+            wrapping_conditions: start_wrapping_conditions,
+            wrapping_import_records: start_wrapping_import_records,
+        }) catch e => bun.handleOom(e);
 
-        _.visited.append(
-            _.temp_allocator,
-            source_index,
-        ) catch e => bun.handleOom(e);
+        while (stack.items.len > 0) {
+            const frame = &stack.items[stack.items.len - 1];
+            const source_index = frame.source_index;
 
-        const repr: *const bun.css.BundlerStyleSheet = _.css_asts[source_index.get()] ?? return; // Sanity check
-        const top_level_rules = &repr.rules;
-
-        defer {
-            * = _.visited.pop();
-        }
-
-        // Iterate over the top-level "@import" rules
-        for (*rule of top_level_rules.v.items) {
-            if (rule == .@"import") {
-                const record = _.all_import_records[source_index.get()].at(rule.@"import".import_record_idx);
-
-                // Follow internal dependencies
-                if (record.source_index.isValid()) {
-                    // If this import has conditions, fork our state so that the entire
-                    // imported stylesheet subtree is wrapped in all of the conditions
-                    if (rule.@"import".hasConditions()) {
-                        // Fork our state
-                        let nested_conditions = wrapping_conditions.deepCloneInfallible(_.allocator);
-                        let nested_import_records = bun.handleOom(wrapping_import_records.clone(_.allocator));
-
-                        // Clone these import conditions and append them to the state
-                        bun.handleOom(nested_conditions.append(_.allocator, rule.@"import".conditionsWithSrcAndDstImportRecords(_.allocator, &_.all_import_records[source_index.get()], &nested_import_records)));
-                        _.visit(record.source_index, &nested_conditions, &nested_import_records);
-                        continue;
+            if (!frame.entered) {
+                let is_cycle = false;
+                for (visitedSourceIndex of _.visited.slice()) {
+                    if (visitedSourceIndex.get() == source_index.get()) {
+                        is_cycle = true;
+                        break;
                     }
-                    _.visit(record.source_index, wrapping_conditions, wrapping_import_records);
+                }
+                if (is_cycle || _.css_asts[source_index.get()] == null) {
+                    * = stack.pop();
                     continue;
                 }
+                _.visited.append(_.temp_allocator, source_index) catch e => bun.handleOom(e);
+                frame.entered = true;
+            }
 
-                // Record external depednencies
-                if (!record.flags.is_internal) {
-                    let all_conditions = wrapping_conditions.deepCloneInfallible(_.allocator);
-                    let ext_import_records = bun.handleOom(wrapping_import_records.clone(_.allocator));
-                    // If this import has conditions, append it to the list of overall
-                    // conditions for this external import. Note that an external import
-                    // may actually have multiple sets of conditions that can't be
-                    // merged. When this happens we need to generate a nested imported
-                    // CSS file using a data URL.
-                    if (rule.@"import".hasConditions()) {
-                        bun.handleOom(all_conditions.append(_.allocator, rule.@"import".conditionsWithImportRecords(_.allocator, &ext_import_records)));
-                        _.order.append(
-                            _.allocator,
-                            Chunk.CssImportOrder{
-                                kind: .{
-                                    external_path: record.path,
-                                },
+            const repr: *const bun.css.BundlerStyleSheet = _.css_asts[source_index.get()].?;
+            const top_level_rules = &repr.rules;
+            let pushed_child = false;
+
+            while (frame.rule_idx < top_level_rules.v.items.len) {
+                const idx = frame.rule_idx;
+                frame.rule_idx += 1;
+                let rule = &top_level_rules.v.items[idx];
+                if (rule.* == .@"import") {
+                    const record = _.all_import_records[source_index.get()].at(rule.@"import".import_record_idx);
+                    if (record.source_index.isValid()) {
+                        if (rule.@"import".hasConditions()) {
+                            const nested_conditions = bun.handleOom(_.temp_allocator.create(BabyList(bun.css.ImportConditions)));
+                            nested_conditions.* = frame.wrapping_conditions.deepCloneInfallible(_.allocator);
+                            const nested_import_records = bun.handleOom(_.temp_allocator.create(BabyList(ImportRecord)));
+                            nested_import_records.* = bun.handleOom(frame.wrapping_import_records.clone(_.allocator));
+                            bun.handleOom(nested_conditions.append(_.allocator, rule.@"import".conditionsWithSrcAndDstImportRecords(_.allocator, &_.all_import_records[source_index.get()], nested_import_records)));
+                            stack.append(_.temp_allocator, VisitFrame{
+                                source_index: record.source_index,
+                                wrapping_conditions: nested_conditions,
+                                wrapping_import_records: nested_import_records,
+                                owned_cond: true,
+                            }) catch e => bun.handleOom(e);
+                        } else {
+                            stack.append(_.temp_allocator, VisitFrame{
+                                source_index: record.source_index,
+                                wrapping_conditions: frame.wrapping_conditions,
+                                wrapping_import_records: frame.wrapping_import_records,
+                            }) catch e => bun.handleOom(e);
+                        }
+                        pushed_child = true;
+                        break;
+                    }
+
+                    if (!record.flags.is_internal) {
+                        let all_conditions = frame.wrapping_conditions.deepCloneInfallible(_.allocator);
+                        let ext_import_records = bun.handleOom(frame.wrapping_import_records.clone(_.allocator));
+                        if (rule.@"import".hasConditions()) {
+                            bun.handleOom(all_conditions.append(_.allocator, rule.@"import".conditionsWithImportRecords(_.allocator, &ext_import_records)));
+                            _.order.append(_.allocator, Chunk.CssImportOrder{
+                                kind: .{ external_path: record.path },
                                 conditions: all_conditions,
                                 condition_import_records: ext_import_records,
-                            },
-                        ) catch e => bun.handleOom(e);
-                    } else {
-                        _.order.append(
-                            _.allocator,
-                            Chunk.CssImportOrder{
-                                kind: .{
-                                    external_path: record.path,
-                                },
-                                conditions: wrapping_conditions.*,
-                                condition_import_records: wrapping_import_records.*,
-                            },
-                        ) catch e => bun.handleOom(e);
+                            }) catch e => bun.handleOom(e);
+                        } else {
+                            _.order.append(_.allocator, Chunk.CssImportOrder{
+                                kind: .{ external_path: record.path },
+                                conditions: frame.wrapping_conditions.*,
+                                condition_import_records: frame.wrapping_import_records.*,
+                            }) catch e => bun.handleOom(e);
+                        }
+                        _.has_external_import = true;
                     }
-                    debug(
-                        "Push external: {d}={s}",
-                        .{ source_index.get(), _.parse_graph.input_files.items(.source)[source_index.get()].path.pretty },
-                    );
-                    _.has_external_import = true;
                 }
             }
-        }
+            if (pushed_child) continue;
 
-        // Iterate over the "composes" directives. Note that the order doesn't
-        // matter for these because the output order is explicitly undfened
-        // in the specification.
-        for (*record of _.all_import_records[source_index.get()].sliceConst()) {
-            if (record.kind == .composes && record.source_index.isValid()) {
-                _.visit(record.source_index, wrapping_conditions, wrapping_import_records);
+            const composes_records = _.all_import_records[source_index.get()].sliceConst();
+            while (frame.composes_idx < composes_records.len) {
+                const cidx = frame.composes_idx;
+                frame.composes_idx += 1;
+                const record = &composes_records[cidx];
+                if (record.kind == .composes && record.source_index.isValid()) {
+                    stack.append(_.temp_allocator, VisitFrame{
+                        source_index: record.source_index,
+                        wrapping_conditions: frame.wrapping_conditions,
+                        wrapping_import_records: frame.wrapping_import_records,
+                    }) catch e => bun.handleOom(e);
+                    pushed_child = true;
+                    break;
+                }
             }
-        }
+            if (pushed_child) continue;
 
-        if (comptime bun.Environment.isDebug) {
-            debug(
-                "Push file: {d}={s}",
-                .{ source_index.get(), _.parse_graph.input_files.items(.source)[source_index.get()].path.pretty },
-            );
+            * = _.visited.pop();
+            _.order.append(_.allocator, Chunk.CssImportOrder{
+                kind: .{ source_index: source_index },
+                conditions: frame.wrapping_conditions.*,
+                condition_import_records: frame.wrapping_import_records.*,
+            }) catch e => bun.handleOom(e);
+            * = stack.pop();
         }
-        // Accumulate imports in depth-first postorder
-        _.order.append(_.allocator, Chunk.CssImportOrder{
-            kind: .{ source_index: source_index },
-            conditions: wrapping_conditions.*,
-            condition_import_records: wrapping_import_records.*,
-        }) catch e => bun.handleOom(e);
     }
 }
 

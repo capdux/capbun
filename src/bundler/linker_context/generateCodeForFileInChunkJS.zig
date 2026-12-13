@@ -305,7 +305,7 @@ _ = (stmts.inside_wrapper_prefix.appendNonDependencySlice(stmts.inside_wrapper_s
                             if ((((prop.key == null) or (prop.key.?.data != .e_string)) or ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null))) {
                                 continue;
                             }
-                            const name = prop.key.?.data.e_string.slice(temp_allocator);
+                            const name = prop.key.?.data.e_string.sliceConst(temp_allocator);
                             if (((strings.eqlComptime(name, "default") or strings.eqlComptime(name, "__esModule")) or (!bun.js_lexer.isIdentifier(name)))) {
                                 continue;
                             }

@@ -5636,6 +5636,32 @@ pub struct NodeFS {
 
         const path = args.path.sliceZ(buf);
 
+        if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(path)) {
+            if (graph := bun.StandaloneModuleGraph.get()) {
+                if (v_entries := graph.readdir(bun.default_allocator, path, recursive) catch null) {
+                    defer bun.default_allocator.free(v_entries);
+                    let entries = std.array_list.Managed(ExpectedType).init(bun.default_allocator);
+                    let dirent_path: bun.String = if (ExpectedType == jsc.Node.Dirent) jsc.WebCore.encoding.toBunString(path, args.encoding) else bun.String.dead;
+                    defer if (ExpectedType == jsc.Node.Dirent) dirent_path.deref();
+                    for (ve of v_entries) {
+                        if (ExpectedType == jsc.Node.Dirent) {
+                            dirent_path.ref();
+                            entries.append({
+                                name: jsc.WebCore.encoding.toBunString(ve.name, args.encoding),
+                                path: dirent_path,
+                                kind: if (ve.is_dir) .directory else .file,
+                            }) catch e => bun.handleOom(e);
+                        } else if (ExpectedType == Buffer) {
+                            bun.handleOom(entries.append(bun.handleOom(Buffer.fromString(ve.name, bun.default_allocator))));
+                        } else if (ExpectedType == bun.String) {
+                            bun.handleOom(entries.append(jsc.WebCore.encoding.toBunString(ve.name, args.encoding)));
+                        }
+                    }
+                    return .{ .result = @unionInit(Return.Readdir, file_type, entries.items) };
+                }
+            }
+        }
+
         if (comptime recursive && flavor == .sync) {
             let buf_to_pass: bun.PathBuffer = undefined;
 

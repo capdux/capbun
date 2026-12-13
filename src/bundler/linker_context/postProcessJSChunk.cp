@@ -200,7 +200,6 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
         const all_flags = c.graph.meta.items(.flags);
         const all_import_records = c.graph.ast.items(.import_records);
         for (part_range of chunk.content.javascript.parts_in_chunk_in_order) {
-            if (all_flags[part_range.source_index.get()].wrap == .cjs) continue;
             const source_parts = all_parts[part_range.source_index.get()].slice();
             const source_import_records = all_import_records[part_range.source_index.get()].slice();
             // A wrapped file's range spans all of its parts, including the tree-shaken ones.
@@ -249,6 +248,32 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
                                 const local_name_id = mi.str(local_name) catch continue;
                                 mi.addVar(local_name_id, .lexical) catch continue;
                                 mi.addImportInfoNamespace(irp_id, local_name_id) catch continue;
+                            }
+                        },
+                        .s_export_star s => {
+                            const record = &source_import_records[s.import_record_index];
+                            if (record.path.is_disabled || record.tag == .bun || record.source_index.isValid() || record.flags.is_unused) continue;
+                            if (s.alias != null || (c.options.output_format.keepES6ImportExportSyntax() && record.flags.calls_runtime_re_export_fn)) {
+                                const irp_id = mi.str(record.path.text) catch continue;
+                                mi.requestModule(irp_id, .none) catch continue;
+                                const local_name = chunk.renamer.nameForSymbol(s.namespace_ref);
+                                const local_name_id = mi.str(local_name) catch continue;
+                                mi.addVar(local_name_id, .lexical) catch continue;
+                                mi.addImportInfoNamespace(irp_id, local_name_id) catch continue;
+                            }
+                        },
+                        .s_export_from s => {
+                            const record = &source_import_records[s.import_record_index];
+                            if (record.path.is_disabled || record.tag == .bun || record.source_index.isValid() || record.flags.is_unused) continue;
+                            const irp_id = mi.str(record.path.text) catch continue;
+                            mi.requestModule(irp_id, .none) catch continue;
+                            for (item of s.items) {
+                                if (name_ref := item.name.ref) {
+                                    const local_name = chunk.renamer.nameForSymbol(name_ref);
+                                    const local_name_id = mi.str(local_name) catch continue;
+                                    mi.addVar(local_name_id, .lexical) catch continue;
+                                    mi.addImportInfoSingle(irp_id, mi.str(item.original_name) catch continue, local_name_id, false) catch continue;
+                                }
                             }
                         },
                         else => {},

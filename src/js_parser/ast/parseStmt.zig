@@ -886,10 +886,26 @@ if (((!opts.is_module_scope) and (!opts.is_namespace_scope))) {
                 _ = try p.lexer.unexpected();
                 return error.SyntaxError;
             }
+            const is_defer_keyword = p.lexer.isContextualKeyword("defer");
             var default_name = p.lexer.identifier;
             _ = &default_name;
-            stmt = S.Import{ .namespace_ref = Ref.None, .import_record_index = std.math.maxInt(u32), .default_name = LocRef{ .loc = p.lexer.loc(), .@"ref" = try p.storeNameInRef(default_name) } };
+            const default_loc = p.lexer.loc();
             _ = try p.lexer.next();
+            if ((is_defer_keyword and (p.lexer.token == .t_asterisk))) {
+                if ((opts.is_export or ((!opts.is_module_scope) and ((!opts.is_namespace_scope) or (!opts.is_typescript_declare))))) {
+                    _ = try p.lexer.unexpected();
+                    return error.SyntaxError;
+                }
+                _ = try p.lexer.next();
+                _ = try p.lexer.expectContextualKeyword("as");
+                stmt = S.Import{ .namespace_ref = try p.storeNameInRef(p.lexer.identifier), .star_name_loc = p.lexer.loc(), .import_record_index = std.math.maxInt(u32) };
+                _ = try p.lexer.expect(.t_identifier);
+                _ = try p.lexer.expectContextualKeyword("from");
+                const path = try p.parsePath();
+                _ = try p.lexer.expectOrInsertSemicolon();
+                return try p.processImportStatement(stmt, path, loc, was_originally_bare_import);
+            }
+            stmt = S.Import{ .namespace_ref = Ref.None, .import_record_index = std.math.maxInt(u32), .default_name = LocRef{ .loc = default_loc, .@"ref" = try p.storeNameInRef(default_name) } };
             if (comptime is_typescript_enabled) {
                 if (strings.eqlComptime(default_name, "type")) {
                     switch (p.lexer.token) {

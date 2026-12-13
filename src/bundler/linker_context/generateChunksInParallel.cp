@@ -144,8 +144,7 @@ pub fn generateChunksInParallel(
                     i += 1;
                 }
             }
-            c.parse_graph.pool.worker_pool.schedule(batch);
-            c.parse_graph.pool.worker_pool.waitForAll();
+            c.parse_graph.pool.worker_pool.scheduleAndWait(batch);
         } else if (Environment.isDebug) {
             for (*chunk of chunks) {
                 bun.assert(chunk.content != .css);
@@ -256,8 +255,7 @@ pub fn generateChunksInParallel(
                     },
                 }
             }
-            c.parse_graph.pool.worker_pool.schedule(batch);
-            c.parse_graph.pool.worker_pool.waitForAll();
+            c.parse_graph.pool.worker_pool.scheduleAndWait(batch);
         }
 
         if (c.source_maps.quoted_contents_tasks.len > 0) {
@@ -783,9 +781,15 @@ pub fn generateChunksInParallel(
                         if (result := jsc.CachedBytecode.generate(c.options.output_format, code_result.buffer, &source_provider_url, c.options.bytecode_depth)) {
                             const bytecode = result[0];
                             const cached_bytecode = result[1];
+                            defer cached_bytecode.deref();
+                            const signed_buf = bun.handleOom(bun.default_allocator.alloc(u8, bytecode.len + 24));
+                            @memcpy(signed_buf[0..bytecode.len], bytecode);
+                            signed_buf[bytecode.len..][0..8].* = "BUNJSC01".*;
+                            std.mem.writeInt(u64, signed_buf[bytecode.len + 8 ..][0..8], u64(bytecode.len), .little);
+                            std.mem.writeInt(u64, signed_buf[bytecode.len + 16 ..][0..8], std.hash.Fnv1a_64.hash(bytecode), .little);
                             let source_provider_url_str = source_provider_url.toSlice(bun.default_allocator);
                             const _guard_spu_str = DeinitGuard<@TypeOf(source_provider_url_str)>{ ptr: &source_provider_url_str };
-                            debug("Bytecode cache generated {s}: {f}", [ source_provider_url_str.slice(), bun.fmt.size(bytecode.len, { space_between_number_and_unit: true }) ]);
+                            debug("Bytecode cache generated {s}: {f}", [ source_provider_url_str.slice(), bun.fmt.size(signed_buf.len, { space_between_number_and_unit: true }) ]);
                             @memcpy(fdpath[0..chunk.final_rel_path.len], chunk.final_rel_path);
                             fdpath[chunk.final_rel_path.len..][0..bun.bytecode_extension.len].* = bun.bytecode_extension.*;
 
@@ -793,13 +797,13 @@ pub fn generateChunksInParallel(
                                 output_path: bun.handleOom(bun.default_allocator.dupe(u8, source_provider_url_str.slice())),
                                 input_path: bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}" ++ bun.bytecode_extension, [ chunk.final_rel_path ])),
                                 input_loader: .js,
-                                hash: if (chunk.template.placeholder.hash != null) bun.hash(bytecode) else null,
+                                hash: if (chunk.template.placeholder.hash != null) bun.hash(signed_buf) else null,
                                 output_kind: .bytecode,
                                 loader: .file,
-                                size: @as(u32, @truncate(bytecode.len)),
-                                display_size: @as(u32, @truncate(bytecode.len)),
+                                size: @as(u32, @truncate(signed_buf.len)),
+                                display_size: @as(u32, @truncate(signed_buf.len)),
                                 data: {
-                                    buffer: { data: bytecode, allocator: cached_bytecode.allocator() },
+                                    buffer: { data: signed_buf, allocator: bun.default_allocator },
                                 },
                                 side: side,
                                 entry_point_index: null,

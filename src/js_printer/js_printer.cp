@@ -2744,10 +2744,10 @@ fn NewPrinter(
                         flags.insert(.has_non_optional_chain_parent);
 
                         if (str := e.index.data.@"as"(.e_string)) {
-                            str.resolveRopeIfNeeded(p.options.allocator);
+                            let resolved = str.resolvedRope(p.options.allocator);
 
-                            if (str.isUTF8()) if (value := p.tryToGetImportedEnumValue(e.target, str.data)) {
-                                p.printInlinedEnum(value, str.data, level);
+                            if (resolved.isUTF8()) if (value := p.tryToGetImportedEnumValue(e.target, resolved.data)) {
+                                p.printInlinedEnum(value, resolved.data, level);
                                 return;
                             }
                         }
@@ -3012,18 +3012,18 @@ fn NewPrinter(
                     }
                 },
                 .e_string e => {
-                    e.resolveRopeIfNeeded(p.options.allocator);
+                    let resolved = e.resolvedRope(p.options.allocator);
                     p.addSourceMapping(expr.loc);
 
                     // If this was originally a template literal, print it as one as long as we're not minifying
-                    if (e.prefer_template && !p.options.minify_syntax) {
+                    if (resolved.prefer_template && !p.options.minify_syntax) {
                         p.print("`");
-                        p.printStringCharactersEString(e, '`');
+                        p.printStringCharactersEString(&resolved, '`');
                         p.print("`");
                         return;
                     }
 
-                    p.printStringLiteralEString(e, true);
+                    p.printStringLiteralEString(&resolved, true);
                 },
                 .e_template e => {
                     if (e.tag == null && (p.options.minify_syntax || p.was_lazy_export)) {
@@ -3102,8 +3102,8 @@ fn NewPrinter(
                         .cooked => {
                             let cooked = &e.head.cooked;
                             if (cooked.isPresent()) {
-                                cooked.resolveRopeIfNeeded(p.options.allocator);
-                                p.printStringCharactersEString(cooked, '`');
+                                let resolved = cooked.resolvedRope(p.options.allocator);
+                                p.printStringCharactersEString(&resolved, '`');
                             }
                         },
                     }
@@ -3117,8 +3117,8 @@ fn NewPrinter(
                             .cooked => {
                                 let cooked = &part.tail.cooked;
                                 if (cooked.isPresent()) {
-                                    cooked.resolveRopeIfNeeded(p.options.allocator);
-                                    p.printStringCharactersEString(cooked, '`');
+                                    let resolved = cooked.resolvedRope(p.options.allocator);
+                                    p.printStringCharactersEString(&resolved, '`');
                                 }
                             },
                         }
@@ -3714,7 +3714,7 @@ fn NewPrinter(
                 },
                 .e_string key => {
                     if (key.isUTF8()) {
-                        key.resolveRopeIfNeeded(p.options.allocator);
+                        let resolved = key.resolvedRope(p.options.allocator);
                         p.printSpaceBeforeIdentifier();
                         p.addSourceMapping(_key.loc);
                         let allow_shorthand: bool = true;
@@ -3726,18 +3726,18 @@ fn NewPrinter(
                         // While each of those property keys are ASCII, a subset of ASCII is valid as the start of an identifier
                         // "=" and ":" are not valid
                         // So we need to check
-                        if (!is_json && js_lexer.isIdentifier(key.data)) {
-                            p.printIdentifier(key.data);
+                        if (!is_json && js_lexer.isIdentifier(resolved.data)) {
+                            p.printIdentifier(resolved.data);
                         } else {
                             allow_shorthand = false;
-                            p.printStringLiteralEString(key, false);
+                            p.printStringLiteralEString(&resolved, false);
                         }
 
                         // Use a shorthand property if the names are the same
                         if (val := item.value) {
                             switch (val.data) {
                                 .e_identifier e => {
-                                    if (key.eql(string, p.renamer.nameForSymbol(e.ref))) {
+                                    if (resolved.eql(string, p.renamer.nameForSymbol(e.ref))) {
                                         if (initial := item.initializer) {
                                             p.printInitializer(initial);
                                         }
@@ -3971,10 +3971,10 @@ fn NewPrinter(
 
                                 switch (property.key.data) {
                                     .e_string str => {
-                                        str.resolveRopeIfNeeded(p.options.allocator);
+                                        let resolved = str.resolvedRope(p.options.allocator);
                                         p.addSourceMapping(property.key.loc);
 
-                                        if (str.isUTF8()) {
+                                        if (resolved.isUTF8()) {
                                             p.printSpaceBeforeIdentifier();
                                             // Example case:
                                             //      const Menu = React.memo(function Menu({
@@ -3982,16 +3982,16 @@ fn NewPrinter(
                                             //              ^
                                             // That needs to be:
                                             //          "aria-label": ariaLabel,
-                                            if (js_lexer.isIdentifier(str.data)) {
-                                                p.printIdentifier(str.data);
+                                            if (js_lexer.isIdentifier(resolved.data)) {
+                                                p.printIdentifier(resolved.data);
 
                                                 // Use a shorthand property if the names are the same
                                                 switch (property.value.data) {
                                                     .b_identifier id => {
-                                                        if (str.eql(string, p.renamer.nameForSymbol(id.ref))) {
+                                                        if (resolved.eql(string, p.renamer.nameForSymbol(id.ref))) {
                                                             if (may_have_module_info) {
                                                                 if (mi := p.moduleInfo()) {
-                                                                    const name_id = bun.handleOom(mi.str(str.data));
+                                                                    const name_id = bun.handleOom(mi.str(resolved.data));
                                                                     if (vk := tlm.is_top_level) bun.handleOom(mi.addVar(name_id, vk));
                                                                     if (tlm.is_export) bun.handleOom(mi.addExportInfoLocal(name_id, name_id));
                                                                 }
@@ -4003,7 +4003,7 @@ fn NewPrinter(
                                                     else => {},
                                                 }
                                             } else {
-                                                p.printStringLiteralUTF8(str.data, false);
+                                                p.printStringLiteralUTF8(resolved.data, false);
                                             }
                                         } else if (p.canPrintIdentifierUTF16(str.slice16())) {
                                             p.printSpaceBeforeIdentifier();

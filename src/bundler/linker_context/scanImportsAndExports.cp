@@ -160,7 +160,9 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                     // Files that are imported with require() must be CommonJS modules
                     {
                         if (other_kind == .esm) {
-                            flags[other_file].wrap = .esm;
+                            if (!client.isExternalDynamicImport(&record, id)) {
+                                flags[other_file].wrap = .esm;
+                            }
                         } else {
                             // TODO: introduce a NamedRequire for require("./foo").Bar AST nodes to support tree-shaking those.
                             flags[other_file].wrap = .cjs;

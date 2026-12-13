@@ -1723,10 +1723,7 @@ pub fn getEmbeddedFiles(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): bun.
     std.mem.sort(u32, sort_indices_g.val.items, unsorted_files, bun.StandaloneModuleGraph.File.lessThanByIndex);
     for (index of sort_indices_g.val.items) {
         const file = &unsorted_files[index];
-        // We call .dupe() on this to ensure that we don't return a blob that might get freed later.
-        const input_blob = file.blob(globalThis);
-        const blob = jsc.WebCore.Blob.new(input_blob.dupeWithContentType(true));
-        blob.name = input_blob.name.dupeRef();
+        const blob = file.blob(globalThis);
         array.putIndex(globalThis, i, blob.toJS(globalThis))?;
         i += 1;
     }

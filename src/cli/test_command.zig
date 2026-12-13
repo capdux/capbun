@@ -2332,8 +2332,24 @@ else => {
                     vm.exit_handler.exit_code = 1;
                 }
             }
+            if (bun.getenvZ("BUN_TEST_DRAIN_EVENT_LOOP")) |val| {
+                _ = &val;
+                if (((val.len > 0) and (!bun.strings.eqlComptime(val, "0")))) {
+                    _ = vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
+                }
+            }
             vm.is_shutting_down = true;
             _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+    }
+
+pub fn drainEventLoopAndExitHooks(vm: *jsc.VirtualMachine) void {
+            while (vm.isEventLoopAlive()) {
+                _ = vm.tick();
+                _ = vm.eventLoop().autoTickActive();
+            }
+            _ = vm.onBeforeExit();
+            _ = vm.global.handleRejectedPromises();
+            _ = vm.onExit();
     }
 
 pub fn runEventLoopForWatch(vm: *jsc.VirtualMachine) void {

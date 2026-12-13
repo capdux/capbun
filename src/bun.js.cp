@@ -428,7 +428,7 @@ pub struct Run {
                 // TODO: Do a event loop tick when we figure out how to watch the file that wasn't found
                 //   under hot reload mode
                 vm.exit_handler.exit_code = 1;
-                vm.onExit();
+                vm.onExitWithOptions(false);
                 if (run.any_unhandled) {
                     printed_sourcemap_warning_and_version = true;
                     bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
@@ -451,7 +451,7 @@ pub struct Run {
                     vm.eventLoop().tickPossiblyForever();
                 } else {
                     vm.exit_handler.exit_code = 1;
-                    vm.onExit();
+                    vm.onExitWithOptions(false);
 
                     if (run.any_unhandled) {
                         printed_sourcemap_warning_and_version = true;
@@ -560,7 +560,7 @@ pub struct Run {
 
         vm.onUnhandledRejection = &onUnhandledRejectionBeforeClose;
         vm.global.handleRejectedPromises();
-        vm.onExit();
+        vm.onExitWithOptions(!run.any_unhandled && vm.unhandled_error_counter == 0);
 
         if (_.any_unhandled && !printed_sourcemap_warning_and_version) {
             _.vm.exit_handler.exit_code = 1;

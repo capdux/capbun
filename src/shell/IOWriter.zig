@@ -495,7 +495,7 @@ pub fn onWritePollable(self: *IOWriter, amount: usize, status: bun.io.WriteStatu
                 if ((!not_fully_written)) {
                     return;
                 }
-                _ = bun.Output.debugWarn("IOWriter(0x{x}, fd={f}) received done without fully writing data", .{ (blk: {
+                _ = log("IOWriter(0x{x}, fd={f}) received done without fully writing data", .{ (blk: {
                 break :blk @intFromPtr(self);
 
 }), self.fd });

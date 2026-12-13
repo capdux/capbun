@@ -1611,7 +1611,7 @@ else => {
                 for (cp_iter_slice(pattern[(component.start + 2)..])) |c| {
                     _ = &c;
                     switch (c) {
-'[', '{', '?', '*' => {
+'[', '{', '?', '*', '\\' => {
 break :out_of_check_wildcard_filepath;
 },
 else => {
@@ -1727,7 +1727,7 @@ else => {
                 }
             }
     }
-    const syntax_tokens = "*[{?!";
+    const syntax_tokens = "*[{?!\\";
     pub const Result = Maybe(void);
     pub const Iterator = GlobWalkerIterator_(@This(), Accessor, sentinel);
 };

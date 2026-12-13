@@ -416,6 +416,26 @@ pub struct ShellAsyncSubprocessDone {
                         },
                         _.io.copy(),
                     );
+                    if (_.args.items.len > 0) {
+                        if (first_arg := _.args.items[0]) {
+                            if (std.mem.eql(u8, std.mem.span(first_arg), "export")) {
+                                const arg_atom = &_.node.name_and_args[_.state.expanding_args.idx];
+                                const first_simple: ast.SimpleAtom? = switch (arg_atom.*) {
+                                    .simple s => s,
+                                    .compound c => if (c.atoms.len > 0) c.atoms[0] else null,
+                                };
+                                if (simple := first_simple) {
+                                    if (simple == .Text) {
+                                        if (eq_idx := std.mem.indexOfScalar(u8, simple.Text, '=')) {
+                                            if (eq_idx > 0) {
+                                                _.state.expanding_args.expansion.skip_word_split = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     _.state.expanding_args.idx += 1;
 
@@ -573,7 +593,16 @@ pub struct ShellAsyncSubprocessDone {
                 return _.exec.bltn.start();
             }
 
-            const path_buf = bun.path_buffer_pool.get();
+        // Fill the env from the export end and cmd local env
+        {
+            let env_iter = _.base.shell.export_env.iterator();
+            spawn_args.fillEnv(&env_iter, false);
+            env_iter = _.base.shell.cmd_local_env.iterator();
+            spawn_args.fillEnv(&env_iter, false);
+        }
+
+        // Resolve executable path
+        const path_buf = bun.path_buffer_pool.get();
             const _pb_guard = PathBufGuard<@TypeOf(path_buf)>{ buf: path_buf };
             * = _pb_guard;
             let resolved: []const u8 = undefined;
@@ -592,14 +621,6 @@ pub struct ShellAsyncSubprocessDone {
             _.base.allocator().free(first_arg_real);
             const duped = bun.handleOom(_.base.allocator().dupeZ(u8, bun.span(resolved)));
             _.args.items[0] = duped;
-        }
-
-        // Fill the env from the export end and cmd local env
-        {
-            let env_iter = _.base.shell.export_env.iterator();
-            spawn_args.fillEnv(&env_iter, false);
-            env_iter = _.base.shell.cmd_local_env.iterator();
-            spawn_args.fillEnv(&env_iter, false);
         }
 
         let shellio: shell.subproc.ShellIO = .{};
@@ -676,7 +697,9 @@ pub struct ShellAsyncSubprocessDone {
                             if (buf.byteSlice().len == 0) {
                                 spawn_args.stdio[stdin_no] = .ignore;
                             } else {
-                                spawn_args.stdio[stdin_no] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create(buf.value, global) } };
+                                const copied_val = jsc.ArrayBuffer.createBuffer(global, buf.byteSlice())?;
+                                const copied = copied_val.asArrayBuffer(global).?;
+                                spawn_args.stdio[stdin_no] = .{ .array_buffer = .{ .array_buffer = copied, .held = .create(copied.value, global) } };
                                 spawn_args.stdio[stdin_no].array_buffer.pin();
                             }
                         }
@@ -901,6 +924,18 @@ pub struct ShellAsyncSubprocessDone {
 
     fn bufferedInputClose(*_) {
         _.exec.subproc.buffered_closed.close(_, .stdin);
+        if (_.hasFinished()) {
+            if (!_.spawn_arena_freed) {
+                let async_subprocess_done = bun.new(ShellAsyncSubprocessDone, .{
+                    .cmd = _,
+                    .concurrent_task = jsc.EventLoopTask.fromEventLoop(_.base.eventLoop()),
+                });
+                async_subprocess_done.enqueue();
+            } else {
+                let y = _.parent.childDone(_, _.exit_code ?? 0);
+                y.run();
+            }
+        }
     }
 
     fn bufferedOutputClose(*_, kind: Subprocess.OutKind, err_opt: (jsc.SystemError)?): Yield {

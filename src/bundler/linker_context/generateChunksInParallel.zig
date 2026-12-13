@@ -320,8 +320,7 @@ pub fn generateChunksInParallel(c: *LinkerContext, chunks: []Chunk, comptime is_
                         }
                     }
                 }
-                _ = c.parse_graph.pool.worker_pool.schedule(batch);
-                _ = c.parse_graph.pool.worker_pool.waitForAll();
+                _ = c.parse_graph.pool.worker_pool.scheduleAndWait(batch);
             } else {
                 if (Environment.isDebug) {
                     for (cp_mut_slice(&chunks)) |*chunk| {
@@ -417,8 +416,7 @@ remaining_part_ranges[cp_cast_int(usize, 0)] = .{ .part_range = .{}, .i = 0, .ta
 },
 }
                 }
-                _ = c.parse_graph.pool.worker_pool.schedule(batch);
-                _ = c.parse_graph.pool.worker_pool.waitForAll();
+                _ = c.parse_graph.pool.worker_pool.scheduleAndWait(batch);
             }
             if ((c.source_maps.quoted_contents_tasks.len > 0)) {
                 _ = debug(" START {d} source maps (quoted contents)", .{ chunks.len });
@@ -824,16 +822,24 @@ else => .server,
                                 _ = &result;
                                 const bytecode = result[0];
                                 const cached_bytecode = result[1];
+                                defer {
+                                _ = cached_bytecode.deref();
+                                }
+                                const signed_buf = bun.handleOom(bun.default_allocator.alloc(u8, (bytecode.len + 24)));
+                                _ = @memcpy(signed_buf[0..bytecode.len], bytecode);
+                                (signed_buf[bytecode.len..][0..8]).* = ("BUNJSC01").*;
+                                _ = std.mem.writeInt(u64, signed_buf[(bytecode.len + 8)..][0..8], (if (comptime @typeInfo(@TypeOf(bytecode.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(bytecode.len)) else cp_cast_int(u64, bytecode.len)), .little);
+                                _ = std.mem.writeInt(u64, signed_buf[(bytecode.len + 16)..][0..8], std.hash.Fnv1a_64.hash(bytecode), .little);
                                 var source_provider_url_str = source_provider_url.toSlice(bun.default_allocator);
                                 _ = &source_provider_url_str;
                                 var _guard_spu_str = DeinitGuard(@TypeOf(source_provider_url_str)){ .ptr = (&source_provider_url_str) };
                                 _ = &_guard_spu_str;
                                 var ___guard_spu_str_moved = false; _ = &___guard_spu_str_moved;
                                 defer if (!___guard_spu_str_moved) { ___guard_spu_str_moved = true; const __T = @TypeOf(_guard_spu_str); if (@typeInfo(__T) == .optional) { if (_guard_spu_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_spu_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_spu_str; _drop_val.__cp_deinit(); } };
-                                _ = debug("Bytecode cache generated {s}: {f}", .{ source_provider_url_str.slice(), bun.fmt.size(bytecode.len, .{ .space_between_number_and_unit = true }) });
+                                _ = debug("Bytecode cache generated {s}: {f}", .{ source_provider_url_str.slice(), bun.fmt.size(signed_buf.len, .{ .space_between_number_and_unit = true }) });
                                 _ = @memcpy(fdpath[0..chunk.final_rel_path.len], chunk.final_rel_path);
                                 (fdpath[chunk.final_rel_path.len..][0..bun.bytecode_extension.len]).* = bun.bytecode_extension.*;
-                                break :brk options.OutputFile.init(.{ .output_path = bun.handleOom(bun.default_allocator.dupe(u8, source_provider_url_str.slice())), .input_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, ("{s}" ++ bun.bytecode_extension), .{ chunk.final_rel_path })), .input_loader = .js, .hash = (if ((chunk.template.placeholder.hash != null)) bun.hash(bytecode) else null), .output_kind = .bytecode, .loader = .file, .size = @as(u32, @truncate(bytecode.len)), .display_size = @as(u32, @truncate(bytecode.len)), .data = .{ .buffer = .{ .data = bytecode, .allocator = cached_bytecode.allocator() } }, .side = side, .entry_point_index = null, .is_executable = false });
+                                break :brk options.OutputFile.init(.{ .output_path = bun.handleOom(bun.default_allocator.dupe(u8, source_provider_url_str.slice())), .input_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, ("{s}" ++ bun.bytecode_extension), .{ chunk.final_rel_path })), .input_loader = .js, .hash = (if ((chunk.template.placeholder.hash != null)) bun.hash(signed_buf) else null), .output_kind = .bytecode, .loader = .file, .size = @as(u32, @truncate(signed_buf.len)), .display_size = @as(u32, @truncate(signed_buf.len)), .data = .{ .buffer = .{ .data = signed_buf, .allocator = bun.default_allocator } }, .side = side, .entry_point_index = null, .is_executable = false });
                             } else {
                                 if (c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to generate bytecode for {s}", .{ chunk.final_rel_path })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             }

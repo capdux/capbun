@@ -751,7 +751,7 @@ struct PosixBufferedReader {
                             }
 
                             if (read_full_limit || stack_buffer_head.len < stack_buffer_cutoff) {
-                                if (!_.vtable.onReadChunk(stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len], if (received_hup) .eof else .progress)) {
+                                if (!_.vtable.onReadChunk(stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len], .progress)) {
                                     _.stopAtBackstop();
                                     return;
                                 }

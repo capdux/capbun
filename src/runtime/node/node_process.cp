@@ -351,7 +351,7 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
         // instead to terminate the worker sooner
         worker.exit();
     } else {
-        vm.onExit();
+        vm.onExitWithOptions(false);
         vm.globalExit();
     }
 }

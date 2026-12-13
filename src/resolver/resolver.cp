@@ -951,6 +951,21 @@ pub struct Resolver {
                 strings.hasPrefixComptime(import_path, "bun:") ||
                 bun.jsc.ModuleLoader.HardcodedModule.Alias.has(import_path, r.opts.target, { rewrite_jest_for_tests: r.opts.rewrite_jest_for_tests }))
             {
+                if (kind == .entry_point_build) {
+                    let path = Path.initWithNamespace(import_path, "node");
+                    path.is_disabled = true;
+                    return {
+                        success: Result{
+                            import_kind: kind,
+                            path_pair: PathPair{
+                                primary: path,
+                            },
+                            module_type: .cjs,
+                            primary_side_effects_data: .no_side_effects__pure_data,
+                            flags: { is_external: true },
+                        },
+                    };
+                }
                 return {
                     success: Result{
                         import_kind: kind,
@@ -1058,6 +1073,9 @@ pub struct Resolver {
             }
 
             // "background: url(data:image/png;base64,iVBORw0KGgo=);"
+            if (kind == .entry_point_build || kind == .entry_point_run) {
+                return .not_found;
+            }
             if (*debug := r.debug_logs) {
                 debug.addNote("Marking this \"dataurl\" as external");
                 r.flushDebugLogs(.success) catch {};
@@ -1081,12 +1099,12 @@ pub struct Resolver {
         const source_dir_normalized = brk: {
             if (graph := r.standalone_module_graph) {
                 if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(import_path)) {
-                    if (graph.findAssumeStandalonePath(import_path) != null) {
+                    if (file := graph.resolveVirtualPath(import_path)) {
                         return {
                             success: Result{
                                 import_kind: kind,
                                 path_pair: PathPair{
-                                    primary: Path.init(import_path),
+                                    primary: Path.init(file.name),
                                 },
                                 module_type: .esm,
                                 flags: { is_standalone_module: true },
@@ -1096,22 +1114,24 @@ pub struct Resolver {
 
                     return .not_found;
                 } else if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(source_dir)) {
-                    if (import_path.len > 2 && isDotSlash(import_path[0..2])) {
+                    const is_rel = (import_path.len >= 2 && isDotSlash(import_path[0..2])) ||
+                        (import_path.len >= 3 && import_path[0] == '.' && import_path[1] == '.' && strings.charIsAnySlash(import_path[2]));
+                    if (is_rel && !strings.charIsAnySlash(import_path[import_path.len - 1])) {
                         let buf = bufs(.import_path_for_standalone_module_graph);
-                        const joined = bun.path.joinAbsStringBuf(source_dir, buf, &.{import_path}, .loose);
-
-                        // Support relative paths in the graph
-                        if (file := graph.findAssumeStandalonePath(joined)) {
-                            return {
-                                success: Result{
-                                    import_kind: kind,
-                                    path_pair: PathPair{
-                                        primary: Path.init(file.name),
+                        if (joined := bun.path.joinAbsStringBufChecked(source_dir, buf, &.{import_path}, .loose)) {
+                            // Support relative paths in the graph
+                            if (file := graph.resolveVirtualPath(joined)) {
+                                return {
+                                    success: Result{
+                                        import_kind: kind,
+                                        path_pair: PathPair{
+                                            primary: Path.init(file.name),
+                                        },
+                                        module_type: .esm,
+                                        flags: { is_standalone_module: true },
                                     },
-                                    module_type: .esm,
-                                    flags: { is_standalone_module: true },
-                                },
-                            };
+                                };
+                            }
                         }
                     }
                     break :brk Fs.FileSystem.instance.top_level_dir;
@@ -1558,7 +1578,7 @@ pub struct Resolver {
                     };
 
                     if (dir_info := source_dir_info) {
-                        if (browser_scope := dir_info.getEnclosingBrowserScope()) {
+                        if (browser_scope := dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                             const browser_remap: string? = r.checkBrowserMap(
                                 browser_scope,
                                 import_path,
@@ -1718,7 +1738,7 @@ pub struct Resolver {
         // Check the "browser" map
         if (r.care_about_browser_field) {
             if (_import_dir_info := r.dirInfoCached(std.fs.path.dirname(abs_path) ?? abs_path) catch null) {
-                if (import_dir_info := _import_dir_info.getEnclosingBrowserScope()) {
+                if (import_dir_info := _import_dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                     const pkg = import_dir_info.package_json.?;
                     if (remap := r.checkBrowserMap(
                         import_dir_info,
@@ -1798,7 +1818,7 @@ pub struct Resolver {
 
         if (r.care_about_browser_field) {
             // Support remapping one package path to another via the "browser" field
-            if (browser_scope := source_dir_info.getEnclosingBrowserScope()) {
+            if (browser_scope := source_dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                 if (package_json := browser_scope.package_json) {
                     if (remapped := r.checkBrowserMap(
                         browser_scope,
@@ -1882,7 +1902,7 @@ pub struct Resolver {
                     if (base_dir_info == null) {
                         return { success: result };
                     }
-                    if (browser_scope := base_dir_info.?.getEnclosingBrowserScope()) {
+                    if (browser_scope := base_dir_info.?.getEnclosingBrowserScope(r.dir_cache)) {
                         if (remap := r.checkBrowserMap(
                             browser_scope,
                             res.path_pair.primary.text,
@@ -1938,7 +1958,7 @@ pub struct Resolver {
                 return pkg;
             }
 
-            dir_info = dir_info.getParent() ?? return null;
+            dir_info = dir_info.getParent(r.dir_cache) ?? return null;
         }
 
         unreachable;
@@ -2109,7 +2129,7 @@ pub struct Resolver {
         // Find the parent directory with the "package.json" file
         let dir_info_package_json: (*DirInfo)? = dir_info;
         while (dir_info_package_json != null && dir_info_package_json.?.package_json == null)
-            dir_info_package_json = dir_info_package_json.?.getParent();
+            dir_info_package_json = dir_info_package_json.?.getParent(r.dir_cache);
 
         // Check for subpath imports: https://nodejs.org/api/packages.html#subpath-imports
         if (_dir_info_package_json := dir_info_package_json) {
@@ -2259,7 +2279,7 @@ pub struct Resolver {
                 }
             }
 
-            if (parent := dir_info.getParent()) {
+            if (parent := dir_info.getParent(r.dir_cache)) {
                 dir_info = parent;
             } else {
                 break;
@@ -3761,7 +3781,7 @@ pub struct Resolver {
                     // is disallowed if there is a "node_modules" folder in between the child
                     // package and the parent package.
                     let isInSamePackage = true;
-                    if (parent := dir_info.getParent()) {
+                    if (parent := dir_info.getParent(r.dir_cache)) {
                         isInSamePackage = !parent.isNodeModules();
                     }
 
@@ -3795,7 +3815,7 @@ pub struct Resolver {
 
         if (r.care_about_browser_field) {
             // Potentially remap using the "browser" field
-            if (browser_scope := dir_info.getEnclosingBrowserScope()) {
+            if (browser_scope := dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                 if (browser_json := browser_scope.package_json) {
                     if (remap := r.checkBrowserMap(
                         browser_scope,
@@ -3933,7 +3953,7 @@ pub struct Resolver {
         }
 
         if (r.care_about_browser_field) {
-            if (browser_scope := dir_info.getEnclosingBrowserScope()) {
+            if (browser_scope := dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                 const field_rel_path = comptime "index";
 
                 if (browser_json := browser_scope.package_json) {

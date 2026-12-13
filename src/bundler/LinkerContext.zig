@@ -1370,10 +1370,37 @@ pub fn markFileReachableForCodeSplitting(self: *LinkerContext, source_index: Ind
                 _ = debugTreeShake("markFileReachableForCodeSplitting(entry: {d}): {s} {s} ({d})", .{ entry_points_count, self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index))].path.pretty, @tagName(self.parse_graph.ast.items(.target)[@as(usize, @intCast(source_index))].bakeGraph()), out_dist });
             }
             if (((css_reprs[@as(usize, @intCast(source_index))] != null) or (self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(source_index))] == .html))) {
-                for (cp_mut_slice(&import_records[@as(usize, @intCast(source_index))].slice())) |*record| {
-                    _ = &record;
-                    if (((record.*).source_index.isValid() and (!self.isExternalDynamicImport((&(record.*)), source_index)))) {
-                        _ = self.markFileReachableForCodeSplitting((record.*).source_index.get(), entry_points_count, distances, out_dist, parts, import_records, file_entry_bits, css_reprs);
+                var stack = std.ArrayListUnmanaged(Index.Int).empty;
+                _ = &stack;
+                defer {
+                _ = stack.deinit(bun.default_allocator);
+                }
+                if (stack.append(bun.default_allocator, source_index)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                while (stack.pop()) |cur_idx| {
+                    for (cp_mut_slice(&import_records[@as(usize, @intCast(cur_idx))].slice())) |*record| {
+                        _ = &record;
+                        if (((record.*).source_index.isValid() and (!self.isExternalDynamicImport((&(record.*)), cur_idx)))) {
+                            const next_idx = (record.*).source_index.get();
+                            if ((!self.graph.files_live.isSet(next_idx))) {
+                                continue;
+                            }
+                            const next_cur_dist = distances[@as(usize, @intCast(next_idx))];
+                            const next_traverse_again = (out_dist < next_cur_dist);
+                            if (next_traverse_again) {
+                                distances[cp_cast_int(usize, next_idx)] = out_dist;
+                            }
+                            var next_bits = (&file_entry_bits[@as(usize, @intCast(next_idx))]);
+                            _ = &next_bits;
+                            if ((next_bits.isSet(entry_points_count) and (!next_traverse_again))) {
+                                continue;
+                            }
+                            if (((css_reprs[@as(usize, @intCast(next_idx))] != null) or (self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(next_idx))] == .html))) {
+                                _ = next_bits.set(entry_points_count);
+                                if (stack.append(bun.default_allocator, next_idx)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                            } else {
+                                _ = self.markFileReachableForCodeSplitting(next_idx, entry_points_count, distances, out_dist, parts, import_records, file_entry_bits, css_reprs);
+                            }
+                        }
                     }
                 }
                 return;
@@ -1494,11 +1521,27 @@ pub fn markFileLiveForTreeShaking(self: *LinkerContext, source_index: Index.Int,
                 return;
             }
             if ((css_reprs[@as(usize, @intCast(source_index))] != null)) {
-                for (cp_mut_slice(&import_records[@as(usize, @intCast(source_index))].slice())) |*record| {
-                    _ = &record;
-                    const other_source_index = (record.*).source_index.get();
-                    if ((record.*).source_index.isValid()) {
-                        _ = self.markFileLiveForTreeShaking(other_source_index, side_effects, parts, import_records, entry_point_kinds, css_reprs);
+                var stack = std.ArrayListUnmanaged(Index.Int).empty;
+                _ = &stack;
+                defer {
+                _ = stack.deinit(bun.default_allocator);
+                }
+                if (stack.append(bun.default_allocator, source_index)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                while (stack.pop()) |cur_idx| {
+                    for (cp_mut_slice(&import_records[@as(usize, @intCast(cur_idx))].slice())) |*record| {
+                        _ = &record;
+                        const other_source_index = (record.*).source_index.get();
+                        if ((record.*).source_index.isValid()) {
+                            if (self.graph.files_live.isSet(other_source_index)) {
+                                continue;
+                            }
+                            if ((css_reprs[@as(usize, @intCast(other_source_index))] != null)) {
+                                _ = self.graph.files_live.set(other_source_index);
+                                if (stack.append(bun.default_allocator, other_source_index)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                            } else {
+                                _ = self.markFileLiveForTreeShaking(other_source_index, side_effects, parts, import_records, entry_point_kinds, css_reprs);
+                            }
+                        }
                     }
                 }
                 return;

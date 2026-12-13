@@ -1254,6 +1254,10 @@ pub fn setEntryPointEvalResultCJS(client: *VirtualMachine, value: JSValue) {
 }
 
 pub fn onExit(client: *VirtualMachine) {
+    client.onExitWithOptions(true);
+}
+
+pub fn onExitWithOptions(client: *VirtualMachine, run_cleanup_hooks: bool) {
     // Write CPU profile if profiling was enabled - do this FIRST before any shutdown begins
     // Grab the config and null it out to make this idempotent
     if (config := client.cpu_profiler_config) {
@@ -1288,6 +1292,8 @@ pub fn onExit(client: *VirtualMachine) {
     client.exit_handler.dispatchOnExit();
     client.eventLoop().deferred_tasks.run();
     client.is_shutting_down = true;
+
+    if (!run_cleanup_hooks && !client.shouldDestructMainThreadOnExit()) return;
 
     const rare_data_opt = client.rare_data;
     if (rare_data_opt == null) return;

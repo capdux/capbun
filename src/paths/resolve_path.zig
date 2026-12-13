@@ -899,9 +899,25 @@ pub fn relativeBufZ(buf: []u8, from_: []const u8, to_: []const u8) [:0]const u8 
 }
 
 pub fn relativePlatformBuf(buf: []u8, from_: []const u8, to_: []const u8, comptime platform: Platform, comptime always_copy: bool) []const u8 {
-        var relative_from_buf = (&relative_bufs.get().relative_from_buf);
+        const from_needed = ((from_.len + Fs.FileSystem.instance.top_level_dir.len) + 16);
+        const heap_from: ?[]u8 = (if ((from_needed > 4096)) bun.handleOom(bun.default_allocator.alloc(u8, from_needed)) else null);
+        defer {
+        if (heap_from) |hf| {
+            _ = &hf;
+            _ = bun.default_allocator.free(hf);
+        }
+        }
+        var relative_from_buf: []u8 = ((heap_from) orelse ((&relative_bufs.get().relative_from_buf)[0..]));
         _ = &relative_from_buf;
-        var relative_to_buf = (&relative_bufs.get().relative_to_buf);
+        const to_needed = ((to_.len + Fs.FileSystem.instance.top_level_dir.len) + 16);
+        const heap_to: ?[]u8 = (if ((to_needed > 4096)) bun.handleOom(bun.default_allocator.alloc(u8, to_needed)) else null);
+        defer {
+        if (heap_to) |ht| {
+            _ = &ht;
+            _ = bun.default_allocator.free(ht);
+        }
+        }
+        var relative_to_buf: []u8 = ((heap_to) orelse ((&relative_bufs.get().relative_to_buf)[0..]));
         _ = &relative_to_buf;
         const normalized_from = (if (platform.isAbsolute(from_)) brk: {
         if (((platform == .loose) and bun.Environment.isWindows)) {

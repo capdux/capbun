@@ -533,7 +533,7 @@ pub fn onWritePollable(*_, amount: usize, status: bun.io.WriteStatus) {
             // We don't support signals right now. In fact we don't even have a way to kill the shell.
             //
             // So for a quick hack we're just going to have all writes return an error.
-            bun.Output.debugWarn("IOWriter(0x{x}, fd={f}) received done without fully writing data", .{ unsafe { @intFromPtr(_) }, _.fd });
+            log("IOWriter(0x{x}, fd={f}) received done without fully writing data", .{ unsafe { @intFromPtr(_) }, _.fd });
             _.flags.broken_pipe = true;
             _.brokenPipeForWriters();
             return;

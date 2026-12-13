@@ -267,7 +267,7 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                 if (code_splitting) {
                     break :brk try temp_allocator.dupe(u8, entry_point_chunk_bits.bytes(ctx.graph.entry_points.len));
                 } else {
-                    break :brk try std.fmt.allocPrint(temp_allocator, "{f}", .{ JSChunkKeyFormatter{ .has_html = has_html_chunk, .entry_bits = entry_bits.bytes(ctx.graph.entry_points.len) } });
+                    break :brk try std.fmt.allocPrint(temp_allocator, "{f}", .{ JSChunkKeyFormatter{ .has_html = has_html_chunk, .entry_bits = entry_point_chunk_bits.bytes(ctx.graph.entry_points.len) } });
                 }
 };
                 if (has_html_chunk) {
@@ -560,7 +560,7 @@ else => .server,
 .result => |fd| fd,
 .err => |e| brk: {
                     if ((e.getErrno() == .NAMETOOLONG)) {
-                        _ = try ctx.log.addErrorFmt(null, .Empty, ctx.allocator(), "{s}: Failed to get full path for directory '{s}'", .{ @tagName(e.getErrno()), dir_path });
+                        _ = try ctx.log.addErrorFmt(null, .Empty, ctx.allocator(), "ENAMETOOLONG: Failed to get full path for directory '{s}'", .{ dir_path });
                         return error.BuildFailed;
                     }
                     break :brk null;

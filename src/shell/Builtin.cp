@@ -565,10 +565,15 @@ static fn initRedirections(
                     // Each slot gets its own Strong; sharing one across stdin/stdout/stderr
                     // would double-free the heap *Impl in Builtin.deinit().
                     if (node.redirect.stdin) {
+                        const copied_val = jsc.ArrayBuffer.createBuffer(globalObject, buf.byteSlice()) catch {
+                            cmd.base.interpreter.rejectWithPendingException();
+                            return .failed;
+                        };
+                        const copied = copied_val.asArrayBuffer(globalObject).?;
                         cmd.exec.bltn.stdin.deref();
                         cmd.exec.bltn.stdin = { arraybuf: { buf: {
-                            array_buffer: buf,
-                            held: .create(buf.value, globalObject),
+                            array_buffer: copied,
+                            held: .create(copied.value, globalObject),
                         }, i: 0 } };
                         cmd.exec.bltn.stdin.arraybuf.buf.pin();
                     }
@@ -648,6 +653,11 @@ static fn initRedirections(
                         cmd.exec.bltn.stderr.deref();
                         cmd.exec.bltn.stderr = { blob: theblob };
                     }
+                } else if (rstream := (jsc.WebCore.ReadableStream.fromJS(cmd.base.interpreter.jsobjs[val.idx], globalObject) catch null)) {
+                    * = rstream;
+                    if (cmd.base.interpreter.event_loop.js.global.throw("ReadableStream is not supported as a shell redirect yet", .{}) == error.JSError) {}
+                    cmd.base.interpreter.rejectWithPendingException();
+                    return .failed;
                 } else {
                     const jsval = cmd.base.interpreter.jsobjs[val.idx];
                     if (cmd.base.interpreter.event_loop.js.global.throw("Unknown JS value used in shell: {f}", .{jsval.fmtString(globalObject)}) == error.JSError) {}

@@ -246,7 +246,7 @@ pub fn generateCodeForFileInChunkJS(
                 for (pi of 0..props.len) {
                     const prop = &props[pi];
                     if (prop.key == null || prop.key.?.data != .e_string || prop.value == null) continue;
-                    const name = prop.key.?.data.e_string.slice(temp_allocator);
+                    const name = prop.key.?.data.e_string.sliceConst(temp_allocator);
                     if (strings.eqlComptime(name, "default") ||
                         strings.eqlComptime(name, "__esModule") ||
                         !bun.js_lexer.isIdentifier(name)) continue;

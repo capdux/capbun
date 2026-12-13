@@ -542,12 +542,14 @@ pub union(enum) ChunkIntermediateOutput {
                                 .none => unreachable,
                             };
 
+                            let heap_rel_buf: ([]u8)? = null;
+                            defer if (hb := heap_rel_buf) bun.default_allocator.free(hb);
                             const cheap_normalizer = cheapPrefixNormalizer(
                                 import_prefix,
                                 if (from_chunk_dir.len == 0 || force_absolute_path)
                                     file_path
                                 else
-                                    bun.path.relativePlatformBuf(relative_platform_buf, from_chunk_dir, file_path, .posix, false),
+                                    relativePlatformWithFallback(relative_platform_buf, &heap_rel_buf, from_chunk_dir, file_path),
                             );
                             count += cheap_normalizer[0].len + cheap_normalizer[1].len;
                         },
@@ -665,12 +667,14 @@ pub union(enum) ChunkIntermediateOutput {
 
                             // normalize windows paths to '/'
                             bun.path.platformToPosixInPlace(u8, unsafe { @constCast(file_path) });
+                            let heap_rel_buf: ([]u8)? = null;
+                            defer if (hb := heap_rel_buf) bun.default_allocator.free(hb);
                             const cheap_normalizer = cheapPrefixNormalizer(
                                 import_prefix,
                                 if (from_chunk_dir.len == 0 || force_absolute_path)
                                     file_path
                                 else
-                                    bun.path.relativePlatformBuf(relative_platform_buf, from_chunk_dir, file_path, .posix, false),
+                                    relativePlatformWithFallback(relative_platform_buf, &heap_rel_buf, from_chunk_dir, file_path),
                             );
 
                             if (cheap_normalizer[0].len > 0) {
@@ -913,4 +917,14 @@ pub const Ref = bun.ast.Ref;
 pub const Index = bun.ast.Index;
 pub const DeferredBatchTask = bun.bundle_v2.DeferredBatchTask;
 pub const ThreadPool = bun.bundle_v2.ThreadPool;
+fn relativePlatformWithFallback(stack_buf: []u8, heap_buf: *([]u8)?, from_dir: []const u8, to_path: []const u8): []const u8 {
+    const needed = from_dir.len + to_path.len + 16;
+    if (needed <= stack_buf.len) {
+        return bun.path.relativePlatformBuf(stack_buf, from_dir, to_path, .posix, false);
+    }
+    const buf = bun.handleOom(bun.default_allocator.alloc(u8, needed));
+    heap_buf.* = buf;
+    return bun.path.relativePlatformBuf(buf, from_dir, to_path, .posix, false);
+}
+
 pub const ParseTask = bun.bundle_v2.ParseTask;

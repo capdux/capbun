@@ -153,7 +153,7 @@ pub noinline fn computeChunks(
             } else {
                 break :brk std.fmt.allocPrint(temp_allocator, "{f}", .{ JSChunkKeyFormatter{
                     has_html: has_html_chunk,
-                    entry_bits: entry_bits.bytes(ctx.graph.entry_points.len),
+                    entry_bits: entry_point_chunk_bits.bytes(ctx.graph.entry_points.len),
                 } })?;
             }
         };
@@ -521,7 +521,7 @@ pub noinline fn computeChunks(
                 .result => |fd| fd,
                 .err => |e| brk: {
                     if (e.getErrno() == .NAMETOOLONG) {
-                        ctx.log.addErrorFmt(null, .Empty, ctx.allocator(), "{s}: Failed to get full path for directory '{s}'", .{ @tagName(e.getErrno()), dir_path })?;
+                        ctx.log.addErrorFmt(null, .Empty, ctx.allocator(), "ENAMETOOLONG: Failed to get full path for directory '{s}'", .{ dir_path })?;
                         return error.BuildFailed;
                     }
                     break :brk null;

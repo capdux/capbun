@@ -599,8 +599,11 @@ const globalObject = interpreter.event_loop.js.global;
             if (interpreter.jsobjs[@as(usize, @intCast(file.jsbuf.idx))].asArrayBuffer(globalObject)) |buf| {
                 _ = &buf;
                 if (node.redirect.stdin) {
+                    const copied_val = (blk_catch_0: { break :blk_catch_0 ((jsc.ArrayBuffer.createBuffer(globalObject, buf.byteSlice())) catch |__ce_0| { _ = &__ce_0; _ = cmd.base.interpreter.rejectWithPendingException();
+                    return .failed; }); });
+                    const copied = (copied_val.asArrayBuffer(globalObject)).?;
                     _ = cmd.exec.bltn.stdin.deref();
-                    cmd.exec.bltn.stdin = .{ .arraybuf = .{ .buf = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), globalObject) }, .i = 0 } };
+                    cmd.exec.bltn.stdin = .{ .arraybuf = .{ .buf = .{ .array_buffer = copied, .held = .create((if (@typeInfo(@TypeOf(copied)) == .@"enum") @intFromEnum(copied) else copied.value), globalObject) }, .i = 0 } };
                     _ = cmd.exec.bltn.stdin.arraybuf.buf.pin();
                 }
                 if (node.redirect.stdout) {
@@ -673,11 +676,20 @@ const globalObject = interpreter.event_loop.js.global;
                             }
                         }
                     } else {
-                        const jsval = cmd.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))];
-                        if ((cmd.base.interpreter.event_loop.js.global.throw("Unknown JS value used in shell: {f}", .{ jsval.fmtString(globalObject) }) == error.JSError)) {
+                        if (((jsc.WebCore.ReadableStream.fromJS(cmd.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))], globalObject)) catch null)) |rstream| {
+                            _ = &rstream;
+                            _ = &rstream;
+                            if ((cmd.base.interpreter.event_loop.js.global.throw("ReadableStream is not supported as a shell redirect yet", .{}) == error.JSError)) {
+                            }
+                            _ = cmd.base.interpreter.rejectWithPendingException();
+                            return .failed;
+                        } else {
+                            const jsval = cmd.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))];
+                            if ((cmd.base.interpreter.event_loop.js.global.throw("Unknown JS value used in shell: {f}", .{ jsval.fmtString(globalObject) }) == error.JSError)) {
+                            }
+                            _ = cmd.base.interpreter.rejectWithPendingException();
+                            return .failed;
                         }
-                        _ = cmd.base.interpreter.rejectWithPendingException();
-                        return .failed;
                     }
                 }
             }

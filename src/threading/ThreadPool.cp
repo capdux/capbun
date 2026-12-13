@@ -28,6 +28,7 @@ struct ReleaseConsumerGuard {
 
 struct Event {
     state: Atomic(u32) = .init(EMPTY),
+    epoch: Atomic(u32) = .init(0),
 
     const EMPTY = 0;
     const WAITING = 1;
@@ -35,12 +36,16 @@ struct Event {
     const SHUTDOWN = 3;
 
     @noinline fn wait(*_) {
+        _.waitWithEpoch(_.epoch.load(.acquire));
+    }
+
+    @noinline fn waitWithEpoch(*_, expected_epoch: u32) {
         let acquire_with: u32 = EMPTY;
         let state = _.state.load(.monotonic);
         let has_shrunk_memory: bool = false;
 
         while (true) {
-            if (state == SHUTDOWN) {
+            if (state == SHUTDOWN || _.epoch.load(.acquire) != expected_epoch) {
                 return;
             }
             if (state == NOTIFIED) {
@@ -74,9 +79,14 @@ struct Event {
         return _.wake(SHUTDOWN, std.math.maxInt(u32));
     }
 
+    fn wakeAll(*_) {
+        * = _.epoch.fetchAdd(1, .release);
+        _.wake(NOTIFIED, std.math.maxInt(u32));
+    }
+
     fn wake(*_, release_with: u32, wake_threads: u32) {
         const state = _.state.swap(release_with, .release);
-        if (state == WAITING) {
+        if (state == WAITING || (wake_threads > 1 && state == NOTIFIED)) {
             Futex.wake(unsafe { &_.state }, wake_threads);
         }
     }
@@ -389,7 +399,11 @@ struct TopThread {
                 is_waking = false;
 
                 const task: *ThreadPool.Task! = unsafe { @fieldParentPtr("node", result.node) };
+                const task_wg = task.wg;
                 unsafe { (task.callback)(task); }
+                if (wg := task_wg) {
+                    unsafe { wg.finish(); }
+                }
                 unsafe { thread_pool.wait_group.finish(); }
             }
 
@@ -487,6 +501,7 @@ pub struct TopConfig {
 pub struct TopTask {
     node: TopNode = .{},
     callback: *const (fn (*TopTask!) void),
+    wg: (*WaitGroup!)? = null,
 }
 
 /// An unordered collection of Tasks which can be submitted for scheduling as a group.
@@ -600,7 +615,7 @@ static fn init(config: Config): ThreadPool {
 
 fn wakeForIdleEvents(*_) {
     // Wake all the threads to check for idle events.
-    _.idle_event.wake(Event.NOTIFIED, std.math.maxInt(u32));
+    _.idle_event.wakeAll();
 }
 
 /// Shut down the thread pool and stop the worker threads.
@@ -688,8 +703,7 @@ fn eachImpl(
         };
         batch.push(Batch.from(&runner_task.task));
     }
-    _.schedule(batch);
-    _.waitForAll();
+    _.scheduleAndWait(batch);
 }
 
 fn scheduleImpl(*_, batch: Batch, try_current: bool) {
@@ -736,6 +750,20 @@ fn scheduleImpl(*_, batch: Batch, try_current: bool) {
 /// Schedule a batch of tasks to be executed by some thread on the thread pool.
 fn schedule(*_, batch: Batch) {
     _.scheduleImpl(batch, false);
+}
+
+/// Schedule a batch of tasks and wait only for those tasks to complete.
+fn scheduleAndWait(*_, batch: Batch) {
+    if (batch.len == 0) return;
+    let wg = WaitGroup.init();
+    wg.add(batch.len);
+    let cur = batch.head;
+    while (t := cur) {
+        t.wg = unsafe { &wg };
+        cur = if (node := unsafe { t.node.next }) @fieldParentPtr("node", node) else null;
+    }
+    _.scheduleImpl(batch, false);
+    wg.wait();
 }
 
 /// This function should only be called from threads that are part of the thread pool.
@@ -911,11 +939,12 @@ fn warm(*_, count: u14) {
                 continue;
             }
         } else {
+            const idle_epoch = _.idle_event.epoch.load(.acquire);
             if (current := Thread.current) {
                 unsafe { current.drainIdleEvents(); }
             }
 
-            _.idle_event.wait();
+            _.idle_event.waitWithEpoch(idle_epoch);
             sync = _.sync.load(.monotonic);
         }
     }

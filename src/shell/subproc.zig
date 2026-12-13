@@ -364,6 +364,12 @@ const array_buf_slice: []u8 = brk: {
 }
     }
 
+pub fn unpin(self: *SubprocBufferedOutput) void {
+            if ((self.* == .array_buffer)) {
+                _ = self.array_buffer.buf.unpin();
+            }
+    }
+
 pub fn deinit(self: *SubprocBufferedOutput) void {
             switch (self.*) {
 .bytelist => {
@@ -944,10 +950,10 @@ _ = pipe.signal.clear();
             self.stdin = .ignore;
 },
 .buffer => {
-_ = self.onStaticPipeWriterDone();
-            _ = self.stdin.buffer.source.detach();
+_ = self.stdin.buffer.source.detach();
             _ = self.stdin.buffer.deref();
             self.stdin = .ignore;
+            _ = self.onStaticPipeWriterDone();
 },
 else => {
 
@@ -1289,6 +1295,7 @@ pub fn detach(self: *PipeReader) void {
             {
                 _ = log("PipeReader(0x{x}, {s}) detach()", .{ @intFromPtr(self), @tagName(self.out_type) });
             }
+            _ = self.buffered_output.unpin();
             self.process = null;
             _ = self.deref();
     }
@@ -1396,7 +1403,6 @@ pub fn onReaderDone(self: *PipeReader) void {
             if (self.process) |process| {
                 _ = &process;
                 _ = process.onCloseIO(self.kind(process));
-                _ = self.deref();
             }
             break :brk y;
 };
@@ -1544,7 +1550,6 @@ pub fn onReaderError(self: *PipeReader, e: bun.sys.Error) void {
             if (self.process) |process| {
                 _ = &process;
                 _ = process.onCloseIO(self.kind(process));
-                _ = self.deref();
             }
             break :brk y;
 };

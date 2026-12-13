@@ -1633,6 +1633,10 @@ pub fn setEntryPointEvalResultCJS(client: *VirtualMachine, value: JSValue) callc
 }
 
 pub fn onExit(client: *VirtualMachine) void {
+        _ = client.onExitWithOptions(true);
+}
+
+pub fn onExitWithOptions(client: *VirtualMachine, run_cleanup_hooks: bool) void {
         if (client.cpu_profiler_config) |config| {
             _ = &config;
             client.cpu_profiler_config = null;
@@ -1661,6 +1665,9 @@ pub fn onExit(client: *VirtualMachine) void {
         _ = client.exit_handler.dispatchOnExit();
         _ = client.eventLoop().deferred_tasks.run();
         client.is_shutting_down = true;
+        if (((!run_cleanup_hooks) and (!client.shouldDestructMainThreadOnExit()))) {
+            return;
+        }
         const rare_data_opt = client.rare_data;
         if ((rare_data_opt == null)) {
             return;

@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -118,67 +120,104 @@ pub const Visitor = struct {
     visited: BabyList(Index),
     order: BabyList(Chunk.CssImportOrder) = .{},
 
-pub fn visit(self: *Visitor, source_index: Index, wrapping_conditions: *BabyList(bun.css.ImportConditions), wrapping_import_records: *BabyList(ImportRecord)) void {
-            _ = debug("Visit file: {d}={s}", .{ source_index.get(), self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path.pretty });
-            for (cp_iter_slice(self.visited.slice())) |visitedSourceIndex| {
-                _ = &visitedSourceIndex;
-                if ((visitedSourceIndex.get() == source_index.get())) {
-                    _ = debug("Skip file: {d}={s}", .{ source_index.get(), self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path.pretty });
-                    return;
-                }
-            }
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.visited.append(self.temp_allocator, source_index)) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
-            const repr: *const bun.css.BundlerStyleSheet = ((self.css_asts[@as(usize, @intCast(source_index.get()))]) orelse { return; });
-            const top_level_rules = (&repr.rules);
+pub fn visit(self: *Visitor, start_source_index: Index, start_wrapping_conditions: *BabyList(bun.css.ImportConditions), start_wrapping_import_records: *BabyList(ImportRecord)) void {
+            var stack = std.ArrayListUnmanaged(VisitFrame).empty;
+            _ = &stack;
             defer {
-            {
-                _ = self.visited.pop();
+            _ = stack.deinit(self.temp_allocator);
             }
-            }
-            for (top_level_rules.v.items) |*rule| {
-                _ = &rule;
-                if (((rule.*) == .@"import")) {
-                    const record = self.all_import_records[@as(usize, @intCast(source_index.get()))].at((rule.*).@"import".import_record_idx);
-                    if (record.source_index.isValid()) {
-                        if ((rule.*).@"import".hasConditions()) {
-                            var nested_conditions = wrapping_conditions.deepCloneInfallible(self.allocator);
-                            _ = &nested_conditions;
-                            var nested_import_records = bun.handleOom(wrapping_import_records.clone(self.allocator));
-                            _ = &nested_import_records;
-                            _ = bun.handleOom(nested_conditions.append(self.allocator, (rule.*).@"import".conditionsWithSrcAndDstImportRecords(self.allocator, (&self.all_import_records[@as(usize, @intCast(source_index.get()))]), (&nested_import_records))));
-                            _ = self.visit(record.source_index, (&nested_conditions), (&nested_import_records));
-                            continue;
+            if (stack.append(self.temp_allocator, VisitFrame{ .source_index = start_source_index, .wrapping_conditions = start_wrapping_conditions, .wrapping_import_records = start_wrapping_import_records })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+            while ((stack.items.len > 0)) {
+                const frame = (&stack.items[@as(usize, @intCast((stack.items.len - 1)))]);
+                const source_index = frame.source_index;
+                if ((!frame.entered)) {
+                    var is_cycle = false;
+                    _ = &is_cycle;
+                    for (cp_iter_slice(self.visited.slice())) |visitedSourceIndex| {
+                        _ = &visitedSourceIndex;
+                        if ((visitedSourceIndex.get() == source_index.get())) {
+                            is_cycle = true;
+                            break;
                         }
-                        _ = self.visit(record.source_index, wrapping_conditions, wrapping_import_records);
+                    }
+                    if ((is_cycle or (self.css_asts[@as(usize, @intCast(source_index.get()))] == null))) {
+                        _ = stack.pop();
                         continue;
                     }
-                    if ((!record.flags.is_internal)) {
-                        var all_conditions = wrapping_conditions.deepCloneInfallible(self.allocator);
-                        _ = &all_conditions;
-                        var ext_import_records = bun.handleOom(wrapping_import_records.clone(self.allocator));
-                        _ = &ext_import_records;
-                        if ((rule.*).@"import".hasConditions()) {
-                            _ = bun.handleOom(all_conditions.append(self.allocator, (rule.*).@"import".conditionsWithImportRecords(self.allocator, (&ext_import_records))));
-                            _ = (blk_catch_1: { break :blk_catch_1 ((self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .external_path = record.path }, .conditions = all_conditions, .condition_import_records = ext_import_records })) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
-                        } else {
-                            _ = (blk_catch_2: { break :blk_catch_2 ((self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .external_path = record.path }, .conditions = wrapping_conditions.*, .condition_import_records = wrapping_import_records.* })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                    if (self.visited.append(self.temp_allocator, source_index)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    frame.entered = true;
+                }
+                const repr: *const bun.css.BundlerStyleSheet = (self.css_asts[@as(usize, @intCast(source_index.get()))]).?;
+                const top_level_rules = (&repr.rules);
+                var pushed_child = false;
+                _ = &pushed_child;
+                while ((frame.rule_idx < top_level_rules.v.items.len)) {
+                    const idx = frame.rule_idx;
+                    frame.rule_idx = (frame.rule_idx + 1);
+                    var rule = (&top_level_rules.v.items[@as(usize, @intCast(idx))]);
+                    _ = &rule;
+                    if ((rule.* == .@"import")) {
+                        const record = self.all_import_records[@as(usize, @intCast(source_index.get()))].at(rule.@"import".import_record_idx);
+                        if (record.source_index.isValid()) {
+                            if (rule.@"import".hasConditions()) {
+                                const nested_conditions = bun.handleOom(self.temp_allocator.create(BabyList(bun.css.ImportConditions)));
+                                nested_conditions.* = frame.wrapping_conditions.deepCloneInfallible(self.allocator);
+                                const nested_import_records = bun.handleOom(self.temp_allocator.create(BabyList(ImportRecord)));
+                                nested_import_records.* = bun.handleOom(frame.wrapping_import_records.clone(self.allocator));
+                                _ = bun.handleOom(nested_conditions.append(self.allocator, rule.@"import".conditionsWithSrcAndDstImportRecords(self.allocator, (&self.all_import_records[@as(usize, @intCast(source_index.get()))]), nested_import_records)));
+                                if (stack.append(self.temp_allocator, VisitFrame{ .source_index = record.source_index, .wrapping_conditions = nested_conditions, .wrapping_import_records = nested_import_records, .owned_cond = true })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                            } else {
+                                if (stack.append(self.temp_allocator, VisitFrame{ .source_index = record.source_index, .wrapping_conditions = frame.wrapping_conditions, .wrapping_import_records = frame.wrapping_import_records })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                            }
+                            pushed_child = true;
+                            break;
                         }
-                        _ = debug("Push external: {d}={s}", .{ source_index.get(), self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path.pretty });
-                        self.has_external_import = true;
+                        if ((!record.flags.is_internal)) {
+                            var all_conditions = frame.wrapping_conditions.deepCloneInfallible(self.allocator);
+                            _ = &all_conditions;
+                            var ext_import_records = bun.handleOom(frame.wrapping_import_records.clone(self.allocator));
+                            _ = &ext_import_records;
+                            if (rule.@"import".hasConditions()) {
+                                _ = bun.handleOom(all_conditions.append(self.allocator, rule.@"import".conditionsWithImportRecords(self.allocator, (&ext_import_records))));
+                                if (self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .external_path = record.path }, .conditions = all_conditions, .condition_import_records = ext_import_records })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                            } else {
+                                if (self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .external_path = record.path }, .conditions = frame.wrapping_conditions.*, .condition_import_records = frame.wrapping_import_records.* })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                            }
+                            self.has_external_import = true;
+                        }
                     }
                 }
-            }
-            for (cp_mut_slice(&self.all_import_records[@as(usize, @intCast(source_index.get()))].sliceConst())) |*record| {
-                _ = &record;
-                if ((((record.*).kind == .composes) and (record.*).source_index.isValid())) {
-                    _ = self.visit((record.*).source_index, wrapping_conditions, wrapping_import_records);
+                if (pushed_child) {
+                    continue;
                 }
+                const composes_records = self.all_import_records[@as(usize, @intCast(source_index.get()))].sliceConst();
+                while ((frame.composes_idx < composes_records.len)) {
+                    const cidx = frame.composes_idx;
+                    frame.composes_idx = (frame.composes_idx + 1);
+                    const record = (&composes_records[@as(usize, @intCast(cidx))]);
+                    if (((record.kind == .composes) and record.source_index.isValid())) {
+                        if (stack.append(self.temp_allocator, VisitFrame{ .source_index = record.source_index, .wrapping_conditions = frame.wrapping_conditions, .wrapping_import_records = frame.wrapping_import_records })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                        pushed_child = true;
+                        break;
+                    }
+                }
+                if (pushed_child) {
+                    continue;
+                }
+                _ = self.visited.pop();
+                if (self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .source_index = source_index }, .conditions = frame.wrapping_conditions.*, .condition_import_records = frame.wrapping_import_records.* })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                _ = stack.pop();
             }
-            if (comptime bun.Environment.isDebug) {
-                _ = debug("Push file: {d}={s}", .{ source_index.get(), self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path.pretty });
-            }
-            _ = (blk_catch_3: { break :blk_catch_3 ((self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .source_index = source_index }, .conditions = wrapping_conditions.*, .condition_import_records = wrapping_import_records.* })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
     }
+    const VisitFrame = struct {
+        source_index: Index,
+        rule_idx: usize = 0,
+        composes_idx: usize = 0,
+        entered: bool = false,
+        wrapping_conditions: *BabyList(bun.css.ImportConditions),
+        wrapping_import_records: *BabyList(ImportRecord),
+        owned_cond: bool = false,
+    };
 };
 
 pub const DuplicateEntry = struct {
@@ -310,8 +349,8 @@ var layers = (&entry.kind.layers);
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_8 = entry.conditions.slice().len;
-                    while (i < __end_8) : (i += 1) {
+                    const __end_6 = entry.conditions.slice().len;
+                    while (i < __end_6) : (i += 1) {
                         const conditions: *bun.css.ImportConditions = (&entry.conditions.slice()[@as(usize, @intCast(i))]);
                         if (conditions.hasAnonymousLayer()) {
                             entry.conditions.len = @intCast(i);
@@ -356,8 +395,8 @@ var layers = (&entry.kind.layers);
                     {
                         var i: i32 = 0;
                         _ = &i;
-                        const __end_9 = layers_key.len;
-                        while (i < __end_9) : (i += 1) {
+                        const __end_7 = layers_key.len;
+                        while (i < __end_7) : (i += 1) {
                             const a = (&layers_key[@as(usize, @intCast(i))]);
                             const b = (&layer_duplicates.at(index).layers[@as(usize, @intCast(i))]);
                             if ((!a.eql(b))) {
@@ -372,7 +411,7 @@ var layers = (&entry.kind.layers);
                     }
                 }
                 if ((index == layer_duplicates.len)) {
-                    _ = (blk_catch_4: { break :blk_catch_4 ((layer_duplicates.append(temp_allocator, DuplicateEntry{ .layers = layers_key })) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+                    if (layer_duplicates.append(temp_allocator, DuplicateEntry{ .layers = layers_key })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 }
                 var duplicates = layer_duplicates.at(index).indices.slice();
                 _ = &duplicates;
@@ -392,7 +431,7 @@ var layers = (&entry.kind.layers);
                         continue :next_forward;
                     }
                 }
-                _ = (blk_catch_5: { break :blk_catch_5 ((layer_duplicates.mut(index).indices.append(temp_allocator, @intCast(wip_order.len))) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+                if (layer_duplicates.mut(index).indices.append(temp_allocator, @intCast(wip_order.len))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 _ = bun.handleOom(wip_order.append(temp_allocator, entry.*));
             }
             _ = debugCssOrder(c, (&wip_order), .WHILE_OPTIMIZING_REDUNDANT_LAYER_RULES);
@@ -413,7 +452,7 @@ var layers = (&entry.kind.layers);
                         if ((did_clone != prev_index)) {
                             did_clone = @intCast(prev_index);
                         }
-                        _ = (blk_catch_6: { break :blk_catch_6 ((wip_order.mut(prev_index).kind.layers.toOwned(temp_allocator).appendSlice(temp_allocator, (entry.*).kind.layers.inner().sliceConst())) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); });
+                        if (wip_order.mut(prev_index).kind.layers.toOwned(temp_allocator).appendSlice(temp_allocator, (entry.*).kind.layers.inner().sliceConst())) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     }
                 }
             }
@@ -429,8 +468,8 @@ pub fn importConditionsAreEqual(a: []const bun.css.ImportConditions, b: []const 
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_11 = a.len;
-            while (i < __end_11) : (i += 1) {
+            const __end_9 = a.len;
+            while (i < __end_9) : (i += 1) {
                 const ai = (&a[@as(usize, @intCast(i))]);
                 const bi = (&b[@as(usize, @intCast(i))]);
                 if ((((!ai.layersEql(bi)) or (!ai.supportsEql(bi))) or (!ai.media.eql((&bi.media))))) {
@@ -448,8 +487,8 @@ pub fn isConditionalImportRedundant(earlier: *const BabyList(bun.css.ImportCondi
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_12 = later.len;
-            while (i < __end_12) : (i += 1) {
+            const __end_10 = later.len;
+            while (i < __end_10) : (i += 1) {
                 const a = earlier.at(@as(usize, @intCast(i)));
                 const b = later.at(@as(usize, @intCast(i)));
                 if (a.layersEql(b)) {
@@ -496,32 +535,32 @@ pub fn debugCssOrderImpl(client: *LinkerContext, order: *const BabyList(Chunk.Cs
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_13 = order.slice().len;
-                while (i < __end_13) : (i += 1) {
+                const __end_11 = order.slice().len;
+                while (i < __end_11) : (i += 1) {
                     const entry = order.slice()[@as(usize, @intCast(i))];
                     const conditions_str = (if ((entry.conditions.len > 0)) conditions_str: {
                     var arrlist = std.Io.Writer.Allocating.init(arena_.allocator());
                     _ = &arrlist;
                     const writer = (&arrlist.writer);
-                    _ = ((writer.writeAll("[")) catch unreachable);
+                    _ = (writer.writeAll("[")) catch unreachable;
                     var symbols: Symbol.Map = .{};
                     _ = &symbols;
                     {
                         var j: i32 = 0;
                         _ = &j;
-                        const __end_14 = entry.conditions.sliceConst().len;
-                        while (j < __end_14) : (j += 1) {
+                        const __end_12 = entry.conditions.sliceConst().len;
+                        while (j < __end_12) : (j += 1) {
                             const condition: *const bun.css.ImportConditions = (&entry.conditions.sliceConst()[@as(usize, @intCast(j))]);
                             const scratchbuf = std.array_list.Managed(u8).init(arena_.allocator());
                             var printer = bun.css.Printer.new(arena_.allocator(), scratchbuf, writer, bun.css.PrinterOptions.default(), .{ .import_records = (&entry.condition_import_records), .ast_urls_for_css = client.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = client.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&client.mangled_props), (&symbols));
                             _ = &printer;
-                            _ = ((condition.toCss((&printer))) catch unreachable);
+                            _ = (condition.toCss((&printer))) catch unreachable;
                             if ((j != (entry.conditions.len - 1))) {
-                                _ = ((writer.writeAll(", ")) catch unreachable);
+                                _ = (writer.writeAll(", ")) catch unreachable;
                             }
                         }
                     }
-                    _ = ((writer.writeAll(" ]")) catch unreachable);
+                    _ = (writer.writeAll(" ]")) catch unreachable;
                     break :conditions_str arrlist.written();
 } else "[]");
                     _ = debug("  {d}: {f} {s}\n", .{ i, entry.fmt(client), conditions_str });

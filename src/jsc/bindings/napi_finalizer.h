@@ -4,6 +4,9 @@
 #include "js_native_api.h"
 
 extern "C" void napi_internal_enqueue_finalizer(napi_env env, napi_finalize finalize_cb, void* data, void* hint);
+extern "C" void napi_internal_enqueue_finalizer_cancellable(napi_env env, napi_finalize finalize_cb, void* data, void* hint, void** owner_slot);
+extern "C" void napi_internal_cancel_finalizer(void* task);
+extern "C" void napi_internal_detach_finalizer_owner(void* task);
 
 namespace Bun {
 
@@ -17,7 +20,7 @@ public:
 
     NapiFinalizer() = default;
 
-    void call(WTF::RefPtr<NapiEnv> env, void* data, bool immediate = false);
+    void call(WTF::RefPtr<NapiEnv> env, void* data, bool immediate = false, void** ownerSlot = nullptr);
     void clear();
 
     inline napi_finalize callback() const { return m_callback; }

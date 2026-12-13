@@ -175,6 +175,7 @@ pub fn enqueue(instance: *Self, completion: *CompletionStruct) void {
 
 pub fn threadMain(instance: *Self) void {
             _ = Output.Source.configureNamedThread("Bundler");
+            _ = bun.StackCheck.configureThread();
             instance.waker = (blk_catch_0: { break :blk_catch_0 ((bun.Async.Waker.init()) catch |e| { _ = &e; instance.init_error = e;
             _ = instance.ready_event.set();
             return; }); });

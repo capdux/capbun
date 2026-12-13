@@ -983,56 +983,17 @@ pub struct LiveWorkers {
                 return str;
             }
 
-            // Since `bun build --compile` renames files to `.js` by
-            // default, we need to do the reverse of our file extension
-            // mapping.
-            //
-            //   new Worker("./foo") -> new Worker("./foo.js")
-            //   new Worker("./foo.ts") -> new Worker("./foo.js")
-            //   new Worker("./foo.jsx") -> new Worker("./foo.js")
-            //   new Worker("./foo.mjs") -> new Worker("./foo.js")
-            //   new Worker("./foo.mts") -> new Worker("./foo.js")
-            //   new Worker("./foo.cjs") -> new Worker("./foo.js")
-            //   new Worker("./foo.cts") -> new Worker("./foo.js")
-            //   new Worker("./foo.tsx") -> new Worker("./foo.js")
-            //
-            if (bun.strings.hasPrefixComptime(str, "./") || bun.strings.hasPrefixComptime(str, "../")) try_from_extension: {
+            if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(str)) {
+                if (file := graph.resolveVirtualPath(str)) {
+                    return file.name;
+                }
+            }
+
+            if (bun.strings.hasPrefixComptime(str, "./") || bun.strings.hasPrefixComptime(str, "../")) {
                 let pathbuf: bun.PathBuffer = undefined;
-                let base = str;
-
-                base = bun.path.joinAbsStringBuf(bun.StandaloneModuleGraph.base_public_path_with_default_suffix, &pathbuf, &.{ str }, .loose);
-                const extname = std.fs.path.extension(base);
-
-                // ./foo -> ./foo.js
-                if (extname.len == 0) {
-                    @memcpy(pathbuf[base.len..][0..3], ".js");
-                    if (js_file := graph.find(pathbuf[0 .. base.len + 3])) {
-                        return js_file.name;
-                    }
-
-                    break :try_from_extension;
-                }
-
-                // ./foo.ts -> ./foo.js
-                if (bun.strings.eqlComptime(extname, ".ts")) {
-                    @memcpy(pathbuf[base.len - 3 .. base.len][0..3], ".js");
-                    if (js_file := graph.find(pathbuf[0..base.len])) {
-                        return js_file.name;
-                    }
-
-                    break :try_from_extension;
-                }
-
-                if (extname.len == 4) {
-                    inline for (ext of [ ".tsx", ".jsx", ".mjs", ".mts", ".cts", ".cjs" ]) {
-                        if (bun.strings.eqlComptime(extname, ext)) {
-                            @memcpy(pathbuf[base.len - ext.len ..][0..".js".len], ".js");
-                            const as_js = pathbuf[0 .. base.len - ext.len + ".js".len];
-                            if (js_file := graph.find(as_js)) {
-                                return js_file.name;
-                            }
-                            break :try_from_extension;
-                        }
+                if (joined := bun.path.joinAbsStringBufChecked(bun.StandaloneModuleGraph.base_public_path_with_default_suffix, &pathbuf, &.{ str }, .loose)) {
+                    if (file := graph.resolveVirtualPath(joined)) {
+                        return file.name;
                     }
                 }
             }

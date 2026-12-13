@@ -2828,11 +2828,12 @@ var wrap = false;
                 _ = flags.insert(.has_non_optional_chain_parent);
                 if (e.index.data.@"as"(.e_string)) |str| {
                     _ = &str;
-                    _ = str.resolveRopeIfNeeded(p.options.allocator);
-                    if (str.isUTF8()) {
-                        if (p.tryToGetImportedEnumValue(e.target, str.data)) |value| {
+                    var resolved = str.resolvedRope(p.options.allocator);
+                    _ = &resolved;
+                    if (resolved.isUTF8()) {
+                        if (p.tryToGetImportedEnumValue(e.target, resolved.data)) |value| {
                             _ = &value;
-                            _ = p.printInlinedEnum(value, str.data, level);
+                            _ = p.printInlinedEnum(value, resolved.data, level);
                             return;
                         }
                     }
@@ -3080,15 +3081,16 @@ const bval = (if ((expr.data == .e_boolean)) (if (@typeInfo(@TypeOf(expr.data.e_
             }
 },
 .e_string => |e| {
-_ = e.resolveRopeIfNeeded(p.options.allocator);
+var resolved = e.resolvedRope(p.options.allocator);
+            _ = &resolved;
             _ = p.addSourceMapping(expr.loc);
-            if ((e.prefer_template and (!p.options.minify_syntax))) {
+            if ((resolved.prefer_template and (!p.options.minify_syntax))) {
                 _ = p.print("`");
-                _ = p.printStringCharactersEString(e, 96);
+                _ = p.printStringCharactersEString((&resolved), 96);
                 _ = p.print("`");
                 return;
             }
-            _ = p.printStringLiteralEString(e, true);
+            _ = p.printStringLiteralEString((&resolved), true);
 },
 .e_template => |e| {
 if (((e.tag == null) and (p.options.minify_syntax or p.was_lazy_export))) {
@@ -3171,8 +3173,9 @@ _ = p.printRawTemplateLiteral(raw);
 var cooked = (&e.head.cooked);
             _ = &cooked;
             if (cooked.isPresent()) {
-                _ = cooked.resolveRopeIfNeeded(p.options.allocator);
-                _ = p.printStringCharactersEString(cooked, 96);
+                var resolved = cooked.resolvedRope(p.options.allocator);
+                _ = &resolved;
+                _ = p.printStringCharactersEString((&resolved), 96);
             }
 },
 }
@@ -3189,8 +3192,9 @@ _ = p.printRawTemplateLiteral(raw);
 var cooked = (&(part.*).tail.cooked);
                 _ = &cooked;
                 if (cooked.isPresent()) {
-                    _ = cooked.resolveRopeIfNeeded(p.options.allocator);
-                    _ = p.printStringCharactersEString(cooked, 96);
+                    var resolved = cooked.resolvedRope(p.options.allocator);
+                    _ = &resolved;
+                    _ = p.printStringCharactersEString((&resolved), 96);
                 }
 },
 }
@@ -3674,22 +3678,23 @@ if (comptime is_json) {
 },
 .e_string => |key| {
 if (key.isUTF8()) {
-                _ = key.resolveRopeIfNeeded(p.options.allocator);
+                var resolved = key.resolvedRope(p.options.allocator);
+                _ = &resolved;
                 _ = p.printSpaceBeforeIdentifier();
                 _ = p.addSourceMapping(_key.loc);
                 var allow_shorthand: bool = true;
                 _ = &allow_shorthand;
-                if (((!is_json) and js_lexer.isIdentifier(key.data))) {
-                    _ = p.printIdentifier(key.data);
+                if (((!is_json) and js_lexer.isIdentifier(resolved.data))) {
+                    _ = p.printIdentifier(resolved.data);
                 } else {
                     allow_shorthand = false;
-                    _ = p.printStringLiteralEString(key, false);
+                    _ = p.printStringLiteralEString((&resolved), false);
                 }
                 if ((if (@typeInfo(@TypeOf(item)) == .@"enum") @intFromEnum(item) else item.value)) |val| {
                     _ = &val;
                     switch (val.data) {
 .e_identifier => |e| {
-if (key.eql(string, p.renamer.nameForSymbol(e.ref))) {
+if (resolved.eql(string, p.renamer.nameForSymbol(e.ref))) {
                         if (item.initializer) |initial| {
                             _ = &initial;
                             _ = p.printInitializer(initial);
@@ -3923,19 +3928,20 @@ _ = p.print("{");
                         }
                         switch ((property.*).key.data) {
 .e_string => |str| {
-_ = str.resolveRopeIfNeeded(p.options.allocator);
+var resolved = str.resolvedRope(p.options.allocator);
+                        _ = &resolved;
                         _ = p.addSourceMapping((property.*).key.loc);
-                        if (str.isUTF8()) {
+                        if (resolved.isUTF8()) {
                             _ = p.printSpaceBeforeIdentifier();
-                            if (js_lexer.isIdentifier(str.data)) {
-                                _ = p.printIdentifier(str.data);
+                            if (js_lexer.isIdentifier(resolved.data)) {
+                                _ = p.printIdentifier(resolved.data);
                                 switch ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).data) {
 .b_identifier => |id| {
-if (str.eql(string, p.renamer.nameForSymbol(id.ref))) {
+if (resolved.eql(string, p.renamer.nameForSymbol(id.ref))) {
                                     if (may_have_module_info) {
                                         if (p.moduleInfo()) |mi| {
                                             _ = &mi;
-                                            const name_id = bun.handleOom(mi.str(str.data));
+                                            const name_id = bun.handleOom(mi.str(resolved.data));
                                             if (tlm.is_top_level) |vk| {
                                                 _ = &vk;
                                                 _ = bun.handleOom(mi.addVar(name_id, vk));
@@ -3954,7 +3960,7 @@ else => {
 },
 }
                             } else {
-                                _ = p.printStringLiteralUTF8(str.data, false);
+                                _ = p.printStringLiteralUTF8(resolved.data, false);
                             }
                         } else {
                             if (p.canPrintIdentifierUTF16(str.slice16())) {

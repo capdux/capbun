@@ -477,6 +477,8 @@ NAPI_EXTERN napi_status node_api_create_property_key_utf8(
     napi_env env, const char* str, size_t length, napi_value* result);
 NAPI_EXTERN napi_status node_api_create_property_key_utf16(
     napi_env env, const char16_t* str, size_t length, napi_value* result);
+NAPI_EXTERN napi_status node_api_set_prototype(
+    napi_env env, napi_value object, napi_value value);
 #endif // NAPI_VERSION >= 10
 
 EXTERN_C_END

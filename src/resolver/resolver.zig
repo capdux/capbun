@@ -1055,6 +1055,12 @@ else => r.opts.extension_order.default.default,
             }
             if (r.opts.mark_builtins_as_external) {
                 if (((strings.hasPrefixComptime(import_path, "node:") or strings.hasPrefixComptime(import_path, "bun:")) or bun.jsc.ModuleLoader.HardcodedModule.Alias.has(import_path, r.opts.target, .{ .rewrite_jest_for_tests = r.opts.rewrite_jest_for_tests }))) {
+                    if ((kind == .entry_point_build)) {
+                        var path = Path.initWithNamespace(import_path, "node");
+                        _ = &path;
+                        path.is_disabled = true;
+                        return .{ .success = Result{ .import_kind = kind, .path_pair = PathPair{ .primary = path }, .module_type = .cjs, .primary_side_effects_data = .no_side_effects__pure_data, .flags = .{ .is_external = true } } };
+                    }
                     return .{ .success = Result{ .import_kind = kind, .path_pair = PathPair{ .primary = Path.init(import_path) }, .module_type = .cjs, .primary_side_effects_data = .no_side_effects__pure_data, .flags = .{ .is_external = true } } };
                 }
             }
@@ -1096,6 +1102,9 @@ else => r.opts.extension_order.default.default,
                     }
                     return .{ .success = Result{ .path_pair = PathPair{ .primary = Path.initWithNamespace(import_path, "dataurl") } } };
                 }
+                if (((kind == .entry_point_build) or (kind == .entry_point_run))) {
+                    return .not_found;
+                }
                 if (r.debug_logs) |*debug| {
                     _ = &debug;
                     _ = (debug.*).addNote("Marking this \"dataurl\" as external");
@@ -1109,19 +1118,23 @@ else => r.opts.extension_order.default.default,
             if (r.standalone_module_graph) |graph| {
                 _ = &graph;
                 if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(import_path)) {
-                    if ((graph.findAssumeStandalonePath(import_path) != null)) {
-                        return .{ .success = Result{ .import_kind = kind, .path_pair = PathPair{ .primary = Path.init(import_path) }, .module_type = .esm, .flags = .{ .is_standalone_module = true } } };
+                    if (graph.resolveVirtualPath(import_path)) |file| {
+                        _ = &file;
+                        return .{ .success = Result{ .import_kind = kind, .path_pair = PathPair{ .primary = Path.init((if (@typeInfo(@TypeOf(file)) == .@"enum" or @typeInfo(@TypeOf(file)) == .@"union") @tagName(file) else file.name)) }, .module_type = .esm, .flags = .{ .is_standalone_module = true } } };
                     }
                     return .not_found;
                 } else {
                     if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(source_dir)) {
-                        if (((import_path.len > 2) and isDotSlash(import_path[0..2]))) {
+                        const is_rel = (((import_path.len >= 2) and isDotSlash(import_path[0..2])) or ((((import_path.len >= 3) and (import_path[0] == 46)) and (import_path[1] == 46)) and strings.charIsAnySlash(import_path[2])));
+                        if ((is_rel and (!strings.charIsAnySlash(import_path[@as(usize, @intCast((import_path.len - 1)))])))) {
                             var buf = bufs(.import_path_for_standalone_module_graph);
                             _ = &buf;
-                            const joined = bun.path.joinAbsStringBuf(source_dir, buf, (&.{ import_path }), .loose);
-                            if (graph.findAssumeStandalonePath(joined)) |file| {
-                                _ = &file;
-                                return .{ .success = Result{ .import_kind = kind, .path_pair = PathPair{ .primary = Path.init((if (@typeInfo(@TypeOf(file)) == .@"enum" or @typeInfo(@TypeOf(file)) == .@"union") @tagName(file) else file.name)) }, .module_type = .esm, .flags = .{ .is_standalone_module = true } } };
+                            if (bun.path.joinAbsStringBufChecked(source_dir, buf, (&.{ import_path }), .loose)) |joined| {
+                                _ = &joined;
+                                if (graph.resolveVirtualPath(joined)) |file| {
+                                    _ = &file;
+                                    return .{ .success = Result{ .import_kind = kind, .path_pair = PathPair{ .primary = Path.init((if (@typeInfo(@TypeOf(file)) == .@"enum" or @typeInfo(@TypeOf(file)) == .@"union") @tagName(file) else file.name)) }, .module_type = .esm, .flags = .{ .is_standalone_module = true } } };
+                                }
                             }
                         }
                         break :brk Fs.FileSystem.instance.top_level_dir;
@@ -1490,7 +1503,7 @@ return .{ .failure = p };
 };
                         if (source_dir_info) |dir_info| {
                             _ = &dir_info;
-                            if (dir_info.getEnclosingBrowserScope()) |browser_scope| {
+                            if (dir_info.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                                 _ = &browser_scope;
                                 const browser_remap: ?[]const u8 = ((r.checkBrowserMap(browser_scope, import_path, .PackagePath)) orelse ((if (had_node_prefix) r.checkBrowserMap(browser_scope, import_path_without_node_prefix, .PackagePath) else null)));
                                 if (browser_remap) |remap| {
@@ -1635,7 +1648,7 @@ pub fn checkRelativePath(r: *ThisResolver, source_dir: []const u8, import_path: 
             if (r.care_about_browser_field) {
                 if (((r.dirInfoCached(((std.fs.path.dirname(abs_path)) orelse (abs_path)))) catch null)) |_import_dir_info| {
                     _ = &_import_dir_info;
-                    if (_import_dir_info.getEnclosingBrowserScope()) |import_dir_info| {
+                    if (_import_dir_info.getEnclosingBrowserScope(r.dir_cache)) |import_dir_info| {
                         _ = &import_dir_info;
                         const pkg = import_dir_info.package_json.?;
                         if (r.checkBrowserMap(import_dir_info, abs_path, .AbsolutePath)) |remap| {
@@ -1697,7 +1710,7 @@ pub fn checkPackagePath(r: *ThisResolver, source_dir: []const u8, unremapped_imp
 };
             _ = &source_dir_info;
             if (r.care_about_browser_field) {
-                if (source_dir_info.getEnclosingBrowserScope()) |browser_scope| {
+                if (source_dir_info.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                     _ = &browser_scope;
                     if (browser_scope.package_json) |package_json| {
                         _ = &package_json;
@@ -1754,7 +1767,7 @@ var result: Result = Result{ .path_pair = PathPair{ .primary = Path.empty }, .js
                 if ((base_dir_info == null)) {
                     return .{ .success = result };
                 }
-                if (base_dir_info.?.getEnclosingBrowserScope()) |browser_scope| {
+                if (base_dir_info.?.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                     _ = &browser_scope;
                     if (r.checkBrowserMap(browser_scope, res.path_pair.primary.text, .AbsolutePath)) |remap| {
                         _ = &remap;
@@ -1805,7 +1818,7 @@ pub fn packageJSONForResolvedNodeModule(r: *ThisResolver, result: *const Result)
                     _ = &pkg;
                     return pkg;
                 }
-                dir_info = ((dir_info.getParent()) orelse { return null; });
+                dir_info = ((dir_info.getParent(r.dir_cache)) orelse { return null; });
             }
             _ = unreachable;
     }
@@ -1919,7 +1932,7 @@ pub fn loadNodeModules(r: *ThisResolver, import_path: []const u8, kind: ast.Impo
             var dir_info_package_json: ?*DirInfo = dir_info;
             _ = &dir_info_package_json;
             while (((dir_info_package_json != null) and (dir_info_package_json.?.package_json == null))) {
-                dir_info_package_json = dir_info_package_json.?.getParent();
+                dir_info_package_json = dir_info_package_json.?.getParent(r.dir_cache);
             }
             if (dir_info_package_json) |_dir_info_package_json| {
                 _ = &_dir_info_package_json;
@@ -2032,7 +2045,7 @@ else => r.opts.conditions.@"import",
                     }
 };
                 }
-                if (dir_info.getParent()) |parent| {
+                if (dir_info.getParent(r.dir_cache)) |parent| {
                     _ = &parent;
                     dir_info = parent;
                 } else {
@@ -3137,7 +3150,7 @@ _ = bun.copy(u8, abs_to_rel[0..2], "./");
 .PackagePath => {
 var isInSamePackage = true;
                 _ = &isInSamePackage;
-                if (dir_info.getParent()) |parent| {
+                if (dir_info.getParent(r.dir_cache)) |parent| {
                     _ = &parent;
                     isInSamePackage = (!parent.isNodeModules());
                 }
@@ -3170,7 +3183,7 @@ pub fn loadFromMainField(r: *ThisResolver, path: []const u8, dir_info: *DirInfo,
             var field_abs_path = ((r.fs.absBufChecked((&_paths), bufs(.field_abs_path))) orelse { return null; });
             _ = &field_abs_path;
             if (r.care_about_browser_field) {
-                if (dir_info.getEnclosingBrowserScope()) |browser_scope| {
+                if (dir_info.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                     _ = &browser_scope;
                     if (browser_scope.package_json) |browser_json| {
                         _ = &browser_json;
@@ -3279,7 +3292,7 @@ pub fn loadAsIndexWithBrowserRemapping(r: *ThisResolver, dir_info: *DirInfo, pat
                 path = @as([]const u8, path_buf[0..(path.len + 1)]);
             }
             if (r.care_about_browser_field) {
-                if (dir_info.getEnclosingBrowserScope()) |browser_scope| {
+                if (dir_info.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                     _ = &browser_scope;
                     const field_rel_path = (comptime "index");
                     if (browser_scope.package_json) |browser_json| {

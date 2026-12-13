@@ -313,19 +313,25 @@ pub fn writeOutputFilesToDisk(
                     const _sp_url_str_guard = DeinitGuard<@TypeOf(source_provider_url_str)>{ ptr: &source_provider_url_str };
                     const bytecode = result[0];
                     const cached_bytecode = result[1];
-                    debug("Bytecode cache generated {s}: {f}", [source_provider_url_str.slice(), bun.fmt.size(bytecode.len, { space_between_number_and_unit: true })]);
+                    const _cb_guard = DerefGuard<jsc.CachedBytecode>{ ptr: cached_bytecode };
+                    const signed_buf = bun.handleOom(bun.default_allocator.alloc(u8, bytecode.len + 24));
+                    defer bun.default_allocator.free(signed_buf);
+                    @memcpy(signed_buf[0..bytecode.len], bytecode);
+                    signed_buf[bytecode.len..][0..8].* = "BUNJSC01".*;
+                    std.mem.writeInt(u64, signed_buf[bytecode.len + 8 ..][0..8], u64(bytecode.len), .little);
+                    std.mem.writeInt(u64, signed_buf[bytecode.len + 16 ..][0..8], std.hash.Fnv1a_64.hash(bytecode), .little);
+                    debug("Bytecode cache generated {s}: {f}", [source_provider_url_str.slice(), bun.fmt.size(signed_buf.len, { space_between_number_and_unit: true })]);
                     @memcpy(fdpath[0..chunk.final_rel_path.len], chunk.final_rel_path);
                     fdpath[chunk.final_rel_path.len..][0..bun.bytecode_extension.len].* = bun.bytecode_extension.*;
-                    const _cb_guard = DerefGuard<jsc.CachedBytecode>{ ptr: cached_bytecode };
                     switch (jsc.Node.fs.NodeFS.writeFileWithPathBuffer(
                         &pathbuf,
                         {
                             data: {
                                 buffer: {
                                     buffer: {
-                                        ptr: unsafe { @constCast(bytecode.ptr) },
-                                        len: @as(u32, @truncate(bytecode.len)),
-                                        byte_len: @as(u32, @truncate(bytecode.len)),
+                                        ptr: unsafe { @constCast(signed_buf.ptr) },
+                                        len: @as(u32, @truncate(signed_buf.len)),
+                                        byte_len: @as(u32, @truncate(signed_buf.len)),
                                     },
                                 },
                             },
@@ -354,11 +360,11 @@ pub fn writeOutputFilesToDisk(
                         output_path: bun.default_allocator.dupe(u8, source_provider_url_str.slice()) catch unreachable,
                         input_path: std.fmt.allocPrint(bun.default_allocator, "{s}" ++ bun.bytecode_extension, [chunk.final_rel_path]) catch unreachable,
                         input_loader: .file,
-                        hash: if (chunk.template.placeholder.hash != null) bun.hash(bytecode) else null,
+                        hash: if (chunk.template.placeholder.hash != null) bun.hash(signed_buf) else null,
                         output_kind: .bytecode,
                         loader: .file,
-                        size: @as(u32, @truncate(bytecode.len)),
-                        display_size: @as(u32, @truncate(bytecode.len)),
+                        size: @as(u32, @truncate(signed_buf.len)),
+                        display_size: @as(u32, @truncate(signed_buf.len)),
                         data: {
                             saved: 0,
                         },

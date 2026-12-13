@@ -13,6 +13,34 @@ export function createBunShellTemplateFunction(createShellInterpreter_, createPa
     return this.toString();
   }
 
+  function throwShellNulError(name: string, value: string): never {
+    const err = new TypeError(`The shell ${name} must be a string without null bytes. Received ${JSON.stringify(value)}`);
+    (err as any).code = "ERR_INVALID_ARG_VALUE";
+    throw err;
+  }
+
+  function validateCwdNoNul(newCwd: string | undefined) {
+    if (typeof newCwd === "string" && newCwd.includes("\0")) {
+      throwShellNulError("cwd", newCwd);
+    }
+  }
+
+  function validateEnvNoNul(newEnv: Record<string, string | undefined> | undefined) {
+    if (newEnv && typeof newEnv === "object") {
+      for (const key in newEnv) {
+        if (Object.hasOwn(newEnv, key)) {
+          if (key.includes("\0")) {
+            throwShellNulError("env key", key);
+          }
+          const val = newEnv[key];
+          if (typeof val === "string" && val.includes("\0")) {
+            throwShellNulError("env value", val);
+          }
+        }
+      }
+    }
+  }
+
   class ShellError extends Error {
     #output?: ShellOutput = undefined;
     info;
@@ -149,6 +177,7 @@ export function createBunShellTemplateFunction(createShellInterpreter_, createPa
 
     cwd(newCwd?: string): this {
       this.#throwIfRunning();
+      validateCwdNoNul(newCwd);
       if (typeof newCwd === "undefined" || newCwd === "." || newCwd === "" || newCwd === "./") {
         newCwd = defaultCwd ?? process.cwd();
       }
@@ -160,6 +189,8 @@ export function createBunShellTemplateFunction(createShellInterpreter_, createPa
       this.#throwIfRunning();
       if (typeof newEnv === "undefined") {
         newEnv = defaultEnv;
+      } else {
+        validateEnvNoNul(newEnv);
       }
 
       this.#args!.setEnv(newEnv);
@@ -272,6 +303,7 @@ export function createBunShellTemplateFunction(createShellInterpreter_, createPa
       if (typeof newEnv === "undefined" || newEnv === originalDefaultEnv) {
         this[envSymbol] = originalDefaultEnv;
       } else if (newEnv) {
+        validateEnvNoNul(newEnv);
         this[envSymbol] = Object.assign({}, newEnv);
       } else {
         throw new TypeError("env must be an object or undefined");
@@ -282,6 +314,7 @@ export function createBunShellTemplateFunction(createShellInterpreter_, createPa
 
     cwd(newCwd: string | undefined) {
       if (typeof newCwd === "undefined" || typeof newCwd === "string") {
+        validateCwdNoNul(newCwd);
         if (newCwd === "." || newCwd === "" || newCwd === "./") {
           newCwd = defaultCwd ?? process.cwd();
         }

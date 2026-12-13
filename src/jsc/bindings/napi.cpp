@@ -84,12 +84,18 @@ using namespace Zig;
 // - if env is nullptr, return napi_invalid_arg
 // - if there is a pending exception, return napi_pending_exception
 // No do..while is used as this declares a variable that other macros need to use
-#define NAPI_PREAMBLE(_env)                                             \
-    NAPI_LOG_CURRENT_FUNCTION;                                          \
-    NAPI_CHECK_ARG(_env, _env);                                         \
-    /* You should not use this throw scope directly -- if you need */   \
-    /* to throw or clear exceptions, make your own scope */             \
-    auto napi_preamble_throw_scope__ = DECLARE_THROW_SCOPE(_env->vm()); \
+#define NAPI_PREAMBLE(_env)                                                                                                    \
+    NAPI_LOG_CURRENT_FUNCTION;                                                                                                 \
+    NAPI_CHECK_ARG(_env, _env);                                                                                                \
+    if (!(_env)->canCallIntoJS()) [[unlikely]] {                                                                               \
+        return napi_set_last_error(_env, (_env)->napiModule().nm_version >= 10 ? napi_cannot_run_js : napi_pending_exception); \
+    }                                                                                                                          \
+    if ((_env)->hasPendingException()) [[unlikely]] {                                                                          \
+        return napi_set_last_error(_env, napi_pending_exception);                                                              \
+    }                                                                                                                          \
+    /* You should not use this throw scope directly -- if you need */                                                          \
+    /* to throw or clear exceptions, make your own scope */                                                                    \
+    auto napi_preamble_throw_scope__ = DECLARE_THROW_SCOPE(_env->vm());                                                        \
     NAPI_RETURN_IF_VM_EXCEPTION(_env)
 
 // Only use this for functions that need their own throw or catch scope. Functions that call into
@@ -123,15 +129,42 @@ using namespace Zig;
         }                                                 \
     } while (0)
 
-// Return an error code if an exception was thrown after NAPI_PREAMBLE
-#define NAPI_RETURN_IF_VM_EXCEPTION(_env) RETURN_IF_EXCEPTION(napi_preamble_throw_scope__, napi_set_last_error((_env), napi_pending_exception))
+#define NAPI_CHECK_TO_OBJECT(_env, _val, _outObj)                             \
+    JSC::JSObject* _outObj = nullptr;                                         \
+    do {                                                                      \
+        JSC::JSValue _jsVal = toJS(_val);                                     \
+        if (_jsVal.isObject()) {                                              \
+            _outObj = _jsVal.getObject();                                     \
+        } else {                                                              \
+            _outObj = _jsVal.toObject(toJS(_env));                            \
+            if (napi_preamble_throw_scope__.exception()) [[unlikely]] {       \
+                return napi_set_last_error(_env, napi_object_expected);       \
+            }                                                                 \
+        }                                                                     \
+    } while (0)
 
-#define NAPI_RETURN_IF_EXCEPTION_WITH_SCOPE(_env, _scope)                                   \
-    do {                                                                                    \
-        RETURN_IF_EXCEPTION((_scope), napi_set_last_error((_env), napi_pending_exception)); \
-        if ((_env)->hasPendingException()) {                                                \
-            return napi_set_last_error((_env), napi_pending_exception);                     \
-        }                                                                                   \
+// Return an error code if an exception was thrown after NAPI_PREAMBLE
+#define NAPI_RETURN_IF_VM_EXCEPTION(_env)                                                                                                                                    \
+    do {                                                                                                                                                                     \
+        if (auto* _exc = napi_preamble_throw_scope__.exception()) [[unlikely]] {                                                                                             \
+            if ((_env)->vm().isTerminationException(_exc)) {                                                                                                                 \
+                return napi_set_last_error((_env), (_env)->napiModule().nm_version >= 10 ? napi_cannot_run_js : napi_pending_exception);                                      \
+            }                                                                                                                                                                \
+            return napi_set_last_error((_env), napi_pending_exception);                                                                                                      \
+        }                                                                                                                                                                    \
+    } while (0)
+
+#define NAPI_RETURN_IF_EXCEPTION_WITH_SCOPE(_env, _scope)                                                                                                                    \
+    do {                                                                                                                                                                     \
+        if (auto* _exc = (_scope).exception()) [[unlikely]] {                                                                                                                \
+            if ((_env)->vm().isTerminationException(_exc)) {                                                                                                                 \
+                return napi_set_last_error((_env), (_env)->napiModule().nm_version >= 10 ? napi_cannot_run_js : napi_pending_exception);                                      \
+            }                                                                                                                                                                \
+            return napi_set_last_error((_env), napi_pending_exception);                                                                                                      \
+        }                                                                                                                                                                    \
+        if ((_env)->hasPendingException()) {                                                                                                                                 \
+            return napi_set_last_error((_env), napi_pending_exception);                                                                                                      \
+        }                                                                                                                                                                    \
     } while (0)
 
 #define NAPI_RETURN_IF_EXCEPTION(_env) NAPI_RETURN_IF_EXCEPTION_WITH_SCOPE((_env), napi_preamble_throw_scope__)
@@ -274,6 +307,10 @@ void Napi::NapiRefSelfDeletingWeakHandleOwner::finalize(JSC::Handle<JSC::Unknown
 {
     auto* weakValue = reinterpret_cast<NapiRef*>(context);
     weakValue->callFinalizer();
+    if (weakValue->queuedFinalizerTask) {
+        napi_internal_detach_finalizer_owner(weakValue->queuedFinalizerTask);
+        weakValue->queuedFinalizerTask = nullptr;
+    }
     delete weakValue;
 }
 
@@ -323,17 +360,18 @@ void NAPICallFrame::extract(size_t* argc, napi_value* argv, napi_value* this_arg
     }
 }
 
-void Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_descriptor& property, bool isInstance, JSC::ThrowScope& scope)
+napi_status Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_descriptor& property, bool isInstance, JSC::ThrowScope& scope)
 {
     Zig::GlobalObject* globalObject = env->globalObject();
     JSC::VM& vm = JSC::getVM(globalObject);
     void* dataPtr = property.data;
 
+    bool invalidNameType = false;
     auto getPropertyName = [&]() -> JSC::Identifier {
         if (property.utf8name != nullptr) {
             size_t len = strlen(property.utf8name);
             if (len > 0) {
-                return JSC::Identifier::fromString(vm, WTF::String::fromUTF8({ property.utf8name, len }).isolatedCopy());
+                return JSC::Identifier::fromString(vm, WTF::String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const Latin1Character*>(property.utf8name), len }));
             }
         }
 
@@ -343,12 +381,19 @@ void Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_d
         }
 
         JSValue nameValue = toJS(property.name);
+        if (!nameValue.isString() && !nameValue.isSymbol()) {
+            invalidNameType = true;
+            return JSC::Identifier();
+        }
         return nameValue.toPropertyKey(globalObject);
     };
 
     JSC::Identifier propertyName = getPropertyName();
+    if (invalidNameType) {
+        return napi_name_expected;
+    }
     if (!propertyName.isSymbol() && propertyName.isEmpty()) {
-        return;
+        return napi_ok;
     }
 
     if (property.method) {
@@ -358,8 +403,13 @@ void Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_d
         }
 
         JSValue value = NapiClass::create(vm, env, name, property.method, dataPtr, 0, nullptr);
-        to->putDirect(vm, propertyName, value, getPropertyAttributes(property));
-        return;
+        PropertyDescriptor descriptor(value, getPropertyAttributes(property));
+        if (!to->methodTable()->defineOwnProperty(to, globalObject, propertyName, descriptor, false)) {
+            if (!scope.exception()) {
+                return napi_generic_failure;
+            }
+        }
+        return napi_ok;
     }
 
     if (property.getter != nullptr || property.setter != nullptr) {
@@ -369,12 +419,6 @@ void Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_d
         if (property.getter) {
             auto name = makeString("get "_s, propertyName.isSymbol() ? String() : propertyName.string());
             getter = NapiClass::create(vm, env, name, property.getter, dataPtr, 0, nullptr);
-        } else {
-            JSC::JSNativeStdFunction* getterFunction = JSC::JSNativeStdFunction::create(
-                JSC::getVM(globalObject), globalObject, 0, String(), [](JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame) -> JSC::EncodedJSValue {
-                    return JSValue::encode(JSC::jsUndefined());
-                });
-            getter = getterFunction;
         }
 
         if (property.setter) {
@@ -382,8 +426,20 @@ void Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_d
             setter = NapiClass::create(vm, env, name, property.setter, dataPtr, 0, nullptr);
         }
 
-        auto getterSetter = JSC::GetterSetter::create(vm, globalObject, getter, setter);
-        to->putDirectAccessor(globalObject, propertyName, getterSetter, PropertyAttribute::Accessor | getPropertyAttributes(property));
+        PropertyDescriptor descriptor;
+        descriptor.setEnumerable((property.attributes & napi_enumerable) != 0);
+        descriptor.setConfigurable((property.attributes & napi_configurable) != 0);
+        if (getter) {
+            descriptor.setGetter(getter);
+        }
+        if (setter) {
+            descriptor.setSetter(setter);
+        }
+        if (!to->methodTable()->defineOwnProperty(to, globalObject, propertyName, descriptor, false)) {
+            if (!scope.exception()) {
+                return napi_invalid_arg;
+            }
+        }
     } else {
         JSC::JSValue value = toJS(property.value);
 
@@ -392,8 +448,13 @@ void Napi::defineProperty(napi_env env, JSC::JSObject* to, const napi_property_d
         }
 
         PropertyDescriptor descriptor(value, getPropertyAttributes(property));
-        to->methodTable()->defineOwnProperty(to, globalObject, propertyName, descriptor, false);
+        if (!to->methodTable()->defineOwnProperty(to, globalObject, propertyName, descriptor, false)) {
+            if (!scope.exception()) {
+                return napi_invalid_arg;
+            }
+        }
     }
+    return napi_ok;
 }
 
 extern "C" napi_status napi_set_property(napi_env env, napi_value target,
@@ -404,11 +465,8 @@ extern "C" napi_status napi_set_property(napi_env env, napi_value target,
     NAPI_CHECK_ARG(env, key);
     NAPI_CHECK_ARG(env, value);
 
-    JSValue targetValue = toJS(target);
-
     auto globalObject = toJS(env);
-    auto* object = targetValue.toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, target, object);
 
     auto keyProp = toJS(key);
 
@@ -435,8 +493,7 @@ extern "C" napi_status napi_set_element(napi_env env, napi_value object_,
     NAPI_RETURN_EARLY_IF_FALSE(env, !object.isEmpty() && !value.isEmpty(), napi_invalid_arg);
 
     auto globalObject = toJS(env);
-    JSObject* jsObject = object.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsObject, napi_array_expected);
+    NAPI_CHECK_TO_OBJECT(env, object_, jsObject);
 
     (void)jsObject->putByIndexInline(globalObject, index, value, false);
     NAPI_RETURN_SUCCESS_UNLESS_EXCEPTION(env);
@@ -452,8 +509,7 @@ extern "C" napi_status napi_has_element(napi_env env, napi_value object_,
     JSValue object = toJS(object_);
     NAPI_RETURN_EARLY_IF_FALSE(env, !object.isEmpty(), napi_invalid_arg);
 
-    JSObject* jsObject = object.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsObject, napi_array_expected);
+    NAPI_CHECK_TO_OBJECT(env, object_, jsObject);
 
     bool has_property = jsObject->hasProperty(toJS(env), index);
     NAPI_RETURN_IF_EXCEPTION(env);
@@ -470,8 +526,7 @@ extern "C" napi_status napi_has_property(napi_env env, napi_value object,
     NAPI_CHECK_ARG(env, key);
 
     auto globalObject = toJS(env);
-    auto* target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
 
     auto keyProp = toJS(key);
     JSC::PropertyName name = keyProp.toPropertyKey(globalObject);
@@ -508,8 +563,7 @@ extern "C" napi_status napi_get_property(napi_env env, napi_value object,
 
     auto globalObject = toJS(env);
 
-    auto* target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
     JSC::EnsureStillAliveScope ensureAlive(target);
 
     auto keyProp = toJS(key);
@@ -545,8 +599,7 @@ extern "C" napi_status napi_delete_property(napi_env env, napi_value object,
 
     auto globalObject = toJS(env);
 
-    auto* target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
 
     auto keyProp = toJS(key);
     auto name = JSC::PropertyName(keyProp.toPropertyKey(globalObject));
@@ -573,8 +626,7 @@ extern "C" napi_status napi_has_own_property(napi_env env, napi_value object,
 
     auto globalObject = toJS(env);
 
-    auto* target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
 
     JSValue keyProp = toJS(key);
     NAPI_RETURN_EARLY_IF_FALSE(env, keyProp.isString() || keyProp.isSymbol(), napi_name_expected);
@@ -608,16 +660,14 @@ extern "C" napi_status napi_set_named_property(napi_env env, napi_value object,
     napi_value value)
 {
     NAPI_PREAMBLE(env);
+    NAPI_RETURN_EARLY_IF_FALSE(env, !env->hasPendingException(), napi_pending_exception);
     NAPI_CHECK_ARG(env, object);
     NAPI_CHECK_ARG(env, utf8name);
-    // TODO find a way to permit empty strings
-    NAPI_RETURN_EARLY_IF_FALSE(env, *utf8name, napi_invalid_arg);
     NAPI_CHECK_ARG(env, value);
 
     auto globalObject = toJS(env);
     auto& vm = JSC::getVM(globalObject);
-    auto target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
 
     JSValue jsValue = toJS(value);
     JSC::EnsureStillAliveScope ensureAlive(jsValue);
@@ -644,7 +694,7 @@ extern "C" napi_status napi_create_arraybuffer(napi_env env,
 
     // Node probably doesn't create uninitialized array buffers
     // but the node-api docs don't specify whether memory is initialized or not.
-    RefPtr<ArrayBuffer> arrayBuffer = ArrayBuffer::tryCreateUninitialized(byte_length, 1);
+    RefPtr<ArrayBuffer> arrayBuffer = ArrayBuffer::tryCreate(byte_length, 1);
     if (!arrayBuffer) {
         return napi_set_last_error(env, napi_generic_failure);
     }
@@ -661,7 +711,7 @@ extern "C" napi_status napi_create_arraybuffer(napi_env env,
 
 extern "C" napi_status napi_is_buffer(napi_env env, napi_value value, bool* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ARG(env, value);
     NAPI_CHECK_ARG(env, result);
 
@@ -669,18 +719,18 @@ extern "C" napi_status napi_is_buffer(napi_env env, napi_value value, bool* resu
     // Despite documentation, Node.js's version of this function returns true for all kinds of
     // TypedArray, not just Uint8Array
     *result = jsValue.isCell() && isTypedArrayTypeIncludingDataView(jsValue.asCell()->type());
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_is_typedarray(napi_env env, napi_value value, bool* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ARG(env, value);
     NAPI_CHECK_ARG(env, result);
 
     auto jsValue = toJS(value);
     *result = jsValue.isCell() && isTypedArrayType(jsValue.asCell()->type());
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_has_named_property(napi_env env, napi_value object,
@@ -695,20 +745,22 @@ extern "C" napi_status napi_has_named_property(napi_env env, napi_value object,
     auto globalObject = toJS(env);
     auto& vm = JSC::getVM(globalObject);
 
-    JSObject* target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
 
     JSC::Identifier propertyName = identifierFromUtf8(vm, utf8Name);
 
     PropertySlot slot(target, PropertySlot::InternalMethodType::HasProperty);
-    *result = target->getPropertySlot(globalObject, propertyName, slot);
-    NAPI_RETURN_SUCCESS_UNLESS_EXCEPTION(env);
+    bool has = target->getPropertySlot(globalObject, propertyName, slot);
+    NAPI_RETURN_IF_EXCEPTION(env);
+    *result = has;
+    NAPI_RETURN_SUCCESS(env);
 }
 extern "C" napi_status napi_get_named_property(napi_env env, napi_value object,
     const char* utf8Name,
     napi_value* result)
 {
     NAPI_PREAMBLE(env);
+    NAPI_RETURN_EARLY_IF_FALSE(env, !env->hasPendingException(), napi_pending_exception);
     NAPI_CHECK_ARG(env, object);
     NAPI_CHECK_ARG(env, utf8Name);
     NAPI_CHECK_ARG(env, result);
@@ -716,13 +768,14 @@ extern "C" napi_status napi_get_named_property(napi_env env, napi_value object,
     auto globalObject = toJS(env);
     auto& vm = JSC::getVM(globalObject);
 
-    JSObject* target = toJS(object).toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_CHECK_TO_OBJECT(env, object, target);
 
     JSC::Identifier propertyName = identifierFromUtf8(vm, utf8Name);
 
-    *result = toNapi(target->get(globalObject, propertyName), globalObject);
-    NAPI_RETURN_SUCCESS_UNLESS_EXCEPTION(env);
+    JSValue val = target->get(globalObject, propertyName);
+    NAPI_RETURN_IF_EXCEPTION(env);
+    *result = toNapi(val, globalObject);
+    NAPI_RETURN_SUCCESS(env);
 }
 
 extern "C" size_t Bun__napi_module_register_count;
@@ -733,7 +786,8 @@ void Napi::executePendingNapiModule(Zig::GlobalObject* globalObject)
 
     ASSERT(globalObject->m_pendingNapiModule);
 
-    auto& mod = *globalObject->m_pendingNapiModule;
+    napi_module mod = *globalObject->m_pendingNapiModule;
+    void* dlopenHandle = globalObject->m_pendingNapiModuleDlopenHandle;
     Ref<NapiEnv> env = globalObject->makeNapiEnv(mod);
     auto keyStr = WTF::String::fromUTF8(mod.nm_modname);
     JSValue pendingNapiModule = globalObject->m_pendingNapiModuleAndExports[0].get();
@@ -788,7 +842,7 @@ void Napi::executePendingNapiModule(Zig::GlobalObject* globalObject)
         return;
     }
 
-    auto* meta = new Bun::NapiModuleMeta(globalObject->m_pendingNapiModuleDlopenHandle);
+    auto* meta = new Bun::NapiModuleMeta(dlopenHandle);
 
     // TODO: think about the finalizer here
     Bun::NapiExternal* napi_external = Bun::NapiExternal::create(vm, globalObject->NapiExternalStructure(), meta, nullptr, nullptr, env.ptr());
@@ -870,7 +924,7 @@ extern "C" napi_status napi_wrap(napi_env env,
     auto& vm = JSC::getVM(globalObject);
     JSValue jsc_value = toJS(js_object);
     JSObject* jsc_object = jsc_value.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsc_object, napi_object_expected);
+    NAPI_RETURN_EARLY_IF_FALSE(env, jsc_object, napi_invalid_arg);
 
     // NapiPrototype has an inline field to store a napi_ref, so we use that if we can
     auto* napi_instance = dynamicDowncast<NapiPrototype>(jsc_object);
@@ -914,7 +968,7 @@ extern "C" napi_status napi_remove_wrap(napi_env env, napi_value js_object,
 
     JSValue jsc_value = toJS(js_object);
     JSObject* jsc_object = jsc_value.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsc_object, napi_object_expected);
+    NAPI_RETURN_EARLY_IF_FALSE(env, jsc_object, napi_invalid_arg);
     // may be null
     auto* napi_instance = dynamicDowncast<NapiPrototype>(jsc_object);
 
@@ -951,7 +1005,7 @@ extern "C" napi_status napi_unwrap(napi_env env, napi_value js_object,
 
     JSValue jsc_value = toJS(js_object);
     JSObject* jsc_object = jsc_value.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsc_object, napi_object_expected);
+    NAPI_RETURN_EARLY_IF_FALSE(env, jsc_object, napi_invalid_arg);
 
     Zig::GlobalObject* globalObject = toJS(env);
     auto& vm = JSC::getVM(globalObject);
@@ -1020,13 +1074,19 @@ napi_define_properties(napi_env env, napi_value object, size_t property_count,
     NAPI_RETURN_EARLY_IF_FALSE(env, properties || property_count == 0, napi_invalid_arg);
 
     JSValue objectValue = toJS(object);
-    JSC::JSObject* objectObject = objectValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, objectObject, napi_object_expected);
+    JSC::JSObject* objectObject = objectValue.isObject() ? objectValue.getObject() : objectValue.toObject(globalObject);
+    if (throwScope.exception()) [[unlikely]] {
+        return napi_set_last_error(env, napi_object_expected);
+    }
 
     for (size_t i = 0; i < property_count; i++) {
-        Napi::defineProperty(env, objectObject, properties[i], true, throwScope);
+        napi_status status = Napi::defineProperty(env, objectObject, properties[i], true, throwScope);
 
         RETURN_IF_EXCEPTION(throwScope, napi_set_last_error(env, napi_pending_exception));
+        if (status != napi_ok) {
+            throwScope.release();
+            return napi_set_last_error(env, status);
+        }
     }
 
     throwScope.release();
@@ -1051,8 +1111,17 @@ static JSC::ErrorInstance* createErrorWithCode(JSC::VM& vm, JSC::JSGlobalObject*
 // used to implement napi_throw_*_error
 static napi_status throwErrorWithCStrings(napi_env env, const char* code_utf8, const char* msg_utf8, JSC::ErrorType type)
 {
+    if (!env->canCallIntoJS()) [[unlikely]] {
+        return napi_set_last_error(env, env->napiModule().nm_version >= 10 ? napi_cannot_run_js : napi_pending_exception);
+    }
     auto* globalObject = toJS(env);
     auto& vm = JSC::getVM(globalObject);
+    {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        if (scope.exception() || env->hasPendingException()) [[unlikely]] {
+            return napi_set_last_error(env, napi_pending_exception);
+        }
+    }
 
     if (!msg_utf8) {
         return napi_set_last_error(env, napi_invalid_arg);
@@ -1071,11 +1140,6 @@ static napi_status throwErrorWithCStrings(napi_env env, const char* code_utf8, c
 // never calls toString, never throws
 static napi_status createErrorWithNapiValues(napi_env env, napi_value code, napi_value message, JSC::ErrorType type, napi_value* result)
 {
-    auto* globalObject = toJS(env);
-    auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    RETURN_IF_EXCEPTION(scope, napi_pending_exception);
-
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, message);
     JSValue js_code = toJS(code);
@@ -1084,15 +1148,51 @@ static napi_status createErrorWithNapiValues(napi_env env, napi_value code, napi
         js_message.isString() && (js_code.isEmpty() || js_code.isString()),
         napi_string_expected);
 
-    auto wtf_code = js_code.isEmpty() ? WTF::String() : js_code.getString(globalObject);
-    RETURN_IF_EXCEPTION(scope, napi_set_last_error(env, napi_pending_exception));
-    auto wtf_message = js_message.getString(globalObject);
-    RETURN_IF_EXCEPTION(scope, napi_set_last_error(env, napi_pending_exception));
+    auto* globalObject = toJS(env);
+    auto& vm = JSC::getVM(globalObject);
+    JSC::Exception* savedException = nullptr;
+    {
+        auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+        savedException = catchScope.exception();
+        if (savedException) [[unlikely]] {
+            catchScope.clearException();
+        }
+    }
 
-    *result = toNapi(
-        createErrorWithCode(vm, globalObject, wtf_code, wtf_message, type),
-        globalObject);
-    RETURN_IF_EXCEPTION(scope, napi_set_last_error(env, napi_pending_exception));
+    WTF::String wtf_code;
+    WTF::String wtf_message;
+    JSC::ErrorInstance* error = nullptr;
+    {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        wtf_code = js_code.isEmpty() ? WTF::String() : js_code.getString(globalObject);
+        if (!scope.exception()) [[likely]] {
+            wtf_message = js_message.getString(globalObject);
+        }
+        if (!scope.exception()) [[likely]] {
+            error = createErrorWithCode(vm, globalObject, wtf_code, wtf_message, type);
+        }
+        if (scope.exception()) [[unlikely]] {
+            scope.release();
+            if (savedException) {
+                {
+                    auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+                    catchScope.clearException();
+                }
+                auto restoreScope = DECLARE_THROW_SCOPE(vm);
+                JSC::throwException(globalObject, restoreScope, savedException);
+                restoreScope.release();
+            }
+            return napi_set_last_error(env, napi_pending_exception);
+        }
+    }
+
+    if (savedException) [[unlikely]] {
+        auto restoreScope = DECLARE_THROW_SCOPE(vm);
+        JSC::throwException(globalObject, restoreScope, savedException);
+        restoreScope.release();
+    }
+
+    *result = toNapi(error, globalObject);
     return napi_set_last_error(env, napi_ok);
 }
 
@@ -1108,7 +1208,7 @@ extern "C" napi_status napi_create_reference(napi_env env, napi_value value,
     uint32_t initial_refcount,
     napi_ref* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, value);
@@ -1126,7 +1226,7 @@ extern "C" napi_status napi_create_reference(napi_env env, napi_value value,
     ref->setValueInitial(val, can_be_weak);
 
     *result = toNapi(ref);
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" void napi_set_ref(NapiRef* ref, JSC::EncodedJSValue val_)
@@ -1155,7 +1255,7 @@ extern "C" napi_status napi_add_finalizer(napi_env env, napi_value js_object,
 
     JSC::JSValue objectValue = toJS(js_object);
     JSC::JSObject* object = objectValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, object, napi_object_expected);
+    NAPI_RETURN_EARLY_IF_FALSE(env, object, napi_invalid_arg);
 
     if (result) {
         // If they're expecting a Ref, use the ref.
@@ -1180,16 +1280,21 @@ extern "C" JS_EXPORT napi_status node_api_post_finalizer(napi_env env,
     void* finalize_data,
     void* finalize_hint)
 {
-    NAPI_PREAMBLE(env);
-    NAPI_CHECK_ARG(env, finalize_cb);
-    napi_internal_enqueue_finalizer(env, finalize_cb, finalize_data, finalize_hint);
-    NAPI_RETURN_SUCCESS(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
+    if (finalize_cb) {
+        if (!env->canCallIntoJS() || env->isFinishingFinalizers()) {
+            finalize_cb(env, finalize_data, finalize_hint);
+        } else {
+            napi_internal_enqueue_finalizer(env, finalize_cb, finalize_data, finalize_hint);
+        }
+    }
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_reference_unref(napi_env env, napi_ref ref,
     uint32_t* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, ref);
 
@@ -1203,7 +1308,7 @@ extern "C" napi_status napi_reference_unref(napi_env env, napi_ref ref,
     if (result) [[likely]] {
         *result = napiRef->refCount;
     }
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 // Attempts to get a referenced value. If the reference is weak,
@@ -1212,14 +1317,14 @@ extern "C" napi_status napi_reference_unref(napi_env env, napi_ref ref,
 extern "C" napi_status napi_get_reference_value(napi_env env, napi_ref ref,
     napi_value* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, ref);
     NAPI_CHECK_ARG(env, result);
     NapiRef* napiRef = toJS(ref);
     *result = toNapi(napiRef->value(), toJS(env));
 
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_reference_ref(napi_env env, napi_ref ref,
@@ -1241,6 +1346,10 @@ extern "C" napi_status napi_delete_reference(napi_env env, napi_ref ref)
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, ref);
     NapiRef* napiRef = toJS(ref);
+    if (napiRef->queuedFinalizerTask) {
+        napi_internal_cancel_finalizer(napiRef->queuedFinalizerTask);
+        napiRef->queuedFinalizerTask = nullptr;
+    }
     delete napiRef;
     NAPI_RETURN_SUCCESS(env);
 }
@@ -1297,9 +1406,129 @@ extern "C" napi_status napi_adjust_external_memory(napi_env env,
 
     if (change_in_bytes > 0) {
         heap.deprecatedReportExtraMemory(change_in_bytes);
+    } else if (change_in_bytes < 0) {
+        env->m_externalMemoryDelta += change_in_bytes;
     }
-    *adjusted_value = heap.extraMemorySize();
+    int64_t adjusted = static_cast<int64_t>(heap.extraMemorySize()) + env->m_externalMemoryDelta;
+    if (adjusted < 0) {
+        env->m_externalMemoryDelta -= adjusted;
+        adjusted = 0;
+    }
+    *adjusted_value = adjusted;
     NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" JSC::EncodedJSValue Napi__createArrayWithLength(Zig::GlobalObject* globalObject, uint32_t len, bool* outOk)
+{
+    JSC::VM& vm = JSC::getVM(globalObject);
+    JSC::Strong<JSC::Exception> savedException;
+    {
+        auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+        if (auto* ex = catchScope.exception()) [[unlikely]] {
+            savedException.set(vm, ex);
+            catchScope.clearException();
+        }
+    }
+
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSArray* array = JSC::constructEmptyArray(globalObject, nullptr, len);
+    if (scope.exception()) [[unlikely]] {
+        if (vm.isTerminationException(scope.exception())) {
+            scope.release();
+            *outOk = false;
+            return JSC::JSValue::encode(JSC::jsUndefined());
+        }
+        {
+            auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+            catchScope.clearException();
+        }
+        if (savedException) {
+            JSC::throwException(globalObject, scope, savedException.get());
+            scope.release();
+        }
+        *outOk = false;
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    }
+    if (savedException) {
+        JSC::throwException(globalObject, scope, savedException.get());
+        scope.release();
+    }
+    *outOk = true;
+    return JSC::JSValue::encode(array);
+}
+
+extern "C" JSC::EncodedJSValue Napi__createStringUTF8(Zig::GlobalObject* globalObject, const uint8_t* ptr, size_t len)
+{
+    JSC::VM& vm = JSC::getVM(globalObject);
+    JSC::Strong<JSC::Exception> savedException;
+    {
+        auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+        if (auto* ex = catchScope.exception()) [[unlikely]] {
+            savedException.set(vm, ex);
+            catchScope.clearException();
+        }
+    }
+
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    WTF::String str = len == 0 ? WTF::String() : WTF::String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const Latin1Character*>(ptr), len });
+    JSC::JSString* jsStr = str.isEmpty() ? JSC::jsEmptyString(vm) : JSC::jsString(vm, str);
+    if (scope.exception()) [[unlikely]] {
+        if (vm.isTerminationException(scope.exception())) {
+            scope.release();
+            return JSC::JSValue::encode(JSC::JSValue());
+        }
+        {
+            auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+            catchScope.clearException();
+        }
+        if (savedException) {
+            JSC::throwException(globalObject, scope, savedException.get());
+            scope.release();
+        }
+        return JSC::JSValue::encode(JSC::JSValue());
+    }
+    if (savedException) {
+        JSC::throwException(globalObject, scope, savedException.get());
+        scope.release();
+    }
+    return JSC::JSValue::encode(jsStr);
+}
+
+extern "C" JSC::EncodedJSValue Napi__createStringUTF16(Zig::GlobalObject* globalObject, const char16_t* ptr, size_t len)
+{
+    JSC::VM& vm = JSC::getVM(globalObject);
+    JSC::Strong<JSC::Exception> savedException;
+    {
+        auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+        if (auto* ex = catchScope.exception()) [[unlikely]] {
+            savedException.set(vm, ex);
+            catchScope.clearException();
+        }
+    }
+
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    WTF::String str = len == 0 ? WTF::String() : WTF::String(std::span { ptr, len });
+    JSC::JSString* jsStr = str.isEmpty() ? JSC::jsEmptyString(vm) : JSC::jsString(vm, str);
+    if (scope.exception()) [[unlikely]] {
+        if (vm.isTerminationException(scope.exception())) {
+            scope.release();
+            return JSC::JSValue::encode(JSC::JSValue());
+        }
+        {
+            auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+            catchScope.clearException();
+        }
+        if (savedException) {
+            JSC::throwException(globalObject, scope, savedException.get());
+            scope.release();
+        }
+        return JSC::JSValue::encode(JSC::JSValue());
+    }
+    if (savedException) {
+        JSC::throwException(globalObject, scope, savedException.get());
+        scope.release();
+    }
+    return JSC::JSValue::encode(jsStr);
 }
 
 extern "C" napi_status napi_is_exception_pending(napi_env env, bool* result)
@@ -1314,13 +1543,13 @@ extern "C" napi_status napi_is_exception_pending(napi_env env, bool* result)
 
     // If no exception is pending in the environment, check the VM's exception state
     // but only if it's safe to access the VM (not during cleanup)
-    if (!*result && !env->isFinishingFinalizers()) {
+    if (!*result && env->canCallIntoJS()) {
         auto globalObject = toJS(env);
         if (globalObject) {
             auto& vm = JSC::getVM(globalObject);
             // Use a catch scope instead of throw scope for safety during cleanup
             auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
-            *result = scope.exception() != nullptr;
+            *result = scope.exception() != nullptr && !vm.isTerminationException(scope.exception());
         }
     }
 
@@ -1359,8 +1588,6 @@ extern "C" napi_status napi_fatal_exception(napi_env env,
     NAPI_CHECK_ARG(env, err);
     auto globalObject = toJS(env);
     JSValue value = toJS(err);
-    JSC::JSObject* obj = value.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, obj && obj->isErrorInstance(), napi_invalid_arg);
 
     Bun__reportUnhandledError(globalObject, JSValue::encode(value));
 
@@ -1609,12 +1836,10 @@ extern "C" napi_status napi_object_freeze(napi_env env, napi_value object_value)
 {
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, object_value);
-    JSC::JSValue value = toJS(object_value);
-    NAPI_RETURN_EARLY_IF_FALSE(env, value.isObject(), napi_object_expected);
+    NAPI_CHECK_TO_OBJECT(env, object_value, object);
 
     Zig::GlobalObject* globalObject = toJS(env);
 
-    JSC::JSObject* object = uncheckedDowncast<JSC::JSObject>(value);
     objectConstructorFreeze(globalObject, object);
     NAPI_RETURN_IF_EXCEPTION(env);
 
@@ -1624,12 +1849,10 @@ extern "C" napi_status napi_object_seal(napi_env env, napi_value object_value)
 {
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, object_value);
-    JSC::JSValue value = toJS(object_value);
-    NAPI_RETURN_EARLY_IF_FALSE(env, value.isObject(), napi_object_expected);
+    NAPI_CHECK_TO_OBJECT(env, object_value, object);
 
     Zig::GlobalObject* globalObject = toJS(env);
 
-    JSC::JSObject* object = uncheckedDowncast<JSC::JSObject>(value);
     objectConstructorSeal(globalObject, object);
     NAPI_RETURN_IF_EXCEPTION(env);
 
@@ -1638,13 +1861,13 @@ extern "C" napi_status napi_object_seal(napi_env env, napi_value object_value)
 
 extern "C" napi_status napi_get_global(napi_env env, napi_value* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, result);
     Zig::GlobalObject* globalObject = toJS(env);
     // TODO change to global? or find another way to avoid JSGlobalProxy
     *result = toNapi(globalObject->globalThis(), globalObject);
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_create_range_error(napi_env env, napi_value code,
@@ -1679,10 +1902,7 @@ extern "C" napi_status napi_create_dataview(napi_env env, size_t length,
     size_t byte_offset,
     napi_value* result)
 {
-    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
-    Zig::GlobalObject* globalObject = toJS(env);
-    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(globalObject));
-    RETURN_IF_EXCEPTION(scope, napi_set_last_error(env, napi_pending_exception));
+    NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, arraybuffer);
     NAPI_CHECK_ARG(env, result);
     JSValue arraybufferValue = toJS(arraybuffer);
@@ -1695,8 +1915,9 @@ extern "C" napi_status napi_create_dataview(napi_env env, size_t length,
     }
 
     auto dataView = JSC::DataView::create(arraybufferPtr->impl(), byte_offset, length);
+    Zig::GlobalObject* globalObject = toJS(env);
     *result = toNapi(dataView->wrap(globalObject, globalObject), globalObject);
-    RELEASE_AND_RETURN(scope, napi_set_last_error(env, napi_ok));
+    NAPI_RETURN_SUCCESS(env);
 }
 
 static JSC::TypedArrayType getTypedArrayTypeFromNAPI(napi_typedarray_type type)
@@ -1724,6 +1945,8 @@ static JSC::TypedArrayType getTypedArrayTypeFromNAPI(napi_typedarray_type type)
         return JSC::TypedArrayType::TypeBigInt64;
     case napi_biguint64_array:
         return JSC::TypedArrayType::TypeBigUint64;
+    case napi_float16_array:
+        return JSC::TypedArrayType::TypeFloat16;
     default:
         ASSERT_NOT_REACHED_WITH_MESSAGE("Unexpected napi_typedarray_type");
     }
@@ -1760,6 +1983,8 @@ static JSC::JSArrayBufferView* createArrayBufferView(
         return JSC::JSBigInt64Array::create(globalObject, structure, WTF::move(arrayBuffer), byteOffset, length);
     case napi_biguint64_array:
         return JSC::JSBigUint64Array::create(globalObject, structure, WTF::move(arrayBuffer), byteOffset, length);
+    case napi_float16_array:
+        return JSC::JSFloat16Array::create(globalObject, structure, WTF::move(arrayBuffer), byteOffset, length);
     default:
         ASSERT_NOT_REACHED_WITH_MESSAGE("Unexpected napi_typedarray_type");
     }
@@ -1792,7 +2017,8 @@ extern "C" napi_status napi_create_typedarray(
     case napi_float32_array:
     case napi_float64_array:
     case napi_bigint64_array:
-    case napi_biguint64_array: {
+    case napi_biguint64_array:
+    case napi_float16_array: {
         break;
     }
     default: {
@@ -1842,6 +2068,9 @@ static bool getNAPITypedArrayType(JSC::JSType type, napi_typedarray_type* out)
         return true;
     case JSC::JSType::BigUint64ArrayType:
         *out = napi_biguint64_array;
+        return true;
+    case JSC::JSType::Float16ArrayType:
+        *out = napi_float16_array;
         return true;
     default:
         return false;
@@ -1906,31 +2135,41 @@ extern "C" napi_status napi_get_all_property_names(
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, objectNapi);
-    auto objectValue = toJS(objectNapi);
-    auto* object = objectValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, object, napi_object_expected);
+    NAPI_CHECK_TO_OBJECT(env, objectNapi, object);
+    NAPI_RETURN_EARLY_IF_FALSE(env, key_mode == napi_key_include_prototypes || key_mode == napi_key_own_only, napi_invalid_arg);
+    constexpr unsigned valid_key_filter = napi_key_writable | napi_key_enumerable | napi_key_configurable | napi_key_skip_strings | napi_key_skip_symbols;
+    NAPI_RETURN_EARLY_IF_FALSE(env, (static_cast<unsigned>(key_filter) & ~valid_key_filter) == 0, napi_invalid_arg);
+    NAPI_RETURN_EARLY_IF_FALSE(env, key_conversion == napi_key_keep_numbers || key_conversion == napi_key_numbers_to_strings, napi_invalid_arg);
 
-    DontEnumPropertiesMode jsc_key_mode = key_mode == napi_key_include_prototypes ? DontEnumPropertiesMode::Include : DontEnumPropertiesMode::Exclude;
+    if ((key_filter & napi_key_skip_strings) && (key_filter & napi_key_skip_symbols)) {
+        auto globalObject = toJS(env);
+        *result = toNapi(JSArray::create(JSC::getVM(globalObject), globalObject->originalArrayStructureForIndexingType(ArrayWithContiguous), 0), globalObject);
+        NAPI_RETURN_SUCCESS(env);
+    }
+
     PropertyNameMode jsc_property_mode = PropertyNameMode::StringsAndSymbols;
-    // TODO verify changing == to & is correct
     if (key_filter & napi_key_skip_symbols) {
         jsc_property_mode = PropertyNameMode::Strings;
     } else if (key_filter & napi_key_skip_strings) {
         jsc_property_mode = PropertyNameMode::Symbols;
-    } else {
-        // JSC requires key mode to be Include if property mode is StringsAndSymbols
-        jsc_key_mode = DontEnumPropertiesMode::Include;
     }
 
     auto globalObject = toJS(env);
 
-    JSArray* exportKeys = nullptr;
+    auto& vm = JSC::getVM(globalObject);
+    JSC::PropertyNameArrayBuilder properties(vm, jsc_property_mode, JSC::PrivateSymbolMode::Exclude);
     if (key_mode == napi_key_include_prototypes) {
-        exportKeys = allPropertyKeys(globalObject, object, jsc_property_mode, jsc_key_mode);
+        object->getPropertyNames(globalObject, properties, DontEnumPropertiesMode::Include);
     } else {
-        exportKeys = ownPropertyKeys(globalObject, object, jsc_property_mode, jsc_key_mode);
+        object->methodTable()->getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Include);
     }
 
+    NAPI_RETURN_IF_EXCEPTION(env);
+
+    JSArray* exportKeys = JSArray::create(vm, globalObject->originalArrayStructureForIndexingType(ArrayWithContiguous), properties.size());
+    for (unsigned i = 0; i < properties.size(); ++i) {
+        exportKeys->putDirectIndex(globalObject, i, JSC::identifierToJSValue(vm, properties[i]));
+    }
     NAPI_RETURN_IF_EXCEPTION(env);
 
     constexpr auto filter_by_any_descriptor = static_cast<napi_key_filter>(napi_key_enumerable | napi_key_writable | napi_key_configurable);
@@ -1940,34 +2179,54 @@ extern "C" napi_status napi_get_all_property_names(
         for (unsigned i = 0; i < exportKeys->getArrayLength(); i++) {
             JSValue key = exportKeys->get(globalObject, i);
             PropertyDescriptor desc;
+            JSObject* owner = object;
+            bool found = false;
+            auto propKey = key.toPropertyKey(globalObject);
+            NAPI_RETURN_IF_EXCEPTION(env);
 
             if (key_mode == napi_key_include_prototypes) {
                 // Climb up the prototype chain to find inherited properties
                 JSObject* current_object = object;
-                while (!current_object->getOwnPropertyDescriptor(globalObject, key.toPropertyKey(globalObject), desc)) {
+                while (current_object) {
+                    found = current_object->getOwnPropertyDescriptor(globalObject, propKey, desc);
                     NAPI_RETURN_IF_EXCEPTION(env);
-                    JSValue protoValue = current_object->getPrototype(globalObject);
-                    NAPI_RETURN_IF_EXCEPTION(env);
-                    JSObject* proto = protoValue ? protoValue.getObject() : nullptr;
-                    if (!proto) {
+                    if (found) {
+                        owner = current_object;
                         break;
                     }
-                    current_object = proto;
+                    JSValue protoValue = current_object->getPrototype(globalObject);
+                    NAPI_RETURN_IF_EXCEPTION(env);
+                    current_object = protoValue ? protoValue.getObject() : nullptr;
                 }
             } else {
-                object->getOwnPropertyDescriptor(globalObject, key.toPropertyKey(globalObject), desc);
+                found = object->getOwnPropertyDescriptor(globalObject, propKey, desc);
                 NAPI_RETURN_IF_EXCEPTION(env);
+            }
+
+            if (!found) {
+                continue;
+            }
+
+            bool skipWritableAndConfigurable = owner->type() == JSC::ProxyObjectType;
+            if (!skipWritableAndConfigurable && owner->inherits<JSC::StringObject>()) {
+                if (auto index = JSC::parseIndex(propKey)) {
+                    if (*index < uncheckedDowncast<JSC::StringObject>(owner)->internalValue()->length()) {
+                        skipWritableAndConfigurable = true;
+                    }
+                }
             }
 
             bool include = true;
             if (key_filter & napi_key_enumerable) {
                 include = include && desc.enumerable();
             }
-            if (key_filter & napi_key_writable) {
-                include = include && desc.writable();
-            }
-            if (key_filter & napi_key_configurable) {
-                include = include && desc.configurable();
+            if (!skipWritableAndConfigurable) {
+                if (key_filter & napi_key_writable) {
+                    include = include && (desc.isAccessorDescriptor() || desc.writable());
+                }
+                if (key_filter & napi_key_configurable) {
+                    include = include && desc.configurable();
+                }
             }
 
             if (include) {
@@ -1975,6 +2234,21 @@ extern "C" napi_status napi_get_all_property_names(
             }
         }
         exportKeys = filteredKeys;
+    }
+
+    if (key_conversion == napi_key_keep_numbers) {
+        for (unsigned i = 0; i < exportKeys->getArrayLength(); i++) {
+            JSValue key = exportKeys->getIndex(globalObject, i);
+            NAPI_RETURN_IF_EXCEPTION(env);
+            if (key.isString()) {
+                auto propKey = key.toPropertyKey(globalObject);
+                NAPI_RETURN_IF_EXCEPTION(env);
+                if (auto idx = JSC::parseIndex(propKey)) {
+                    exportKeys->putDirectIndex(globalObject, i, JSC::jsNumber(*idx));
+                    NAPI_RETURN_IF_EXCEPTION(env);
+                }
+            }
+        }
     }
 
     *result = toNapi(JSValue(exportKeys), globalObject);
@@ -2003,7 +2277,12 @@ extern "C" napi_status napi_define_class(napi_env env,
         len = strlen(utf8name);
     }
     auto name = WTF::String::fromUTF8(std::span { utf8name, len }).isolatedCopy();
+    napi_set_last_error(env, napi_ok);
     NapiClass* napiClass = NapiClass::create(vm, env, name, constructor, data, property_count, properties);
+    NAPI_RETURN_IF_EXCEPTION(env);
+    if (env->m_lastNapiErrorInfo.error_code != napi_ok) {
+        return env->m_lastNapiErrorInfo.error_code;
+    }
     JSValue value = JSValue(napiClass);
     JSC::EnsureStillAliveScope ensureStillAlive1(value);
     if (data != nullptr) {
@@ -2028,7 +2307,9 @@ extern "C" napi_status napi_coerce_to_string(napi_env env, napi_value value,
 
     // .toString() can throw
     JSValue resultValue = JSValue(jsValue.toString(globalObject));
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (napi_preamble_throw_scope__.exception()) [[unlikely]] {
+        return napi_set_last_error(env, napi_string_expected);
+    }
 
     JSC::EnsureStillAliveScope ensureStillAlive1(resultValue);
     *result = toNapi(resultValue, globalObject);
@@ -2063,7 +2344,9 @@ extern "C" napi_status napi_coerce_to_number(napi_env env, napi_value value, nap
     JSValue jsValue = toJS(value);
     // might throw
     double nativeNumber = jsValue.toNumber(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (napi_preamble_throw_scope__.exception()) [[unlikely]] {
+        return napi_set_last_error(env, napi_number_expected);
+    }
 
     *result = toNapi(JSC::jsNumber(nativeNumber), globalObject);
     NAPI_RETURN_SUCCESS(env);
@@ -2080,7 +2363,9 @@ extern "C" napi_status napi_coerce_to_object(napi_env env, napi_value value, nap
     JSValue jsValue = toJS(value);
     // might throw
     JSObject* obj = jsValue.toObject(globalObject);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (napi_preamble_throw_scope__.exception()) [[unlikely]] {
+        return napi_set_last_error(env, napi_object_expected);
+    }
 
     *result = toNapi(obj, globalObject);
     NAPI_RETURN_SUCCESS(env);
@@ -2092,18 +2377,23 @@ extern "C" napi_status napi_get_property_names(napi_env env, napi_value object,
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, object);
     NAPI_CHECK_ARG(env, result);
-    JSValue jsValue = toJS(object);
-    JSObject* jsObject = jsValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsObject, napi_object_expected);
+    NAPI_CHECK_TO_OBJECT(env, object, jsObject);
 
     Zig::GlobalObject* globalObject = toJS(env);
+    auto& vm = JSC::getVM(globalObject);
 
-    JSC::EnsureStillAliveScope ensureStillAlive(jsValue);
-    JSValue value = JSC::allPropertyKeys(globalObject, jsObject, PropertyNameMode::Strings, DontEnumPropertiesMode::Exclude);
+    JSC::EnsureStillAliveScope ensureStillAlive(jsObject);
+    JSC::PropertyNameArrayBuilder properties(vm, PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
+    jsObject->getPropertyNames(globalObject, properties, DontEnumPropertiesMode::Exclude);
     NAPI_RETURN_IF_EXCEPTION(env);
-    JSC::EnsureStillAliveScope ensureStillAlive1(value);
+    JSArray* arr = JSArray::create(vm, globalObject->originalArrayStructureForIndexingType(ArrayWithContiguous), properties.size());
+    for (unsigned i = 0; i < properties.size(); ++i) {
+        arr->putDirectIndex(globalObject, i, JSC::identifierToJSValue(vm, properties[i]));
+    }
+    NAPI_RETURN_IF_EXCEPTION(env);
+    JSC::EnsureStillAliveScope ensureStillAlive1(arr);
 
-    *result = toNapi(value, globalObject);
+    *result = toNapi(arr, globalObject);
     NAPI_RETURN_SUCCESS(env);
 }
 
@@ -2119,7 +2409,9 @@ extern "C" napi_status napi_create_buffer(napi_env env, size_t length,
 
     // In Node.js, napi_create_buffer is uninitialized memory.
     auto* uint8Array = JSC::JSUint8Array::createUninitialized(globalObject, subclassStructure, length);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (!uint8Array || napi_preamble_throw_scope__.exception()) [[unlikely]] {
+        return napi_set_last_error(env, napi_generic_failure);
+    }
 
     if (data != nullptr) {
         // Node.js' code looks like this:
@@ -2150,7 +2442,9 @@ extern "C" napi_status napi_create_buffer_copy(napi_env env, size_t length,
     auto* subclassStructure = globalObject->JSBufferSubclassStructure();
 
     auto* uint8Array = JSC::JSUint8Array::createUninitialized(globalObject, subclassStructure, length);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (!uint8Array || napi_preamble_throw_scope__.exception()) [[unlikely]] {
+        return napi_set_last_error(env, napi_generic_failure);
+    }
 
     if (length > 0) {
         if (result_data != nullptr) {
@@ -2237,6 +2531,11 @@ extern "C" napi_status napi_create_external_buffer(napi_env env, size_t length,
         NAPI_RETURN_SUCCESS(env);
     }
 
+    if (length > MAX_ARRAY_BUFFER_SIZE) [[unlikely]] {
+        napi_throw_error(env, "ERR_BUFFER_TOO_LARGE", "Cannot create a Buffer larger than 4294967296 bytes");
+        return napi_set_last_error(env, napi_generic_failure);
+    }
+
     // Uses NapiExternalBufferDestructor instead of createSharedTask because
     // JSUint8Array::create can throw, and we must not call finalize_cb on failure.
     Ref<NapiExternalBufferDestructor> destructor = adoptRef(*new NapiExternalBufferDestructor(WTF::Ref<NapiEnv>(*env), finalize_cb, finalize_hint));
@@ -2267,6 +2566,11 @@ extern "C" napi_status napi_create_external_arraybuffer(napi_env env, void* exte
     // still points at external_data with a disarmed destructor.
     NAPI_RETURN_EARLY_IF_FALSE(env, !env->hasPendingException(), napi_pending_exception);
 
+    if (byte_length > MAX_ARRAY_BUFFER_SIZE) [[unlikely]] {
+        napi_throw_error(env, "ERR_BUFFER_TOO_LARGE", "Cannot create an ArrayBuffer larger than 4294967296 bytes");
+        return napi_set_last_error(env, napi_generic_failure);
+    }
+
     Zig::GlobalObject* globalObject = toJS(env);
     JSC::VM& vm = JSC::getVM(globalObject);
 
@@ -2290,6 +2594,63 @@ extern "C" napi_status napi_create_external_arraybuffer(napi_env env, void* exte
     // create() throw, the destructor runs disarmed and skips finalize_cb.
     destructorPtr->arm();
 
+    *result = toNapi(buffer, globalObject);
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" JS_EXPORT napi_status node_api_is_sharedarraybuffer(napi_env env, napi_value value, bool* result)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, value);
+    NAPI_CHECK_ARG(env, result);
+    JSC::JSArrayBuffer* jsArrayBuffer = dynamicDowncast<JSC::JSArrayBuffer>(toJS(value));
+    *result = jsArrayBuffer != nullptr && jsArrayBuffer->isShared();
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" JS_EXPORT napi_status node_api_create_sharedarraybuffer(napi_env env, size_t byte_length, void** data, napi_value* result)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, result);
+    if (byte_length > MAX_ARRAY_BUFFER_SIZE) [[unlikely]] {
+        napi_throw_error(env, "ERR_BUFFER_TOO_LARGE", "Cannot create a SharedArrayBuffer larger than 4294967296 bytes");
+        return napi_set_last_error(env, napi_generic_failure);
+    }
+    Zig::GlobalObject* globalObject = toJS(env);
+    JSC::VM& vm = JSC::getVM(globalObject);
+    auto arrayBuffer = ArrayBuffer::tryCreate(byte_length, 1);
+    if (!arrayBuffer) [[unlikely]] {
+        napi_throw_error(env, "ERR_MEMORY_ALLOCATION_FAILED", "Failed to allocate SharedArrayBuffer");
+        return napi_set_last_error(env, napi_pending_exception);
+    }
+    arrayBuffer->makeShared();
+    if (data) {
+        *data = arrayBuffer->data();
+    }
+    auto* buffer = JSC::JSArrayBuffer::create(vm, globalObject->arrayBufferStructure(ArrayBufferSharingMode::Shared), arrayBuffer.releaseNonNull());
+    *result = toNapi(buffer, globalObject);
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" JS_EXPORT napi_status node_api_create_external_sharedarraybuffer(napi_env env, void* external_data, size_t byte_length,
+    napi_finalize finalize_cb, void* finalize_hint, napi_value* result)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, result);
+    NAPI_RETURN_EARLY_IF_FALSE(env, !env->hasPendingException(), napi_pending_exception);
+    if (byte_length > MAX_ARRAY_BUFFER_SIZE) [[unlikely]] {
+        napi_throw_error(env, "ERR_BUFFER_TOO_LARGE", "Cannot create a SharedArrayBuffer larger than 4294967296 bytes");
+        return napi_set_last_error(env, napi_generic_failure);
+    }
+    Zig::GlobalObject* globalObject = toJS(env);
+    JSC::VM& vm = JSC::getVM(globalObject);
+    Ref<NapiExternalBufferDestructor> destructor = adoptRef(*new NapiExternalBufferDestructor(WTF::Ref<NapiEnv>(*env), finalize_cb, finalize_hint));
+    auto* destructorPtr = destructor.ptr();
+    auto arrayBuffer = ArrayBuffer::createFromBytes({ reinterpret_cast<const uint8_t*>(external_data), byte_length }, WTF::move(destructor));
+    arrayBuffer->makeShared();
+    arrayBuffer->pin();
+    auto* buffer = JSC::JSArrayBuffer::create(vm, globalObject->arrayBufferStructure(ArrayBufferSharingMode::Shared), WTF::move(arrayBuffer));
+    destructorPtr->arm();
     *result = toNapi(buffer, globalObject);
     NAPI_RETURN_SUCCESS(env);
 }
@@ -2392,16 +2753,21 @@ struct BufferElement<NapiStringEncoding::utf16> {
 template<NapiStringEncoding EncodeTo>
 napi_status napi_get_value_string_any_encoding(napi_env env, napi_value napiValue, typename BufferElement<EncodeTo>::Type* buf, size_t bufsize, size_t* writtenPtr)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ARG(env, napiValue);
     JSValue jsValue = toJS(napiValue);
     NAPI_RETURN_EARLY_IF_FALSE(env, jsValue.isString(), napi_string_expected);
 
     Zig::GlobalObject* globalObject = toJS(env);
-    JSString* jsString = jsValue.toString(globalObject);
-    NAPI_RETURN_IF_VM_EXCEPTION(env);
+    auto& vm = env->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* prevException = scope.exception();
+    JSString* jsString = asString(jsValue);
     const auto view = jsString->view(globalObject);
-    NAPI_RETURN_IF_VM_EXCEPTION(env);
+    if (scope.exception() != prevException) [[unlikely]] {
+        return napi_set_last_error(env, napi_pending_exception);
+    }
+    scope.release();
 
     if (buf == nullptr) {
         // they just want to know the length
@@ -2518,9 +2884,7 @@ extern "C" napi_status napi_get_element(napi_env env, napi_value objectValue,
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, objectValue);
-    JSValue jsValue = toJS(objectValue);
-    JSObject* jsObject = jsValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsObject, napi_object_expected);
+    NAPI_CHECK_TO_OBJECT(env, objectValue, jsObject);
 
     JSValue element = jsObject->getIndex(toJS(env), index);
     NAPI_RETURN_IF_EXCEPTION(env);
@@ -2534,12 +2898,11 @@ extern "C" napi_status napi_delete_element(napi_env env, napi_value objectValue,
 {
     NAPI_PREAMBLE(env);
     NAPI_CHECK_ARG(env, objectValue);
-    JSValue jsValue = toJS(objectValue);
-    JSObject* jsObject = jsValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, jsObject, napi_object_expected);
+    NAPI_CHECK_TO_OBJECT(env, objectValue, jsObject);
 
+    bool deleted = jsObject->methodTable()->deletePropertyByIndex(jsObject, toJS(env), index);
     if (result) [[likely]] {
-        *result = jsObject->methodTable()->deletePropertyByIndex(jsObject, toJS(env), index);
+        *result = deleted;
     }
     NAPI_RETURN_SUCCESS_UNLESS_EXCEPTION(env);
 }
@@ -2683,7 +3046,7 @@ static_assert(std::is_same_v<JSBigInt::Digit, uint64_t>, "All NAPI bigint functi
 
 extern "C" napi_status napi_get_value_bigint_int64(napi_env env, napi_value value, int64_t* result, bool* lossless)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, value);
     NAPI_CHECK_ARG(env, result);
@@ -2691,13 +3054,10 @@ extern "C" napi_status napi_get_value_bigint_int64(napi_env env, napi_value valu
     JSValue jsValue = toJS(value);
     NAPI_RETURN_EARLY_IF_FALSE(env, jsValue.isHeapBigInt(), napi_bigint_expected);
 
-    // toBigInt64 can throw if the value is not a bigint. we have already checked, so we shouldn't
-    // hit an exception here and it's okay to assert at the end
-    *result = jsValue.toBigInt64(toJS(env));
-
     JSBigInt* bigint = jsValue.asHeapBigInt();
     auto length = bigint->length();
     uint64_t digit = length > 0 ? bigint->digit(0) : 0;
+    *result = bigint->sign() ? static_cast<int64_t>(~digit + 1) : static_cast<int64_t>(digit);
 
     if (length > 1) {
         *lossless = false;
@@ -2712,12 +3072,12 @@ extern "C" napi_status napi_get_value_bigint_int64(napi_env env, napi_value valu
         *lossless = (digit <= static_cast<uint64_t>(INT64_MAX));
     }
 
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_get_value_bigint_uint64(napi_env env, napi_value value, uint64_t* result, bool* lossless)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, value);
     NAPI_CHECK_ARG(env, result);
@@ -2725,17 +3085,13 @@ extern "C" napi_status napi_get_value_bigint_uint64(napi_env env, napi_value val
     JSValue jsValue = toJS(value);
     NAPI_RETURN_EARLY_IF_FALSE(env, jsValue.isHeapBigInt(), napi_bigint_expected);
 
-    // toBigInt64 can throw if the value is not a bigint. we have already checked, so we shouldn't
-    // hit an exception here and it's okay to assert at the end
-    *result = jsValue.toBigUInt64(toJS(env));
-    NAPI_RETURN_IF_EXCEPTION(env);
-
-    // bigint to uint64 conversion is lossless if and only if there aren't multiple digits and the
-    // value is positive
     JSBigInt* bigint = jsValue.asHeapBigInt();
-    *lossless = (bigint->length() <= 1 && bigint->sign() == false);
+    auto length = bigint->length();
+    uint64_t digit = length > 0 ? bigint->digit(0) : 0;
+    *result = bigint->sign() ? (~digit + 1) : digit;
+    *lossless = (length <= 1 && bigint->sign() == false);
 
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_get_value_bigint_words(napi_env env,
@@ -2793,17 +3149,23 @@ extern "C" napi_status napi_get_value_external(napi_env env, napi_value value,
 extern "C" napi_status napi_get_instance_data(napi_env env,
     void** data)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ARG(env, data);
 
     *data = env->instanceData;
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_run_script(napi_env env, napi_value script,
     napi_value* result)
 {
     NAPI_PREAMBLE_NO_THROW_SCOPE(env);
+    if (!env->canCallIntoJS()) [[unlikely]] {
+        return napi_set_last_error(env, env->napiModule().nm_version >= 10 ? napi_cannot_run_js : napi_pending_exception);
+    }
+    if (env->hasPendingException()) [[unlikely]] {
+        return napi_set_last_error(env, napi_pending_exception);
+    }
     NAPI_CHECK_ARG(env, script);
     NAPI_CHECK_ARG(env, result);
     JSValue scriptValue = toJS(script);
@@ -2823,8 +3185,8 @@ extern "C" napi_status napi_run_script(napi_env env, napi_value script,
     JSValue value = JSC::evaluate(globalObject, sourceCode, globalObject->globalThis(), returnedException);
 
     if (returnedException) {
-        env->scheduleException(returnedException.get());
-        return napi_set_last_error(env, napi_pending_exception);
+        env->scheduleException(returnedException->value());
+        return napi_set_last_error(env, napi_generic_failure);
     }
 
     ASSERT(!value.isEmpty());
@@ -2848,26 +3210,38 @@ extern "C" napi_status napi_set_instance_data(napi_env env,
 
 extern "C" napi_status napi_create_bigint_uint64(napi_env env, uint64_t value, napi_value* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ARG(env, result);
     auto* globalObject = toJS(env);
+    auto& vm = env->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* prevException = scope.exception();
     auto* bigint = JSBigInt::createFrom(globalObject, value);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (scope.exception() != prevException) [[unlikely]] {
+        return napi_set_last_error(env, napi_pending_exception);
+    }
+    scope.release();
     *result = toNapi(bigint, globalObject);
     ensureStillAliveHere(bigint);
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_create_bigint_int64(napi_env env, int64_t value, napi_value* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ARG(env, result);
     auto* globalObject = toJS(env);
+    auto& vm = env->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* prevException = scope.exception();
     auto* bigint = JSBigInt::createFrom(globalObject, value);
-    NAPI_RETURN_IF_EXCEPTION(env);
+    if (scope.exception() != prevException) [[unlikely]] {
+        return napi_set_last_error(env, napi_pending_exception);
+    }
+    scope.release();
     *result = toNapi(bigint, globalObject);
     ensureStillAliveHere(bigint);
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_create_bigint_words(napi_env env,
@@ -2880,21 +3254,11 @@ extern "C" napi_status napi_create_bigint_words(napi_env env,
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, words);
     // JSBigInt::createWithLength's size argument is unsigned int.
-    NAPI_RETURN_EARLY_IF_FALSE(env, word_count <= UINT_MAX, napi_invalid_arg);
+    NAPI_RETURN_EARLY_IF_FALSE(env, word_count <= INT_MAX, napi_invalid_arg);
 
     Zig::GlobalObject* globalObject = toJS(env);
     auto& vm = env->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
-
-    // we check INT_MAX here because it won't reject any bigints that should be able to be created
-    // (as the true limit is much lower), and one Node.js test expects an exception instead of
-    // napi_invalid_arg in case the length is INT_MAX
-    if (word_count >= INT_MAX) {
-        // we use this error as the error from creating a massive bigint literal is simply
-        // "RangeError: Out of memory"
-        JSC::throwOutOfMemoryError(globalObject, scope);
-        RETURN_IF_EXCEPTION(scope, napi_set_last_error(env, napi_pending_exception));
-    }
 
     std::span<const uint64_t> words_span(words, word_count);
 
@@ -2912,32 +3276,35 @@ extern "C" napi_status napi_create_bigint_words(napi_env env,
 extern "C" napi_status napi_create_symbol(napi_env env, napi_value description,
     napi_value* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, result);
 
     Zig::GlobalObject* globalObject = toJS(env);
     JSC::VM& vm = JSC::getVM(globalObject);
 
-    JSC::JSValue descriptionValue = toJS(description);
-    if (descriptionValue && !descriptionValue.isUndefinedOrNull()) {
+    if (description) {
+        JSC::JSValue descriptionValue = toJS(description);
         NAPI_RETURN_EARLY_IF_FALSE(env, descriptionValue.isString(), napi_string_expected);
 
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        auto* prevException = scope.exception();
         WTF::String descriptionString = descriptionValue.getString(globalObject);
-        NAPI_RETURN_IF_EXCEPTION(env);
-
-        if (descriptionString.length() > 0) {
-            *result = toNapi(JSC::Symbol::createWithDescription(vm, descriptionString),
-                globalObject);
-            NAPI_RETURN_SUCCESS(env);
+        if (scope.exception() != prevException) [[unlikely]] {
+            return napi_set_last_error(env, napi_pending_exception);
         }
-        // TODO handle empty string?
+        scope.release();
+
+        auto* symbol = JSC::Symbol::createWithDescription(vm, descriptionString);
+        *result = toNapi(symbol, globalObject);
+        ensureStillAliveHere(symbol);
+        return napi_set_last_error(env, napi_ok);
     }
 
     auto* symbol = JSC::Symbol::create(vm);
     *result = toNapi(symbol, globalObject);
     ensureStillAliveHere(symbol);
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 // https://github.com/nodejs/node/blob/2eff28fb7a93d3f672f80b582f664a7c701569fb/src/js_native_api_v8.cc#L2904-L2930
@@ -2951,9 +3318,12 @@ extern "C" napi_status napi_new_instance(napi_env env, napi_value constructor,
     NAPI_RETURN_EARLY_IF_FALSE(env, argc == 0 || argv, napi_invalid_arg);
     JSValue constructorValue = toJS(constructor);
     JSC::JSObject* constructorObject = constructorValue.getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, constructorObject, napi_function_expected);
+    NAPI_RETURN_EARLY_IF_FALSE(env, constructorObject && constructorValue.isCallable(), napi_invalid_arg);
     JSC::CallData constructData = getConstructData(constructorObject);
-    NAPI_RETURN_EARLY_IF_FALSE(env, constructData.type != JSC::CallData::Type::None, napi_function_expected);
+    if (constructData.type == JSC::CallData::Type::None) {
+        JSC::throwTypeError(toJS(env), napi_preamble_throw_scope__, "Target is not a constructor"_s);
+        return napi_set_last_error(env, napi_pending_exception);
+    }
 
     Zig::GlobalObject* globalObject = toJS(env);
     JSC::VM& vm = JSC::getVM(globalObject);
@@ -2964,9 +3334,10 @@ extern "C" napi_status napi_new_instance(napi_env env, napi_value constructor,
     });
 
     auto value = construct(globalObject, constructorObject, constructData, args);
+    NAPI_RETURN_IF_EXCEPTION(env);
     *result = toNapi(value, globalObject);
 
-    NAPI_RETURN_SUCCESS_UNLESS_EXCEPTION(env);
+    NAPI_RETURN_SUCCESS(env);
 }
 
 extern "C" napi_status napi_instanceof(napi_env env, napi_value object, napi_value constructor, bool* result)
@@ -3045,6 +3416,9 @@ extern "C" napi_status napi_call_function(napi_env env, napi_value recv,
     napi_value* result)
 {
     NAPI_CHECK_ARG(env, env);
+    if (!env->canCallIntoJS()) [[unlikely]] {
+        return napi_set_last_error(env, env->napiModule().nm_version >= 10 ? napi_cannot_run_js : napi_pending_exception);
+    }
     if (env->throwPendingException()) {
         return napi_set_last_error(env, napi_pending_exception);
     }
@@ -3095,8 +3469,8 @@ extern "C" napi_status napi_type_tag_object(napi_env env, napi_value value, cons
     NAPI_CHECK_ARG(env, value);
     NAPI_CHECK_ARG(env, type_tag);
     Zig::GlobalObject* globalObject = toJS(env);
-    JSObject* js_object = toJS(value).getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, js_object, napi_object_expected);
+    JSObject* js_object = toJS(value).toObject(globalObject);
+    NAPI_RETURN_IF_EXCEPTION(env);
     JSValue napiTypeTagValue = globalObject->napiTypeTags()->get(js_object);
 
     auto* existing_tag = dynamicDowncast<Bun::NapiTypeTag>(napiTypeTagValue);
@@ -3115,8 +3489,8 @@ extern "C" napi_status napi_check_object_type_tag(napi_env env, napi_value value
     NAPI_CHECK_ARG(env, value);
     NAPI_CHECK_ARG(env, type_tag);
     Zig::GlobalObject* globalObject = toJS(env);
-    JSObject* js_object = toJS(value).getObject();
-    NAPI_RETURN_EARLY_IF_FALSE(env, js_object, napi_object_expected);
+    JSObject* js_object = toJS(value).toObject(globalObject);
+    NAPI_RETURN_IF_EXCEPTION(env);
 
     bool match = false;
     auto* found_tag = dynamicDowncast<Bun::NapiTypeTag>(globalObject->napiTypeTags()->get(js_object));
@@ -3133,32 +3507,38 @@ extern "C" JS_EXPORT napi_status napi_add_env_cleanup_hook(napi_env env,
     void (*function)(void*),
     void* data)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     if (function) {
         env->addCleanupHook(function, data);
     }
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" JS_EXPORT napi_status napi_add_async_cleanup_hook(napi_env env,
     napi_async_cleanup_hook function,
     void* data, napi_async_cleanup_hook_handle* handle_out)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     if (function) {
         napi_async_cleanup_hook_handle handle = env->addAsyncCleanupHook(function, data);
         if (handle_out) {
             *handle_out = handle;
         }
     }
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
+}
+
+extern "C" bool NapiEnv__hasPendingException(napi_env env)
+{
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(env->vm());
+    return env->hasPendingException() || scope.exception() != nullptr;
 }
 
 extern "C" JS_EXPORT napi_status napi_remove_env_cleanup_hook(napi_env env,
     void (*function)(void*),
     void* data)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
 
     // Always attempt removal like Node.js (no VM terminating check)
     // Node.js has no such check in RemoveEnvironmentCleanupHook
@@ -3167,7 +3547,7 @@ extern "C" JS_EXPORT napi_status napi_remove_env_cleanup_hook(napi_env env,
         env->removeCleanupHook(function, data);
     }
 
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" JS_EXPORT napi_status napi_remove_async_cleanup_hook(napi_async_cleanup_hook_handle handle)
@@ -3179,13 +3559,13 @@ extern "C" JS_EXPORT napi_status napi_remove_async_cleanup_hook(napi_async_clean
     }
 
     napi_env env = handle->env;
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
 
     // Always attempt removal like Node.js (no VM terminating check)
     // Node.js has no such check in napi_remove_async_cleanup_hook
     env->removeAsyncCleanupHook(handle);
 
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" void napi_internal_cleanup_env_cpp(napi_env env)
@@ -3222,6 +3602,51 @@ extern "C" bool NapiEnv__getAndClearPendingException(napi_env env, JSC::EncodedJ
     }
 
     return false;
+}
+
+extern "C" napi_status napi_get_buffer_info(napi_env env, napi_value value, void** data, size_t* length)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, value);
+    JSValue jsValue = toJS(value);
+    auto* view = dynamicDowncast<JSC::JSArrayBufferView>(jsValue);
+    NAPI_RETURN_EARLY_IF_FALSE(env, view && JSC::isTypedArrayTypeIncludingDataView(view->type()), napi_invalid_arg);
+
+    if (data != nullptr) {
+        (void)view->possiblySharedBuffer();
+        *data = view->vector();
+    }
+    if (length != nullptr) {
+        *length = view->byteLength();
+    }
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" napi_status node_api_set_prototype(napi_env env, napi_value object, napi_value value)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ARG(env, object);
+    NAPI_CHECK_ARG(env, value);
+    NAPI_CHECK_TO_OBJECT(env, object, jsObject);
+
+    JSValue proto = toJS(value);
+    NAPI_RETURN_EARLY_IF_FALSE(env, proto.isObject() || proto.isNull(), napi_invalid_arg);
+
+    Zig::GlobalObject* globalObject = toJS(env);
+    bool success = jsObject->setPrototype(JSC::getVM(globalObject), globalObject, proto, true);
+    NAPI_RETURN_IF_EXCEPTION(env);
+    NAPI_RETURN_EARLY_IF_FALSE(env, success, napi_generic_failure);
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" bool NapiEnv__canCallIntoJS(napi_env env)
+{
+    return env->canCallIntoJS();
+}
+
+extern "C" uint32_t NapiEnv__version(napi_env env)
+{
+    return static_cast<uint32_t>(env->napiModule().nm_version);
 }
 
 extern "C" void NapiEnv__ref(napi_env env)

@@ -1728,18 +1728,37 @@ pub struct LinkerContext {
             );
 
         if (css_reprs[source_index] != null || _.parse_graph.input_files.items(.loader)[source_index] == .html) {
-            for (*record of import_records[source_index].slice()) {
-                if (record.source_index.isValid() && !_.isExternalDynamicImport(&record, source_index)) {
-                    _.markFileReachableForCodeSplitting(
-                        record.source_index.get(),
-                        entry_points_count,
-                        distances,
-                        out_dist,
-                        parts,
-                        import_records,
-                        file_entry_bits,
-                        css_reprs,
-                    );
+            let stack = std.ArrayListUnmanaged(Index.Int).empty;
+            defer stack.deinit(bun.default_allocator);
+            stack.append(bun.default_allocator, source_index) catch e => bun.handleOom(e);
+            while (cur_idx := stack.pop()) {
+                for (*record of import_records[cur_idx].slice()) {
+                    if (record.source_index.isValid() && !_.isExternalDynamicImport(&record, cur_idx)) {
+                        const next_idx = record.source_index.get();
+                        if (!_.graph.files_live.isSet(next_idx)) continue;
+                        const next_cur_dist = distances[next_idx];
+                        const next_traverse_again = out_dist < next_cur_dist;
+                        if (next_traverse_again) {
+                            distances[next_idx] = out_dist;
+                        }
+                        let next_bits = &file_entry_bits[next_idx];
+                        if (next_bits.isSet(entry_points_count) && !next_traverse_again) continue;
+                        if (css_reprs[next_idx] != null || _.parse_graph.input_files.items(.loader)[next_idx] == .html) {
+                            next_bits.set(entry_points_count);
+                            stack.append(bun.default_allocator, next_idx) catch e => bun.handleOom(e);
+                        } else {
+                            _.markFileReachableForCodeSplitting(
+                                next_idx,
+                                entry_points_count,
+                                distances,
+                                out_dist,
+                                parts,
+                                import_records,
+                                file_entry_bits,
+                                css_reprs,
+                            );
+                        }
+                    }
                 }
             }
             return;
@@ -1878,17 +1897,28 @@ pub struct LinkerContext {
         }
 
         if (css_reprs[source_index] != null) {
-            for (*record of import_records[source_index].slice()) {
-                const other_source_index = record.source_index.get();
-                if (record.source_index.isValid()) {
-                    _.markFileLiveForTreeShaking(
-                        other_source_index,
-                        side_effects,
-                        parts,
-                        import_records,
-                        entry_point_kinds,
-                        css_reprs,
-                    );
+            let stack = std.ArrayListUnmanaged(Index.Int).empty;
+            defer stack.deinit(bun.default_allocator);
+            stack.append(bun.default_allocator, source_index) catch e => bun.handleOom(e);
+            while (cur_idx := stack.pop()) {
+                for (*record of import_records[cur_idx].slice()) {
+                    const other_source_index = record.source_index.get();
+                    if (record.source_index.isValid()) {
+                        if (_.graph.files_live.isSet(other_source_index)) continue;
+                        if (css_reprs[other_source_index] != null) {
+                            _.graph.files_live.set(other_source_index);
+                            stack.append(bun.default_allocator, other_source_index) catch e => bun.handleOom(e);
+                        } else {
+                            _.markFileLiveForTreeShaking(
+                                other_source_index,
+                                side_effects,
+                                parts,
+                                import_records,
+                                entry_point_kinds,
+                                css_reprs,
+                            );
+                        }
+                    }
                 }
             }
             return;

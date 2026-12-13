@@ -137,6 +137,7 @@ pub const napi_typedarray_type = enum(c_uint) {
     float64_array = 8,
     bigint64_array = 9,
     biguint64_array = 10,
+    float16_array = 11,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -155,6 +156,7 @@ pub fn fromJSType(js_type: jsc.JSValue.JSType) ?napi_typedarray_type {
 .Float64Array => napi_typedarray_type.float64_array,
 .BigInt64Array => napi_typedarray_type.bigint64_array,
 .BigUint64Array => napi_typedarray_type.biguint64_array,
+.Float16Array => napi_typedarray_type.float16_array,
 else => null,
 });
     }
@@ -172,6 +174,7 @@ pub fn toJSType(self: napi_typedarray_type) jsc.JSValue.JSType {
 .float64_array => .Float64Array,
 .bigint64_array => .BigInt64Array,
 .biguint64_array => .BigUint64Array,
+.float16_array => .Float16Array,
 });
     }
 
@@ -286,7 +289,7 @@ pub fn __cp_deinit(self: *DeferredGuard) void {
 
 pub const PollRefGuard = struct {
     poll_ref: ?*Async.KeepAlive,
-    vm: *jsc.VirtualMachine,
+    event_loop: *jsc.EventLoop,
     __cp_dropped: bool = false,
 
 pub fn __cp_deinit(self: *PollRefGuard) void {
@@ -294,7 +297,7 @@ pub fn __cp_deinit(self: *PollRefGuard) void {
         self.__cp_dropped = true;
             if (self.poll_ref) |pr| {
                 _ = &pr;
-                _ = pr.unref(self.vm);
+                _ = pr.unref(jsc.EventLoopHandle.init(self.event_loop));
             }
     }
 };
@@ -336,6 +339,30 @@ pub const NapiEnvExternalSharedDescriptor = struct {
 };
 
 pub const NapiEnv = opaque {
+
+pub extern "c" fn NapiEnv__canCallIntoJS(env: *const NapiEnv) callconv(.c) bool;
+
+pub extern "c" fn NapiEnv__version(env: *const NapiEnv) callconv(.c) u32;
+
+pub extern "c" fn NapiEnv__hasPendingException(env: *const NapiEnv) callconv(.c) bool;
+
+pub fn checkCanCallIntoJS(self: *NapiEnv) ?napi_status {
+            if ((!NapiEnv.NapiEnv__canCallIntoJS(self))) {
+                return self.setLastError((if ((NapiEnv.NapiEnv__version(self) >= 10)) .cannot_run_js else .pending_exception));
+            }
+            return null;
+    }
+
+pub fn preamble(self: *NapiEnv) ?napi_status {
+            if (self.checkCanCallIntoJS()) |s| {
+                _ = &s;
+                return s;
+            }
+            if (NapiEnv.NapiEnv__hasPendingException(self)) {
+                return self.setLastError(.pending_exception);
+            }
+            return null;
+    }
 
 pub fn toJS(self: *NapiEnv) *jsc.JSGlobalObject {
             return NapiEnv__globalObject(self);
@@ -442,6 +469,7 @@ pub const napi_async_work = struct {
     status: std.atomic.Value(Status) = .init(.pending),
     scheduled: bool = false,
     poll_ref: Async.KeepAlive = .{},
+    ticket: ?jsc.Ticket = null,
 
 pub fn new(env: *NapiEnv, execute: napi_async_execute_callback, complete: ?napi_async_complete_callback, data: ?*anyopaque) *napi_async_work {
             const global = env.toJS();
@@ -450,6 +478,11 @@ pub fn new(env: *NapiEnv, execute: napi_async_execute_callback, complete: ?napi_
     }
 
 pub fn destroy(self: *napi_async_work) void {
+            if (self.ticket) |*t| {
+                _ = &t;
+                _ = (t.*).deinit();
+                self.ticket = null;
+            }
             _ = self.env.deinit();
             _ = bun.destroy(self);
     }
@@ -459,7 +492,11 @@ pub fn schedule(self: *napi_async_work) void {
                 return;
             }
             self.scheduled = true;
-            _ = self.poll_ref.ref(self.global.bunVM());
+            _ = self.poll_ref.ref(jsc.EventLoopHandle.init(self.event_loop));
+            const vm = self.global.bunVM();
+            if ((vm.handle != null)) {
+                self.ticket = vm.ticket(@src());
+            }
             _ = WorkPool.schedule((&self.task));
     }
 
@@ -473,13 +510,25 @@ pub fn run(self: *napi_async_work) void {
             if (self.status.cmpxchgStrong(.pending, .started, .seq_cst, .seq_cst)) |state| {
                 _ = &state;
                 if ((state == .cancelled)) {
-                    _ = self.event_loop.enqueueTaskConcurrent(self.concurrent_task.@"from"(self, .manual_deinit));
+                    const ct = self.concurrent_task.@"from"(self, .manual_deinit);
+                    if (self.ticket) |t| {
+                        _ = &t;
+                        _ = t.post(ct);
+                    } else {
+                        _ = self.event_loop.enqueueTaskConcurrent(ct);
+                    }
                     return;
                 }
             }
             _ = self.execute(self.env.get(), self.data);
             _ = self.status.store(.completed, .seq_cst);
-            _ = self.event_loop.enqueueTaskConcurrent(self.concurrent_task.@"from"(self, .manual_deinit));
+            const ct = self.concurrent_task.@"from"(self, .manual_deinit);
+            if (self.ticket) |t| {
+                _ = &t;
+                _ = t.post(ct);
+            } else {
+                _ = self.event_loop.enqueueTaskConcurrent(ct);
+            }
     }
 
 pub fn cancel(self: *napi_async_work) bool {
@@ -487,9 +536,15 @@ pub fn cancel(self: *napi_async_work) bool {
     }
 
 pub fn runFromJS(self: *napi_async_work, vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject) void {
+            _ = &vm;
+            if (self.ticket) |*t| {
+                _ = &t;
+                _ = (t.*).deinit();
+                self.ticket = null;
+            }
             var poll_ref = self.poll_ref;
             _ = &poll_ref;
-            var _poll_guard = PollRefGuard{ .poll_ref = (&poll_ref), .vm = vm };
+            var _poll_guard = PollRefGuard{ .poll_ref = (&poll_ref), .event_loop = self.event_loop };
             _ = &_poll_guard;
             var ___poll_guard_moved = false; _ = &___poll_guard_moved;
             defer if (!___poll_guard_moved) { ___poll_guard_moved = true; const __T = @TypeOf(_poll_guard); if (@typeInfo(__T) == .optional) { if (_poll_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _poll_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _poll_guard; _drop_val.__cp_deinit(); } };
@@ -544,8 +599,18 @@ pub const Finalizer = struct {
     fun: NapiFinalizeFunction,
     data: ?*anyopaque = null,
     hint: ?*anyopaque = null,
+    cancelled: bool = false,
+    owner_slot: ?FinalizerOwnerSlot = null,
 
 pub fn run(self: *Finalizer) void {
+            if (self.cancelled) {
+                return;
+            }
+            if (self.owner_slot) |slot| {
+                _ = &slot;
+                slot.* = null;
+                self.owner_slot = null;
+            }
             const env = self.env.get();
             const handle_scope = NapiHandleScope.open(env, false);
             var _scope_guard = HandleScopeGuard{ .scope = handle_scope, .env = env };
@@ -623,6 +688,7 @@ pub const ThreadSafeFunction = struct {
     finalizer_fun: napi_finalize = null,
     finalizer_data: ?*anyopaque = null,
     has_queued_finalizer: bool = false,
+    registered_cleanup_hook: bool = false,
     queue: Queue = .{ .data = bun.LinearFifo(OpaquePtr, .Dynamic).init(bun.default_allocator), .max_queue_size = 0 },
     ctx: ?*anyopaque = null,
     callback: Callback = undefined,
@@ -630,6 +696,13 @@ pub const ThreadSafeFunction = struct {
     blocking_condvar: std.Thread.Condition = .{},
     closing: std.atomic.Value(ClosingState) = std.atomic.Value(ClosingState).init(.not_closing),
     aborted: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    finalized: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+
+pub fn napiThreadsafeFunctionLiveCount(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            _ = &global;
+            _ = &callframe;
+            return jsc.JSValue.jsNumber(tsfn_live_count.load(.seq_cst));
+    }
 
 pub fn onDispatch(self: *ThreadSafeFunction) void {
             if ((self.closing.load(.seq_cst) == .closed)) {
@@ -709,7 +782,7 @@ pub fn dispatchOne(self: *ThreadSafeFunction, is_first: bool) bool {
                 const was_blocked = self.queue.isBlocked();
                 const t_opt = self.queue.data.readItem();
                 if ((t_opt == null)) {
-                    if ((self.thread_count.load(.seq_cst) == 0)) {
+                    if (((self.thread_count.load(.seq_cst) == 0) or self.aborted.load(.seq_cst))) {
                         if ((self.queue.max_queue_size > 0)) {
                             _ = self.blocking_condvar.signal();
                         }
@@ -718,7 +791,7 @@ pub fn dispatchOne(self: *ThreadSafeFunction, is_first: bool) bool {
                     return false;
                 }
                 const t = t_opt.?;
-                if (((self.queue.count.fetchSub(1, .seq_cst) == 1) and (self.thread_count.load(.seq_cst) == 0))) {
+                if (((self.queue.count.fetchSub(1, .seq_cst) == 1) and ((self.thread_count.load(.seq_cst) == 0) or self.aborted.load(.seq_cst)))) {
                     _ = self.closing.store(.closing, .seq_cst);
                     if ((self.queue.max_queue_size > 0)) {
                         _ = self.blocking_condvar.signal();
@@ -731,7 +804,7 @@ pub fn dispatchOne(self: *ThreadSafeFunction, is_first: bool) bool {
                 }
                 task = t;
             }
-            if (self.call(task, (!is_first))) |_| {} else |__ce_1| { _ = &__ce_1; return false; }
+            if (self.call(task, is_first)) |_| {} else |__ce_1| { _ = &__ce_1; return false; }
             if (queue_finalizer_after_call) {
                 _ = self.maybeQueueFinalizer();
             }
@@ -775,6 +848,14 @@ const handle_scope = NapiHandleScope.open(env, false);
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
             const js_val: napi_value = (if (cb.js.get()) |js| napi_value.create(env, js) else @enumFromInt(0));
             _ = cb.napi_threadsafe_function_call_js(env, js_val, self.ctx, task);
+            if (globalObject.tryTakeException()) |exception| {
+                _ = &exception;
+                _ = globalObject.bunVM().uncaughtException(globalObject, exception, false);
+            }
+            if (env.getAndClearPendingException()) |exception| {
+                _ = &exception;
+                _ = globalObject.bunVM().uncaughtException(globalObject, exception, false);
+            }
 },
 }
     }
@@ -789,22 +870,34 @@ pub fn enqueue(self: *ThreadSafeFunction, ctx: ?*anyopaque, block: bool) napi_st
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
+            if (self.isClosing()) {
+                if ((self.thread_count.load(.seq_cst) <= 0)) {
+                    return @intFromEnum(NapiStatus.invalid_arg);
+                }
+                _lock_guard.ptr = null;
+                _ = self.lock.unlock();
+                const release_fn = ThreadSafeFunction.release;
+                _ = release_fn(self, .release, false);
+                return @intFromEnum(NapiStatus.closing);
+            }
             if (block) {
                 while ((self.queue.isBlocked() and (!self.isClosing()))) {
                     _ = self.blocking_condvar.wait((&self.lock));
+                }
+                if (self.isClosing()) {
+                    if ((self.thread_count.load(.seq_cst) <= 0)) {
+                        return @intFromEnum(NapiStatus.invalid_arg);
+                    }
+                    _lock_guard.ptr = null;
+                    _ = self.lock.unlock();
+                    const release_fn = ThreadSafeFunction.release;
+                    _ = release_fn(self, .release, false);
+                    return @intFromEnum(NapiStatus.closing);
                 }
             } else {
                 if (self.queue.isBlocked()) {
                     return @intFromEnum(NapiStatus.queue_full);
                 }
-            }
-            if (self.isClosing()) {
-                if ((self.thread_count.load(.seq_cst) <= 0)) {
-                    return @intFromEnum(NapiStatus.invalid_arg);
-                }
-                const release_fn = ThreadSafeFunction.release;
-                _ = release_fn(self, .release, true);
-                return @intFromEnum(NapiStatus.closing);
             }
             _ = self.queue.count.fetchAdd(1, .seq_cst);
             _ = bun.handleOom(self.queue.data.writeItem(ctx));
@@ -831,19 +924,66 @@ const vm_pair = self.env.get().toJS().tryBunVM();
 }
     }
 
+pub fn tsfnEnvCleanupHook(arg: ?*anyopaque) callconv(.c) void {
+            const tsfn: *ThreadSafeFunction = (blk: {
+            break :blk @ptrCast(@alignCast(arg.?));
+
+});
+            tsfn.registered_cleanup_hook = false;
+            const is_main = (tsfn.event_loop.virtual_machine.worker == null);
+            _ = tsfn.lock.lock();
+            _ = tsfn.closing.store(.closed, .seq_cst);
+            if ((tsfn.queue.max_queue_size > 0)) {
+                _ = tsfn.blocking_condvar.broadcast();
+            }
+            _ = tsfn.lock.unlock();
+            if ((!is_main)) {
+                _ = tsfn.thread_count.fetchAdd(1, .seq_cst);
+                while (true) {
+                    _ = tsfn.lock.lock();
+                    const item_opt = tsfn.queue.data.readItem();
+                    if ((item_opt == null)) {
+                        _ = tsfn.lock.unlock();
+                        break;
+                    }
+                    _ = tsfn.queue.count.fetchSub(1, .seq_cst);
+                    _ = tsfn.lock.unlock();
+                    if (tsfn.call(item_opt.?, true)) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                }
+                _ = tsfn.thread_count.fetchSub(1, .seq_cst);
+            }
+            _ = tsfn.deinit();
+    }
+
 pub fn deinit(self: *ThreadSafeFunction) void {
+            if (self.finalized.load(.seq_cst)) {
+                return;
+            }
             _ = self.unref();
+            if (self.registered_cleanup_hook) {
+                self.registered_cleanup_hook = false;
+                _ = napi_remove_env_cleanup_hook(self.env.get(), tsfnEnvCleanupHook, self);
+            }
             if (self.finalizer_fun) |fun| {
                 _ = &fun;
-                var finalizer: Finalizer = .{ .env = self.env, .fun = fun, .data = self.finalizer_data, .hint = self.ctx };
+                self.finalizer_fun = null;
+                var finalizer: Finalizer = .{ .env = NapiEnv.Ref.cloneFromRaw(self.env.get()), .fun = fun, .data = self.finalizer_data, .hint = self.ctx };
                 _ = &finalizer;
-                _ = finalizer.enqueue();
-            } else {
-                _ = self.env.deinit();
+                _ = finalizer.run();
+                _ = finalizer.deinit();
             }
+            _ = self.env.deinit();
             _ = self.callback.deinit();
-            _ = self.queue.deinit();
-            _ = bun.destroy(self);
+            _ = self.lock.lock();
+            _ = self.finalized.store(true, .seq_cst);
+            if ((self.thread_count.load(.seq_cst) == 0)) {
+                _ = self.lock.unlock();
+                _ = self.queue.deinit();
+                _ = tsfn_live_count.fetchSub(1, .seq_cst);
+                _ = bun.destroy(self);
+            } else {
+                _ = self.lock.unlock();
+            }
     }
 
 pub fn ref(self: *ThreadSafeFunction) void {
@@ -875,19 +1015,28 @@ pub fn release(self: *ThreadSafeFunction, mode: napi_threadsafe_function_release
             if ((!already_locked)) {
                 _ = self.lock.lock();
             }
-            const lock_ptr_type = (blk: {
-            break :blk (&self.lock);
-
-});
-            const lock_ptr = (if ((!already_locked)) lock_ptr_type else null);
-            var _lock_guard = UnlockGuard(@TypeOf(lock_ptr_type.*)){ .ptr = lock_ptr };
-            _ = &_lock_guard;
-            var ___lock_guard_moved = false; _ = &___lock_guard_moved;
-            defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            if ((self.thread_count.load(.seq_cst) < 0)) {
+            if ((self.thread_count.load(.seq_cst) <= 0)) {
+                if ((!already_locked)) {
+                    _ = self.lock.unlock();
+                }
                 return @intFromEnum(NapiStatus.invalid_arg);
             }
             const prev_remaining = self.thread_count.fetchSub(1, .seq_cst);
+            if (self.finalized.load(.seq_cst)) {
+                if ((prev_remaining == 1)) {
+                    if ((!already_locked)) {
+                        _ = self.lock.unlock();
+                    }
+                    _ = self.queue.deinit();
+                    _ = tsfn_live_count.fetchSub(1, .seq_cst);
+                    _ = bun.destroy(self);
+                    return @intFromEnum(NapiStatus.ok);
+                }
+                if ((!already_locked)) {
+                    _ = self.lock.unlock();
+                }
+                return @intFromEnum(NapiStatus.ok);
+            }
             if (((mode == .abort) or (prev_remaining == 1))) {
                 if ((!self.isClosing())) {
                     if ((mode == .abort)) {
@@ -904,6 +1053,9 @@ pub fn release(self: *ThreadSafeFunction, mode: napi_threadsafe_function_release
                     }
                 }
             }
+            if ((!already_locked)) {
+                _ = self.lock.unlock();
+            }
             return @intFromEnum(NapiStatus.ok);
     }
     pub const Callback = ThreadSafeFunctionCallback;
@@ -919,6 +1071,10 @@ pub const NapiFinalizerTask = struct {
 pub fn init(finalizer: Finalizer) *NapiFinalizerTask {
             const finalizer_task = bun.handleOom(bun.default_allocator.create(NapiFinalizerTask));
             finalizer_task.* = .{ .finalizer = finalizer };
+            if (finalizer_task.finalizer.owner_slot) |slot| {
+                _ = &slot;
+                slot.* = finalizer_task;
+            }
             return finalizer_task;
     }
 
@@ -978,10 +1134,11 @@ pub fn runFromThreadPool(task: *WorkPoolTask) void {
     }
 
 pub fn runFromJS(self: *UvWorkTask, vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject) void {
+            _ = &vm;
             _ = &global;
             var poll_ref = self.poll_ref;
             _ = &poll_ref;
-            var _poll_guard = PollRefGuard{ .poll_ref = (&poll_ref), .vm = vm };
+            var _poll_guard = PollRefGuard{ .poll_ref = (&poll_ref), .event_loop = self.event_loop };
             _ = &_poll_guard;
             var ___poll_guard_moved = false; _ = &___poll_guard_moved;
             defer if (!___poll_guard_moved) { ___poll_guard_moved = true; const __T = @TypeOf(_poll_guard); if (@typeInfo(__T) == .optional) { if (_poll_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _poll_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _poll_guard; _drop_val.__cp_deinit(); } };
@@ -992,7 +1149,7 @@ pub fn runFromJS(self: *UvWorkTask, vm: *jsc.VirtualMachine, global: *jsc.JSGlob
                 _ = &cb;
                 _ = cb(req, 0);
             }
-            if (vm.eventLoop().drainMicrotasks()) |_| {} else |__ce_3| { _ = &__ce_3;  }
+            if (vm.eventLoop().drainMicrotasks()) |_| {} else |__ce_4| { _ = &__ce_4;  }
     }
 };
 
@@ -1014,6 +1171,7 @@ pub const napi_async_cleanup_hook_handle = ?*struct_napi_async_cleanup_hook_hand
 pub const NapiAsyncCleanupHookFn = *const fn (napi_async_cleanup_hook_handle, ?*anyopaque) callconv(.c) void;
 pub const napi_async_cleanup_hook = ?NapiAsyncCleanupHookFn;
 pub const napi_addon_register_func = *const fn (napi_env, napi_value) callconv(.c) napi_value;
+pub const FinalizerOwnerSlot = *?*NapiFinalizerTask;
 pub const uv_work_cb = *const fn (*anyopaque) callconv(.c) void;
 pub const uv_after_work_cb = *const fn (*anyopaque, c_int) callconv(.c) void;
 const TODO_EXCEPTION = (if (@typeInfo(jsc.C.ExceptionRef) == .@"enum" and (@typeInfo(@TypeOf(null)) == .int or @typeInfo(@TypeOf(null)) == .comptime_int)) @as(jsc.C.ExceptionRef, @enumFromInt(null)) else @as(jsc.C.ExceptionRef, null));
@@ -1033,6 +1191,7 @@ pub const napi_tsfn_blocking = 1;
 pub const napi_threadsafe_function_call_mode = c_uint;
 pub const napi_module = struct_napi_module;
 const napi_event_loop = (if (bun.Environment.isWindows) *bun.windows.libuv.Loop else *jsc.EventLoop);
+pub var tsfn_live_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
 const NAPI_AUTO_LENGTH = std.math.maxInt(usize);
 const V8API = (if ((!bun.Environment.isWindows)) struct {
 
@@ -1360,7 +1519,7 @@ pub extern "c" fn _ZN2v85Array3NewENS_5LocalINS_7ContextEEEmNSt3__18functionIFNS
 
 pub extern "c" fn _ZN2v85Array3NewENS_5LocalINS_7ContextEEEmSt8functionIFNS_10MaybeLocalINS_5ValueEEEvEE() callconv(.c) *anyopaque;
 })));
-const napi_functions_to_export = .{ napi_acquire_threadsafe_function, napi_add_async_cleanup_hook, napi_add_env_cleanup_hook, napi_add_finalizer, napi_adjust_external_memory, napi_async_destroy, napi_async_init, napi_call_function, napi_call_threadsafe_function, napi_cancel_async_work, napi_check_object_type_tag, napi_close_callback_scope, napi_close_escapable_handle_scope, napi_close_handle_scope, napi_coerce_to_bool, napi_coerce_to_number, napi_coerce_to_object, napi_create_array, napi_create_array_with_length, napi_create_arraybuffer, napi_create_async_work, napi_create_bigint_int64, napi_create_bigint_uint64, napi_create_bigint_words, napi_create_buffer, napi_create_buffer_copy, napi_create_dataview, napi_create_date, napi_create_double, napi_create_error, napi_create_external, napi_create_external_arraybuffer, napi_create_external_buffer, napi_create_int32, napi_create_int64, napi_create_object, napi_create_promise, napi_create_range_error, napi_create_reference, napi_create_string_latin1, napi_create_string_utf16, napi_create_string_utf8, napi_create_symbol, napi_create_threadsafe_function, napi_create_type_error, napi_create_typedarray, napi_create_uint32, napi_define_class, napi_define_properties, napi_delete_async_work, napi_delete_element, napi_delete_reference, napi_detach_arraybuffer, napi_escape_handle, napi_fatal_error, napi_fatal_exception, napi_get_all_property_names, napi_get_and_clear_last_exception, napi_get_array_length, napi_get_arraybuffer_info, napi_get_boolean, napi_get_buffer_info, napi_get_cb_info, napi_get_dataview_info, napi_get_date_value, napi_get_element, napi_get_global, napi_get_instance_data, napi_get_last_error_info, napi_get_new_target, napi_get_node_version, napi_get_null, napi_get_prototype, napi_get_reference_value, napi_get_threadsafe_function_context, napi_get_typedarray_info, napi_get_undefined, napi_get_uv_event_loop, napi_get_value_bigint_int64, napi_get_value_bigint_uint64, napi_get_value_bigint_words, napi_get_value_bool, napi_get_value_double, napi_get_value_external, napi_get_value_int32, napi_get_value_int64, napi_get_value_string_latin1, napi_get_value_string_utf16, napi_get_value_string_utf8, napi_get_value_uint32, napi_get_version, napi_has_element, napi_instanceof, napi_is_array, napi_is_arraybuffer, napi_is_buffer, napi_is_dataview, napi_is_date, napi_is_detached_arraybuffer, napi_is_error, napi_is_exception_pending, napi_is_promise, napi_is_typedarray, napi_make_callback, napi_new_instance, napi_open_callback_scope, napi_open_escapable_handle_scope, napi_open_handle_scope, napi_queue_async_work, napi_ref_threadsafe_function, napi_reference_ref, napi_reference_unref, napi_reject_deferred, napi_release_threadsafe_function, napi_remove_async_cleanup_hook, napi_remove_env_cleanup_hook, napi_remove_wrap, napi_resolve_deferred, napi_run_script, napi_set_element, napi_set_instance_data, napi_strict_equals, napi_throw, napi_throw_error, napi_throw_range_error, napi_throw_type_error, napi_type_tag_object, napi_typeof, napi_unref_threadsafe_function, napi_unwrap, napi_wrap, node_api_create_syntax_error, node_api_symbol_for, node_api_throw_syntax_error, node_api_create_external_string_latin1, node_api_create_external_string_utf16 };
+const napi_functions_to_export = .{ napi_acquire_threadsafe_function, napi_add_async_cleanup_hook, napi_add_env_cleanup_hook, napi_add_finalizer, napi_adjust_external_memory, napi_async_destroy, napi_async_init, napi_call_function, napi_call_threadsafe_function, napi_cancel_async_work, napi_check_object_type_tag, napi_close_callback_scope, napi_close_escapable_handle_scope, napi_close_handle_scope, napi_coerce_to_bool, napi_coerce_to_number, napi_coerce_to_object, napi_create_array, napi_create_array_with_length, napi_create_arraybuffer, napi_create_async_work, napi_create_bigint_int64, napi_create_bigint_uint64, napi_create_bigint_words, napi_create_buffer, napi_create_buffer_copy, napi_create_dataview, napi_create_date, napi_create_double, napi_create_error, napi_create_external, napi_create_external_arraybuffer, napi_create_external_buffer, napi_create_int32, napi_create_int64, napi_create_object, napi_create_promise, napi_create_range_error, napi_create_reference, napi_create_string_latin1, napi_create_string_utf16, napi_create_string_utf8, napi_create_symbol, napi_create_threadsafe_function, napi_create_type_error, napi_create_typedarray, napi_create_uint32, napi_define_class, napi_define_properties, napi_delete_async_work, napi_delete_element, napi_delete_reference, napi_detach_arraybuffer, napi_escape_handle, napi_fatal_error, napi_fatal_exception, napi_get_all_property_names, napi_get_and_clear_last_exception, napi_get_array_length, napi_get_arraybuffer_info, napi_get_boolean, napi_get_buffer_info, napi_get_cb_info, napi_get_dataview_info, napi_get_date_value, napi_get_element, napi_get_global, napi_get_instance_data, napi_get_last_error_info, napi_get_new_target, napi_get_node_version, napi_get_null, napi_get_prototype, napi_get_reference_value, napi_get_threadsafe_function_context, napi_get_typedarray_info, napi_get_undefined, napi_get_uv_event_loop, napi_get_value_bigint_int64, napi_get_value_bigint_uint64, napi_get_value_bigint_words, napi_get_value_bool, napi_get_value_double, napi_get_value_external, napi_get_value_int32, napi_get_value_int64, napi_get_value_string_latin1, napi_get_value_string_utf16, napi_get_value_string_utf8, napi_get_value_uint32, napi_get_version, napi_has_element, napi_instanceof, napi_is_array, napi_is_arraybuffer, napi_is_buffer, napi_is_dataview, napi_is_date, napi_is_detached_arraybuffer, napi_is_error, napi_is_exception_pending, napi_is_promise, napi_is_typedarray, napi_make_callback, napi_new_instance, napi_open_callback_scope, napi_open_escapable_handle_scope, napi_open_handle_scope, napi_queue_async_work, napi_ref_threadsafe_function, napi_reference_ref, napi_reference_unref, napi_reject_deferred, napi_release_threadsafe_function, napi_remove_async_cleanup_hook, napi_remove_env_cleanup_hook, napi_remove_wrap, napi_resolve_deferred, napi_run_script, napi_set_element, napi_set_instance_data, napi_strict_equals, napi_throw, napi_throw_error, napi_throw_range_error, napi_throw_type_error, napi_type_tag_object, napi_typeof, napi_unref_threadsafe_function, napi_unwrap, napi_wrap, node_api_create_syntax_error, node_api_symbol_for, node_api_throw_syntax_error, node_api_create_external_string_latin1, node_api_create_external_string_utf16, node_api_set_prototype };
 const uv_functions_to_export = (if (bun.Environment.isPosix) struct {
 
 pub extern "c" fn uv_accept() callconv(.c) void;
@@ -2087,7 +2246,7 @@ pub export fn napi_create_array(env_: napi_env, result_: ?*napi_value) callconv(
             return env.invalidArg();
         }
         const result = result_.?;
-        _ = result.set(env, (blk_catch_4: { break :blk_catch_4 ((JSValue.createEmptyArray(env.toJS(), 0)) catch |__ce_4| { _ = &__ce_4; return env.setLastError(.pending_exception); }); }));
+        _ = result.set(env, (blk_catch_5: { break :blk_catch_5 ((JSValue.createEmptyArray(env.toJS(), 0)) catch |__ce_5| { _ = &__ce_5; return env.setLastError(.pending_exception); }); }));
         return env.ok();
 }
 
@@ -2105,11 +2264,18 @@ pub export fn napi_create_array_with_length(env_: napi_env, length: usize, resul
         const len_i64: i64 = @bitCast(length);
         const len_i32: i32 = @truncate(len_i64);
         const len: u32 = (if ((len_i32 > 0)) @bitCast(len_i32) else 0);
-        const array = (blk_catch_5: { break :blk_catch_5 ((jsc.JSValue.createEmptyArray(env.toJS(), len)) catch |__ce_5| { _ = &__ce_5; return env.setLastError(.pending_exception); }); });
+        var ok: bool = false;
+        _ = &ok;
+        const array = Napi__createArrayWithLength(env.toJS(), len, (&ok));
+        if ((!ok)) {
+            return env.setLastError(.pending_exception);
+        }
         _ = array.ensureStillAlive();
         _ = result.set(env, array);
         return env.ok();
 }
+
+extern "c" fn Napi__createArrayWithLength(global: *jsc.JSGlobalObject, len: u32, out_ok: *bool) callconv(.c) JSValue;
 
 pub extern "c" fn napi_create_double(_: napi_env, value: f64, result: *napi_value) callconv(.c) napi_status;
 
@@ -2239,10 +2405,17 @@ pub export fn napi_create_string_utf8(env_: napi_env, str: ?[*]const u8, length:
 };
         _ = log("napi_create_string_utf8: {s}", .{ slice });
         const globalObject = env.toJS();
-        const str_val = (blk_catch_8: { break :blk_catch_8 ((bun.String.createUTF8ForJS(globalObject, slice)) catch |__ce_8| { _ = &__ce_8; return env.setLastError(.pending_exception); }); });
+        const str_val = Napi__createStringUTF8(globalObject, slice.ptr, slice.len);
+        if ((str_val == .zero)) {
+            return env.setLastError(.pending_exception);
+        }
         _ = result.set(env, str_val);
         return env.ok();
 }
+
+extern "c" fn Napi__createStringUTF8(global: *jsc.JSGlobalObject, ptr: [*]const u8, len: usize) callconv(.c) JSValue;
+
+extern "c" fn Napi__createStringUTF16(global: *jsc.JSGlobalObject, ptr: [*]const u16, len: usize) callconv(.c) JSValue;
 
 pub export fn napi_create_string_utf16(env_: napi_env, str: ?[*]const char16_t, length: usize, result_: ?*napi_value) callconv(.c) napi_status {
         if ((env_ == null)) {
@@ -2279,17 +2452,10 @@ pub export fn napi_create_string_utf16(env_: napi_env, str: ?[*]const char16_t, 
         if (comptime bun.Environment.allow_assert) {
             _ = log("napi_create_string_utf16: {d} {f}", .{ slice.len, bun.fmt.FormatUTF16{ .buf = slice[0..@min(slice.len, 512)] } });
         }
-        if ((slice.len == 0)) {
-            _ = result.set(env, (blk_catch_9: { break :blk_catch_9 ((bun.String.empty.toJS(env.toJS())) catch |__ce_9| { _ = &__ce_9; return env.setLastError(.generic_failure); }); }));
-            return env.ok();
+        const js_str = Napi__createStringUTF16(env.toJS(), slice.ptr, slice.len);
+        if ((js_str == .zero)) {
+            return env.setLastError(.generic_failure);
         }
-        const str_pair = bun.String.createUninitialized(.utf16, slice.len);
-        var str_val = str_pair[0];
-        _ = &str_val;
-        const chars = str_pair[1];
-        _ = @memcpy(chars, slice);
-        const js_str = (blk_catch_10: { break :blk_catch_10 ((str_val.transferToJS(env.toJS())) catch |__ce_10| { _ = &__ce_10; _ = str_val.deref();
-        return env.setLastError(.generic_failure); }); });
         _ = result.set(env, js_str);
         return env.ok();
 }
@@ -2332,6 +2498,10 @@ pub export fn napi_get_prototype(env_: napi_env, object_: napi_value, result_: ?
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         if ((result_ == null)) {
             return env.invalidArg();
         }
@@ -2340,10 +2510,13 @@ pub export fn napi_get_prototype(env_: napi_env, object_: napi_value, result_: ?
         if ((object == .zero)) {
             return env.invalidArg();
         }
-        if ((!object.isObject())) {
-            return env.setLastError(.object_expected);
+        var obj = object;
+        _ = &obj;
+        if ((!obj.isObject())) {
+            const js_obj = (blk_catch_8: { break :blk_catch_8 ((obj.toObject(env.toJS())) catch |__ce_8| { _ = &__ce_8; return env.setLastError(.object_expected); }); });
+            obj = js_obj.toJS();
         }
-        _ = result.set(env, JSValue.c(jsc.C.JSObjectGetPrototype(env.toJS().ref(), object.asObjectRef())));
+        _ = result.set(env, JSValue.c(jsc.C.JSObjectGetPrototype(env.toJS().ref(), obj.asObjectRef())));
         return env.ok();
 }
 
@@ -2382,6 +2555,10 @@ pub export fn napi_get_array_length(env_: napi_env, value_: napi_value, result_:
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         if ((result_ == null)) {
             return env.invalidArg();
         }
@@ -2393,7 +2570,7 @@ pub export fn napi_get_array_length(env_: napi_env, value_: napi_value, result_:
         if ((!value.jsType().isArray())) {
             return env.setLastError(.array_expected);
         }
-        result.* = @truncate((blk_catch_11: { break :blk_catch_11 ((value.getLength(env.toJS())) catch |__ce_11| { _ = &__ce_11; return env.setLastError(.pending_exception); }); }));
+        result.* = @truncate((blk_catch_9: { break :blk_catch_9 ((value.getLength(env.toJS())) catch |__ce_9| { _ = &__ce_9; return env.setLastError(.pending_exception); }); }));
         return env.ok();
 }
 
@@ -2403,6 +2580,10 @@ pub export fn napi_strict_equals(env_: napi_env, lhs_: napi_value, rhs_: napi_va
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         if ((result_ == null)) {
             return env.invalidArg();
         }
@@ -2412,7 +2593,7 @@ pub export fn napi_strict_equals(env_: napi_env, lhs_: napi_value, rhs_: napi_va
         if (((lhs == .zero) or (rhs == .zero))) {
             return env.invalidArg();
         }
-        result.* = (blk_catch_12: { break :blk_catch_12 ((lhs.isStrictEqual(rhs, env.toJS())) catch |__ce_12| { _ = &__ce_12; return env.setLastError(.pending_exception); }); });
+        result.* = (blk_catch_10: { break :blk_catch_10 ((lhs.isStrictEqual(rhs, env.toJS())) catch |__ce_10| { _ = &__ce_10; return env.setLastError(.pending_exception); }); });
         return env.ok();
 }
 
@@ -2504,22 +2685,35 @@ pub export fn napi_async_destroy(env_: napi_env, _: *anyopaque) callconv(.c) nap
         return env.ok();
 }
 
-pub export fn napi_make_callback(env_: napi_env, _: *anyopaque, recv_: napi_value, func_: napi_value, arg_count: usize, args: ?[*]const napi_value, maybe_result: ?*napi_value) callconv(.c) napi_status {
+pub export fn napi_make_callback(env_: napi_env, _: ?*anyopaque, recv_: napi_value, func_: napi_value, arg_count: usize, args: ?[*]const napi_value, maybe_result: ?*napi_value) callconv(.c) napi_status {
         _ = log("napi_make_callback", .{});
         if ((env_ == null)) {
             return envIsNull();
         }
         const env = env_.?;
+        if (env.checkCanCallIntoJS()) |s| {
+            _ = &s;
+            return s;
+        }
+        if ((@intFromEnum(recv_) == 0)) {
+            return env.invalidArg();
+        }
+        if (((arg_count > 0) and (args == null))) {
+            return env.invalidArg();
+        }
         const recv = recv_.get();
+        if ((@intFromEnum(func_) == 0)) {
+            return env.invalidArg();
+        }
         const func = func_.get();
         if ((func.isEmptyOrUndefinedOrNull() or ((!func.isCallable()) and (!func.isAsyncContextFrame())))) {
-            return env.setLastError(.function_expected);
+            return env.invalidArg();
         }
         const call_args: []const jsc.JSValue = (if (((arg_count > 0) and (args != null))) (blk: {
         break :blk @as([*]const jsc.JSValue, @alignCast(@ptrCast(args.?)))[0..arg_count];
 
 }) else &.{});
-        const res = (blk_catch_13: { break :blk_catch_13 ((func.call(env.toJS(), (if ((recv != .zero)) recv else .js_undefined), call_args)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const res = (blk_catch_11: { break :blk_catch_11 ((func.call(env.toJS(), (if ((recv != .zero)) recv else .js_undefined), call_args)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             if ((env.toJS().throwOutOfMemory() == error.JSError)) {
             }
         }
@@ -2588,7 +2782,7 @@ pub export fn napi_escape_handle(env_: napi_env, scope_: napi_escapable_handle_s
             return env.invalidArg();
         }
         const scope = scope_.?;
-        if (scope.escape(escapee.get())) |_| {} else |__ce_14| { _ = &__ce_14; return env.setLastError(.escape_called_twice); }
+        if (scope.escape(escapee.get())) |_| {} else |__ce_12| { _ = &__ce_12; return env.setLastError(.escape_called_twice); }
         result.* = escapee;
         return env.ok();
 }
@@ -2630,7 +2824,7 @@ pub export fn napi_close_callback_scope(env_: napi_env, scope_: ?*anyopaque) cal
             _ = &exception;
             _ = env.toJS().bunVM().uncaughtException(env.toJS(), exception, false);
         }
-        if (env.toJS().bunVM().eventLoop().drainMicrotasks()) |_| {} else |__ce_15| { _ = &__ce_15;  }
+        if (env.toJS().bunVM().eventLoop().drainMicrotasks()) |_| {} else |__ce_13| { _ = &__ce_13;  }
         return env.ok();
 }
 
@@ -2752,12 +2946,12 @@ pub export fn napi_get_dataview_info(env_: napi_env, dataview_: napi_value, mayb
         const env = env_.?;
         _ = env.checkGC();
         const dataview = dataview_.get();
-        if ((dataview == .zero)) {
+        if (((dataview == .zero) or (dataview.jsTypeLoose() != .DataView))) {
             return env.invalidArg();
         }
         const array_buffer_opt = dataview.asArrayBuffer(env.toJS());
         if ((array_buffer_opt == null)) {
-            return env.setLastError(.object_expected);
+            return env.setLastError(.invalid_arg);
         }
         const array_buffer = array_buffer_opt.?;
         if (maybe_bytelength) |bytelength| {
@@ -2774,7 +2968,7 @@ pub export fn napi_get_dataview_info(env_: napi_env, dataview_: napi_value, mayb
         }
         if (maybe_byte_offset) |byte_offset| {
             _ = &byte_offset;
-            byte_offset.* = 0;
+            byte_offset.* = jsc.C.JSObjectGetTypedArrayByteOffset(env.toJS().ref(), dataview.asObjectRef(), null);
         }
         return env.ok();
 }
@@ -2799,6 +2993,10 @@ pub export fn napi_create_promise(env_: napi_env, deferred_: ?*napi_deferred, pr
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         if ((deferred_ == null)) {
             return env.invalidArg();
         }
@@ -2807,7 +3005,7 @@ pub export fn napi_create_promise(env_: napi_env, deferred_: ?*napi_deferred, pr
             return env.invalidArg();
         }
         const promise = promise_.?;
-        deferred.* = (blk_catch_16: { break :blk_catch_16 ((bun.default_allocator.create(jsc.JSPromise.Strong)) catch |__ce_16| { _ = &__ce_16; @panic("failed to allocate napi_deferred"); }); });
+        deferred.* = (blk_catch_14: { break :blk_catch_14 ((bun.default_allocator.create(jsc.JSPromise.Strong)) catch |__ce_14| { _ = &__ce_14; @panic("failed to allocate napi_deferred"); }); });
         deferred.*.* = jsc.JSPromise.Strong.init(env.toJS());
         _ = promise.set(env, deferred.*.get().asValue(env.toJS()));
         return env.ok();
@@ -2819,6 +3017,10 @@ pub export fn napi_resolve_deferred(env_: napi_env, deferred: napi_deferred, res
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         var _deferred_guard = DeferredGuard{ .ptr = deferred };
         _ = &_deferred_guard;
         var ___deferred_guard_moved = false; _ = &___deferred_guard_moved;
@@ -2826,7 +3028,7 @@ pub export fn napi_resolve_deferred(env_: napi_env, deferred: napi_deferred, res
         const resolution = resolution_.get();
         var prom = deferred.get();
         _ = &prom;
-        if (prom.resolve(env.toJS(), resolution)) |_| {} else |__ce_17| { _ = &__ce_17; return env.setLastError(.pending_exception); }
+        if (prom.resolve(env.toJS(), resolution)) |_| {} else |__ce_15| { _ = &__ce_15; return env.setLastError(.pending_exception); }
         return env.ok();
 }
 
@@ -2836,6 +3038,10 @@ pub export fn napi_reject_deferred(env_: napi_env, deferred: napi_deferred, reje
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         var _deferred_guard = DeferredGuard{ .ptr = deferred };
         _ = &_deferred_guard;
         var ___deferred_guard_moved = false; _ = &___deferred_guard_moved;
@@ -2843,7 +3049,7 @@ pub export fn napi_reject_deferred(env_: napi_env, deferred: napi_deferred, reje
         const rejection = rejection_.get();
         var prom = deferred.get();
         _ = &prom;
-        if (prom.reject(env.toJS(), rejection)) |_| {} else |__ce_18| { _ = &__ce_18; return env.setLastError(.pending_exception); }
+        if (prom.reject(env.toJS(), rejection)) |_| {} else |__ce_16| { _ = &__ce_16; return env.setLastError(.pending_exception); }
         return env.ok();
 }
 
@@ -2876,6 +3082,10 @@ pub export fn napi_create_date(env_: napi_env, time: f64, result_: ?*napi_value)
             return envIsNull();
         }
         const env = env_.?;
+        if (env.preamble()) |s| {
+            _ = &s;
+            return s;
+        }
         if ((result_ == null)) {
             return env.invalidArg();
         }
@@ -2964,27 +3174,7 @@ pub extern "c" fn napi_create_buffer_copy(env: napi_env, length: usize, data: [*
 
 extern "c" fn napi_is_buffer(_p_napi_env: *anyopaque, _p_napi_value: *anyopaque, bool: *anyopaque) callconv(.c) napi_status;
 
-pub export fn napi_get_buffer_info(env_: napi_env, value_: napi_value, data: ?*NullableU8MultiPtr, length: ?*usize) callconv(.c) napi_status {
-        _ = log("napi_get_buffer_info", .{});
-        if ((env_ == null)) {
-            return envIsNull();
-        }
-        const env = env_.?;
-        const value = value_.get();
-        if ((value.asArrayBuffer(env.toJS()) == null)) {
-            return env.setLastError(.invalid_arg);
-        }
-        const array_buf = (value.asArrayBuffer(env.toJS())).?;
-        if (data) |dat| {
-            _ = &dat;
-            dat.* = array_buf.ptr;
-        }
-        if (length) |len| {
-            _ = &len;
-            len.* = array_buf.byte_len;
-        }
-        return env.ok();
-}
+extern "c" fn napi_get_buffer_info(a0: napi_env, a1: napi_value, a2: ?*NullableU8MultiPtr, a3: ?*usize) callconv(.c) napi_status;
 
 extern "c" fn node_api_create_syntax_error(a0: napi_env, a1: napi_value, a2: napi_value, a3: napi_value) callconv(.c) napi_status;
 
@@ -2995,6 +3185,8 @@ extern "c" fn node_api_throw_syntax_error(a0: napi_env, a1: [*]const c_char, a2:
 extern "c" fn node_api_create_external_string_latin1(a0: napi_env, a1: [*:0]u8, a2: usize, a3: napi_finalize, a4: ?*anyopaque, a5: *JSValue, a6: *bool) callconv(.c) napi_status;
 
 extern "c" fn node_api_create_external_string_utf16(a0: napi_env, a1: [*:0]u16, a2: usize, a3: napi_finalize, a4: ?*anyopaque, a5: *JSValue, a6: *bool) callconv(.c) napi_status;
+
+extern "c" fn node_api_set_prototype(a0: napi_env, a1: napi_value, a2: napi_value) callconv(.c) napi_status;
 
 pub export fn napi_create_async_work(env_: napi_env, _: napi_value, _: [*:0]const u8, execute_: ?napi_async_execute_callback, complete: ?napi_async_complete_callback, data: ?*anyopaque, result_: ?*NapiAsyncWorkPtr) callconv(.c) napi_status {
         _ = log("napi_create_async_work", .{});
@@ -3104,13 +3296,13 @@ pub extern "c" fn napi_fatal_exception(env: napi_env, e: napi_value) callconv(.c
 
 pub extern "c" fn napi_add_async_cleanup_hook(env: napi_env, function: napi_async_cleanup_hook, data: ?*anyopaque, handle_out: ?*napi_async_cleanup_hook_handle) callconv(.c) napi_status;
 
-pub extern "c" fn napi_add_env_cleanup_hook(env: napi_env, function: ?*const fn (?*anyopaque) void, data: ?*anyopaque) callconv(.c) napi_status;
+pub extern "c" fn napi_add_env_cleanup_hook(env: napi_env, function: ?*const fn (?*anyopaque) callconv(.c) void, data: ?*anyopaque) callconv(.c) napi_status;
 
 pub extern "c" fn napi_create_typedarray(env: napi_env, ta_type: napi_typedarray_type, length: usize, arraybuffer: napi_value, byte_offset: usize, result: ?*napi_value) callconv(.c) napi_status;
 
 pub extern "c" fn napi_remove_async_cleanup_hook(handle: napi_async_cleanup_hook_handle) callconv(.c) napi_status;
 
-pub extern "c" fn napi_remove_env_cleanup_hook(env: napi_env, function: ?*const fn (?*anyopaque) void, data: ?*anyopaque) callconv(.c) napi_status;
+pub extern "c" fn napi_remove_env_cleanup_hook(env: napi_env, function: ?*const fn (?*anyopaque) callconv(.c) void, data: ?*anyopaque) callconv(.c) napi_status;
 
 extern "c" fn napi_internal_cleanup_env_cpp(env: napi_env) callconv(.c) void;
 
@@ -3147,12 +3339,45 @@ pub export fn napi_internal_enqueue_finalizer(env: napi_env, fun: napi_finalize,
         _ = fin.enqueue();
 }
 
+pub export fn napi_internal_enqueue_finalizer_cancellable(env: napi_env, fun: napi_finalize, data: ?*anyopaque, hint: ?*anyopaque, owner_slot: ?*anyopaque) callconv(.c) void {
+        if (((fun == null) or (env == null))) {
+            return;
+        }
+        const slot: ?FinalizerOwnerSlot = (if (owner_slot) |s| (blk: {
+        break :blk @ptrCast(@alignCast(s));
+
+}) else null);
+        var fin = Finalizer{ .fun = fun.?, .env = NapiEnv.Ref.cloneFromRaw(env.?), .data = data, .hint = hint, .owner_slot = slot };
+        _ = &fin;
+        _ = NapiFinalizerTask.init(fin).schedule();
+}
+
+pub export fn napi_internal_cancel_finalizer(task_ptr: ?*anyopaque) callconv(.c) void {
+        const ptr = ((task_ptr) orelse { return; });
+        {
+            const task: *NapiFinalizerTask = @ptrCast(@alignCast(ptr));
+            task.finalizer.cancelled = true;
+            task.finalizer.owner_slot = null;
+        }
+}
+
+pub export fn napi_internal_detach_finalizer_owner(task_ptr: ?*anyopaque) callconv(.c) void {
+        const ptr = ((task_ptr) orelse { return; });
+        {
+            const task: *NapiFinalizerTask = @ptrCast(@alignCast(ptr));
+            task.finalizer.owner_slot = null;
+        }
+}
+
 pub export fn napi_create_threadsafe_function(env_: napi_env, func_: napi_value, _: napi_value, _: napi_value, max_queue_size: usize, initial_thread_count: usize, thread_finalize_data: ?*anyopaque, thread_finalize_cb: napi_finalize, context: ?*anyopaque, call_js_cb: ?napi_threadsafe_function_call_js, result_: ?*napi_threadsafe_function) callconv(.c) napi_status {
         _ = log("napi_create_threadsafe_function", .{});
         if ((env_ == null)) {
             return envIsNull();
         }
         const env = env_.?;
+        if ((!NapiEnv.NapiEnv__canCallIntoJS(env))) {
+            return env.setLastError(.generic_failure);
+        }
         if ((result_ == null)) {
             return env.invalidArg();
         }
@@ -3169,6 +3394,10 @@ pub export fn napi_create_threadsafe_function(env_: napi_env, func_: napi_value,
             cb_val = .{ .c = .{ .napi_threadsafe_function_call_js = c, .js = (if ((func == .zero)) .empty else jsc.Strong.Optional.create(func.withAsyncContextIfNeeded(env.toJS()), vm.global)) } };
         }
         result.* = ThreadSafeFunction.new(.{ .event_loop = vm.eventLoop(), .env = NapiEnv.Ref.cloneFromRaw(env), .callback = cb_val, .ctx = context, .queue = ThreadSafeFunction.Queue.init(max_queue_size, bun.default_allocator), .thread_count = .{ .raw = (if (comptime @typeInfo(@TypeOf(initial_thread_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(initial_thread_count)) else cp_cast_int(i32, initial_thread_count)) }, .poll_ref = Async.KeepAlive.init(), .tracker = jsc.Debugger.AsyncTaskTracker.init(vm), .finalizer_fun = thread_finalize_cb, .finalizer_data = thread_finalize_data });
+        _ = tsfn_live_count.fetchAdd(1, .seq_cst);
+        if ((napi_add_env_cleanup_hook(env, ThreadSafeFunction.tsfnEnvCleanupHook, result.*) == @intFromEnum(NapiStatus.ok))) {
+            result.*.registered_cleanup_hook = true;
+        }
         _ = result.*.ref();
         _ = result.*.tracker.didSchedule(vm.global);
         return env.ok();
@@ -3196,26 +3425,28 @@ pub export fn napi_release_threadsafe_function(func: napi_threadsafe_function, m
         return release_fn(func, mode, false);
 }
 
-pub export fn napi_unref_threadsafe_function(env_: napi_env, func: napi_threadsafe_function) callconv(.c) napi_status {
+pub export fn napi_unref_threadsafe_function(_: napi_env, func: napi_threadsafe_function) callconv(.c) napi_status {
         _ = log("napi_unref_threadsafe_function", .{});
-        if ((env_ == null)) {
-            return envIsNull();
+        if (((blk: {
+        break :blk @intFromPtr(func);
+
+}) == 0)) {
+            return @intFromEnum(NapiStatus.invalid_arg);
         }
-        const env = env_.?;
-        _ = bun.assert((func.event_loop.global == env.toJS()));
         _ = func.unref();
-        return env.ok();
+        return @intFromEnum(NapiStatus.ok);
 }
 
-pub export fn napi_ref_threadsafe_function(env_: napi_env, func: napi_threadsafe_function) callconv(.c) napi_status {
+pub export fn napi_ref_threadsafe_function(_: napi_env, func: napi_threadsafe_function) callconv(.c) napi_status {
         _ = log("napi_ref_threadsafe_function", .{});
-        if ((env_ == null)) {
-            return envIsNull();
+        if (((blk: {
+        break :blk @intFromPtr(func);
+
+}) == 0)) {
+            return @intFromEnum(NapiStatus.invalid_arg);
         }
-        const env = env_.?;
-        _ = bun.assert((func.event_loop.global == env.toJS()));
         _ = func.ref();
-        return env.ok();
+        return @intFromEnum(NapiStatus.ok);
 }
 
 pub fn fixDeadCodeElimination() void {

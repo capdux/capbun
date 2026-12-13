@@ -109,8 +109,8 @@ pub inline fn isInsideNodeModules(self: DirInfo) bool {
         return self.flags.contains(.inside_node_modules);
 }
 
-pub fn hasParentPackage(self: DirInfo) bool {
-        const parent = ((self.getParent()) orelse { return false; });
+pub fn hasParentPackage(self: DirInfo, dir_cache: *HashMap) bool {
+        const parent = ((self.getParent(dir_cache)) orelse { return false; });
         return (!parent.isNodeModules());
 }
 
@@ -154,12 +154,12 @@ return null;
 }
 }
 
-pub fn getParent(self: *const DirInfo) ?*DirInfo {
-        return HashMap.instance.atIndex(self.parent);
+pub fn getParent(self: *const DirInfo, dir_cache: *HashMap) ?*DirInfo {
+        return dir_cache.atIndex(self.parent);
 }
 
-pub fn getEnclosingBrowserScope(self: *const DirInfo) ?*DirInfo {
-        return HashMap.instance.atIndex(self.enclosing_browser_scope);
+pub fn getEnclosingBrowserScope(self: *const DirInfo, dir_cache: *HashMap) ?*DirInfo {
+        return dir_cache.atIndex(self.enclosing_browser_scope);
 }
 
 pub fn deinit(self: *DirInfo) void {

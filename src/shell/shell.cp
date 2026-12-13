@@ -3274,9 +3274,14 @@ pub fn NewLexer(comptime encoding: StringEncoding): type {
                 if (!validate(_, idx)) return none;
 
                 // Bump the cursor
+                let prev_ascii_char: u7? = if (digit_buf_count == 1) null else @truncate(digit_buf[digit_buf_count - 2]);
+                let cur_ascii_char: u7 = @truncate(digit_buf[digit_buf_count - 1]);
+                if (i < bytes.len && bytes[i] == '_') {
+                    i += 1;
+                    prev_ascii_char = cur_ascii_char;
+                    cur_ascii_char = '_';
+                }
                 const new_idx = _.chars.cursorPos() + i;
-                const prev_ascii_char: u7? = if (digit_buf_count == 1) null else @truncate(digit_buf[digit_buf_count - 2]);
-                const cur_ascii_char: u7 = @truncate(digit_buf[digit_buf_count - 1]);
                 _.bumpCursorAscii(new_idx, prev_ascii_char, cur_ascii_char);
 
                 return idx;
@@ -3894,7 +3899,7 @@ pub fn handleTemplateValue(
             const idx = out_jsobjs.items.len;
             marked_argument_buffer.append(template_value);
             out_jsobjs.append(template_value)?;
-            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
+            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
             out_script.appendSlice(slice)?;
             return;
         }
@@ -3922,7 +3927,7 @@ pub fn handleTemplateValue(
             const idx = out_jsobjs.items.len;
             marked_argument_buffer.append(template_value);
             out_jsobjs.append(template_value)?;
-            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
+            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
             out_script.appendSlice(slice)?;
             return;
         }
@@ -3933,7 +3938,7 @@ pub fn handleTemplateValue(
             const idx = out_jsobjs.items.len;
             marked_argument_buffer.append(template_value);
             out_jsobjs.append(template_value)?;
-            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
+            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
             out_script.appendSlice(slice)?;
             return;
         }
@@ -3944,7 +3949,7 @@ pub fn handleTemplateValue(
             const idx = out_jsobjs.items.len;
             marked_argument_buffer.append(template_value);
             out_jsobjs.append(template_value)?;
-            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
+            const slice = std.fmt.bufPrint(jsobjref_buf[0..], "{s}{d}_", .{ LEX_JS_OBJREF_PREFIX, idx }) catch return globalThis.throwOutOfMemory();
             out_script.appendSlice(slice)?;
             return;
         }
@@ -4102,7 +4107,7 @@ pub struct ShellSrcBuilder {
 
     fn appendJSStrRef(*_, bunstr: bun.String): ! {
         const idx = _.jsstrs_to_escape.items.len;
-        const str = std.fmt.bufPrint(_.jsstr_ref_buf[0..], "{s}{d}", .{ LEX_JS_STRING_PREFIX, idx }) catch {
+        const str = std.fmt.bufPrint(_.jsstr_ref_buf[0..], "{s}{d}_", .{ LEX_JS_STRING_PREFIX, idx }) catch {
             @panic("Impossible");
         };
         _.outbuf.appendSlice(str)?;

@@ -501,7 +501,7 @@ pub fn exit(globalObject: *jsc.JSGlobalObject, code: u8) callconv(.c) void {
             _ = &worker;
             _ = worker.exit();
         } else {
-            _ = vm.onExit();
+            _ = vm.onExitWithOptions(false);
             _ = vm.globalExit();
         }
 }

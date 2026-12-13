@@ -434,6 +434,29 @@ if ((self.state.expanding_args.idx >= self.node.name_and_args.len)) {
             }
             _ = bun.handleOom(self.args.ensureUnusedCapacity(1));
             _ = Expansion.init(self.base.interpreter, self.base.shell, (&self.state.expanding_args.expansion), (&self.node.name_and_args[@as(usize, @intCast(self.state.expanding_args.idx))]), Expansion.ParentPtr.init(self), .{ .array_of_ptr = (&self.args) }, self.io.copy());
+            if ((self.args.items.len > 0)) {
+                if (self.args.items[0]) |first_arg| {
+                    _ = &first_arg;
+                    if (std.mem.eql(u8, std.mem.span(first_arg), "export")) {
+                        const arg_atom = (&self.node.name_and_args[@as(usize, @intCast(self.state.expanding_args.idx))]);
+                        const first_simple: ?ast.SimpleAtom = (switch (arg_atom.*) {
+.simple => |s| s,
+.compound => |c| (if ((c.atoms.len > 0)) c.atoms[0] else null),
+});
+                        if (first_simple) |simple| {
+                            _ = &simple;
+                            if ((simple == .Text)) {
+                                if (std.mem.indexOfScalar(u8, simple.Text, 61)) |eq_idx| {
+                                    _ = &eq_idx;
+                                    if ((eq_idx > 0)) {
+                                        self.state.expanding_args.expansion.skip_word_split = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             self.state.expanding_args.idx = (self.state.expanding_args.idx + 1);
             return self.state.expanding_args.expansion.start();
 },
@@ -572,6 +595,13 @@ pub fn initSubproc(self: *Cmd) Yield {
                 _ = log("Builtin name: {s}", .{ @tagName(self.exec) });
                 return self.exec.bltn.start();
             }
+            {
+                var env_iter = self.base.shell.export_env.iterator();
+                _ = &env_iter;
+                _ = spawn_args.fillEnv((&env_iter), false);
+                env_iter = self.base.shell.cmd_local_env.iterator();
+                _ = spawn_args.fillEnv((&env_iter), false);
+            }
             const path_buf = bun.path_buffer_pool.get();
             var _pb_guard = PathBufGuard(@TypeOf(path_buf)){ .buf = path_buf };
             _ = &_pb_guard;
@@ -598,13 +628,6 @@ pub fn initSubproc(self: *Cmd) Yield {
             _ = self.base.allocator().free(first_arg_real);
             const duped = bun.handleOom(self.base.allocator().dupeZ(u8, bun.span(resolved)));
             self.args.items[cp_cast_int(usize, 0)] = duped;
-        }
-        {
-            var env_iter = self.base.shell.export_env.iterator();
-            _ = &env_iter;
-            _ = spawn_args.fillEnv((&env_iter), false);
-            env_iter = self.base.shell.cmd_local_env.iterator();
-            _ = spawn_args.fillEnv((&env_iter), false);
         }
         var shellio: shell.subproc.ShellIO = .{};
         _ = &shellio;
@@ -684,7 +707,9 @@ if ((self.base.eventLoop() != .js)) {
                         if ((buf.byteSlice().len == 0)) {
                             spawn_args.stdio[cp_cast_int(usize, stdin_no)] = .ignore;
                         } else {
-                            spawn_args.stdio[cp_cast_int(usize, stdin_no)] = .{ .array_buffer = .{ .array_buffer = buf, .held = .create((if (@typeInfo(@TypeOf(buf)) == .@"enum") @intFromEnum(buf) else buf.value), global) } };
+                            const copied_val = try jsc.ArrayBuffer.createBuffer(global, buf.byteSlice());
+                            const copied = (copied_val.asArrayBuffer(global)).?;
+                            spawn_args.stdio[cp_cast_int(usize, stdin_no)] = .{ .array_buffer = .{ .array_buffer = copied, .held = .create((if (@typeInfo(@TypeOf(copied)) == .@"enum") @intFromEnum(copied) else copied.value), global) } };
                             _ = spawn_args.stdio[@as(usize, @intCast(stdin_no))].array_buffer.pin();
                         }
                     }
@@ -951,6 +976,17 @@ _ = args_state.expansion.deinit();
 
 pub fn bufferedInputClose(self: *Cmd) void {
         _ = self.exec.subproc.buffered_closed.close(self, .stdin);
+        if (self.hasFinished()) {
+            if ((!self.spawn_arena_freed)) {
+                var async_subprocess_done = bun.new(ShellAsyncSubprocessDone, .{ .cmd = self, .concurrent_task = jsc.EventLoopTask.fromEventLoop(self.base.eventLoop()) });
+                _ = &async_subprocess_done;
+                _ = async_subprocess_done.enqueue();
+            } else {
+                var y = self.parent.childDone(self, ((self.exit_code) orelse (0)));
+                _ = &y;
+                _ = y.run();
+            }
+        }
 }
 
 pub fn bufferedOutputClose(self: *Cmd, kind: Subprocess.OutKind, err_opt: ?jsc.SystemError) Yield {

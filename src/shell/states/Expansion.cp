@@ -313,6 +313,7 @@ pub struct ShellGlobTask {
     glob_patterns: std.array_list.Managed([]const u8),
     glob_idx: u32 = 0,
     glob_match_count: usize = 0,
+    skip_word_split: bool = false,
 
     static fn format(expansion: *const Expansion, writer: *std.Io.Writer)! {
         writer.print("Expansion(0x{x})", .{unsafe { @intFromPtr(expansion) }})?;
@@ -500,7 +501,7 @@ pub struct ShellGlobTask {
                                         for (i of 0..expansion_count) expanded_strings[i].deinit();
                                         _.state = .{
                                             .@"err" = bun.shell.ShellErr{
-                                                .custom = bun.handleOom(_.base.allocator().dupe(u8, "unexpected token while expanding braces\n")),
+                                                .custom = bun.handleOom(_.base.allocator().dupe(u8, "unexpected token while expanding braces")),
                                             },
                                         };
                                     },
@@ -582,7 +583,7 @@ pub struct ShellGlobTask {
             cwd,
             false,
             false,
-            false,
+            true,
             false,
             false,
         ) catch e => bun.handleOom(e)) {
@@ -770,11 +771,28 @@ pub struct ShellGlobTask {
                 _.out_exit_code = exit_code;
             }
 
-            const stdout = _.child_state.cmd_subst.cmd.base.shell.buffered_stdout().slice();
-            if (!_.child_state.cmd_subst.quoted) {
+            let stdout = _.child_state.cmd_subst.cmd.base.shell.buffered_stdout().slice();
+            let nul_buf: ([]u8)? = null;
+            defer if (b := nul_buf) _.base.allocator().free(b);
+            if (std.mem.indexOfScalar(u8, stdout, 0) != null) {
+                let buf = bun.handleOom(_.base.allocator().alloc(u8, stdout.len));
+                nul_buf = buf;
+                let write_idx: usize = 0;
+                for (b of stdout) {
+                    if (b != 0) {
+                        buf[write_idx] = b;
+                        write_idx += 1;
+                    }
+                }
+                stdout = buf[0..write_idx];
+            }
+            if (!_.child_state.cmd_subst.quoted && !_.skip_word_split && !_.parent.ptr.is(Assigns)) {
                 _.postSubshellExpansion(stdout);
             } else {
-                const trimmed = std.mem.trimRight(u8, stdout, " \n\t\r");
+                const trimmed = std.mem.trimRight(u8, stdout, "\n");
+                if (_.child_state.cmd_subst.quoted && trimmed.len == 0) {
+                    _.has_quoted_empty = true;
+                }
                 _.appendEscaped(&_.current_out, trimmed);
             }
 
@@ -953,7 +971,7 @@ pub struct ShellGlobTask {
         }
         for (c of slice) {
             switch (c) {
-                '*', '?', '[', ']', '!' => {
+                '*', '?', '[', ']', '!', '(', ')' => {
                     if (escape_braces) {
                         bun.handleOom(str_list.appendSlice("\\\\"));
                     } else {

@@ -63,7 +63,7 @@ JSC_HOST_CALL_ATTRIBUTES JSC::EncodedJSValue NapiClass_ConstructorFunction(JSC::
     }
 
     NAPICallFrame frame(globalObject, callFrame, napi->dataPtr(), newTarget);
-    Bun::NapiHandleScope handleScope(uncheckedDowncast<Zig::GlobalObject>(globalObject));
+    Bun::NapiHandleScope handleScope(napi->env()->globalObject());
 
     JSValue ret = toJS(napi->constructor()(napi->env(), frame.toNapi()));
     napi_set_last_error(napi->env(), napi_ok);
@@ -118,15 +118,20 @@ void NapiClass::finishCreation(VM& vm, NativeExecutable* executable, const Strin
 
     for (size_t i = 0; i < property_count; i++) {
         const napi_property_descriptor& property = properties[i];
+        napi_status status = napi_ok;
 
         if (property.attributes & napi_static) {
-            Napi::defineProperty(env, this, property, true, throwScope);
+            status = Napi::defineProperty(env, this, property, true, throwScope);
         } else {
-            Napi::defineProperty(env, prototype, property, false, throwScope);
+            status = Napi::defineProperty(env, prototype, property, false, throwScope);
         }
 
-        if (throwScope.exception())
+        if (throwScope.exception() || status != napi_ok) {
+            if (!throwScope.exception() && status != napi_ok) {
+                napi_set_last_error(env, status);
+            }
             break;
+        }
     }
 
     this->putDirect(vm, vm.propertyNames->prototype, prototype, JSC::PropertyAttribute::DontEnum | 0);

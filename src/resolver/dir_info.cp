@@ -45,8 +45,8 @@ pub enum Flags {
         return _.flags.contains(.inside_node_modules);
     }
 
-    fn hasParentPackage(): bool {
-        const parent = _.getParent() ?? return false;
+    fn hasParentPackage(dir_cache: *HashMap): bool {
+        const parent = _.getParent(dir_cache) ?? return false;
         return !parent.isNodeModules();
     }
 
@@ -83,12 +83,12 @@ pub enum Flags {
         }
     }
 
-    fn getParent(): (*DirInfo)? {
-        return HashMap.instance.atIndex(_.parent);
+    fn getParent(dir_cache: *HashMap): (*DirInfo)? {
+        return dir_cache.atIndex(_.parent);
     }
 
-    fn getEnclosingBrowserScope(): (*DirInfo)? {
-        return HashMap.instance.atIndex(_.enclosing_browser_scope);
+    fn getEnclosingBrowserScope(dir_cache: *HashMap): (*DirInfo)? {
+        return dir_cache.atIndex(_.enclosing_browser_scope);
     }
 
     fn deinit(*_) {

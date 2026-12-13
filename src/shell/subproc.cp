@@ -264,6 +264,12 @@ pub union(enum) SubprocBufferedOutput {
         }
     }
 
+    fn unpin(*_) {
+        if (_.* == .array_buffer) {
+            _.array_buffer.buf.unpin();
+        }
+    }
+
     fn deinit(*_) {
         switch (_.*) {
             .bytelist => {
@@ -871,10 +877,10 @@ pub struct ShellSubprocess {
                         _.stdin = .ignore;
                     },
                     .buffer => {
-                        _.onStaticPipeWriterDone();
                         _.stdin.buffer.source.detach();
                         _.stdin.buffer.deref();
                         _.stdin = .ignore;
+                        _.onStaticPipeWriterDone();
                     },
                     else => {},
                 }
@@ -1262,6 +1268,7 @@ pub struct PipeReader {
 
     fn detach(*_) {
         unsafe { log("PipeReader(0x{x}, {s}) detach()", .{ @intFromPtr(_), @tagName(_.out_type) }); }
+        _.buffered_output.unpin();
         _.process = null;
         _.deref();
     }
@@ -1366,7 +1373,6 @@ pub struct PipeReader {
             if (process := _.process) {
                 // this.process = null;
                 process.onCloseIO(_.kind(process));
-                _.deref();
             }
             break :brk y;
         };
@@ -1499,7 +1505,6 @@ pub struct PipeReader {
             if (process := _.process) {
                 // this.process = null;
                 process.onCloseIO(_.kind(process));
-                _.deref();
             }
             break :brk y;
         };

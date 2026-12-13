@@ -143,6 +143,7 @@ pub fn BundleThread(CompletionStruct: type): type {
 
         static fn threadMain(instance: *Self) {
             Output.Source.configureNamedThread("Bundler");
+            bun.StackCheck.configureThread();
 
             instance.waker = bun.Async.Waker.init() catch e => {
                 instance.init_error = e;

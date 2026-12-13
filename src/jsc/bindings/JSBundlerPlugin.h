@@ -37,7 +37,7 @@ public:
         FilterRegExp(const String& pattern, OptionSet<Yarr::Flags> flags)
             // Ensure it's safe for cross-thread usage.
             : m_pattern(pattern.isolatedCopy())
-            , regex(m_pattern, flags)
+            , regex(m_pattern, flags & OptionSet<Yarr::Flags> { Yarr::Flags::IgnoreCase, Yarr::Flags::Multiline, Yarr::Flags::UnicodeSets })
         {
         }
 
