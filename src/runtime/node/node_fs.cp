@@ -5756,11 +5756,20 @@ pub struct NodeFS {
 
                 if (graph := bun.StandaloneModuleGraph.get()) {
                     if (file := graph.find(path)) {
+                        const bytes_out: []const u8 = if (file.encoding == .utf16 && file.contents.len >= 2) brk_utf8: {
+                            const u16_len = file.contents.len / 2;
+                            const u16_buf = bun.handleOom(bun.default_allocator.alloc(u16, u16_len));
+                            defer bun.default_allocator.free(u16_buf);
+                            @memcpy(std.mem.sliceAsBytes(u16_buf), file.contents[0 .. u16_len * 2]);
+                            break :brk_utf8 bun.handleOom(bun.strings.toUTF8Alloc(bun.default_allocator, u16_buf));
+                        } else file.contents;
+                        defer if (file.encoding == .utf16 && file.contents.len >= 2) bun.default_allocator.free(bytes_out);
+
                         if (args.encoding == .buffer) {
                             return {
                                 result: {
                                     buffer: Buffer.fromBytes(
-                                        bun.handleOom(bun.default_allocator.dupe(u8, file.contents)),
+                                        bun.handleOom(bun.default_allocator.dupe(u8, bytes_out)),
                                         bun.default_allocator,
                                         .Uint8Array,
                                     ),
@@ -5769,13 +5778,13 @@ pub struct NodeFS {
                         } else if (comptime string_type == .default)
                             return {
                                 result: {
-                                    string: bun.handleOom(bun.default_allocator.dupe(u8, file.contents)),
+                                    string: bun.handleOom(bun.default_allocator.dupe(u8, bytes_out)),
                                 },
                             }
                         else
                             return {
                                 result: {
-                                    null_terminated: bun.handleOom(bun.default_allocator.dupeZ(u8, file.contents)),
+                                    null_terminated: bun.handleOom(bun.default_allocator.dupeZ(u8, bytes_out)),
                                 },
                             };
                     }

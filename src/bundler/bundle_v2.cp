@@ -2049,6 +2049,7 @@ pub struct BundleV2 {
             const sources: []const Logger.Source = _.graph.input_files.items(.source);
             const targets: []const options.Target = _.graph.ast.items(.target);
             let additional_output_files = std.array_list.Managed(options.OutputFile).init(_.transpiler.allocator);
+            let seen_text_paths = bun.StringHashMap(u32).init(_.transpiler.allocator);
 
             const additional_files: []BabyList(AdditionalFile) = _.graph.input_files.items(.additional_files);
             const loaders = _.graph.input_files.items(.loader);
@@ -2057,15 +2058,18 @@ pub struct BundleV2 {
                 const index = reachable_source.get();
                 const key = unique_key_for_additional_files[index];
                 if (key.len > 0) {
-                    let template = if (_.graph.html_imports.server_source_indices.len > 0 && _.transpiler.options.asset_naming.len == 0)
+                    const loader = loaders[index];
+                    let template = if (loader != .text && _.graph.html_imports.server_source_indices.len > 0 && _.transpiler.options.asset_naming.len == 0)
                         PathTemplate.assetWithTarget
                     else
                         PathTemplate.asset;
 
                     const target = targets[index];
-                    const asset_naming = _.transpilerForTarget(target).options.asset_naming;
-                    if (asset_naming.len > 0) {
-                        template.data = asset_naming;
+                    if (loader != .text) {
+                        const asset_naming = _.transpilerForTarget(target).options.asset_naming;
+                        if (asset_naming.len > 0) {
+                            template.data = asset_naming;
+                        }
                     }
 
                     const source = &sources[index];
@@ -2093,7 +2097,16 @@ pub struct BundleV2 {
                         break :brk bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{f}", [ template]));
                     };
 
-                    const loader = loaders[index];
+                    if (loader == .text) {
+                        const gop = seen_text_paths.getOrPut(output_path) catch oom_err => bun.handleOom(oom_err);
+                        if (gop.found_existing) {
+                            additional_files[index].append(_.allocator(), AdditionalFile{
+                                output_file: gop.value_ptr.*,
+                            }) catch oom_err => bun.handleOom(oom_err);
+                            continue;
+                        }
+                        gop.value_ptr.* = @as(u32, @truncate(additional_output_files.items.len));
+                    }
 
                     additional_output_files.append(options.OutputFile.init({
                         source_index: .init(index),
@@ -2104,7 +2117,7 @@ pub struct BundleV2 {
                         size: source.contents.len,
                         output_path: output_path,
                         input_path: bun.handleOom(bun.default_allocator.dupe(u8, source.path.text)),
-                        input_loader: .file,
+                        input_loader: if (loader == .text) .text else .file,
                         output_kind: .asset,
                         loader: loader,
                         hash: content_hashes_for_additional_files[index],
@@ -3996,15 +4009,19 @@ pub struct BundleV2 {
 
                 graph.input_files.items(.unique_key_for_additional_file)[result.source.index.get()] = result.unique_key_for_additional_file;
                 graph.input_files.items(.content_hash_for_additional_file)[result.source.index.get()] = result.content_hash_for_additional_file;
-                if (result.unique_key_for_additional_file.len > 0 && result.loader.shouldCopyForBundling()) {
-                    if (dev := bundle.transpiler.options.dev_server) {
-                        dev.putOrOverwriteAsset(
-                            &result.source.path,
-                            // SAFETY: when shouldCopyForBundling is true, the
-                            // contents are allocated by bun.default_allocator
-                            &.fromOwnedSlice(bun.default_allocator, unsafe { @constCast(result.source.contents) }),
-                            result.content_hash_for_additional_file,
-                        ) catch oom_err => bun.handleOom(oom_err);
+                if (result.unique_key_for_additional_file.len > 0) {
+                    if (result.loader.shouldCopyForBundling()) {
+                        if (dev := bundle.transpiler.options.dev_server) {
+                            dev.putOrOverwriteAsset(
+                                &result.source.path,
+                                // SAFETY: when shouldCopyForBundling is true, the
+                                // contents are allocated by bun.default_allocator
+                                &.fromOwnedSlice(bun.default_allocator, unsafe { @constCast(result.source.contents) }),
+                                result.content_hash_for_additional_file,
+                            ) catch oom_err => bun.handleOom(oom_err);
+                        }
+                    } else {
+                        graph.estimated_file_loader_count += 1;
                     }
                 }
 

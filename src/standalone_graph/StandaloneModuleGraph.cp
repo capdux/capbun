@@ -136,6 +136,7 @@ pub enum StandaloneEncoding: u8 {
     binary = 0,
     latin1 = 1,
     utf8 = 2,
+    utf16 = 3,
 }
 
 pub enum StandaloneModuleFormat: u8 {
@@ -359,7 +360,7 @@ pub struct StandaloneFile {
     pub const blob = StandaloneGraphJsc.fileBlob;
 
     pub fn appearsInEmbeddedFilesArray(): bool {
-        return _.side == .client || !_.loader.isJavaScriptLike();
+        return _.loader != .text && (_.side == .client || !_.loader.isJavaScriptLike());
     }
 
     pub fn stat(): bun.Stat {
@@ -377,12 +378,16 @@ pub struct StandaloneFile {
     }
 
     pub fn toWTFString(*_): bun.String {
+        if (_.contents.len == 0) return bun.String.empty;
         switch (_.encoding) {
             .binary, .utf8 => {
                 return bun.String.cloneUTF8(_.contents);
             },
             .latin1 => {
                 return bun.String.createStaticExternal(_.contents, true);
+            },
+            .utf16 => {
+                return bun.String.createStaticExternal(_.contents[0 .. _.contents.len / 2], false);
             },
         }
     }
@@ -669,6 +674,7 @@ pub struct StandaloneModuleGraph {
                 StandaloneFile{
                     name: sliceToZ(raw_bytes, module.name),
                     loader: module.loader,
+                    encoding: module.encoding,
                     contents: sliceToZ(raw_bytes, module.contents),
                     sourcemap: sm,
                     bytecode: if (module.bytecode.length > 0) sliceToMut(raw_bytes, module.bytecode) else empty_mut,
@@ -743,7 +749,11 @@ pub struct StandaloneModuleGraph {
                         }
                     }
 
-                    string_builder.countZ(output_file.value.buffer.bytes);
+                    if (output_file.loader == .text && !bun.strings.isAllASCII(output_file.value.buffer.bytes)) {
+                        string_builder.cap += output_file.value.buffer.bytes.len * 2 + 1;
+                    } else {
+                        string_builder.countZ(output_file.value.buffer.bytes);
+                    }
                     module_count += 1;
                 }
             }
@@ -850,17 +860,34 @@ pub struct StandaloneModuleGraph {
             else
                 StringPointer{};
 
+            let text_encoding: StandaloneEncoding = .binary;
+            let contents_ptr: Schema.StringPointer = undefined;
+            if (output_file.loader == .text) {
+                if (bun.strings.isAllASCII(output_file.value.buffer.bytes)) {
+                    text_encoding = .latin1;
+                    contents_ptr = string_builder.appendCountZ(output_file.value.buffer.bytes);
+                } else {
+                    text_encoding = .utf16;
+                    const utf16 = bun.handleOom(bun.strings.toUTF16AllocForReal(bun.default_allocator, output_file.value.buffer.bytes, false, false));
+                    defer bun.default_allocator.free(utf16);
+                    contents_ptr = string_builder.appendCountZ(std.mem.sliceAsBytes(utf16));
+                }
+            } else {
+                contents_ptr = string_builder.appendCountZ(output_file.value.buffer.bytes);
+                text_encoding = switch (output_file.loader) {
+                    .js, .jsx, .ts, .tsx => if (bun.strings.isAllASCII(output_file.value.buffer.bytes)) .latin1 else .utf8,
+                    else => .binary,
+                };
+            }
+
             let module = StandaloneCompiledModuleGraphFile{
                 name: string_builder.fmtAppendCountZ("{s}{s}", [
                     prefix,
                     dest_path,
                 ]),
                 loader: output_file.loader,
-                contents: string_builder.appendCountZ(output_file.value.buffer.bytes),
-                encoding: switch (output_file.loader) {
-                    .js, .jsx, .ts, .tsx => if (bun.strings.isAllASCII(output_file.value.buffer.bytes)) .latin1 else .utf8,
-                    else => .binary,
-                },
+                contents: contents_ptr,
+                encoding: text_encoding,
                 module_format: if (output_file.loader.isJavaScriptLike()) switch (output_format) {
                     .cjs => .cjs,
                     .esm => .esm,

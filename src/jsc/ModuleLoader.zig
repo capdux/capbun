@@ -1130,6 +1130,15 @@ pub fn fetchBuiltinModule(jsc_vm: *VirtualMachine, specifier: bun.String) !?Reso
                         const code: [:0]const u8 = "/* Generated code */\nimport {Database} from 'bun:sqlite';\nimport {readFileSync} from 'node:fs';\nexport const db = new Database(readFileSync(import.meta.path));\n\nexport const __esModule = true;\nexport default db;\n";
                         return ResolvedSource{ .allocator = null, .source_code = bun.String.static(code), .specifier = specifier, .source_url = specifier.dupeRef(), .source_code_needs_deref = false };
                     }
+                    if ((file.loader == .text)) {
+                        var str = file.toWTFString();
+                        _ = &str;
+                        defer {
+                        _ = str.deref();
+                        }
+                        const js_val = (blk_catch_13: { break :blk_catch_13 ((str.toJS(jsc_vm.global)) catch |__ce_13| { _ = &__ce_13; return error.JSError; }); });
+                        return ResolvedSource{ .allocator = null, .jsvalue_for_export = js_val, .specifier = specifier, .source_url = specifier.dupeRef(), .tag = .export_default_object };
+                    }
                     return ResolvedSource{ .allocator = null, .source_code = file.toWTFString(), .specifier = specifier, .source_url = specifier.dupeRef(), .bytecode_origin_path = (if ((file.bytecode_origin_path.len > 0)) bun.String.fromBytes(file.bytecode_origin_path) else bun.String.empty), .source_code_needs_deref = true, .bytecode_cache = (if ((file.bytecode.len > 0)) file.bytecode.ptr else null), .bytecode_cache_size = file.bytecode.len, .module_info = (if ((file.module_info.len > 0)) analyze_transpiled_module.ModuleInfoDeserialized.createFromCachedRecord(file.module_info, bun.default_allocator) else null), .is_commonjs_module = (file.module_format == .cjs) };
                 }
             }
@@ -1178,7 +1187,7 @@ pub export fn Bun__transpileVirtualModule(globalObject: *JSGlobalObject, specifi
         _ = &_guard_arena;
         var ___guard_arena_moved = false; _ = &___guard_arena_moved;
         defer if (!___guard_arena_moved) { ___guard_arena_moved = true; const __T = @TypeOf(_guard_arena); if (@typeInfo(__T) == .optional) { if (_guard_arena) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arena.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arena; _drop_val.__cp_deinit(); } };
-        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_13: { break :blk_catch_13 ((transpileSourceCode(jsc_vm, specifier_slice.slice(), referrer_slice.slice(), specifier_ptr.*, path, loader, .unknown, (&log), (&virtual_source), null, VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.PluginError)) {
+        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_14: { break :blk_catch_14 ((transpileSourceCode(jsc_vm, specifier_slice.slice(), referrer_slice.slice(), specifier_ptr.*, path, loader, .unknown, (&log), (&virtual_source), null, VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.PluginError)) {
             return true;
         } else {
             if ((e == error.JSError)) {

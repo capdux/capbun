@@ -3033,3 +3033,8 @@
 - `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`, `src/runtime/node/node_fs.{cp,zig}`, `src/runtime/api/{BunObject,standalone_graph_jsc}.{cp,zig}`, `src/jsc/{ModuleLoader,web_worker}.{cp,zig}`: 实现 `resolveVirtualPath`/`readdir`、`isAllASCII` UTF-8 编码、去掉跨线程 `cached_blob`/`wtf_string` 共享与 `computeChunks` 入口隔离。
 - `src/napi/napi.{cp,zig}`, `src/jsc/bindings/napi.cpp`, `src/cli/test_command.{cp,zig}`: 修复 `PropertyNameArrayBuilder`、`NAPI_PREAMBLE` 异常门禁、`TerminationException` 透传、`tsfnEnvCleanupHook` `@c` 调用约定与 `Worker` 退出清理、`napi_add/remove_env_cleanup_hook` 无门禁移除及 `tsfn.deinit()` 幂等守卫。
 - `test/stats.md`: 收录 `bunshell.test.ts` (464 pass, 3 skip, 83 todo, 0 fail)。
+
+## 2026-12-14 Batch 1872–1876
+- `src/bundler/{ParseTask,bundle_v2}.{cp,zig}`, `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`, `src/runtime/node/node_fs.{cp,zig}`, `src/jsc/ModuleLoader.{cp,zig}`, `src/jsc/bindings/ModuleLoader.cpp`: 实现 `--compile` 下 `.text` 模块独立嵌入（`utf16` 编码、`.cjs` `require()`/`.esm` `import.meta.require()`、同路径去重、`readFileSync` 对齐 UTF-8 解码与 `.export_default_object`）。
+- `src/napi/{napi.{cp,zig},js_native_api.h}`, `src/jsc/bindings/napi.cpp`, `src/symbols.{txt,dyn,def}`: 修复 `napi_get_value_int32`/`napi_create_object` 异常门禁、`ThreadSafeFunction` `onDispatch` CAS / `isClosing(*_)` / `scheduleDispatch` 关机守卫 / `release` 守卫，并实现导出 `node_api_create_object_with_properties`。
+- `test/stats.md`: 补录 `bunshell.test.ts` (464 pass, 3 skip, 83 todo, 0 fail) 与更新 `SESSION.md`/`DEVLOG.md`。

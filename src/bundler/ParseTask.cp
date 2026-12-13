@@ -520,6 +520,43 @@ fn getAST(
             return JSAst.init((js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, &temp_log, root, source, "")?).?);
         },
         .text => {
+            if (transpiler.options.compile && transpiler.options.target != .browser) {
+                const embedded_path = std.fmt.allocPrint(allocator, "{f}A{d:0>8}", .{ bun.fmt.hexIntLower(unique_key_prefix), source.index.get() }) catch unreachable;
+                unique_key_for_additional_file.* = {
+                    key: embedded_path,
+                    content_hash: ContentHasher.run(source.contents),
+                };
+                const import_path = Expr.init(E.String, E.String{ data: embedded_path }, Logger.Loc{ start: 0 });
+                let args_arr = allocator.alloc(Expr, 1) catch unreachable;
+                args_arr[0] = import_path;
+                const args = BabyList(Expr).fromOwnedSlice(args_arr);
+                if (transpiler.options.output_format == .cjs) {
+                    let syms = Symbol.List.initCapacity(allocator, 1) catch unreachable;
+                    syms.appendAssumeCapacity(Symbol{
+                        kind: .unbound,
+                        original_name: "require",
+                    });
+                    const require_ident = Expr.init(E.Identifier, E.Identifier{
+                        ref: Ref.init(0, source.index.get(), false),
+                    }, Logger.Loc{ start: 0 });
+                    const root = Expr.init(E.Call, E.Call{
+                        target: require_ident,
+                        args: args,
+                    }, Logger.Loc{ start: 0 });
+                    return JSAst.init((js_parser.newLazyExportASTImpl(allocator, transpiler.options.define, opts, log, root, source, "", syms)?).?);
+                }
+                const import_meta = Expr.init(E.ImportMeta, std.mem.zeroes(E.ImportMeta), Logger.Loc{ start: 0 });
+                const require_ref = Expr.init(E.Dot, E.Dot{
+                    target: import_meta,
+                    name: "require",
+                    name_loc: Logger.Loc{ start: 0 },
+                }, Logger.Loc{ start: 0 });
+                const root = Expr.init(E.Call, E.Call{
+                    target: require_ref,
+                    args: args,
+                }, Logger.Loc{ start: 0 });
+                return JSAst.init((js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, log, root, source, "")?).?);
+            }
             const root = Expr.init(E.String, E.String{
                 data: source.contents,
             }, Logger.Loc{ start: 0 });
@@ -1422,7 +1459,7 @@ fn runWithSourceCode(
         package_name: task.package_name,
 
         // Hash the files in here so that we do it in parallel.
-        content_hash_for_additional_file: if (loader.shouldCopyForBundling())
+        content_hash_for_additional_file: if (loader.shouldCopyForBundling() || unique_key_for_additional_file.key.len > 0)
             unique_key_for_additional_file.content_hash
         else
             0,

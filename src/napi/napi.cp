@@ -1456,6 +1456,7 @@ extern fn node_api_throw_syntax_error(a0: napi_env, a1: [*]const c_char, a2: [*]
 extern fn node_api_create_external_string_latin1(a0: napi_env, a1: [*:0]u8, a2: usize, a3: napi_finalize, a4: *!?, a5: *JSValue, a6: *bool): napi_status ;
 extern fn node_api_create_external_string_utf16(a0: napi_env, a1: [*:0]u16, a2: usize, a3: napi_finalize, a4: *!?, a5: *JSValue, a6: *bool): napi_status ;
 extern fn node_api_set_prototype(a0: napi_env, a1: napi_value, a2: napi_value): napi_status ;
+extern fn node_api_create_object_with_properties(a0: napi_env, a1: napi_value, a2: [*c]const napi_value, a3: [*c]const napi_value, a4: usize, a5: *napi_value): napi_status ;
 
 @export @c fn napi_create_async_work(
     env_: napi_env,
@@ -1813,9 +1814,11 @@ pub struct ThreadSafeFunction {
                 is_first = false;
                 _.dispatch_state.store(.pending, .seq_cst);
             } else {
-                // We're done running tasks, for now.
-                _.dispatch_state.store(.idle, .seq_cst);
-                break;
+                // We're done running tasks, for now. Use CAS so a concurrent scheduleDispatch()
+                // that transitioned .running -> .pending isn't lost.
+                if (_.dispatch_state.cmpxchgStrong(.running, .idle, .seq_cst, .seq_cst) == null) {
+                    break;
+                }
             }
         }
 
@@ -1825,7 +1828,7 @@ pub struct ThreadSafeFunction {
         // not add unnecessary event loop ticks.
     }
 
-    fn isClosing(): bool {
+    fn isClosing(*_): bool {
         return _.closing.load(.seq_cst) != .not_closing;
     }
 
@@ -1998,11 +2001,12 @@ pub struct ThreadSafeFunction {
     }
 
     fn scheduleDispatch(*_) {
+        if (_.closing.load(.seq_cst) == .closed || _.finalized.load(.seq_cst)) return;
         switch (_.dispatch_state.swap(.pending, .seq_cst)) {
             .idle => {
                 const vm_pair = _.env.get().toJS().tryBunVM();
                 if (vm_pair[1] == .main && vm_pair[0].isShuttingDown()) {
-                    vm_pair[0].rareData().pushCleanupHook(vm_pair[0].global, _, runDispatchAsCleanupHook);
+                    return;
                 } else {
                     _.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(_));
                 }
@@ -2131,7 +2135,7 @@ pub struct ThreadSafeFunction {
                     }
                 }
                 _.scheduleDispatch();
-            } else if (prev_remaining == 1) {
+            } else if (prev_remaining == 1 && _.closing.load(.seq_cst) != .closed && !_.has_queued_finalizer) {
                 // Already closing from an earlier abort. The last release must
                 // still reach dispatchOne's thread_count==0 path so the
                 // finalizer runs and the event-loop keepalive is dropped.
@@ -2568,6 +2572,7 @@ const napi_functions_to_export = .{
     node_api_create_external_string_latin1,
     node_api_create_external_string_utf16,
     node_api_set_prototype,
+    node_api_create_object_with_properties,
 };
 
 const uv_functions_to_export = if (bun.Environment.isPosix) struct {

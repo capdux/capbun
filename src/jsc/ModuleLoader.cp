@@ -1368,6 +1368,19 @@ pub fn fetchBuiltinModule(jsc_vm: *VirtualMachine, specifier: bun.String): !Reso
                 };
             }
 
+            if (file.loader == .text) {
+                let str = file.toWTFString();
+                defer str.deref();
+                const js_val = str.toJS(jsc_vm.global) catch return error.JSError;
+                return ResolvedSource{
+                    allocator: null,
+                    jsvalue_for_export: js_val,
+                    specifier: specifier,
+                    source_url: specifier.dupeRef(),
+                    tag: .export_default_object,
+                };
+            }
+
             return ResolvedSource{
                 allocator: null,
                 source_code: file.toWTFString(),

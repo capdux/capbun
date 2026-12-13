@@ -556,6 +556,10 @@ JSValue fetchBuiltinModuleWithoutResolution(
             RELEASE_AND_RETURN(scope, jsNumber(-1));
         }
 
+        case SyntheticModuleType::ExportDefaultObject: {
+            return JSValue::decode(res->result.value.jsvalue_for_export);
+        }
+
         default: {
             if (tag & SyntheticModuleType::InternalModuleRegistryFlag) {
                 constexpr auto mask = (SyntheticModuleType::InternalModuleRegistryFlag - 1);

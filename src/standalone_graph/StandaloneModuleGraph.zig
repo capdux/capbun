@@ -91,6 +91,7 @@ pub const StandaloneEncoding = enum(u8) {
     binary = 0,
     latin1 = 1,
     utf8 = 2,
+    utf16 = 3,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -544,7 +545,7 @@ pub const StandaloneFile = struct {
     side: StandaloneFileSide = .server,
 
 pub fn appearsInEmbeddedFilesArray(self: StandaloneFile) bool {
-            return ((self.side == .client) or (!self.loader.isJavaScriptLike()));
+            return ((self.loader != .text) and ((self.side == .client) or (!self.loader.isJavaScriptLike())));
     }
 
 pub fn stat(self: StandaloneFile) bun.Stat {
@@ -563,12 +564,18 @@ pub fn lessThanByIndex(ctx: []const StandaloneFile, lhs_i: u32, rhs_i: u32) bool
     }
 
 pub fn toWTFString(self: *StandaloneFile) bun.String {
+            if ((self.contents.len == 0)) {
+                return bun.String.empty;
+            }
             switch (self.encoding) {
 .binary, .utf8 => {
 return bun.String.cloneUTF8(self.contents);
 },
 .latin1 => {
 return bun.String.createStaticExternal(self.contents, true);
+},
+.utf16 => {
+return bun.String.createStaticExternal(self.contents[0..(self.contents.len / 2)], false);
 },
 }
     }
@@ -790,7 +797,7 @@ pub fn fromBytes(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: Standal
                 if ((module.sourcemap.length > 0)) {
                     sm = .{ .serialized = StandaloneSerializedSourceMap{ .bytes = sliceTo(raw_bytes, module.sourcemap) } };
                 }
-                _ = modules.putAssumeCapacity(sliceToZ(raw_bytes, (if (@typeInfo(@TypeOf(module)) == .@"enum" or @typeInfo(@TypeOf(module)) == .@"union") @tagName(module) else module.name)), StandaloneFile{ .name = sliceToZ(raw_bytes, (if (@typeInfo(@TypeOf(module)) == .@"enum" or @typeInfo(@TypeOf(module)) == .@"union") @tagName(module) else module.name)), .loader = module.loader, .contents = sliceToZ(raw_bytes, module.contents), .sourcemap = sm, .bytecode = (if ((module.bytecode.length > 0)) sliceToMut(raw_bytes, module.bytecode) else empty_mut), .module_info = (if ((module.module_info.length > 0)) sliceToMut(raw_bytes, module.module_info) else empty_mut), .bytecode_origin_path = (if ((module.bytecode_origin_path.length > 0)) sliceToZ(raw_bytes, module.bytecode_origin_path) else ""), .module_format = module.module_format, .side = module.side });
+                _ = modules.putAssumeCapacity(sliceToZ(raw_bytes, (if (@typeInfo(@TypeOf(module)) == .@"enum" or @typeInfo(@TypeOf(module)) == .@"union") @tagName(module) else module.name)), StandaloneFile{ .name = sliceToZ(raw_bytes, (if (@typeInfo(@TypeOf(module)) == .@"enum" or @typeInfo(@TypeOf(module)) == .@"union") @tagName(module) else module.name)), .loader = module.loader, .encoding = module.encoding, .contents = sliceToZ(raw_bytes, module.contents), .sourcemap = sm, .bytecode = (if ((module.bytecode.length > 0)) sliceToMut(raw_bytes, module.bytecode) else empty_mut), .module_info = (if ((module.module_info.length > 0)) sliceToMut(raw_bytes, module.module_info) else empty_mut), .bytecode_origin_path = (if ((module.bytecode_origin_path.length > 0)) sliceToZ(raw_bytes, module.bytecode_origin_path) else ""), .module_format = module.module_format, .side = module.side });
             }
             _ = modules.lockPointers();
             return StandaloneModuleGraph{ .bytes = raw_bytes[0..offsets.byte_count], .files = modules, .entry_point_id = offsets.entry_point_id, .compile_exec_argv = sliceToZ(raw_bytes, offsets.compile_exec_argv_ptr), .flags = offsets.flags };
@@ -852,7 +859,11 @@ pub fn toBytes(allocator: std.mem.Allocator, prefix: []const u8, output_files: [
                                         }
                                     }
                                 }
-                                _ = string_builder.countZ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes);
+                                if (((output_file.loader == .text) and (!bun.strings.isAllASCII((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes)))) {
+                                    string_builder.cap = (string_builder.cap + (((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes.len * 2) + 1));
+                                } else {
+                                    _ = string_builder.countZ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes);
+                                }
                                 module_count = (module_count + 1);
                             }
                         }
@@ -967,10 +978,30 @@ var mut_file = file;
                     }
                 }
                 const bytecode_origin_path: StringPointer = (if ((output_file.bytecode_index != std.math.maxInt(u32))) string_builder.appendCountZ(output_files[@as(usize, @intCast(output_file.bytecode_index))].dest_path) else StringPointer{  });
-                var module = StandaloneCompiledModuleGraphFile{ .name = string_builder.fmtAppendCountZ("{s}{s}", .{ prefix, dest_path }), .loader = output_file.loader, .contents = string_builder.appendCountZ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes), .encoding = (switch (output_file.loader) {
+                var text_encoding: StandaloneEncoding = .binary;
+                _ = &text_encoding;
+                var contents_ptr: Schema.StringPointer = undefined;
+                _ = &contents_ptr;
+                if ((output_file.loader == .text)) {
+                    if (bun.strings.isAllASCII((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes)) {
+                        text_encoding = .latin1;
+                        contents_ptr = string_builder.appendCountZ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes);
+                    } else {
+                        text_encoding = .utf16;
+                        const utf16 = bun.handleOom(bun.strings.toUTF16AllocForReal(bun.default_allocator, (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes, false, false));
+                        defer {
+                        _ = bun.default_allocator.free(utf16);
+                        }
+                        contents_ptr = string_builder.appendCountZ(std.mem.sliceAsBytes(utf16));
+                    }
+                } else {
+                    contents_ptr = string_builder.appendCountZ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes);
+                    text_encoding = (switch (output_file.loader) {
 .js, .jsx, .ts, .tsx => (if (bun.strings.isAllASCII((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value).buffer.bytes)) .latin1 else .utf8),
 else => .binary,
-}), .module_format = (if (output_file.loader.isJavaScriptLike()) (switch (output_format) {
+});
+                }
+                var module = StandaloneCompiledModuleGraphFile{ .name = string_builder.fmtAppendCountZ("{s}{s}", .{ prefix, dest_path }), .loader = output_file.loader, .contents = contents_ptr, .encoding = text_encoding, .module_format = (if (output_file.loader.isJavaScriptLike()) (switch (output_format) {
 .cjs => .cjs,
 .esm => .esm,
 else => .none,

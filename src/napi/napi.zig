@@ -717,13 +717,14 @@ pub fn onDispatch(self: *ThreadSafeFunction) void {
                     is_first = false;
                     _ = self.dispatch_state.store(.pending, .seq_cst);
                 } else {
-                    _ = self.dispatch_state.store(.idle, .seq_cst);
-                    break;
+                    if ((self.dispatch_state.cmpxchgStrong(.running, .idle, .seq_cst, .seq_cst) == null)) {
+                        break;
+                    }
                 }
             }
     }
 
-pub fn isClosing(self: ThreadSafeFunction) bool {
+pub fn isClosing(self: *ThreadSafeFunction) bool {
             return (self.closing.load(.seq_cst) != .not_closing);
     }
 
@@ -906,11 +907,14 @@ pub fn enqueue(self: *ThreadSafeFunction, ctx: ?*anyopaque, block: bool) napi_st
     }
 
 pub fn scheduleDispatch(self: *ThreadSafeFunction) void {
+            if (((self.closing.load(.seq_cst) == .closed) or self.finalized.load(.seq_cst))) {
+                return;
+            }
             switch (self.dispatch_state.swap(.pending, .seq_cst)) {
 .idle => {
 const vm_pair = self.env.get().toJS().tryBunVM();
             if (((vm_pair[1] == .main) and vm_pair[0].isShuttingDown())) {
-                _ = vm_pair[0].rareData().pushCleanupHook(vm_pair[0].global, self, runDispatchAsCleanupHook);
+                return;
             } else {
                 _ = self.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(self));
             }
@@ -1048,7 +1052,7 @@ pub fn release(self: *ThreadSafeFunction, mode: napi_threadsafe_function_release
                     }
                     _ = self.scheduleDispatch();
                 } else {
-                    if ((prev_remaining == 1)) {
+                    if ((((prev_remaining == 1) and (self.closing.load(.seq_cst) != .closed)) and (!self.has_queued_finalizer))) {
                         _ = self.scheduleDispatch();
                     }
                 }
@@ -1519,7 +1523,7 @@ pub extern "c" fn _ZN2v85Array3NewENS_5LocalINS_7ContextEEEmNSt3__18functionIFNS
 
 pub extern "c" fn _ZN2v85Array3NewENS_5LocalINS_7ContextEEEmSt8functionIFNS_10MaybeLocalINS_5ValueEEEvEE() callconv(.c) *anyopaque;
 })));
-const napi_functions_to_export = .{ napi_acquire_threadsafe_function, napi_add_async_cleanup_hook, napi_add_env_cleanup_hook, napi_add_finalizer, napi_adjust_external_memory, napi_async_destroy, napi_async_init, napi_call_function, napi_call_threadsafe_function, napi_cancel_async_work, napi_check_object_type_tag, napi_close_callback_scope, napi_close_escapable_handle_scope, napi_close_handle_scope, napi_coerce_to_bool, napi_coerce_to_number, napi_coerce_to_object, napi_create_array, napi_create_array_with_length, napi_create_arraybuffer, napi_create_async_work, napi_create_bigint_int64, napi_create_bigint_uint64, napi_create_bigint_words, napi_create_buffer, napi_create_buffer_copy, napi_create_dataview, napi_create_date, napi_create_double, napi_create_error, napi_create_external, napi_create_external_arraybuffer, napi_create_external_buffer, napi_create_int32, napi_create_int64, napi_create_object, napi_create_promise, napi_create_range_error, napi_create_reference, napi_create_string_latin1, napi_create_string_utf16, napi_create_string_utf8, napi_create_symbol, napi_create_threadsafe_function, napi_create_type_error, napi_create_typedarray, napi_create_uint32, napi_define_class, napi_define_properties, napi_delete_async_work, napi_delete_element, napi_delete_reference, napi_detach_arraybuffer, napi_escape_handle, napi_fatal_error, napi_fatal_exception, napi_get_all_property_names, napi_get_and_clear_last_exception, napi_get_array_length, napi_get_arraybuffer_info, napi_get_boolean, napi_get_buffer_info, napi_get_cb_info, napi_get_dataview_info, napi_get_date_value, napi_get_element, napi_get_global, napi_get_instance_data, napi_get_last_error_info, napi_get_new_target, napi_get_node_version, napi_get_null, napi_get_prototype, napi_get_reference_value, napi_get_threadsafe_function_context, napi_get_typedarray_info, napi_get_undefined, napi_get_uv_event_loop, napi_get_value_bigint_int64, napi_get_value_bigint_uint64, napi_get_value_bigint_words, napi_get_value_bool, napi_get_value_double, napi_get_value_external, napi_get_value_int32, napi_get_value_int64, napi_get_value_string_latin1, napi_get_value_string_utf16, napi_get_value_string_utf8, napi_get_value_uint32, napi_get_version, napi_has_element, napi_instanceof, napi_is_array, napi_is_arraybuffer, napi_is_buffer, napi_is_dataview, napi_is_date, napi_is_detached_arraybuffer, napi_is_error, napi_is_exception_pending, napi_is_promise, napi_is_typedarray, napi_make_callback, napi_new_instance, napi_open_callback_scope, napi_open_escapable_handle_scope, napi_open_handle_scope, napi_queue_async_work, napi_ref_threadsafe_function, napi_reference_ref, napi_reference_unref, napi_reject_deferred, napi_release_threadsafe_function, napi_remove_async_cleanup_hook, napi_remove_env_cleanup_hook, napi_remove_wrap, napi_resolve_deferred, napi_run_script, napi_set_element, napi_set_instance_data, napi_strict_equals, napi_throw, napi_throw_error, napi_throw_range_error, napi_throw_type_error, napi_type_tag_object, napi_typeof, napi_unref_threadsafe_function, napi_unwrap, napi_wrap, node_api_create_syntax_error, node_api_symbol_for, node_api_throw_syntax_error, node_api_create_external_string_latin1, node_api_create_external_string_utf16, node_api_set_prototype };
+const napi_functions_to_export = .{ napi_acquire_threadsafe_function, napi_add_async_cleanup_hook, napi_add_env_cleanup_hook, napi_add_finalizer, napi_adjust_external_memory, napi_async_destroy, napi_async_init, napi_call_function, napi_call_threadsafe_function, napi_cancel_async_work, napi_check_object_type_tag, napi_close_callback_scope, napi_close_escapable_handle_scope, napi_close_handle_scope, napi_coerce_to_bool, napi_coerce_to_number, napi_coerce_to_object, napi_create_array, napi_create_array_with_length, napi_create_arraybuffer, napi_create_async_work, napi_create_bigint_int64, napi_create_bigint_uint64, napi_create_bigint_words, napi_create_buffer, napi_create_buffer_copy, napi_create_dataview, napi_create_date, napi_create_double, napi_create_error, napi_create_external, napi_create_external_arraybuffer, napi_create_external_buffer, napi_create_int32, napi_create_int64, napi_create_object, napi_create_promise, napi_create_range_error, napi_create_reference, napi_create_string_latin1, napi_create_string_utf16, napi_create_string_utf8, napi_create_symbol, napi_create_threadsafe_function, napi_create_type_error, napi_create_typedarray, napi_create_uint32, napi_define_class, napi_define_properties, napi_delete_async_work, napi_delete_element, napi_delete_reference, napi_detach_arraybuffer, napi_escape_handle, napi_fatal_error, napi_fatal_exception, napi_get_all_property_names, napi_get_and_clear_last_exception, napi_get_array_length, napi_get_arraybuffer_info, napi_get_boolean, napi_get_buffer_info, napi_get_cb_info, napi_get_dataview_info, napi_get_date_value, napi_get_element, napi_get_global, napi_get_instance_data, napi_get_last_error_info, napi_get_new_target, napi_get_node_version, napi_get_null, napi_get_prototype, napi_get_reference_value, napi_get_threadsafe_function_context, napi_get_typedarray_info, napi_get_undefined, napi_get_uv_event_loop, napi_get_value_bigint_int64, napi_get_value_bigint_uint64, napi_get_value_bigint_words, napi_get_value_bool, napi_get_value_double, napi_get_value_external, napi_get_value_int32, napi_get_value_int64, napi_get_value_string_latin1, napi_get_value_string_utf16, napi_get_value_string_utf8, napi_get_value_uint32, napi_get_version, napi_has_element, napi_instanceof, napi_is_array, napi_is_arraybuffer, napi_is_buffer, napi_is_dataview, napi_is_date, napi_is_detached_arraybuffer, napi_is_error, napi_is_exception_pending, napi_is_promise, napi_is_typedarray, napi_make_callback, napi_new_instance, napi_open_callback_scope, napi_open_escapable_handle_scope, napi_open_handle_scope, napi_queue_async_work, napi_ref_threadsafe_function, napi_reference_ref, napi_reference_unref, napi_reject_deferred, napi_release_threadsafe_function, napi_remove_async_cleanup_hook, napi_remove_env_cleanup_hook, napi_remove_wrap, napi_resolve_deferred, napi_run_script, napi_set_element, napi_set_instance_data, napi_strict_equals, napi_throw, napi_throw_error, napi_throw_range_error, napi_throw_type_error, napi_type_tag_object, napi_typeof, napi_unref_threadsafe_function, napi_unwrap, napi_wrap, node_api_create_syntax_error, node_api_symbol_for, node_api_throw_syntax_error, node_api_create_external_string_latin1, node_api_create_external_string_utf16, node_api_set_prototype, node_api_create_object_with_properties };
 const uv_functions_to_export = (if (bun.Environment.isPosix) struct {
 
 pub extern "c" fn uv_accept() callconv(.c) void;
@@ -3187,6 +3191,8 @@ extern "c" fn node_api_create_external_string_latin1(a0: napi_env, a1: [*:0]u8, 
 extern "c" fn node_api_create_external_string_utf16(a0: napi_env, a1: [*:0]u16, a2: usize, a3: napi_finalize, a4: ?*anyopaque, a5: *JSValue, a6: *bool) callconv(.c) napi_status;
 
 extern "c" fn node_api_set_prototype(a0: napi_env, a1: napi_value, a2: napi_value) callconv(.c) napi_status;
+
+extern "c" fn node_api_create_object_with_properties(a0: napi_env, a1: napi_value, a2: [*c]const napi_value, a3: [*c]const napi_value, a4: usize, a5: *napi_value) callconv(.c) napi_status;
 
 pub export fn napi_create_async_work(env_: napi_env, _: napi_value, _: [*:0]const u8, execute_: ?napi_async_execute_callback, complete: ?napi_async_complete_callback, data: ?*anyopaque, result_: ?*NapiAsyncWorkPtr) callconv(.c) napi_status {
         _ = log("napi_create_async_work", .{});

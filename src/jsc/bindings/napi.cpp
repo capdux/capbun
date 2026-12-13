@@ -2681,7 +2681,7 @@ extern "C" napi_status napi_get_value_double(napi_env env, napi_value value,
 
 extern "C" napi_status napi_get_value_int32(napi_env env, napi_value value, int32_t* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, result);
     NAPI_CHECK_ARG(env, value);
@@ -2689,7 +2689,7 @@ extern "C" napi_status napi_get_value_int32(napi_env env, napi_value value, int3
     NAPI_RETURN_EARLY_IF_FALSE(env, jsValue.isNumber(), napi_number_expected);
 
     *result = jsValue.isInt32() ? jsValue.asInt32() : JSC::toInt32(jsValue.asDouble());
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_get_value_uint32(napi_env env, napi_value value, uint32_t* result)
@@ -2909,7 +2909,7 @@ extern "C" napi_status napi_delete_element(napi_env env, napi_value objectValue,
 
 extern "C" napi_status napi_create_object(napi_env env, napi_value* result)
 {
-    NAPI_PREAMBLE(env);
+    NAPI_PREAMBLE_NO_THROW_SCOPE(env);
     NAPI_CHECK_ENV_NOT_IN_GC(env);
     NAPI_CHECK_ARG(env, result);
 
@@ -2921,7 +2921,7 @@ extern "C" napi_status napi_create_object(napi_env env, napi_value* result)
     *result = toNapi(value, globalObject);
     JSC::EnsureStillAliveScope ensureStillAlive(value);
 
-    NAPI_RETURN_SUCCESS(env);
+    return napi_set_last_error(env, napi_ok);
 }
 
 extern "C" napi_status napi_create_external(napi_env env, void* data,
@@ -3636,6 +3636,56 @@ extern "C" napi_status node_api_set_prototype(napi_env env, napi_value object, n
     bool success = jsObject->setPrototype(JSC::getVM(globalObject), globalObject, proto, true);
     NAPI_RETURN_IF_EXCEPTION(env);
     NAPI_RETURN_EARLY_IF_FALSE(env, success, napi_generic_failure);
+    NAPI_RETURN_SUCCESS(env);
+}
+
+extern "C" napi_status node_api_create_object_with_properties(napi_env env,
+    napi_value prototype_or_null,
+    const napi_value* property_names,
+    const napi_value* property_values,
+    size_t property_count,
+    napi_value* result)
+{
+    NAPI_PREAMBLE(env);
+    NAPI_CHECK_ENV_NOT_IN_GC(env);
+    NAPI_CHECK_ARG(env, result);
+    NAPI_RETURN_EARLY_IF_FALSE(env,
+        property_count == 0 || (property_names != nullptr && property_values != nullptr),
+        napi_invalid_arg);
+
+    JSC::JSValue proto = prototype_or_null != nullptr ? toJS(prototype_or_null) : JSC::jsNull();
+    NAPI_RETURN_EARLY_IF_FALSE(env, proto.isObject() || proto.isNull(), napi_invalid_arg);
+
+    Zig::GlobalObject* globalObject = toJS(env);
+    JSC::VM& vm = JSC::getVM(globalObject);
+
+    JSC::JSObject* jsObject = JSC::constructEmptyObject(globalObject);
+    {
+        bool success = jsObject->setPrototype(vm, globalObject, proto, true);
+        NAPI_RETURN_IF_EXCEPTION(env);
+        NAPI_RETURN_EARLY_IF_FALSE(env, success, napi_generic_failure);
+    }
+
+    for (size_t i = 0; i < property_count; i++) {
+        NAPI_CHECK_ARG(env, property_names[i]);
+        NAPI_CHECK_ARG(env, property_values[i]);
+
+        JSC::JSValue nameValue = toJS(property_names[i]);
+        JSC::JSValue propValue = toJS(property_values[i]);
+        NAPI_RETURN_EARLY_IF_FALSE(env, !nameValue.isEmpty() && !propValue.isEmpty(), napi_invalid_arg);
+        NAPI_RETURN_EARLY_IF_FALSE(env, nameValue.isString() || nameValue.isSymbol(), napi_name_expected);
+
+        JSC::Identifier propertyName = nameValue.toPropertyKey(globalObject);
+        NAPI_RETURN_IF_EXCEPTION(env);
+
+        JSC::PropertyDescriptor descriptor(propValue, 0);
+        bool defined = jsObject->methodTable()->defineOwnProperty(jsObject, globalObject, propertyName, descriptor, false);
+        NAPI_RETURN_IF_EXCEPTION(env);
+        NAPI_RETURN_EARLY_IF_FALSE(env, defined, napi_generic_failure);
+    }
+
+    *result = toNapi(JSC::JSValue(jsObject), globalObject);
+    JSC::EnsureStillAliveScope ensureStillAlive(jsObject);
     NAPI_RETURN_SUCCESS(env);
 }
 

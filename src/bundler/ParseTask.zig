@@ -45,21 +45,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -747,14 +749,35 @@ var trace = bun.perf.trace("Bundler.ParseXML");
         return JSAst.init((try js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, (&temp_log), root, source, "")).?);
 },
 .text => {
-const root = Expr.init(E.String, E.String{ .data = source.contents }, Logger.Loc{ .start = 0 });
+if ((transpiler.options.compile and (transpiler.options.target != .browser))) {
+            const embedded_path = ((std.fmt.allocPrint(allocator, "{f}A{d:0>8}", .{ bun.fmt.hexIntLower(unique_key_prefix), source.index.get() })) catch unreachable);
+            unique_key_for_additional_file.* = .{ .key = embedded_path, .content_hash = ContentHasher.run(source.contents) };
+            const import_path = Expr.init(E.String, E.String{ .data = embedded_path }, Logger.Loc{ .start = 0 });
+            var args_arr = ((allocator.alloc(Expr, 1)) catch unreachable);
+            _ = &args_arr;
+            args_arr[cp_cast_int(usize, 0)] = import_path;
+            const args = BabyList(Expr).fromOwnedSlice(args_arr);
+            if ((transpiler.options.output_format == .cjs)) {
+                var syms = ((Symbol.List.initCapacity(allocator, 1)) catch unreachable);
+                _ = &syms;
+                _ = syms.appendAssumeCapacity(Symbol{ .kind = .unbound, .original_name = "require" });
+                const require_ident = Expr.init(E.Identifier, E.Identifier{ .ref = Ref.init(0, source.index.get(), false) }, Logger.Loc{ .start = 0 });
+                const root = Expr.init(E.Call, E.Call{ .target = require_ident, .args = args }, Logger.Loc{ .start = 0 });
+                return JSAst.init((try js_parser.newLazyExportASTImpl(allocator, transpiler.options.define, opts, log, root, source, "", syms)).?);
+            }
+            const import_meta = Expr.init(E.ImportMeta, std.mem.zeroes(E.ImportMeta), Logger.Loc{ .start = 0 });
+            const require_ref = Expr.init(E.Dot, E.Dot{ .target = import_meta, .name = "require", .name_loc = Logger.Loc{ .start = 0 } }, Logger.Loc{ .start = 0 });
+            const root = Expr.init(E.Call, E.Call{ .target = require_ref, .args = args }, Logger.Loc{ .start = 0 });
+            return JSAst.init((try js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, log, root, source, "")).?);
+        }
+        const root = Expr.init(E.String, E.String{ .data = source.contents }, Logger.Loc{ .start = 0 });
         var ast = JSAst.init((try js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, log, root, source, "")).?);
         _ = &ast;
         _ = ast.addUrlForCss(allocator, source, "text/plain", null, transpiler.options.compile_to_standalone_html);
         return ast;
 },
 .md => {
-const html = (blk_catch_3: { break :blk_catch_3 ((bun.md.renderToHtml(source.contents, allocator)) catch |__ce_3| { _ = &__ce_3; if (log.addError(source, Logger.Loc.Empty, "Failed to render markdown to HTML")) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+const html = (blk_catch_6: { break :blk_catch_6 ((bun.md.renderToHtml(source.contents, allocator)) catch |__ce_6| { _ = &__ce_6; if (log.addError(source, Logger.Loc.Empty, "Failed to render markdown to HTML")) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         return error.ParserError; }); });
         const root = Expr.init(E.String, E.String{ .data = html }, Logger.Loc{ .start = 0 });
         var ast = JSAst.init((try js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, log, root, source, "")).?);
@@ -942,12 +965,12 @@ file_path.* = Fs.Path.init(path);
             break :brk .{ .contents = ((NodeFallbackModules.contentsFromPath(file_path.text)) orelse ("")), .fd = bun.invalid_fd };
 };
         }
-        break :brk (blk_catch_12: { break :blk_catch_12 ((resolver.caches.fs.readFileWithAllocator((if (loader.shouldCopyForBundling()) bun.default_allocator else allocator), transpiler.fs, file_path.text, task.contents_or_fd.fd.dir, false, contents.file.unwrapValid())) catch |e| { _ = &e; const source = (&Logger.Source.initEmptyFile(((log.msgs.allocator.dupe(u8, file_path.text)) catch unreachable)));
+        break :brk (blk_catch_15: { break :blk_catch_15 ((resolver.caches.fs.readFileWithAllocator((if (loader.shouldCopyForBundling()) bun.default_allocator else allocator), transpiler.fs, file_path.text, task.contents_or_fd.fd.dir, false, contents.file.unwrapValid())) catch |e| { _ = &e; const source = (&Logger.Source.initEmptyFile(((log.msgs.allocator.dupe(u8, file_path.text)) catch unreachable)));
         if (((e == error.ENOENT) or (e == error.FileNotFound))) {
-            if (log.addErrorFmt(source, Logger.Loc.Empty, allocator, "File not found {f}", .{ bun.fmt.quote(file_path.text) })) |_| {} else |__ce_14| { _ = &__ce_14;  }
+            if (log.addErrorFmt(source, Logger.Loc.Empty, allocator, "File not found {f}", .{ bun.fmt.quote(file_path.text) })) |_| {} else |__ce_17| { _ = &__ce_17;  }
             return error.FileNotFound;
         } else {
-            if (log.addErrorFmt(source, Logger.Loc.Empty, allocator, "{s} reading file: {f}", .{ @errorName(e), bun.fmt.quote(file_path.text) })) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            if (log.addErrorFmt(source, Logger.Loc.Empty, allocator, "{s} reading file: {f}", .{ @errorName(e), bun.fmt.quote(file_path.text) })) |_| {} else |__ce_18| { _ = &__ce_18;  }
         }
         return e; }); });
 },
@@ -1097,7 +1120,7 @@ else => (switch (use_directive) {
             task.side_effects = .no_side_effects__empty_ast;
         }
         step.* = .resolve;
-        return .{ .ast = ast, .source = source.*, .log = log.*, .use_directive = use_directive, .unique_key_for_additional_file = unique_key_for_additional_file.key, .side_effects = task.side_effects, .loader = loader, .package_name = task.package_name, .content_hash_for_additional_file = (if (loader.shouldCopyForBundling()) unique_key_for_additional_file.content_hash else 0) };
+        return .{ .ast = ast, .source = source.*, .log = log.*, .use_directive = use_directive, .unique_key_for_additional_file = unique_key_for_additional_file.key, .side_effects = task.side_effects, .loader = loader, .package_name = task.package_name, .content_hash_for_additional_file = (if ((loader.shouldCopyForBundling() or (unique_key_for_additional_file.key.len > 0))) unique_key_for_additional_file.content_hash else 0) };
 }
 
 pub fn ParseTask_runFromThreadPool(client: *ParseTask) void {
@@ -1124,7 +1147,7 @@ pub fn ParseTask_runFromThreadPool(client: *ParseTask) void {
         if ((client.stage == .needs_source_code)) {
             var maybe_entry: ?CacheEntry = null;
             _ = &maybe_entry;
-            const entry_res = (blk_catch_16: { break :blk_catch_16 ((getSourceCode(client, worker, (&log))) catch |e| { _ = &e; break :blk_catch_16 @as(CacheEntry, blk_err: {
+            const entry_res = (blk_catch_19: { break :blk_catch_19 ((getSourceCode(client, worker, (&log))) catch |e| { _ = &e; break :blk_catch_19 @as(CacheEntry, blk_err: {
             value = .{ .@"err" = .{ .@"err" = e, .step = step, .log = log, .source_index = client.source_index, .target = client.known_target } };
             done = true;
             break :blk_err undefined;
@@ -1148,7 +1171,7 @@ pub fn ParseTask_runFromThreadPool(client: *ParseTask) void {
         }
         if ((!done)) {
             var maybe_ast: ?ResultSuccess = blk: {
-            const ast = (blk_catch_17: { break :blk_catch_17 ((runWithSourceCode(client, worker, (&step), (&log), (&client.stage.needs_parse))) catch |e| { _ = &e; if ((e == error.EmptyAST)) {
+            const ast = (blk_catch_20: { break :blk_catch_20 ((runWithSourceCode(client, worker, (&step), (&log), (&client.stage.needs_parse))) catch |e| { _ = &e; if ((e == error.EmptyAST)) {
                 _ = log.deinit();
                 value = .{ .empty = .{ .source_index = client.source_index } };
                 break :blk null;
