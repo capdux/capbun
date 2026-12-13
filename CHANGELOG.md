@@ -3038,3 +3038,6 @@
 - `src/bundler/{ParseTask,bundle_v2}.{cp,zig}`, `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`, `src/runtime/node/node_fs.{cp,zig}`, `src/jsc/ModuleLoader.{cp,zig}`, `src/jsc/bindings/ModuleLoader.cpp`: 实现 `--compile` 下 `.text` 模块独立嵌入（`utf16` 编码、`.cjs` `require()`/`.esm` `import.meta.require()`、同路径去重、`readFileSync` 对齐 UTF-8 解码与 `.export_default_object`）。
 - `src/napi/{napi.{cp,zig},js_native_api.h}`, `src/jsc/bindings/napi.cpp`, `src/symbols.{txt,dyn,def}`: 修复 `napi_get_value_int32`/`napi_create_object` 异常门禁、`ThreadSafeFunction` `onDispatch` CAS / `isClosing(*_)` / `scheduleDispatch` 关机守卫 / `release` 守卫，并实现导出 `node_api_create_object_with_properties`。
 - `test/stats.md`: 补录 `bunshell.test.ts` (464 pass, 3 skip, 83 todo, 0 fail) 与更新 `SESSION.md`/`DEVLOG.md`。
+
+## 2026-12-14 Batch 1877
+- `src/jsc/bindings/napi.cpp`: 在 7 处 ungated N-API 函数中使用 `JSC::DeferTraps deferTraps(vm);` 保留挂起异常并延迟终止交付，`pending-exception gate` 6/6 全绿。

@@ -36,6 +36,7 @@
 #include <JavaScriptCore/ClassInfo.h>
 #include <JavaScriptCore/CodeBlock.h>
 #include <JavaScriptCore/Completion.h>
+#include <JavaScriptCore/DeferTermination.h>
 #include <JavaScriptCore/Error.h>
 #include <JavaScriptCore/ErrorInstance.h>
 #include <JavaScriptCore/Exception.h>
@@ -1430,6 +1431,7 @@ extern "C" JSC::EncodedJSValue Napi__createArrayWithLength(Zig::GlobalObject* gl
         }
     }
 
+    JSC::DeferTraps deferTraps(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSC::JSArray* array = JSC::constructEmptyArray(globalObject, nullptr, len);
     if (scope.exception()) [[unlikely]] {
@@ -1469,6 +1471,7 @@ extern "C" JSC::EncodedJSValue Napi__createStringUTF8(Zig::GlobalObject* globalO
         }
     }
 
+    JSC::DeferTraps deferTraps(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
     WTF::String str = len == 0 ? WTF::String() : WTF::String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const Latin1Character*>(ptr), len });
     JSC::JSString* jsStr = str.isEmpty() ? JSC::jsEmptyString(vm) : JSC::jsString(vm, str);
@@ -1506,6 +1509,7 @@ extern "C" JSC::EncodedJSValue Napi__createStringUTF16(Zig::GlobalObject* global
         }
     }
 
+    JSC::DeferTraps deferTraps(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
     WTF::String str = len == 0 ? WTF::String() : WTF::String(std::span { ptr, len });
     JSC::JSString* jsStr = str.isEmpty() ? JSC::jsEmptyString(vm) : JSC::jsString(vm, str);
@@ -2760,6 +2764,7 @@ napi_status napi_get_value_string_any_encoding(napi_env env, napi_value napiValu
 
     Zig::GlobalObject* globalObject = toJS(env);
     auto& vm = env->vm();
+    JSC::DeferTraps deferTraps(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto* prevException = scope.exception();
     JSString* jsString = asString(jsValue);
@@ -3214,6 +3219,7 @@ extern "C" napi_status napi_create_bigint_uint64(napi_env env, uint64_t value, n
     NAPI_CHECK_ARG(env, result);
     auto* globalObject = toJS(env);
     auto& vm = env->vm();
+    JSC::DeferTraps deferTraps(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto* prevException = scope.exception();
     auto* bigint = JSBigInt::createFrom(globalObject, value);
@@ -3232,6 +3238,7 @@ extern "C" napi_status napi_create_bigint_int64(napi_env env, int64_t value, nap
     NAPI_CHECK_ARG(env, result);
     auto* globalObject = toJS(env);
     auto& vm = env->vm();
+    JSC::DeferTraps deferTraps(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto* prevException = scope.exception();
     auto* bigint = JSBigInt::createFrom(globalObject, value);
@@ -3287,6 +3294,7 @@ extern "C" napi_status napi_create_symbol(napi_env env, napi_value description,
         JSC::JSValue descriptionValue = toJS(description);
         NAPI_RETURN_EARLY_IF_FALSE(env, descriptionValue.isString(), napi_string_expected);
 
+        JSC::DeferTraps deferTraps(vm);
         auto scope = DECLARE_THROW_SCOPE(vm);
         auto* prevException = scope.exception();
         WTF::String descriptionString = descriptionValue.getString(globalObject);
