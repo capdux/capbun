@@ -148,18 +148,21 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8) !void {
             }
         }
         while (scanner.dirs_to_scan.readItem()) |entry| {
-            _ = bun.assert(entry.relative_dir.isValid());
             if ((!bun.Environment.isWindows)) {
-                const dir = entry.relative_dir.stdDir();
                 const parts2: [2][]const u8 = .{ entry.dir_path, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).slice() };
                 var path2 = ((scanner.fs.absBufChecked((&parts2), scanner.open_dir_buf[0..(scanner.open_dir_buf.len - 1)])) orelse continue);
                 _ = &path2;
                 scanner.open_dir_buf[cp_cast_int(usize, path2.len)] = 0;
-                const pathZ = scanner.open_dir_buf[(path2.len - (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).slice().len)..path2.len :0];
-                var child_dir = (blk_catch_0: { break :blk_catch_0 ((bun.openDir(dir, pathZ)) catch |__ce_0| { _ = &__ce_0; continue; }); });
+                const full_pathZ = scanner.open_dir_buf[0..path2.len :0];
+                var child_dir = (blk_catch_0: { break :blk_catch_0 ((bun.openDir(std.fs.cwd(), full_pathZ)) catch |__ce_0| { _ = &__ce_0; continue; }); });
                 _ = &child_dir;
-                path2 = (blk_catch_1: { break :blk_catch_1 ((scanner.fs.dirname_store.append(PathSlice, path2)) catch |e| { _ = &e; _ = child_dir.close();
-                return e; }); });
+                defer {
+                _ = child_dir.close();
+                }
+                defer {
+                _ = child_dir.close();
+                }
+                path2 = (blk_catch_1: { break :blk_catch_1 ((scanner.fs.dirname_store.append(PathSlice, path2)) catch |e| { _ = &e; return e; }); });
                 _ = FileSystem.setMaxFd(child_dir.fd);
                 if (scanner.readDirWithName(path2, child_dir)) |_| {} else |__ce_2| { _ = &__ce_2; return error.OutOfMemory; }
             } else {
@@ -167,15 +170,17 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8) !void {
                 const path2 = ((scanner.fs.absBufChecked((&parts2), (&scanner.open_dir_buf))) orelse continue);
                 var child_dir = (blk_catch_3: { break :blk_catch_3 ((bun.openDirNoRenamingOrDeletingWindows(bun.invalid_fd, path2)) catch |__ce_3| { _ = &__ce_3; continue; }); });
                 _ = &child_dir;
-                const appended_path = (blk_catch_4: { break :blk_catch_4 ((scanner.fs.dirname_store.append(PathSlice, path2)) catch |e| { _ = &e; _ = child_dir.close();
-                return e; }); });
+                defer {
+                _ = child_dir.close();
+                }
+                const appended_path = (blk_catch_4: { break :blk_catch_4 ((scanner.fs.dirname_store.append(PathSlice, path2)) catch |e| { _ = &e; return e; }); });
                 if (scanner.readDirWithName(appended_path, child_dir)) |_| {} else |__ce_5| { _ = &__ce_5; return error.OutOfMemory; }
             }
         }
 }
 
 pub fn readDirWithName(scanner: *Scanner, name: []const u8, handle: ?std.fs.Dir) !*FileSystem.RealFS.EntriesOption {
-        return try scanner.fs.fs.readDirectoryWithIterator(name, handle, 0, true, *Scanner, scanner);
+        return try scanner.fs.fs.readDirectoryWithIterator(name, handle, 0, false, *Scanner, scanner);
 }
 
 pub fn couldBeTestFile(scanner: *Scanner, name: []const u8, comptime needs_test_suffix: bool) bool {

@@ -878,10 +878,13 @@ pub fn githubActionWriter(writer: *std.Io.Writer, text: string): ! {
         if (i := strings.indexOfNewlineOrNonASCIIOrANSI(text, offset as u32)) {
             const byte = text[i];
             if (byte > 0x7F) {
-                offset += @max(strings.wtf8ByteSequenceLength(byte), 1);
+                const seq_len = @max(strings.wtf8ByteSequenceLength(byte), 1);
+                const char_end = @min(i + seq_len, end);
+                writer.writeAll(text[offset..char_end])?;
+                offset = char_end;
                 continue;
             }
-            if (i > 0) {
+            if (i > offset) {
                 writer.writeAll(text[offset..i])?;
             }
             let n: usize = 1;
@@ -908,6 +911,64 @@ pub fn githubActionWriter(writer: *std.Io.Writer, text: string): ! {
             break;
         }
     }
+}
+
+pub fn githubActionPropertyWriter(writer: *std.Io.Writer, text: string): ! {
+    let buf: [2048]u8 = undefined;
+    let fbs = std.io.fixedBufferStream(&buf);
+    let tmp_writer = fbs.writer();
+    let offset: usize = 0;
+    const end = text.len;
+    while (offset < end) {
+        const c = text[offset];
+        switch (c) {
+            '%' => {
+                writer.writeAll("%25")?;
+                offset += 1;
+            },
+            ':' => {
+                writer.writeAll("%3A")?;
+                offset += 1;
+            },
+            ',' => {
+                writer.writeAll("%2C")?;
+                offset += 1;
+            },
+            '\r' => {
+                if (offset + 1 < end && text[offset + 1] == '\n') {
+                    writer.writeAll("%0A")?;
+                    offset += 2;
+                } else {
+                    writer.writeAll("%0D")?;
+                    offset += 1;
+                }
+            },
+            '\n' => {
+                writer.writeAll("%0A")?;
+                offset += 1;
+            },
+            0x1b => {
+                if (offset + 1 < end && text[offset + 1] == '[') {
+                    let n: usize = 2;
+                    if (offset + 2 < end) {
+                        const rem_ = text[(offset + 2)..@min(offset + 5, end)];
+                        if (j := strings.indexOfChar(rem_, 'm')) {
+                            n += j + 1;
+                        }
+                    }
+                    offset += n;
+                } else {
+                    writer.writeByte(c)?;
+                    offset += 1;
+                }
+            },
+            else => {
+                writer.writeByte(c)?;
+                offset += 1;
+            },
+        }
+    }
+    * = tmp_writer;
 }
 
 pub struct GithubActionFormatter {

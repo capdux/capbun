@@ -1725,3 +1725,8 @@
   - **`test/cli/run/` 收敛**：`preload-test.test.js`（**8/3/0**）、`tsconfig-override.test.ts`（**8/0**）、`env.test.ts`（**107/2/2/1**，仅余预编译 WebKit `JSCConfig::disableEnvironmentOptions` 缺失）、`transpiler-cache.test.ts`（**23/1**，修复 `Define` 哈希键、`has_loaded` 与空 sourcemap）。
   - **`test/js/bun/yaml/` (2813/2/18/24)**：修复 `YAMLObject.cp` `"root"` 保留名冲突与计数器双自增（6 项 `stringify` 全绿），以及 `yaml.cp` `FRK4`、`---`/`...`、锚点路由与流式缩进（11 项解析转绿）。
   - **第三节扫测全绿**：`cookie/`（171/0）、`cookie.test.js`（101/18/0）、`color.test.ts`（1023/0）、`run_command.test.ts`（33/3/0）。
+- **[2026-12-14 21:20] Batch 1926–1932 里程碑（`jest-extended`/`test-changed`/`snapshot` 全绿 0-fail + `mock-fn`/`bun-test` 收敛）**：
+  - **用户指令 <-> 主智能体回应审计**：完成 `Batch 1926R–1932R` 对 `test/cli/test/` 与 `test/js/bun/test/` 全目录扫测及定向定位；`agy-comm.service` `unacked` 为 `[]`。
+  - **`test-changed.test.ts` (21/0) & `jest-extended.test.js` (58/0)**：移除 `process.cp` `SignalForwardingGuard.~init()` 中的 `crash_handler.resetOnPosix()` 根除 `bun.spawnSync` 后 `node:vm` 超时 `0x0` 段错误；`toBeArrayOfSize.cp` 改用 `f64` 长度对比。
+  - **`mock-fn.test.js` (96/4)**：`toHaveBeenCalledTimes.cp` 改 `u32`；`JSMockFunction.cpp` + `jest.cp` 补齐 `JSMock__jsResetAllMocks` 并拦截 `WebAssemblyGCObjectType` 消除 core dump。
+  - **`test/cli/test/bun-test.test.ts` (102/1/6/6) & `parallel.test.ts` (37/1/9)**：`Scanner.cp` 改 `store_fd=false` 并 `defer close` 根除 277 fd 泄漏；`fmt.cp` + `VirtualMachine.cp` 补齐注解转义；`bun_test.cp` Worker 禁用钩子；`test_command.cp` 补齐 `BUN_TEST_WORKER_JUNIT` 与超长目录容错；`Coordinator.cp` `--dots` 失败显示文件头。

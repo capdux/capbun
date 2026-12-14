@@ -4507,7 +4507,9 @@ pub noinline fn printGithubAnnotation(exception: *ZigException)  {
     if (name.isEmpty() || name.eqlComptime("Error")) {
         writer.print("error", {}) catch {};
     } else {
-        writer.print("{f}", .{name.githubAction()}) catch {};
+        const name_slice = name.toUTF8(allocator);
+        defer name_slice.deinit();
+        bun.fmt.githubActionPropertyWriter(writer, name_slice.slice()) catch {};
     }
 
     if (!message.isEmpty()) {
@@ -4520,14 +4522,17 @@ pub noinline fn printGithubAnnotation(exception: *ZigException)  {
         while (i := strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) {
             cursor = i + 1;
             if (msg[i] == '\n') {
-                const first_line = bun.String.borrowUTF8(msg[0..i]);
-                writer.print(": {f}::", .{first_line.githubAction()}) catch {};
+                writer.writeAll(": ") catch {};
+                bun.fmt.githubActionPropertyWriter(writer, msg[0..i]) catch {};
+                writer.writeAll("::") catch {};
                 found_newline = true;
                 break;
             }
         }
         if (!found_newline) {
-            writer.print(": {f}::", .{message.githubAction()}) catch {};
+            writer.writeAll(": ") catch {};
+            bun.fmt.githubActionPropertyWriter(writer, msg) catch {};
+            writer.writeAll("::") catch {};
         }
 
         while (i := strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) {
@@ -4571,10 +4576,14 @@ pub noinline fn printGithubAnnotation(exception: *ZigException)  {
 
             // %0A = escaped newline
             if (has_name) {
+                writer.writeAll("%0A      at ") catch {};
+                let name_alloc = std.Io.Writer.Allocating.init(allocator);
+                defer name_alloc.deinit();
+                name_alloc.writer.print("{f}", .{frame.nameFormatter(false)}) catch {};
+                bun.fmt.githubActionWriter(writer, name_alloc.written()) catch {};
                 writer.print(
-                    "%0A      at {f} ({f})",
+                    " ({f})",
                     .{
-                        frame.nameFormatter(false),
                         frame.sourceURLFormatter(
                             file,
                             origin,

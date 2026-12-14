@@ -71,6 +71,10 @@ pub struct Run {
         b.options.prefer_offline_install = b.resolver.opts.prefer_offline_install;
         b.options.prefer_latest_install = b.resolver.opts.prefer_latest_install;
         b.resolver.env_loader = b.env;
+        if (b.resolver.opts.global_cache.isEnabled()) {
+            * = b.resolver.dir_cache.remove(b.fs.top_level_dir);
+            * = b.resolver.dir_cache.remove(strings.withoutTrailingSlash(b.fs.top_level_dir));
+        }
 
         b.options.minify_identifiers = ctx.bundler_options.minify_identifiers;
         b.options.minify_whitespace = ctx.bundler_options.minify_whitespace;
@@ -254,6 +258,10 @@ pub struct Run {
         b.options.prefer_offline_install = b.resolver.opts.prefer_offline_install;
         b.options.prefer_latest_install = b.resolver.opts.prefer_latest_install;
         b.resolver.env_loader = b.env;
+        if (b.resolver.opts.global_cache.isEnabled()) {
+            * = b.resolver.dir_cache.remove(b.fs.top_level_dir);
+            * = b.resolver.dir_cache.remove(strings.withoutTrailingSlash(b.fs.top_level_dir));
+        }
 
         b.options.minify_identifiers = ctx.bundler_options.minify_identifiers;
         b.options.minify_whitespace = ctx.bundler_options.minify_whitespace;

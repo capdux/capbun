@@ -80,6 +80,9 @@ pub struct js_fns {
         }
         const bunTestRoot = &bun.jsc.Jest.Jest.runner.?.bun_test_root;
         const vm = globalThis.bunVM();
+        if (!vm.isMainThread()) {
+            return globalThis.throw("Cannot use {f} in a Worker.", .{ cfg.signature });
+        }
         if (vm.is_in_preload && !cfg.allow_in_preload) {
             return globalThis.throw("Cannot use {f} during preload.", .{ cfg.signature });
         }

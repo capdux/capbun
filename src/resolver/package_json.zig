@@ -1002,7 +1002,7 @@ else => {
                     }
                 }
                 const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
-                const dependency_groups = (if ((include_dependencies == .main)) .{ DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional } else .{ DependencyGroup.dependencies, DependencyGroup.optional });
+                const dependency_groups = (if ((include_dependencies == .main)) .{ DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional, DependencyGroup.peer } else .{ DependencyGroup.dependencies, DependencyGroup.optional, DependencyGroup.peer });
                 var total_dependency_count: usize = 0;
                 _ = &total_dependency_count;
                 inline for (dependency_groups) |group| {

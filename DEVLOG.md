@@ -2339,3 +2339,7 @@
 1. **`PostgresListener` 保活与重连状态机**：`PostgresSQLConnection.cp` 新增 `is_externally_refd` 防止 `DataReadGuard`/`setStatus`/`updateRef` 清除 JS `conn.ref()`；`PostgresListener` 增加 `connectKeepAlive` 覆盖重连握手窗口、`didConnect` 独立追踪连接状态以保证 `sql.close()` 触发 `onclose`，并在握手期 `close()` 立即拒绝 `connectReject`。
 2. **CLI Run / Transpiler Cache / Env 收敛**：`VirtualMachine.loadPreloads` 先查 `HardcodedModule.Alias.get` 并格式化 `node:` 缺失报错，`reload` 在 `is_in_preload` 时延迟热重载并对删除的预加载文件转由 `log.print` 而非 `@panic`；`Define.hashForRuntimeTranspiler` 按键/字段异或哈希纳入 `RuntimeTranspilerCache` 键，消除 `--define`/`--drop` 禁用缓存与陈旧命中；`env_loader.cp` 使用 `O.NONBLOCK`、`NXIO` 容错与 UTF-8 BOM 剥离。
 3. **YAML 解析与序列化修复**：`YAMLObject.cp` 移除 `"root"` 保留名屏蔽并消除 `prop_names` 与 `nextUniqueAnchor` 的双自增；`yaml.cp` 修复 `scanPlainScalar` `.flow_in` 冒号终止、`NodeProps.setAnchor` 重复锚点检查、`parseBlockSequence` `---` 同行校验、`parseDocument` `document_end_line` 更新及 `.alias`/`.mapping_start`/`.mapping_value` 锚点路由。
+
+## [2026-12-14] Batch 1926–1932 关键技术攻关纪要
+1. **`bun.spawnSync` 误覆写 JSC `SIGSEGV` 处理器根除**：`SignalForwardingGuard.~init()` 析构时调用 `crash_handler.resetOnPosix()` 重新注册 Bun 的 `SIGSEGV` 处理器，覆盖了 JSC 用于 `node:vm` 超时 `hlt` trap 的信号链；移除该冗余重置后，`bun test --changed` 接 `node:vm` 热循环超时测试（21/21）恢复 0-fail。
+2. **Test Runner 与 Mock 收敛**：`Scanner.cp` 改为基于完整路径打开子目录并 `defer child_dir.close()` 配合 `store_fd=false`，消除 277 个目录 fd 泄漏；`JSMockFunction.cpp` 补充 `JSMock__jsResetAllMocks` 与 `WebAssemblyGCObjectType` 拦截消除 WasmGC `Structure` 转换断言崩溃；`toBeArrayOfSize.cp` 与 `toHaveBeenCalledTimes.cp` 消除 `i32` 截断溢出。

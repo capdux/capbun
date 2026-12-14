@@ -289,7 +289,7 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                     has_updated_this_run = true;
                 }
             }
-            if (((!has_network_error) and (task.response.metadata == null))) {
+            if ((((!manager.options.runtime_auto_install) and (!has_network_error)) and (task.response.metadata == null))) {
                 has_network_error = true;
                 const min = manager.options.min_simultaneous_requests;
                 const max = AsyncHTTP.max_simultaneous_requests.load(.monotonic);
@@ -385,7 +385,7 @@ else => error.PackageManifestHTTP5xx,
 },
 .extract => |extract| {
 _ = bun.debugAssert((!task.streaming_committed));
-            if (((!has_network_error) and (task.response.metadata == null))) {
+            if ((((!manager.options.runtime_auto_install) and (!has_network_error)) and (task.response.metadata == null))) {
                 has_network_error = true;
                 const min = manager.options.min_simultaneous_requests;
                 const max = AsyncHTTP.max_simultaneous_requests.load(.monotonic);

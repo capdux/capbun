@@ -1176,6 +1176,7 @@ pub fn initWithRuntimeOnce(
         preallocated_resolve_tasks: .init(bun.default_allocator),
         options: {
             max_concurrent_lifecycle_scripts: cli.concurrent_scripts ?? cpu_count * 2,
+            runtime_auto_install: true,
         },
         active_lifecycle_scripts: {
             context: manager,

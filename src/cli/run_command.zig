@@ -1010,6 +1010,8 @@ pub fn configureEnvForRun(ctx: Command.Context, this_transpiler: *transpiler.Tra
             this_transpiler.resolver.store_fd = store_root_fd;
             this_transpiler.resolver.opts.load_tsconfig_json = true;
             this_transpiler.options.load_tsconfig_json = true;
+            this_transpiler.resolver.opts.global_cache = ctx.debug.global_cache;
+            this_transpiler.options.global_cache = ctx.debug.global_cache;
             _ = this_transpiler.configureLinker();
             const root_dir_info_opt = (blk_catch_23: { break :blk_catch_23 ((this_transpiler.resolver.readDirInfo(this_transpiler.fs.top_level_dir)) catch |e| { _ = &e; if ((!log_errors)) {
                 return error.CouldntReadCurrentDirectory;

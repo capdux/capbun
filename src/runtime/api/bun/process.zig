@@ -347,7 +347,6 @@ pub fn __cp_deinit(self: *SignalForwardingGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             _ = Bun__unregisterSignalsForForwarding();
-            _ = bun.crash_handler.resetOnPosix();
     }
 };
 

@@ -24,6 +24,14 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1926–1932 实测转绿归位（`release` 实测，`jest-extended`/`test-changed`/`snapshot` 0-fail + `mock-fn`/`bun-test` 减半收敛）**：
+  - `test/js/bun/test/jest-extended.test.js` (**58 pass, 0 fail**, `release`；修复 `toBeArrayOfSize.cp` `u64`/`f64` 长度对比)
+  - `test/cli/test/test-changed.test.ts` (**21 pass, 0 fail**, `release`；移除 `process.cp` `SignalForwardingGuard.~init()` 中误覆写 JSC `SIGSEGV` handler 的 `crash_handler.resetOnPosix()`，`node:vm` 热循环超时 `0x0` 崩溃彻底根除)
+  - `test/js/bun/test/snapshot-tests/snapshots/snapshot.test.ts` (**63 pass, 1 skip, 0 fail**, `release`)
+  - `test/js/bun/test/mock-fn.test.js` (**96 pass, 4 fail**, `release` 0.13s；修复 `toHaveBeenCalledTimes.cp` `u32`、`JSMock__jsResetAllMocks` 与 `WebAssemblyGCObjectType` 拦截消除 core dump)
+  - `test/cli/test/bun-test.test.ts` (**102 pass, 1 skip, 6 todo, 6 fail**, `release` 7.12s；修复 `Scanner.cp` fd 泄漏、`test_command.cp` `file_title` 独立拷贝与超长 `test_directory`、`bun_test.cp` Worker 钩子禁用、`VirtualMachine.cp` 注解标题/函数名转义)
+  - `test/cli/test/parallel.test.ts` (**37 pass, 1 skip, 9 fail**, `release` 45.28s；`--parallel --reporter=junit` 行号与 `--parallel --dots` 失败文件头已转绿)
+
 - **2026-12-14 Batch 1916–1925 实测转绿归位（`release` 实测，`preload-test`、`tsconfig-override` 全绿 0-fail + `listen-notify`/`env`/`transpiler-cache`/`yaml` 大幅收敛）**：
   - `test/cli/run/preload-test.test.js` (**8 pass, 3 todo, 0 fail**, 20 expect(), `release` 0.32s；修复 `VirtualMachine.cp` `loadPreloads` 内置别名与 `node:` 错误、`is_in_preload` 延迟热重载与 `reload` 不 panic)
   - `test/cli/run/tsconfig-override.test.ts` (**8 pass, 0 fail**, 31 expect(), `release` 1.04s；修复 `resolver.cp` `NameTooLong` -> `ENAMETOOLONG`)

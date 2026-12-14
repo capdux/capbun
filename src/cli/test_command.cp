@@ -1876,6 +1876,12 @@ pub struct TestCommand {
             };
         }
 
+        if (ctx.test_options.test_worker) {
+            let empty_env_files: [0][]const u8 = undefined;
+            vm.transpiler.options.transform_options.env_files = empty_env_files[0..0];
+            vm.transpiler.options.env.disable_default_env_files = true;
+        }
+
         vm.transpiler.configureDefines()?;
 
         vm.loadExtraEnvAndSourceCodePrinter();
@@ -1917,6 +1923,9 @@ pub struct TestCommand {
         }
 
         if (ctx.test_options.test_worker) {
+            if (vm.transpiler.env.get("BUN_TEST_WORKER_JUNIT") != null) {
+                ctx.test_options.reporters.junit = true;
+            }
             // Worker mode: skip discovery; files arrive over stdin and
             // results go out over fd 3. Never returns.
             ParallelRunner.runAsWorker(reporter, vm, ctx)?;
@@ -2030,6 +2039,12 @@ pub struct TestCommand {
 
             const dir_to_scan = brk: {
                 if (ctx.debug.test_directory.len > 0) {
+                    if (ctx.debug.test_directory.len >= bun.MAX_PATH_BYTES || scanner.fs.top_level_dir.len + ctx.debug.test_directory.len + 2 >= bun.MAX_PATH_BYTES) {
+                        if (std.fs.path.isAbsolute(ctx.debug.test_directory)) {
+                            break :brk vm.allocator.dupe(u8, ctx.debug.test_directory)?;
+                        }
+                        break :brk std.fs.path.join(vm.allocator, &.{ scanner.fs.top_level_dir, ctx.debug.test_directory })?;
+                    }
                     break :brk vm.allocator.dupe(u8, resolve_path.joinAbs(scanner.fs.top_level_dir, .auto, ctx.debug.test_directory))?;
                 }
 
@@ -2554,7 +2569,7 @@ pub struct TestCommand {
         vm.clearEntryPoint()?;
 
         const file_path = bun.handleOom(bun.fs.FileSystem.instance.filename_store.append(string, resolution.path_pair.primary.text));
-        const file_title = bun.path.relative(FileSystem.instance.top_level_dir, file_path);
+        const file_title = bun.handleOom(vm.allocator.dupe(u8, bun.path.relative(FileSystem.instance.top_level_dir, file_path)));
         const file_id = bun.jsc.Jest.Jest.runner.?.getOrPutFile(file_path).file_id;
 
         // In Github Actions, append a special prefix that will group

@@ -4143,7 +4143,11 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
         if ((name.isEmpty() or name.eqlComptime("Error"))) {
             if (writer.print("error", .{})) |_| {} else |__ce_88| { _ = &__ce_88;  }
         } else {
-            if (writer.print("{f}", .{ name.githubAction() })) |_| {} else |__ce_89| { _ = &__ce_89;  }
+            const name_slice = name.toUTF8(allocator);
+            defer {
+            _ = name_slice.deinit();
+            }
+            if (bun.fmt.githubActionPropertyWriter(writer, name_slice.slice())) |_| {} else |__ce_89| { _ = &__ce_89;  }
         }
         if ((!message.isEmpty())) {
             const message_slice = message.toUTF8(allocator);
@@ -4159,14 +4163,17 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
             while (strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) |i| {
                 cursor = (i + 1);
                 if ((msg[@as(usize, @intCast(i))] == 10)) {
-                    const first_line = bun.String.borrowUTF8(msg[0..i]);
-                    if (writer.print(": {f}::", .{ first_line.githubAction() })) |_| {} else |__ce_90| { _ = &__ce_90;  }
+                    if (writer.writeAll(": ")) |_| {} else |__ce_90| { _ = &__ce_90;  }
+                    if (bun.fmt.githubActionPropertyWriter(writer, msg[0..i])) |_| {} else |__ce_91| { _ = &__ce_91;  }
+                    if (writer.writeAll("::")) |_| {} else |__ce_92| { _ = &__ce_92;  }
                     found_newline = true;
                     break;
                 }
             }
             if ((!found_newline)) {
-                if (writer.print(": {f}::", .{ message.githubAction() })) |_| {} else |__ce_91| { _ = &__ce_91;  }
+                if (writer.writeAll(": ")) |_| {} else |__ce_93| { _ = &__ce_93;  }
+                if (bun.fmt.githubActionPropertyWriter(writer, msg)) |_| {} else |__ce_94| { _ = &__ce_94;  }
+                if (writer.writeAll("::")) |_| {} else |__ce_95| { _ = &__ce_95;  }
             }
             while (strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) |i| {
                 cursor = (i + 1);
@@ -4176,10 +4183,10 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
             }
             if ((cursor > 0)) {
                 const body = ZigString.initUTF8(msg[cursor..]);
-                if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_92| { _ = &__ce_92;  }
+                if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_96| { _ = &__ce_96;  }
             }
         } else {
-            if (writer.print("::", .{})) |_| {} else |__ce_93| { _ = &__ce_93;  }
+            if (writer.print("::", .{})) |_| {} else |__ce_97| { _ = &__ce_97;  }
         }
         if (top_frame) |_| {
             const vm = VirtualMachine.get();
@@ -4202,13 +4209,21 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
                 }
                 const has_name = (std.fmt.count("{f}", .{ frame.nameFormatter(false) }) > 0);
                 if (has_name) {
-                    if (writer.print("%0A      at {f} ({f})", .{ frame.nameFormatter(false), frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_94| { _ = &__ce_94;  }
+                    if (writer.writeAll("%0A      at ")) |_| {} else |__ce_98| { _ = &__ce_98;  }
+                    var name_alloc = std.Io.Writer.Allocating.init(allocator);
+                    _ = &name_alloc;
+                    defer {
+                    _ = name_alloc.deinit();
+                    }
+                    if (name_alloc.writer.print("{f}", .{ frame.nameFormatter(false) })) |_| {} else |__ce_99| { _ = &__ce_99;  }
+                    if (bun.fmt.githubActionWriter(writer, name_alloc.written())) |_| {} else |__ce_100| { _ = &__ce_100;  }
+                    if (writer.print(" ({f})", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_101| { _ = &__ce_101;  }
                 } else {
-                    if (writer.print("%0A      at {f}", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_95| { _ = &__ce_95;  }
+                    if (writer.print("%0A      at {f}", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_102| { _ = &__ce_102;  }
                 }
             }
         }
-        if (writer.print("\n", .{})) |_| {} else |__ce_96| { _ = &__ce_96;  }
+        if (writer.print("\n", .{})) |_| {} else |__ce_103| { _ = &__ce_103;  }
 }
 
 pub fn resolveSourceMapping(client: *VirtualMachine, path: []const u8, line: Ordinal, column: Ordinal, source_handling: SourceMap.SourceContentHandling) ?SourceMap.Mapping.Lookup {
@@ -4229,7 +4244,7 @@ pub fn resolveSourceMapping(client: *VirtualMachine, path: []const u8, line: Ord
             }
             const map = map_opt.?;
             _ = map.ref();
-            if (client.source_mappings.putValue(path, SavedSourceMap.Value.init(map))) |_| {} else |__ce_97| { _ = &__ce_97; _ = bun.outOfMemory(); }
+            if (client.source_mappings.putValue(path, SavedSourceMap.Value.init(map))) |_| {} else |__ce_104| { _ = &__ce_104; _ = bun.outOfMemory(); }
             const mapping_opt = map.findMapping(line, column);
             if ((mapping_opt == null)) {
                 return null;
@@ -4285,7 +4300,7 @@ else => instance: {
         _ = &instance;
         instance.data = .init(opts.mode, .{ .virtual_machine = instance }, .uninitialized);
         client.ipc = .{ .initialized = instance };
-        if (instance.data.windowsConfigureClient(opts.fd)) |_| {} else |__ce_98| { _ = &__ce_98; _ = instance.deinit();
+        if (instance.data.windowsConfigureClient(opts.fd)) |_| {} else |__ce_105| { _ = &__ce_105; _ = instance.deinit();
         client.ipc = null;
         _ = Output.warn("Unable to start IPC pipe '{f}'", .{ opts.fd });
         return null; }

@@ -1148,6 +1148,8 @@ pub struct RunCommand {
 
         this_transpiler.resolver.opts.load_tsconfig_json = true;
         this_transpiler.options.load_tsconfig_json = true;
+        this_transpiler.resolver.opts.global_cache = ctx.debug.global_cache;
+        this_transpiler.options.global_cache = ctx.debug.global_cache;
 
         this_transpiler.configureLinker();
 

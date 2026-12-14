@@ -154,7 +154,6 @@ pub struct MacNoOrphansKqGuard {
 pub struct SignalForwardingGuard {
     ~init() {
         Bun__unregisterSignalsForForwarding();
-        bun.crash_handler.resetOnPosix();
     }
 }
 

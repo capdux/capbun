@@ -20,8 +20,8 @@ pub fn toHaveBeenCalledTimes(client: *Expect, globalThis: *JSGlobalObject, callf
         return globalThis.throwInvalidArguments("toHaveBeenCalledTimes() requires 1 non-negative integer argument", .{});
     }
 
-    const times = arguments[0].coerce(i32, globalThis)?;
-    const calls_len = @as(i32, @intCast(calls.getLength(globalThis)?));
+    const times = @as(u32, @intCast(arguments[0].coerce(i64, globalThis)?));
+    const calls_len = @as(u32, @intCast(calls.getLength(globalThis)?));
 
     let pass = calls_len == times;
 

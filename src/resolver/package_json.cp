@@ -1009,9 +1009,9 @@ pub struct PackageJSON {
 
                 const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
                 const dependency_groups = if (include_dependencies == .main)
-                    [DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional]
+                    [DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional, DependencyGroup.peer]
                 else
-                    [DependencyGroup.dependencies, DependencyGroup.optional];
+                    [DependencyGroup.dependencies, DependencyGroup.optional, DependencyGroup.peer];
 
                 let total_dependency_count: usize = 0;
                 inline for (group of dependency_groups) {

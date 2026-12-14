@@ -329,9 +329,6 @@ pub fn relPath(self: *Coordinator, file_idx: u32) []const u8 {
     }
 
 pub fn ensureHeader(self: *Coordinator, file_idx: u32) void {
-            if (self.dots) {
-                return;
-            }
             if ((self.last_header_idx == file_idx)) {
                 return;
             }
@@ -489,7 +486,9 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                     var msg_buf: [64]u8 = undefined;
                     _ = &msg_buf;
                     const msg = ((std.fmt.bufPrint((&msg_buf), "worker crashed: {s}", .{ Coordinator.describeStatus((&status_buf), status) })) catch unreachable);
-                    _ = self.accountCrash(idx, msg);
+                    if ((!self.bailed)) {
+                        _ = self.accountCrash(idx, msg);
+                    }
                 }
                 _ = Output.flush();
                 w.inflight = null;

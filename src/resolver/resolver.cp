@@ -2389,7 +2389,7 @@ pub struct Resolver {
                     if (resolved_package_id == Install.invalid_package_id) {
                         if (dependency_version.tag == .uninitialized) {
                             const sliced_string = Semver.SlicedString.init(esm.version, esm.version);
-                            if (esm_.?.version.len > 0 && dir_info.enclosing_package_json != null && global_cache.allowVersionSpecifier()) {
+                            if (esm_.?.version.len > 0 && dir_info.enclosing_package_json != null && !global_cache.allowVersionSpecifier()) {
                                 return { failure: error.VersionSpecifierNotAllowedHere };
                             }
                             string_buf = esm.version;

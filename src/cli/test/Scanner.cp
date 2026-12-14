@@ -104,17 +104,15 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
     }
 
     while (entry := scanner.dirs_to_scan.readItem()) {
-        bun.assert(entry.relative_dir.isValid());
         if (!bun.Environment.isWindows) {
-            const dir = entry.relative_dir.stdDir();
-
             const parts2: [2][]const u8 = [entry.dir_path, entry.name.slice()];
             let path2 = scanner.fs.absBufChecked(&parts2, scanner.open_dir_buf[0 .. scanner.open_dir_buf.len - 1]) ?? continue;
             scanner.open_dir_buf[path2.len] = 0;
-            const pathZ = scanner.open_dir_buf[path2.len - entry.name.slice().len .. path2.len :0];
-            let child_dir = bun.openDir(dir, pathZ) catch continue;
+            const full_pathZ = scanner.open_dir_buf[0..path2.len :0];
+            let child_dir = bun.openDir(std.fs.cwd(), full_pathZ) catch continue;
+            defer child_dir.close();
+            defer child_dir.close();
             path2 = scanner.fs.dirname_store.append(PathSlice, path2) catch |e| {
-                child_dir.close();
                 return e;
             };
             FileSystem.setMaxFd(child_dir.fd);
@@ -123,8 +121,8 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
             const parts2: [2][]const u8 = [entry.dir_path, entry.name.slice()];
             const path2 = scanner.fs.absBufChecked(&parts2, &scanner.open_dir_buf) ?? continue;
             let child_dir = bun.openDirNoRenamingOrDeletingWindows(bun.invalid_fd, path2) catch continue;
+            defer child_dir.close();
             const appended_path = scanner.fs.dirname_store.append(PathSlice, path2) catch |e| {
-                child_dir.close();
                 return e;
             };
             * = scanner.readDirWithName(
@@ -136,7 +134,7 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
 }
 
 fn readDirWithName(scanner: *Scanner, name: []const u8, handle: std.fs.Dir?): !*FileSystem.RealFS.EntriesOption {
-    return scanner.fs.fs.readDirectoryWithIterator(name, handle, 0, true, *Scanner, scanner)?;
+    return scanner.fs.fs.readDirectoryWithIterator(name, handle, 0, false, *Scanner, scanner)?;
 }
 
 pub const test_name_suffixes: [4][]const u8 = [

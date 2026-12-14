@@ -272,6 +272,7 @@ pub struct Jest {
         const spyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsSpyOn, 2, .{});
         const restoreAllMocks = jsc.JSFunction.create(globalObject, "restoreAllMocks", JSMock__jsRestoreAllMocks, 2, .{});
         const clearAllMocks = jsc.JSFunction.create(globalObject, "clearAllMocks", JSMock__jsClearAllMocks, 2, .{});
+        const resetAllMocks = jsc.JSFunction.create(globalObject, "resetAllMocks", JSMock__jsResetAllMocks, 0, .{});
         const mockModuleFn = jsc.JSFunction.create(globalObject, "module", JSMock__jsModuleMock, 2, .{});
         module.put(globalObject, ZigString.static("mock"), mockFn);
         mockFn.put(globalObject, ZigString.static("module"), mockModuleFn);
@@ -284,7 +285,7 @@ pub struct Jest {
         jest.put(globalObject, ZigString.static("spyOn"), spyOn);
         jest.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
         jest.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
-        jest.put(globalObject, ZigString.static("resetAllMocks"), clearAllMocks);
+        jest.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
         jest.put(globalObject, ZigString.static("setSystemTime"), setSystemTime);
         jest.put(globalObject, ZigString.static("now"), jsc.JSFunction.create(globalObject, "now", JSMock__jsNow, 0, .{}));
         jest.put(globalObject, ZigString.static("setTimeout"), jsc.JSFunction.create(globalObject, "setTimeout", jsSetDefaultTimeout, 1, .{}));
@@ -298,7 +299,7 @@ pub struct Jest {
         vi.put(globalObject, ZigString.static("mock"), mockModuleFn);
         vi.put(globalObject, ZigString.static("spyOn"), spyOn);
         vi.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
-        vi.put(globalObject, ZigString.static("resetAllMocks"), clearAllMocks);
+        vi.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
         vi.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
         module.put(globalObject, ZigString.static("vi"), vi);
 
@@ -312,6 +313,7 @@ pub struct Jest {
     @callconv(jsc.conv) static extern fn JSMock__jsSetSystemTime(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsRestoreAllMocks(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsClearAllMocks(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
+    @callconv(jsc.conv) static extern fn JSMock__jsResetAllMocks(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
 
     pub static fn call(

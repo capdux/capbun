@@ -3067,3 +3067,8 @@
 - `src/dotenv/env_loader.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/jsc/web_worker.{cp,zig}`, `src/jsc/bindings/ZigGlobalObject.cpp`, `src/resolver/resolver.{cp,zig}`: 修复 `env.test.ts`（107/2/2/1）与 `tsconfig-override.test.ts`（8/0）。
 - `src/jsc/{VirtualMachine,ModuleLoader,RuntimeTranspilerCache}.{cp,zig}`, `src/bundler/defines.{cp,zig}`, `src/js_parser/ast/Parser.{cp,zig}`: 修复 `preload-test.test.js`（8/3/0）与 `transpiler-cache.test.ts`（23/1）。
 - `src/runtime/api/YAMLObject.{cp,zig}`, `src/interchange/yaml.{cp,zig}`: 修复 `stringify` `"root"` 冲突与计数器双自增及 11 项 YAML 解析缺陷，`test/js/bun/yaml/` 收敛至 2813/2857。
+
+## 2026-12-14 Batch 1926–1932
+- `src/runtime/api/bun/process.{cp,zig}`: 移除 `SignalForwardingGuard.~init()` 对 `crash_handler.resetOnPosix()` 的误调用，保留 JSC `SIGSEGV` 处理器，`test-changed.test.ts` 21/21 0-fail。
+- `src/test_runner/expect/{toBeArrayOfSize,toHaveBeenCalledTimes}.{cp,zig}`, `src/test_runner/{jest,bun_test}.{cp,zig}`, `src/jsc/bindings/JSMockFunction.cpp`: 修复 `toBeArrayOfSize`、`toHaveBeenCalledTimes` `u32`、`JSMock__jsResetAllMocks`、`WebAssemblyGCObjectType` 拦截及 Worker 钩子校验，`jest-extended.test.js` 58/58 0-fail、`mock-fn.test.js` 96/100（消除 core dump）。
+- `src/bun_core/fmt.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`, `src/cli/test/Scanner.{cp,zig}`, `src/cli/test/parallel/{Coordinator,runner}.{cp,zig}`, `src/cli/test_command.{cp,zig}`: 修复 `Scanner` fd 泄漏、`--rerun-each` 组名覆盖、GitHub Actions 注解、`--dots` 文件头与 `--reporter=junit` 行号。

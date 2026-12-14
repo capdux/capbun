@@ -217,7 +217,7 @@ pub fn runTasks(
                     }
                 }
 
-                if (!has_network_error && task.response.metadata == null) {
+                if (!manager.options.runtime_auto_install && !has_network_error && task.response.metadata == null) {
                     has_network_error = true;
                     const min = manager.options.min_simultaneous_requests;
                     const max = AsyncHTTP.max_simultaneous_requests.load(.monotonic);
@@ -396,7 +396,7 @@ pub fn runTasks(
                 // arrives here is taking the buffered path.
                 bun.debugAssert(!task.streaming_committed);
 
-                if (!has_network_error && task.response.metadata == null) {
+                if (!manager.options.runtime_auto_install && !has_network_error && task.response.metadata == null) {
                     has_network_error = true;
                     const min = manager.options.min_simultaneous_requests;
                     const max = AsyncHTTP.max_simultaneous_requests.load(.monotonic);

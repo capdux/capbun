@@ -1814,6 +1814,12 @@ pub fn exec(ctx: Command.Context) !void {
                 node_env_entry.key_ptr.* = try env_loader.allocator.dupe(u8, node_env_entry.key_ptr.*);
                 node_env_entry.value_ptr.* = .{ .value = try env_loader.allocator.dupe(u8, "test"), .conditional = false };
             }
+            if (ctx.test_options.test_worker) {
+                var empty_env_files: [0][]const u8 = undefined;
+                _ = &empty_env_files;
+                vm.transpiler.options.transform_options.env_files = empty_env_files[0..0];
+                vm.transpiler.options.env.disable_default_env_files = true;
+            }
             _ = try vm.transpiler.configureDefines();
             _ = vm.loadExtraEnvAndSourceCodePrinter();
             vm.is_main_thread = true;
@@ -1845,6 +1851,9 @@ pub fn exec(ctx: Command.Context) !void {
                 _ = vm.global.setTimeZone((&jsc.ZigString.init(TZ_NAME)));
             }
             if (ctx.test_options.test_worker) {
+                if ((vm.transpiler.env.get("BUN_TEST_WORKER_JUNIT") != null)) {
+                    ctx.test_options.reporters.junit = true;
+                }
                 _ = try ParallelRunner.runAsWorker(reporter, vm, ctx);
             }
             _ = try vm.ensureDebugger(false);
@@ -1958,6 +1967,12 @@ pub fn exec(ctx: Command.Context) !void {
                 scanner.filter_names = filter_names_normalized;
                 const dir_to_scan = brk: {
                 if ((ctx.debug.test_directory.len > 0)) {
+                    if (((ctx.debug.test_directory.len >= bun.MAX_PATH_BYTES) or (((scanner.fs.top_level_dir.len + ctx.debug.test_directory.len) + 2) >= bun.MAX_PATH_BYTES))) {
+                        if (std.fs.path.isAbsolute(ctx.debug.test_directory)) {
+                            break :brk try vm.allocator.dupe(u8, ctx.debug.test_directory);
+                        }
+                        break :brk try std.fs.path.join(vm.allocator, (&.{ scanner.fs.top_level_dir, ctx.debug.test_directory }));
+                    }
                     break :brk try vm.allocator.dupe(u8, resolve_path.joinAbs(scanner.fs.top_level_dir, .auto, ctx.debug.test_directory));
                 }
                 break :brk scanner.fs.top_level_dir;
@@ -2389,7 +2404,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
             const resolution = try vm.transpiler.resolveEntryPoint(file_name);
             _ = try vm.clearEntryPoint();
             const file_path = bun.handleOom(bun.fs.FileSystem.instance.filename_store.append(string, resolution.path_pair.primary.text));
-            const file_title = bun.path.relative(FileSystem.instance.top_level_dir, file_path);
+            const file_title = bun.handleOom(vm.allocator.dupe(u8, bun.path.relative(FileSystem.instance.top_level_dir, file_path)));
             const file_id = bun.jsc.Jest.Jest.runner.?.getOrPutFile(file_path).file_id;
             const file_prefix = (if (Output.is_github_action) "::group::" else "");
             const repeat_count = reporter.repeat_count;

@@ -2134,7 +2134,7 @@ else => r.opts.conditions.@"import",
                 if ((resolved_package_id == Install.invalid_package_id)) {
                     if ((dependency_version.tag == .uninitialized)) {
                         const sliced_string = Semver.SlicedString.init(esm.version, esm.version);
-                        if ((((esm_.?.version.len > 0) and (dir_info.enclosing_package_json != null)) and global_cache.allowVersionSpecifier())) {
+                        if ((((esm_.?.version.len > 0) and (dir_info.enclosing_package_json != null)) and (!global_cache.allowVersionSpecifier()))) {
                             return .{ .failure = error.VersionSpecifierNotAllowedHere };
                         }
                         string_buf = esm.version;

@@ -113,6 +113,10 @@ pub fn bootStandalone(ctx: Command.Context, entry_path: []const u8, graph_ptr: *
             b.options.prefer_offline_install = b.resolver.opts.prefer_offline_install;
             b.options.prefer_latest_install = b.resolver.opts.prefer_latest_install;
             b.resolver.env_loader = b.env;
+            if (b.resolver.opts.global_cache.isEnabled()) {
+                _ = b.resolver.dir_cache.remove(b.fs.top_level_dir);
+                _ = b.resolver.dir_cache.remove(strings.withoutTrailingSlash(b.fs.top_level_dir));
+            }
             b.options.minify_identifiers = ctx.bundler_options.minify_identifiers;
             b.options.minify_whitespace = ctx.bundler_options.minify_whitespace;
             b.options.ignore_dce_annotations = ctx.bundler_options.ignore_dce_annotations;
@@ -264,6 +268,10 @@ return error.SystemResources;
             b.options.prefer_offline_install = b.resolver.opts.prefer_offline_install;
             b.options.prefer_latest_install = b.resolver.opts.prefer_latest_install;
             b.resolver.env_loader = b.env;
+            if (b.resolver.opts.global_cache.isEnabled()) {
+                _ = b.resolver.dir_cache.remove(b.fs.top_level_dir);
+                _ = b.resolver.dir_cache.remove(strings.withoutTrailingSlash(b.fs.top_level_dir));
+            }
             b.options.minify_identifiers = ctx.bundler_options.minify_identifiers;
             b.options.minify_whitespace = ctx.bundler_options.minify_whitespace;
             b.options.ignore_dce_annotations = ctx.bundler_options.ignore_dce_annotations;

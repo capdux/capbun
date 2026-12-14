@@ -240,7 +240,6 @@ pub struct Coordinator {
     }
 
     fn ensureHeader(*_, file_idx: u32) {
-        if (_.dots) return;
         if (_.last_header_idx == file_idx) return;
         _.last_header_idx = file_idx;
         Output.errorWriter().print("\n{s}:\n", .{_.relPath(file_idx)}) catch {};
@@ -396,7 +395,9 @@ pub struct Coordinator {
                 let status_buf: [32]u8 = undefined;
                 let msg_buf: [64]u8 = undefined;
                 const msg = std.fmt.bufPrint(&msg_buf, "worker crashed: {s}", .{describeStatus(&status_buf, status)}) catch unreachable;
-                _.accountCrash(idx, msg);
+                if (!_.bailed) {
+                    _.accountCrash(idx, msg);
+                }
             }
             Output.flush();
             w.inflight = null;

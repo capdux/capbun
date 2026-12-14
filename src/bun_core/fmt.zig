@@ -1718,10 +1718,13 @@ pub fn githubActionWriter(writer: *std.Io.Writer, text: []const u8) !void {
                 _ = &i;
                 const byte = text[@as(usize, @intCast(i))];
                 if ((byte > 127)) {
-                    offset = (offset + @max(strings.wtf8ByteSequenceLength(byte), 1));
+                    const seq_len = @max(strings.wtf8ByteSequenceLength(byte), 1);
+                    const char_end = @min((i + seq_len), end);
+                    _ = try writer.writeAll(text[offset..char_end]);
+                    offset = char_end;
                     continue;
                 }
-                if ((i > 0)) {
+                if ((i > offset)) {
                     _ = try writer.writeAll(text[offset..i]);
                 }
                 var n: usize = 1;
@@ -1754,6 +1757,70 @@ pub fn githubActionWriter(writer: *std.Io.Writer, text: []const u8) !void {
                 break;
             }
         }
+}
+
+pub fn githubActionPropertyWriter(writer: *std.Io.Writer, text: []const u8) !void {
+        var buf: [2048]u8 = undefined;
+        _ = &buf;
+        var fbs = std.io.fixedBufferStream((&buf));
+        _ = &fbs;
+        var tmp_writer = fbs.writer();
+        _ = &tmp_writer;
+        var offset: usize = 0;
+        _ = &offset;
+        const end = text.len;
+        while ((offset < end)) {
+            const c = text[@as(usize, @intCast(offset))];
+            switch (c) {
+'%' => {
+_ = try writer.writeAll("%25");
+            offset = (offset + 1);
+},
+':' => {
+_ = try writer.writeAll("%3A");
+            offset = (offset + 1);
+},
+',' => {
+_ = try writer.writeAll("%2C");
+            offset = (offset + 1);
+},
+13 => {
+if ((((offset + 1) < end) and (text[@as(usize, @intCast((offset + 1)))] == 10))) {
+                _ = try writer.writeAll("%0A");
+                offset = (offset + 2);
+            } else {
+                _ = try writer.writeAll("%0D");
+                offset = (offset + 1);
+            }
+},
+10 => {
+_ = try writer.writeAll("%0A");
+            offset = (offset + 1);
+},
+27 => {
+if ((((offset + 1) < end) and (text[@as(usize, @intCast((offset + 1)))] == 91))) {
+                var n: usize = 2;
+                _ = &n;
+                if (((offset + 2) < end)) {
+                    const rem_ = text[(offset + 2)..@min((offset + 5), end)];
+                    if (strings.indexOfChar(rem_, 109)) |j| {
+                        _ = &j;
+                        n = (n + (j + 1));
+                    }
+                }
+                offset = (offset + n);
+            } else {
+                _ = try writer.writeByte(c);
+                offset = (offset + 1);
+            }
+},
+else => {
+_ = try writer.writeByte(c);
+            offset = (offset + 1);
+},
+}
+        }
+        _ = &tmp_writer;
 }
 
 pub fn githubAction(text: []const u8) strings.GithubActionFormatter {
