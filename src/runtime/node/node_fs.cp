@@ -5593,10 +5593,10 @@ pub struct NodeFS {
             const _dirent_prev_guard = BunStringPtrGuard{ str: unsafe { &dirent_path_prev } };
 
             while (current := switch (entry) {
-                .err e => {
+                .err e => blk: {
                     if (root_basename.ptr != basename.ptr) {
                         switch (e.getErrno()) {
-                            .NOENT, .NOTDIR, .PERM => break,
+                            .NOENT, .NOTDIR, .PERM => break :blk null,
                             else => {},
                         }
                     }

@@ -3052,3 +3052,7 @@
 - `src/sql/shared/ConnectionFlags.{cp,zig}`, `src/sql/postgres/protocol/CopyData.{cp,zig}`, `src/sql_jsc/postgres/{PostgresSQLConnection,PostgresSQLQuery,PostgresRequest}.{cp,zig}`, `src/runtime/api/sql.classes.ts`, `src/js/internal/sql/postgres.ts`: 实现 `StagingWriter` + `is_writing` 序列化隔离、`CopyData` `length -| 4` 与 `PortalSuspended`/`CloseComplete`/`Copy*` 协议处理、`PostgresCancelConnection`、`ErrorResponse` 延迟至 `ReadyForQuery` 与 `26000`/`0A000` 自动重试、`inTransaction`/`onready`/`onnotify` 与 `PostgresListener`，`postgres-dispatch.test.ts` **19/19** 与 `postgres-connection.test.ts` **41/41** 全绿 0-fail。
 - `src/runtime/node/{StatFS,Stat,time_like,types,node_fs}.{cp,zig}`, `src/jsc/bindings/{NodeFSStatBinding,bindings}.cpp`, `src/js/node/{dns,fs,fs.promises}.ts`, `src/js/internal/fs/{streams,utf8_stream}.ts`: 修复 `fs` 参数校验、`BigIntStats *Ns`、`Utf8Stream`、`ReadStream`/`WriteStream` `kIoDone`、`realpath` POSIX/deleted-cwd、异步 `pinArrayBuffer` 与 Wasm/ResizableAB scratch 缓冲，`fs.test.ts` 由 105 fail 降至 **617 pass, 8 skip, 11 fail**。
 - `test/stats.md`, `SESSION.md`, `DEVLOG.md`: 归位 PostgreSQL 双套件 0-fail 与 `fs.test.ts` 收敛进度。
+
+## 2026-12-14 Batch 1906–1909
+- `src/runtime/node/node_fs.{cp,zig}`: 修复 `readdirWithEntriesRecursiveSync` 内层 `while` 错误处理中 `break` 误跳出外层目录栈循环的问题（改用 `break :blk null`），`recursive readdir skips a subdirectory that is removed after it was opened` 转绿。
+- `test/stats.md`, `SESSION.md`, `DEVLOG.md`: 归位 `test/bundler/css/` 全 9 文件（184 pass, 0 fail）与 `fs.test.ts`（625 pass, 8 skip, 3 fail，剩余 3 项已实证为预编译 WebKit `ArrayBuffer::m_associatedWasmMemory` 私有成员边界）。

@@ -2326,5 +2326,6 @@
    - `PostgresSQLQuery.doRun` 先将请求写入 `connection.requests` 再进行参数序列化，配合 `is_writing` `defer` 守卫与 `StagingWriter` 局部缓冲原子追加，根除 `toString`/`toJSON` 重入导致的帧交错与 `canPipeline()` 入队后误判问题；
    - `PostgresCancelConnection` 独立管理 TCP/Unix/TLS 第二连接发送 16B `CancelRequest`，主连接以 `cancel_in_flight` + `needs_cancel_when_head` 门控并由 `RequestsDrainGuard` 保留 `awaiting_ready_for_query` 请求，不早于服务端 `57014`/`ReadyForQuery` 结算；
    - 非 FATAL `ErrorResponse` 延迟至 `ReadyForQuery` 循环排空并支持 `26000`/`0A000 (RevalidateCachedQuery)` 原地重制备重试；同帧 `FATAL` 通过 `DataReadGuard` 延迟 `on_connect` 避免污染池状态；新增 `onnotify` + `PostgresListener` 支撑 `LISTEN/NOTIFY` 与自动重连。
-2. **`node:fs` 105 fail → 11 fail 收敛**：
-   - `Stat.cp` + `NodeFSStatBinding.cpp` 改为传入 `(sec: i64, nsec: i64)` 经 `JSBigInt` 计算任意精度纳秒；`node_fs.cp` 新增 `resolvePosixStrict` 严格 POSIX 路径解析与 Linux `.native` `" (deleted)"` `nlink == 0` 校验；`types.cp`/`node_fs.cp`/`bindings.cpp` 补齐 `pinArrayBuffer` 与 `canBeFreedWhilePinned()` scratch 快照与 `commitToJS` 回写。
+2. **`node:fs` 105 fail → 3 fail 收敛**：
+   - `Stat.cp` + `NodeFSStatBinding.cpp` 改为传入 `(sec: i64, nsec: i64)` 经 `JSBigInt` 计算任意精度纳秒；`node_fs.cp` 新增 `resolvePosixStrict` 严格 POSIX 路径解析与 Linux `.native` `" (deleted)"` `nlink == 0` 校验；`types.cp`/`node_fs.cp`/`bindings.cpp` 补齐 `pinArrayBuffer` 与 `canBeFreedWhilePinned()` scratch 快照与 `commitToJS` 回写；`readdirWithEntriesRecursiveSync` 内层 `while` 修复 `break :blk null` 避免在目录被删时提前退出外层递归栈。
+   - 使用 `-p TasksMax=1024` 运行 `fs.test.ts` 消除 `it.concurrent` 并发子进程线程上限（`128`）引起的静默失败，`kernel32` × 4 与 `FIFO` × 1 全部通过；剩余 3 项 `mem.buffer` Wasm `grow()` 回写测试已由预编译 WebKit `ArrayBuffer.h` 确认 `m_associatedWasmMemory` 为 `private` 无公开访问器。

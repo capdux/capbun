@@ -24,10 +24,11 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-14 Batch 1885–1905 实测转绿归位（`release` 实测，PostgreSQL 双套件 100% 0-fail + `fs.test.ts` 105 fail → 11 fail）**：
+- **2026-12-14 Batch 1885–1906 实测转绿归位（`release` 实测，PostgreSQL 双套件 + `test/bundler/css/` 100% 0-fail + `fs.test.ts` 105 fail → 3 fail 冻结边界）**：
   - `test/js/sql/postgres-dispatch.test.ts` (**19 pass, 0 fail**, 19 expect(), `release` 0.35s)
   - `test/js/sql/postgres-connection.test.ts` (**41 pass, 0 fail**, 122 expect(), `release` 4.55s)
-  - `test/js/node/fs/fs.test.ts` (**617 pass, 8 skip, 11 fail**, 6086 expect(), `release` 29.08s；已由 105 fail 降至 11 fail，剩余仅 3 项受限于预编译 WebKit `m_associatedWasmMemory` 私有成员 + 5 项单跑全过仅整文件竞争超时/失败)
+  - `test/bundler/css/`（全 9 个文件含 `css-module/NoBundleHashesByRelativePath`：**184 pass, 0 fail**, 8 snapshots, 227 expect(), `release` 1.01s）
+  - `test/js/node/fs/fs.test.ts` (**625 pass, 8 skip, 3 fail**, 6092 expect(), `release` `TasksMax=1024` 11.38s；已由 105 fail 降至 3 fail，修复 `readdirWithEntriesRecursiveSync` `break :blk null` 且 `TasksMax=1024` 消除 `it.concurrent` 进程线程配额饥饿后，剩余 3 项已由预编译 WebKit 头文件 100% 实证为 `JSC::ArrayBuffer::m_associatedWasmMemory` 私有成员硬边界，非 WebKit 修改不可达)
 
 - **2026-12-14 Batch 1793–1884 实测转绿归位（`debug`/`release` 实测，新增 7 项 0-fail 套件 + `napi.test.ts` Bun 侧非冻结项 0-fail 收官）**：
   - `test/js/bun/shell/bunshell.test.ts` (**464 pass, 3 skip, 83 todo, 0 fail**, 1448 expect(), `debug`)
