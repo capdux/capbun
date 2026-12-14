@@ -66,6 +66,19 @@ pub fn getServername(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *j
     return ZigString.fromUTF8(unsafe { servername[0..bun.len(servername)] }).toJS(globalObject);
 }
 
+fn applyVerifyHost(ssl_ptr: *BoringSSL.SSL, verify_host: []const u8) {
+    if (verify_host.len == 0) return;
+    if (param := BoringSSL.SSL_get0_param(ssl_ptr)) {
+        const vh_z = bun.handleOom(default_allocator.dupeZ(u8, verify_host));
+        let _vh_guard = FreeSliceGuard<u8>{ slice: vh_z };
+        if (bun.strings.isIPAddress(verify_host)) {
+            * = BoringSSL.X509_VERIFY_PARAM_set1_ip_asc(param, vh_z.ptr);
+        } else {
+            * = BoringSSL.X509_VERIFY_PARAM_set1_host(param, vh_z.ptr, verify_host.len);
+        }
+    }
+}
+
 pub fn setServername(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
     if (_.isServer()) {
         return globalObject.throw("Cannot issue SNI from a TLS server-side socket", .{});
@@ -91,17 +104,26 @@ pub fn setServername(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *j
     }
 
     const host = slice;
-    if (host.len > 0) {
-        const ssl_ptr_opt = _.socket.ssl();
-        if (ssl_ptr_opt == null) return JSValue.js_undefined;
-        let ssl_ptr = ssl_ptr_opt.?;
+    const ssl_ptr_opt = _.socket.ssl();
+    if (ssl_ptr_opt == null) return JSValue.js_undefined;
+    let ssl_ptr = ssl_ptr_opt.?;
 
-        if (ssl_ptr.isInitFinished()) {
-            return globalObject.throw("Already started.", .{});
-        }
+    if (ssl_ptr.isInitFinished()) {
+        return globalObject.throw("Already started.", .{});
+    }
+    if (host.len > 0) {
         const host__ = bun.handleOom(default_allocator.dupeZ(u8, host));
         let _host_guard = FreeSliceGuard<u8>{ slice: host__ };
         ssl_ptr.setHostname(host__);
+    }
+    if (!_.isServer() && !_.flags.defers_server_identity) {
+        let verify_host: []const u8 = host;
+        if (verify_host.len == 0) {
+            if (conn := _.connection) {
+                if (conn == .host) verify_host = conn.host.host;
+            }
+        }
+        applyVerifyHost(ssl_ptr, verify_host);
     }
 
     return JSValue.js_undefined;
@@ -712,9 +734,29 @@ pub fn setVerifyMode(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *j
             if (reject_unauthorized)
                 verify_mode |= BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT;
         }
+    } else {
+        verify_mode = BoringSSL.SSL_VERIFY_PEER;
+        if (reject_unauthorized)
+            verify_mode |= BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT;
     }
-    const ssl_ptr = _.socket.ssl();
-    BoringSSL.SSL_set_verify(ssl_ptr, verify_mode, alwaysAllowSSLVerifyCallback);
+    _.flags.reject_unauthorized = reject_unauthorized;
+    const ssl_ptr = _.socket.ssl() ?? return JSValue.js_undefined;
+    const cb = if (_.isServer()) alwaysAllowSSLVerifyCallback else BoringSSL.SSL_get_verify_callback(ssl_ptr);
+    BoringSSL.SSL_set_verify(ssl_ptr, verify_mode, cb);
+    if (!_.isServer() && !_.flags.tls_server_role && _.flags.defers_server_identity) {
+        if (raw_sock := _.socket.socket.get()) {
+            raw_sock.setSSLDeferHandshakeWrite(reject_unauthorized);
+        }
+    }
+    if (!_.isServer() && reject_unauthorized && !_.flags.defers_server_identity) {
+        let verify_host: []const u8 = _.server_name ?? "";
+        if (verify_host.len == 0) {
+            if (conn := _.connection) {
+                if (conn == .host) verify_host = conn.host.host;
+            }
+        }
+        applyVerifyHost(ssl_ptr, verify_host);
+    }
     return JSValue.js_undefined;
 }
 

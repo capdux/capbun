@@ -1002,7 +1002,7 @@ else => {
                     }
                 }
                 const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
-                const dependency_groups = (if ((include_dependencies == .main)) .{ DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional, DependencyGroup.peer } else .{ DependencyGroup.dependencies, DependencyGroup.optional, DependencyGroup.peer });
+                const dependency_groups = (if ((include_dependencies == .main)) .{ DependencyGroup.optional, DependencyGroup.dev, DependencyGroup.dependencies, DependencyGroup.peer } else .{ DependencyGroup.optional, DependencyGroup.dependencies, DependencyGroup.peer });
                 var total_dependency_count: usize = 0;
                 _ = &total_dependency_count;
                 inline for (dependency_groups) |group| {
@@ -1032,7 +1032,7 @@ else => {
                                     const name = String.init(package_json.dependencies.source_buf, name_str);
                                     const version_value = (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)) orelse continue);
                                     const version_str = ((version_value.asString(allocator)) orelse continue);
-                                    const sliced_str = Semver.SlicedString.init(version_str, version_str);
+                                    const sliced_str = Semver.SlicedString.init((if ((bun.rangeOfSliceInBuffer(version_str, json_source.contents) != null)) json_source.contents else version_str), version_str);
                                     if (Dependency.parse(allocator, name, name_hash, version_str, (&sliced_str), r.log, r.package_manager)) |dependency_version| {
                                         _ = &dependency_version;
                                         const dependency = Dependency{ .name = name, .version = dependency_version, .name_hash = name_hash, .behavior = group.behavior };

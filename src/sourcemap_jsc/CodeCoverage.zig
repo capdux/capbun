@@ -590,15 +590,14 @@ pub fn find(path: bun.String) callconv(.c) ?*ByteRangeMapping {
     }
 
 pub fn markUnexecFn(executable_lines: *Bitset, lines_exec: *Bitset, line_hits_slice: []u32, min_line: u32, max_line: u32, line_count: u32) void {
+            _ = &executable_lines;
             const end = @min((max_line + 1), line_count);
-            if ((min_line < end)) {
-                _ = @memset(line_hits_slice[min_line..end], 0);
-            }
             var line: u32 = min_line;
             _ = &line;
             while ((line < end)) : (line = (line + 1)) {
-                _ = executable_lines.set(line);
-                _ = lines_exec.unset(line);
+                if ((!lines_exec.isSet(line))) {
+                    line_hits_slice[cp_cast_int(usize, line)] = 0;
+                }
             }
     }
 
@@ -606,7 +605,7 @@ pub fn commitBlockHits(block_lines: *Bitset, line_hits_slice: []u32) void {
             var block_iter = block_lines.iterator(.{});
             _ = &block_iter;
             while (block_iter.next()) |line| {
-                line_hits_slice[cp_cast_int(usize, line)] = (line_hits_slice[@as(usize, @intCast(line))] + 1);
+                line_hits_slice[cp_cast_int(usize, line)] = 1;
             }
     }
 
@@ -709,6 +708,9 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                                 continue;
                             }
                             const line: u32 = @intCast(new_line_index);
+                            if ((line < line_count)) {
+                                _ = block_lines.set(line);
+                            }
                             min_line = @min(min_line, line);
                             max_line = @max(max_line, line);
                             _ = executable_lines.set(line);
@@ -743,6 +745,7 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                         _ = &min_line;
                         var max_line: u32 = 0;
                         _ = &max_line;
+                        _ = block_lines.setRangeValue(.{ .start = 0, .end = line_count }, false);
                         var byte_offset: usize = min;
                         _ = &byte_offset;
                         while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
@@ -753,6 +756,9 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                                 continue;
                             }
                             const line: u32 = @intCast(new_line_index);
+                            if ((line < line_count)) {
+                                _ = block_lines.set(line);
+                            }
                             min_line = @min(min_line, line);
                             max_line = @max(max_line, line);
                         }
@@ -761,7 +767,27 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                             if (((min_line == std.math.maxInt(u32)) and (max_line == 0))) {
                                 continue;
                             }
-                            _ = ByteRangeMapping.markUnexecFn((&executable_lines), (&lines_which_have_executed), line_hits_slice, min_line, max_line, line_count);
+                            var all_already_executed = (min_line < max_line);
+                            _ = &all_already_executed;
+                            var check_iter = block_lines.iterator(.{});
+                            _ = &check_iter;
+                            while (check_iter.next()) |line| {
+                                if ((!lines_which_have_executed.isSet(line))) {
+                                    all_already_executed = false;
+                                    break;
+                                }
+                            }
+                            if (all_already_executed) {
+                                continue;
+                            }
+                            var unexec_iter = block_lines.iterator(.{});
+                            _ = &unexec_iter;
+                            while (unexec_iter.next()) |line| {
+                                _ = executable_lines.set(line);
+                                if ((!lines_which_have_executed.isSet(line))) {
+                                    line_hits_slice[cp_cast_int(usize, line)] = 0;
+                                }
+                            }
                         }
                         _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                         if (did_fn_execute) {
@@ -927,6 +953,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             _ = &min_line;
                             var max_line: u32 = 0;
                             _ = &max_line;
+                            _ = block_lines.setRangeValue(.{ .start = 0, .end = line_count }, false);
                             var byte_offset: usize = min;
                             _ = &byte_offset;
                             while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
@@ -953,6 +980,9 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                         continue;
                                     }
                                     const line: u32 = @intCast(point.original.lines.zeroBased());
+                                    if ((line < line_count)) {
+                                        _ = block_lines.set(line);
+                                    }
                                     min_line = @min(min_line, line);
                                     max_line = @max(max_line, line);
                                 }
@@ -965,7 +995,27 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                 if (((min_line == std.math.maxInt(u32)) and (max_line == 0))) {
                                     continue;
                                 }
-                                _ = ByteRangeMapping.markUnexecFn((&executable_lines), (&lines_which_have_executed), line_hits_slice, min_line, max_line, line_count);
+                                var all_already_executed = (min_line < max_line);
+                                _ = &all_already_executed;
+                                var check_iter = block_lines.iterator(.{});
+                                _ = &check_iter;
+                                while (check_iter.next()) |line| {
+                                    if ((!lines_which_have_executed.isSet(line))) {
+                                        all_already_executed = false;
+                                        break;
+                                    }
+                                }
+                                if (all_already_executed) {
+                                    continue;
+                                }
+                                var unexec_iter = block_lines.iterator(.{});
+                                _ = &unexec_iter;
+                                while (unexec_iter.next()) |line| {
+                                    _ = executable_lines.set(line);
+                                    if ((!lines_which_have_executed.isSet(line))) {
+                                        line_hits_slice[cp_cast_int(usize, line)] = 0;
+                                    }
+                                }
                             }
                             _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                             if (did_fn_execute) {

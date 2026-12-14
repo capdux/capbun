@@ -1335,9 +1335,45 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                 }
             }
         }
-        if (manager.options.load(allocator, log, env, cli, bun_install, .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        var npmrc_install = std.mem.zeroes(Api.BunInstall);
+        _ = &npmrc_install;
+        if (bun_install) |bi| {
+            _ = &bi;
+            npmrc_install = bi.*;
+        }
+        var npmrc_paths_buf: [2][:0]const u8 = undefined;
+        _ = &npmrc_paths_buf;
+        var npmrc_count: usize = 0;
+        _ = &npmrc_count;
+        if (env.get("NPM_CONFIG_USERCONFIG")) |uc| {
+            _ = &uc;
+            if ((uc.len > 0)) {
+                npmrc_paths_buf[cp_cast_int(usize, npmrc_count)] = bun.handleOom(allocator.dupeZ(u8, uc));
+                npmrc_count = (npmrc_count + 1);
+            }
+        } else {
+            if (((bun.env_var.XDG_CONFIG_HOME.get()) orelse (bun.env_var.HOME.get()))) |data_dir| {
+                _ = &data_dir;
+                if ((data_dir.len > 0)) {
+                    npmrc_paths_buf[cp_cast_int(usize, npmrc_count)] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ strings.withoutTrailingSlash(data_dir) }, 0));
+                    npmrc_count = (npmrc_count + 1);
+                }
+            }
+        }
+        npmrc_paths_buf[cp_cast_int(usize, npmrc_count)] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ .top_level_dir_no_trailing_slash = top_level_dir_no_trailing_slash }, 0));
+        npmrc_count = (npmrc_count + 1);
+        _ = bun.ini.loadNpmrcConfigWithDiagnostics(allocator, (&npmrc_install), env, true, .discard, npmrc_paths_buf[0..npmrc_count]);
+        var runtime_install = std.mem.zeroes(Api.BunInstall);
+        _ = &runtime_install;
+        if (bun_install) |bi| {
+            _ = &bi;
+            runtime_install = bi.*;
+        }
+        runtime_install.default_registry = npmrc_install.default_registry;
+        runtime_install.scoped = npmrc_install.scoped;
+        if (manager.options.load(allocator, log, env, cli, (&runtime_install), .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         manager.timestamp_for_manifest_cache_control = (@as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day);
-        if (root_dir.entries.hasComptimeQuery("bun.lockb")) {
+        if ((root_dir.entries.hasComptimeQuery("bun.lock") or root_dir.entries.hasComptimeQuery("bun.lockb"))) {
             switch (manager.lockfile.loadFromCwd(manager, allocator, log, true)) {
 .ok => |load| {
 manager.lockfile = load.lockfile;

@@ -1552,13 +1552,34 @@ pub fn onOpen(client: *JSValkeyClient, socket: SocketType) bun.JSTerminated!void
                         ip_check_host = raw_sni[0..pct];
                     }
                 }
+                const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
+                var sni_buf: [512]u8 = undefined;
+                _ = &sni_buf;
                 if ((((raw_sni.len > 0) and (raw_sni.len < 512)) and (!bun.strings.isIPAddress(ip_check_host)))) {
-                    var sni_buf: [512]u8 = undefined;
-                    _ = &sni_buf;
                     _ = @memcpy(sni_buf[0..raw_sni.len], raw_sni);
                     sni_buf[cp_cast_int(usize, raw_sni.len)] = 0;
-                    const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
                     _ = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, (&sni_buf));
+                }
+                if (client.client.tls.rejectUnauthorized(client.client.vm)) {
+                    _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+                    if ((raw_sni.len > 0)) {
+                        if (BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                            _ = &param;
+                            if ((bun.strings.isIPAddress(ip_check_host) and (ip_check_host.len < 512))) {
+                                var ip_buf: [512]u8 = undefined;
+                                _ = &ip_buf;
+                                _ = @memcpy(ip_buf[0..ip_check_host.len], ip_check_host);
+                                ip_buf[cp_cast_int(usize, ip_check_host.len)] = 0;
+                                _ = BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, (&ip_buf));
+                            } else {
+                                if ((raw_sni.len < 512)) {
+                                    _ = @memcpy(sni_buf[0..raw_sni.len], raw_sni);
+                                    sni_buf[cp_cast_int(usize, raw_sni.len)] = 0;
+                                    _ = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, (&sni_buf), raw_sni.len);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             _ = try client.client.onOpen(to_socket(socket));
@@ -1626,6 +1647,14 @@ pub fn onHandshake_(client: *JSValkeyClient, _: anytype, success: i32, ssl_error
     }
 
 pub fn failHandshakeWithVerifyError(client: *JSValkeyClient, vm: *jsc.VirtualMachine, ssl_error: *const uws.us_bun_verify_error_t) bun.JSTerminated!void {
+            if (((ssl_error.error_no == BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH) or (ssl_error.error_no == BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) {
+                const host_str = (switch (client.client.address) {
+.host => |h| h.host,
+.unix => "",
+});
+                const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{ host_str }).toJS();
+                return try failHandshake(client, vm, e);
+            }
             const ssl_js_value = (blk_catch_0: { break :blk_catch_0 ((ssl_error.toJS(client.globalObject)) catch |e| { _ = &e; break :blk_catch_0 (__sw_blk_0: { const __disc_0 = e; _ = &__disc_0; if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .JSTerminated)) {  return error.JSTerminated; } } if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .OutOfMemory)) {  break :__sw_blk_0 cp_val(bun.outOfMemory()); } } if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .JSError)) {  _ = client.globalObject.clearException();
             client.client.flags.is_authenticated = false;
             client.client.flags.is_manually_closed = true;

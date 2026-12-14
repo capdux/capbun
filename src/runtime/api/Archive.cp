@@ -1293,16 +1293,32 @@ static fn extract(client: *Archive, globalThis: *jsc.JSGlobalObject, callframe: 
     return res;
 }
 
+    static fn resolveCompressArg(client: *Archive, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!Compression {
+        const arg0 = callframe.argument(0);
+        if (arg0.isUndefinedOrNull()) return client.compress;
+        if (arg0.isString()) {
+            const s_guard = SliceGuard{ slice: arg0.toSlice(globalThis, bun.default_allocator)? };
+            if (bun.strings.eqlComptime(s_guard.slice.slice(), "gzip")) {
+                return { gzip: {} };
+            }
+            return globalThis.throwInvalidArguments("Archive: compress option must be \"gzip\"", .{});
+        }
+        const override = parseCompressionOptions(globalThis, arg0)?;
+        return if (override != .none) override else client.compress;
+    }
+
     /// Instance method: archive.blob()
 /// Returns Promise<Blob> with the archive data (compressed if gzip was set in options)
-static fn blob(client: *Archive, globalThis: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    return startBlobTask(globalThis, client.store, client.compress, .blob);
+static fn blob(client: *Archive, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const compress = resolveCompressArg(client, globalThis, callframe)?;
+    return startBlobTask(globalThis, client.store, compress, .blob);
 }
 
     /// Instance method: archive.bytes()
 /// Returns Promise<Uint8Array> with the archive data (compressed if gzip was set in options)
-static fn bytes(client: *Archive, globalThis: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    return startBlobTask(globalThis, client.store, client.compress, .bytes);
+static fn bytes(client: *Archive, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const compress = resolveCompressArg(client, globalThis, callframe)?;
+    return startBlobTask(globalThis, client.store, compress, .bytes);
 }
 
     /// Instance method: archive.files(glob?)

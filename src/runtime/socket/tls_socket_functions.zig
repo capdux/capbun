@@ -165,6 +165,25 @@ pub fn getServername(self: *This, globalObject: *jsc.JSGlobalObject, callframe: 
 })).toJS(globalObject);
 }
 
+pub fn applyVerifyHost(ssl_ptr: *BoringSSL.SSL, verify_host: []const u8) void {
+        if ((verify_host.len == 0)) {
+            return;
+        }
+        if (BoringSSL.SSL_get0_param(ssl_ptr)) |param| {
+            _ = &param;
+            const vh_z = bun.handleOom(default_allocator.dupeZ(u8, verify_host));
+            var _vh_guard = FreeSliceGuard(u8){ .slice = vh_z };
+            _ = &_vh_guard;
+            var ___vh_guard_moved = false; _ = &___vh_guard_moved;
+            defer if (!___vh_guard_moved) { ___vh_guard_moved = true; const __T = @TypeOf(_vh_guard); if (@typeInfo(__T) == .optional) { if (_vh_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _vh_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _vh_guard; _drop_val.__cp_deinit(); } };
+            if (bun.strings.isIPAddress(verify_host)) {
+                _ = BoringSSL.X509_VERIFY_PARAM_set1_ip_asc(param, vh_z.ptr);
+            } else {
+                _ = BoringSSL.X509_VERIFY_PARAM_set1_host(param, vh_z.ptr, verify_host.len);
+            }
+        }
+}
+
 pub fn setServername(self: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         if (self.isServer()) {
             return globalObject.throw("Cannot issue SNI from a TLS server-side socket", .{});
@@ -187,22 +206,35 @@ pub fn setServername(self: *This, globalObject: *jsc.JSGlobalObject, callframe: 
             self.server_name = slice;
         }
         const host = slice;
+        const ssl_ptr_opt = self.socket.ssl();
+        if ((ssl_ptr_opt == null)) {
+            return JSValue.js_undefined;
+        }
+        var ssl_ptr = ssl_ptr_opt.?;
+        _ = &ssl_ptr;
+        if (ssl_ptr.isInitFinished()) {
+            return globalObject.throw("Already started.", .{});
+        }
         if ((host.len > 0)) {
-            const ssl_ptr_opt = self.socket.ssl();
-            if ((ssl_ptr_opt == null)) {
-                return JSValue.js_undefined;
-            }
-            var ssl_ptr = ssl_ptr_opt.?;
-            _ = &ssl_ptr;
-            if (ssl_ptr.isInitFinished()) {
-                return globalObject.throw("Already started.", .{});
-            }
             const host__ = bun.handleOom(default_allocator.dupeZ(u8, host));
             var _host_guard = FreeSliceGuard(u8){ .slice = host__ };
             _ = &_host_guard;
             var ___host_guard_moved = false; _ = &___host_guard_moved;
             defer if (!___host_guard_moved) { ___host_guard_moved = true; const __T = @TypeOf(_host_guard); if (@typeInfo(__T) == .optional) { if (_host_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _host_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _host_guard; _drop_val.__cp_deinit(); } };
             _ = ssl_ptr.setHostname(host__);
+        }
+        if (((!self.isServer()) and (!self.flags.defers_server_identity))) {
+            var verify_host: []const u8 = host;
+            _ = &verify_host;
+            if ((verify_host.len == 0)) {
+                if (self.connection) |conn| {
+                    _ = &conn;
+                    if ((conn == .host)) {
+                        verify_host = conn.host.host;
+                    }
+                }
+            }
+            _ = applyVerifyHost(ssl_ptr, verify_host);
         }
         return JSValue.js_undefined;
 }
@@ -992,9 +1024,35 @@ pub fn setVerifyMode(self: *This, globalObject: *jsc.JSGlobalObject, callframe: 
                     verify_mode = (verify_mode | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT);
                 }
             }
+        } else {
+            verify_mode = BoringSSL.SSL_VERIFY_PEER;
+            if (reject_unauthorized) {
+                verify_mode = (verify_mode | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT);
+            }
         }
-        const ssl_ptr = self.socket.ssl();
-        _ = BoringSSL.SSL_set_verify(ssl_ptr, verify_mode, alwaysAllowSSLVerifyCallback);
+        self.flags.reject_unauthorized = reject_unauthorized;
+        const ssl_ptr = ((self.socket.ssl()) orelse { return JSValue.js_undefined; });
+        const cb = (if (self.isServer()) alwaysAllowSSLVerifyCallback else BoringSSL.SSL_get_verify_callback(ssl_ptr));
+        _ = BoringSSL.SSL_set_verify(ssl_ptr, verify_mode, cb);
+        if ((((!self.isServer()) and (!self.flags.tls_server_role)) and self.flags.defers_server_identity)) {
+            if (self.socket.socket.get()) |raw_sock| {
+                _ = &raw_sock;
+                _ = raw_sock.setSSLDeferHandshakeWrite(reject_unauthorized);
+            }
+        }
+        if ((((!self.isServer()) and reject_unauthorized) and (!self.flags.defers_server_identity))) {
+            var verify_host: []const u8 = ((self.server_name) orelse (""));
+            _ = &verify_host;
+            if ((verify_host.len == 0)) {
+                if (self.connection) |conn| {
+                    _ = &conn;
+                    if ((conn == .host)) {
+                        verify_host = conn.host.host;
+                    }
+                }
+            }
+            _ = applyVerifyHost(ssl_ptr, verify_host);
+        }
         return JSValue.js_undefined;
 }
 

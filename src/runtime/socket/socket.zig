@@ -1612,6 +1612,44 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                             _ = attachALPN(ssl_ptr, self, self.isServer());
                         }
                         if (((!self.isServer()) and (!self.flags.tls_server_role))) {
+                            const vmode: c_int = (if (self.flags.reject_unauthorized) (BoringSSL.SSL_VERIFY_PEER | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) else BoringSSL.SSL_VERIFY_PEER);
+                            _ = BoringSSL.SSL_set_verify(ssl_ptr, vmode, BoringSSL.SSL_get_verify_callback(ssl_ptr));
+                            if (self.flags.defers_server_identity) {
+                                if (self.socket.socket.get()) |raw_sock| {
+                                    _ = &raw_sock;
+                                    _ = raw_sock.setSSLDeferHandshakeWrite(self.flags.reject_unauthorized);
+                                }
+                            }
+                            if ((self.flags.reject_unauthorized and (!self.flags.defers_server_identity))) {
+                                var verify_host: []const u8 = "";
+                                _ = &verify_host;
+                                if (self.server_name) |sn| {
+                                    _ = &sn;
+                                    verify_host = sn;
+                                } else {
+                                    if (self.connection) |conn| {
+                                        _ = &conn;
+                                        if ((conn == .host)) {
+                                            verify_host = unwrapBracketedIPv6(conn.host.host);
+                                        }
+                                    }
+                                }
+                                if ((verify_host.len > 0)) {
+                                    if (BoringSSL.SSL_get0_param(ssl_ptr)) |param| {
+                                        _ = &param;
+                                        const h_z = bun.handleOom(default_allocator.dupeZ(u8, verify_host));
+                                        var _hz_guard = FreeSliceGuard(u8){ .alloc = default_allocator, .slice = h_z };
+                                        _ = &_hz_guard;
+                                        var ___hz_guard_moved = false; _ = &___hz_guard_moved;
+                                        defer if (!___hz_guard_moved) { ___hz_guard_moved = true; const __T = @TypeOf(_hz_guard); if (@typeInfo(__T) == .optional) { if (_hz_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hz_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hz_guard; _drop_val.__cp_deinit(); } };
+                                        if (bun.strings.isIPAddress(verify_host)) {
+                                            _ = BoringSSL.X509_VERIFY_PARAM_set1_ip_asc(param, h_z.ptr);
+                                        } else {
+                                            _ = BoringSSL.X509_VERIFY_PARAM_set1_host(param, h_z.ptr, verify_host.len);
+                                        }
+                                    }
+                                }
+                            }
                             if (self.handlers) |h_sess| {
                                 _ = &h_sess;
                                 if ((h_sess.onSession != .zero)) {
@@ -1808,19 +1846,52 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
                 }
             }
             const verify_failed = ((comptime ssl) and (ssl_error.error_no != 0));
+            var is_altname_err = false;
+            _ = &is_altname_err;
             if (self.verify_error) |*old_ve| {
                 _ = &old_ve;
                 _ = (old_ve.*).deinit();
                 self.verify_error = null;
             }
             if (verify_failed) {
-                const code_slice = (if ((ssl_error.code == null)) "" else ssl_error.code[0..bun.len(ssl_error.code)]);
-                const reason_slice = (if ((ssl_error.reason == null)) "" else ssl_error.reason[0..bun.len(ssl_error.reason)]);
-                if (hostname_mismatch_reason) |reason_buf| {
-                    _ = &reason_buf;
-                    _ = default_allocator.free(reason_buf);
+                is_altname_err = ((ssl_error.error_no == BoringSSL.X509_V_ERR_HOSTNAME_MISMATCH) or (ssl_error.error_no == BoringSSL.X509_V_ERR_IP_ADDRESS_MISMATCH));
+                if (is_altname_err) {
+                    if (hostname_mismatch_reason) |reason_buf| {
+                        _ = &reason_buf;
+                        _ = default_allocator.free(reason_buf);
+                    }
+                    var verify_host: []const u8 = "";
+                    _ = &verify_host;
+                    if (self.server_name) |sn| {
+                        _ = &sn;
+                        verify_host = sn;
+                    } else {
+                        if (self.connection) |conn| {
+                            _ = &conn;
+                            if ((conn == .host)) {
+                                verify_host = unwrapBracketedIPv6(conn.host.host);
+                            }
+                        }
+                    }
+                    var msg_buf = std.array_list.Managed(u8).init(default_allocator);
+                    _ = &msg_buf;
+                    _ = bun.handleOom(msg_buf.appendSlice("Hostname/IP does not match certificate's altnames: "));
+                    if ((verify_host.len > 0)) {
+                        if (self.socket.ssl()) |ssl_ptr| {
+                            _ = &ssl_ptr;
+                            _ = bun.handleOom(bun.BoringSSL.writeServerIdentityMismatchReason(ssl_ptr, verify_host, (&msg_buf)));
+                        }
+                    }
+                    self.verify_error = StoredVerifyError{ .code = bun.handleOom(default_allocator.dupe(u8, "ERR_TLS_CERT_ALTNAME_INVALID")), .reason = bun.handleOom(msg_buf.toOwnedSlice()) };
+                } else {
+                    const code_slice = (if ((ssl_error.code == null)) "" else ssl_error.code[0..bun.len(ssl_error.code)]);
+                    const reason_slice = (if ((ssl_error.reason == null)) "" else ssl_error.reason[0..bun.len(ssl_error.reason)]);
+                    if (hostname_mismatch_reason) |reason_buf| {
+                        _ = &reason_buf;
+                        _ = default_allocator.free(reason_buf);
+                    }
+                    self.verify_error = StoredVerifyError{ .code = bun.handleOom(default_allocator.dupe(u8, code_slice)), .reason = bun.handleOom(default_allocator.dupe(u8, reason_slice)) };
                 }
-                self.verify_error = StoredVerifyError{ .code = bun.handleOom(default_allocator.dupe(u8, code_slice)), .reason = bun.handleOom(default_allocator.dupe(u8, reason_slice)) };
             } else {
                 if (hostname_mismatch_reason) |reason_buf| {
                     _ = &reason_buf;
@@ -1872,7 +1943,7 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
                     h.onOpen = .zero;
                 }
             } else {
-                const authorization_error: JSValue = (if ((ssl_error.error_no == 0)) (if ((hostname_mismatch and (!self.flags.defers_server_identity))) ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull())) else JSValue.jsNull()) else try ssl_error.toJS(globalObject));
+                const authorization_error: JSValue = (if ((is_altname_err or (((ssl_error.error_no == 0) and hostname_mismatch) and (!self.flags.defers_server_identity)))) ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull())) else (if ((ssl_error.error_no != 0)) try ssl_error.toJS(globalObject) else JSValue.jsNull()));
                 result = (blk_catch_11: { break :blk_catch_11 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(self.flags.authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_11 globalObject.takeException(e); }); });
             }
             if (result.toError()) |err_value| {
@@ -2027,12 +2098,16 @@ pub fn timeout(self: *@This(), globalObject: *jsc.JSGlobalObject, callframe: *js
 
 pub fn getAuthorizationError(self: *@This(), globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
+            if (self.storedVerifyErrorToJS(globalObject)) |stored| {
+                _ = &stored;
+                return stored;
+            }
             if (self.socket.isDetached()) {
-                return ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull()));
+                return JSValue.jsNull();
             }
             const ssl_error = self.socket.getVerifyError();
             if ((ssl_error.error_no == 0)) {
-                return ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull()));
+                return JSValue.jsNull();
             }
             const code = (if ((ssl_error.code == null)) "" else ssl_error.code[0..bun.len(ssl_error.code)]);
             const reason = (if ((ssl_error.reason == null)) "" else ssl_error.reason[0..bun.len(ssl_error.reason)]);
@@ -3030,6 +3105,9 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
                     _ = &ssl_ptr;
                     _ = attachALPN(ssl_ptr, tls, is_server);
                 }
+            }
+            if ((tls.flags.defers_server_identity and tls.flags.reject_unauthorized)) {
+                _ = new_raw.setSSLDeferHandshakeWrite(true);
             }
             var raw = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = raw_handlers, .socket = TLSSocket.Socket.from(new_raw), .connection = null, .protos = null, .flags = .{ .bypass_tls = true, .is_active = true } });
             _ = &raw;

@@ -257,7 +257,7 @@ else => {
                 }
         }
 
-pub fn finalize(self: *@This(), p: *P, stmts: []Stmt, should_hoist_fns: bool) ListManaged(Stmt) {
+pub fn finalize(self: *@This(), p: *P, stmts: []Stmt, should_hoist_fns: bool, close_brace_loc: logger.Loc) ListManaged(Stmt) {
                 var result = ListManaged(Stmt).init(p.allocator);
                 _ = &result;
                 var exports = ListManaged(js_ast.ClauseItem).init(p.allocator);
@@ -328,39 +328,40 @@ else => {
                 _ = p.declared_symbols.appendAssumeCapacity(.{ .is_top_level = is_top_level, .ref = err_ref });
                 _ = p.declared_symbols.appendAssumeCapacity(.{ .is_top_level = is_top_level, .ref = has_err_ref });
                 const loc = self.first_using_loc;
+                const dispose_loc = (if ((close_brace_loc.start != logger.Loc.Empty.start)) close_brace_loc else loc);
                 const call_dispose = call_dispose: {
                 _ = p.recordUsage(self.stack_ref);
                 _ = p.recordUsage(err_ref);
                 _ = p.recordUsage(has_err_ref);
                 var args = bun.handleOom(p.allocator.alloc(Expr, 3));
                 _ = &args;
-                args[cp_cast_int(usize, 0)] = Expr{ .data = .{ .e_identifier = .{ .ref = self.stack_ref } }, .loc = loc };
-                args[cp_cast_int(usize, 1)] = Expr{ .data = .{ .e_identifier = .{ .ref = err_ref } }, .loc = loc };
-                args[cp_cast_int(usize, 2)] = Expr{ .data = .{ .e_identifier = .{ .ref = has_err_ref } }, .loc = loc };
-                break :call_dispose p.callRuntime(loc, "__callDispose", args);
+                args[cp_cast_int(usize, 0)] = Expr{ .data = .{ .e_identifier = .{ .ref = self.stack_ref } }, .loc = dispose_loc };
+                args[cp_cast_int(usize, 1)] = Expr{ .data = .{ .e_identifier = .{ .ref = err_ref } }, .loc = dispose_loc };
+                args[cp_cast_int(usize, 2)] = Expr{ .data = .{ .e_identifier = .{ .ref = has_err_ref } }, .loc = dispose_loc };
+                break :call_dispose p.callRuntime(dispose_loc, "__callDispose", args);
 };
                 const finally_stmts = finally: {
                 if (self.has_await_using) {
                     const promise_ref = p.generateTempRef("_promise");
                     _ = bun.handleOom(scope.generated.append(p.allocator, promise_ref));
                     _ = p.declared_symbols.appendAssumeCapacity(.{ .is_top_level = is_top_level, .ref = promise_ref });
-                    const promise_ref_expr = p.newExpr(E.Identifier{ .ref = promise_ref }, loc);
-                    const await_expr = p.newExpr(E.Await{ .value = promise_ref_expr }, loc);
+                    const promise_ref_expr = p.newExpr(E.Identifier{ .ref = promise_ref }, dispose_loc);
+                    const await_expr = p.newExpr(E.Await{ .value = promise_ref_expr }, dispose_loc);
                     _ = p.recordUsage(promise_ref);
                     var statements = bun.handleOom(p.allocator.alloc(Stmt, 2));
                     _ = &statements;
                     statements[cp_cast_int(usize, 0)] = p.s(S.Local{ .decls = decls: {
                     var decls = bun.handleOom(p.allocator.alloc(Decl, 1));
                     _ = &decls;
-                    decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = promise_ref }, loc), .value = call_dispose };
+                    decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = promise_ref }, dispose_loc), .value = call_dispose };
                     break :decls G.Decl.List.fromOwnedSlice(decls);
-} }, loc);
-                    statements[cp_cast_int(usize, 1)] = p.s(S.SExpr{ .value = p.newExpr(E.Binary{ .op = .bin_logical_and, .left = promise_ref_expr, .right = await_expr }, loc) }, loc);
+} }, dispose_loc);
+                    statements[cp_cast_int(usize, 1)] = p.s(S.SExpr{ .value = p.newExpr(E.Binary{ .op = .bin_logical_and, .left = promise_ref_expr, .right = await_expr }, dispose_loc) }, dispose_loc);
                     break :finally statements;
                 } else {
                     var single = bun.handleOom(p.allocator.alloc(Stmt, 1));
                     _ = &single;
-                    single[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = call_dispose }, call_dispose.loc);
+                    single[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = call_dispose }, dispose_loc);
                     break :finally single;
                 }
 };
@@ -383,7 +384,7 @@ else => {
                 break :decls G.Decl.List.fromOwnedSlice(decls);
 } }, loc);
                 break :catch_body statements;
-}, .body_loc = loc, .loc = loc }, .finally = .{ .loc = loc, .stmts = finally_stmts, .body_loc = loc } }, loc));
+}, .body_loc = loc, .loc = loc }, .finally = .{ .loc = dispose_loc, .stmts = finally_stmts, .body_loc = dispose_loc } }, loc));
                 if ((exports.items.len > 0)) {
                     _ = result.appendAssumeCapacity(p.s(S.ExportClause{ .items = exports.items, .is_single_line = false }, loc));
                 }
@@ -5224,6 +5225,7 @@ pub fn init(allocator: Allocator, log: *logger.Log, source: *const logger.Source
     pub const visitSingleStmt = astVisit.visitSingleStmt;
     pub const visitClass = astVisit.visitClass;
     pub const visitStmts = astVisit.visitStmts;
+    pub const visitStmtsWithCloseBraceLoc = astVisit.visitStmtsWithCloseBraceLoc;
     pub const visitAndAppendStmt = astVisit.visitAndAppendStmt;
     pub const BinaryExpressionVisitor = visitBinaryExpression_mod.CreateBinaryExpressionVisitor(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only).BinaryExpressionVisitor;
     const maybe = maybe_mod.AstMaybe(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only);

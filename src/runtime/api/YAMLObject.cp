@@ -411,7 +411,9 @@ pub struct Stringifier {
             } else if (std.math.isPositiveZero(num)) {
                 _.builder.append(.latin1, "+0");
             } else {
-                _.builder.append(.@"double", num);
+                let num_str = unwrapped.toBunString(global)?;
+                let _num_str_guard = DerefGuard<String>{ ptr: unsafe { &num_str } };
+                _.builder.append(.latin1, num_str.latin1());
             }
             return;
         }

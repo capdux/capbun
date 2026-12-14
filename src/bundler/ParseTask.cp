@@ -500,7 +500,7 @@ fn getAST(
             const _trace_guard = EndGuard<@TypeOf(trace)>{ ptr: &trace };
             let temp_log = bun.logger.Log.init(allocator);
             const _temp_log_guard = TempLogCloneGuard{ temp: unsafe { &temp_log }, log: log };
-            const root = YAML.parse(source, &temp_log, allocator)?;
+            const root = YAML.parseModule(source, &temp_log, allocator)?;
             return JSAst.init((js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, &temp_log, root, source, "")?).?);
         },
         .json5 => {

@@ -129,7 +129,11 @@ pub struct _Handler<const ssl: bool> {
             client.flags.did_have_handshaking_error = handshake_error.error_no != 0;
             if (handshake_success) {
                 if (client.flags.reject_unauthorized && client.flags.did_have_handshaking_error) {
-                    client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), comptime ssl, socket);
+                    const cert_err = if (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH || handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH)
+                        error.ERR_TLS_CERT_ALTNAME_INVALID
+                    else
+                        bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no);
+                    client.closeAndFail(cert_err, comptime ssl, socket);
                     return;
                 }
                 if (client.state.request_stage != .pending && client.state.request_stage != .opened) {
@@ -158,7 +162,11 @@ pub struct _Handler<const ssl: bool> {
                         client.closeAndFail(error.ConnectionClosed, comptime ssl, socket);
                         return;
                     }
-                    client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), comptime ssl, socket);
+                    const cert_err = if (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH || handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH)
+                        error.ERR_TLS_CERT_ALTNAME_INVALID
+                    else
+                        bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no);
+                    client.closeAndFail(cert_err, comptime ssl, socket);
                     return;
                 }
                 client.closeAndFail(error.ConnectionRefused, comptime ssl, socket);

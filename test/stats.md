@@ -24,6 +24,14 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1947–1971 实测转绿归位（`release` 实测，`yaml/` 2837/0 与 `tls-reject-before-client-cert.test.ts` 126/0 全部 0-fail 收官 + `s3.test.ts` 303/4 + `mock-module.test.ts` 27/2 + `coverage.test.ts` 23/8 + `run-autoinstall.test.ts` 134/166）**：
+  - `test/js/bun/yaml/` (**2837 pass, 2 skip, 18 todo, 0 fail**, 1360 snapshots, 18039 expect(), `release` 4.83s；`pretty_format.cp` 科学计数法阈值匹配 JS `Number.prototype.toString`，`yaml.cp` + `ParseTask.cp` + `transpiler.cp` 补齐 `enclosing_anchors`/`active_objects`/`.yaml` 模块 `allow_cycles = false`、流式显式键 `.flow_key` 修正与 merge/alias 膨胀预算限制)
+  - `test/js/bun/net/tls-reject-before-client-cert.test.ts` (**126 pass, 10 skip, 0 fail**, 300 expect(), `release` 533ms；`openssl.c` `us_ex_idx_ensure` 前移 + `ssl_defer_handshake_write`/`ssl_handshake_corked` 延迟缓冲 TLS 1.3 客户端尾包并调整 `has_peer_cert` 与 `SSL_RECEIVED_SHUTDOWN` 优先级，`ssl_wrapper.cp`/`socket.cp`/`tls_socket_functions.cp`/`Listener.cp`/`http.cp`/`ProxyTunnel.cp`/`HTTPContext.cp`/`WebSocketUpgradeClient.cp`/`WebSocketProxyTunnel.cp`/`js_valkey.cp`/`tls.ts`/`net.ts` 补齐早期证书/主机名校验与 `ERR_TLS_CERT_ALTNAME_INVALID` 映射)
+  - `test/js/bun/s3/s3.test.ts` (**303 pass, 270 skip, 4 fail**, 16.00s；`packages/bun-uws/src/HttpContext.h` keep-alive 复用重置 `noBodyStatus = false` 与 `wroteConnectionHeader = false`，解除 `204` 删除响应后继发 `200` 丢体挂死)
+  - `test/js/bun/test/mock/mock-module.test.ts` (**27 pass, 1 todo, 2 fail**, 0.16s；`BunPlugin.h`/`BunPlugin.cpp`/`JSGlobalObject.cp`/`test_command.cp` 排干顶层 pending `mock.module` 解决 `partial.test.ts`)
+  - `test/cli/test/coverage.test.ts` (**23 pass, 8 fail**, 0.85s；`CodeCoverage.cp` 精确映射未执行函数源码行、`commitBlockHits` 去重、`class` 私有字段合成函数过滤)
+  - `test/cli/run/run-autoinstall.test.ts` (**134 pass, 1 skip, 166 fail**, 26.84s；`PackageManager.cp` 加载 `bun.lock` 与 `.npmrc`、隔离非 registry 键，`package_json.cp`/`runTasks.cp`/`resolver.cp`/`ResolveMessage.cp`/`PackageManagerEnqueue.cp`/`Archive.cp` 修复依赖组序、`determinePreinstallState`、`security_scanner` 拦截、禁 git 与 `Archive.bytes("gzip")`)
+
 - **2026-12-14 Batch 1944–1946 实测转绿归位（`release` 实测，`bun-test.test.ts` / `tls-fatal-error-closes.test.ts` / `tcp-server.test.ts` 3 大核心套件全部 0-fail 收官）**：
   - `test/cli/test/bun-test.test.ts` (**108 pass, 1 skip, 6 todo, 0 fail**, 2 snapshots, 257 expect(), `release` 8.39s；`jest.cp`/`test.ts`/`test_command.cp` 补齐 `mock.fn` 与 `has_node_test` 事件循环排空及 `--bail` 退出钩子)
   - `test/js/bun/net/tls-fatal-error-closes.test.ts` (**38 pass, 0 fail**, 40 expect(), `release` 0.34s；`UpgradedDuplex.cp` `isShutdown()` 回退 `_.closed`，`net.ts` `ServerHandlers.error` 与 `SocketHandlers2.error` 泛化 `ERR_SSL_*` 清理 `kPendingError`)

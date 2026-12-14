@@ -994,6 +994,14 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
         }
     }
 
+    let defers_server_identity = false;
+    if (ssl_enabled) {
+        if (tls_js := opts.getTruthy(globalObject, "tls")?) {
+            if (tls_js.isObject()) {
+                if (csi_val := tls_js.getTruthy(globalObject, "checkServerIdentity")?) defers_server_identity = csi_val.isCallable();
+            }
+        }
+    }
     if (ssl_enabled && owned_ssl_ctx == null) {
         if (ssl_cfg := ssl) {
             let has_ecdh_curve = false;
@@ -1067,6 +1075,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                 if (old := prev_sock.owned_ssl_ctx) BoringSSL.SSL_CTX_free(old);
                 prev_sock.owned_ssl_ctx = owned_ssl_ctx;
                 prev_sock.flags.reject_unauthorized = reject_unauthorized;
+                prev_sock.flags.defers_server_identity = defers_server_identity;
                 const _sock_ptr_sample: *SocketType = undefined;
                 socket = bun.cast(@TypeOf(_sock_ptr_sample), prev_sock);
             } else {
@@ -1078,7 +1087,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                     .protos = if (ssl != null) ssl.?.takeProtos() else null,
                     .server_name = if (ssl != null) ssl.?.takeServerName() else null,
                     .owned_ssl_ctx = owned_ssl_ctx,
-                    .flags = .{ .reject_unauthorized = reject_unauthorized },
+                    .flags = .{ .reject_unauthorized = reject_unauthorized, .defers_server_identity = defers_server_identity },
                 });
             }
             owned_ssl_ctx = null;

@@ -2164,7 +2164,15 @@ pub struct Resolver {
             // Skip directories that are themselves called "node_modules", since we
             // don't ever want to search for "node_modules/node_modules"
             if (dir_info.hasNodeModules() || is_self_reference) node_modules: {
-                any_node_modules_folder = true;
+                let in_cache = false;
+                if (pm := r.package_manager) {
+                    if (pm.cache_directory_path.len > 0 && strings.hasPrefix(dir_info.abs_path, pm.cache_directory_path)) {
+                        in_cache = true;
+                    }
+                }
+                if (!in_cache) {
+                    any_node_modules_folder = true;
+                }
                 let abs_path: string = "";
                 if (is_self_reference) {
                     abs_path = dir_info.abs_path;
@@ -2321,6 +2329,9 @@ pub struct Resolver {
                 const manager = r.tryGetPackageManager() catch e => {
                     return { failure: e };
                 };
+                if (manager.options.security_scanner != null) {
+                    return { failure: error.AutoInstallDisabledBySecurityScanner };
+                }
                 let dependency_version: Dependency.Version = {};
                 let dependency_behavior: Dependency.Behavior = { prod: true };
                 let string_buf = esm.version;
@@ -2331,7 +2342,7 @@ pub struct Resolver {
                     // and try to look up the dependency from there
                     if (package_json := dir_info.package_json_for_dependencies) {
                         let dependencies_list: []const Dependency = [];
-                        const resolve_from_lockfile = package_json.package_manager_package_id != Install.invalid_package_id;
+                        const resolve_from_lockfile = esm_.?.version.len == 0 && package_json.package_manager_package_id != Install.invalid_package_id;
 
                         if (resolve_from_lockfile) {
                             const dependencies = &manager.lockfile.packages.items(.dependencies)[package_json.package_manager_package_id];
@@ -2435,7 +2446,16 @@ pub struct Resolver {
                 const dir_path_for_resolution = manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache)) catch e => {
                     // if it's missing, we need to install it
                     if (e == error.FileNotFound || e == error.ENOENT) {
-                        switch (manager.getPreinstallState(resolved_package_id)) {
+                        let preinstall_state = manager.getPreinstallState(resolved_package_id);
+                        if (preinstall_state == .unknown) {
+                            const pkg = manager.lockfile.packages.get(resolved_package_id);
+                            if (pkg.resolution.tag != .root) {
+                                let name_and_version_hash: u64? = null;
+                                let patchfile_hash: u64? = null;
+                                preinstall_state = manager.determinePreinstallState(pkg, manager.lockfile, &name_and_version_hash, &patchfile_hash);
+                            }
+                        }
+                        switch (preinstall_state) {
                             .done => {
                                 let path = Fs.Path.init(import_path);
                                 path.is_disabled = true;

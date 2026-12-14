@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
@@ -367,23 +369,23 @@ pub fn format(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVal
                 if ((tag.tag == .String)) {
                     if (options.enable_colors) {
                         if ((level == .Error)) {
-                            _ = ((writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) catch unreachable);
+                            _ = (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) catch unreachable;
                         }
                         _ = try fmt.format(tag, @TypeOf(writer), writer, first_val, global, true);
                         if ((level == .Error)) {
-                            _ = ((writer.writeAll((comptime Output.prettyFmt("<r>", true)))) catch unreachable);
+                            _ = (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) catch unreachable;
                         }
                     } else {
                         _ = try fmt.format(tag, @TypeOf(writer), writer, first_val, global, false);
                     }
                     if (options.add_newline) {
-                        _ = (blk_catch_4: { break :blk_catch_4 ((writer.writeAll("\n")) catch |__ce_4| { _ = &__ce_4;  }); });
+                        if (writer.writeAll("\n")) |_| {} else |__ce_4| { _ = &__ce_4;  }
                     }
                 } else {
                     defer {
                     {
                         if (options.flush) {
-                            _ = (blk_catch_5: { break :blk_catch_5 ((writer.flush()) catch |__ce_5| { _ = &__ce_5;  }); });
+                            if (writer.flush()) |_| {} else |__ce_5| { _ = &__ce_5;  }
                         }
                     }
                     }
@@ -393,16 +395,16 @@ pub fn format(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVal
                         _ = try fmt.format(tag, *std.Io.Writer, writer, first_val, global, false);
                     }
                     if (options.add_newline) {
-                        _ = (blk_catch_6: { break :blk_catch_6 ((writer.write("\n")) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0; }); });
+                        if (writer.write("\n")) |_| {} else |__ce_6| { _ = &__ce_6; _ = 0; }
                     }
                 }
-                _ = (blk_catch_7: { break :blk_catch_7 ((writer.flush()) catch |__ce_7| { _ = &__ce_7;  }); });
+                if (writer.flush()) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 return;
             }
             defer {
             {
                 if (options.flush) {
-                    _ = (blk_catch_8: { break :blk_catch_8 ((writer.flush()) catch |__ce_8| { _ = &__ce_8;  }); });
+                    if (writer.flush()) |_| {} else |__ce_8| { _ = &__ce_8;  }
                 }
             }
             }
@@ -421,11 +423,11 @@ pub fn format(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVal
             _ = &has_any;
             if (options.enable_colors) {
                 if ((level == .Error)) {
-                    _ = ((writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) catch unreachable);
+                    _ = (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) catch unreachable;
                 }
                 while (true) {
                     if (has_any) {
-                        _ = (blk_catch_10: { break :blk_catch_10 ((writer.write(" ")) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 0; }); });
+                        if (writer.write(" ")) |_| {} else |__ce_10| { _ = &__ce_10; _ = 0; }
                     }
                     has_any = true;
                     tag = try Formatter.Tag.get(this_value, global);
@@ -440,12 +442,12 @@ pub fn format(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVal
                     fmt.remaining_values = fmt.remaining_values[1..];
                 }
                 if ((level == .Error)) {
-                    _ = ((writer.writeAll((comptime Output.prettyFmt("<r>", true)))) catch unreachable);
+                    _ = (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) catch unreachable;
                 }
             } else {
                 while (true) {
                     if (has_any) {
-                        _ = (blk_catch_12: { break :blk_catch_12 ((writer.write(" ")) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 0; }); });
+                        if (writer.write(" ")) |_| {} else |__ce_12| { _ = &__ce_12; _ = 0; }
                     }
                     has_any = true;
                     tag = try Formatter.Tag.get(this_value, global);
@@ -461,7 +463,7 @@ pub fn format(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVal
                 }
             }
             if (options.add_newline) {
-                _ = (blk_catch_13: { break :blk_catch_13 ((writer.write("\n")) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 0; }); });
+                if (writer.write("\n")) |_| {} else |__ce_13| { _ = &__ce_13; _ = 0; }
             }
     }
 
@@ -710,8 +712,7 @@ pub fn WrappedWriter(comptime Writer: type) type {
     estimated_line_length: *usize = undefined,
 
 pub fn print(self: *@This(), comptime fmt: []const u8, args: anytype) void {
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.ctx.print(fmt, args)) catch |__ce_0| { _ = &__ce_0; self.failed = true;
-            break :blk_catch_0 {}; }); });
+            if (self.ctx.print(fmt, args)) |_| {} else |__ce_0| { _ = &__ce_0; self.failed = true; }
     }
 
 pub fn writeLatin1(self: *@This(), buf: []const u8) void {
@@ -721,22 +722,20 @@ pub fn writeLatin1(self: *@This(), buf: []const u8) void {
                 if (strings.firstNonASCII(remain)) |i| {
                     _ = &i;
                     if ((i > 0)) {
-                        _ = (blk_catch_1: { break :blk_catch_1 ((self.ctx.writeAll(remain[0..i])) catch |__ce_1| { _ = &__ce_1; self.failed = true;
-                        return; }); });
+                        if (self.ctx.writeAll(remain[0..i])) |_| {} else |__ce_1| { _ = &__ce_1; self.failed = true;
+                        return; }
                     }
-                    _ = (blk_catch_2: { break :blk_catch_2 ((self.ctx.writeAll((&strings.latin1ToCodepointBytesAssumeNotASCII(remain[@as(usize, @intCast(i))])))) catch |__ce_2| { _ = &__ce_2; self.failed = true;
-                    break :blk_catch_2 {}; }); });
+                    if (self.ctx.writeAll((&strings.latin1ToCodepointBytesAssumeNotASCII(remain[@as(usize, @intCast(i))])))) |_| {} else |__ce_2| { _ = &__ce_2; self.failed = true; }
                     remain = remain[(i + 1)..];
                 } else {
                     break;
                 }
             }
-            _ = (blk_catch_3: { break :blk_catch_3 ((self.ctx.writeAll(remain)) catch |__ce_3| { _ = &__ce_3; return; }); });
+            if (self.ctx.writeAll(remain)) |_| {} else |__ce_3| { _ = &__ce_3; return; }
     }
 
 pub inline fn writeAll(self: *@This(), buf: []const u8) void {
-            _ = (blk_catch_4: { break :blk_catch_4 ((self.ctx.writeAll(buf)) catch |__ce_4| { _ = &__ce_4; self.failed = true;
-            break :blk_catch_4 {}; }); });
+            if (self.ctx.writeAll(buf)) |_| {} else |__ce_4| { _ = &__ce_4; self.failed = true; }
     }
 
 pub inline fn writeString(self: *@This(), str: ZigString) void {
@@ -744,14 +743,12 @@ pub inline fn writeString(self: *@This(), str: ZigString) void {
     }
 
 pub inline fn write16Bit(self: *@This(), input: []const u16) void {
-            _ = (blk_catch_5: { break :blk_catch_5 ((bun.fmt.formatUTF16Type(input, self.ctx)) catch |__ce_5| { _ = &__ce_5; self.failed = true;
-            break :blk_catch_5 {}; }); });
+            if (bun.fmt.formatUTF16Type(input, self.ctx)) |_| {} else |__ce_5| { _ = &__ce_5; self.failed = true; }
     }
 };
     }
 
 pub fn writeWithFormatting(self: *PrettyFormatter, comptime Writer: type, writer_: *std.Io.Writer, comptime Slice: type, slice_: Slice, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool) void {
-        _ = globalThis;
             const self_ptr = self;
             _ = &self_ptr;
             const WW = PrettyFormatter.WrappedWriter(Writer);
@@ -794,19 +791,19 @@ else => continue,
                 self.remaining_values = self.remaining_values[1..];
                 switch (token) {
 Tag.String => {
-_ = (blk_catch_16: { break :blk_catch_16 ((self.printAs(Tag.String, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) catch |__ce_16| { _ = &__ce_16; return; }); });
+if (self.printAs(Tag.String, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_16| { _ = &__ce_16; return; }
 },
 Tag.Double => {
-_ = (blk_catch_17: { break :blk_catch_17 ((self.printAs(Tag.Double, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) catch |__ce_17| { _ = &__ce_17; return; }); });
+if (self.printAs(Tag.Double, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_17| { _ = &__ce_17; return; }
 },
 Tag.Object => {
-_ = (blk_catch_18: { break :blk_catch_18 ((self.printAs(Tag.Object, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) catch |__ce_18| { _ = &__ce_18; return; }); });
+if (self.printAs(Tag.Object, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_18| { _ = &__ce_18; return; }
 },
 Tag.Integer => {
-_ = (blk_catch_19: { break :blk_catch_19 ((self.printAs(Tag.Integer, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) catch |__ce_19| { _ = &__ce_19; return; }); });
+if (self.printAs(Tag.Integer, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_19| { _ = &__ce_19; return; }
 },
 Tag.Undefined => {
-return;
+if (self.format((blk_catch_20: { break :blk_catch_20 ((Tag.get(next_value, globalThis)) catch |__ce_20| { _ = &__ce_20; return; }); }), Writer, writer_, next_value, globalThis, enable_ansi_colors)) |_| {} else |__ce_21| { _ = &__ce_21; return; }
 },
 else => {
 _ = unreachable;
@@ -875,14 +872,14 @@ pub fn forEach(vm: *jsc.VM, globalObject: *JSGlobalObject, ctx: ?*anyopaque, nex
             }
             const key = (blk_catch_0: { break :blk_catch_0 ((jsc.JSObject.getIndex(nextValue, globalObject, 0)) catch |__ce_0| { _ = &__ce_0; return; }); });
             const value = (blk_catch_1: { break :blk_catch_1 ((jsc.JSObject.getIndex(nextValue, globalObject, 1)) catch |__ce_1| { _ = &__ce_1; return; }); });
-            _ = (blk_catch_2: { break :blk_catch_2 ((iter.formatter.writeIndent(Writer, iter.writer)) catch |__ce_2| { _ = &__ce_2; return; }); });
+            if (iter.formatter.writeIndent(Writer, iter.writer)) |_| {} else |__ce_2| { _ = &__ce_2; return; }
             const key_tag = (blk_catch_3: { break :blk_catch_3 ((Tag.get(key, globalObject)) catch |__ce_3| { _ = &__ce_3; return; }); });
-            _ = (blk_catch_4: { break :blk_catch_4 ((iter.formatter.format(key_tag, Writer, iter.writer, key, iter.formatter.globalThis, enable_ansi_colors)) catch |__ce_4| { _ = &__ce_4; return; }); });
-            _ = (blk_catch_5: { break :blk_catch_5 ((iter.writer.writeAll(" => ")) catch |__ce_5| { _ = &__ce_5; return; }); });
+            if (iter.formatter.format(key_tag, Writer, iter.writer, key, iter.formatter.globalThis, enable_ansi_colors)) |_| {} else |__ce_4| { _ = &__ce_4; return; }
+            if (iter.writer.writeAll(" => ")) |_| {} else |__ce_5| { _ = &__ce_5; return; }
             const value_tag = (blk_catch_6: { break :blk_catch_6 ((Tag.get(value, globalObject)) catch |__ce_6| { _ = &__ce_6; return; }); });
-            _ = (blk_catch_7: { break :blk_catch_7 ((iter.formatter.format(value_tag, Writer, iter.writer, value, iter.formatter.globalThis, enable_ansi_colors)) catch |__ce_7| { _ = &__ce_7; return; }); });
-            _ = (blk_catch_8: { break :blk_catch_8 ((iter.formatter.printComma(Writer, iter.writer, enable_ansi_colors)) catch |__ce_8| { _ = &__ce_8; return; }); });
-            _ = (blk_catch_9: { break :blk_catch_9 ((iter.writer.writeAll("\n")) catch |__ce_9| { _ = &__ce_9; return; }); });
+            if (iter.formatter.format(value_tag, Writer, iter.writer, value, iter.formatter.globalThis, enable_ansi_colors)) |_| {} else |__ce_7| { _ = &__ce_7; return; }
+            if (iter.formatter.printComma(Writer, iter.writer, enable_ansi_colors)) |_| {} else |__ce_8| { _ = &__ce_8; return; }
+            if (iter.writer.writeAll("\n")) |_| {} else |__ce_9| { _ = &__ce_9; return; }
     }
     const Self = @This();
 };
@@ -906,11 +903,11 @@ pub fn forEach(vm: *jsc.VM, globalObject: *JSGlobalObject, ctx: ?*anyopaque, nex
             if (iter.formatter.failed) {
                 return;
             }
-            _ = (blk_catch_0: { break :blk_catch_0 ((iter.formatter.writeIndent(Writer, iter.writer)) catch |__ce_0| { _ = &__ce_0; return; }); });
+            if (iter.formatter.writeIndent(Writer, iter.writer)) |_| {} else |__ce_0| { _ = &__ce_0; return; }
             const key_tag = (blk_catch_1: { break :blk_catch_1 ((Tag.get(nextValue, globalObject)) catch |__ce_1| { _ = &__ce_1; return; }); });
-            _ = (blk_catch_2: { break :blk_catch_2 ((iter.formatter.format(key_tag, Writer, iter.writer, nextValue, iter.formatter.globalThis, enable_ansi_colors)) catch |__ce_2| { _ = &__ce_2; return; }); });
-            _ = (blk_catch_3: { break :blk_catch_3 ((iter.formatter.printComma(Writer, iter.writer, enable_ansi_colors)) catch |__ce_3| { _ = &__ce_3; return; }); });
-            _ = (blk_catch_4: { break :blk_catch_4 ((iter.writer.writeAll("\n")) catch |__ce_4| { _ = &__ce_4; return; }); });
+            if (iter.formatter.format(key_tag, Writer, iter.writer, nextValue, iter.formatter.globalThis, enable_ansi_colors)) |_| {} else |__ce_2| { _ = &__ce_2; return; }
+            if (iter.formatter.printComma(Writer, iter.writer, enable_ansi_colors)) |_| {} else |__ce_3| { _ = &__ce_3; return; }
+            if (iter.writer.writeAll("\n")) |_| {} else |__ce_4| { _ = &__ce_4; return; }
     }
     const Self = @This();
 };
@@ -944,17 +941,17 @@ pub fn handleFirstProperty(self: *@This(), globalThis: *jsc.JSGlobalObject, valu
             self.always_newline = true;
             self.formatter.estimated_line_length = ((self.formatter.indent * 2) + 1);
             if ((self.formatter.indent == 0)) {
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.writer.writeAll("\n")) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (self.writer.writeAll("\n")) |_| {} else |__ce_0| { _ = &__ce_0;  }
             }
             var classname = ZigString.Empty;
             _ = &classname;
             _ = try value.getClassName(globalThis, (&classname));
             if (((!classname.isEmpty()) and (!classname.eqlComptime("Object")))) {
-                _ = (blk_catch_1: { break :blk_catch_1 ((self.writer.print("{f} ", .{ classname })) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (self.writer.print("{f} ", .{ classname })) |_| {} else |__ce_1| { _ = &__ce_1;  }
             }
-            _ = (blk_catch_2: { break :blk_catch_2 ((self.writer.writeAll("{\n")) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (self.writer.writeAll("{\n")) |_| {} else |__ce_2| { _ = &__ce_2;  }
             self.formatter.indent = (self.formatter.indent + 1);
-            _ = (blk_catch_3: { break :blk_catch_3 ((self.formatter.writeIndent(Writer, self.writer)) catch |__ce_3| { _ = &__ce_3;  }); });
+            if (self.formatter.writeIndent(Writer, self.writer)) |_| {} else |__ce_3| { _ = &__ce_3;  }
     }
 
 pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key_: [*c]ZigString, value: JSValue, is_symbol: bool, is_private_symbol: bool) callconv(.c) void {
@@ -987,9 +984,9 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key_: [*c]ZigS
                 return;
             }
             if ((ctx.i == 0)) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((ctx.handleFirstProperty(globalThis, ctx.parent)) catch |__ce_5| { _ = &__ce_5; return; }); });
+                if (ctx.handleFirstProperty(globalThis, ctx.parent)) |_| {} else |__ce_5| { _ = &__ce_5; return; }
             } else {
-                _ = (blk_catch_6: { break :blk_catch_6 ((fmt_self.printComma(Writer, writer_, enable_ansi_colors)) catch |__ce_6| { _ = &__ce_6; return; }); });
+                if (fmt_self.printComma(Writer, writer_, enable_ansi_colors)) |_| {} else |__ce_6| { _ = &__ce_6; return; }
             }
             defer {
             ctx.i = (ctx.i + 1);
@@ -997,7 +994,7 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key_: [*c]ZigS
             if ((ctx.i > 0)) {
                 if (((ctx.always_newline or fmt_self.always_newline_scope) or fmt_self.goodTimeForANewLine())) {
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_7: { break :blk_catch_7 ((fmt_self.writeIndent(Writer, writer_)) catch |__ce_7| { _ = &__ce_7; return; }); });
+                    if (fmt_self.writeIndent(Writer, writer_)) |_| {} else |__ce_7| { _ = &__ce_7; return; }
                     _ = fmt_self.resetLine();
                 } else {
                     fmt_self.estimated_line_length = (fmt_self.estimated_line_length + 1);
@@ -1037,8 +1034,8 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key_: [*c]ZigS
                     _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
                 }
             }
-            _ = (blk_catch_8: { break :blk_catch_8 ((fmt_self.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) catch |__ce_8| { _ = &__ce_8; fmt_self.failed = true;
-            return; }); });
+            if (fmt_self.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_8| { _ = &__ce_8; fmt_self.failed = true;
+            return; }
             if (tag.cell.isStringLike()) {
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll((comptime Output.prettyFmt("<r>", true)));
@@ -1125,7 +1122,7 @@ var str = ZigString.init("");
                 }
                 }
                 _ = self.resetLine();
-                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                 const length = str.len;
                 var idx: usize = 0;
                 _ = &idx;
@@ -1134,10 +1131,10 @@ var str = ZigString.init("");
                         _ = &c;
                         var utf8_buf: [4]u8 = undefined;
                         _ = &utf8_buf;
-                        const utf8_len = (blk_catch_22: { break :blk_catch_22 ((std.unicode.utf8Encode((if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u21, @intFromEnum(c)) else cp_cast_int(u21, c)), (&utf8_buf))) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 0; }); });
+                        const utf8_len = (blk_catch_24: { break :blk_catch_24 ((std.unicode.utf8Encode((if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u21, @intFromEnum(c)) else cp_cast_int(u21, c)), (&utf8_buf))) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 0; }); });
                         _ = writer.print("\"{d}\": \"{s}\",\n", .{ idx, utf8_buf[0..utf8_len] });
                         if ((idx != (length - 1))) {
-                            _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                            _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                         }
                         idx = (idx + 1);
                     }
@@ -1146,7 +1143,7 @@ var str = ZigString.init("");
                         _ = &c;
                         _ = writer.print("\"{d}\": \"{c}\",\n", .{ idx, c });
                         if ((idx != (length - 1))) {
-                            _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                            _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                         }
                         idx = (idx + 1);
                     }
@@ -1213,7 +1210,7 @@ _ = unreachable;
                     _ = writer.writeAll(str.slice());
                 } else {
                     if ((str.len > 0)) {
-                        const buf = (blk_catch_25: { break :blk_catch_25 ((strings.allocateLatin1IntoUTF8(bun.default_allocator, str.slice())) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 ""; }); });
+                        const buf = (blk_catch_27: { break :blk_catch_27 ((strings.allocateLatin1IntoUTF8(bun.default_allocator, str.slice())) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 ""; }); });
                         if ((buf.len > 0)) {
                             var buf_guard = FreeGuard(u8){ .allocator = bun.default_allocator, .slice = buf };
                             _ = &buf_guard;
@@ -1268,8 +1265,18 @@ if (value.isCell()) {
                         _ = self.addForNewLine("NaN".len);
                         _ = writer.print((comptime Output.prettyFmt("<r><yellow>NaN<r>", enable_ansi_colors)), .{});
                     } else {
-                        _ = self.addForNewLine(std.fmt.count("{d}", .{ .num = num }));
-                        _ = writer.print((comptime Output.prettyFmt("<r><yellow>{d}<r>", enable_ansi_colors)), .{ .num = num });
+                        const abs_num = @abs(num);
+                        if (((abs_num >= 1000000000000000000000.0) or ((abs_num > 0.0) and (abs_num < 0.000001)))) {
+                            const num_str = try value.toBunString(self.globalThis);
+                            defer {
+                            _ = num_str.deref();
+                            }
+                            _ = self.addForNewLine(num_str.length());
+                            _ = writer.print((comptime Output.prettyFmt("<r><yellow>{f}<r>", enable_ansi_colors)), .{ .num_str = num_str });
+                        } else {
+                            _ = self.addForNewLine(std.fmt.count("{d}", .{ .num = num }));
+                            _ = writer.print((comptime Output.prettyFmt("<r><yellow>{d}<r>", enable_ansi_colors)), .{ .num = num });
+                        }
                     }
                 }
             }
@@ -1367,7 +1374,7 @@ const len: u32 = @truncate(try value.getLength(self.globalThis));
                     _ = self.resetLine();
                     _ = writer.writeAll("[");
                     _ = writer.writeAll("\n");
-                    _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                    _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                     _ = self.addForNewLine(1);
                     _ = try self.format(tag, Writer, writer_, element, self.globalThis, enable_ansi_colors);
                     if (tag.cell.isStringLike()) {
@@ -1376,15 +1383,15 @@ const len: u32 = @truncate(try value.getLength(self.globalThis));
                         }
                     }
                     if ((len == 1)) {
-                        _ = ((self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable);
+                        _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
                     }
                 }
                 var i: u32 = 1;
                 _ = &i;
                 while ((i < len)) : (i = (i + 1)) {
-                    _ = ((self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable);
+                    _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
                     _ = writer.writeAll("\n");
-                    _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                    _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                     const element = JSValue.fromRef(CAPI.JSObjectGetPropertyAtIndex(self.globalThis, obj_ref, i, null));
                     const tag = try Tag.get(element, self.globalThis);
                     _ = try self.format(tag, Writer, writer_, element, self.globalThis, enable_ansi_colors);
@@ -1394,13 +1401,13 @@ const len: u32 = @truncate(try value.getLength(self.globalThis));
                         }
                     }
                     if ((i == (len - 1))) {
-                        _ = ((self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable);
+                        _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
                     }
                 }
             }
             _ = self.resetLine();
             _ = writer.writeAll("\n");
-            _ = (blk_catch_31: { break :blk_catch_31 ((self.writeIndent(Writer, writer_)) catch |__ce_31| { _ = &__ce_31;  }); });
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_33| { _ = &__ce_33;  }
             _ = writer.writeAll("]");
             if ((self.indent == 0)) {
                 _ = writer.writeAll("\n");
@@ -1411,36 +1418,36 @@ const len: u32 = @truncate(try value.getLength(self.globalThis));
 .Private => {
 if (value.@"as"(jsc.WebCore.Response)) |response| {
                 _ = &response;
-                _ = (blk_catch_32: { break :blk_catch_32 ((response.writeFormat(Formatter, self, writer_, enable_ansi_colors)) catch |e| { _ = &e; self.failed = true;
+                if (response.writeFormat(Formatter, self, writer_, enable_ansi_colors)) |_| {} else |e| { _ = &e; self.failed = true;
                 if ((!self.globalThis.hasException())) {
                     return self.globalThis.throwError(e, "failed to print Response");
                 }
-                return error.JSError; }); });
+                return error.JSError; }
             } else {
                 if (value.@"as"(jsc.WebCore.Request)) |request| {
                     _ = &request;
-                    _ = (blk_catch_33: { break :blk_catch_33 ((request.writeFormat(value, Formatter, self, writer_, enable_ansi_colors)) catch |e| { _ = &e; self.failed = true;
+                    if (request.writeFormat(value, Formatter, self, writer_, enable_ansi_colors)) |_| {} else |e| { _ = &e; self.failed = true;
                     if ((!self.globalThis.hasException())) {
                         return self.globalThis.throwError(e, "failed to print Request");
                     }
-                    return error.JSError; }); });
+                    return error.JSError; }
                     return;
                 } else {
                     if (value.@"as"(jsc.API.BuildArtifact)) |build| {
                         _ = &build;
-                        _ = (blk_catch_34: { break :blk_catch_34 ((build.writeFormat(Formatter, self, writer_, enable_ansi_colors)) catch |e| { _ = &e; self.failed = true;
+                        if (build.writeFormat(Formatter, self, writer_, enable_ansi_colors)) |_| {} else |e| { _ = &e; self.failed = true;
                         if ((!self.globalThis.hasException())) {
                             return self.globalThis.throwError(e, "failed to print BuildArtifact");
                         }
-                        return error.JSError; }); });
+                        return error.JSError; }
                     } else {
                         if (value.@"as"(jsc.WebCore.Blob)) |blob| {
                             _ = &blob;
-                            _ = (blk_catch_35: { break :blk_catch_35 ((blob.writeFormat(Formatter, self, writer_, enable_ansi_colors)) catch |e| { _ = &e; self.failed = true;
+                            if (blob.writeFormat(Formatter, self, writer_, enable_ansi_colors)) |_| {} else |e| { _ = &e; self.failed = true;
                             if ((!self.globalThis.hasException())) {
                                 return self.globalThis.throwError(e, "failed to print Blob");
                             }
-                            return error.JSError; }); });
+                            return error.JSError; }
                             return;
                         } else {
                             if ((value.@"as"(jsc.DOMFormData) != null)) {
@@ -1474,15 +1481,15 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
                                     } else {
                                         if (value.@"as"(bun.api.BuildMessage)) |build_log| {
                                             _ = &build_log;
-                                            _ = (blk_catch_36: { break :blk_catch_36 ((build_log.msg.writeFormat(writer_, enable_ansi_colors)) catch |__ce_36| { _ = &__ce_36;  }); });
+                                            if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_38| { _ = &__ce_38;  }
                                             return;
                                         } else {
                                             if (value.@"as"(bun.api.ResolveMessage)) |resolve_log| {
                                                 _ = &resolve_log;
-                                                _ = (blk_catch_37: { break :blk_catch_37 ((resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) catch |__ce_37| { _ = &__ce_37;  }); });
+                                                if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_39| { _ = &__ce_39;  }
                                                 return;
                                             } else {
-                                                if ((blk_catch_38: { break :blk_catch_38 ((JestPrettyFormat.printAsymmetricMatcher(self, Format, (&writer), writer_, formatter_name_buf, value, enable_ansi_colors)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 @as(bool, false); }); })) {
+                                                if ((blk_catch_40: { break :blk_catch_40 ((JestPrettyFormat.printAsymmetricMatcher(self, Format, (&writer), writer_, formatter_name_buf, value, enable_ansi_colors)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 @as(bool, false); }); })) {
                                                     return;
                                                 } else {
                                                     if ((jsType != .DOMWrapper)) {
@@ -1506,7 +1513,7 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
 .Promise => {
 if (self.goodTimeForANewLine()) {
                 _ = writer.writeAll("\n");
-                _ = (blk_catch_39: { break :blk_catch_39 ((self.writeIndent(Writer, writer_)) catch |__ce_39| { _ = &__ce_39;  }); });
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_41| { _ = &__ce_41;  }
             }
             _ = writer.writeAll("Promise {}");
 },
@@ -1555,7 +1562,7 @@ const length_value = ((try value.get(self.globalThis, "size")) orelse (jsc.JSVal
                 _ = &iter;
                 _ = try value.forEach(self.globalThis, (&iter), @TypeOf(iter).forEach);
             }
-            _ = (blk_catch_40: { break :blk_catch_40 ((self.writeIndent(Writer, writer_)) catch |__ce_40| { _ = &__ce_40;  }); });
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_42| { _ = &__ce_42;  }
             _ = writer.writeAll("}");
             _ = writer.writeAll("\n");
 },
@@ -1567,7 +1574,7 @@ const length_value = ((try value.get(self.globalThis, "size")) orelse (jsc.JSVal
             defer {
             self.quote_strings = prev_quote_strings;
             }
-            _ = (blk_catch_41: { break :blk_catch_41 ((self.writeIndent(Writer, writer_)) catch |__ce_41| { _ = &__ce_41;  }); });
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_43| { _ = &__ce_43;  }
             const set_name = (if ((value.jsType() == .WeakSet)) "WeakSet" else "Set");
             if ((length == 0)) {
                 return writer.print("{s} {{}}", .{ set_name });
@@ -1587,7 +1594,7 @@ const length_value = ((try value.get(self.globalThis, "size")) orelse (jsc.JSVal
                 _ = &iter;
                 _ = try value.forEach(self.globalThis, (&iter), @TypeOf(iter).forEach);
             }
-            _ = (blk_catch_42: { break :blk_catch_42 ((self.writeIndent(Writer, writer_)) catch |__ce_42| { _ = &__ce_42;  }); });
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_44| { _ = &__ce_44;  }
             _ = writer.writeAll("}");
             _ = writer.writeAll("\n");
 },
@@ -1601,7 +1608,7 @@ var str = DerefGuard(bun.String){ .val = bun.String.empty };
             if ((jsType == .JSDate)) {
                 var iso_string_buf: [36]u8 = undefined;
                 _ = &iso_string_buf;
-                var out_buf: []const u8 = (blk_catch_43: { break :blk_catch_43 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str.val })) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 ""; }); });
+                var out_buf: []const u8 = (blk_catch_45: { break :blk_catch_45 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str.val })) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 ""; }); });
                 _ = &out_buf;
                 if ((out_buf.len > 2)) {
                     out_buf = out_buf[1..(out_buf.len - 1)];
@@ -1623,7 +1630,7 @@ const event_type_value: JSValue = brk: {
             }
             break :brk .js_undefined;
 };
-            const mapped_event = (((blk_catch_44: { break :blk_catch_44 ((EventType.map.fromJS(self.globalThis, event_type_value)) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 null; }); })) orelse (.unknown));
+            const mapped_event = ((((EventType.map.fromJS(self.globalThis, event_type_value)) catch null)) orelse (.unknown));
             const event_type = (switch (mapped_event) {
 .MessageEvent => EventType.MessageEvent,
 .ErrorEvent => EventType.ErrorEvent,
@@ -1646,12 +1653,12 @@ return try self.printAs(.Object, Writer, writer_, value, .Event, enable_ansi_col
                 defer {
                 self.quote_strings = old_quote_strings;
                 }
-                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                 _ = writer.print((comptime Output.prettyFmt("<r>type: <green>\"{s}\"<r><d>,<r>\n", enable_ansi_colors)), .{ event_type.label() });
                 if (try value.fastGet(self.globalThis, .message)) |message_value| {
                     _ = &message_value;
                     if (message_value.isString()) {
-                        _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                        _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                         _ = writer.print((comptime Output.prettyFmt("<r><blue>message<d>:<r> ", enable_ansi_colors)), .{});
                         const tag = try Tag.get(message_value, self.globalThis);
                         _ = try self.format(tag, Writer, writer_, message_value, self.globalThis, enable_ansi_colors);
@@ -1660,7 +1667,7 @@ return try self.printAs(.Object, Writer, writer_, value, .Event, enable_ansi_col
                 }
                 switch (event_type) {
 .MessageEvent => {
-_ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+_ = (self.writeIndent(Writer, writer_)) catch unreachable;
                 _ = writer.print((comptime Output.prettyFmt("<r><blue>data<d>:<r> ", enable_ansi_colors)), .{});
                 const data: JSValue = ((try value.fastGet(self.globalThis, .data)) orelse (.js_undefined));
                 const tag = try Tag.get(data, self.globalThis);
@@ -1674,7 +1681,7 @@ _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
 .ErrorEvent => {
 if (try value.fastGet(self.globalThis, .@"error")) |data| {
                     _ = &data;
-                    _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                    _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                     _ = writer.print((comptime Output.prettyFmt("<r><blue>error<d>:<r> ", enable_ansi_colors)), .{});
                     const tag = try Tag.get(data, self.globalThis);
                     _ = try self.format(tag, Writer, writer_, data, self.globalThis, enable_ansi_colors);
@@ -1686,7 +1693,7 @@ _ = unreachable;
 },
 }
             }
-            _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+            _ = (self.writeIndent(Writer, writer_)) catch unreachable;
             _ = writer.writeAll("}");
 },
 .JSX => {
@@ -1805,7 +1812,7 @@ _ = writer.writeAll((comptime Output.prettyFmt("<r>", enable_ansi_colors)));
                             }
                             if ((((props_iter.val.i + 1) < count_without_children) and (props_iter.val.i > 3))) {
                                 _ = writer.writeAll("\n");
-                                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                             } else {
                                 if (((props_iter.val.i + 1) < count_without_children)) {
                                     _ = writer.writeAll(" ");
@@ -1837,20 +1844,20 @@ const children_string = try children.getZigString(self.globalThis);
                             } else {
                                 self.indent = (self.indent + 1);
                                 _ = writer.writeAll("\n");
-                                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                                 if ((self.indent > 0)) {
                                     self.indent = (self.indent - 1);
                                 }
                                 _ = writer.writeString(children_string);
                                 _ = writer.writeAll("\n");
-                                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                             }
 },
 .JSX => {
 _ = writer.writeAll(">\n");
                             {
                                 self.indent = (self.indent + 1);
-                                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                                 defer {
                                 {
                                     if ((self.indent > 0)) {
@@ -1861,7 +1868,7 @@ _ = writer.writeAll(">\n");
                                 _ = try self.format(try Tag.get(children, self.globalThis), Writer, writer_, children, self.globalThis, enable_ansi_colors);
                             }
                             _ = writer.writeAll("\n");
-                            _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                            _ = (self.writeIndent(Writer, writer_)) catch unreachable;
 },
 .Array => {
 const length = try children.getLength(self.globalThis);
@@ -1871,7 +1878,7 @@ const length = try children.getLength(self.globalThis);
                             _ = writer.writeAll(">\n");
                             {
                                 self.indent = (self.indent + 1);
-                                _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                                 const _prev_quote_strings = self.quote_strings;
                                 self.quote_strings = false;
                                 defer {
@@ -1891,12 +1898,12 @@ const length = try children.getLength(self.globalThis);
                                     _ = try self.format(try Tag.get(child, self.globalThis), Writer, writer_, child, self.globalThis, enable_ansi_colors);
                                     if (((j + 1) < length)) {
                                         _ = writer.writeAll("\n");
-                                        _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                                        _ = (self.writeIndent(Writer, writer_)) catch unreachable;
                                     }
                                 }
                             }
                             _ = writer.writeAll("\n");
-                            _ = ((self.writeIndent(Writer, writer_)) catch unreachable);
+                            _ = (self.writeIndent(Writer, writer_)) catch unreachable;
 },
 else => {
 _ = unreachable;
@@ -1949,13 +1956,13 @@ const prev_quote_strings = self.quote_strings;
                     _ = writer.writeAll("{}");
                 }
             } else {
-                _ = ((self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable);
+                _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
                 if (iter.always_newline) {
                     if ((self.indent > 0)) {
                         self.indent = (self.indent - 1);
                     }
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_59: { break :blk_catch_59 ((self.writeIndent(Writer, writer_)) catch |__ce_59| { _ = &__ce_59;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_61| { _ = &__ce_61;  }
                     _ = writer.writeAll("}");
                     self.estimated_line_length = (self.estimated_line_length + 1);
                 } else {
@@ -1983,13 +1990,13 @@ const arrayBuffer = (value.asArrayBuffer(self.globalThis)).?;
                     }
                     _ = writer.writeAll("{\n");
                     self.indent = (self.indent + 1);
-                    _ = (blk_catch_60: { break :blk_catch_60 ((self.writeIndent(Writer, writer_)) catch |__ce_60| { _ = &__ce_60;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_62| { _ = &__ce_62;  }
                     _ = writer.writeAll("\"data\": [");
                     self.indent = (self.indent + 1);
                     for (cp_iter_slice(slice)) |el| {
                         _ = &el;
                         _ = writer.writeAll("\n");
-                        _ = (blk_catch_61: { break :blk_catch_61 ((self.writeIndent(Writer, writer_)) catch |__ce_61| { _ = &__ce_61;  }); });
+                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_63| { _ = &__ce_63;  }
                         _ = writer.print("{d},", .{ .el = el });
                     }
                     if ((self.indent > 0)) {
@@ -1997,17 +2004,17 @@ const arrayBuffer = (value.asArrayBuffer(self.globalThis)).?;
                     }
                     if ((slice.len > 0)) {
                         _ = writer.writeAll("\n");
-                        _ = (blk_catch_62: { break :blk_catch_62 ((self.writeIndent(Writer, writer_)) catch |__ce_62| { _ = &__ce_62;  }); });
+                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_64| { _ = &__ce_64;  }
                         _ = writer.writeAll("],\n");
                     } else {
                         _ = writer.writeAll("],\n");
                     }
-                    _ = (blk_catch_63: { break :blk_catch_63 ((self.writeIndent(Writer, writer_)) catch |__ce_63| { _ = &__ce_63;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_65| { _ = &__ce_65;  }
                     _ = writer.writeAll("\"type\": \"Buffer\",\n");
                     if ((self.indent > 0)) {
                         self.indent = (self.indent - 1);
                     }
-                    _ = (blk_catch_64: { break :blk_catch_64 ((self.writeIndent(Writer, writer_)) catch |__ce_64| { _ = &__ce_64;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_66| { _ = &__ce_66;  }
                     _ = writer.writeAll("}");
                     if ((self.indent == 0)) {
                         _ = writer.writeAll("\n");
@@ -2037,7 +2044,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i8)) i8 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_65: { break :blk_catch_65 ((self.writeIndent(Writer, writer_)) catch |__ce_65| { _ = &__ce_65;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_67| { _ = &__ce_67;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2057,7 +2064,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i16)) i16 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_66: { break :blk_catch_66 ((self.writeIndent(Writer, writer_)) catch |__ce_66| { _ = &__ce_66;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_68| { _ = &__ce_68;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2077,7 +2084,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u16)) u16 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_67: { break :blk_catch_67 ((self.writeIndent(Writer, writer_)) catch |__ce_67| { _ = &__ce_67;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_69| { _ = &__ce_69;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2097,7 +2104,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i32)) i32 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_68: { break :blk_catch_68 ((self.writeIndent(Writer, writer_)) catch |__ce_68| { _ = &__ce_68;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_70| { _ = &__ce_70;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2117,7 +2124,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u32)) u32 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_69: { break :blk_catch_69 ((self.writeIndent(Writer, writer_)) catch |__ce_69| { _ = &__ce_69;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_71| { _ = &__ce_71;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2137,7 +2144,7 @@ const slice_with_type: []align(std.@"meta".alignment([]f16)) f16 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_70: { break :blk_catch_70 ((self.writeIndent(Writer, writer_)) catch |__ce_70| { _ = &__ce_70;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_72| { _ = &__ce_72;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2157,7 +2164,7 @@ const slice_with_type: []align(std.@"meta".alignment([]f32)) f32 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_71: { break :blk_catch_71 ((self.writeIndent(Writer, writer_)) catch |__ce_71| { _ = &__ce_71;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_73| { _ = &__ce_73;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2177,7 +2184,7 @@ const slice_with_type: []align(std.@"meta".alignment([]f64)) f64 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_72: { break :blk_catch_72 ((self.writeIndent(Writer, writer_)) catch |__ce_72| { _ = &__ce_72;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_74| { _ = &__ce_74;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2197,7 +2204,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i64)) i64 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_73: { break :blk_catch_73 ((self.writeIndent(Writer, writer_)) catch |__ce_73| { _ = &__ce_73;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_75| { _ = &__ce_75;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2217,7 +2224,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u64)) u64 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_74: { break :blk_catch_74 ((self.writeIndent(Writer, writer_)) catch |__ce_74| { _ = &__ce_74;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_76| { _ = &__ce_76;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2237,7 +2244,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u8)) u8 = (blk: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    _ = (blk_catch_75: { break :blk_catch_75 ((self.writeIndent(Writer, writer_)) catch |__ce_75| { _ = &__ce_75;  }); });
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_77| { _ = &__ce_77;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2245,7 +2252,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u8)) u8 = (blk: {
             }
             if ((slice.len > 0)) {
                 _ = writer.writeAll("\n");
-                _ = (blk_catch_76: { break :blk_catch_76 ((self.writeIndent(Writer, writer_)) catch |__ce_76| { _ = &__ce_76;  }); });
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_78| { _ = &__ce_78;  }
                 _ = writer.writeAll("]");
                 if ((self.indent == 0)) {
                     _ = writer.writeAll("\n");

@@ -2458,6 +2458,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 _ = reporter.jest.current_file.set(file_title, file_prefix, repeat_count, repeat_index, reporter);
                 _ = bun.jsc.Jest.bun_test.debug.group.log("loadEntryPointForTestRunner(\"{f}\")", .{ std.zig.fmtString(file_path) });
                 _ = vm.wakeup();
+                _ = vm.global.clearPendingModuleMocks();
                 var promise = try vm.loadEntryPointForTestRunner(file_path);
                 _ = &promise;
                 if ((repeat_index == 0)) {
@@ -2465,7 +2466,8 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 }
                 switch (promise.status()) {
 .rejected => {
-_ = vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
+_ = vm.global.clearPendingModuleMocks();
+                _ = vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
                 reporter.summary().fail = (reporter.summary().fail + 1);
                 if ((reporter.jest.bail == reporter.summary().fail)) {
                     _ = reporter.printSummary();
@@ -2488,6 +2490,16 @@ else => {
 },
 }
                 _ = vm.eventLoop().tick();
+                while (vm.global.hasPendingModuleMocks()) {
+                    if (vm.jsc_vm.executionForbidden()) {
+                        break;
+                    }
+                    _ = vm.eventLoop().tick();
+                    if (vm.global.hasPendingModuleMocks()) {
+                        _ = vm.eventLoop().autoTick();
+                    }
+                }
+                _ = vm.global.clearPendingModuleMocks();
                 _ = blk: {
                 const buntest_opt = bun_test_root.cloneActiveFile();
                 if ((buntest_opt == null)) {

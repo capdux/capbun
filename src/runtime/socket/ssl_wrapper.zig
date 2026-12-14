@@ -180,6 +180,8 @@ pub fn initWithCTX(ctx: *BoringSSL.SSL_CTX, is_client: bool, handlers: Handlers)
                             _ = BoringSSL.SSL_set0_verify_cert_store(ssl, roots);
                         }
                     }
+                } else {
+                    _ = BoringSSL.SSL_set_verify(ssl, BoringSSL.SSL_CTX_get_verify_mode(ctx), alwaysContinueVerify);
                 }
             } else {
                 _ = BoringSSL.SSL_set_renegotiate_mode(ssl, BoringSSL.ssl_renegotiate_never);
@@ -474,10 +476,18 @@ pub fn updateHandshakeState(self: *@This()) bool {
                         return false;
                     }
                     self.flags.fatal_error = ((ssl_err == BoringSSL.SSL_ERROR_SSL) or (ssl_err == BoringSSL.SSL_ERROR_SYSCALL));
+                    const aborted_verify = ((self.flags.fatal_error and (self.getVerifyError().error_no != 0)) and ((BoringSSL.SSL_get_verify_mode(ssl) & BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0));
                     if (self.flags.fatal_error) {
-                        var alert_buf: [BUFFER_SIZE]u8 = undefined;
-                        _ = &alert_buf;
-                        _ = self.handleWriting((&alert_buf));
+                        if (aborted_verify) {
+                            if (BoringSSL.SSL_get_wbio(ssl)) |wbio| {
+                                _ = &wbio;
+                                _ = BoringSSL.BIO_reset(wbio);
+                            }
+                        } else {
+                            var alert_buf: [BUFFER_SIZE]u8 = undefined;
+                            _ = &alert_buf;
+                            _ = self.handleWriting((&alert_buf));
+                        }
                     }
                     self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     _ = self.triggerHandshakeCallback(false, self.getVerifyError());
@@ -598,10 +608,18 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                             }
                         }
                         self.flags.fatal_error = ((ssl_err == BoringSSL.SSL_ERROR_SSL) or (ssl_err == BoringSSL.SSL_ERROR_SYSCALL));
+                        const aborted_verify = ((self.flags.fatal_error and (self.getVerifyError().error_no != 0)) and ((BoringSSL.SSL_get_verify_mode(ssl) & BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0));
                         if (self.flags.fatal_error) {
-                            var alert_buf: [BUFFER_SIZE]u8 = undefined;
-                            _ = &alert_buf;
-                            _ = self.handleWriting((&alert_buf));
+                            if (aborted_verify) {
+                                if (BoringSSL.SSL_get_wbio(ssl)) |wbio| {
+                                    _ = &wbio;
+                                    _ = BoringSSL.BIO_reset(wbio);
+                                }
+                            } else {
+                                var alert_buf: [BUFFER_SIZE]u8 = undefined;
+                                _ = &alert_buf;
+                                _ = self.handleWriting((&alert_buf));
+                            }
                         }
                         if ((read > 0)) {
                             _ = log("triggering data callback (read {d})", .{ read });
@@ -731,8 +749,25 @@ pub fn trafficPass(self: *@This()) void {
 };
 }
 
-pub fn alwaysContinueVerify(_: c_int, _: ?*BoringSSL.X509_STORE_CTX) callconv(.c) c_int {
+pub fn alwaysContinueVerify(preverify_ok: c_int, ctx: ?*BoringSSL.X509_STORE_CTX) callconv(.c) c_int {
+        if ((preverify_ok == 0)) {
+            if (ctx) |c| {
+                _ = &c;
+                if (X509_STORE_CTX_get_ex_data(c, BoringSSL.SSL_get_ex_data_X509_STORE_CTX_idx())) |ssl| {
+                    _ = &ssl;
+                    const ssl_ptr: *BoringSSL.SSL = (blk: {
+                    break :blk @ptrCast(ssl);
+
+});
+                    if (((BoringSSL.SSL_get_verify_mode(ssl_ptr) & BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0)) {
+                        return 0;
+                    }
+                }
+            }
+        }
         return 1;
 }
+
+extern "c" fn X509_STORE_CTX_get_ex_data(ctx: ?*BoringSSL.X509_STORE_CTX, idx: c_int) callconv(.c) ?*anyopaque;
 
 extern "c" fn us_get_shared_default_ca_store() callconv(.c) ?*BoringSSL.X509_STORE;

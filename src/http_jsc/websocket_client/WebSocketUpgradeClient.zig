@@ -1163,11 +1163,28 @@ pub fn handleOpen(self: *@This(), socket: Socket) void {
             _ = bun.assert((self.input_body_buf.len > 0));
             _ = bun.assert((self.to_send.len == 0));
             if (comptime ssl) {
-                if ((self.hostname.len > 0)) {
-                    if (socket.getNativeHandle()) |handle| {
-                        _ = &handle;
+                if (socket.getNativeHandle()) |handle| {
+                    _ = &handle;
+                    if ((self.hostname.len > 0)) {
                         _ = handle.configureHTTPClient(self.hostname);
                     }
+                    const reject_unauthorized = (if (self.outgoing_websocket) |ws| ws.rejectUnauthorized() else false);
+                    if (reject_unauthorized) {
+                        const ssl_ptr: *BoringSSL.c.SSL = (blk: {
+                        break :blk @ptrCast(handle);
+
+});
+                        _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+                        const has_custom_check = (if (self.outgoing_websocket) |ws| ((self.proxy == null) and (!ws.getCheckServerIdentity().isUndefined())) else false);
+                        if (((!has_custom_check) and (self.hostname.len > 0))) {
+                            if (BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                                _ = &param;
+                                _ = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, self.hostname.ptr, self.hostname.len);
+                            }
+                        }
+                    }
+                }
+                if ((self.hostname.len > 0)) {
                     _ = bun.default_allocator.free(self.hostname);
                     self.hostname = "";
                 }

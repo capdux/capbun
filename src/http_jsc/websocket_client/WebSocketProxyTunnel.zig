@@ -264,13 +264,31 @@ pub fn onOpen(self: *WebSocketProxyTunnel) void {
                 if (self.@"#sni_hostname") |hostname| {
                     _ = &hostname;
                     const clean_hostname = stripIPv6Brackets(hostname);
+                    const hostname_z = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupeZ(u8, clean_hostname)) catch |__ce_0| { _ = &__ce_0; return; }); });
+                    var _hostname_guard = FreeGuard(@TypeOf(hostname_z)){ .alloc = bun.default_allocator, .slice = hostname_z };
+                    _ = &_hostname_guard;
+                    var ___hostname_guard_moved = false; _ = &___hostname_guard_moved;
+                    defer if (!___hostname_guard_moved) { ___hostname_guard_moved = true; const __T = @TypeOf(_hostname_guard); if (@typeInfo(__T) == .optional) { if (_hostname_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_guard; _drop_val.__cp_deinit(); } };
                     if ((!bun.strings.isIPAddress(clean_hostname))) {
-                        const hostname_z = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupeZ(u8, clean_hostname)) catch |__ce_0| { _ = &__ce_0; return; }); });
-                        var _hostname_guard = FreeGuard(@TypeOf(hostname_z)){ .alloc = bun.default_allocator, .slice = hostname_z };
-                        _ = &_hostname_guard;
-                        var ___hostname_guard_moved = false; _ = &___hostname_guard_moved;
-                        defer if (!___hostname_guard_moved) { ___hostname_guard_moved = true; const __T = @TypeOf(_hostname_guard); if (@typeInfo(__T) == .optional) { if (_hostname_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_guard; _drop_val.__cp_deinit(); } };
                         _ = ssl_ptr.configureHTTPClient(hostname_z);
+                    }
+                    if (self.@"#reject_unauthorized") {
+                        _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+                        const has_custom_check = (if (self.@"#upgrade_client".outgoingWebSocket()) |ws| (!ws.getCheckServerIdentity().isUndefined()) else false);
+                        if (((!has_custom_check) and (clean_hostname.len > 0))) {
+                            if (BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                                _ = &param;
+                                if (bun.strings.isIPAddress(clean_hostname)) {
+                                    _ = BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, hostname_z.ptr);
+                                } else {
+                                    _ = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, hostname_z.ptr, clean_hostname.len);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (self.@"#reject_unauthorized") {
+                        _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
                     }
                 }
             }

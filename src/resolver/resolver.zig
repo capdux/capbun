@@ -1961,7 +1961,17 @@ pub fn loadNodeModules(r: *ThisResolver, import_path: []const u8, kind: ast.Impo
             while (use_node_module_resolver) {
                 if ((dir_info.hasNodeModules() or is_self_reference)) {
                     _ = node_modules: {
-                    any_node_modules_folder = true;
+                    var in_cache = false;
+                    _ = &in_cache;
+                    if (r.package_manager) |pm| {
+                        _ = &pm;
+                        if (((pm.cache_directory_path.len > 0) and strings.hasPrefix(dir_info.abs_path, pm.cache_directory_path))) {
+                            in_cache = true;
+                        }
+                    }
+                    if ((!in_cache)) {
+                        any_node_modules_folder = true;
+                    }
                     var abs_path: []const u8 = "";
                     _ = &abs_path;
                     if (is_self_reference) {
@@ -2086,6 +2096,9 @@ else => r.opts.conditions.@"import",
                 const esm = esm_.?.withAutoVersion();
                 _ = load_module_from_cache: {
                 const manager = (blk_catch_36: { break :blk_catch_36 ((r.tryGetPackageManager()) catch |e| { _ = &e; return .{ .failure = e }; }); });
+                if ((manager.options.security_scanner != null)) {
+                    return .{ .failure = error.AutoInstallDisabledBySecurityScanner };
+                }
                 var dependency_version: Dependency.Version = .{};
                 _ = &dependency_version;
                 var dependency_behavior: Dependency.Behavior = .{ .prod = true };
@@ -2097,7 +2110,7 @@ else => r.opts.conditions.@"import",
                     _ = &package_json;
                     var dependencies_list: []const Dependency = &.{};
                     _ = &dependencies_list;
-                    const resolve_from_lockfile = (package_json.package_manager_package_id != Install.invalid_package_id);
+                    const resolve_from_lockfile = ((esm_.?.version.len == 0) and (package_json.package_manager_package_id != Install.invalid_package_id));
                     if (resolve_from_lockfile) {
                         const dependencies = (&manager.lockfile.packages.items(.dependencies)[@as(usize, @intCast(package_json.package_manager_package_id))]);
                         dependencies_list = dependencies.get(manager.lockfile.buffers.dependencies.items);
@@ -2167,7 +2180,19 @@ return .not_found;
 
 };
                 const dir_path_for_resolution = (blk_catch_37: { break :blk_catch_37 ((manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache))) catch |e| { _ = &e; if (((e == error.FileNotFound) or (e == error.ENOENT))) {
-                    switch (manager.getPreinstallState(resolved_package_id)) {
+                    var preinstall_state = manager.getPreinstallState(resolved_package_id);
+                    _ = &preinstall_state;
+                    if ((preinstall_state == .unknown)) {
+                        const pkg = manager.lockfile.packages.get(resolved_package_id);
+                        if ((pkg.resolution.tag != .root)) {
+                            var name_and_version_hash: ?u64 = null;
+                            _ = &name_and_version_hash;
+                            var patchfile_hash: ?u64 = null;
+                            _ = &patchfile_hash;
+                            preinstall_state = manager.determinePreinstallState(pkg, manager.lockfile, (&name_and_version_hash), (&patchfile_hash));
+                        }
+                    }
+                    switch (preinstall_state) {
 .done => {
 var path = Fs.Path.init(import_path);
                     _ = &path;

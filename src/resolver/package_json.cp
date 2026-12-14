@@ -1009,9 +1009,9 @@ pub struct PackageJSON {
 
                 const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
                 const dependency_groups = if (include_dependencies == .main)
-                    [DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional, DependencyGroup.peer]
+                    [DependencyGroup.optional, DependencyGroup.dev, DependencyGroup.dependencies, DependencyGroup.peer]
                 else
-                    [DependencyGroup.dependencies, DependencyGroup.optional, DependencyGroup.peer];
+                    [DependencyGroup.optional, DependencyGroup.dependencies, DependencyGroup.peer];
 
                 let total_dependency_count: usize = 0;
                 inline for (group of dependency_groups) {
@@ -1046,7 +1046,7 @@ pub struct PackageJSON {
                                     const name = String.init(package_json.dependencies.source_buf, name_str);
                                     const version_value = prop.value ?? continue;
                                     const version_str = version_value.asString(allocator) ?? continue;
-                                    const sliced_str = Semver.SlicedString.init(version_str, version_str);
+                                    const sliced_str = Semver.SlicedString.init(if (bun.rangeOfSliceInBuffer(version_str, json_source.contents) != null) json_source.contents else version_str, version_str);
 
                                     if (dependency_version := Dependency.parse(
                                         allocator,

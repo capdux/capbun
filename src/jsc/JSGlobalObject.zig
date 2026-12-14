@@ -987,6 +987,14 @@ pub fn resetModuleRegistryMap(self: *JSGlobalObject, map: *anyopaque) bool {
             return Zig__GlobalObject__resetModuleRegistryMap(self, map);
     }
 
+pub fn hasPendingModuleMocks(self: *JSGlobalObject) bool {
+            return Zig__GlobalObject__hasPendingModuleMocks(self);
+    }
+
+pub fn clearPendingModuleMocks(self: *JSGlobalObject) void {
+            _ = Zig__GlobalObject__clearPendingModuleMocks(self);
+    }
+
 pub fn resolve(res: *ErrorableString, global: *JSGlobalObject, specifier: *bun.String, source: *bun.String, query: *bun.String) callconv(.c) void {
             _ = jsc.markBinding(@src());
             if (jsc.VirtualMachine.resolve(res, global, specifier.*, source.*, query, true)) |_| {} else |__ce_10| { _ = &__ce_10; _ = bun.debugAssert((res.success == false)); }
@@ -1222,6 +1230,10 @@ extern "c" fn Zig__GlobalObject__createForTestIsolation(old_global: *JSGlobalObj
 extern "c" fn Zig__GlobalObject__getModuleRegistryMap(global: *JSGlobalObject) callconv(.c) *anyopaque;
 
 extern "c" fn Zig__GlobalObject__resetModuleRegistryMap(global: *JSGlobalObject, map: *anyopaque) callconv(.c) bool;
+
+extern "c" fn Zig__GlobalObject__hasPendingModuleMocks(global: *JSGlobalObject) callconv(.c) bool;
+
+extern "c" fn Zig__GlobalObject__clearPendingModuleMocks(global: *JSGlobalObject) callconv(.c) void;
 
 extern "c" fn JSC__Wasm__StreamingCompiler__addBytes(streaming_compiler: *anyopaque, bytes_ptr: [*]const u8, bytes_len: usize) callconv(.c) void;
 

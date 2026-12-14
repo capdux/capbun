@@ -1633,12 +1633,33 @@ pub fn SocketHandler(comptime ssl: bool): type {
                         ip_check_host = raw_sni[0..pct];
                     }
                 }
+                const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
+                let sni_buf: [512]u8 = undefined;
                 if (raw_sni.len > 0 && raw_sni.len < 512 && !bun.strings.isIPAddress(ip_check_host)) {
-                    let sni_buf: [512]u8 = undefined;
                     @memcpy(sni_buf[0..raw_sni.len], raw_sni);
                     sni_buf[raw_sni.len] = 0;
-                    const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
                     * = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, &sni_buf);
+                }
+                if (client.client.tls.rejectUnauthorized(client.client.vm)) {
+                    BoringSSL.c.SSL_set_verify(
+                        ssl_ptr,
+                        BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                        BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
+                    );
+                    if (raw_sni.len > 0) {
+                        if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) {
+                            if (bun.strings.isIPAddress(ip_check_host) && ip_check_host.len < 512) {
+                                let ip_buf: [512]u8 = undefined;
+                                @memcpy(ip_buf[0..ip_check_host.len], ip_check_host);
+                                ip_buf[ip_check_host.len] = 0;
+                                * = BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, &ip_buf);
+                            } else if (raw_sni.len < 512) {
+                                @memcpy(sni_buf[0..raw_sni.len], raw_sni);
+                                sni_buf[raw_sni.len] = 0;
+                                * = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, &sni_buf, raw_sni.len);
+                            }
+                        }
+                    }
                 }
             }
             (client.client.onOpen(to_socket(socket)))?;
@@ -1715,6 +1736,14 @@ pub fn SocketHandler(comptime ssl: bool): type {
         }
 
         static fn failHandshakeWithVerifyError(client: *JSValkeyClient, vm: *jsc.VirtualMachine, ssl_error: *const uws.us_bun_verify_error_t): void ! bun.JSTerminated {
+            if (ssl_error.error_no == BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH || ssl_error.error_no == BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH) {
+                const host_str = switch (client.client.address) {
+                    .host => |h| h.host,
+                    .unix => "",
+                };
+                const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{host_str}).toJS();
+                return (failHandshake(client, vm, e))?;
+            }
             const ssl_js_value = ssl_error.toJS(client.globalObject) catch e => switch (e) {
                 error.JSTerminated => return error.JSTerminated,
                 error.OutOfMemory => bun.outOfMemory(),

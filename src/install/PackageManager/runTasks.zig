@@ -963,6 +963,11 @@ pub fn allocGitHubURL(client: *const PackageManager, repository: *const Reposito
 
 pub fn hasCreatedNetworkTask(client: *PackageManager, task_id: Task.Id, is_required: bool) bool {
         const gpe = bun.handleOom(client.network_dedupe_map.getOrPut(task_id));
+        if ((gpe.found_existing and gpe.value_ptr.failed)) {
+            gpe.value_ptr.failed = false;
+            gpe.value_ptr.is_required = is_required;
+            return false;
+        }
         gpe.value_ptr.is_required = (if ((!gpe.found_existing)) is_required else (gpe.value_ptr.is_required or is_required));
         return gpe.found_existing;
 }

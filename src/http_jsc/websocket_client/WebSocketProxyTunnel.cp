@@ -209,11 +209,34 @@ comptime {
             if (ssl_ptr := wrapper.ssl) {
                 if (hostname := _.#sni_hostname) {
                     const clean_hostname = stripIPv6Brackets(hostname);
+                    const hostname_z = bun.default_allocator.dupeZ(u8, clean_hostname) catch return;
+                    const _hostname_guard = FreeGuard<@TypeOf(hostname_z)>{ alloc: bun.default_allocator, slice: hostname_z };
                     if (!bun.strings.isIPAddress(clean_hostname)) {
-                        const hostname_z = bun.default_allocator.dupeZ(u8, clean_hostname) catch return;
-                        const _hostname_guard = FreeGuard<@TypeOf(hostname_z)>{ alloc: bun.default_allocator, slice: hostname_z };
                         ssl_ptr.configureHTTPClient(hostname_z);
                     }
+                    if (_.#reject_unauthorized) {
+                        BoringSSL.c.SSL_set_verify(
+                            ssl_ptr,
+                            BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                            BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
+                        );
+                        const has_custom_check = if (ws := _.#upgrade_client.outgoingWebSocket()) !ws.getCheckServerIdentity().isUndefined() else false;
+                        if (!has_custom_check && clean_hostname.len > 0) {
+                            if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) {
+                                if (bun.strings.isIPAddress(clean_hostname)) {
+                                    * = BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, hostname_z.ptr);
+                                } else {
+                                    * = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, hostname_z.ptr, clean_hostname.len);
+                                }
+                            }
+                        }
+                    }
+                } else if (_.#reject_unauthorized) {
+                    BoringSSL.c.SSL_set_verify(
+                        ssl_ptr,
+                        BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                        BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
+                    );
                 }
             }
         }

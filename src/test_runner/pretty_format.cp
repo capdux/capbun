@@ -1301,8 +1301,16 @@ pub struct PrettyFormatter {
                     _.addForNewLine("NaN".len);
                     writer.print(comptime Output.prettyFmt("<r><yellow>NaN<r>", enable_ansi_colors), {});
                 } else {
-                    _.addForNewLine(std.fmt.count("{d}", { num}));
-                    writer.print(comptime Output.prettyFmt("<r><yellow>{d}<r>", enable_ansi_colors), { num});
+                    const abs_num = @abs(num);
+                    if (abs_num >= 1e21 || (abs_num > 0.0 && abs_num < 1e-6)) {
+                        const num_str = value.toBunString(_.globalThis)?;
+                        defer num_str.deref();
+                        _.addForNewLine(num_str.length());
+                        writer.print(comptime Output.prettyFmt("<r><yellow>{f}<r>", enable_ansi_colors), { num_str});
+                    } else {
+                        _.addForNewLine(std.fmt.count("{d}", { num}));
+                        writer.print(comptime Output.prettyFmt("<r><yellow>{d}<r>", enable_ansi_colors), { num});
+                    }
                 }
             },
             .Undefined => {

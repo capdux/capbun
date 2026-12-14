@@ -921,6 +921,10 @@ pub fn Visit(
 
         // Try separating the list for appending, so that it's not a pointer.
         static fn visitStmts(p: *P, stmts: *ListManaged(Stmt), kind: StmtsKind): anyerror!void {
+            return visitStmtsWithCloseBraceLoc(p, stmts, kind, logger.Loc.Empty);
+        }
+
+        pub static fn visitStmtsWithCloseBraceLoc(p: *P, stmts: *ListManaged(Stmt), kind: StmtsKind, close_brace_loc: logger.Loc): anyerror!void {
             if (only_scan_imports_and_do_not_visit) {
                 @compileError("only_scan_imports_and_do_not_visit must not run this.");
             }
@@ -1172,7 +1176,7 @@ pub fn Visit(
             if (kind != .switch_stmt && p.shouldLowerUsingDeclarations(stmts.items)) {
                 let ctx = LowerUsingDeclarationsContext.init(p)?;
                 ctx.scanStmts(p, stmts.items);
-                stmts.* = ctx.finalize(p, stmts.items, p.current_scope.parent == null);
+                stmts.* = ctx.finalize(p, stmts.items, p.current_scope.parent == null, close_brace_loc);
             }
 
             if (comptime Environment.allow_assert)

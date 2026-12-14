@@ -449,6 +449,7 @@ const SocketHandlers: SocketHandler = {
       self.authorized = false;
       self.authorizationError = verifyError.code || verifyError.message;
       if (self._rejectUnauthorized) {
+        socket.terminate?.();
         self.destroy(verifyError);
         return;
       }
@@ -957,6 +958,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       self.authorized = false;
       self.authorizationError = verifyError.code || verifyError.message;
       if (self._rejectUnauthorized) {
+        socket.terminate?.();
         self.destroy(verifyError);
         return;
       }

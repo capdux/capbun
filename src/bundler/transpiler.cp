@@ -1166,7 +1166,7 @@ pub struct Transpiler {
                 else if (kind == .toml)
                     TOML.parse(source, transpiler.log, allocator, false) catch return null
                 else if (kind == .yaml)
-                    YAML.parse(source, transpiler.log, allocator) catch return null
+                    YAML.parseModule(source, transpiler.log, allocator) catch return null
                 else if (kind == .json5)
                     JSON5.parse(source, transpiler.log, allocator) catch return null
                 else if (kind == .xml)

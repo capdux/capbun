@@ -78,6 +78,12 @@ public:
 
         VirtualModuleMap* _Nullable virtualModules = nullptr;
         bool mustDoExpensiveRelativeLookup = false;
+        struct PendingModuleMock {
+            JSC::Strong<JSC::JSObject> promise;
+            JSC::Strong<JSC::JSObject> mock;
+            WTF::String specifier;
+        };
+        Vector<PendingModuleMock> pendingModuleMocks = {};
         JSC::EncodedJSValue run(JSC::JSGlobalObject* globalObject, BunString* namespaceString, BunString* path);
 
         bool hasVirtualModules() const { return virtualModules != nullptr; }
@@ -92,6 +98,7 @@ public:
             delete virtualModules;
             virtualModules = nullptr;
             mustDoExpensiveRelativeLookup = false;
+            pendingModuleMocks.clear();
         }
 
         ~OnLoad()

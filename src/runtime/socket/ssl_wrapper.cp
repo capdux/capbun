@@ -112,6 +112,8 @@ pub fn SSLWrapper(comptime T: type): type {
                             * = BoringSSL.SSL_set0_verify_cert_store(ssl, roots);
                         }
                     }
+                } else {
+                    BoringSSL.SSL_set_verify(ssl, BoringSSL.SSL_CTX_get_verify_mode(ctx), alwaysContinueVerify);
                 }
             } else {
                 BoringSSL.SSL_set_renegotiate_mode(ssl, BoringSSL.ssl_renegotiate_never);
@@ -394,9 +396,14 @@ pub fn SSLWrapper(comptime T: type): type {
                     }
 
                     _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
+                    const aborted_verify = _.flags.fatal_error && _.getVerifyError().error_no != 0 && (BoringSSL.SSL_get_verify_mode(ssl) & BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0;
                     if (_.flags.fatal_error) {
-                        let alert_buf: [BUFFER_SIZE]u8 = undefined;
-                        _.handleWriting(&alert_buf);
+                        if (aborted_verify) {
+                            if (wbio := BoringSSL.SSL_get_wbio(ssl)) { * = BoringSSL.BIO_reset(wbio); }
+                        } else {
+                            let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                            _.handleWriting(&alert_buf);
+                        }
                     }
 
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
@@ -506,9 +513,14 @@ pub fn SSLWrapper(comptime T: type): type {
                             return false;
                         }
                     _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
+                    const aborted_verify = _.flags.fatal_error && _.getVerifyError().error_no != 0 && (BoringSSL.SSL_get_verify_mode(ssl) & BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0;
                     if (_.flags.fatal_error) {
-                        let alert_buf: [BUFFER_SIZE]u8 = undefined;
-                        _.handleWriting(&alert_buf);
+                        if (aborted_verify) {
+                            if (wbio := BoringSSL.SSL_get_wbio(ssl)) { * = BoringSSL.BIO_reset(wbio); }
+                        } else {
+                            let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                            _.handleWriting(&alert_buf);
+                        }
                     }
 
                     if (read > 0) {
@@ -622,10 +634,21 @@ pub fn SSLWrapper(comptime T: type): type {
     };
 }
 
-@c fn alwaysContinueVerify(_: c_int, _: (*BoringSSL.X509_STORE_CTX)?): c_int {
+@c fn alwaysContinueVerify(preverify_ok: c_int, ctx: (*BoringSSL.X509_STORE_CTX)?): c_int {
+    if (preverify_ok == 0) {
+        if (c := ctx) {
+            if (ssl := X509_STORE_CTX_get_ex_data(c, BoringSSL.SSL_get_ex_data_X509_STORE_CTX_idx())) {
+                const ssl_ptr: *BoringSSL.SSL = unsafe { @ptrCast(ssl) };
+                if ((BoringSSL.SSL_get_verify_mode(ssl_ptr) & BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0) {
+                    return 0;
+                }
+            }
+        }
+    }
     return 1;
 }
 
 @c {
+    fn X509_STORE_CTX_get_ex_data(ctx: (*BoringSSL.X509_STORE_CTX)?, idx: c_int): *!?;
     fn us_get_shared_default_ca_store(): (*BoringSSL.X509_STORE)?;
 }

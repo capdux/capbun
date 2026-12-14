@@ -810,10 +810,17 @@ function TLSSocket(socket?, options?) {
               self.destroy();
               return;
             }
-            if (!success && !verifyError) {
+            if (!success) {
               self._securePending = false;
               self.secureConnecting = false;
               self._secureEstablished = false;
+              if (verifyError) {
+                self.authorized = false;
+                self.authorizationError = verifyError.code || verifyError.message;
+                if (self._rejectUnauthorized) {
+                  self._emitTLSError(verifyError);
+                }
+              }
               self.destroy();
               return;
             }
@@ -1065,14 +1072,16 @@ TLSSocket.prototype[buntls] = function (port, host) {
   }
   const sniServername = sniNulIdx !== -1 ? StringPrototypeSlice.$call(servername, 0, sniNulIdx) : servername;
   const checkServerIdentityBase = this[kcheckServerIdentity];
-  const checkServerIdentity =
-    sniNulIdx !== -1
-      ? (_hostname: string, cert: any) => checkServerIdentityBase(servername, cert)
-      : checkServerIdentityBase;
+  const customCheckServerIdentity =
+    checkServerIdentityBase !== checkServerIdentity || sniNulIdx !== -1
+      ? sniNulIdx !== -1
+        ? (_hostname: string, cert: any) => checkServerIdentityBase(servername, cert)
+        : checkServerIdentityBase
+      : undefined;
   return {
     socket: this._handle,
     ALPNProtocols: this.ALPNProtocols,
-    checkServerIdentity,
+    checkServerIdentity: customCheckServerIdentity,
     session: this[ksession],
     rejectUnauthorized: this._rejectUnauthorized,
     requestCert: this._requestCert,

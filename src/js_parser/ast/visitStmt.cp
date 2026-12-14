@@ -1016,7 +1016,7 @@ fn VisitStmtVisitors(
                 // topmost scope in a loop body block.
                 const kind = if (std.@"meta".eql(p.loop_body, stmt.data)) StmtsKind.loop_body else StmtsKind.none;
                 let _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, data.stmts);
-                p.visitStmts(&_stmts, kind) catch unreachable;
+                p.visitStmtsWithCloseBraceLoc(&_stmts, kind, data.close_brace_loc) catch unreachable;
                 data.stmts = _stmts.items;
                 p.popScope();
             }
@@ -1309,7 +1309,8 @@ fn VisitStmtVisitors(
 
                     let ctx = P.LowerUsingDeclarationsContext.init(p)?;
                     ctx.scanStmts(p, statements);
-                    const visited_stmts = ctx.finalize(p, statements, p.will_wrap_module_in_try_catch_for_using && p.current_scope.parent == null);
+                    const close_brace_loc = if (data.body.data == .s_block) data.body.data.s_block.close_brace_loc else logger.Loc.Empty;
+                    const visited_stmts = ctx.finalize(p, statements, p.will_wrap_module_in_try_catch_for_using && p.current_scope.parent == null, close_brace_loc);
                     if (data.body.data == .s_block) {
                         data.body.data.s_block.stmts = visited_stmts.items;
                     } else {

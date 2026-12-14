@@ -162,7 +162,7 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
         }
     }
 
-    fn finalize(*_, p: *P, stmts: []Stmt, should_hoist_fns: bool): ListManaged(Stmt) {
+    fn finalize(*_, p: *P, stmts: []Stmt, should_hoist_fns: bool, close_brace_loc: logger.Loc): ListManaged(Stmt) {
         let result = ListManaged(Stmt).init(p.allocator);
         let exports = ListManaged(js_ast.ClauseItem).init(p.allocator);
         let end: u32 = 0;
@@ -258,6 +258,7 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
         p.declared_symbols.appendAssumeCapacity({ is_top_level: is_top_level, ref: has_err_ref });
 
         const loc = _.first_using_loc;
+        const dispose_loc = if (close_brace_loc.start != logger.Loc.Empty.start) close_brace_loc else loc;
         const call_dispose = call_dispose: {
             p.recordUsage(_.stack_ref);
             p.recordUsage(err_ref);
@@ -265,17 +266,17 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
             let args = bun.handleOom(p.allocator.alloc(Expr, 3));
             args[0] = Expr{
                 data: { e_identifier: { ref: _.stack_ref } },
-                loc: loc,
+                loc: dispose_loc,
             };
             args[1] = Expr{
                 data: { e_identifier: { ref: err_ref } },
-                loc: loc,
+                loc: dispose_loc,
             };
             args[2] = Expr{
                 data: { e_identifier: { ref: has_err_ref } },
-                loc: loc,
+                loc: dispose_loc,
             };
-            break :call_dispose p.callRuntime(loc, "__callDispose", args);
+            break :call_dispose p.callRuntime(dispose_loc, "__callDispose", args);
         };
 
         const finally_stmts = finally: {
@@ -284,11 +285,11 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
                 bun.handleOom(scope.generated.append(p.allocator, promise_ref));
                 p.declared_symbols.appendAssumeCapacity({ is_top_level: is_top_level, ref: promise_ref });
 
-                const promise_ref_expr = p.newExpr(E.Identifier{ ref: promise_ref }, loc);
+                const promise_ref_expr = p.newExpr(E.Identifier{ ref: promise_ref }, dispose_loc);
 
                 const await_expr = p.newExpr(E.Await{
                     value: promise_ref_expr,
-                }, loc);
+                }, dispose_loc);
                 p.recordUsage(promise_ref);
 
                 let statements = bun.handleOom(p.allocator.alloc(Stmt, 2));
@@ -296,12 +297,12 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
                     decls: decls: {
                         let decls = bun.handleOom(p.allocator.alloc(Decl, 1));
                         decls[0] = {
-                            binding: p.b(B.Identifier{ ref: promise_ref }, loc),
+                            binding: p.b(B.Identifier{ ref: promise_ref }, dispose_loc),
                             value: call_dispose,
                         };
                         break :decls G.Decl.List.fromOwnedSlice(decls);
                     },
-                }, loc);
+                }, dispose_loc);
 
                 // The "await" must not happen if an error was thrown before the
                 // "await using", so we conditionally await here:
@@ -314,13 +315,13 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
                         op: .bin_logical_and,
                         left: promise_ref_expr,
                         right: await_expr,
-                    }, loc),
-                }, loc);
+                    }, dispose_loc),
+                }, dispose_loc);
 
                 break :finally statements;
             } else {
                 let single = bun.handleOom(p.allocator.alloc(Stmt, 1));
-                single[0] = p.s(S.SExpr{ value: call_dispose }, call_dispose.loc);
+                single[0] = p.s(S.SExpr{ value: call_dispose }, dispose_loc);
                 break :finally single;
             }
         };
@@ -366,9 +367,9 @@ pub struct TopLevelLowerUsingDeclarationsContext<P> {
                 loc: loc,
             },
             finally: {
-                loc: loc,
+                loc: dispose_loc,
                 stmts: finally_stmts,
-                body_loc: loc,
+                body_loc: dispose_loc,
             },
         }, loc));
 
@@ -527,6 +528,7 @@ pub fn NewParser_(
         pub const visitSingleStmt = astVisit.visitSingleStmt;
         pub const visitClass = astVisit.visitClass;
         pub const visitStmts = astVisit.visitStmts;
+        pub const visitStmtsWithCloseBraceLoc = astVisit.visitStmtsWithCloseBraceLoc;
         pub const visitAndAppendStmt = astVisit.visitAndAppendStmt;
 
         pub const BinaryExpressionVisitor = visitBinaryExpression_mod.CreateBinaryExpressionVisitor(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only).BinaryExpressionVisitor;

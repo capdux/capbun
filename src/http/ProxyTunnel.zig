@@ -182,6 +182,43 @@ pub fn onOpen(client: *HTTPClient) void {
                     }
                 }
                 _ = ssl_ptr.configureHTTPClient(hostname);
+                if ((client.targetVerification() == .native)) {
+                    _ = bun.BoringSSL.c.SSL_set_verify(ssl_ptr, (bun.BoringSSL.c.SSL_VERIFY_PEER | bun.BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), bun.BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+                    var raw_target = _hostname;
+                    _ = &raw_target;
+                    if (client.tls_props) |tp| {
+                        _ = &tp;
+                        if (tp.get().server_name) |sn| {
+                            _ = &sn;
+                            const sn_slice = std.mem.span(sn);
+                            if ((sn_slice.len > 0)) {
+                                raw_target = sn_slice;
+                            }
+                        }
+                    }
+                    const verify_host = bun.http.stripIPv6Brackets(raw_target);
+                    if ((verify_host.len > 0)) {
+                        if (bun.BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                            _ = &param;
+                            if (bun.strings.isIPAddress(verify_host)) {
+                                var ip_buf: [256]u8 = undefined;
+                                _ = &ip_buf;
+                                if ((verify_host.len < ip_buf.len)) {
+                                    _ = @memcpy(ip_buf[0..verify_host.len], verify_host);
+                                    ip_buf[cp_cast_int(usize, verify_host.len)] = 0;
+                                    _ = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, (&ip_buf));
+                                }
+                            } else {
+                                const vh_z = bun.handleOom(bun.default_allocator.dupeZ(u8, verify_host));
+                                var _vh_guard = FreeGuard([:0]const u8){ .val = vh_z };
+                                _ = &_vh_guard;
+                                var ___vh_guard_moved = false; _ = &___vh_guard_moved;
+                                defer if (!___vh_guard_moved) { ___vh_guard_moved = true; const __T = @TypeOf(_vh_guard); if (@typeInfo(__T) == .optional) { if (_vh_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _vh_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _vh_guard; _drop_val.__cp_deinit(); } };
+                                _ = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, vh_z.ptr, verify_host.len);
+                            }
+                        }
+                    }
+                }
             }
         }
 }
@@ -306,11 +343,12 @@ pub fn onHandshake(client: *HTTPClient, handshake_success: bool, ssl_error: bun.
                 cert_reason = reason[0..bun.len(reason) :0];
             }
             const handshake_error = HTTPCertError{ .error_no = ssl_error.error_no, .code = cert_code, .reason = cert_reason };
+            client.flags.did_have_handshaking_error = (handshake_error.error_no != 0);
             if (handshake_success) {
-                client.flags.did_have_handshaking_error = (handshake_error.error_no != 0);
                 if (client.flags.reject_unauthorized) {
                     if (client.flags.did_have_handshaking_error) {
-                        _ = proxy.close(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no));
+                        const cert_err = (if (((handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH) or (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) error.ERR_TLS_CERT_ALTNAME_INVALID else bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no));
+                        _ = proxy.close(cert_err);
                         return;
                     }
                     _ = bun.assert((proxy.wrapper != null));
@@ -351,7 +389,8 @@ _ = client.onWritable(true, false, socket);
 }
             } else {
                 if ((client.flags.did_have_handshaking_error and (handshake_error.error_no != 0))) {
-                    _ = proxy.close(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no));
+                    const cert_err = (if (((handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH) or (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) error.ERR_TLS_CERT_ALTNAME_INVALID else bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no));
+                    _ = proxy.close(cert_err);
                     return;
                 }
                 _ = proxy.close(error.ConnectionRefused);

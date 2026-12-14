@@ -214,6 +214,12 @@ pub fn setSslRawTap(self: *us_socket_t, enabled: bool) void {
             _ = us_socket_set_ssl_raw_tap(self, en);
     }
 
+pub fn setSSLDeferHandshakeWrite(self: *us_socket_t, enabled: bool) void {
+            var en: i32 = (if (enabled) 1 else 0);
+            _ = &en;
+            _ = us_socket_set_ssl_defer_handshake_write(self, en);
+    }
+
 pub fn flush(self: *us_socket_t) void {
             _ = us_socket_flush(self);
     }
@@ -301,6 +307,8 @@ extern "c" fn us_socket_kind(s: *us_socket_t) callconv(.c) u8;
 extern "c" fn us_socket_set_kind(s: *us_socket_t, kind: u8) callconv(.c) void;
 
 extern "c" fn us_socket_set_ssl_raw_tap(s: *us_socket_t, enabled: i32) callconv(.c) void;
+
+extern "c" fn us_socket_set_ssl_defer_handshake_write(s: *us_socket_t, enabled: i32) callconv(.c) void;
 
 extern "c" fn us_socket_is_tls(s: *us_socket_t) callconv(.c) i32;
 

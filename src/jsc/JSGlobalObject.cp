@@ -143,6 +143,8 @@ pub struct ValidateObjectOptions {
     fn Zig__GlobalObject__createForTestIsolation(old_global: *JSGlobalObject, console: *!): *JSGlobalObject;
     fn Zig__GlobalObject__getModuleRegistryMap(global: *JSGlobalObject): *!;
     fn Zig__GlobalObject__resetModuleRegistryMap(global: *JSGlobalObject, map: *!): bool;
+    fn Zig__GlobalObject__hasPendingModuleMocks(global: *JSGlobalObject): bool;
+    fn Zig__GlobalObject__clearPendingModuleMocks(global: *JSGlobalObject);
     fn JSC__Wasm__StreamingCompiler__addBytes(streaming_compiler: *!, bytes_ptr: [*]const u8, bytes_len: usize);
     fn ScriptExecutionContextIdentifier__forGlobalObject(global: *JSGlobalObject): u32;
 }
@@ -999,6 +1001,14 @@ inline fn argsIsEmpty(comptime T: type): bool {
 
     pub fn resetModuleRegistryMap(*_, map: *!): bool {
         return Zig__GlobalObject__resetModuleRegistryMap(_, map);
+    }
+
+    pub fn hasPendingModuleMocks(*_): bool {
+        return Zig__GlobalObject__hasPendingModuleMocks(_);
+    }
+
+    pub fn clearPendingModuleMocks(*_) {
+        Zig__GlobalObject__clearPendingModuleMocks(_);
     }
 
     @callconv("c")

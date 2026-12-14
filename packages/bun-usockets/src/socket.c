@@ -89,6 +89,10 @@ void us_socket_set_ssl_raw_tap(struct us_socket_t *s, int enabled) {
     s->ssl_raw_tap = !!enabled;
 }
 
+void us_socket_set_ssl_defer_handshake_write(struct us_socket_t *s, int enabled) {
+    s->ssl_defer_handshake_write = !!enabled;
+}
+
 int us_socket_is_tls(struct us_socket_t *s) {
     return s->ssl != NULL;
 }

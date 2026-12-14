@@ -72,6 +72,7 @@ struct loop_ssl_data {
   BIO *shared_wbio;
   BIO_METHOD *shared_biom;
   unsigned char suppress_write;
+  unsigned char cork_handshake_write;
 };
 
 enum {
@@ -384,6 +385,17 @@ static int ssl_flush_spill(struct us_socket_t *s) {
   return 1;
 }
 
+static void ssl_discard_spill(struct us_socket_t *s) {
+  if (s->ssl && s_ssl(s)) {
+    struct us_ssl_spill_t *sp = SSL_get_ex_data(s_ssl(s), us_ssl_spill_ex_idx);
+    if (sp) {
+      sp->offset = 0;
+      sp->len = 0;
+    }
+  }
+  s->ssl_has_spill = 0;
+}
+
 static int BIO_s_custom_write(BIO *bio, const char *data, int length) {
   struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)BIO_get_data(bio);
   if (loop_ssl_data->suppress_write) {
@@ -400,7 +412,7 @@ static int BIO_s_custom_write(BIO *bio, const char *data, int length) {
   if (us_socket_is_closed(s) || us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN || s->ssl_close_pending) {
     return -1;
   }
-  if (s->ssl_has_spill) {
+  if (s->ssl_has_spill || loop_ssl_data->cork_handshake_write) {
     return ssl_spill_append(s, data, length) ? length : -1;
   }
 
@@ -440,6 +452,7 @@ static struct loop_ssl_data *ssl_set_loop_data(struct us_socket_t *s) {
   loop_ssl_data->ssl_read_input_offset = 0;
   loop_ssl_data->ssl_socket = s;
   loop_ssl_data->suppress_write = 0;
+  loop_ssl_data->cork_handshake_write = 0;
   return loop_ssl_data;
 }
 
@@ -1378,6 +1391,9 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
 
   /* renegotiation: ssl_renegotiate_explicit lets us bound it on the client
    * (issues #6197/#5363); never on the server (DoS vector). */
+  us_ex_idx_ensure();
+  SSL_set_ex_data(ssl, us_ssl_socket_ex_idx, s);
+
   if (is_client) {
     SSL_set_renegotiate_mode(ssl, ssl_renegotiate_explicit);
     SSL_set_connect_state(ssl);
@@ -1403,9 +1419,6 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   } else {
     SSL_set_accept_state(ssl);
     SSL_set_renegotiate_mode(ssl, ssl_renegotiate_never);
-    /* sni_cb recovers ls per-SSL — never via the shared SSL_CTX. */
-    us_ex_idx_ensure();
-    SSL_set_ex_data(ssl, us_ssl_socket_ex_idx, s);
     SSL_set_ex_data(ssl, us_ssl_listener_ex_idx, listener);
     if (listener && listener->sni) {
       listener->sni->refs++;
@@ -1427,6 +1440,8 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_shutdown_pending = 0;
   s->ssl_sni_state = 0;
   s->ssl_sni_selected = 0;
+  s->ssl_defer_handshake_write = 0;
+  s->ssl_handshake_corked = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
@@ -1443,6 +1458,8 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     s->ssl_detach_pending = 0;
     s->ssl_has_spill = 0;
     s->ssl_shutdown_pending = 0;
+    s->ssl_defer_handshake_write = 0;
+    s->ssl_handshake_corked = 0;
   }
 }
 
@@ -1533,6 +1550,12 @@ static void ssl_trigger_handshake(struct us_socket_t *s, int success) {
   s->ssl_handshake_state = HANDSHAKE_COMPLETED;
   struct us_bun_verify_error_t verify_error = us_internal_ssl_verify_error(s);
   us_dispatch_handshake(s, success, verify_error);
+  if (!us_socket_is_closed(s) && s_ssl(s) != NULL && s->ssl_handshake_corked) {
+    s->ssl_handshake_corked = 0;
+    if (s->ssl_has_spill) {
+      ssl_flush_spill(s);
+    }
+  }
   if (success && !us_socket_is_closed(s) && s_ssl(s) != NULL &&
       !us_internal_ssl_is_shut_down(s) && SSL_is_server(s_ssl(s)) &&
       SSL_version(s_ssl(s)) >= TLS1_3_VERSION) {
@@ -1716,6 +1739,11 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
    * under low-prio fan-out (connectionListener race). The actual raw-close
    * happens via on_end/ZERO_RETURN re-entering this function with
    * SSL_SENT_SHUTDOWN already set (ssl_handle_shutdown then returns 1). */
+  if (s->ssl_handshake_corked) {
+    s->ssl_handshake_corked = 0;
+    ssl_discard_spill(s);
+    s->ssl_fatal_error = 1;
+  }
   int shutdown_done = (code != LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET) ? ssl_handle_shutdown(s) : 1;
   if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || shutdown_done) {
     return us_internal_socket_close_raw(s, code, reason);
@@ -1744,9 +1772,13 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     return;
   }
 
+  struct loop_ssl_data *loop_ssl_data = ssl_set_loop_data(s);
+  int corking = (s->ssl_defer_handshake_write && !SSL_is_server(s_ssl(s)));
+  if (corking) loop_ssl_data->cork_handshake_write = 1;
   s->ssl_io_depth++;
   int result = SSL_do_handshake(s_ssl(s));
   s->ssl_io_depth--;
+  loop_ssl_data->cork_handshake_write = 0;
   if (s->ssl_detach_pending && s->ssl_io_depth == 0) {
     us_internal_ssl_detach(s);
     return;
@@ -1769,6 +1801,7 @@ static void ssl_update_handshake(struct us_socket_t *s) {
       return;
     }
     if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
+      if (corking && s->ssl_has_spill) ssl_discard_spill(s);
       unsigned long ssl_err = ssl_peek_protocol_error();
       if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
         ERR_clear_error();
@@ -1799,12 +1832,14 @@ static void ssl_update_handshake(struct us_socket_t *s) {
       ssl_trigger_handshake(s, 0);
       return;
     }
+    if (corking && s->ssl_has_spill) ssl_flush_spill(s);
     s->ssl_handshake_state = HANDSHAKE_PENDING;
     s->ssl_write_wants_read = 1;
     s->flags.last_write_failed = 1;
     return;
   }
 
+  s->ssl_handshake_corked = (corking && s->ssl_has_spill) ? 1 : 0;
   ssl_trigger_handshake(s, 1);
   if (ssl_gone(s)) return;
   s->ssl_write_wants_read = 1;
@@ -1886,6 +1921,7 @@ struct us_socket_t *us_internal_ssl_on_timeout(struct us_socket_t *s) {
 
 struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   ssl_set_loop_data(s);
+  s->ssl_handshake_corked = 0;
   if (s->ssl_has_spill && !ssl_flush_spill(s)) {
     return s;
   }
@@ -1941,11 +1977,14 @@ struct us_socket_t *us_internal_ssl_on_data(struct us_socket_t *s, char *data, i
   int read = 0;
 restart:
   while (1) {
+    int corking = (s->ssl_handshake_state == HANDSHAKE_PENDING && s->ssl_defer_handshake_write && !SSL_is_server(s_ssl(s)));
+    if (corking) loop_ssl_data->cork_handshake_write = 1;
     s->ssl_io_depth++;
     int just_read = SSL_read(s_ssl(s),
                              loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING + read,
                              LIBUS_RECV_BUFFER_LENGTH - read);
     s->ssl_io_depth--;
+    loop_ssl_data->cork_handshake_write = 0;
     if (s->ssl_detach_pending && s->ssl_io_depth == 0) {
       us_internal_ssl_detach(s);
       return NULL;
@@ -1986,8 +2025,11 @@ restart:
         } else if (err == SSL_ERROR_ZERO_RETURN) {
           /* Remote close_notify. Flush what we decrypted. */
           if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && SSL_is_init_finished(s_ssl(s))) {
+            s->ssl_handshake_corked = (corking && s->ssl_has_spill) ? 1 : 0;
             ssl_trigger_handshake(s, 1);
             if (ssl_gone(s)) return NULL;
+          } else if (corking && s->ssl_has_spill) {
+            ssl_discard_spill(s);
           }
           if (read) {
             s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
@@ -2001,6 +2043,7 @@ restart:
         }
 
         if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
+          if (corking && s->ssl_has_spill) ssl_discard_spill(s);
           unsigned long ssl_err = ssl_peek_protocol_error();
           ERR_clear_error();
           int has_peer_cert = 0;
@@ -2043,14 +2086,14 @@ restart:
             ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
-            s->ssl_fatal_error = 1;
-            ssl_trigger_handshake_econnreset(s);
-            if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
                      has_peer_cert &&
                      us_internal_ssl_verify_error(s).error != 0) {
             ssl_trigger_handshake(s, 0);
+            if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
             if (ssl_gone(s)) return NULL;
           }
           s->ssl_fatal_error = 1;
@@ -2075,9 +2118,12 @@ restart:
          * loads. The save/restore below makes this safe even if the JS
          * callback writes; with read==0 the buffer is empty anyway. */
         if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && SSL_is_init_finished(s_ssl(s))) {
+          s->ssl_handshake_corked = (corking && s->ssl_has_spill) ? 1 : 0;
           ssl_trigger_handshake(s, 1);
           if (ssl_gone(s)) return NULL;
           loop_ssl_data->ssl_socket = s;
+        } else if (corking && s->ssl_has_spill) {
+          ssl_flush_spill(s);
         }
         if (!read) break;
 
@@ -2097,6 +2143,7 @@ restart:
       char *saved_input = loop_ssl_data->ssl_read_input;
       unsigned int saved_length = loop_ssl_data->ssl_read_input_length;
       unsigned int saved_offset = loop_ssl_data->ssl_read_input_offset;
+      s->ssl_handshake_corked = (corking && s->ssl_has_spill) ? 1 : 0;
       ssl_trigger_handshake(s, 1);
       if (ssl_gone(s)) return NULL;
       loop_ssl_data->ssl_read_input = saved_input;
@@ -2173,6 +2220,7 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
   loop_ssl_data->ssl_read_input_length = 0;
   loop_ssl_data->ssl_socket = s;
 
+  s->ssl_handshake_corked = 0;
   if (s->ssl_has_spill && !ssl_flush_spill(s)) {
     return 0;
   }

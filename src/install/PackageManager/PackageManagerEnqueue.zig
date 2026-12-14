@@ -529,8 +529,9 @@ else => dependency.name_hash,
                             if (failFn) |fail| {
                                 _ = &fail;
                                 _ = fail(mgr, dependency, id, e);
-                            } else {
-                                if (dependency.behavior.isPeer()) {
+                            }
+                            if (((failFn == null) or mgr.options.runtime_auto_install)) {
+                                if ((dependency.behavior.isPeer() and (failFn == null))) {
                                     _ = warnUnmetPeerDependency(mgr, name, (&version));
                                 } else {
                                     _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Package \"{s}\" with tag \"{s}\" not found, but package exists", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag)) })) catch unreachable;
@@ -544,8 +545,9 @@ else => dependency.name_hash,
                                 if (failFn) |fail| {
                                     _ = &fail;
                                     _ = fail(mgr, dependency, id, e);
-                                } else {
-                                    if (dependency.behavior.isPeer()) {
+                                }
+                                if (((failFn == null) or mgr.options.runtime_auto_install)) {
+                                    if ((dependency.behavior.isPeer() and (failFn == null))) {
                                         _ = warnUnmetPeerDependency(mgr, name, (&version));
                                     } else {
                                         _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "No version matching \"{s}\" found for specifier \"{s}\"<r> <d>(but package exists)<r>", .{ mgr.lockfile.str((&version.literal)), mgr.lockfile.str((&name)) })) catch unreachable;
@@ -559,7 +561,8 @@ else => dependency.name_hash,
                                     if (failFn) |fail| {
                                         _ = &fail;
                                         _ = fail(mgr, dependency, id, e);
-                                    } else {
+                                    }
+                                    if (((failFn == null) or mgr.options.runtime_auto_install)) {
                                         const age_gate_ms = ((mgr.options.minimum_release_age_ms) orelse (0));
                                         if ((version.tag == .dist_tag)) {
                                             _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Package \"{s}\" with tag \"{s}\" not found<r> <d>(all versions blocked by minimum-release-age: {d} seconds)<r>", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag)), (age_gate_ms / std.time.ms_per_s) })) catch unreachable;
@@ -575,7 +578,8 @@ else => dependency.name_hash,
                                         if (failFn) |fail| {
                                             _ = &fail;
                                             _ = fail(mgr, dependency, id, e);
-                                        } else {
+                                        }
+                                        if (((failFn == null) or mgr.options.runtime_auto_install)) {
                                             if ((version.tag == .folder)) {
                                                 _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Could not find package.json for \"file:{s}\" dependency \"{s}\"", .{ mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).folder)), mgr.lockfile.str((&name)) })) catch unreachable;
                                             } else {
@@ -585,6 +589,9 @@ else => dependency.name_hash,
                                     }
                                     return;
                                 } else {
+                                    if (mgr.options.runtime_auto_install) {
+                                        _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "{s} while resolving package \"{s}\"", .{ @errorName(e), mgr.lockfile.str((&name)) })) catch unreachable;
+                                    }
                                     if (failFn) |fail| {
                                         _ = &fail;
                                         _ = fail(mgr, dependency, id, e);
@@ -661,7 +668,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                                                         if (((!loaded_manifest.?.shouldExcludeFromAgeFilter(mgr.options.minimum_release_age_excludes)) and Npm.PackageManifest.isPackageVersionTooRecent(find_result.package, min_age_ms))) {
                                                             const package_name = mgr.lockfile.str((&name));
                                                             const min_age_seconds = (min_age_ms / std.time.ms_per_s);
-                                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Version \"{s}@{f}\" was published within minimum release age of {d} seconds", .{ package_name, find_result.version.fmt(mgr.lockfile.buffers.string_bytes.items), min_age_seconds })) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Version \"{s}@{f}\" was published within minimum release age of {d} seconds", .{ package_name, find_result.version.fmt(mgr.lockfile.buffers.string_bytes.items), min_age_seconds })) |_| {} else |__ce_26| { _ = &__ce_26;  }
                                                             return;
                                                         }
                                                     }
@@ -722,6 +729,9 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
         if (mgr.lockfile.getPackageID(name_hash, null, (&res))) |pkg_id| {
             _ = &pkg_id;
             _ = successFn(mgr, id, pkg_id);
+            return;
+        }
+        if (mgr.options.runtime_auto_install) {
             return;
         }
         const alias = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name)));
@@ -844,7 +854,7 @@ if ((dependency_tag == .symlink)) {
                 return;
             }
         }
-        const _result = (blk_catch_31: { break :blk_catch_31 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_31 @as(?ResolvedPackageResult, brk: {
+        const _result = (blk_catch_32: { break :blk_catch_32 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_32 @as(?ResolvedPackageResult, brk: {
         if ((e == error.MissingPackageJSON)) {
             break :brk @as(?ResolvedPackageResult, null);
         }

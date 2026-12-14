@@ -511,18 +511,19 @@ pub struct ByteRangeMapping {
     }
 
     static fn markUnexecFn(executable_lines: *Bitset, lines_exec: *Bitset, line_hits_slice: []u32, min_line: u32, max_line: u32, line_count: u32) {
+        * = executable_lines;
         const end = @min(max_line + 1, line_count);
-        if (min_line < end) @memset(line_hits_slice[min_line..end], 0);
         let line: u32 = min_line;
         while (line < end) : (line += 1) {
-            executable_lines.set(line);
-            lines_exec.unset(line);
+            if (!lines_exec.isSet(line)) {
+                line_hits_slice[line] = 0;
+            }
         }
     }
 
     static fn commitBlockHits(block_lines: *Bitset, line_hits_slice: []u32) {
         let block_iter = block_lines.iterator({});
-        while (line := block_iter.next()) line_hits_slice[line] += 1;
+        while (line := block_iter.next()) line_hits_slice[line] = 1;
     }
 
     pub fn generateReportFromBlocks(
@@ -593,6 +594,7 @@ pub struct ByteRangeMapping {
                     if (line_start_byte_offset >= byte_offset) continue;
 
                     const line: u32 = @intCast(new_line_index);
+                    if (line < line_count) block_lines.set(line);
                     min_line = @min(min_line, line);
                     max_line = @max(max_line, line);
 
@@ -618,6 +620,7 @@ pub struct ByteRangeMapping {
                 const max: usize = @intCast(@max(function.startOffset, function.endOffset));
                 let min_line: u32 = std.math.maxInt(u32);
                 let max_line: u32 = 0;
+                block_lines.setRangeValue({ start: 0, end: line_count }, false);
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
@@ -627,6 +630,7 @@ pub struct ByteRangeMapping {
                     if (line_start_byte_offset >= byte_offset) continue;
 
                     const line: u32 = @intCast(new_line_index);
+                    if (line < line_count) block_lines.set(line);
                     min_line = @min(min_line, line);
                     max_line = @max(max_line, line);
                 }
@@ -634,7 +638,22 @@ pub struct ByteRangeMapping {
                 const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
                 if (!did_fn_execute) {
                     if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-                    markUnexecFn(&executable_lines, &lines_which_have_executed, line_hits_slice, min_line, max_line, line_count);
+                    let all_already_executed = min_line < max_line;
+                    let check_iter = block_lines.iterator({});
+                    while (line := check_iter.next()) {
+                        if (!lines_which_have_executed.isSet(line)) {
+                            all_already_executed = false;
+                            break;
+                        }
+                    }
+                    if (all_already_executed) continue;
+                    let unexec_iter = block_lines.iterator({});
+                    while (line := unexec_iter.next()) {
+                        executable_lines.set(line);
+                        if (!lines_which_have_executed.isSet(line)) {
+                            line_hits_slice[line] = 0;
+                        }
+                    }
                 }
 
                 functions.append(allocator, { start_line: min_line, end_line: max_line })?;
@@ -753,6 +772,7 @@ pub struct ByteRangeMapping {
                 const max: usize = @intCast(@max(function.startOffset, function.endOffset));
                 let min_line: u32 = std.math.maxInt(u32);
                 let max_line: u32 = 0;
+                block_lines.setRangeValue({ start: 0, end: line_count }, false);
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
@@ -773,6 +793,7 @@ pub struct ByteRangeMapping {
                     if (point := found) {
                         if (point.original.lines.zeroBased() < 0) continue;
                         const line: u32 = @intCast(point.original.lines.zeroBased());
+                        if (line < line_count) block_lines.set(line);
                         min_line = @min(min_line, line);
                         max_line = @max(max_line, line);
                     }
@@ -783,7 +804,22 @@ pub struct ByteRangeMapping {
                 const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
                 if (!did_fn_execute) {
                     if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-                    markUnexecFn(&executable_lines, &lines_which_have_executed, line_hits_slice, min_line, max_line, line_count);
+                    let all_already_executed = min_line < max_line;
+                    let check_iter = block_lines.iterator({});
+                    while (line := check_iter.next()) {
+                        if (!lines_which_have_executed.isSet(line)) {
+                            all_already_executed = false;
+                            break;
+                        }
+                    }
+                    if (all_already_executed) continue;
+                    let unexec_iter = block_lines.iterator({});
+                    while (line := unexec_iter.next()) {
+                        executable_lines.set(line);
+                        if (!lines_which_have_executed.isSet(line)) {
+                            line_hits_slice[line] = 0;
+                        }
+                    }
                 }
 
                 functions.append(allocator, { start_line: min_line, end_line: max_line })?;

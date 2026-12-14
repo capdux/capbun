@@ -679,6 +679,28 @@ BUN_DEFINE_HOST_FUNCTION(jsFunctionModuleMockReject, (JSC::JSGlobalObject * lexi
     return JSValue::encode(JSC::jsUndefined());
 }
 
+extern "C" bool Zig__GlobalObject__hasPendingModuleMocks(JSC::JSGlobalObject* lexicalGlobalObject)
+{
+    Zig::GlobalObject* globalObject = defaultGlobalObject(lexicalGlobalObject);
+    if (!globalObject)
+        return false;
+    for (const auto& entry : globalObject->onLoadPlugins.pendingModuleMocks) {
+        if (entry.promise && static_cast<JSC::JSPromise*>(entry.promise.get())->status() == JSC::JSPromise::Status::Pending
+            && entry.mock && isCurrentModuleMock(globalObject, entry.specifier, static_cast<JSModuleMock*>(entry.mock.get()))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+extern "C" void Zig__GlobalObject__clearPendingModuleMocks(JSC::JSGlobalObject* lexicalGlobalObject)
+{
+    Zig::GlobalObject* globalObject = defaultGlobalObject(lexicalGlobalObject);
+    if (!globalObject)
+        return;
+    globalObject->onLoadPlugins.pendingModuleMocks.clear();
+}
+
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsModuleMock);
 extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
@@ -844,6 +866,12 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
             ASSERT(!arguments.hasOverflowed());
             JSC::profiledCall(globalObject, JSC::ProfilingReason::Microtask, performPromiseThenFunction, callData, JSC::jsUndefined(), arguments);
             RETURN_IF_EXCEPTION(scope, {});
+
+            globalObject->onLoadPlugins.pendingModuleMocks.append({
+                JSC::Strong<JSC::JSObject> { vm, resultPromise },
+                JSC::Strong<JSC::JSObject> { vm, mock },
+                specifier,
+            });
 
             RELEASE_AND_RETURN(scope, JSValue::encode(resultPromise));
         }

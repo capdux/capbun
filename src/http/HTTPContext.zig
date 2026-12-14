@@ -180,7 +180,8 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
                     client.flags.did_have_handshaking_error = (handshake_error.error_no != 0);
                     if (handshake_success) {
                         if ((client.flags.reject_unauthorized and client.flags.did_have_handshaking_error)) {
-                            _ = client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), (comptime ssl), socket);
+                            const cert_err = (if (((handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH) or (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) error.ERR_TLS_CERT_ALTNAME_INVALID else bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no));
+                            _ = client.closeAndFail(cert_err, (comptime ssl), socket);
                             return;
                         }
                         if (((client.state.request_stage != .pending) and (client.state.request_stage != .opened))) {
@@ -208,7 +209,8 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
                                 _ = client.closeAndFail(error.ConnectionClosed, (comptime ssl), socket);
                                 return;
                             }
-                            _ = client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), (comptime ssl), socket);
+                            const cert_err = (if (((handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH) or (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) error.ERR_TLS_CERT_ALTNAME_INVALID else bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no));
+                            _ = client.closeAndFail(cert_err, (comptime ssl), socket);
                             return;
                         }
                         _ = client.closeAndFail(error.ConnectionRefused, (comptime ssl), socket);

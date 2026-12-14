@@ -132,6 +132,10 @@ pub struct ResolveMessage {
             return std.fmt.allocPrint(allocator, "Cannot resolve invalid data URL '{s}' from '{s}'", .{ specifier, referrer })?;
         } else if (e == error.InvalidURL) {
             return std.fmt.allocPrint(allocator, "Cannot resolve invalid URL '{s}' from '{s}'", .{ specifier, referrer })?;
+        } else if (e == error.AutoInstallDisabledBySecurityScanner) {
+            return std.fmt.allocPrint(allocator, "Cannot find package \"{s}\": auto-install is off because a security scanner is configured. Run \"bun install\"", .{ specifier })?;
+        } else if (e == error.AutoInstallDisabledByUnreadableConfig) {
+            return std.fmt.allocPrint(allocator, "Cannot find package \"{s}\": auto-install is off because a package.json or bunfig.toml cannot be read or parsed. Run \"bun install\"", .{ specifier })?;
         } else {
             if (Resolver.isPackagePath(specifier)) {
                 return std.fmt.allocPrint(allocator, "{s} while resolving package '{s}' from '{s}'", .{ @errorName(e), specifier, referrer })?;

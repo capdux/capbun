@@ -1360,6 +1360,19 @@ else => unreachable,
                 return promise_value;
             }
         }
+        var defers_server_identity = false;
+        _ = &defers_server_identity;
+        if (ssl_enabled) {
+            if (try opts.getTruthy(globalObject, "tls")) |tls_js| {
+                _ = &tls_js;
+                if (tls_js.isObject()) {
+                    if (try tls_js.getTruthy(globalObject, "checkServerIdentity")) |csi_val| {
+                        _ = &csi_val;
+                        defers_server_identity = csi_val.isCallable();
+                    }
+                }
+            }
+        }
         if ((ssl_enabled and (owned_ssl_ctx == null))) {
             if (ssl) |ssl_cfg| {
                 _ = &ssl_cfg;
@@ -1448,10 +1461,11 @@ else => unreachable,
                     }
                     prev_sock.owned_ssl_ctx = owned_ssl_ctx;
                     prev_sock.flags.reject_unauthorized = reject_unauthorized;
+                    prev_sock.flags.defers_server_identity = defers_server_identity;
                     const _sock_ptr_sample: *SocketType = undefined;
                     socket = bun.cast(@TypeOf(_sock_ptr_sample), prev_sock);
                 } else {
-                    socket = bun.new(SocketType, .{ .ref_count = .init(), .handlers = handlers_ptr, .socket = SocketType.Socket.detached, .connection = connection, .protos = (if ((ssl != null)) ssl.?.takeProtos() else null), .server_name = (if ((ssl != null)) ssl.?.takeServerName() else null), .owned_ssl_ctx = owned_ssl_ctx, .flags = .{ .reject_unauthorized = reject_unauthorized } });
+                    socket = bun.new(SocketType, .{ .ref_count = .init(), .handlers = handlers_ptr, .socket = SocketType.Socket.detached, .connection = connection, .protos = (if ((ssl != null)) ssl.?.takeProtos() else null), .server_name = (if ((ssl != null)) ssl.?.takeServerName() else null), .owned_ssl_ctx = owned_ssl_ctx, .flags = .{ .reject_unauthorized = reject_unauthorized, .defers_server_identity = defers_server_identity } });
                 }
                 owned_ssl_ctx = null;
                 _guard_handlers.armed = false;

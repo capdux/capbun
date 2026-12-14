@@ -381,6 +381,8 @@ private:
 
                 httpResponseData->fromAncientRequest = httpRequest->isAncient();
                 httpResponseData->closeDelimited = false;
+                httpResponseData->noBodyStatus = false;
+                httpResponseData->wroteConnectionHeader = false;
                 httpResponseData->isUpgradeRequest = httpRequest->isUpgradeRequest();
             }
 

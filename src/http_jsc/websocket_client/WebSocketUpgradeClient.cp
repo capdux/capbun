@@ -1053,10 +1053,27 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             bun.assert(_.to_send.len == 0);
 
             if (comptime ssl) {
-                if (_.hostname.len > 0) {
-                    if (handle := socket.getNativeHandle()) {
+                if (handle := socket.getNativeHandle()) {
+                    if (_.hostname.len > 0) {
                         handle.configureHTTPClient(_.hostname);
                     }
+                    const reject_unauthorized = if (ws := _.outgoing_websocket) ws.rejectUnauthorized() else false;
+                    if (reject_unauthorized) {
+                        const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(handle) };
+                        BoringSSL.c.SSL_set_verify(
+                            ssl_ptr,
+                            BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                            BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
+                        );
+                        const has_custom_check = if (ws := _.outgoing_websocket) (_.proxy == null && !ws.getCheckServerIdentity().isUndefined()) else false;
+                        if (!has_custom_check && _.hostname.len > 0) {
+                            if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) {
+                                * = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, _.hostname.ptr, _.hostname.len);
+                            }
+                        }
+                    }
+                }
+                if (_.hostname.len > 0) {
                     bun.default_allocator.free(_.hostname);
                     _.hostname = "";
                 }

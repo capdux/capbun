@@ -2623,6 +2623,7 @@ pub struct TestCommand {
 
             // need to wake up so autoTick() doesn't wait for 16-100ms after loading the entrypoint
             vm.wakeup();
+            vm.global.clearPendingModuleMocks();
             let promise = vm.loadEntryPointForTestRunner(file_path)?;
             // Only count the file once, not once per repeat
             if (repeat_index == 0) {
@@ -2631,6 +2632,7 @@ pub struct TestCommand {
 
             switch (promise.status()) {
                 .rejected => {
+                    vm.global.clearPendingModuleMocks();
                     vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
                     reporter.summary().fail += 1;
 
@@ -2654,6 +2656,14 @@ pub struct TestCommand {
             }
 
             vm.eventLoop().tick();
+            while (vm.global.hasPendingModuleMocks()) {
+                if (vm.jsc_vm.executionForbidden()) break;
+                vm.eventLoop().tick();
+                if (vm.global.hasPendingModuleMocks()) {
+                    vm.eventLoop().autoTick();
+                }
+            }
+            vm.global.clearPendingModuleMocks();
 
             blk: {
 

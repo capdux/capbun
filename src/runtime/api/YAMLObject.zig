@@ -408,7 +408,16 @@ pub fn stringifyUnwrappedValue(self: *Stringifier, global: *JSGlobalObject, unwr
                                 if (std.math.isPositiveZero(num)) {
                                     _ = self.builder.append(.latin1, "+0");
                                 } else {
-                                    _ = self.builder.append(.@"double", num);
+                                    var num_str = try unwrapped.toBunString(global);
+                                    _ = &num_str;
+                                    var _num_str_guard = DerefGuard(String){ .ptr = (blk: {
+                                    break :blk (&num_str);
+
+}) };
+                                    _ = &_num_str_guard;
+                                    var ___num_str_guard_moved = false; _ = &___num_str_guard_moved;
+                                    defer if (!___num_str_guard_moved) { ___num_str_guard_moved = true; const __T = @TypeOf(_num_str_guard); if (@typeInfo(__T) == .optional) { if (_num_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _num_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _num_str_guard; _drop_val.__cp_deinit(); } };
+                                    _ = self.builder.append(.latin1, num_str.latin1());
                                 }
                             }
                         }

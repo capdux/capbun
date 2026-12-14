@@ -1227,18 +1227,46 @@ pub fn initWithRuntimeOnce(
         }
     }
 
+    let npmrc_install = std.mem.zeroes(Api.BunInstall);
+    if (bi := bun_install) {
+        npmrc_install = bi.*;
+    }
+    let npmrc_paths_buf: [2][:0]const u8 = undefined;
+    let npmrc_count: usize = 0;
+    if (uc := env.get("NPM_CONFIG_USERCONFIG")) {
+        if (uc.len > 0) {
+            npmrc_paths_buf[npmrc_count] = bun.handleOom(allocator.dupeZ(u8, uc));
+            npmrc_count += 1;
+        }
+    } else if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
+        if (data_dir.len > 0) {
+            npmrc_paths_buf[npmrc_count] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", { strings.withoutTrailingSlash(data_dir) }, 0));
+            npmrc_count += 1;
+        }
+    }
+    npmrc_paths_buf[npmrc_count] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", { top_level_dir_no_trailing_slash }, 0));
+    npmrc_count += 1;
+    bun.ini.loadNpmrcConfigWithDiagnostics(allocator, &npmrc_install, env, true, .discard, npmrc_paths_buf[0..npmrc_count]);
+
+    let runtime_install = std.mem.zeroes(Api.BunInstall);
+    if (bi := bun_install) {
+        runtime_install = bi.*;
+    }
+    runtime_install.default_registry = npmrc_install.default_registry;
+    runtime_install.scoped = npmrc_install.scoped;
+
     manager.options.load(
         allocator,
         log,
         env,
         cli,
-        bun_install,
+        &runtime_install,
         .install,
     ) catch e => bun.handleOom(e);
 
     manager.timestamp_for_manifest_cache_control = @as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day;
 
-    if (root_dir.entries.hasComptimeQuery("bun.lockb")) {
+    if (root_dir.entries.hasComptimeQuery("bun.lock") || root_dir.entries.hasComptimeQuery("bun.lockb")) {
         switch (manager.lockfile.loadFromCwd(
             manager,
             allocator,

@@ -137,6 +137,12 @@ pub const YamlParseError = error{
     StackOverflow,
 };
 
+pub const YamlMergeError = error{
+    OutOfMemory,
+    MergeLimitExceeded,
+    MergeEnclosingNode,
+};
+
 pub const Context = enum {
     block_out,
     block_in,
@@ -437,6 +443,32 @@ pub fn parse(source: *const logger.Source, log: *logger.Log, allocator: std.mem.
             var parser: Parser(.utf8) = .init(allocator, source.contents);
             _ = &parser;
             const stream = (blk_catch_1: { break :blk_catch_1 ((parser.parse()) catch |e| { _ = &e; const res: Parser(.utf8).ParseResult = .fail(e, (&parser));
+            _ = try res.err.addToLog(source, log);
+            return error.SyntaxError; }); });
+            return (switch (stream.docs.items.len) {
+0 => .init(E.Null, .{}, .Empty),
+1 => stream.docs.items[0].root,
+else => {
+{
+                var items: bun.BabyList(Expr) = try .initCapacity(allocator, stream.docs.items.len);
+                _ = &items;
+                for (stream.docs.items) |doc| {
+                    _ = &doc;
+                    _ = items.appendAssumeCapacity(doc.root);
+                }
+                return Expr.init(E.Array, .{ .items = items }, .Empty);
+            }
+},
+});
+    }
+
+pub fn parseModule(source: *const logger.Source, log: *logger.Log, allocator: std.mem.Allocator) ParseError!Expr {
+            bun.analytics.Features.yaml_parse = (bun.analytics.Features.yaml_parse + 1);
+            if (source.checkParseableLen(log, "YAML document")) |_| {} else |__ce_2| { _ = &__ce_2; return error.SyntaxError; }
+            var parser: Parser(.utf8) = .init(allocator, source.contents);
+            _ = &parser;
+            parser.allow_cycles = false;
+            const stream = (blk_catch_3: { break :blk_catch_3 ((parser.parse()) catch |e| { _ = &e; const res: Parser(.utf8).ParseResult = .fail(e, (&parser));
             _ = try res.err.addToLog(source, log);
             return error.SyntaxError; }); });
             return (switch (stream.docs.items.len) {
@@ -768,6 +800,10 @@ pub const ParserParseResultError = union(enum) {
     unexpected_document_end: ParserErrorPos,
     multiple_yaml_directives: ParserErrorPos,
     invalid_indentation: ParserErrorPos,
+    merge_enclosing_node: ParserErrorPos,
+    cyclic_alias: ParserErrorPos,
+    merge_limit_exceeded: ParserErrorPos,
+    alias_expansion_limit: ParserErrorPos,
 
 pub fn addToLog(self: ParserParseResultError, source: *const logger.Source, log: *logger.Log) StackOverflowOrOOMError!void {
             switch (self) {
@@ -818,6 +854,18 @@ _ = try log.addError(source, e.pos.loc(), "Multiple YAML directives");
 },
 .invalid_indentation => |e| {
 _ = try log.addError(source, e.pos.loc(), "Invalid indentation");
+},
+.merge_enclosing_node => |e| {
+_ = try log.addError(source, e.pos.loc(), "Merge key cannot reference an enclosing node");
+},
+.cyclic_alias => |e| {
+_ = try log.addError(source, e.pos.loc(), "Cyclic aliases are only supported by Bun.YAML.parse");
+},
+.merge_limit_exceeded => |e| {
+_ = try log.addError(source, e.pos.loc(), "YAML merge key property limit exceeded");
+},
+.alias_expansion_limit => |e| {
+_ = try log.addError(source, e.pos.loc(), "YAML alias expansion limit exceeded");
 },
 }
     }
@@ -883,6 +931,22 @@ pub fn fail(e: ParseError, parser: *const Parser(enc)) ParserParseResult(enc) {
                                                                         } else {
                                                                             if ((e == error.InvalidIndentation)) {
                                                                                 return .{ .@"err" = ParserParseResultError{ .invalid_indentation = ParserErrorPos{ .pos = parser.pos } } };
+                                                                            } else {
+                                                                                if ((e == error.MergeEnclosingNode)) {
+                                                                                    return .{ .@"err" = ParserParseResultError{ .merge_enclosing_node = ParserErrorPos{ .pos = parser.token.start } } };
+                                                                                } else {
+                                                                                    if ((e == error.CyclicAlias)) {
+                                                                                        return .{ .@"err" = ParserParseResultError{ .cyclic_alias = ParserErrorPos{ .pos = parser.token.start } } };
+                                                                                    } else {
+                                                                                        if ((e == error.MergeLimitExceeded)) {
+                                                                                            return .{ .@"err" = ParserParseResultError{ .merge_limit_exceeded = ParserErrorPos{ .pos = parser.token.start } } };
+                                                                                        } else {
+                                                                                            if ((e == error.AliasExpansionLimit)) {
+                                                                                                return .{ .@"err" = ParserParseResultError{ .alias_expansion_limit = ParserErrorPos{ .pos = parser.token.start } } };
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
@@ -913,16 +977,19 @@ pub const ParserMappingProps = struct {
     @"#list": bun.collections.ArrayList(G.Property),
     @"#merged_objects": std.AutoHashMapUnmanaged(*E.Object, void),
     @"#allocator": std.mem.Allocator,
+    @"#merged_count": *usize,
+    @"#max_merged": usize,
+    @"#active_objects": *const std.array_list.Managed(*E.Object),
 
-pub fn init(allocator: std.mem.Allocator) ParserMappingProps {
-            return .{ .@"#list" = .initIn(allocator), .@"#merged_objects" = .{}, .@"#allocator" = allocator };
+pub fn init(allocator: std.mem.Allocator, merged_count: *usize, max_merged: usize, active_objects: *const std.array_list.Managed(*E.Object)) ParserMappingProps {
+            return .{ .@"#list" = .initIn(allocator), .@"#merged_objects" = .{}, .@"#allocator" = allocator, .@"#merged_count" = merged_count, .@"#max_merged" = max_merged, .@"#active_objects" = active_objects };
     }
 
 pub fn deinit(self: *ParserMappingProps) void {
             _ = self.@"#merged_objects".deinit(self.@"#allocator");
     }
 
-pub fn merge(self: *ParserMappingProps, merge_props: []const G.Property) OOM!void {
+pub fn merge(self: *ParserMappingProps, merge_props: []const G.Property) YamlMergeError!void {
             _ = try self.@"#list".ensureUnusedCapacity(merge_props.len);
             var iter = std.mem.reverseIterator(merge_props);
             _ = &iter;
@@ -935,6 +1002,10 @@ pub fn merge(self: *ParserMappingProps, merge_props: []const G.Property) OOM!voi
                         continue :next_merge_prop;
                     }
                 }
+                self.@"#merged_count".* = (self.@"#merged_count".* + 1);
+                if ((self.@"#merged_count".* > self.@"#max_merged")) {
+                    return error.MergeLimitExceeded;
+                }
                 _ = self.@"#list".appendAssumeCapacity(merge_prop);
             }
     }
@@ -943,7 +1014,17 @@ pub fn append(self: *ParserMappingProps, prop: G.Property) OOM!void {
             _ = try self.@"#list".append(prop);
     }
 
-pub fn appendMaybeMerge(self: *ParserMappingProps, key: Expr, value: Expr) OOM!void {
+pub fn isActiveObject(self: *ParserMappingProps, obj: *E.Object) bool {
+            for (self.@"#active_objects".items) |active| {
+                _ = &active;
+                if ((active == obj)) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
+pub fn appendMaybeMerge(self: *ParserMappingProps, key: Expr, value: Expr) YamlMergeError!void {
             if ((switch (key.data) {
 .e_string => |key_str| (!key_str.eqlComptime("<<")),
 else => true,
@@ -954,6 +1035,9 @@ else => true,
             return (switch (value.data) {
 .e_object => |value_obj| {
 {
+                if (self.isActiveObject(value_obj)) {
+                    return error.MergeEnclosingNode;
+                }
                 const entry = try self.@"#merged_objects".getOrPut(self.@"#allocator", value_obj);
                 if (entry.found_existing) {
                     return;
@@ -969,6 +1053,9 @@ for (cp_iter_slice(value_arr.items.slice())) |item| {
 .e_object => |obj| obj,
 else => continue,
 });
+                if (self.isActiveObject(item_obj)) {
+                    return error.MergeEnclosingNode;
+                }
                 const entry = try self.@"#merged_objects".getOrPut(self.@"#allocator", item_obj);
                 if (entry.found_existing) {
                     continue;
@@ -1079,6 +1166,9 @@ pub fn implicitKeyAnchors(self: *@This(), implicit_key_line: Line) MultipleAncho
         }
 
 pub fn setTag(self: *@This(), tag_token: Token(enc)) MultipleTagsError!void {
+                if ((self.has_mapping_tag != null)) {
+                    return error.MultipleTags;
+                }
                 if (self.has_tag) |previous_tag| {
                     _ = &previous_tag;
                     if ((previous_tag.line == tag_token.line)) {
@@ -1532,10 +1622,10 @@ end = parser.pos;
                 }
                 var scalar: NodeScalar = scalar: {
                 if ((is_hex or is_oct)) {
-                    const unsigned = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseUnsigned(u64, parser.slice(start, end), 0)) catch |__ce_2| { _ = &__ce_2; return; }); });
+                    const unsigned = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseUnsigned(u64, parser.slice(start, end), 0)) catch |__ce_4| { _ = &__ce_4; return; }); });
                     break :scalar .{ .number = @floatFromInt(unsigned) };
                 }
-                const float = (blk_catch_3: { break :blk_catch_3 ((bun.jsc.wtf.parseDouble(parser.slice(start, end))) catch |__ce_3| { _ = &__ce_3; return; }); });
+                const float = (blk_catch_5: { break :blk_catch_5 ((bun.jsc.wtf.parseDouble(parser.slice(start, end))) catch |__ce_5| { _ = &__ce_5; return; }); });
                 break :scalar .{ .number = float };
 };
                 _ = &scalar;
@@ -2102,6 +2192,12 @@ pub fn Parser(comptime enc: Encoding) type {
         block_indents: Indent.Stack,
         explicit_document_start_line: ?Line,
         anchors: bun.StringHashMap(Expr),
+        enclosing_anchors: std.array_list.Managed(EnclosingAnchor),
+        active_objects: std.array_list.Managed(*E.Object),
+        node_weights: std.AutoHashMapUnmanaged(usize, usize),
+        merged_property_count: usize = 0,
+        total_expanded_nodes: usize = 0,
+        allow_cycles: bool = true,
         tag_handles: bun.StringHashMap(void),
         whitespace_buf: std.array_list.Managed(Whitespace),
         stack_check: bun.StackCheck,
@@ -2120,13 +2216,16 @@ pub fn init(allocator: std.mem.Allocator, input: []const enc.unit()) @This() {
                         }
                     }
                 }
-                return .{ .input = actual_input, .allocator = allocator, .pos = Pos.@"from"(0), .line_indent = .none, .tab_after_indent = false, .line = Line.@"from"(1), .token = Token(enc).eof(.{ .start = Pos.@"from"(0), .indent = .none, .line = Line.@"from"(1) }), .context = .init(allocator), .block_indents = .init(allocator), .explicit_document_start_line = null, .anchors = .init(allocator), .tag_handles = .init(allocator), .whitespace_buf = .init(allocator), .stack_check = .init() };
+                return .{ .input = actual_input, .allocator = allocator, .pos = Pos.@"from"(0), .line_indent = .none, .tab_after_indent = false, .line = Line.@"from"(1), .token = Token(enc).eof(.{ .start = Pos.@"from"(0), .indent = .none, .line = Line.@"from"(1) }), .context = .init(allocator), .block_indents = .init(allocator), .explicit_document_start_line = null, .anchors = .init(allocator), .enclosing_anchors = .init(allocator), .active_objects = .init(allocator), .node_weights = .{}, .merged_property_count = 0, .total_expanded_nodes = 0, .allow_cycles = true, .tag_handles = .init(allocator), .whitespace_buf = .init(allocator), .stack_check = .init() };
         }
 
 pub fn deinit(self: *@This()) void {
                 _ = self.context.list.deinit();
                 _ = self.block_indents.list.deinit();
                 _ = self.anchors.deinit();
+                _ = self.enclosing_anchors.deinit();
+                _ = self.active_objects.deinit();
+                _ = self.node_weights.deinit(self.allocator);
                 _ = self.tag_handles.deinit();
                 _ = self.whitespace_buf.deinit();
         }
@@ -2337,6 +2436,20 @@ return error.UnexpectedToken;
                 return .{ .root = root, .directives = directives };
         }
 
+pub fn exprWeight(self: *@This(), expr: Expr) usize {
+                return (switch (expr.data) {
+.e_object => |obj| ((self.node_weights.get((blk: {
+                break :blk @intFromPtr(obj);
+
+}))) orelse (1)),
+.e_array => |arr| ((self.node_weights.get((blk: {
+                break :blk @intFromPtr(arr);
+
+}))) orelse (1)),
+else => 1,
+});
+        }
+
 pub fn parseFlowSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr {
                 const sequence_start = self.token.start;
                 const sequence_indent = self.token.indent;
@@ -2344,9 +2457,19 @@ pub fn parseFlowSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr 
                 const sequence_line = self.line;
                 _ = &sequence_line;
                 const seq_expr = Expr.init(E.Array, E.Array{ .items = .{} }, sequence_start.loc());
+                var pushed_enclosing = false;
+                _ = &pushed_enclosing;
                 if (anchor) |a| {
                     _ = &a;
-                    _ = try self.anchors.put(a.slice(self.input), seq_expr);
+                    _ = try self.enclosing_anchors.append(.{ .name = a.slice(self.input), .expr = seq_expr });
+                    pushed_enclosing = true;
+                }
+                defer {
+                {
+                    if (pushed_enclosing) {
+                        _ = self.enclosing_anchors.pop();
+                    }
+                }
                 }
                 var seq: std.array_list.Managed(Expr) = .init(self.allocator);
                 _ = &seq;
@@ -2363,13 +2486,7 @@ pub fn parseFlowSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr 
                         if ((self.token.data == .mapping_key)) {
                             const key_start = self.token.start;
                             _ = try self.scan(.{});
-                            const key: Expr = (if ((((self.token.data == .mapping_value) or (self.token.data == .collect_entry)) or (self.token.data == .sequence_end))) Expr.init(E.Null, .{}, self.token.start.loc()) else blk: {
-                            _ = try self.context.set(.flow_key);
-                            defer {
-                            _ = self.context.unset(.flow_key);
-                            }
-                            break :blk try self.parseNode(.{ .flow_value = true });
-});
+                            const key: Expr = (if ((((self.token.data == .mapping_value) or (self.token.data == .collect_entry)) or (self.token.data == .sequence_end))) Expr.init(E.Null, .{}, self.token.start.loc()) else try self.parseNode(.{ .flow_value = true }));
                             var value: Expr = undefined;
                             _ = &value;
                             switch (self.token.data) {
@@ -2388,7 +2505,7 @@ else => {
 return error.UnexpectedToken;
 },
 }
-                            var pair_props: MappingProps = .init(self.allocator);
+                            var pair_props: MappingProps = .init(self.allocator, (&self.merged_property_count), @max((self.input.len * 16), 65536), (&self.active_objects));
                             _ = &pair_props;
                             defer {
                             _ = pair_props.deinit();
@@ -2418,6 +2535,20 @@ return error.UnexpectedToken;
                     _ = try self.scan(.{});
                 }
                 seq_expr.data.e_array.items = bun.BabyList(Expr).moveFromList((&seq));
+                var weight: usize = 1;
+                _ = &weight;
+                for (cp_iter_slice(seq_expr.data.e_array.items.slice())) |child| {
+                    _ = &child;
+                    weight = (weight +| self.exprWeight(child));
+                }
+                _ = try self.node_weights.put(self.allocator, (blk: {
+                break :blk @intFromPtr(seq_expr.data.e_array);
+
+}), weight);
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), seq_expr);
+                }
                 return seq_expr;
         }
 
@@ -2428,11 +2559,27 @@ pub fn parseFlowMapping(self: *@This(), anchor: ?String.Range) ParseError!Expr {
                 const mapping_line = self.token.line;
                 _ = &mapping_line;
                 const map_expr = Expr.init(E.Object, E.Object{ .properties = .{} }, mapping_start.loc());
+                var pushed_enclosing = false;
+                _ = &pushed_enclosing;
                 if (anchor) |a| {
                     _ = &a;
-                    _ = try self.anchors.put(a.slice(self.input), map_expr);
+                    _ = try self.enclosing_anchors.append(.{ .name = a.slice(self.input), .expr = map_expr });
+                    pushed_enclosing = true;
                 }
-                var props: MappingProps = .init(self.allocator);
+                defer {
+                {
+                    if (pushed_enclosing) {
+                        _ = self.enclosing_anchors.pop();
+                    }
+                }
+                }
+                _ = try self.active_objects.append(map_expr.data.e_object);
+                defer {
+                {
+                    _ = self.active_objects.pop();
+                }
+                }
+                var props: MappingProps = .init(self.allocator, (&self.merged_property_count), @max((self.input.len * 16), 65536), (&self.active_objects));
                 _ = &props;
                 defer {
                 _ = props.deinit();
@@ -2442,22 +2589,12 @@ pub fn parseFlowMapping(self: *@This(), anchor: ?String.Range) ParseError!Expr {
                     defer {
                     _ = self.context.unset(.flow_in);
                     }
-                    {
-                        _ = try self.context.set(.flow_key);
-                        defer {
-                        _ = self.context.unset(.flow_key);
-                        }
-                        _ = try self.scan(.{});
-                    }
+                    _ = try self.scan(.{});
                     while ((self.token.data != .mapping_end)) {
                         const key = (if ((self.token.data == .mapping_key)) blk: {
                         _ = try self.scan(.{});
                         if ((((self.token.data == .mapping_value) or (self.token.data == .collect_entry)) or (self.token.data == .mapping_end))) {
                             break :blk Expr.init(E.Null, .{}, self.token.start.loc());
-                        }
-                        _ = try self.context.set(.flow_key);
-                        defer {
-                        _ = self.context.unset(.flow_key);
                         }
                         break :blk try self.parseNode(.{ .flow_value = true });
 } else key: {
@@ -2471,10 +2608,6 @@ pub fn parseFlowMapping(self: *@This(), anchor: ?String.Range) ParseError!Expr {
 .collect_entry => {
 const value: Expr = .init(E.Null, .{}, self.token.start.loc());
                         _ = try props.append(.{ .key = key, .value = value });
-                        _ = try self.context.set(.flow_key);
-                        defer {
-                        _ = self.context.unset(.flow_key);
-                        }
                         _ = try self.scan(.{});
                         continue;
 },
@@ -2500,11 +2633,7 @@ return error.UnexpectedToken;
                         }
                         switch (self.token.data) {
 .collect_entry => {
-_ = try self.context.set(.flow_key);
-                        defer {
-                        _ = self.context.unset(.flow_key);
-                        }
-                        _ = try self.scan(.{});
+_ = try self.scan(.{});
 },
 .mapping_end => {
 
@@ -2525,6 +2654,27 @@ return error.UnexpectedToken;
                     _ = try self.scan(.{});
                 }
                 map_expr.data.e_object.properties = props.moveList();
+                var weight: usize = 1;
+                _ = &weight;
+                for (cp_iter_slice(map_expr.data.e_object.properties.slice())) |prop| {
+                    _ = &prop;
+                    if (prop.key) |k| {
+                        _ = &k;
+                        weight = (weight +| self.exprWeight(k));
+                    }
+                    if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |v| {
+                        _ = &v;
+                        weight = (weight +| self.exprWeight(v));
+                    }
+                }
+                _ = try self.node_weights.put(self.allocator, (blk: {
+                break :blk @intFromPtr(map_expr.data.e_object);
+
+}), weight);
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), map_expr);
+                }
                 return map_expr;
         }
 
@@ -2538,9 +2688,19 @@ pub fn parseBlockSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr
                 const sequence_start = self.token.start;
                 const sequence_indent = self.token.indent;
                 const seq_expr = Expr.init(E.Array, E.Array{ .items = .{} }, sequence_start.loc());
+                var pushed_enclosing = false;
+                _ = &pushed_enclosing;
                 if (anchor) |a| {
                     _ = &a;
-                    _ = try self.anchors.put(a.slice(self.input), seq_expr);
+                    _ = try self.enclosing_anchors.append(.{ .name = a.slice(self.input), .expr = seq_expr });
+                    pushed_enclosing = true;
+                }
+                defer {
+                {
+                    if (pushed_enclosing) {
+                        _ = self.enclosing_anchors.pop();
+                    }
+                }
                 }
                 _ = try self.block_indents.push(sequence_indent);
                 defer {
@@ -2568,20 +2728,54 @@ pub fn parseBlockSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr
                     _ = try seq.append(item);
                 }
                 seq_expr.data.e_array.items = bun.BabyList(Expr).moveFromList((&seq));
+                var weight: usize = 1;
+                _ = &weight;
+                for (cp_iter_slice(seq_expr.data.e_array.items.slice())) |child| {
+                    _ = &child;
+                    weight = (weight +| self.exprWeight(child));
+                }
+                _ = try self.node_weights.put(self.allocator, (blk: {
+                break :blk @intFromPtr(seq_expr.data.e_array);
+
+}), weight);
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), seq_expr);
+                }
                 return seq_expr;
         }
 
 pub fn parseBlockMapping(self: *@This(), first_key: Expr, mapping_start: Pos, mapping_indent: Indent, mapping_line: Line, anchor: ?String.Range) ParseError!Expr {
+                return self.parseBlockMappingWithExpr(first_key, mapping_start, mapping_indent, mapping_line, anchor, null);
+        }
+
+pub fn parseBlockMappingWithExpr(self: *@This(), first_key: Expr, mapping_start: Pos, mapping_indent: Indent, mapping_line: Line, anchor: ?String.Range, preallocated_map: ?Expr) ParseError!Expr {
                 if (self.explicit_document_start_line) |explicit_document_start_line| {
                     _ = &explicit_document_start_line;
                     if ((mapping_line == explicit_document_start_line)) {
                         return error.UnexpectedToken;
                     }
                 }
-                const map_expr = Expr.init(E.Object, E.Object{ .properties = .{} }, mapping_start.loc());
+                const map_expr = ((preallocated_map) orelse (Expr.init(E.Object, E.Object{ .properties = .{} }, mapping_start.loc())));
+                var pushed_enclosing = false;
+                _ = &pushed_enclosing;
                 if (anchor) |a| {
                     _ = &a;
-                    _ = try self.anchors.put(a.slice(self.input), map_expr);
+                    _ = try self.enclosing_anchors.append(.{ .name = a.slice(self.input), .expr = map_expr });
+                    pushed_enclosing = true;
+                }
+                defer {
+                {
+                    if (pushed_enclosing) {
+                        _ = self.enclosing_anchors.pop();
+                    }
+                }
+                }
+                _ = try self.active_objects.append(map_expr.data.e_object);
+                defer {
+                {
+                    _ = self.active_objects.pop();
+                }
                 }
                 const pushed_block_indent = ((self.context.get() != .flow_in) and (self.context.get() != .flow_key));
                 if (pushed_block_indent) {
@@ -2594,7 +2788,7 @@ pub fn parseBlockMapping(self: *@This(), first_key: Expr, mapping_start: Pos, ma
                     }
                 }
                 }
-                var props: MappingProps = .init(self.allocator);
+                var props: MappingProps = .init(self.allocator, (&self.merged_property_count), @max((self.input.len * 16), 65536), (&self.active_objects));
                 _ = &props;
                 defer {
                 _ = props.deinit();
@@ -2638,6 +2832,27 @@ else => Expr.init(E.Null, .{}, mapping_value_start.loc()),
                 }
                 if ((self.context.get() == .flow_in)) {
                     map_expr.data.e_object.properties = props.moveList();
+                    var weight: usize = 1;
+                    _ = &weight;
+                    for (cp_iter_slice(map_expr.data.e_object.properties.slice())) |prop| {
+                        _ = &prop;
+                        if (prop.key) |k| {
+                            _ = &k;
+                            weight = (weight +| self.exprWeight(k));
+                        }
+                        if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |v| {
+                            _ = &v;
+                            weight = (weight +| self.exprWeight(v));
+                        }
+                    }
+                    _ = try self.node_weights.put(self.allocator, (blk: {
+                    break :blk @intFromPtr(map_expr.data.e_object);
+
+}), weight);
+                    if (anchor) |a| {
+                        _ = &a;
+                        _ = try self.anchors.put(a.slice(self.input), map_expr);
+                    }
                     return map_expr;
                 }
                 _ = try self.context.set(.block_in);
@@ -2718,6 +2933,27 @@ else => value: {
                     _ = try props.appendMaybeMerge(key, value);
                 }
                 map_expr.data.e_object.properties = props.moveList();
+                var weight: usize = 1;
+                _ = &weight;
+                for (cp_iter_slice(map_expr.data.e_object.properties.slice())) |prop| {
+                    _ = &prop;
+                    if (prop.key) |k| {
+                        _ = &k;
+                        weight = (weight +| self.exprWeight(k));
+                    }
+                    if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |v| {
+                        _ = &v;
+                        weight = (weight +| self.exprWeight(v));
+                    }
+                }
+                _ = try self.node_weights.put(self.allocator, (blk: {
+                break :blk @intFromPtr(map_expr.data.e_object);
+
+}), weight);
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), map_expr);
+                }
                 return map_expr;
         }
 
@@ -2865,11 +3101,40 @@ const alias_start = self.token.start;
                     }
                     var copy: Expr = undefined;
                     _ = &copy;
-                    if (self.anchors.get(alias.slice(self.input))) |found_alias| {
+                    var is_cyclic = false;
+                    _ = &is_cyclic;
+                    const alias_name = alias.slice(self.input);
+                    if (self.anchors.get(alias_name)) |found_alias| {
                         _ = &found_alias;
                         copy = found_alias;
                     } else {
-                        return error.UnresolvedAlias;
+                        var found_enclosing: ?Expr = null;
+                        _ = &found_enclosing;
+                        var idx = self.enclosing_anchors.items.len;
+                        _ = &idx;
+                        while ((idx > 0)) {
+                            idx = (idx - 1);
+                            if (bun.strings.eqlLong((if (@typeInfo(@TypeOf(self.enclosing_anchors.items[@as(usize, @intCast(idx))])) == .@"enum" or @typeInfo(@TypeOf(self.enclosing_anchors.items[@as(usize, @intCast(idx))])) == .@"union") @tagName(self.enclosing_anchors.items[@as(usize, @intCast(idx))]) else self.enclosing_anchors.items[@as(usize, @intCast(idx))].name), alias_name, true)) {
+                                found_enclosing = self.enclosing_anchors.items[@as(usize, @intCast(idx))].expr;
+                                break;
+                            }
+                        }
+                        if (found_enclosing) |enc_expr| {
+                            _ = &enc_expr;
+                            if ((!self.allow_cycles)) {
+                                return error.CyclicAlias;
+                            }
+                            copy = enc_expr;
+                            is_cyclic = true;
+                        } else {
+                            return error.UnresolvedAlias;
+                        }
+                    }
+                    if ((!is_cyclic)) {
+                        self.total_expanded_nodes = (self.total_expanded_nodes +| self.exprWeight(copy));
+                        if ((self.total_expanded_nodes > @max((self.input.len * 512), 10000000))) {
+                            return error.AliasExpansionLimit;
+                        }
                     }
                     copy.loc = alias_start.loc();
                     _ = try self.scan(.{});
@@ -3033,7 +3298,35 @@ if (opts.flow_value) {
                     const in_flow = ((self.context.get() == .flow_in) or (self.context.get() == .flow_key));
                     const parent_indent: ?Indent = (if (in_flow) null else mapping_indent.add(1));
                     _ = try self.scan(.{ .additional_parent_indent = parent_indent });
-                    const key = try self.parseBlockIndented(mapping_indent, mapping_line, mapping_start, .map_explicit_key);
+                    var is_new_mapping = true;
+                    _ = &is_new_mapping;
+                    if (opts.current_mapping_indent) |cmi| {
+                        _ = &cmi;
+                        is_new_mapping = (cmi != mapping_indent);
+                    }
+                    var pre_map: ?Expr = null;
+                    _ = &pre_map;
+                    var pushed_key_enclosing = false;
+                    _ = &pushed_key_enclosing;
+                    if (is_new_mapping) {
+                        if (node_props.anchor()) |a| {
+                            _ = &a;
+                            const created = Expr.init(E.Object, E.Object{ .properties = .{} }, mapping_start.loc());
+                            pre_map = created;
+                            _ = try self.enclosing_anchors.append(.{ .name = a.slice(self.input), .expr = created });
+                            pushed_key_enclosing = true;
+                        }
+                    }
+                    const key = blk: {
+                    defer {
+                    {
+                        if (pushed_key_enclosing) {
+                            _ = self.enclosing_anchors.pop();
+                        }
+                    }
+                    }
+                    break :blk try self.parseBlockIndented(mapping_indent, mapping_line, mapping_start, .map_explicit_key);
+};
                     _ = self.block_indents.pop();
                     if (opts.current_mapping_indent) |current_mapping_indent| {
                         _ = &current_mapping_indent;
@@ -3041,7 +3334,7 @@ if (opts.flow_value) {
                             return key;
                         }
                     }
-                    node = try self.parseBlockMapping(key, mapping_start, mapping_indent, mapping_line, node_props.mappingAnchor());
+                    node = try self.parseBlockMappingWithExpr(key, mapping_start, mapping_indent, mapping_line, node_props.anchor(), pre_map);
                     break :node_sw;
 },
 .mapping_value => {
@@ -3060,6 +3353,9 @@ if (((self.context.get() == .flow_key) or opts.flow_value)) {
                         }
                     }
                     const colon_line = self.token.line;
+                    if (((node_props.has_mapping_tag != null) and (node_props.tagLine() != colon_line))) {
+                        return error.MultipleTags;
+                    }
                     const key_tag = (if ((node_props.tagLine() == colon_line)) node_props.takeTag() else NodeTag.none);
                     const first_key = key_tag.resolveNull(self.token.start.loc());
                     const implicit_key_anchors = try node_props.implicitKeyAnchors(colon_line);
@@ -4198,11 +4494,11 @@ else => {
 .utf8 => {
 var buf: [4]u8 = undefined;
                 _ = &buf;
-                const enc_len = (blk_catch_4: { break :blk_catch_4 ((std.unicode.utf8Encode(cp_u21, (&buf))) catch |__ce_4| { _ = &__ce_4; return error.UnexpectedCharacter; }); });
+                const enc_len = (blk_catch_6: { break :blk_catch_6 ((std.unicode.utf8Encode(cp_u21, (&buf))) catch |__ce_6| { _ = &__ce_6; return error.UnexpectedCharacter; }); });
                 _ = try text.appendSlice(buf[0..enc_len]);
 },
 .utf16 => {
-const enc_len = (blk_catch_5: { break :blk_catch_5 ((std.unicode.utf16CodepointSequenceLength(cp_u21)) catch |__ce_5| { _ = &__ce_5; return error.UnexpectedCharacter; }); });
+const enc_len = (blk_catch_7: { break :blk_catch_7 ((std.unicode.utf16CodepointSequenceLength(cp_u21)) catch |__ce_7| { _ = &__ce_7; return error.UnexpectedCharacter; }); });
                 switch (enc_len) {
 1 => {
 _ = try text.append(@intCast(cp_u21));
@@ -4985,6 +5281,10 @@ pub fn stringBuilder(self: *@This()) String.Builder {
                 return .{ .parser = self, .str = .{ .range = .{ .off = .zero, .end = .zero } } };
         }
         const chars = enc.chars();
+        const EnclosingAnchor = struct {
+                name: []const u8,
+                expr: Expr,
+            };
         const Whitespace = ParserWhitespace(enc);
         pub const ParseResult = ParserParseResult(enc);
         const ParseError = error{
@@ -5004,6 +5304,10 @@ pub fn stringBuilder(self: *@This()) String.Builder {
                 MultipleYamlDirectives,
                 InvalidIndentation,
                 StackOverflow,
+                MergeEnclosingNode,
+                CyclicAlias,
+                MergeLimitExceeded,
+                AliasExpansionLimit,
                 // ScalarTypeMismatch,
         
                 // InvalidSyntax,
@@ -5161,7 +5465,7 @@ const G = ast.G;
 pub fn parse(comptime encoding: Encoding, allocator: std.mem.Allocator, input: []const encoding.unit()) Parser(encoding).ParseResult {
         var parser: Parser(encoding) = .init(allocator, input);
         _ = &parser;
-        const stream = (blk_catch_6: { break :blk_catch_6 ((parser.parse()) catch |e| { _ = &e; return Parser(encoding).ParseResult.fail(e, (&parser)); }); });
+        const stream = (blk_catch_8: { break :blk_catch_8 ((parser.parse()) catch |e| { _ = &e; return Parser(encoding).ParseResult.fail(e, (&parser)); }); });
         return Parser(encoding).ParseResult.success(stream, (&parser));
 }
 

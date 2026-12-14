@@ -597,19 +597,22 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                         id,
                                         e,
                                     );
-                                } else if (dependency.behavior.isPeer()) {
-                                    warnUnmetPeerDependency(mgr, name, &version);
-                                } else {
-                                    mgr.log.addErrorFmt(
-                                        null,
-                                        logger.Loc.Empty,
-                                        mgr.allocator,
-                                        "Package \"{s}\" with tag \"{s}\" not found, but package exists",
-                                        .{
-                                            mgr.lockfile.str(&name),
-                                            mgr.lockfile.str(&version.value.dist_tag.tag),
-                                        },
-                                    ) catch unreachable;
+                                }
+                                if (failFn == null || mgr.options.runtime_auto_install) {
+                                    if (dependency.behavior.isPeer() && failFn == null) {
+                                        warnUnmetPeerDependency(mgr, name, &version);
+                                    } else {
+                                        mgr.log.addErrorFmt(
+                                            null,
+                                            logger.Loc.Empty,
+                                            mgr.allocator,
+                                            "Package \"{s}\" with tag \"{s}\" not found, but package exists",
+                                            .{
+                                                mgr.lockfile.str(&name),
+                                                mgr.lockfile.str(&version.value.dist_tag.tag),
+                                            },
+                                        ) catch unreachable;
+                                    }
                                 }
                             }
 
@@ -623,19 +626,22 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                         id,
                                         e,
                                     );
-                                } else if (dependency.behavior.isPeer()) {
-                                    warnUnmetPeerDependency(mgr, name, &version);
-                                } else {
-                                    mgr.log.addErrorFmt(
-                                        null,
-                                        logger.Loc.Empty,
-                                        mgr.allocator,
-                                        "No version matching \"{s}\" found for specifier \"{s}\"<r> <d>(but package exists)<r>",
-                                        .{
-                                            mgr.lockfile.str(&version.literal),
-                                            mgr.lockfile.str(&name),
-                                        },
-                                    ) catch unreachable;
+                                }
+                                if (failFn == null || mgr.options.runtime_auto_install) {
+                                    if (dependency.behavior.isPeer() && failFn == null) {
+                                        warnUnmetPeerDependency(mgr, name, &version);
+                                    } else {
+                                        mgr.log.addErrorFmt(
+                                            null,
+                                            logger.Loc.Empty,
+                                            mgr.allocator,
+                                            "No version matching \"{s}\" found for specifier \"{s}\"<r> <d>(but package exists)<r>",
+                                            .{
+                                                mgr.lockfile.str(&version.literal),
+                                                mgr.lockfile.str(&name),
+                                            },
+                                        ) catch unreachable;
+                                    }
                                 }
                             }
                             return;
@@ -648,7 +654,8 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                         id,
                                         e,
                                     );
-                                } else {
+                                }
+                                if (failFn == null || mgr.options.runtime_auto_install) {
                                     const age_gate_ms = mgr.options.minimum_release_age_ms ?? 0;
                                     if (version.tag == .dist_tag) {
                                         mgr.log.addErrorFmt(
@@ -687,31 +694,46 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                         id,
                                         e,
                                     );
-                                } else if (version.tag == .folder) {
-                                    mgr.log.addErrorFmt(
-                                        null,
-                                        logger.Loc.Empty,
-                                        mgr.allocator,
-                                        "Could not find package.json for \"file:{s}\" dependency \"{s}\"",
-                                        .{
-                                            mgr.lockfile.str(&version.value.folder),
-                                            mgr.lockfile.str(&name),
-                                        },
-                                    ) catch unreachable;
-                                } else {
-                                    mgr.log.addErrorFmt(
-                                        null,
-                                        logger.Loc.Empty,
-                                        mgr.allocator,
-                                        "Could not find package.json for dependency \"{s}\"",
-                                        .{
-                                            mgr.lockfile.str(&name),
-                                        },
-                                    ) catch unreachable;
+                                }
+                                if (failFn == null || mgr.options.runtime_auto_install) {
+                                    if (version.tag == .folder) {
+                                        mgr.log.addErrorFmt(
+                                            null,
+                                            logger.Loc.Empty,
+                                            mgr.allocator,
+                                            "Could not find package.json for \"file:{s}\" dependency \"{s}\"",
+                                            .{
+                                                mgr.lockfile.str(&version.value.folder),
+                                                mgr.lockfile.str(&name),
+                                            },
+                                        ) catch unreachable;
+                                    } else {
+                                        mgr.log.addErrorFmt(
+                                            null,
+                                            logger.Loc.Empty,
+                                            mgr.allocator,
+                                            "Could not find package.json for dependency \"{s}\"",
+                                            .{
+                                                mgr.lockfile.str(&name),
+                                            },
+                                        ) catch unreachable;
+                                    }
                                 }
                             }
                             return;
                         } else {
+                            if (mgr.options.runtime_auto_install) {
+                                mgr.log.addErrorFmt(
+                                    null,
+                                    logger.Loc.Empty,
+                                    mgr.allocator,
+                                    "{s} while resolving package \"{s}\"",
+                                    .{
+                                        @errorName(e),
+                                        mgr.lockfile.str(&name),
+                                    },
+                                ) catch unreachable;
+                            }
                             if (fail := failFn) {
                                 fail(
                                     mgr,
@@ -924,6 +946,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 successFn(mgr, id, pkg_id);
                 return;
             }
+            if (mgr.options.runtime_auto_install) return;
 
             const alias = mgr.lockfile.str(&dependency.name);
             const url = mgr.lockfile.str(&dep.repo);
