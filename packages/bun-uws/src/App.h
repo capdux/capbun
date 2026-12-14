@@ -827,6 +827,7 @@ public:
         httpContext->getSocketContextData()->flags.useStrictMethodValidation = useStrictMethodValidation;
         httpContext->getSocketContextData()->flags.lenientHeaders = lenientHeaders;
         httpContext->getSocketContextData()->flags.lenientTransferEncoding = lenientTransferEncoding;
+        httpContext->getSocketContextData()->flags.isNodeHTTPServer = true;
         return std::move(*this);
     }
 

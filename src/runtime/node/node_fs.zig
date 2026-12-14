@@ -960,12 +960,12 @@ pub fn runFromJSThread(self: *@This()) bun.JSTerminated!void {
             var promise = self.promise.get();
             _ = &promise;
             const result = (switch (self.result) {
-.err => |e| (if (((e.syscall == .rm) and (e.getErrno() == .ISDIR))) globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS() else (blk_catch_0: { break :blk_catch_0 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); })),
+.err => |e| (if (((e.syscall == .rm) and (e.getErrno() == .ISDIR))) globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS() else (if (comptime (ArgumentType == Arguments.Cp)) ((NodeFS.cpErrorToJS(globalObject, e)) orelse ((blk_catch_0: { break :blk_catch_0 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }))) else (blk_catch_1: { break :blk_catch_1 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }))),
 .result => |*res| brk: {
             if (comptime @hasDecl(ArgumentType, "commitToJS")) {
                 _ = self.args.commitToJS(globalObject, res.bytes_read);
             }
-            break :brk (blk_catch_1: { break :blk_catch_1 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
+            break :brk (blk_catch_2: { break :blk_catch_2 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
 },
 });
             _ = promise_value.ensureStillAlive();
@@ -2944,16 +2944,8 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             _ = &_signal_guard;
             var ___signal_guard_moved = false; _ = &___signal_guard_moved;
             defer if (!___signal_guard_moved) { ___signal_guard_moved = true; const __T = @TypeOf(_signal_guard); if (@typeInfo(__T) == .optional) { if (_signal_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _signal_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _signal_guard; _drop_val.__cp_deinit(); } };
-            const path = ((try PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)) orelse {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", .{});
-});
-            var _path_guard = PathOrFDGuard{ .path = path };
-            _ = &_path_guard;
-            var ___path_guard_moved = false; _ = &___path_guard_moved;
-            defer if (!___path_guard_moved) { ___path_guard_moved = true; const __T = @TypeOf(_path_guard); if (@typeInfo(__T) == .optional) { if (_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_guard; _drop_val.__cp_deinit(); } };
-            if (arguments.next()) |arg| {
-                _ = &arg;
-                _ = arguments.eat();
+            if ((arguments.remaining.len > 1)) {
+                const arg = arguments.remaining[1];
                 if (arg.isString()) {
                     encoding = try Encoding.assert(arg, ctx, encoding);
                 } else {
@@ -2980,6 +2972,16 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                         }
                     }
                 }
+            }
+            const path = ((try PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)) orelse {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", .{});
+});
+            var _path_guard = PathOrFDGuard{ .path = path };
+            _ = &_path_guard;
+            var ___path_guard_moved = false; _ = &___path_guard_moved;
+            defer if (!___path_guard_moved) { ___path_guard_moved = true; const __T = @TypeOf(_path_guard); if (@typeInfo(__T) == .optional) { if (_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_guard; _drop_val.__cp_deinit(); } };
+            if ((arguments.remaining.len > 0)) {
+                _ = arguments.eat();
             }
             _path_guard.armed = false;
             _signal_guard.armed = false;
@@ -4054,7 +4056,7 @@ return .{ .err = e };
                 if (args.mode.shouldntOverwrite()) {
                     flags_linux = (flags_linux | bun.O.EXCL);
                 }
-                const dest_fd = (switch (Syscall.open(dest, flags_linux, jsc.Node.fs.default_permission)) {
+                const dest_fd = (switch (Syscall.open(dest, flags_linux, @intCast((stat_.mode & 511)))) {
 .result => |result| result,
 .err => |e| {
 return .{ .err = e };
@@ -6323,6 +6325,24 @@ pub fn osPathIntoSyncErrorBufOverlap(self: *NodeFS, slice: anytype) []const u8 {
             }
     }
 
+pub fn cpErrorToJS(globalObject: *jsc.JSGlobalObject, e: Syscall.Error) ?jsc.JSValue {
+            const err_val: jsc.JSValue = (switch (e.getErrno()) {
+.ISDIR => (if ((e.syscall == .copyfile)) globalObject.ERR(.FS_EISDIR, "Path is a directory: cp returned EISDIR (is a directory) {s}", .{ e.path }).toJS() else globalObject.ERR(.FS_CP_NON_DIR_TO_DIR, "Cannot overwrite directory {s} with non-directory", .{ e.path }).toJS()),
+.EXIST => globalObject.ERR(.FS_CP_EEXIST, "File already exists: {s}", .{ e.path }).toJS(),
+.OPNOTSUPP => globalObject.ERR(.FS_CP_FIFO_PIPE, "Cannot copy a FIFO pipe: {s}", .{ e.path }).toJS(),
+else => {
+return null;
+},
+});
+            if ((e.path.len > 0)) {
+                if (((bun.String.createUTF8ForJS(globalObject, e.path)) catch null)) |path_str| {
+                    _ = &path_str;
+                    _ = err_val.put(globalObject, bun.String.static("path"), path_str);
+                }
+            }
+            return err_val;
+    }
+
 pub fn cpSyncInner(self: *NodeFS, src_buf: *bun.OSPathBuffer, src_dir_len: PathString.PathInt, dest_buf: *bun.OSPathBuffer, dest_dir_len: PathString.PathInt, args: Arguments.Cp) Maybe(Return.Cp) {
             const cp_flags = args.flags;
             const src = src_buf[0..src_dir_len :0];
@@ -6459,6 +6479,7 @@ if (((r.err.errno == @intFromEnum(E.EXIST)) and (!cp_flags.errorOnExist))) {
             if (comptime (!Environment.isWindows)) {
                 if (src_mode) |mode| {
                     _ = &mode;
+                    dest_buf[cp_cast_int(usize, dest_dir_len)] = 0;
                     _ = Syscall.chmod(dest, @intCast((mode & 511)));
                 }
             }
@@ -6512,7 +6533,7 @@ pub fn _cpSymlink(self: *NodeFS, src: [:0]const u8, dest: [:0]const u8) Maybe(Re
             var resolved_buf: bun.PathBuffer = undefined;
             _ = &resolved_buf;
             const src_dir = bun.path.dirname(src, .posix);
-            const cwd = (blk_catch_37: { break :blk_catch_37 ((bun.getcwd((&cwd_buf))) catch |__ce_37| { _ = &__ce_37; return Syscall.symlink(link_target, dest); }); });
+            const cwd = (blk_catch_38: { break :blk_catch_38 ((bun.getcwd((&cwd_buf))) catch |__ce_38| { _ = &__ce_38; return Syscall.symlink(link_target, dest); }); });
             const resolved_opt = bun.path.joinAbsStringBufChecked(cwd, resolved_buf[0..(resolved_buf.len - 1)], (&.{ src_dir, link_target }), .posix);
             if ((resolved_opt == null)) {
                 _ = @memcpy(self.sync_error_buf[0..src.len], src);
@@ -6594,7 +6615,7 @@ pub fn _copySingleFileSync(self: *NodeFS, src: bun.OSPathSliceZ, dest: bun.OSPat
                                 if ((mkdirResult == .err)) {
                                     return .{ .err = mkdirResult.err };
                                 }
-                                switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                                switch (Syscall.open(dest, flags, @intCast((stat_.mode & 511)))) {
 .result => |result| {
 break :dest_fd result;
 },
@@ -6627,7 +6648,7 @@ break :dest_fd result;
                 }
                 const first_try = ((ret.errnoSysP(c.copyfile(src, dest, null, mode_), .copyfile, src)) orelse { return ret.success; });
                 if (((first_try == .err) and (first_try.err.errno == @intFromEnum(Syscall.E.NOENT)))) {
-                    if (bun.makePath(std.fs.cwd(), bun.path.dirname(dest, .auto))) |_| {} else |__ce_38| { _ = &__ce_38;  }
+                    if (bun.makePath(std.fs.cwd(), bun.path.dirname(dest, .auto))) |_| {} else |__ce_39| { _ = &__ce_39;  }
                     return ((ret.errnoSysP(c.copyfile(src, dest, null, mode_), .copyfile, src)) orelse (ret.success));
                 }
                 return first_try;
@@ -6636,7 +6657,7 @@ break :dest_fd result;
                 if (mode.isForceClone()) {
                     return Maybe(Return.CopyFile).todo();
                 }
-                const src_fd = (switch (Syscall.open(src, (bun.O.RDONLY | bun.O.NOFOLLOW), 420)) {
+                const src_fd = (switch (Syscall.open(src, ((bun.O.RDONLY | bun.O.NOFOLLOW) | bun.O.NONBLOCK), 420)) {
 .result => |result| result,
 .err => |e| {
 {
@@ -6668,7 +6689,7 @@ return .{ .err = e.withFd(src_fd) };
                     flags = (flags | bun.O.EXCL);
                 }
                 const dest_fd = dest_fd: {
-                break :dest_fd (switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                break :dest_fd (switch (Syscall.open(dest, flags, @intCast((stat_.mode & 511)))) {
 .result => |result| break :dest_fd result,
 .err => |e| {
 {
@@ -6682,7 +6703,7 @@ return .{ .err = e.withFd(src_fd) };
                         if ((mkdirResult == .err)) {
                             return .{ .err = mkdirResult.err };
                         }
-                        switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                        switch (Syscall.open(dest, flags, @intCast((stat_.mode & 511)))) {
 .result => |result| {
 break :dest_fd result;
 },
@@ -6775,7 +6796,7 @@ return e;
                 if (mode.isForceClone()) {
                     return .{ .err = .{ .errno = @intFromEnum(SystemErrno.EOPNOTSUPP), .syscall = .copyfile } };
                 }
-                const src_fd = (switch (Syscall.open(src, (bun.O.RDONLY | bun.O.NOFOLLOW), 420)) {
+                const src_fd = (switch (Syscall.open(src, ((bun.O.RDONLY | bun.O.NOFOLLOW) | bun.O.NONBLOCK), 420)) {
 .result => |result| result,
 .err => |e| {
 {
@@ -6807,7 +6828,7 @@ return .{ .err = e.withFd(src_fd) };
                     flags = (flags | bun.O.EXCL);
                 }
                 const dest_fd = dest_fd: {
-                break :dest_fd (switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                break :dest_fd (switch (Syscall.open(dest, flags, @intCast((stat_.mode & 511)))) {
 .result => |result| break :dest_fd result,
 .err => |e| {
 {
@@ -6821,7 +6842,7 @@ return .{ .err = e.withFd(src_fd) };
                         if ((mkdirResult == .err)) {
                             return .{ .err = mkdirResult.err };
                         }
-                        switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                        switch (Syscall.open(dest, flags, @intCast((stat_.mode & 511)))) {
 .result => |result| {
 break :dest_fd result;
 },
@@ -6903,7 +6924,7 @@ else => |result| result,
 errpath = dest;
 },
 .PATH_NOT_FOUND => {
-if (bun.makePathW(std.fs.cwd(), bun.path.dirnameW(dest))) |_| {} else |__ce_39| { _ = &__ce_39;  }
+if (bun.makePathW(std.fs.cwd(), bun.path.dirnameW(dest))) |_| {} else |__ce_40| { _ = &__ce_40;  }
                         const second_try = windows.CopyFileW(src, dest, @intFromBool(mode.shouldntOverwrite()));
                         if ((second_try > 0)) {
                             return ret.success;
@@ -7190,7 +7211,7 @@ pub fn runFromJSThread(self: *@This()) bun.JSTerminated!void {
             var promise = self.promise.get();
             _ = &promise;
             const result = (switch (self.result) {
-.err => |e| (blk_catch_1: { break :blk_catch_1 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }),
+.err => |e| ((NodeFS.cpErrorToJS(globalObject, e)) orelse ((blk_catch_1: { break :blk_catch_1 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }))),
 .result => |*res| brk: {
             break :brk (blk_catch_2: { break :blk_catch_2 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
 },
@@ -7508,7 +7529,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                 handle_entry: while (true) {
                     if (treat_as_dir) {
                         if ((stack.unusedCapacitySlice().len >= 1)) {
-                            var iterable_dir = (blk_catch_40: { break :blk_catch_40 ((top.iter.dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
+                            var iterable_dir = (blk_catch_41: { break :blk_catch_41 ((top.iter.dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
                                 treat_as_dir = false;
                                 continue :handle_entry;
                             }
@@ -7550,7 +7571,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                 _ = &treat_as_dir;
                 handle_entry: while (true) {
                     if (treat_as_dir) {
-                        break :iterable_dir (blk_catch_43: { break :blk_catch_43 ((parent_dir.openDir(name, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
+                        break :iterable_dir (blk_catch_44: { break :blk_catch_44 ((parent_dir.openDir(name, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
                             treat_as_dir = false;
                             continue :handle_entry;
                         } else {
@@ -7592,7 +7613,7 @@ pub fn zigDeleteTreeOpenInitialSubpath(client: std.fs.Dir, sub_path: []const u8,
         _ = &treat_as_dir;
         handle_entry: while (true) {
             if (treat_as_dir) {
-                break :iterable_dir (blk_catch_45: { break :blk_catch_45 ((client.openDir(sub_path, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; break :blk_catch_45 (switch (e) {
+                break :iterable_dir (blk_catch_46: { break :blk_catch_46 ((client.openDir(sub_path, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; break :blk_catch_46 (switch (e) {
 error.NotDir, error.FileNotFound, error.AccessDenied, error.PermissionDenied, error.ProcessNotFound, error.SymLinkLoop, error.ProcessFdQuotaExceeded, error.NameTooLong, error.SystemFdQuotaExceeded, error.NoDevice, error.SystemResources, error.Unexpected, error.InvalidUtf8, error.InvalidWtf8, error.BadPathName, error.DeviceBusy, error.NetworkNotFound => {
 return e;
 },
@@ -7642,7 +7663,7 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
                     _ = &treat_as_dir;
                     handle_entry: while (true) {
                         if (treat_as_dir) {
-                            const new_dir = (blk_catch_47: { break :blk_catch_47 ((dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
+                            const new_dir = (blk_catch_48: { break :blk_catch_48 ((dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
                                 treat_as_dir = false;
                                 continue :handle_entry;
                             } else {

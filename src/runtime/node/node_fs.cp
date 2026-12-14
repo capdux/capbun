@@ -652,6 +652,8 @@ pub struct Async {
                 const result = switch (_.result) {
                     .err e => (if (e.syscall == .rm && e.getErrno() == .ISDIR)
                         globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS()
+                    else if (comptime ArgumentType == Arguments.Cp)
+                        (NodeFS.cpErrorToJS(globalObject, e) ?? (e.toJSWithAsyncStack(globalObject, promise) catch e2 => return promise.reject(globalObject, globalObject.takeException(e2))))
                     else
                         e.toJSWithAsyncStack(globalObject, promise) catch e2 => return promise.reject(globalObject, globalObject.takeException(e2))),
                     .result => |*res| brk: {
@@ -955,7 +957,7 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
             let promise_value = _.promise.value();
             let promise = _.promise.get();
             const result = switch (_.result) {
-                .err e => e.toJSWithAsyncStack(globalObject, promise) catch e2 => return promise.reject(globalObject, globalObject.takeException(e2)),
+                .err e => (NodeFS.cpErrorToJS(globalObject, e) ?? (e.toJSWithAsyncStack(globalObject, promise) catch e2 => return promise.reject(globalObject, globalObject.takeException(e2)))),
                 .result => |*res| brk: {
                     break :brk globalObject.toJS(res) catch e => return promise.reject(globalObject, globalObject.takeException(e));
                 },
@@ -3157,13 +3159,8 @@ pub struct _ArgumentsReadFile {
 
         let _signal_guard = AbortSignalGuard{};
 
-        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
-        };
-        let _path_guard = PathOrFDGuard{ path: path };
-
-        if (arg := arguments.next()) {
-            arguments.eat();
+        if (arguments.remaining.len > 1) {
+            const arg = arguments.remaining[1];
             if (arg.isString()) {
                 encoding = Encoding.assert(arg, ctx, encoding)?;
             } else if (arg.isObject()) {
@@ -3186,6 +3183,14 @@ pub struct _ArgumentsReadFile {
                     }
                 }
             }
+        }
+
+        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
+        };
+        let _path_guard = PathOrFDGuard{ path: path };
+        if (arguments.remaining.len > 0) {
+            arguments.eat();
         }
 
         _path_guard.armed = false;
@@ -4376,7 +4381,7 @@ pub struct NodeFS {
                 flags_linux |= bun.O.EXCL;
             }
 
-            const dest_fd = switch (Syscall.open(dest, flags_linux, jsc.Node.fs.default_permission)) {
+            const dest_fd = switch (Syscall.open(dest, flags_linux, @intCast(stat_.mode & 0o777))) {
                 .result result => result,
                 .err e => return .{ err: e },
             };
@@ -7070,6 +7075,24 @@ pub struct NodeFS {
         }
     }
 
+    pub static fn cpErrorToJS(globalObject: *jsc.JSGlobalObject, e: Syscall.Error): jsc.JSValue? {
+        const err_val: jsc.JSValue = switch (e.getErrno()) {
+            .ISDIR => if (e.syscall == .copyfile)
+                globalObject.ERR(.FS_EISDIR, "Path is a directory: cp returned EISDIR (is a directory) {s}", .{ e.path }).toJS()
+            else
+                globalObject.ERR(.FS_CP_NON_DIR_TO_DIR, "Cannot overwrite directory {s} with non-directory", .{ e.path }).toJS(),
+            .EXIST => globalObject.ERR(.FS_CP_EEXIST, "File already exists: {s}", .{ e.path }).toJS(),
+            .OPNOTSUPP => globalObject.ERR(.FS_CP_FIFO_PIPE, "Cannot copy a FIFO pipe: {s}", .{ e.path }).toJS(),
+            else => return null,
+        };
+        if (e.path.len > 0) {
+            if (path_str := bun.String.createUTF8ForJS(globalObject, e.path) catch null) {
+                err_val.put(globalObject, bun.String.static("path"), path_str);
+            }
+        }
+        return err_val;
+    }
+
     fn cpSyncInner(
         *_,
         src_buf: *bun.OSPathBuffer,
@@ -7251,6 +7274,7 @@ pub struct NodeFS {
         }
         if (comptime !Environment.isWindows) {
             if (mode := src_mode) {
+                dest_buf[dest_dir_len] = 0;
                 * = Syscall.chmod(dest, @intCast(mode & 0o777));
             }
         }
@@ -7435,7 +7459,7 @@ pub struct NodeFS {
                                         return .{ .err = mkdirResult.err };
                                     }
 
-                                    switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                                    switch (Syscall.open(dest, flags, @intCast(stat_.mode & 0o777))) {
                                         .result result => break :dest_fd result,
                                         .err => {},
                                     }
@@ -7474,7 +7498,7 @@ pub struct NodeFS {
                 return Maybe(Return.CopyFile).todo();
             }
 
-            const src_fd = switch (Syscall.open(src, bun.O.RDONLY | bun.O.NOFOLLOW, 0o644)) {
+            const src_fd = switch (Syscall.open(src, bun.O.RDONLY | bun.O.NOFOLLOW | bun.O.NONBLOCK, 0o644)) {
                 .result result => result,
                 .err e => {
                     if (e.getErrno() == .LOOP) {
@@ -7507,7 +7531,7 @@ pub struct NodeFS {
             }
 
             const dest_fd = dest_fd: {
-                switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                switch (Syscall.open(dest, flags, @intCast(stat_.mode & 0o777))) {
                     .result result => break :dest_fd result,
                     .err e => {
                         if (e.getErrno() == .NOENT) {
@@ -7524,7 +7548,7 @@ pub struct NodeFS {
                                 return .{ .err = mkdirResult.err };
                             }
 
-                            switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                            switch (Syscall.open(dest, flags, @intCast(stat_.mode & 0o777))) {
                                 .result result => break :dest_fd result,
                                 .err => {},
                             }
@@ -7618,7 +7642,7 @@ pub struct NodeFS {
                 return .{ .err = { errno: @intFromEnum(SystemErrno.EOPNOTSUPP), syscall: .copyfile } };
             }
 
-            const src_fd = switch (Syscall.open(src, bun.O.RDONLY | bun.O.NOFOLLOW, 0o644)) {
+            const src_fd = switch (Syscall.open(src, bun.O.RDONLY | bun.O.NOFOLLOW | bun.O.NONBLOCK, 0o644)) {
                 .result result => result,
                 .err e => {
                     // O_NOFOLLOW on a symlink → recreate the link. FreeBSD's
@@ -7647,7 +7671,7 @@ pub struct NodeFS {
             }
 
             const dest_fd = dest_fd: {
-                switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                switch (Syscall.open(dest, flags, @intCast(stat_.mode & 0o777))) {
                     .result result => break :dest_fd result,
                     .err e => {
                         if (e.getErrno() == .NOENT) {
@@ -7662,7 +7686,7 @@ pub struct NodeFS {
                             if (mkdirResult == .err) {
                                 return .{ .err = mkdirResult.err };
                             }
-                            switch (Syscall.open(dest, flags, jsc.Node.fs.default_permission)) {
+                            switch (Syscall.open(dest, flags, @intCast(stat_.mode & 0o777))) {
                                 .result result => break :dest_fd result,
                                 .err => {},
                             }

@@ -17,12 +17,13 @@ import notice_response_jsc from "../../../sql_jsc/postgres/protocol/notice_respo
 
     pub fn decodeInternal(*_, comptime Container: type, reader: NewReader(Container)): void! {
         let remaining_bytes = reader.length()?;
+        if (remaining_bytes < 4) return err.InvalidMessageLength;
         remaining_bytes = remaining_bytes -| 4;
 
         if (remaining_bytes > 0) {
             unsafe {
                 _.* = {
-                    messages: FieldMessage.decodeList(Container, reader)?,
+                    messages: FieldMessage.decodeList(Container, reader, remaining_bytes)?,
                 };
             }
         }

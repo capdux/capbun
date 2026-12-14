@@ -3056,3 +3056,8 @@
 ## 2026-12-14 Batch 1906–1909
 - `src/runtime/node/node_fs.{cp,zig}`: 修复 `readdirWithEntriesRecursiveSync` 内层 `while` 错误处理中 `break` 误跳出外层目录栈循环的问题（改用 `break :blk null`），`recursive readdir skips a subdirectory that is removed after it was opened` 转绿。
 - `test/stats.md`, `SESSION.md`, `DEVLOG.md`: 归位 `test/bundler/css/` 全 9 文件（184 pass, 0 fail）与 `fs.test.ts`（625 pass, 8 skip, 3 fail，剩余 3 项已实证为预编译 WebKit `ArrayBuffer::m_associatedWasmMemory` 私有成员边界）。
+
+## 2026-12-14 Batch 1910–1915
+- `packages/bun-uws/src/{App,HttpContext,HttpContextData,HttpParser}.h`, `src/uws_sys/libuwsockets.cpp`, `src/runtime/server/server.{cp,zig}`: 拦截 `pendingForceClose` 流水线请求、修正 TLS 预握手 `isIdle`/`active_connection_count` 计数、收窄前导 `\r\n` 与 `Proxy-Connection: close` 判定，`serve.test.ts` 非 UID0 项 0-fail（333/1/1），`node-http-transfer-encoding.test.ts` 118/118 0-fail。
+- `src/js/node/fs.ts`, `src/runtime/node/{node_fs,node_fs_binding}.{cp,zig}`: 修复 `fs.mkdir` 回调返回值、`readFile` 选项校验顺序、`cp`/`cpSync` 的 FIFO `O.NONBLOCK`、目录 `chmod` 越界、目标文件初始权限与 `NodeFS.cpErrorToJS`，`cp.test.ts` (47/5/0)、`fs-mkdir`+`fs-path-length` (67/28/0) 全部 0-fail。
+- `src/sql_jsc/postgres/{PostgresSQLConnection,PostgresRequest}.{cp,zig}`, `src/sql/postgres/protocol/{FieldMessage,ErrorResponse,NoticeResponse,CommandComplete,ParameterStatus,NotificationResponse,DataRow}.{cp,zig}`: 修复握手总超时、未知 auth 报错、未知消息跳过长度与全协议帧边界校验，`postgres-{duplicate-auth-request,multi-statement-fields,frame-boundary}` 全部 0-fail。

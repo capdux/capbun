@@ -193,6 +193,7 @@ private:
             httpResponseData->isAuthorized = success;
 
             /* Any connected socket should timeout until it has a request */
+            httpResponseData->isIdle = true;
             ((HttpResponse<SSL> *) s)->resetTimeout();
 
             /* Call filter */
@@ -206,7 +207,7 @@ private:
     static us_socket_t *onOpen(us_socket_t *s, int /*is_client*/, char * /*ip*/, int /*ip_length*/) {
         /* Init socket ext */
         auto *httpResponseData = new (us_socket_ext(s)) HttpResponseData<SSL>;
-        httpResponseData->isIdle = true;
+        httpResponseData->isIdle = !SSL;
         /* Any connected socket should timeout until it has a request */
         ((HttpResponse<SSL> *) s)->resetTimeout();
         s->flags.allow_half_open = 1;
@@ -222,6 +223,7 @@ private:
         } else {
             /* Pre-handshake filter check (e.g. blockList) before TLS handshake */
             HttpContextData<SSL> *httpContextData = getSocketContextDataS(s);
+            httpResponseData->filteredOpen = true;
             httpResponseData->inPreHandshakeFilter = true;
             for (auto &f : httpContextData->filterHandlers) {
                 f((HttpResponse<SSL> *) s, 0);
@@ -373,7 +375,7 @@ private:
 
 
                 /* Mark this response as connectionClose if ancient or connection: close */
-                if (httpRequest->isAncient() || httpRequest->hasConnectionClose() || httpResponseData->sawConnectionClose) {
+                if (httpRequest->isAncient() || httpRequest->hasConnectionClose(httpContextData->flags.isNodeHTTPServer) || httpResponseData->sawConnectionClose) {
                     httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
                 }
 
@@ -486,6 +488,9 @@ private:
             }
             if (fin && httpResponseData->isUpgradeRequest && httpResponseData->hasSocketDataCallback && httpResponseData->socketData && httpContextData->onSocketData) {
                 httpResponseData->isConnectRequest = true;
+            }
+            if (httpResponseData->pendingForceClose) {
+                return nullptr;
             }
             return user;
         }, [httpContextData, httpResponseData](std::string_view name, std::string_view value) {

@@ -29,7 +29,7 @@ import error_response_jsc from "../../../sql_jsc/postgres/protocol/error_respons
         if (remaining_bytes > 0) {
             unsafe {
                 _.* = {
-                    messages: FieldMessage.decodeList(Container, reader)?,
+                    messages: FieldMessage.decodeList(Container, reader, remaining_bytes)?,
                 };
             }
         }

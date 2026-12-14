@@ -1706,7 +1706,7 @@ extern "C"
   bool uws_req_has_connection_close(uws_req_t *res)
   {
     uWS::HttpRequest *uwsReq = (uWS::HttpRequest *)res;
-    return uwsReq->hasConnectionClose();
+    return uwsReq->hasConnectionClose(true);
   }
 
   bool uws_req_has_transfer_encoding(uws_req_t *res)

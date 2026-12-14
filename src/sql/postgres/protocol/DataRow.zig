@@ -59,6 +59,8 @@ pub fn decode(context: anytype, comptime ContextType: type, reader: NewReader(Co
         }
         remaining_bytes = (remaining_bytes - 2);
         const remaining_fields: usize = @intCast(@max(try reader.short(), 0));
+        var stopped_early = false;
+        _ = &stopped_early;
         {
             var index: i32 = 0;
             _ = &index;
@@ -74,12 +76,14 @@ pub fn decode(context: anytype, comptime ContextType: type, reader: NewReader(Co
                     _ = &empty;
                     const keep_going = try forEach(context, @intCast(index), (&empty));
                     if ((!keep_going)) {
+                        stopped_early = true;
                         break;
                     }
                 } else {
                     if ((byte_length == null_int4)) {
                         const keep_going = try forEach(context, @intCast(index), null);
                         if ((!keep_going)) {
+                            stopped_early = true;
                             break;
                         }
                     } else {
@@ -95,10 +99,14 @@ pub fn decode(context: anytype, comptime ContextType: type, reader: NewReader(Co
                         _ = &bytes;
                         const keep_going = try forEach(context, @intCast(index), (&bytes));
                         if ((!keep_going)) {
+                            stopped_early = true;
                             break;
                         }
                     }
                 }
             }
+        }
+        if (((!stopped_early) and (remaining_bytes != 0))) {
+            return error.InvalidMessage;
         }
 }

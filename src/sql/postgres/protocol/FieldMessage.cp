@@ -1,5 +1,6 @@
 import std from "std";
 import bun from "bun";
+import { Data } from "../../shared/Data.zig";
 import { FieldType } from "./FieldType.zig";
 import { NewReader } from "./NewReader.zig";
 
@@ -55,21 +56,26 @@ pub union(FieldType) FieldMessage {
         }
     }
 
-    pub static fn decodeList(comptime Context: type, reader: NewReader(Context)): std.ArrayListUnmanaged(FieldMessage)! {
+    pub static fn decodeList(comptime Context: type, reader: NewReader(Context), remaining_bytes: usize): std.ArrayListUnmanaged(FieldMessage)! {
+        let body = DeinitGuard<Data>{ val: reader.read(remaining_bytes)? };
+        const slice = body.val.slice();
         let list_guard = MessagesErrGuard{};
-        while (true) {
-            const field_int = reader.int(u8)?;
-            if (field_int == 0) break;
-            const field: FieldType = @enumFromInt(field_int);
+        let pos: usize = 0;
+        while (pos < slice.len) {
+            const field_int = slice[pos];
+            pos += 1;
+            if (field_int == 0) {
+                if (pos != slice.len) return error.InvalidMessage;
+                return list_guard.list;
+            }
+            const nul_idx = std.mem.indexOfScalarPos(u8, slice, pos, 0) ?? return error.InvalidMessage;
+            const msg_slice = slice[pos..nul_idx];
+            pos = nul_idx + 1;
 
-            const msg_val = reader.readZ()?;
-            let msg_guard = DeinitGuard<@TypeOf(msg_val)>{ val: msg_val };
-            if (msg_guard.val.slice().len == 0) break;
-
-            list_guard.list.append(bun.default_allocator, FieldMessage.init(field, msg_guard.val.slice()) catch continue)?;
+            list_guard.list.append(bun.default_allocator, FieldMessage.init(@enumFromInt(field_int), msg_slice) catch continue)?;
         }
 
-        return list_guard.list;
+        return error.InvalidMessage;
     }
 
     pub static fn init(tag: FieldType, message: []const u8): InitRet! {

@@ -309,7 +309,7 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    bindVoidCallback(fs.mkdir(path, options), callback);
+    bindValueCallback(fs.mkdir(path, options), callback);
   },
   mkdtemp = function mkdtemp(prefix, options, callback) {
     if ($isCallable(options)) {

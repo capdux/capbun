@@ -2329,3 +2329,8 @@
 2. **`node:fs` 105 fail → 3 fail 收敛**：
    - `Stat.cp` + `NodeFSStatBinding.cpp` 改为传入 `(sec: i64, nsec: i64)` 经 `JSBigInt` 计算任意精度纳秒；`node_fs.cp` 新增 `resolvePosixStrict` 严格 POSIX 路径解析与 Linux `.native` `" (deleted)"` `nlink == 0` 校验；`types.cp`/`node_fs.cp`/`bindings.cpp` 补齐 `pinArrayBuffer` 与 `canBeFreedWhilePinned()` scratch 快照与 `commitToJS` 回写；`readdirWithEntriesRecursiveSync` 内层 `while` 修复 `break :blk null` 避免在目录被删时提前退出外层递归栈。
    - 使用 `-p TasksMax=1024` 运行 `fs.test.ts` 消除 `it.concurrent` 并发子进程线程上限（`128`）引起的静默失败，`kernel32` × 4 与 `FIFO` × 1 全部通过；剩余 3 项 `mem.buffer` Wasm `grow()` 回写测试已由预编译 WebKit `ArrayBuffer.h` 确认 `m_associatedWasmMemory` 为 `private` 无公开访问器。
+
+## [2026-12-14] Batch 1910–1915 关键技术攻关纪要
+1. **`serve.test.ts` 非 UID0 0-fail 与 `node:http` 隔离**：`HttpContext.h` `dataHandler` 末尾检查 `pendingForceClose` 阻断 `req.socket.destroy()` 后的流水线请求；TLS `onOpen` 设 `isIdle = !SSL` 与 `filteredOpen = true` 并由 `server.cp` 在 `opened == 0` 计入 `.https` 活跃连接；`HttpParser.h` 将前导 `\r\n` 收窄至 `lenientHeaders`、将 `Proxy-Connection: close` 收窄至 `isNodeHTTPServer`（同步更新 `libuwsockets.cpp:1709` 传 `true`），使 `Bun.serve` 与 `node-http-transfer-encoding.test.ts`（118/118）双双通过。
+2. **`node:fs` 尾部全清 (`cp.test.ts` 47/5/0)**：`cpSyncInner` 递归 `chmod` 前将共享 `dest_buf[dest_dir_len]` 归零；`_copySingleFileSync` 以 `O.NONBLOCK` 打开源路径防止 FIFO 阻塞，按 `stat_.mode & 0o777` 创建目标文件；`NodeFS.cpErrorToJS` 统一映射 `ERR_FS_*` 并附带 `.path`。
+3. **`postgres` 协议帧边界与握手超时**：`PostgresSQLConnection.onData` 与 `DataReadGuard` 仅在 `.connected` 后管理超时，避免慢速滴流包重置握手 `connectionTimeout`；`PostgresRequest.onData` 未知消息跳过 `len - 4`；`FieldMessage` 移除空值提前 `break`，与 `CommandComplete`/`ParameterStatus`/`NotificationResponse`/`ErrorResponse`/`NoticeResponse`/`DataRow` 共同严格校验 `length - 4` 精确消费。

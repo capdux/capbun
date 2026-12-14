@@ -63,6 +63,11 @@ fn Bindings(comptime function_name: NodeFSFunctionEnum): type {
             return switch (result) {
                 .err => |e| if (e.syscall == .rm && e.getErrno() == .ISDIR)
                     globalObject.throwValue(globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS())
+                else if (comptime function_name == .cp)
+                    (if (cp_err := node.fs.NodeFS.cpErrorToJS(globalObject, e))
+                        globalObject.throwValue(cp_err)
+                    else
+                        globalObject.throwValue((e.toJS(globalObject))?))
                 else
                     globalObject.throwValue((e.toJS(globalObject))?),
                 .result => |*res| globalObject.toJS(res),

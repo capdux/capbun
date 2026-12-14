@@ -397,10 +397,10 @@ namespace uWS
             return false;
         }
 
-        bool hasConnectionClose()
+        bool hasConnectionClose(bool checkProxyConnectionHeader = false)
         {
             const bool checkConnection = bf.mightHave("connection");
-            const bool checkProxyConnection = bf.mightHave("proxy-connection");
+            const bool checkProxyConnection = checkProxyConnectionHeader && bf.mightHave("proxy-connection");
             if (!checkConnection && !checkProxyConnection) {
                 return false;
             }
@@ -1211,17 +1211,19 @@ namespace uWS
                 consumedTotal += length;
                 break;
             }
-            /* RFC 9112 §2.2: ignore empty CRLF lines at request boundary before request-line */
-            while (length >= 2 && data[0] == '\r' && data[1] == '\n') {
-                data += 2;
-                length -= 2;
-                consumedTotal += 2;
-            }
-            if (length == 0) {
-                break;
-            }
-            if (length == 1 && data[0] == '\r') {
-                return HttpParserResult::success(consumedTotal, user);
+            if (lenientHeaders) {
+                /* RFC 9112 §2.2: ignore empty CRLF lines at request boundary before request-line */
+                while (length >= 2 && data[0] == '\r' && data[1] == '\n') {
+                    data += 2;
+                    length -= 2;
+                    consumedTotal += 2;
+                }
+                if (length == 0) {
+                    break;
+                }
+                if (length == 1 && data[0] == '\r') {
+                    return HttpParserResult::success(consumedTotal, user);
+                }
             }
             auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnectRequest, useStrictMethodValidation, maxHeaderSize, maxHeadersCount, lenientHeaders);
             if(result.isError()) {

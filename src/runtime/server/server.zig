@@ -4603,6 +4603,9 @@ else => {
             if ((self.config.onNodeHTTPRequest != .zero)) {
                 _ = self.setUsingCustomExpectHandler(true);
             }
+            if (self.config.is_node_http) {
+                _ = self.setFlags(true, true, false, false);
+            }
             switch (self.config.address) {
 .tcp => |tcp| {
 var host: ?[*:0]const u8 = null;
@@ -4753,7 +4756,7 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
                 return;
             }
             const is_pre_handshake = (opened == 0);
-            if ((!is_pre_handshake)) {
+            if ((is_pre_handshake or (protocol_enum != .https))) {
                 srv.active_connection_count = (srv.active_connection_count + 1);
             }
             if (srv.flags.terminated) {

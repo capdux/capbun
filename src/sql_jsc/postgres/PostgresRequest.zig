@@ -574,7 +574,11 @@ _ = try connection.on(.CopyBothResponse, Context, reader);
 },
 else => {
 _ = debug("Unknown message: {c}", .{ c });
-            const to_skip = (try reader.length() -| 1);
+            const len = try reader.length();
+            if ((len < 4)) {
+                return error.InvalidMessageLength;
+            }
+            const to_skip = (len - 4);
             _ = debug("to_skip: {d}", .{ to_skip });
             _ = try reader.skip(@intCast(to_skip));
 },

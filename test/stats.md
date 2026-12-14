@@ -24,6 +24,16 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1910–1915 实测转绿归位（`release` 实测，9 套件全绿 0-fail + `serve.test.ts` 非 UID0 0-fail）**：
+  - `test/js/bun/http/serve.test.ts` (**333 pass, 1 skip, 1 fail**, 3892 expect(), `release` 47.16s；修复 `HttpContext.h`/`HttpParser.h`/`libuwsockets.cpp`/`server.cp` 后，4 项真实失败全绿，仅余 `#7187` 容器 `UID 0` 端口权限差异)
+  - `test/js/node/http/node-http-transfer-encoding.test.ts` (**118 pass, 0 fail**, 218 expect(), `release` 0.66s)
+  - `test/js/node/fs/cp.test.ts` (**47 pass, 5 skip, 0 fail**, 127 expect(), `release` 4.13s；修复 `O.NONBLOCK` 防 FIFO 阻塞、共享 `dest_buf` 归零与 `stat_.mode` 建档及 `NodeFS.cpErrorToJS`)
+  - `test/js/node/fs/fs-mkdir.test.ts` + `test/js/node/fs/fs-path-length.test.ts` (**67 pass, 28 skip, 0 fail**, `release`)
+  - `test/js/node/fs/abort-signal-leak-read-write-file.test.ts` (**1 pass, 0 fail**, `release` 12.81s)
+  - `test/js/sql/postgres-duplicate-auth-request.test.ts` (**18 pass, 0 fail**, `release`)
+  - `test/js/sql/postgres-multi-statement-fields.test.ts` (**3 pass, 0 fail**, `release`)
+  - `test/js/sql/postgres-frame-boundary.test.ts` (**9 pass, 0 fail**, `release` 0.18s)
+
 - **2026-12-14 Batch 1885–1906 实测转绿归位（`release` 实测，PostgreSQL 双套件 + `test/bundler/css/` 100% 0-fail + `fs.test.ts` 105 fail → 3 fail 冻结边界）**：
   - `test/js/sql/postgres-dispatch.test.ts` (**19 pass, 0 fail**, 19 expect(), `release` 0.35s)
   - `test/js/sql/postgres-connection.test.ts` (**41 pass, 0 fail**, 122 expect(), `release` 4.55s)

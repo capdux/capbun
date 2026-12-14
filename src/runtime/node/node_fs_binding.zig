@@ -246,7 +246,7 @@ pub fn runSync(binding: *Binding, globalObject: *jsc.JSGlobalObject, callframe: 
             var result = function((&binding.node_fs), args_guard.val, .sync);
             _ = &result;
             return (switch (result) {
-.err => |e| (if (((e.syscall == .rm) and (e.getErrno() == .ISDIR))) globalObject.throwValue(globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS()) else globalObject.throwValue(try e.toJS(globalObject))),
+.err => |e| (if (((e.syscall == .rm) and (e.getErrno() == .ISDIR))) globalObject.throwValue(globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS()) else (if (comptime (function_name == .cp)) (if (node.fs.NodeFS.cpErrorToJS(globalObject, e)) |cp_err| globalObject.throwValue(cp_err) else globalObject.throwValue(try e.toJS(globalObject))) else globalObject.throwValue(try e.toJS(globalObject)))),
 .result => |*res| globalObject.toJS(res),
 });
     }

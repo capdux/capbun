@@ -411,7 +411,9 @@ pub struct DataReadGuard {
             _.conn.poll_ref.ref(_.vm);
         }
         _.conn.flags.is_processing_data = false;
-        _.conn.resetConnectionTimeout();
+        if (_.conn.status == .connected) {
+            _.conn.resetConnectionTimeout();
+        }
         _.conn.deref();
     }
 }
@@ -1191,7 +1193,9 @@ pub enum ChannelBinding: u8 {
         _.flags.is_processing_data = true;
         const vm = _.vm;
 
-        _.disableConnectionTimeout();
+        if (_.status == .connected) {
+            _.disableConnectionTimeout();
+        }
         const _data_read_guard = DataReadGuard{ conn: _, vm: vm };
 
         const event_loop = vm.eventLoop();
@@ -2760,9 +2764,17 @@ pub enum ChannelBinding: u8 {
                         response.writeInternal(Writer, _.writer())?;
                         _.flushData();
                     },
-                    else => {
-                        debug("TODO auth: {s}", .{@tagName(std.meta.activeTag(auth))});
-                        _.fail("TODO: support authentication method: {s}", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+                    .KerberosV5 => {
+                        _.fail("Kerberos V5 authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+                    },
+                    .GSS, .GSSContinue => {
+                        _.fail("GSSAPI authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+                    },
+                    .SSPI => {
+                        _.fail("SSPI authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+                    },
+                    .SCMCredential => {
+                        _.fail("SCM credential authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
                     },
                 }
             },

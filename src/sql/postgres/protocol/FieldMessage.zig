@@ -65,6 +65,7 @@ fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+const Data = @import("../../shared/Data.zig").Data;
 const FieldType = @import("./FieldType.zig").FieldType;
 const NewReader = @import("./NewReader.zig").NewReader;
 pub fn DeinitGuard(comptime T: type) type {
@@ -138,28 +139,33 @@ _ = message.deref();
 }
     }
 
-pub fn decodeList(comptime Context: type, reader: NewReader(Context)) !std.ArrayListUnmanaged(FieldMessage) {
+pub fn decodeList(comptime Context: type, reader: NewReader(Context), remaining_bytes: usize) !std.ArrayListUnmanaged(FieldMessage) {
+            var body = DeinitGuard(Data){ .val = try reader.read(remaining_bytes) };
+            _ = &body;
+            var __body_moved = false; _ = &__body_moved;
+            defer if (!__body_moved) { __body_moved = true; const __T = @TypeOf(body); if (@typeInfo(__T) == .optional) { if (body) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { body.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = body; _drop_val.__cp_deinit(); } };
+            const slice = body.val.slice();
             var list_guard = MessagesErrGuard{  };
             _ = &list_guard;
             var __list_guard_moved = false; _ = &__list_guard_moved;
             errdefer if (!__list_guard_moved) { __list_guard_moved = true; const __T = @TypeOf(list_guard); if (@typeInfo(__T) == .optional) { if (list_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { list_guard.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = list_guard; _drop_val.__cp_errdeinit(); } };
-            while (true) {
-                const field_int = try reader.int(u8);
+            var pos: usize = 0;
+            _ = &pos;
+            while ((pos < slice.len)) {
+                const field_int = slice[@as(usize, @intCast(pos))];
+                pos = (pos + 1);
                 if ((field_int == 0)) {
-                    break;
+                    if ((pos != slice.len)) {
+                        return error.InvalidMessage;
+                    }
+                    return list_guard.list;
                 }
-                const field: FieldType = @enumFromInt(field_int);
-                const msg_val = try reader.readZ();
-                var msg_guard = DeinitGuard(@TypeOf(msg_val)){ .val = msg_val };
-                _ = &msg_guard;
-                var __msg_guard_moved = false; _ = &__msg_guard_moved;
-                defer if (!__msg_guard_moved) { __msg_guard_moved = true; const __T = @TypeOf(msg_guard); if (@typeInfo(__T) == .optional) { if (msg_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { msg_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = msg_guard; _drop_val.__cp_deinit(); } };
-                if ((msg_guard.val.slice().len == 0)) {
-                    break;
-                }
-                _ = try list_guard.list.append(bun.default_allocator, (blk_catch_0: { break :blk_catch_0 ((FieldMessage.init(field, msg_guard.val.slice())) catch |__ce_0| { _ = &__ce_0; continue; }); }));
+                const nul_idx = ((std.mem.indexOfScalarPos(u8, slice, pos, 0)) orelse { return error.InvalidMessage; });
+                const msg_slice = slice[pos..nul_idx];
+                pos = (nul_idx + 1);
+                _ = try list_guard.list.append(bun.default_allocator, (blk_catch_0: { break :blk_catch_0 ((FieldMessage.init(@enumFromInt(field_int), msg_slice)) catch |__ce_0| { _ = &__ce_0; continue; }); }));
             }
-            return list_guard.list;
+            return error.InvalidMessage;
     }
 
 pub fn init(tag: FieldType, message: []const u8) !InitRet {

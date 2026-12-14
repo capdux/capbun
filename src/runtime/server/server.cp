@@ -3880,6 +3880,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (_.config.onNodeHTTPRequest != .zero) {
                 _.setUsingCustomExpectHandler(true);
             }
+            if (_.config.is_node_http) {
+                _.setFlags(true, true, false, false);
+            }
 
             switch (_.config.address) {
                 .tcp => |tcp| {
@@ -4021,7 +4024,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
             if (opened != 1 && opened != 0) return;
             const is_pre_handshake = opened == 0;
-            if (!is_pre_handshake) {
+            if (is_pre_handshake || protocol_enum != .https) {
                 srv.active_connection_count += 1;
             }
             if (srv.flags.terminated) return;

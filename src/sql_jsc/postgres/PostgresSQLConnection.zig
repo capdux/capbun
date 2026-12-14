@@ -530,7 +530,9 @@ pub fn __cp_deinit(self: *DataReadGuard) void {
                 }
             }
             self.conn.flags.is_processing_data = false;
-            _ = self.conn.resetConnectionTimeout();
+            if ((self.conn.status == .connected)) {
+                _ = self.conn.resetConnectionTimeout();
+            }
             _ = self.conn.deref();
     }
 };
@@ -1350,7 +1352,9 @@ pub fn onData(self: *PostgresSQLConnection, data: []const u8) void {
         _ = self.ref();
         self.flags.is_processing_data = true;
         const vm = self.vm;
-        _ = self.disableConnectionTimeout();
+        if ((self.status == .connected)) {
+            _ = self.disableConnectionTimeout();
+        }
         var _data_read_guard = DataReadGuard{ .conn = self, .vm = vm };
         _ = &_data_read_guard;
         var ___data_read_guard_moved = false; _ = &___data_read_guard_moved;
@@ -3018,9 +3022,17 @@ if ((self.authentication_state != .pending)) {
         _ = try response.writeInternal(Writer, self.writer());
         _ = self.flushData();
 },
-else => {
-_ = debug("TODO auth: {s}", .{ @tagName(std.meta.activeTag(auth)) });
-        _ = self.fail("TODO: support authentication method: {s}", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+.KerberosV5 => {
+_ = self.fail("Kerberos V5 authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+},
+.GSS, .GSSContinue => {
+_ = self.fail("GSSAPI authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+},
+.SSPI => {
+_ = self.fail("SSPI authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
+},
+.SCMCredential => {
+_ = self.fail("SCM credential authentication is not supported", error.UNSUPPORTED_AUTHENTICATION_METHOD);
 },
 }
 },
