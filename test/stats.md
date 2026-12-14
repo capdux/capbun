@@ -24,6 +24,16 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1793–1884 实测转绿归位（`debug`/`release` 实测，新增 7 项 0-fail 套件 + `napi.test.ts` Bun 侧非冻结项 0-fail 收官）**：
+  - `test/js/bun/shell/bunshell.test.ts` (**464 pass, 3 skip, 83 todo, 0 fail**, 1448 expect(), `debug`)
+  - `test/bundler/bun-build-api.test.ts` (**89 pass, 2 skip, 1 todo, 0 fail**, 7 snapshots, 417 expect(), `release` 34.58s)
+  - `test/bundler/bundler_compile.test.ts` (**85 pass, 0 fail**, 145 expect(), `release` 73.56s)
+  - `test/js/web/websocket/websocket.test.js` (**99 pass, 0 fail**, 192 expect(), `release`)
+  - `test/js/bun/spawn/spawn-stdin-readable-stream.test.ts` (**52 pass, 0 fail**, 133 expect(), `release` `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`)
+  - `test/js/bun/spawn/spawn-stdio-syscall-error.test.ts` (**17 pass, 0 fail**, 17 expect(), `release`)
+  - `test/js/bun/spawn/spawnSync.test.ts` (**19 pass, 2 skip, 0 fail**, 30 expect(), `release`)
+  - `test/napi/napi.test.ts` (**204 pass, 2 skip, 21 fail**, 985 expect(), `release` 33.83s；21 项全为 8 项 `Bun.ModuleGraph` 冻结 + 2 项 `--disallow-code-generation-from-strings` 冻结 + 11 项 Node v24.3.0 对比差异，Bun 侧非冻结功能 0-fail)
+
 - **2026-12-14 Batch 1638–1792 实测转绿归位（`debug` 实测，新增 12 项全绿 + `resolve.test.ts` 精确文件复验）**：
   - `test/js/bun/test/expect.test.js` (**424 pass, 2 todo, 0 fail**, `debug` 206.00s)
   - `test/cli/install/bun-create.test.ts` (**140 pass, 0 fail**, `debug` 29.90s)

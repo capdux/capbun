@@ -152,12 +152,19 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
         // TODO: use /proc/fd/12346 instead! Avoid the copy!
     }
 
+    const tmpdir: bun.FD = .fromStdDir(bun.fs.FileSystem.instance.tmpdir() catch return null);
+
+    const content_hash = bun.hash(file.contents);
+    let final_name_buf: [64]u8 = undefined;
+    const final_name = std.fmt.bufPrintZ(&final_name_buf, ".bun-{x}.{s}", .{ content_hash, extname }) catch return null;
+    if (bun.sys.existsAt(tmpdir, final_name)) {
+        return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, &[final_name], .auto);
+    }
+
     // atomically write to a tmpfile and then move it to the final destination
     const tmpname_buf = bun.path_buffer_pool.get();
     const _guard_tmpname = PathBufferPoolGuard{ buf: tmpname_buf };
-    const tmpfilename = bun.fs.FileSystem.tmpname(extname, tmpname_buf, bun.hash(file.name)) catch return null;
-
-    const tmpdir: bun.FD = .fromStdDir(bun.fs.FileSystem.instance.tmpdir() catch return null);
+    const tmpfilename = bun.fs.FileSystem.tmpname(extname, tmpname_buf, content_hash) catch return null;
 
     // First we open the tmpfile, to avoid any other work in the event of failure.
     const tmpfile = bun.Tmpfile.create(tmpdir, tmpfilename).unwrap() catch return null;
@@ -180,7 +187,12 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
         },
         else => {},
     }
-    return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, &[tmpfilename], .auto);
+    if (comptime Environment.isPosix) {
+        std.posix.renameatZ(tmpdir.cast(), tmpfilename, tmpdir.cast(), final_name) catch {};
+    } else {
+        * = bun.sys.renameat(tmpdir, tmpfilename, tmpdir, final_name);
+    }
+    return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, &[final_name], .auto);
 }
 
 @export @c fn Bun__getDefaultLoader(global: *JSGlobalObject, str: *const bun.String): api.Loader {

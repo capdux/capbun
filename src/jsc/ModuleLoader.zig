@@ -330,14 +330,21 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
         const file = file_opt.?;
         if (comptime Environment.isLinux) {
         }
+        const tmpdir: bun.FD = .fromStdDir((blk_catch_0: { break :blk_catch_0 ((bun.fs.FileSystem.instance.tmpdir()) catch |__ce_0| { _ = &__ce_0; return null; }); }));
+        const content_hash = bun.hash(file.contents);
+        var final_name_buf: [64]u8 = undefined;
+        _ = &final_name_buf;
+        const final_name = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrintZ((&final_name_buf), ".bun-{x}.{s}", .{ content_hash, extname })) catch |__ce_1| { _ = &__ce_1; return null; }); });
+        if (bun.sys.existsAt(tmpdir, final_name)) {
+            return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, (&.{ final_name }), .auto);
+        }
         const tmpname_buf = bun.path_buffer_pool.get();
         var _guard_tmpname = PathBufferPoolGuard{ .buf = tmpname_buf };
         _ = &_guard_tmpname;
         var ___guard_tmpname_moved = false; _ = &___guard_tmpname_moved;
         defer if (!___guard_tmpname_moved) { ___guard_tmpname_moved = true; const __T = @TypeOf(_guard_tmpname); if (@typeInfo(__T) == .optional) { if (_guard_tmpname) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_tmpname.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_tmpname; _drop_val.__cp_deinit(); } };
-        const tmpfilename = (blk_catch_0: { break :blk_catch_0 ((bun.fs.FileSystem.tmpname(extname, tmpname_buf, bun.hash((if (@typeInfo(@TypeOf(file)) == .@"enum" or @typeInfo(@TypeOf(file)) == .@"union") @tagName(file) else file.name)))) catch |__ce_0| { _ = &__ce_0; return null; }); });
-        const tmpdir: bun.FD = .fromStdDir((blk_catch_1: { break :blk_catch_1 ((bun.fs.FileSystem.instance.tmpdir()) catch |__ce_1| { _ = &__ce_1; return null; }); }));
-        const tmpfile = (blk_catch_2: { break :blk_catch_2 ((bun.Tmpfile.create(tmpdir, tmpfilename).unwrap()) catch |__ce_2| { _ = &__ce_2; return null; }); });
+        const tmpfilename = (blk_catch_2: { break :blk_catch_2 ((bun.fs.FileSystem.tmpname(extname, tmpname_buf, content_hash)) catch |__ce_2| { _ = &__ce_2; return null; }); });
+        const tmpfile = (blk_catch_3: { break :blk_catch_3 ((bun.Tmpfile.create(tmpdir, tmpfilename).unwrap()) catch |__ce_3| { _ = &__ce_3; return null; }); });
         var _guard_tmpfile = CloseFdGuard{ .fd = tmpfile.fd };
         _ = &_guard_tmpfile;
         var ___guard_tmpfile_moved = false; _ = &___guard_tmpfile_moved;
@@ -350,7 +357,12 @@ else => {
 
 },
 }
-        return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, (&.{ tmpfilename }), .auto);
+        if (comptime Environment.isPosix) {
+            if (std.posix.renameatZ(tmpdir.cast(), tmpfilename, tmpdir.cast(), final_name)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+        } else {
+            _ = bun.sys.renameat(tmpdir, tmpfilename, tmpdir, final_name);
+        }
+        return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, (&.{ final_name }), .auto);
 }
 
 pub export fn Bun__getDefaultLoader(global: *JSGlobalObject, str: *const bun.String) callconv(.c) api.Loader {
@@ -543,7 +555,7 @@ else => @compileError("unreachable"),
                 return ResolvedSource{ .allocator = null, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .jsvalue_for_export = JSValue.createEmptyObject(jsc_vm.global, 0), .tag = .exports_object };
             }
             const js_global = ((globalObject) orelse (jsc_vm.global));
-            const js_val = (blk_catch_4: { break :blk_catch_4 (((if (@typeInfo(@TypeOf(parse_result.ast.parts.at(0).stmts[0].data.s_expr)) == .@"enum") @intFromEnum(parse_result.ast.parts.at(0).stmts[0].data.s_expr) else parse_result.ast.parts.at(0).stmts[0].data.s_expr.value).toJS(allocator, js_global)) catch |e| { _ = &e; if ((e == error.JSError)) {
+            const js_val = (blk_catch_6: { break :blk_catch_6 (((if (@typeInfo(@TypeOf(parse_result.ast.parts.at(0).stmts[0].data.s_expr)) == .@"enum") @intFromEnum(parse_result.ast.parts.at(0).stmts[0].data.s_expr) else parse_result.ast.parts.at(0).stmts[0].data.s_expr.value).toJS(allocator, js_global)) catch |e| { _ = &e; if ((e == error.JSError)) {
                 return error.JSError;
             }
             if ((e == error.JSTerminated)) {
@@ -584,7 +596,7 @@ else => @compileError("unreachable"),
             if (jsc_vm.source_mappings.putMappings(source, .{ .list = .{ .items = (blk: {
             break :blk @constCast((entry.*).sourcemap);
 
-}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) |_| {} else |__ce_5| { _ = &__ce_5;  }
+}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) |_| {} else |__ce_7| { _ = &__ce_7;  }
             if (comptime Environment.allow_assert) {
                 _ = dumpSourceString(jsc_vm, specifier, (entry.*).output_code.byteSlice());
             }
@@ -765,7 +777,7 @@ if (flags.disableTranspiling()) {
                 if ((std.fs.path.isAbsolute(path.text) and (!strings.contains(path.text, "node_modules")))) {
                     const input_fd: bun.FD = brk: {
                     if (bun.Watcher.requires_file_descriptors) {
-                        switch (bun.sys.open((&(blk_catch_8: { break :blk_catch_8 ((std.posix.toPosixPath(path.text)) catch |__ce_8| { _ = &__ce_8; break :auto_watch; }); })), bun.Watcher.watch_open_flags, 0)) {
+                        switch (bun.sys.open((&(blk_catch_10: { break :blk_catch_10 ((std.posix.toPosixPath(path.text)) catch |__ce_10| { _ = &__ce_10; break :auto_watch; }); })), bun.Watcher.watch_open_flags, 0)) {
 .err => {
 break :auto_watch;
 },
@@ -860,7 +872,7 @@ pub export fn Bun__fetchBuiltinModule(jsc_vm: *VirtualMachine, globalObject: *JS
         _ = &_guard_log;
         var ___guard_log_moved = false; _ = &___guard_log_moved;
         defer if (!___guard_log_moved) { ___guard_log_moved = true; const __T = @TypeOf(_guard_log); if (@typeInfo(__T) == .optional) { if (_guard_log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_log; _drop_val.__cp_deinit(); } };
-        if ((blk_catch_9: { break :blk_catch_9 ((ModuleLoader.fetchBuiltinModule(jsc_vm, specifier.*)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
+        if ((blk_catch_11: { break :blk_catch_11 ((ModuleLoader.fetchBuiltinModule(jsc_vm, specifier.*)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
             _ = unreachable;
         }
         _ = VirtualMachine.processFetchLog(globalObject, specifier.*, referrer.*, (&log), ret, e);
@@ -907,7 +919,7 @@ pub export fn Bun__transpileFile(jsc_vm: *VirtualMachine, globalObject: *JSGloba
         _ = &virtual_source_to_use;
         var blob_to_deinit: ?jsc.WebCore.Blob = null;
         _ = &blob_to_deinit;
-        var lr = (blk_catch_10: { break :blk_catch_10 ((options.getLoaderAndVirtualSource(_specifier.slice(), jsc_vm, (&virtual_source_to_use), (&blob_to_deinit), type_attribute_str)) catch |__ce_10| { _ = &__ce_10; ret.* = jsc.ErrorableResolvedSource.err(error.JSErrorObject, globalObject.ERR(.MODULE_NOT_FOUND, "Blob not found", .{}).toJS());
+        var lr = (blk_catch_12: { break :blk_catch_12 ((options.getLoaderAndVirtualSource(_specifier.slice(), jsc_vm, (&virtual_source_to_use), (&blob_to_deinit), type_attribute_str)) catch |__ce_12| { _ = &__ce_12; ret.* = jsc.ErrorableResolvedSource.err(error.JSErrorObject, globalObject.ERR(.MODULE_NOT_FOUND, "Blob not found", .{}).toJS());
         return null; }); });
         _ = &lr;
         var _guard_blob = OptDeinitGuard(?jsc.WebCore.Blob){ .ptr = (&blob_to_deinit) };
@@ -1027,7 +1039,7 @@ ret.* = jsc.ErrorableResolvedSource.ok(ResolvedSource{ .allocator = null, .sourc
         defer if (!___guard_arena_moved) { ___guard_arena_moved = true; const __T = @TypeOf(_guard_arena); if (@typeInfo(__T) == .optional) { if (_guard_arena) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arena.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arena; _drop_val.__cp_deinit(); } };
         var promise: ?*jsc.JSInternalPromise = null;
         _ = &promise;
-        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_11: { break :blk_catch_11 ((transpileSourceCode(jsc_vm, lr.specifier, referrer_slice.slice(), specifier_ptr.*, lr.path, synchronous_loader, module_type, (&log), lr.virtual_source, (if (allow_promise) (&promise) else null), VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
+        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_13: { break :blk_catch_13 ((transpileSourceCode(jsc_vm, lr.specifier, referrer_slice.slice(), specifier_ptr.*, lr.path, synchronous_loader, module_type, (&log), lr.virtual_source, (if (allow_promise) (&promise) else null), VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
             _ = bun.assert((promise != null));
             return promise;
         } else {
@@ -1062,7 +1074,7 @@ pub export fn Bun__runVirtualModule(globalObject: *JSGlobalObject, specifier_ptr
         }
         const namespace = PluginRunner.extractNamespace(specifier);
         const after_namespace = (if ((namespace.len == 0)) specifier else specifier[@min((namespace.len + 1), specifier.len)..]);
-        const plugin_result = (blk_catch_12: { break :blk_catch_12 ((globalObject.runOnLoadPlugins(bun.String.init(namespace), bun.String.init(after_namespace), .bun)) catch |__ce_12| { _ = &__ce_12; return JSValue.zero; }); });
+        const plugin_result = (blk_catch_14: { break :blk_catch_14 ((globalObject.runOnLoadPlugins(bun.String.init(namespace), bun.String.init(after_namespace), .bun)) catch |__ce_14| { _ = &__ce_14; return JSValue.zero; }); });
         return ((plugin_result) orelse (.zero));
 }
 
@@ -1136,7 +1148,7 @@ pub fn fetchBuiltinModule(jsc_vm: *VirtualMachine, specifier: bun.String) !?Reso
                         defer {
                         _ = str.deref();
                         }
-                        const js_val = (blk_catch_13: { break :blk_catch_13 ((str.toJS(jsc_vm.global)) catch |__ce_13| { _ = &__ce_13; return error.JSError; }); });
+                        const js_val = (blk_catch_15: { break :blk_catch_15 ((str.toJS(jsc_vm.global)) catch |__ce_15| { _ = &__ce_15; return error.JSError; }); });
                         return ResolvedSource{ .allocator = null, .jsvalue_for_export = js_val, .specifier = specifier, .source_url = specifier.dupeRef(), .tag = .export_default_object };
                     }
                     return ResolvedSource{ .allocator = null, .source_code = file.toWTFString(), .specifier = specifier, .source_url = specifier.dupeRef(), .bytecode_origin_path = (if ((file.bytecode_origin_path.len > 0)) bun.String.fromBytes(file.bytecode_origin_path) else bun.String.empty), .source_code_needs_deref = true, .bytecode_cache = (if ((file.bytecode.len > 0)) file.bytecode.ptr else null), .bytecode_cache_size = file.bytecode.len, .module_info = (if ((file.module_info.len > 0)) analyze_transpiled_module.ModuleInfoDeserialized.createFromCachedRecord(file.module_info, bun.default_allocator) else null), .is_commonjs_module = (file.module_format == .cjs) };
@@ -1187,7 +1199,7 @@ pub export fn Bun__transpileVirtualModule(globalObject: *JSGlobalObject, specifi
         _ = &_guard_arena;
         var ___guard_arena_moved = false; _ = &___guard_arena_moved;
         defer if (!___guard_arena_moved) { ___guard_arena_moved = true; const __T = @TypeOf(_guard_arena); if (@typeInfo(__T) == .optional) { if (_guard_arena) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arena.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arena; _drop_val.__cp_deinit(); } };
-        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_14: { break :blk_catch_14 ((transpileSourceCode(jsc_vm, specifier_slice.slice(), referrer_slice.slice(), specifier_ptr.*, path, loader, .unknown, (&log), (&virtual_source), null, VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.PluginError)) {
+        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_16: { break :blk_catch_16 ((transpileSourceCode(jsc_vm, specifier_slice.slice(), referrer_slice.slice(), specifier_ptr.*, path, loader, .unknown, (&log), (&virtual_source), null, VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.PluginError)) {
             return true;
         } else {
             if ((e == error.JSError)) {

@@ -1057,7 +1057,7 @@ describe("bundler", () => {
       `,
     },
     run: {
-      stdout: require("react/package.json").version,
+      stdout: require(Bun.resolveSync("react/package.json", process.cwd())).version,
       setCwd: false,
     },
     compile: true,

@@ -3041,3 +3041,9 @@
 
 ## 2026-12-14 Batch 1877
 - `src/jsc/bindings/napi.cpp`: 在 7 处 ungated N-API 函数中使用 `JSC::DeferTraps deferTraps(vm);` 保留挂起异常并延迟终止交付，`pending-exception gate` 6/6 全绿。
+
+## 2026-12-14 Batch 1878–1884
+- `src/jsc/bindings/ZigSourceProvider.cpp`: 补充 `#include <JavaScriptCore/IsoCellSetInlines.h>` 内联 `JSC::IsoCellSet::remove`，打通 `bun run build:release` 链接。
+- `src/jsc/ModuleLoader.{cp,zig}`, `src/jsc/bindings/BunProcess.cpp`: 实现 `#29587` 按内容哈希持久化解包嵌入式 `.node`（`.bun-<hex>.<ext>`），`bundle .node files` 10/10 PASS。
+- `test/bundler/bundler_compile.test.ts`: 修正 `compile/CanRequireLocalPackages` 对 `process.cwd()` 的版本解析，全量 85/85 0-fail PASS。
+- `test/stats.md`: 归位 `bun-build-api` (89/89)、`bundler_compile` (85/85)、`websocket` (99/99)、`spawn-stdin-readable-stream` (52/52)、`spawn-stdio-syscall-error` (17/17)、`spawnSync` (19/19) 及 `napi` (204/227)。

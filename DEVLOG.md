@@ -2316,3 +2316,7 @@
 1. **`TextImport*` 5/5 全绿实现**：`StandaloneModuleGraph.toBytes` 对非 ASCII `.text` 转 UTF-16LE（`encoding: .utf16`）并预留 2x 容量，`StandaloneFile` 补齐 `encoding: module.encoding` 反序列化，`node_fs.cp` 通过临时 `u16` 缓冲避免非对齐读 panic；`ParseTask.cp` 在 `--format=cjs` 下改发 `require(embedded_path)` 避免 CJS 包装函数内出现 `import.meta` 导致字节码生成失败；`bundle_v2.cp` 对同内容 `.text` 复用 `OutputFile` 索引通过 `graph.files.count()` 断言。
 2. **`napi` `#37201` 与 `node_api_create_object_with_properties`**：`scheduleDispatch` 在 `vm.isShuttingDown()` 时停止向 `rareData().cleanup_hooks` 投递不可取消的 `runDispatchAsCleanupHook`；`onDispatch` 改为 CAS 消除 lost wakeup；`node_api_create_object_with_properties` 以 `JSC::jsNull()` 作为默认原型并通过 `defineOwnProperty` 定义自有属性（避免 `__proto__` setter 副作用）。
 3. **`DeferTraps` 保留 `EPENDING` 穿过 `node:vm` 超时**：`JSC::DeferTerminationForAWhile` 析构时会调用 `undoDeferTerminationSlow` 立即向 `vm.exception()` 写入 `TerminationException` 并覆盖 `EPENDING`；改用 `JSC::DeferTraps` 仅在 C++ 调用期间挂起陷阱检查，返回 JS 字节码循环后由 `NeedTermination` 自然交付 `ERR_SCRIPT_EXECUTION_TIMEOUT`。
+
+## [2026-12-14] Batch 1878–1884 关键技术攻关纪要
+1. **Release 链接与 `#29587` 持久化 `.node`**：`ZigSourceProvider.cpp` 补充 `IsoCellSetInlines.h` 使 `fn->clearCode(vm)` 在 `-O2` 下内联，打通 `./build/release/bun`；`ModuleLoader.cp` 改用 `.bun-<content_hash>.<ext>` 原子写入并复用已存在文件，`BunProcess.cpp` 对嵌入式 `.node` 不再 `unlink`。
+2. **三大套件 Release 实测收官**：`bun-build-api`（34.58s 0-fail）、`bundler_compile`（73.56s 85/85 0-fail）、`napi`（33.83s 204/227，剩余 21 项全为冻结/Node v24.3.0 对比差异）。

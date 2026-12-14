@@ -16,6 +16,7 @@
 #include <JavaScriptCore/SourceCodeKey.h>
 #include <mimalloc.h>
 #include <JavaScriptCore/CodeCache.h>
+#include <JavaScriptCore/IsoCellSetInlines.h>
 
 namespace Zig {
 

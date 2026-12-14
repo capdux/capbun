@@ -1692,3 +1692,13 @@
 - **[2026-12-14 06:36] Batch 1877 里程碑（`napi` `pending-exception gate` 6/6 全绿 + `keeps bigints alive` PASS + `bundler_compile` 其余专项 12/13）**：
   - `src/jsc/bindings/napi.cpp`：将 7 处 ungated N-API 函数中的 `DeferTerminationForAWhile` 改为 `JSC::DeferTraps deferTraps(vm);`，避免析构时 `undoDeferTerminationSlow` 覆盖挂起异常 `EPENDING`，实测 `pending-exception gate` **6 pass, 0 fail**（52 expect() calls）及 `handle_scope > keeps bigints alive` PASS。
   - `test/bundler/bundler_compile.test.ts`：其余 13 项专项（`SourceMap`、`SourceMapBigFile`、`sqlite-file`、`BunBeBunEnvVar`、`does not crash`、`ESM bytecode cache`、`8+ entry points`、`Mach-O` 2 项、`synchronous full GC` 等）实测 **12/13 PASS**（仅 `CanRequireLocalPackages` 读到仓库本地 `react` `19.2.0-canary` 而非硬编码 `18.3.1`）。
+- **[2026-12-14 07:17] Batch 1878–1884 里程碑（`bun-build-api` 89/89、`bundler_compile` 85/85、`websocket` 99/99、`spawn` 3 文件 0-fail 收官 + `napi` Bun 侧非冻结功能 0-fail）**：
+  - **用户指令 <-> 主智能体回应审计**：按用户要求启用双路 `research` 子智能体（`Batch 1878R–1884R`）与主智能体并行攻坚，`agy-comm.service` `unacked` 为 `[]`，重型构建与测试均用 `systemd-run --scope --collect --slice=agy.slice` 包裹。
+  - **Release 构建打通**：`src/jsc/bindings/ZigSourceProvider.cpp` 补充 `#include <JavaScriptCore/IsoCellSetInlines.h>` 解决 `JSC::IsoCellSet::remove` 未定义符号，成功构建 `./build/release/bun`（`1.4.5-canary.1+72cd07b9`）。
+  - **实测 0-fail 收官**：
+    - `test/bundler/bun-build-api.test.ts`：**89 pass, 2 skip, 1 todo, 0 fail**（`release` 34.58s）；
+    - `test/bundler/bundler_compile.test.ts`（修复 `CanRequireLocalPackages` `cwd` 解析）：**85 pass, 0 fail**（`release` 73.56s）；
+    - `test/js/web/websocket/websocket.test.js`：**99 pass, 0 fail**（`release`）；
+    - `test/js/bun/spawn/spawn-stdin-readable-stream.test.ts` (**52/52**)、`spawn-stdio-syscall-error.test.ts` (**17/17**)、`spawnSync.test.ts` (**19/19, 2 skip**)。
+  - **`napi.test.ts` 收官**：实现 `#29587`（`ModuleLoader.cp` 内容哈希持久化解包 `.node` + `BunProcess.cpp` 不再 `unlink`），`bundle .node files` **10/10 PASS**（3.76s）；全量 227 项实测 **204 pass, 2 skip, 21 fail**（33.83s），剩余 21 项全为 8 项 `Bun.ModuleGraph` 冻结 + 2 项 `--disallow-code-generation-from-strings` 冻结 + 11 项 Node v24.3.0 对比差异。
+  - **账本尾部清扫定位**：`bun-inspector-protocol`（`scriptType` 缺 WebKit 字段）与 `capture-stack-trace`（`HTMLRewriter reaction` 缺 `v1.4.3` 重构）属上游缺失特性；`fs.test.ts`（529/636）、`postgres-connection.test.ts`（6/41）、`postgres-dispatch.test.ts`（12/19）已摸底待后续专项收敛。
