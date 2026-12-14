@@ -826,6 +826,9 @@ struct ParserNodeProperties<const enc: Encoding> {
             if (previous_anchor.line == anchor_token.line) {
                 return error.MultipleAnchors;
             }
+            if (_.has_mapping_anchor != null) {
+                return error.MultipleAnchors;
+            }
 
             _.has_mapping_anchor = previous_anchor;
         }
@@ -2374,11 +2377,12 @@ pub struct Parser<const enc: Encoding> {
             .eof => {},
             .document_start => {},
             .document_end => {
-                const document_end_line = _.token.line;
+                let document_end_line = _.token.line;
                 _.scan({})?;
 
                 // consume all bare documents
                 while (_.token.data == .document_end) {
+                    document_end_line = _.token.line;
                     _.scan({})?;
                 }
 
@@ -2589,6 +2593,11 @@ pub struct Parser<const enc: Encoding> {
     }
 
     fn parseBlockSequence(*_, anchor: String.Range?): ParseError!Expr {
+        if (explicit_document_start_line := _.explicit_document_start_line) {
+            if (_.token.line == explicit_document_start_line) {
+                return error.UnexpectedToken;
+            }
+        }
         const sequence_start = _.token.start;
         const sequence_indent = _.token.indent;
         // const sequence_line = _.token.line;
@@ -3035,6 +3044,11 @@ pub struct Parser<const enc: Encoding> {
                     if (_.context.get() == .flow_key || opts.flow_value) {
                         return copy;
                     }
+                    if (current_mapping_indent := opts.current_mapping_indent) {
+                        if (current_mapping_indent == alias_indent) {
+                            return copy;
+                        }
+                    }
                     if (alias_line != _.token.line && !opts.explicit_mapping_key) {
                         return error.MultilineImplicitKey;
                     }
@@ -3042,10 +3056,9 @@ pub struct Parser<const enc: Encoding> {
                         return error.TabIndentation;
                     }
 
-                    if (current_mapping_indent := opts.current_mapping_indent) {
-                        if (current_mapping_indent == alias_indent) {
-                            return copy;
-                        }
+                    const implicit_key_anchors = node_props.implicitKeyAnchors(alias_line)?;
+                    if (key_anchor := implicit_key_anchors.key_anchor) {
+                        _.anchors.put(key_anchor.slice(_.input), copy)?;
                     }
 
                     const map = _.parseBlockMapping(
@@ -3053,8 +3066,12 @@ pub struct Parser<const enc: Encoding> {
                         alias_start,
                         alias_indent,
                         alias_line,
-                        node_props.mappingAnchor(),
+                        implicit_key_anchors.mapping_anchor,
                     )?;
+
+                    if (mapping_anchor := implicit_key_anchors.mapping_anchor) {
+                        _.anchors.put(mapping_anchor.slice(_.input), map)?;
+                    }
 
                     return map;
                 }
@@ -3079,17 +3096,16 @@ pub struct Parser<const enc: Encoding> {
                     if (_.context.get() == .flow_key || opts.flow_value) {
                         node = seq; break :node_sw;
                     }
+                    if (current_mapping_indent := opts.current_mapping_indent) {
+                        if (current_mapping_indent == sequence_indent) {
+                            node = seq; break :node_sw;
+                        }
+                    }
                     if (sequence_line != _.token.line && !opts.explicit_mapping_key) {
                         return error.MultilineImplicitKey;
                     }
                     if (sequence_tab_after_indent && (_.context.get() == .block_out || _.context.get() == .block_in)) {
                         return error.TabIndentation;
-                    }
-
-                    if (current_mapping_indent := opts.current_mapping_indent) {
-                        if (current_mapping_indent == sequence_indent) {
-                            node = seq; break :node_sw;
-                        }
                     }
 
                     const implicit_key_anchors = node_props.implicitKeyAnchors(sequence_line)?;
@@ -3156,17 +3172,16 @@ pub struct Parser<const enc: Encoding> {
                     if (_.context.get() == .flow_key || opts.flow_value) {
                         node = map; break :node_sw;
                     }
+                    if (current_mapping_indent := opts.current_mapping_indent) {
+                        if (current_mapping_indent == mapping_indent) {
+                            node = map; break :node_sw;
+                        }
+                    }
                     if (mapping_line != _.token.line && !opts.explicit_mapping_key) {
                         return error.MultilineImplicitKey;
                     }
                     if (mapping_tab_after_indent && (_.context.get() == .block_out || _.context.get() == .block_in)) {
                         return error.TabIndentation;
-                    }
-
-                    if (current_mapping_indent := opts.current_mapping_indent) {
-                        if (current_mapping_indent == mapping_indent) {
-                            node = map; break :node_sw;
-                        }
                     }
 
                     const implicit_key_anchors = node_props.implicitKeyAnchors(mapping_line)?;
@@ -3187,7 +3202,7 @@ pub struct Parser<const enc: Encoding> {
                         _.anchors.put(mapping_anchor.slice(_.input), parent_map)?;
                     }
 
-                    node = parent_map; break :node_sw;
+                    return parent_map;
                 }
                 node = map; break :node_sw;
             },
@@ -3264,8 +3279,7 @@ pub struct Parser<const enc: Encoding> {
                 if (mapping_anchor := implicit_key_anchors.mapping_anchor) {
                     _.anchors.put(mapping_anchor.slice(_.input), mapping)?;
                 }
-                node_props.has_anchor = null;
-                node = mapping; break :node_sw;
+                return mapping;
             },
             .scalar => |scalar| {
                 const scalar_start = _.token.start;
@@ -3534,9 +3548,9 @@ pub struct Parser<const enc: Encoding> {
 
                 switch (_.context.get()) {
                     .block_out,
-                    .block_in,
-                    .flow_in
+                    .block_in
                     => {},
+                    .flow_in,
                     .flow_key => {
                         switch (_.peek(1)) {
                             ',',
@@ -5243,7 +5257,7 @@ pub struct Parser<const enc: Encoding> {
             .flow_key
             => {
                 if (block_indent := _.block_indents.get()) {
-                    if (!opts.outside_context && _.token.line != previous_token_line && _.token.indent.isLessThanOrEqual(block_indent)) {
+                    if (!opts.outside_context && _.token.line != previous_token_line && _.token.indent.isLessThanOrEqual(block_indent) && _.token.data != .sequence_end && _.token.data != .mapping_end) {
                         return error.UnexpectedToken;
                     }
                 }

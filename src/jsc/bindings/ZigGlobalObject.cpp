@@ -353,6 +353,10 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
                     }
                 }
             }
+            if (!JSC::Options::useWasmIPInt() && (!JSC::Options::useBBQJIT() || !JSC::Options::useJIT())) [[unlikely]] {
+                const char* badEnv = "BUN_JSC_useWasmIPInt=0";
+                onCrash(badEnv, strlen(badEnv));
+            }
             JSC::Options::assertOptionsAreCoherent();
         }); // end JSC::initialize lambda
     }); // end std::call_once lambda

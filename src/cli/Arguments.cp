@@ -839,7 +839,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
     opts.env_files = args.options("--env-file");
     opts.extension_order = args.options("--extension-order");
 
-    if (args.flag("--no-env-file")) {
+    if (args.flag("--no-env-file") || cmd == .RunAsNodeCommand) {
         opts.disable_default_env_files = true;
     }
 
@@ -1788,11 +1788,6 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                     Global.exit(1);
                 };
             }
-        }
-
-        if (define := opts.define) {
-            if (define.keys.len > 0)
-                bun.jsc.RuntimeTranspilerCache.is_disabled = true;
         }
     }
 

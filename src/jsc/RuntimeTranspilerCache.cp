@@ -462,6 +462,9 @@ pub struct _Entry {
 
         output_guard.armed = true;
 
+        if (_.metadata.sourcemap_byte_length == 0) {
+            return error.InvalidSourceMap;
+        }
         if (_.metadata.sourcemap_byte_length > 0) {
             let sourcemap = OwnedSlice{ slice: sourcemap_allocator.alloc(u8, _.metadata.sourcemap_byte_length)?, allocator: sourcemap_allocator }
             const read_bytes = file.preadAll(sourcemap.slice, _.metadata.sourcemap_byte_offset)?;
@@ -754,6 +757,7 @@ pub struct RuntimeTranspilerCache {
         *_,
         source: *const bun.logger.Source,
         parser_options: *const bun.js_parser.Parser.Options,
+        define: anytype,
         used_jsx: bool,
     ): bool {
         if (comptime !bun.FeatureFlags.runtime_transpiler_cache)
@@ -776,6 +780,7 @@ pub struct RuntimeTranspilerCache {
 
         let features_hasher = std.hash.Wyhash.init(seed);
         parser_options.hashForRuntimeTranspiler(&features_hasher, used_jsx);
+        define.hashForRuntimeTranspiler(&features_hasher);
         _.features_hash = features_hasher.final();
 
         _.entry = fromFile(input_hash, _.features_hash.?, source.contents.len, _.sourcemap_allocator, _.output_code_allocator, _.esm_record_allocator) catch e => {
@@ -807,7 +812,7 @@ pub struct RuntimeTranspilerCache {
         if (comptime !bun.FeatureFlags.runtime_transpiler_cache)
             @compileError("RuntimeTranspilerCache is disabled");
 
-        if (_.input_hash == null || RuntimeTranspilerCache.is_disabled) {
+        if (_.input_hash == null || RuntimeTranspilerCache.is_disabled || sourcemap.len == 0) {
             return;
         }
         bun.assert(_.entry == null);

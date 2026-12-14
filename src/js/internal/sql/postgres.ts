@@ -848,6 +848,8 @@ class PostgresListener {
   state: "disconnected" | "connecting" | "connected" | "closed" = "disconnected";
   channels: Map<string, ChannelState> = new Map();
   connectPromise: Promise<$ZigGeneratedClasses.PostgresSQLConnection> | null = null;
+  connectReject: ((err: Error) => void) | null = null;
+  connectKeepAlive: ReturnType<typeof setInterval> | null = null;
   retryTimer: ReturnType<typeof setTimeout> | null = null;
   reconnectAttempts: number = 0;
   closeResolvers: Array<() => void> = [];
@@ -871,6 +873,17 @@ class PostgresListener {
     this.state = "connecting";
     const { promise, resolve, reject } = Promise.withResolvers<$ZigGeneratedClasses.PostgresSQLConnection>();
     this.connectPromise = promise;
+    this.connectReject = reject;
+    if (this.channels.size > 0 && !this.connectKeepAlive) {
+      this.connectKeepAlive = setInterval(() => {}, 1 << 30);
+    }
+    const clearConnectKeepAlive = () => {
+      if (this.connectKeepAlive) {
+        clearInterval(this.connectKeepAlive);
+        this.connectKeepAlive = null;
+      }
+    };
+    let didConnect = false;
 
     const opts = {
       ...this.adapter.connectionInfo,
@@ -881,8 +894,10 @@ class PostgresListener {
     PooledPostgresConnection.createConnection(
       opts,
       (err, conn) => {
+        clearConnectKeepAlive();
         if (this.connectPromise === promise) {
           this.connectPromise = null;
+          this.connectReject = null;
         }
         if (this.state === "closed" || this.adapter.closed) {
           if (!err && conn) {
@@ -896,6 +911,7 @@ class PostgresListener {
           reject(err ? wrapPostgresError(err) : this.adapter.connectionClosedError());
           return;
         }
+        didConnect = true;
         this.connection = conn;
         this.state = "connected";
         this.reconnectAttempts = 0;
@@ -905,11 +921,21 @@ class PostgresListener {
         conn.onnotify = (channel: string, payload: string) => {
           this.#handleNotify(channel, payload);
         };
+        const connectionInfo = this.adapter.connectionInfo;
+        if (connectionInfo && Object.hasOwn(connectionInfo, "onconnect") && connectionInfo.onconnect) {
+          try {
+            runWithAsyncContext(this.adapter.callbackAsyncContext, connectionInfo.onconnect, connectionInfo, null);
+          } catch (e) {
+            reportError(e);
+          }
+        }
         resolve(conn);
       },
       err => {
+        clearConnectKeepAlive();
         if (this.connectPromise === promise) {
           this.connectPromise = null;
+          this.connectReject = null;
         }
         const wasConnected = this.state === "connected";
         this.connection = null;
@@ -922,6 +948,17 @@ class PostgresListener {
         this.pendingQueries.clear();
         for (const fail of pending) {
           fail(wrapped);
+        }
+
+        if (didConnect) {
+          const connectionInfo = this.adapter.connectionInfo;
+          if (connectionInfo && Object.hasOwn(connectionInfo, "onclose") && connectionInfo.onclose) {
+            try {
+              runWithAsyncContext(this.adapter.callbackAsyncContext, connectionInfo.onclose, connectionInfo, wrapped);
+            } catch (e) {
+              reportError(e);
+            }
+          }
         }
 
         if (this.state === "closed" || this.adapter.closed) {
@@ -949,8 +986,10 @@ class PostgresListener {
       },
       { saslprep: this.adapter.saslprep ?? false },
     ).catch(e => {
+      clearConnectKeepAlive();
       if (this.connectPromise === promise) {
         this.connectPromise = null;
+        this.connectReject = null;
       }
       this.state = "disconnected";
       reject(wrapPostgresError(e));
@@ -1002,12 +1041,19 @@ class PostgresListener {
 
   async #reconnect() {
     if (this.state === "closed" || this.adapter.closed || this.channels.size === 0) return;
+    let needsRetry = false;
     try {
       const conn = await this.#ensureConnected();
       for (const [channel, state] of Array.from(this.channels.entries())) {
         if (state.entries.size === 0 || this.state !== "connected" || this.connection !== conn) return;
         if (!state.subscribed) {
-          await this.#exec(conn, "LISTEN " + escapeChannel(channel));
+          try {
+            await this.#exec(conn, "LISTEN " + escapeChannel(channel));
+          } catch (err: any) {
+            console.warn(`bun:sql LISTEN ${escapeChannel(channel)} failed, retrying: ${err?.message ?? err}`);
+            needsRetry = true;
+            continue;
+          }
           state.subscribed = true;
           for (const entry of Array.from(state.entries)) {
             if (!entry.removed && entry.onlisten) {
@@ -1020,7 +1066,17 @@ class PostgresListener {
           }
         }
       }
-    } catch {}
+    } catch (err: any) {
+      console.warn(`bun:sql LISTEN reconnect failed: ${err?.message ?? err}`);
+      needsRetry = true;
+    }
+    if (needsRetry && this.state !== "closed" && !this.adapter.closed && this.channels.size > 0 && !this.retryTimer) {
+      const delay = Math.min(20 * 2 ** ++this.reconnectAttempts, 1000);
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        this.#reconnect();
+      }, delay);
+    }
   }
 
   async listen(
@@ -1061,6 +1117,9 @@ class PostgresListener {
       }
 
       const conn = await this.#ensureConnected();
+      if (this.state === "closed" || this.adapter.closed) {
+        throw this.adapter.connectionClosedError();
+      }
       if (entry.removed) return sub;
 
       if (!state.subscribed) {
@@ -1093,7 +1152,11 @@ class PostgresListener {
       if (state.entries.size === 0) {
         this.channels.delete(channel);
         if (this.channels.size === 0 && this.connection) {
-          this.connection.unref();
+          const conn = this.connection;
+          this.connection = null;
+          this.state = "disconnected";
+          conn.unref();
+          conn.close();
         }
       }
       throw err;
@@ -1110,7 +1173,7 @@ class PostgresListener {
 
     this.channels.delete(entry.channel);
     const wasSubscribed = state.subscribed;
-    if (this.state === "connected" && this.connection && wasSubscribed) {
+    if (this.channels.size > 0 && this.state === "connected" && this.connection && wasSubscribed) {
       try {
         await this.#exec(this.connection, "UNLISTEN " + escapeChannel(entry.channel));
       } catch {}
@@ -1143,6 +1206,16 @@ class PostgresListener {
     }
     this.channels.clear();
     if (!this.connection) {
+      if (this.connectKeepAlive) {
+        clearInterval(this.connectKeepAlive);
+        this.connectKeepAlive = null;
+      }
+      if (this.connectReject) {
+        const rejectConnect = this.connectReject;
+        this.connectPromise = null;
+        this.connectReject = null;
+        rejectConnect(err);
+      }
       return Promise.resolve();
     }
     const { promise, resolve } = Promise.withResolvers<void>();

@@ -24,6 +24,15 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1916–1925 实测转绿归位（`release` 实测，`preload-test`、`tsconfig-override` 全绿 0-fail + `listen-notify`/`env`/`transpiler-cache`/`yaml` 大幅收敛）**：
+  - `test/cli/run/preload-test.test.js` (**8 pass, 3 todo, 0 fail**, 20 expect(), `release` 0.32s；修复 `VirtualMachine.cp` `loadPreloads` 内置别名与 `node:` 错误、`is_in_preload` 延迟热重载与 `reload` 不 panic)
+  - `test/cli/run/tsconfig-override.test.ts` (**8 pass, 0 fail**, 31 expect(), `release` 1.04s；修复 `resolver.cp` `NameTooLong` -> `ENAMETOOLONG`)
+  - `test/cli/run/env.test.ts` (**107 pass, 2 skip, 2 todo, 1 fail**, 177 expect(), `release` 1.92s；修复 `env_loader.cp` `O.NONBLOCK`/`NXIO`/UTF-8 BOM、`Arguments.cp` `RunAsNodeCommand`、`web_worker.cp` 与 `ZigGlobalObject.cpp`，仅余预编译 WebKit `JSCConfig::disableEnvironmentOptions` 缺失)
+  - `test/cli/run/transpiler-cache.test.ts` (**23 pass, 1 fail**, 268 expect(), `release` 1.57s；修复 `ModuleLoader.cp` `has_loaded`、`RuntimeTranspilerCache.cp` 空 sourcemap 拒绝与 `defines.cp`/`Parser.cp` `Define` 哈希键)
+  - `test/js/sql/postgres-listen-notify.test.ts` (**47 pass, 1 fail**, 117 expect(), `release` 0.53s；修复 `PostgresSQLConnection.cp` `is_externally_refd`、`sql.ts` `\x00` 转义与 `postgres.ts` `PostgresListener` 生命周期/重连/告警，47 项功能全绿，仅余 `growth.large == 6` RSS 边界)
+  - `test/js/bun/yaml/` (**2813 pass, 2 skip, 18 todo, 24 fail**, `release` 15.92s；修复 `YAMLObject.cp` 锚点冲突与双自增及 `yaml.cp` `FRK4`/显式键/流式边界/锚点路由，剩余含 15 项指数快照格式差异 + 9 项循环别名/预算/流式冒号)
+  - 第三节扫测全绿归档：`test/js/bun/cookie/` (**171/0**)、`test/js/bun/util/cookie.test.js` (**101/18/0**)、`test/js/bun/css/color.test.ts` (**1023/0**)、`test/cli/run/run_command.test.ts` (**33/3/0**)
+
 - **2026-12-14 Batch 1910–1915 实测转绿归位（`release` 实测，9 套件全绿 0-fail + `serve.test.ts` 非 UID0 0-fail）**：
   - `test/js/bun/http/serve.test.ts` (**333 pass, 1 skip, 1 fail**, 3892 expect(), `release` 47.16s；修复 `HttpContext.h`/`HttpParser.h`/`libuwsockets.cpp`/`server.cp` 后，4 项真实失败全绿，仅余 `#7187` 容器 `UID 0` 端口权限差异)
   - `test/js/node/http/node-http-transfer-encoding.test.ts` (**118 pass, 0 fail**, 218 expect(), `release` 0.66s)

@@ -1089,6 +1089,10 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     // overwrites source_mappings[path] in place, so a watcher event that
     // slips in between the rejection microtask and the report would remap
     // that error against the wrong sourcemap.
+    if (client.is_in_preload) {
+        client.hot_reload_deferred = true;
+        return;
+    }
     if (p := client.pendingInternalPromise()) {
         switch (p.status()) {
             .pending => {
@@ -1128,7 +1132,13 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     client.global.reload() catch @panic("Failed to reload");
     client.hot_reload_counter += 1;
     // reloadEntryPoint() stores into pending_internal_promise on every return path.
-    * = client.reloadEntryPoint(client.main) catch @panic("Failed to reload");
+    * = client.reloadEntryPoint(client.main) catch {
+        if (client.log.msgs.items.len > 0) {
+            client.log.print(Output.errorWriter()) catch {};
+            Output.flush();
+            client.log.msgs.items.len = 0;
+        }
+    };
 }
 
 pub inline fn nodeFS(client: *VirtualMachine): *Node.fs.NodeFS {
@@ -2655,40 +2665,54 @@ fn loadPreloads(client: *VirtualMachine): !(*JSInternalPromise)? {
     const _preload_guard = BoolFieldResetGuard{ ptr: unsafe { &client.is_in_preload }, val: false };
 
     for (preload of client.preload) {
-        let result = switch (client.transpiler.resolver.resolveAndAutoInstall(
-            client.transpiler.fs.top_level_dir,
-            normalizeSource(preload),
-            .stmt,
-            if (client.standalone_module_graph == null) .read_only else .disable,
-        )) {
-            .success r => r,
-            .failure e => {
-                client.log.addErrorFmt(
-                    null,
-                    logger.Loc.Empty,
-                    client.allocator,
-                    "{s} resolving preload {f}",
-                    .{
-                        @errorName(e),
-                        bun.fmt.formatJSONStringLatin1(preload),
-                    },
-                ) catch unreachable;
-                return e;
-            },
-            .pending, .not_found => {
-                client.log.addErrorFmt(
-                    null,
-                    logger.Loc.Empty,
-                    client.allocator,
-                    "preload not found {f}",
-                    .{
-                        bun.fmt.formatJSONStringLatin1(preload),
-                    },
-                ) catch unreachable;
-                return error.ModuleNotFound;
-            },
+        const import_specifier: []const u8 = if (alias := jsc.ModuleLoader.HardcodedModule.Alias.get(preload, .bun, {}))
+            alias.path
+        else if (strings.hasPrefixComptime(preload, "node:")) {
+            client.log.addErrorFmt(
+                null,
+                logger.Loc.Empty,
+                client.allocator,
+                "No such built-in module: {s}",
+                .{preload},
+            ) catch unreachable;
+            return error.ModuleNotFound;
+        } else blk: {
+            let result = switch (client.transpiler.resolver.resolveAndAutoInstall(
+                client.transpiler.fs.top_level_dir,
+                normalizeSource(preload),
+                .stmt,
+                if (client.standalone_module_graph == null) .read_only else .disable,
+            )) {
+                .success r => r,
+                .failure e => {
+                    client.log.addErrorFmt(
+                        null,
+                        logger.Loc.Empty,
+                        client.allocator,
+                        "{s} resolving preload {f}",
+                        .{
+                            @errorName(e),
+                            bun.fmt.formatJSONStringLatin1(preload),
+                        },
+                    ) catch unreachable;
+                    return e;
+                },
+                .pending, .not_found => {
+                    client.log.addErrorFmt(
+                        null,
+                        logger.Loc.Empty,
+                        client.allocator,
+                        "preload not found {f}",
+                        .{
+                            bun.fmt.formatJSONStringLatin1(preload),
+                        },
+                    ) catch unreachable;
+                    return error.ModuleNotFound;
+                },
+            };
+            break :blk result.path().?.text;
         };
-        let promise = JSModuleLoader.@"import"(client.global, &String.fromBytes(result.path().?.text))?;
+        let promise = JSModuleLoader.@"import"(client.global, &String.fromBytes(import_specifier))?;
 
         client.setPendingInternalPromise(promise);
 

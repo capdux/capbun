@@ -231,7 +231,7 @@ pub const Stringifier = struct {
 pub fn init(allocator: std.mem.Allocator, global: *JSGlobalObject, space_value: JSValue) JSError!Stringifier {
             var prop_names: bun.StringHashMap(usize) = bun.StringHashMap(usize).init(allocator);
             _ = &prop_names;
-            _ = try prop_names.put("root", 0);
+            _ = try prop_names.put("root", 1);
             var used_anchor_names: bun.StringHashMap(void) = bun.StringHashMap(void).init(allocator);
             _ = &used_anchor_names;
             const unit_val: void = undefined;
@@ -321,7 +321,6 @@ const prop_name = (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or
                 }
                 if (self.prop_names.getEntry(utf8)) |name_entry| {
                     _ = &name_entry;
-                    name_entry.value_ptr.* = (name_entry.value_ptr.* + 1);
                     (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = try self.nextUniqueAnchor(name_entry.key_ptr.*, name_entry.value_ptr);
                 } else {
                     const owned = try self.allocator.dupe(u8, utf8);
@@ -329,7 +328,7 @@ const prop_name = (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or
                     return e; }
                     const name_entry = try self.prop_names.getOrPut(owned);
                     if ((!self.used_anchor_names.contains(owned))) {
-                        name_entry.value_ptr.* = 0;
+                        name_entry.value_ptr.* = 1;
                         _ = try self.used_anchor_names.put(owned, unit_val);
                         (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = 0;
                     } else {
@@ -1206,9 +1205,6 @@ pub fn isValidAnchorName(str: String) bool {
 }
 
 pub fn isReservedAnchorName(bytes: []const u8) bool {
-        if (std.mem.eql(u8, bytes, "root")) {
-            return true;
-        }
         const prefix_len: usize = (if ((std.mem.startsWith(u8, bytes, "item") and (bytes.len > 4))) 4 else (if ((std.mem.startsWith(u8, bytes, "value") and (bytes.len > 5))) 5 else return false));
         for (cp_iter_slice(bytes[prefix_len..])) |c| {
             _ = &c;

@@ -520,6 +520,10 @@ pub struct LiveWorkers {
         assert(_.vm == null);
 
         let transform_options = _.parent.transpiler.options.transform_options;
+        let empty_env_files: [0][]const u8 = undefined;
+        if (_.execArgv == null) {
+            transform_options.env_files = empty_env_files[0..0];
+        }
 
         if (exec_argv := _.execArgv) {
             let new_args: std.array_list.Managed(str_slice) = .initCapacity(bun.default_allocator, exec_argv.len)?;
@@ -645,6 +649,9 @@ pub struct LiveWorkers {
         }
 
         b.options.env.behavior = .load_all_without_inlining;
+        if (_.execArgv == null) {
+            b.options.env.disable_default_env_files = true;
+        }
         b.configureDefines() catch {
             // Fall through to spin() → shutdown() for full teardown under
             // the API lock (flushLogs runs JS). Set terminate so spin()

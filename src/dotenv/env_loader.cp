@@ -877,12 +877,33 @@ pub struct Loader {
             return;
         }
 
-        let file = dir.openFile(base, .{ .mode = .read_only }) catch e => {
+        let file: std.fs.File = if (comptime Environment.isPosix) brk_open: {
+            const base_z: [:0]const u8 = comptime (base ++ "\x00")[0..base.len :0];
+            const fd = switch (bun.sys.openat(bun.FD.fromStdDir(dir), base_z, bun.O.RDONLY | bun.O.NONBLOCK, 0)) {
+                .result res => res,
+                .err e => {
+                    const err_val = e.getErrno();
+                    if (err_val == .ISDIR || err_val == .NOENT) {
+                        @field(_, base) = logger.Source.initPathString(base, "");
+                        return;
+                    } else if (err_val == .BUSY || err_val == .ACCES || err_val == .NXIO) {
+                        if (!_.quiet) {
+                            Output.prettyErrorln("<r><red>{s}<r> error loading {s} file", .{ @tagName(err_val), base });
+                        }
+                        @field(_, base) = logger.Source.initPathString(base, "");
+                        return;
+                    } else {
+                        return bun.errnoToZigErr(err_val);
+                    }
+                },
+            };
+            break :brk_open fd.stdFile();
+        } else (dir.openFile(base, .{ .mode = .read_only }) catch e => {
             if (e == error.IsDir || e == error.FileNotFound) {
                 // prevent retrying
                 @field(_, base) = logger.Source.initPathString(base, "");
                 return;
-            } else if (e == error.Unexpected || e == error.FileBusy || e == error.DeviceBusy || e == error.AccessDenied) {
+            } else if (e == error.Unexpected || e == error.FileBusy || e == error.DeviceBusy || e == error.AccessDenied || e == error.NoDevice) {
                 if (!_.quiet) {
                     Output.prettyErrorln("<r><red>{s}<r> error loading {s} file", .{ @errorName(e), base });
                 }
@@ -893,7 +914,7 @@ pub struct Loader {
             } else {
                 return e;
             }
-        };
+        });
         const _file_guard = FileCloseGuard{ file: file };
 
         const end = brk: {
@@ -1322,6 +1343,9 @@ struct Parser {
         comptime expand: bool,
     )! {
         let count = map.map.count();
+        if (_.pos == 0 && _.src.len >= 3 && std.mem.eql(u8, _.src[0..3], "\xEF\xBB\xBF")) {
+            _.pos = 3;
+        }
         while (_.pos < _.src.len) {
             const maybe_key = _.parseKey(true);
             if (maybe_key == null) {

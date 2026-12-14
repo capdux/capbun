@@ -889,7 +889,7 @@ function validateChannel(channel: unknown): asserts channel is string {
     throw $ERR_INVALID_ARG_VALUE("channel", channel, "must be a non-empty string");
   }
   if (channel.includes("\0")) {
-    throw $ERR_INVALID_ARG_VALUE("channel", channel, "must not contain null bytes");
+    throw $ERR_INVALID_ARG_VALUE("channel", channel.replaceAll("\0", "\\x00"), "must not contain null bytes");
   }
   // PostgreSQL truncates longer identifiers, so notifications would arrive under a different name.
   if (Buffer.byteLength(channel) > 63) {

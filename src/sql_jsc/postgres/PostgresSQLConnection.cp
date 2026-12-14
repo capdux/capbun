@@ -405,7 +405,7 @@ pub struct DataReadGuard {
                 _.conn.globalObject.queueMicrotask(on_connect, &[JSValue.jsNull(), js_value]);
             }
         }
-        if (_.conn.status == .connected && !_.conn.hasQueryRunning() && _.conn.write_buffer.remaining().len == 0) {
+        if (_.conn.status == .connected && !_.conn.hasQueryRunning() && _.conn.write_buffer.remaining().len == 0 && !_.conn.is_externally_refd) {
             _.conn.poll_ref.unref(_.vm);
         } else if (_.conn.status == .connected) {
             _.conn.poll_ref.ref(_.vm);
@@ -536,6 +536,7 @@ pub enum ChannelBinding: u8 {
     hostname: []const u8 = "",
     port: u16 = 0,
     cancel_in_flight: bool = false,
+    is_externally_refd: bool = false,
     pending_cancels: u32 = 0,
     cancel_group: uws.SocketGroup = .{},
 
@@ -809,7 +810,9 @@ pub enum ChannelBinding: u8 {
                     js_value.ensureStillAlive();
                     _.globalObject.queueMicrotask(on_connect, &[JSValue.jsNull(), js_value]);
                 }
-                _.poll_ref.unref(_.vm);
+                if (!_.is_externally_refd) {
+                    _.poll_ref.unref(_.vm);
+                }
             },
             else => {},
         }
@@ -1494,13 +1497,17 @@ pub enum ChannelBinding: u8 {
     }
 
     pub fn doRef(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
+        _.is_externally_refd = true;
         _.poll_ref.ref(_.vm);
         _.updateHasPendingActivity();
         return JSValue.js_undefined;
     }
 
     pub fn doUnref(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
-        _.poll_ref.unref(_.vm);
+        _.is_externally_refd = false;
+        if (!_.hasQueryRunning() && _.write_buffer.remaining().len == 0) {
+            _.poll_ref.unref(_.vm);
+        }
         _.updateHasPendingActivity();
         return JSValue.js_undefined;
     }
@@ -1599,7 +1606,9 @@ pub enum ChannelBinding: u8 {
         if (!_.socket.isClosed()) {
             if (_.status == .failed) {
                 _.socket.fastShutdown();
-                _.poll_ref.unref(_.vm);
+                if (!_.is_externally_refd) {
+                    _.poll_ref.unref(_.vm);
+                }
             } else {
                 _.poll_ref.ref(_.vm);
                 _.socket.fastShutdown();
@@ -2934,7 +2943,7 @@ pub enum ChannelBinding: u8 {
 
     pub fn updateRef(*_)  {
         _.updateHasPendingActivity();
-        if (_.pending_activity_count.raw > 0) {
+        if (_.pending_activity_count.raw > 0 || _.is_externally_refd) {
             _.poll_ref.ref(_.vm);
         } else {
             _.poll_ref.unref(_.vm);

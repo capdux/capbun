@@ -505,6 +505,9 @@ pub fn load(self: *_Entry, file: std.fs.File, sourcemap_allocator: std.mem.Alloc
 else => @panic("Unexpected output encoding"),
 }));
             output_guard.armed = true;
+            if ((self.metadata.sourcemap_byte_length == 0)) {
+                return error.InvalidSourceMap;
+            }
             if ((self.metadata.sourcemap_byte_length > 0)) {
                 var sourcemap = OwnedSlice{ .slice = try sourcemap_allocator.alloc(u8, self.metadata.sourcemap_byte_length), .allocator = sourcemap_allocator };
                 _ = &sourcemap;
@@ -731,7 +734,7 @@ else => .{ .string = source_code },
             _ = try Entry.save(dir_guard.fd, bun.PathString.init(cache_file_path), input_byte_length, input_hash, features_hash, sourcemap, esm_record, output_code, exports_kind);
     }
 
-pub fn get(self: *RuntimeTranspilerCache, source: *const bun.logger.Source, parser_options: *const bun.js_parser.Parser.Options, used_jsx: bool) bool {
+pub fn get(self: *RuntimeTranspilerCache, source: *const bun.logger.Source, parser_options: *const bun.js_parser.Parser.Options, define: anytype, used_jsx: bool) bool {
             if (comptime (!bun.FeatureFlags.runtime_transpiler_cache)) {
                 return false;
             }
@@ -753,6 +756,7 @@ pub fn get(self: *RuntimeTranspilerCache, source: *const bun.logger.Source, pars
             var features_hasher = std.hash.Wyhash.init(seed);
             _ = &features_hasher;
             _ = parser_options.hashForRuntimeTranspiler((&features_hasher), used_jsx);
+            _ = define.hashForRuntimeTranspiler((&features_hasher));
             self.features_hash = features_hasher.final();
             self.entry = (blk_catch_2: { break :blk_catch_2 ((RuntimeTranspilerCache.fromFile(input_hash, self.features_hash.?, source.contents.len, self.sourcemap_allocator, self.output_code_allocator, self.esm_record_allocator)) catch |e| { _ = &e; _ = debug("get(\"{s}\") = {s}", .{ source.path.text, @errorName(e) });
             return false; }); });
@@ -780,7 +784,7 @@ pub fn put(self: *RuntimeTranspilerCache, output_code_bytes: []const u8, sourcem
             if (comptime (!bun.FeatureFlags.runtime_transpiler_cache)) {
                 _ = @compileError("RuntimeTranspilerCache is disabled");
             }
-            if (((self.input_hash == null) or RuntimeTranspilerCache.is_disabled)) {
+            if ((((self.input_hash == null) or RuntimeTranspilerCache.is_disabled) or (sourcemap.len == 0))) {
                 return;
             }
             _ = bun.assert((self.entry == null));

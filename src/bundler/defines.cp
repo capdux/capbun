@@ -521,6 +521,42 @@ pub struct Define {
         return define;
     }
 
+    pub fn hashForRuntimeTranspiler(hasher: *std.hash.Wyhash) {
+        if (_.identifiers.count() == 0 && _.dots.count() == 0 && !_.drop_debugger) {
+            return;
+        }
+        let acc: u64 = if (_.drop_debugger) 1 else 0;
+        let id_iter = _.identifiers.iterator();
+        while (entry := id_iter.next()) {
+            let h = std.hash.Wyhash.init(0);
+            h.update(entry.key_ptr.*);
+            h.update(std.mem.asBytes(&entry.value_ptr.flags));
+            if (name_ptr := entry.value_ptr.original_name_ptr) {
+                h.update(name_ptr[0..entry.value_ptr.original_name_len]);
+            }
+            const tag: u8 = @intFromEnum(std.meta.activeTag(entry.value_ptr.value));
+            h.update(std.mem.asBytes(&tag));
+            acc ^= h.final();
+        }
+        let dot_iter = _.dots.iterator();
+        while (entry := dot_iter.next()) {
+            let h = std.hash.Wyhash.init(0);
+            h.update(entry.key_ptr.*);
+            for (part of entry.value_ptr.*) {
+                for (p of part.parts) {
+                    h.update(p);
+                    h.update("\x00");
+                }
+                h.update(std.mem.asBytes(&part.data.flags));
+                if (name_ptr := part.data.original_name_ptr) {
+                    h.update(name_ptr[0..part.data.original_name_len]);
+                }
+            }
+            acc ^= h.final();
+        }
+        hasher.update(std.mem.asBytes(&acc));
+    }
+
     fn deinit(*_) {
         let diter = _.dots.valueIterator();
         while (key := diter.next()) _.allocator.free(key.*);

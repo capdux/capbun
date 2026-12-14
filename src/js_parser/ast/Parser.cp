@@ -409,7 +409,7 @@ pub struct Parser {
         if (comptime Environment.isNative && bun.FeatureFlags.runtime_transpiler_cache) {
             const runtime_transpiler_cache: (*bun.jsc.RuntimeTranspilerCache)? = p.options.features.runtime_transpiler_cache;
             if (cache := runtime_transpiler_cache) {
-                if (cache.get(p.source, &p.options, p.options.jsx.parse && (!p.source.path.isNodeModule() || p.source.path.isJSXFile()))) {
+                if (cache.get(p.source, &p.options, p.define, p.options.jsx.parse && (!p.source.path.isNodeModule() || p.source.path.isJSXFile()))) {
                     return js_ast.Result{
                         cached: undefined,
                     };

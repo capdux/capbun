@@ -489,6 +489,11 @@ pub fn startVM(self: *WebWorker) !void {
         _ = assert((self.vm == null));
         var transform_options = self.parent.transpiler.options.transform_options;
         _ = &transform_options;
+        var empty_env_files: [0][]const u8 = undefined;
+        _ = &empty_env_files;
+        if ((self.execArgv == null)) {
+            transform_options.env_files = empty_env_files[0..0];
+        }
         if (self.execArgv) |exec_argv| {
             _ = &exec_argv;
             var new_args: std.array_list.Managed(str_slice) = try .initCapacity(bun.default_allocator, exec_argv.len);
@@ -583,6 +588,9 @@ pub fn startVM(self: *WebWorker) !void {
             return;
         }
         b.options.env.behavior = .load_all_without_inlining;
+        if ((self.execArgv == null)) {
+            b.options.env.disable_default_env_files = true;
+        }
         if (b.configureDefines()) |_| {} else |__ce_9| { _ = &__ce_9; worker_vm.exit_handler.exit_code = 1;
         {
             _ = self.vm_lock.lock();

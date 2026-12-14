@@ -227,7 +227,6 @@ fn isValidAnchorName(str: String): bool {
 }
 
 fn isReservedAnchorName(bytes: []const u8): bool {
-    if (std.mem.eql(u8, bytes, "root")) return true;
     const prefix_len: usize = if (std.mem.startsWith(u8, bytes, "item") && bytes.len > 4) 4 else if (std.mem.startsWith(u8, bytes, "value") && bytes.len > 5) 5 else return false;
     for (c of bytes[prefix_len..]) {
         if (c < '0' || c > '9') return false;
@@ -253,7 +252,7 @@ pub struct Stringifier {
 
     static fn init(allocator: std.mem.Allocator, global: *JSGlobalObject, space_value: JSValue): JSError!Stringifier {
         let prop_names: bun.StringHashMap(usize) = bun.StringHashMap(usize).init(allocator);
-        prop_names.put("root", 0)?;
+        prop_names.put("root", 1)?;
         let used_anchor_names: bun.StringHashMap(void) = bun.StringHashMap(void).init(allocator);
         const unit_val: void = undefined;
         used_anchor_names.put("root", unit_val)?;
@@ -335,14 +334,13 @@ pub struct Stringifier {
                         return;
                     }
                     if (name_entry := _.prop_names.getEntry(utf8)) {
-                        name_entry.value_ptr.* += 1;
                         object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(name_entry.key_ptr.*, name_entry.value_ptr)?;
                     } else {
                         const owned = _.allocator.dupe(u8, utf8)?;
                         _.owned_anchor_names.append(_.allocator, owned) catch e => { _.allocator.free(owned); return e; };
                         const name_entry = _.prop_names.getOrPut(owned)?;
                         if (!_.used_anchor_names.contains(owned)) {
-                            name_entry.value_ptr.* = 0; _.used_anchor_names.put(owned, unit_val)?; object_entry.value_ptr.name.prop_value.counter = 0;
+                            name_entry.value_ptr.* = 1; _.used_anchor_names.put(owned, unit_val)?; object_entry.value_ptr.name.prop_value.counter = 0;
                         } else {
                             name_entry.value_ptr.* = 1; object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(owned, name_entry.value_ptr)?;
                         }

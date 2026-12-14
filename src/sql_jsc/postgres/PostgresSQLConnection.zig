@@ -522,7 +522,7 @@ pub fn __cp_deinit(self: *DataReadGuard) void {
                     _ = self.conn.globalObject.queueMicrotask(on_connect, (&.{ JSValue.jsNull(), js_value }));
                 }
             }
-            if ((((self.conn.status == .connected) and (!self.conn.hasQueryRunning())) and (self.conn.write_buffer.remaining().len == 0))) {
+            if (((((self.conn.status == .connected) and (!self.conn.hasQueryRunning())) and (self.conn.write_buffer.remaining().len == 0)) and (!self.conn.is_externally_refd))) {
                 _ = self.conn.poll_ref.unref(self.vm);
             } else {
                 if ((self.conn.status == .connected)) {
@@ -664,6 +664,7 @@ check_server_identity: jsc.Strong.Optional = .empty,
 hostname: []const u8 = "",
 port: u16 = 0,
 cancel_in_flight: bool = false,
+is_externally_refd: bool = false,
 pending_cancels: u32 = 0,
 cancel_group: uws.SocketGroup = .{},
 
@@ -940,7 +941,9 @@ if ((!self.flags.is_processing_data)) {
             _ = js_value.ensureStillAlive();
             _ = self.globalObject.queueMicrotask(on_connect, (&.{ JSValue.jsNull(), js_value }));
         }
-        _ = self.poll_ref.unref(self.vm);
+        if ((!self.is_externally_refd)) {
+            _ = self.poll_ref.unref(self.vm);
+        }
 },
 else => {
 
@@ -1663,13 +1666,17 @@ pub fn SocketHandler(comptime ssl: bool) type {
 }
 
 pub fn doRef(self: *PostgresSQLConnection, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
+        self.is_externally_refd = true;
         _ = self.poll_ref.ref(self.vm);
         _ = self.updateHasPendingActivity();
         return JSValue.js_undefined;
 }
 
 pub fn doUnref(self: *PostgresSQLConnection, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
-        _ = self.poll_ref.unref(self.vm);
+        self.is_externally_refd = false;
+        if (((!self.hasQueryRunning()) and (self.write_buffer.remaining().len == 0))) {
+            _ = self.poll_ref.unref(self.vm);
+        }
         _ = self.updateHasPendingActivity();
         return JSValue.js_undefined;
 }
@@ -1784,7 +1791,9 @@ pub fn refAndClose(self: *PostgresSQLConnection, js_reason: ?jsc.JSValue) void {
         if ((!self.socket.isClosed())) {
             if ((self.status == .failed)) {
                 _ = self.socket.fastShutdown();
-                _ = self.poll_ref.unref(self.vm);
+                if ((!self.is_externally_refd)) {
+                    _ = self.poll_ref.unref(self.vm);
+                }
             } else {
                 _ = self.poll_ref.ref(self.vm);
                 _ = self.socket.fastShutdown();
@@ -3237,7 +3246,7 @@ _ = @compileError("Unknown message type");
 
 pub fn updateRef(self: *PostgresSQLConnection) void {
         _ = self.updateHasPendingActivity();
-        if ((self.pending_activity_count.raw > 0)) {
+        if (((self.pending_activity_count.raw > 0) or self.is_externally_refd)) {
             _ = self.poll_ref.ref(self.vm);
         } else {
             _ = self.poll_ref.unref(self.vm);

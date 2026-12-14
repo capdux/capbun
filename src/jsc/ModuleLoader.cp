@@ -577,6 +577,10 @@ pub fn transpileSourceCode(
                     else
                         null;
 
+                if (is_main) {
+                    jsc_vm.has_loaded = true;
+                }
+
                 return ResolvedSource{
                     allocator: null,
                     source_code: switch (entry.output_code) {

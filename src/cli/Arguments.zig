@@ -672,7 +672,7 @@ else => 0,
         opts.main_fields = args.options("--main-fields");
         opts.env_files = args.options("--env-file");
         opts.extension_order = args.options("--extension-order");
-        if (args.flag("--no-env-file")) {
+        if ((args.flag("--no-env-file") or (cmd == .RunAsNodeCommand))) {
             opts.disable_default_env_files = true;
         }
         if (args.flag("--preserve-symlinks")) {
@@ -1569,12 +1569,6 @@ else => {
                 if ((elide_lines.len > 0)) {
                     ctx.bundler_options.elide_lines = (blk_catch_222: { break :blk_catch_222 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_222| { _ = &__ce_222; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
                     break :blk_catch_222 Global.exit(1); }); });
-                }
-            }
-            if (opts.define) |define| {
-                _ = &define;
-                if ((define.keys.len > 0)) {
-                    bun.jsc.RuntimeTranspilerCache.is_disabled = true;
                 }
             }
         }

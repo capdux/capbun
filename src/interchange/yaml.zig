@@ -1011,6 +1011,9 @@ pub fn setAnchor(self: *@This(), anchor_token: Token(enc)) MultipleAnchorsError!
                     if ((previous_anchor.line == anchor_token.line)) {
                         return error.MultipleAnchors;
                     }
+                    if ((self.has_mapping_anchor != null)) {
+                        return error.MultipleAnchors;
+                    }
                     self.has_mapping_anchor = previous_anchor;
                 }
                 self.has_anchor = anchor_token;
@@ -2316,9 +2319,11 @@ pub fn parseDocument(self: *@This()) ParseError!Document {
 
 },
 .document_end => {
-const document_end_line = self.token.line;
+var document_end_line = self.token.line;
+                _ = &document_end_line;
                 _ = try self.scan(.{});
                 while ((self.token.data == .document_end)) {
+                    document_end_line = self.token.line;
                     _ = try self.scan(.{});
                 }
                 if (((self.token.data != .eof) and (self.token.line == document_end_line))) {
@@ -2524,6 +2529,12 @@ return error.UnexpectedToken;
         }
 
 pub fn parseBlockSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr {
+                if (self.explicit_document_start_line) |explicit_document_start_line| {
+                    _ = &explicit_document_start_line;
+                    if ((self.token.line == explicit_document_start_line)) {
+                        return error.UnexpectedToken;
+                    }
+                }
                 const sequence_start = self.token.start;
                 const sequence_indent = self.token.indent;
                 const seq_expr = Expr.init(E.Array, E.Array{ .items = .{} }, sequence_start.loc());
@@ -2870,19 +2881,28 @@ const alias_start = self.token.start;
                         if (((self.context.get() == .flow_key) or opts.flow_value)) {
                             return copy;
                         }
-                        if (((alias_line != self.token.line) and (!opts.explicit_mapping_key))) {
-                            return error.MultilineImplicitKey;
-                        }
-                        if ((alias_tab_after_indent and ((self.context.get() == .block_out) or (self.context.get() == .block_in)))) {
-                            return error.TabIndentation;
-                        }
                         if (opts.current_mapping_indent) |current_mapping_indent| {
                             _ = &current_mapping_indent;
                             if ((current_mapping_indent == alias_indent)) {
                                 return copy;
                             }
                         }
-                        const map = try self.parseBlockMapping(copy, alias_start, alias_indent, alias_line, node_props.mappingAnchor());
+                        if (((alias_line != self.token.line) and (!opts.explicit_mapping_key))) {
+                            return error.MultilineImplicitKey;
+                        }
+                        if ((alias_tab_after_indent and ((self.context.get() == .block_out) or (self.context.get() == .block_in)))) {
+                            return error.TabIndentation;
+                        }
+                        const implicit_key_anchors = try node_props.implicitKeyAnchors(alias_line);
+                        if (implicit_key_anchors.key_anchor) |key_anchor| {
+                            _ = &key_anchor;
+                            _ = try self.anchors.put(key_anchor.slice(self.input), copy);
+                        }
+                        const map = try self.parseBlockMapping(copy, alias_start, alias_indent, alias_line, implicit_key_anchors.mapping_anchor);
+                        if (implicit_key_anchors.mapping_anchor) |mapping_anchor| {
+                            _ = &mapping_anchor;
+                            _ = try self.anchors.put(mapping_anchor.slice(self.input), map);
+                        }
                         return map;
                     }
                     node = copy;
@@ -2904,18 +2924,18 @@ const sequence_start = self.token.start;
                             node = seq;
                             break :node_sw;
                         }
-                        if (((sequence_line != self.token.line) and (!opts.explicit_mapping_key))) {
-                            return error.MultilineImplicitKey;
-                        }
-                        if ((sequence_tab_after_indent and ((self.context.get() == .block_out) or (self.context.get() == .block_in)))) {
-                            return error.TabIndentation;
-                        }
                         if (opts.current_mapping_indent) |current_mapping_indent| {
                             _ = &current_mapping_indent;
                             if ((current_mapping_indent == sequence_indent)) {
                                 node = seq;
                                 break :node_sw;
                             }
+                        }
+                        if (((sequence_line != self.token.line) and (!opts.explicit_mapping_key))) {
+                            return error.MultilineImplicitKey;
+                        }
+                        if ((sequence_tab_after_indent and ((self.context.get() == .block_out) or (self.context.get() == .block_in)))) {
+                            return error.TabIndentation;
                         }
                         const implicit_key_anchors = try node_props.implicitKeyAnchors(sequence_line);
                         if (implicit_key_anchors.key_anchor) |key_anchor| {
@@ -2971,18 +2991,18 @@ const mapping_start = self.token.start;
                             node = map;
                             break :node_sw;
                         }
-                        if (((mapping_line != self.token.line) and (!opts.explicit_mapping_key))) {
-                            return error.MultilineImplicitKey;
-                        }
-                        if ((mapping_tab_after_indent and ((self.context.get() == .block_out) or (self.context.get() == .block_in)))) {
-                            return error.TabIndentation;
-                        }
                         if (opts.current_mapping_indent) |current_mapping_indent| {
                             _ = &current_mapping_indent;
                             if ((current_mapping_indent == mapping_indent)) {
                                 node = map;
                                 break :node_sw;
                             }
+                        }
+                        if (((mapping_line != self.token.line) and (!opts.explicit_mapping_key))) {
+                            return error.MultilineImplicitKey;
+                        }
+                        if ((mapping_tab_after_indent and ((self.context.get() == .block_out) or (self.context.get() == .block_in)))) {
+                            return error.TabIndentation;
                         }
                         const implicit_key_anchors = try node_props.implicitKeyAnchors(mapping_line);
                         if (implicit_key_anchors.key_anchor) |key_anchor| {
@@ -2994,8 +3014,7 @@ const mapping_start = self.token.start;
                             _ = &mapping_anchor;
                             _ = try self.anchors.put(mapping_anchor.slice(self.input), parent_map);
                         }
-                        node = parent_map;
-                        break :node_sw;
+                        return parent_map;
                     }
                     node = map;
                     break :node_sw;
@@ -3053,9 +3072,7 @@ if (((self.context.get() == .flow_key) or opts.flow_value)) {
                         _ = &mapping_anchor;
                         _ = try self.anchors.put(mapping_anchor.slice(self.input), mapping);
                     }
-                    node_props.has_anchor = null;
-                    node = mapping;
-                    break :node_sw;
+                    return mapping;
 },
 .scalar => |scalar| {
 const scalar_start = self.token.start;
@@ -3270,10 +3287,10 @@ if (self.isSWhiteOrBCharOrEofAt(1)) {
                         return ctx.done();
                     }
                     switch (self.context.get()) {
-.block_out, .block_in, .flow_in => {
+.block_out, .block_in => {
 
 },
-.flow_key => {
+.flow_in, .flow_key => {
 switch (self.peek(1)) {
 ',', '[', ']', '{', '}' => {
 return ctx.done();
@@ -4676,7 +4693,7 @@ self.token = try self.scanPlainScalar(opts);
 .flow_in, .flow_key => {
 if (self.block_indents.get()) |block_indent| {
                     _ = &block_indent;
-                    if ((((!opts.outside_context) and (self.token.line != previous_token_line)) and self.token.indent.isLessThanOrEqual(block_indent))) {
+                    if ((((((!opts.outside_context) and (self.token.line != previous_token_line)) and self.token.indent.isLessThanOrEqual(block_indent)) and (self.token.data != .sequence_end)) and (self.token.data != .mapping_end))) {
                         return error.UnexpectedToken;
                     }
                 }

@@ -3061,3 +3061,9 @@
 - `packages/bun-uws/src/{App,HttpContext,HttpContextData,HttpParser}.h`, `src/uws_sys/libuwsockets.cpp`, `src/runtime/server/server.{cp,zig}`: 拦截 `pendingForceClose` 流水线请求、修正 TLS 预握手 `isIdle`/`active_connection_count` 计数、收窄前导 `\r\n` 与 `Proxy-Connection: close` 判定，`serve.test.ts` 非 UID0 项 0-fail（333/1/1），`node-http-transfer-encoding.test.ts` 118/118 0-fail。
 - `src/js/node/fs.ts`, `src/runtime/node/{node_fs,node_fs_binding}.{cp,zig}`: 修复 `fs.mkdir` 回调返回值、`readFile` 选项校验顺序、`cp`/`cpSync` 的 FIFO `O.NONBLOCK`、目录 `chmod` 越界、目标文件初始权限与 `NodeFS.cpErrorToJS`，`cp.test.ts` (47/5/0)、`fs-mkdir`+`fs-path-length` (67/28/0) 全部 0-fail。
 - `src/sql_jsc/postgres/{PostgresSQLConnection,PostgresRequest}.{cp,zig}`, `src/sql/postgres/protocol/{FieldMessage,ErrorResponse,NoticeResponse,CommandComplete,ParameterStatus,NotificationResponse,DataRow}.{cp,zig}`: 修复握手总超时、未知 auth 报错、未知消息跳过长度与全协议帧边界校验，`postgres-{duplicate-auth-request,multi-statement-fields,frame-boundary}` 全部 0-fail。
+
+## 2026-12-14 Batch 1916–1925
+- `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`, `src/js/bun/sql.ts`, `src/js/internal/sql/postgres.ts`: 修复 `is_externally_refd`、`channel` `\x00` 转义与 `PostgresListener` 生命周期，`postgres-listen-notify.test.ts` 47/48 收敛。
+- `src/dotenv/env_loader.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/jsc/web_worker.{cp,zig}`, `src/jsc/bindings/ZigGlobalObject.cpp`, `src/resolver/resolver.{cp,zig}`: 修复 `env.test.ts`（107/2/2/1）与 `tsconfig-override.test.ts`（8/0）。
+- `src/jsc/{VirtualMachine,ModuleLoader,RuntimeTranspilerCache}.{cp,zig}`, `src/bundler/defines.{cp,zig}`, `src/js_parser/ast/Parser.{cp,zig}`: 修复 `preload-test.test.js`（8/3/0）与 `transpiler-cache.test.ts`（23/1）。
+- `src/runtime/api/YAMLObject.{cp,zig}`, `src/interchange/yaml.{cp,zig}`: 修复 `stringify` `"root"` 冲突与计数器双自增及 11 项 YAML 解析缺陷，`test/js/bun/yaml/` 收敛至 2813/2857。

@@ -601,6 +601,9 @@ else => @compileError("unreachable"),
                 _ = dumpSourceString(jsc_vm, specifier, (entry.*).output_code.byteSlice());
             }
             const module_info: ?*analyze_transpiled_module.ModuleInfoDeserialized = (if (((jsc_vm.useIsolationSourceProviderCache() and ((entry.*).metadata.module_type != .cjs)) and ((entry.*).esm_record.len > 0))) analyze_transpiled_module.ModuleInfoDeserialized.createFromCachedRecord((entry.*).esm_record, bun.default_allocator) else null);
+            if (is_main) {
+                jsc_vm.has_loaded = true;
+            }
             return ResolvedSource{ .allocator = null, .source_code = (switch ((entry.*).output_code) {
 .string => (entry.*).output_code.string,
 .utf8 => brk: {

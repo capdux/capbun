@@ -370,6 +370,51 @@ pub fn init(allocator: std.mem.Allocator, _user_defines: ?UserDefines, string_de
             return define;
     }
 
+pub fn hashForRuntimeTranspiler(self: Define, hasher: *std.hash.Wyhash) void {
+            if ((((self.identifiers.count() == 0) and (self.dots.count() == 0)) and (!self.drop_debugger))) {
+                return;
+            }
+            var acc: u64 = (if (self.drop_debugger) 1 else 0);
+            _ = &acc;
+            var id_iter = self.identifiers.iterator();
+            _ = &id_iter;
+            while (id_iter.next()) |entry| {
+                var h = std.hash.Wyhash.init(0);
+                _ = &h;
+                _ = h.update(entry.key_ptr.*);
+                _ = h.update(std.mem.asBytes((&entry.value_ptr.flags)));
+                if (entry.value_ptr.original_name_ptr) |name_ptr| {
+                    _ = &name_ptr;
+                    _ = h.update(name_ptr[0..entry.value_ptr.original_name_len]);
+                }
+                const tag: u8 = @intFromEnum(std.meta.activeTag((if (@typeInfo(@TypeOf(entry.value_ptr)) == .@"enum") @intFromEnum(entry.value_ptr) else entry.value_ptr.value)));
+                _ = h.update(std.mem.asBytes((&tag)));
+                acc = (acc ^ h.final());
+            }
+            var dot_iter = self.dots.iterator();
+            _ = &dot_iter;
+            while (dot_iter.next()) |entry| {
+                var h = std.hash.Wyhash.init(0);
+                _ = &h;
+                _ = h.update(entry.key_ptr.*);
+                for (cp_iter_slice(entry.value_ptr.*)) |part| {
+                    _ = &part;
+                    for (cp_iter_slice(part.parts)) |p| {
+                        _ = &p;
+                        _ = h.update(p);
+                        _ = h.update("\x00");
+                    }
+                    _ = h.update(std.mem.asBytes((&part.data.flags)));
+                    if (part.data.original_name_ptr) |name_ptr| {
+                        _ = &name_ptr;
+                        _ = h.update(name_ptr[0..part.data.original_name_len]);
+                    }
+                }
+                acc = (acc ^ h.final());
+            }
+            _ = hasher.update(std.mem.asBytes((&acc)));
+    }
+
 pub fn deinit(self: *Define) void {
             var diter = self.dots.valueIterator();
             _ = &diter;
@@ -427,8 +472,8 @@ const slice = el.items.slice();
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_5 = slice.len;
-            while (i < __end_5) : (i += 1) {
+            const __end_7 = slice.len;
+            while (i < __end_7) : (i += 1) {
                 items[cp_cast_int(usize, i)] = js_ast.Expr{ .loc = logger.Loc.Empty, .data = try cloneDefineExprData((&slice[@as(usize, @intCast(i))].data), allocator, stack_check) };
             }
         }
@@ -442,8 +487,8 @@ const slice = el.properties.slice();
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_6 = slice.len;
-            while (i < __end_6) : (i += 1) {
+            const __end_8 = slice.len;
+            while (i < __end_8) : (i += 1) {
                 var prop = slice[@as(usize, @intCast(i))];
                 _ = &prop;
                 if (prop.key) |k| {

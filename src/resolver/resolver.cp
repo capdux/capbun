@@ -4629,7 +4629,7 @@ pub struct Resolver {
                     if (e == error.ENOENT || e == error.FileNotFound) {
                         r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot find tsconfig file {f}", .{bun.fmt.QuotedFormatter{ .text = pretty }}) catch {};
                     } else if (e != error.ParseErrorAlreadyLogged && e != error.IsDir && e != error.EISDIR) {
-                        r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read file {f}: {s}", .{ bun.fmt.QuotedFormatter{ .text = pretty }, @errorName(e) }) catch {};
+                        r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read file {f}: {s}", .{ bun.fmt.QuotedFormatter{ .text = pretty }, if (e == error.NameTooLong) "ENAMETOOLONG" else @errorName(e) }) catch {};
                     }
                     break :brk null;
                 };
