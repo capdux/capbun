@@ -1372,6 +1372,13 @@ this_reporter.summary().fail = (this_reporter.summary().fail + 1);
                 _ = Output.flush();
                 _ = this_reporter.writeJUnitReportIfNeeded();
                 _ = this_reporter.writeTimingsIfNeeded((this_reporter.jest.test_options.shard != null));
+                if (TestCommand.shouldDrainEventLoop(this_reporter.jest.has_node_test)) {
+                    const vm = jsc.VirtualMachine.get();
+                    vm.exit_handler.exit_code = 1;
+                    _ = vm.runWithAPILock(jsc.VirtualMachine, vm, TestCommand.drainEventLoopAndExitHooks);
+                    vm.is_shutting_down = true;
+                    _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+                }
                 _ = Global.exit(1);
             }
 },
@@ -2359,14 +2366,22 @@ else => {
                     vm.exit_handler.exit_code = 1;
                 }
             }
-            if (bun.getenvZ("BUN_TEST_DRAIN_EVENT_LOOP")) |val| {
-                _ = &val;
-                if (((val.len > 0) and (!bun.strings.eqlComptime(val, "0")))) {
-                    _ = vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
-                }
+            if (shouldDrainEventLoop(reporter.jest.has_node_test)) {
+                _ = vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
             }
             vm.is_shutting_down = true;
             _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+    }
+
+pub fn shouldDrainEventLoop(has_node_test: bool) bool {
+            if (has_node_test) {
+                return true;
+            }
+            if (bun.getenvZ("BUN_TEST_DRAIN_EVENT_LOOP")) |val| {
+                _ = &val;
+                return ((val.len > 0) and (!bun.strings.eqlComptime(val, "0")));
+            }
+            return false;
     }
 
 pub fn drainEventLoopAndExitHooks(vm: *jsc.VirtualMachine) void {
@@ -2460,6 +2475,9 @@ _ = vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJ
                         _ = reporter.writeTimingsIfNeeded((reporter.jest.test_options.shard != null));
                     }
                     vm.exit_handler.exit_code = 1;
+                    if (shouldDrainEventLoop(reporter.jest.has_node_test)) {
+                        _ = vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
+                    }
                     vm.is_shutting_down = true;
                     _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                 }

@@ -50,7 +50,7 @@ pub struct ReleaseGuard<T> {
 
 const callback_fields = [
     "onOpen", "onClose", "onData", "onWritable", "onTimeout", "onConnectError",
-    "onEnd", "onError", "onHandshake", "onSession", "onServerName",
+    "onEnd", "onError", "onHandshake", "onSession", "onServerName", "onAlpnCallback",
 ];
 
 pub struct HandlersScope {
@@ -83,6 +83,7 @@ pub struct HandlersScope {
     onHandshake: jsc.JSValue = .zero,
     onSession: jsc.JSValue = .zero,
     onServerName: jsc.JSValue = .zero,
+    onAlpnCallback: jsc.JSValue = .zero,
 
     binary_type: BinaryType = .Buffer,
 
@@ -256,6 +257,7 @@ pub struct HandlersScope {
         _.onHandshake.unprotect();
         _.onSession.unprotect();
         _.onServerName.unprotect();
+        _.onAlpnCallback.unprotect();
     }
 
     fn withAsyncContextIfNeeded(_: *Handlers, globalObject: *jsc.JSGlobalObject) {
@@ -282,6 +284,7 @@ pub struct HandlersScope {
         _.onHandshake.protect();
         _.onSession.protect();
         _.onServerName.protect();
+        _.onAlpnCallback.protect();
     }
 }
 

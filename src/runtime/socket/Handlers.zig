@@ -157,6 +157,7 @@ onError: jsc.JSValue = .zero,
 onHandshake: jsc.JSValue = .zero,
 onSession: jsc.JSValue = .zero,
 onServerName: jsc.JSValue = .zero,
+onAlpnCallback: jsc.JSValue = .zero,
 binary_type: BinaryType = .Buffer,
 vm: *jsc.VirtualMachine,
 globalObject: *jsc.JSGlobalObject,
@@ -320,6 +321,7 @@ pub fn unprotect(self: *Handlers) void {
         _ = self.onHandshake.unprotect();
         _ = self.onSession.unprotect();
         _ = self.onServerName.unprotect();
+        _ = self.onAlpnCallback.unprotect();
 }
 
 pub fn withAsyncContextIfNeeded(self: *Handlers, globalObject: *jsc.JSGlobalObject) void {
@@ -346,6 +348,7 @@ pub fn protect(self: *Handlers) void {
         _ = self.onHandshake.protect();
         _ = self.onSession.protect();
         _ = self.onServerName.protect();
+        _ = self.onAlpnCallback.protect();
 }
 pub const Scope = HandlersScope;
 pub const SocketConfig = struct {
@@ -513,4 +516,4 @@ const strings = bun.strings;
 const uws = bun.uws;
 const Listener = bun.api.Listener;
 const jsc = bun.jsc;
-const callback_fields = .{ "onOpen", "onClose", "onData", "onWritable", "onTimeout", "onConnectError", "onEnd", "onError", "onHandshake", "onSession", "onServerName" };
+const callback_fields = .{ "onOpen", "onClose", "onData", "onWritable", "onTimeout", "onConnectError", "onEnd", "onError", "onHandshake", "onSession", "onServerName", "onAlpnCallback" };

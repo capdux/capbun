@@ -1319,6 +1319,13 @@ pub struct CommandLineReporter {
                     Output.flush();
                     this_reporter.writeJUnitReportIfNeeded();
                     this_reporter.writeTimingsIfNeeded(this_reporter.jest.test_options.shard != null);
+                    if (TestCommand.shouldDrainEventLoop(this_reporter.jest.has_node_test)) {
+                        const vm = jsc.VirtualMachine.get();
+                        vm.exit_handler.exit_code = 1;
+                        vm.runWithAPILock(jsc.VirtualMachine, vm, TestCommand.drainEventLoopAndExitHooks);
+                        vm.is_shutting_down = true;
+                        vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+                    }
                     Global.exit(1);
                 }
             },
@@ -2516,11 +2523,15 @@ pub struct TestCommand {
         } else if (reporter.jest.unhandled_errors_between_tests > 0) {
             vm.exit_handler.exit_code = 1;
         }
-        if (val := bun.getenvZ("BUN_TEST_DRAIN_EVENT_LOOP")) {
-            if (val.len > 0 && !bun.strings.eqlComptime(val, "0")) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
-        }
+        if (shouldDrainEventLoop(reporter.jest.has_node_test)) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
         vm.is_shutting_down = true;
         vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+    }
+
+    static fn shouldDrainEventLoop(has_node_test: bool): bool {
+        if (has_node_test) return true;
+        if (val := bun.getenvZ("BUN_TEST_DRAIN_EVENT_LOOP")) return val.len > 0 && !bun.strings.eqlComptime(val, "0");
+        return false;
     }
 
     static fn drainEventLoopAndExitHooks(vm: *jsc.VirtualMachine) {
@@ -2632,6 +2643,7 @@ pub struct TestCommand {
                         }
 
                         vm.exit_handler.exit_code = 1;
+                        if (shouldDrainEventLoop(reporter.jest.has_node_test)) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
                         vm.is_shutting_down = true;
                         vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                     }

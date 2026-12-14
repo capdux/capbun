@@ -25,6 +25,7 @@ export const Handlers = b.dictionary(
     connectError: { type: b.RawAny, internalName: "onConnectError" },
     timeout: { type: b.RawAny, internalName: "onTimeout" },
     serverName: { type: b.RawAny, internalName: "onServerName" },
+    alpnCallback: { type: b.RawAny, internalName: "onAlpnCallback" },
     binaryType: {
       type: BinaryType,
       default: "buffer",

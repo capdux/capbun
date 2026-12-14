@@ -237,6 +237,7 @@ pub const TestRunner = struct {
     test_options: *const bun.cli.Command.TestOptions = undefined,
     filter_regex: ?*RegularExpression,
     unhandled_errors_between_tests: u32 = 0,
+    has_node_test: bool = false,
     summary: JestSummary = JestSummary{  },
     bun_test_root: bun_test.BunTestRoot,
 
@@ -317,6 +318,7 @@ pub fn createTestModule(globalObject: *JSGlobalObject) bun.JSError!JSValue {
             _ = module.put(globalObject, ZigString.static("afterEach"), jsc.JSFunction.create(globalObject, "afterEach", bun_test.js_fns.genericHook(.afterEach).hookFn, 1, .{}));
             _ = module.put(globalObject, ZigString.static("onTestFinished"), jsc.JSFunction.create(globalObject, "onTestFinished", bun_test.js_fns.genericHook(.onTestFinished).hookFn, 1, .{}));
             _ = module.put(globalObject, ZigString.static("setDefaultTimeout"), jsc.JSFunction.create(globalObject, "setDefaultTimeout", jsSetDefaultTimeout, 1, .{}));
+            _ = module.put(globalObject, ZigString.static("markNodeTest"), jsc.JSFunction.create(globalObject, "markNodeTest", jsMarkNodeTest, 0, .{}));
             _ = module.put(globalObject, ZigString.static("expect"), Expect.js.getConstructor(globalObject));
             _ = module.put(globalObject, ZigString.static("expectTypeOf"), ExpectTypeOf.js.getConstructor(globalObject));
             _ = createMockObjects(globalObject, module);
@@ -412,6 +414,16 @@ pub fn jsSetDefaultTimeout(globalObject: *JSGlobalObject, callframe: *CallFrame)
             if (Jest.runner) |test_runner| {
                 _ = &test_runner;
                 test_runner.default_timeout_override = timeout_ms;
+            }
+            return JSValue.js_undefined;
+    }
+
+pub fn jsMarkNodeTest(globalObject: *JSGlobalObject, _: *CallFrame) bun.JSError!JSValue {
+            if (Jest.runner) |test_runner| {
+                _ = &test_runner;
+                if ((globalObject.bunVM().worker == null)) {
+                    test_runner.has_node_test = true;
+                }
             }
             return JSValue.js_undefined;
     }

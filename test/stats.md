@@ -24,6 +24,11 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1944–1946 实测转绿归位（`release` 实测，`bun-test.test.ts` / `tls-fatal-error-closes.test.ts` / `tcp-server.test.ts` 3 大核心套件全部 0-fail 收官）**：
+  - `test/cli/test/bun-test.test.ts` (**108 pass, 1 skip, 6 todo, 0 fail**, 2 snapshots, 257 expect(), `release` 8.39s；`jest.cp`/`test.ts`/`test_command.cp` 补齐 `mock.fn` 与 `has_node_test` 事件循环排空及 `--bail` 退出钩子)
+  - `test/js/bun/net/tls-fatal-error-closes.test.ts` (**38 pass, 0 fail**, 40 expect(), `release` 0.34s；`UpgradedDuplex.cp` `isShutdown()` 回退 `_.closed`，`net.ts` `ServerHandlers.error` 与 `SocketHandlers2.error` 泛化 `ERR_SSL_*` 清理 `kPendingError`)
+  - `test/js/bun/net/tcp-server.test.ts` (**11 pass, 0 fail**, 525 expect(), `release` 0.24s；`SocketConfig.bindv2.ts`/`Handlers.cp`/`Listener.cp` 接通 `socket.alpnCallback`，`openssl.c` `BIO_s_custom_write` 拦截 `ssl_close_pending` 与 `ssl_finish_pending_close()` 禁止二次触发 `SSL_do_handshake`)
+
 - **2026-12-14 Batch 1936–1943 实测转绿归位（`release` 实测，`parallel.test.ts` / `transpiler-cache.test.ts` / `unsafe.test.js` / `inspect.test.js` / `sliceAnsi-fuzz.test.ts` / `filesystem_router.test.ts` / `s3-moved-store.test.ts` 全部 0-fail + `tls-fatal-error-closes.test.ts` 32/38 + `mock-module.test.ts` 26/30）**：
   - `test/cli/test/parallel.test.ts` (**46 pass, 1 skip, 0 fail**, 1 snapshot, `release`；`Coordinator.cp` `abort_signal` 130/143 + `Interrupted` + `reapWorker` PGID `SIGTERM`，`test_command.cp` 串行 `--coverage-reporter=lcov` `opts.fractions.failing`，`runner.cp` 每文件即时 flush JUnit fragment)
   - `test/cli/run/transpiler-cache.test.ts` (**24 pass, 0 fail**, 272 expect(), `release` 1.87s；`analyze_jsc.cp` 校验 `StringID` 越界 + 测试对齐 Zig/CP 序列化布局)

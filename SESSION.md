@@ -1739,3 +1739,6 @@
   - **用户指令 <-> 主智能体回应审计**：看门狗重启后按要求重开双路 `research` 子智能体（`Batch 1938R`–`1943R`）并行定位 `bun/util`、`net`、`parallel`/`bun-test`、`coverage`/`transpiler-cache` 与 `yaml`；检查 `agy-comm.service` active，心跳正常，`unacked` 为 `[]`。
   - **7 个测试文件新近 0-fail 收官**：`parallel.test.ts`（46/1/0）、`transpiler-cache.test.ts`（24/0）、`inspect.test.js` + `sliceAnsi-fuzz.test.ts` + `filesystem_router.test.ts`（200/2/0）、`unsafe.test.js`（0 fail）、`s3-moved-store.test.ts`（3/0）。
   - **TLS 与 Mock 大幅收敛**：`tls-fatal-error-closes.test.ts` 从 8/30 收敛至 **32 pass, 6 fail**（10.26s）；`mock-module.test.ts` 消除挂起死循环并收敛至 **26 pass, 1 todo, 3 fail**（0.16s）；`tcp-server.test.ts` `serverName` `stop(true)` 转绿（10/1）。
+- **[2026-12-14 22:30] Batch 1944–1946 里程碑（`bun-test` 108/0 + `tls-fatal-error-closes` 38/0 + `tcp-server` 11/0 三大套件全绿收官）**：
+  - **用户指令 <-> 主智能体回应审计**：完成 `Batch 1944R`、`1945R` 排查并一次性修复合入；`agy-comm.service` `unacked` 为 `[]`。
+  - **三套件全绿 0-fail**：`bun-test.test.ts`（108/1/6/0，8.39s）、`tls-fatal-error-closes.test.ts`（38/0，0.34s）、`tcp-server.test.ts`（11/0，0.24s）。

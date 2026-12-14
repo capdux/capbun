@@ -397,7 +397,7 @@ static int BIO_s_custom_write(BIO *bio, const char *data, int length) {
 
   struct us_socket_t *s = loop_ssl_data->ssl_socket;
   BIO_clear_retry_flags(bio);
-  if (us_socket_is_closed(s) || us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN) {
+  if (us_socket_is_closed(s) || us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN || s->ssl_close_pending) {
     return -1;
   }
   if (s->ssl_has_spill) {
@@ -1579,6 +1579,16 @@ static unsigned long ssl_peek_protocol_error(void) {
   return ERR_peek_error();
 }
 
+static void ssl_finish_pending_close(struct us_socket_t *s) {
+  s->ssl_close_pending = 0;
+  s->ssl_fatal_error = 1;
+  if (s->ssl_handshake_state == HANDSHAKE_PENDING) {
+    ssl_trigger_handshake_econnreset(s);
+    if (ssl_gone(s)) return;
+  }
+  us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+}
+
 static void ssl_dispatch_protocol_error(struct us_socket_t *s, unsigned long ssl_err) {
   char msg[256];
   char code[128];
@@ -1742,8 +1752,7 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     return;
   }
   if (s->ssl_close_pending && s->ssl_io_depth == 0) {
-    s->ssl_close_pending = 0;
-    ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+    ssl_finish_pending_close(s);
     return;
   }
   if (ssl_gone(s)) return;
@@ -1844,8 +1853,7 @@ struct us_socket_t *us_internal_ssl_on_end(struct us_socket_t *s) {
         return NULL;
       }
       if (s->ssl_close_pending && s->ssl_io_depth == 0) {
-        s->ssl_close_pending = 0;
-        ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+        ssl_finish_pending_close(s);
         return NULL;
       }
       if (ssl_gone(s)) return NULL;
@@ -1943,8 +1951,7 @@ restart:
       return NULL;
     }
     if (s->ssl_close_pending && s->ssl_io_depth == 0) {
-      s->ssl_close_pending = 0;
-      ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+      ssl_finish_pending_close(s);
       return NULL;
     }
     if (ssl_gone(s)) return NULL;

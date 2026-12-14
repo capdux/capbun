@@ -523,7 +523,7 @@ pub fn isShutdown(self: *UpgradedDuplex) bool {
             _ = &wrapper;
             return wrapper.isShutdown();
         }
-        return true;
+        return self.closed;
 }
 
 pub fn isClosed(self: *UpgradedDuplex) bool {

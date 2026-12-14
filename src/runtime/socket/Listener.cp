@@ -534,6 +534,9 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
                 }
             }
         }
+        if (!this_ptr.strong_alpn_callback.has() && this_ptr.handlers.onAlpnCallback != .zero) {
+            this_ptr.strong_alpn_callback = .create(this_ptr.handlers.onAlpnCallback, globalObject);
+        }
         if (reused_ctx != null) { this_ptr.secure_ctx = reused_ctx; } else {
             let create_err: uws.create_bun_socket_error_t = .none;
             const created_ctx = ssl_cfg.asUSockets().createSSLContext(&create_err) ??

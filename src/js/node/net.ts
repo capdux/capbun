@@ -356,7 +356,8 @@ const SocketHandlers: SocketHandler = {
         error.code = `ERR_SSL_${reason}`;
       }
     }
-    if (error?.code === "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED" && !self.secureConnecting) {
+    if (typeof error?.code === "string" && error.code.startsWith("ERR_SSL_") && !self.secureConnecting) {
+      self._hadError = true;
       self.emit("error", error);
       if (!self.destroyed) process.nextTick(destroyNT, self);
       return;
@@ -737,12 +738,19 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     if (!data) return;
 
     if (data._hadError) return;
-    data._hadError = true;
+    if (error?.code === "EPROTO" && error?.syscall === "ssl" && typeof error?.message === "string") {
+      const colonIdx = error.message.lastIndexOf(":");
+      const reason = colonIdx !== -1 ? error.message.slice(colonIdx + 1) : "";
+      if (reason.length > 0 && !reason.includes(" ")) {
+        error.code = `ERR_SSL_${reason}`;
+      }
+    }
     const bunTLS = data[bunTlsSymbol];
 
     if (typeof bunTLS === "function") {
       // Destroy socket if error happened before handshake's finish
       if (!data._secureEstablished) {
+        data._hadError = true;
         if (data.isServer) {
           data.server?.emit("tlsClientError", error, data);
           data.destroy();
@@ -754,6 +762,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
         data._rejectUnauthorized &&
         /peer did not return a certificate/.test(error?.message)
       ) {
+        data._hadError = true;
         // Ignore server's authorization errors
         data.destroy();
       } else {
@@ -985,7 +994,8 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
         error.code = `ERR_SSL_${reason}`;
       }
     }
-    if (error?.code === "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED" && !self.secureConnecting) {
+    if (typeof error?.code === "string" && error.code.startsWith("ERR_SSL_") && !self.secureConnecting) {
+      self._hadError = true;
       self.emit("error", error);
       if (!self.destroyed) process.nextTick(destroyNT, self);
       return;

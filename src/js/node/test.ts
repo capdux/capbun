@@ -15,6 +15,9 @@ function run() {
 function mock() {
   throwNotImplemented("mock()", 5090, "Use `bun:test` in the interim.");
 }
+mock.fn = function fn(...args: unknown[]) {
+  return jest(Bun.main).mock(...args);
+};
 
 function fileSnapshot(_value: unknown, _path: string, _options: { serializers?: Function[] } = kEmptyObject) {
   throwNotImplemented("fileSnapshot()", 5090, "Use `bun:test` in the interim.");
@@ -191,7 +194,9 @@ class TestContext {
 }
 
 function bunTest() {
-  return jest(Bun.main);
+  const bt = jest(Bun.main);
+  bt.markNodeTest?.();
+  return bt;
 }
 
 let ctx: TestContext | undefined = undefined;

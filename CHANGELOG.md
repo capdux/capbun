@@ -3084,3 +3084,8 @@
 - `src/cli/test/parallel/Coordinator.{cp,zig}`, `src/cli/test/parallel/runner.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/bundler_jsc/analyze_jsc.{cp,zig}`, `test/cli/run/transpiler-cache.test.ts`: `parallel.test.ts`（46/1/0）与 `transpiler-cache.test.ts`（24/0）**0-fail**。
 - `packages/bun-usockets/src/{internal/internal.h,context.c,crypto/openssl.c}`, `src/runtime/socket/{socket,ssl_wrapper,uws_dispatch,UpgradedDuplex}.{cp,zig}`, `src/http_jsc/websocket_client/WebSocketProxyTunnel.{cp,zig}`, `src/runtime/valkey_jsc/js_valkey.{cp,zig}`, `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`, `src/sql_jsc/mysql/JSMySQLConnection.{cp,zig}`, `src/js/node/{_http_server,net,tls}.ts`: `tls-fatal-error-closes.test.ts` 收敛至 **32/38**，`tcp-server.test.ts` `serverName` `stop(true)` 通过。
 - `src/jsc/bindings/{BunPlugin,ModuleLoader}.cpp`: 修复 `mock.module()` pending promise 死循环、`JSModuleNamespaceObject` 遍历与 `%` 非法 UTF-8 崩溃，`mock-module.test.ts` 收敛至 **26/30**。
+
+## 2026-12-14 Batch 1944–1946
+- `src/test_runner/jest.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/js/node/test.ts`: 补齐 `node:test` `mock.fn` 与主线程 `has_node_test` 事件循环排空及 `--bail` 退出钩子，`bun-test.test.ts` **108/1/6/0**。
+- `src/runtime/socket/UpgradedDuplex.{cp,zig}`, `src/js/node/net.ts`: `isShutdown()` 回退 `_.closed`，修复 `ServerHandlers.error` `_hadError` 时序与 `SocketHandlers2.error` `ERR_SSL_*` 清理，`tls-fatal-error-closes.test.ts` **38/38 0-fail**。
+- `src/runtime/socket/SocketConfig.bindv2.ts`, `src/runtime/socket/{Handlers,Listener}.{cp,zig}`, `packages/bun-usockets/src/crypto/openssl.c`: 接通 `socket.alpnCallback`，`BIO_s_custom_write` 拦截 `ssl_close_pending` 与 `ssl_finish_pending_close()` 阻断 `ServerHello`，`tcp-server.test.ts` **11/11 0-fail**。
