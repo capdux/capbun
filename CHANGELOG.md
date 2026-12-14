@@ -3047,3 +3047,8 @@
 - `src/jsc/ModuleLoader.{cp,zig}`, `src/jsc/bindings/BunProcess.cpp`: 实现 `#29587` 按内容哈希持久化解包嵌入式 `.node`（`.bun-<hex>.<ext>`），`bundle .node files` 10/10 PASS。
 - `test/bundler/bundler_compile.test.ts`: 修正 `compile/CanRequireLocalPackages` 对 `process.cwd()` 的版本解析，全量 85/85 0-fail PASS。
 - `test/stats.md`: 归位 `bun-build-api` (89/89)、`bundler_compile` (85/85)、`websocket` (99/99)、`spawn-stdin-readable-stream` (52/52)、`spawn-stdio-syscall-error` (17/17)、`spawnSync` (19/19) 及 `napi` (204/227)。
+
+## 2026-12-14 Batch 1885–1905
+- `src/sql/shared/ConnectionFlags.{cp,zig}`, `src/sql/postgres/protocol/CopyData.{cp,zig}`, `src/sql_jsc/postgres/{PostgresSQLConnection,PostgresSQLQuery,PostgresRequest}.{cp,zig}`, `src/runtime/api/sql.classes.ts`, `src/js/internal/sql/postgres.ts`: 实现 `StagingWriter` + `is_writing` 序列化隔离、`CopyData` `length -| 4` 与 `PortalSuspended`/`CloseComplete`/`Copy*` 协议处理、`PostgresCancelConnection`、`ErrorResponse` 延迟至 `ReadyForQuery` 与 `26000`/`0A000` 自动重试、`inTransaction`/`onready`/`onnotify` 与 `PostgresListener`，`postgres-dispatch.test.ts` **19/19** 与 `postgres-connection.test.ts` **41/41** 全绿 0-fail。
+- `src/runtime/node/{StatFS,Stat,time_like,types,node_fs}.{cp,zig}`, `src/jsc/bindings/{NodeFSStatBinding,bindings}.cpp`, `src/js/node/{dns,fs,fs.promises}.ts`, `src/js/internal/fs/{streams,utf8_stream}.ts`: 修复 `fs` 参数校验、`BigIntStats *Ns`、`Utf8Stream`、`ReadStream`/`WriteStream` `kIoDone`、`realpath` POSIX/deleted-cwd、异步 `pinArrayBuffer` 与 Wasm/ResizableAB scratch 缓冲，`fs.test.ts` 由 105 fail 降至 **617 pass, 8 skip, 11 fail**。
+- `test/stats.md`, `SESSION.md`, `DEVLOG.md`: 归位 PostgreSQL 双套件 0-fail 与 `fs.test.ts` 收敛进度。

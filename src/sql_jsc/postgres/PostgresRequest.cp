@@ -441,6 +441,7 @@ pub fn onData(
         switch (c) {
             'D' => connection.on(.DataRow, Context, reader)?,
             'd' => connection.on(.CopyData, Context, reader)?,
+            'A' => connection.on(.NotificationResponse, Context, reader)?,
             'S' => {
                 if (connection.tls_status == .message_sent) {
                     bun.debugAssert(connection.tls_status.message_sent == 8);

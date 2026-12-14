@@ -95,10 +95,14 @@ pub fn StatType(comptime big: bool): type {
                     mtime_ms,
                     ctime_ms,
                     birthtime_ms,
-                    toNanoseconds(aTime),
-                    toNanoseconds(mTime),
-                    toNanoseconds(cTime),
-                    toNanoseconds(bTime),
+                    aTime.sec,
+                    aTime.nsec,
+                    mTime.sec,
+                    mTime.nsec,
+                    cTime.sec,
+                    cTime.nsec,
+                    bTime.sec,
+                    bTime.nsec,
                 });
             }
 
@@ -159,10 +163,14 @@ extern fn Bun__createJSBigIntStatsObject(
     mtimeMs: i64,
     ctimeMs: i64,
     birthtimeMs: i64,
-    atimeNs: u64,
-    mtimeNs: u64,
-    ctimeNs: u64,
-    birthtimeNs: u64,
+    atimeSec: i64,
+    atimeNsec: i64,
+    mtimeSec: i64,
+    mtimeNsec: i64,
+    ctimeSec: i64,
+    ctimeNsec: i64,
+    birthtimeSec: i64,
+    birthtimeNsec: i64,
 ): jsc.JSValue;
 
 pub const StatsSmall = StatType(false);

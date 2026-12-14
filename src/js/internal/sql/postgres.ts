@@ -490,7 +490,7 @@ function saslprep(password: string): string {
 }
 
 class PooledPostgresConnection {
-  private static async createConnection(
+  static async createConnection(
     options: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions,
     onConnected: (err: Error | null, connection: $ZigGeneratedClasses.PostgresSQLConnection) => void,
     onClose: (err: Error | null) => void,
@@ -597,11 +597,22 @@ class PooledPostgresConnection {
   saslprep: boolean;
   otherPassword: boolean | undefined = undefined;
 
+  #onReady() {
+    if (this.state === PooledConnectionState.connected && this.connection && !this.connection.inTransaction) {
+      this.adapter.release(this, true);
+    }
+  }
+
   #onConnected(err, _) {
     if (err) {
       err = wrapPostgresError(err);
-    } else if (this.otherPassword !== undefined && this.adapter.saslprep === undefined) {
-      this.adapter.saslprep = this.saslprep;
+    } else {
+      if (this.otherPassword !== undefined && this.adapter.saslprep === undefined) {
+        this.adapter.saslprep = this.saslprep;
+      }
+      if (this.connection) {
+        this.connection.onready = this.#onReady.bind(this);
+      }
     }
     const connectionInfo = this.connectionInfo;
     try {
@@ -814,6 +825,335 @@ class PooledPostgresConnection {
   }
 }
 
+function escapeChannel(channel: string): string {
+  return '"' + channel.replaceAll('"', '""') + '"';
+}
+
+interface ListenerEntry {
+  channel: string;
+  onnotify: (payload: string) => void;
+  onlisten?: () => void;
+  removed: boolean;
+}
+
+interface ChannelState {
+  entries: Set<ListenerEntry>;
+  listeningPromise: Promise<void> | null;
+  subscribed: boolean;
+}
+
+class PostgresListener {
+  adapter: PostgresAdapter;
+  connection: $ZigGeneratedClasses.PostgresSQLConnection | null = null;
+  state: "disconnected" | "connecting" | "connected" | "closed" = "disconnected";
+  channels: Map<string, ChannelState> = new Map();
+  connectPromise: Promise<$ZigGeneratedClasses.PostgresSQLConnection> | null = null;
+  retryTimer: ReturnType<typeof setTimeout> | null = null;
+  reconnectAttempts: number = 0;
+  closeResolvers: Array<() => void> = [];
+  pendingQueries: Set<(err: Error) => void> = new Set();
+
+  constructor(adapter: PostgresAdapter) {
+    this.adapter = adapter;
+  }
+
+  #ensureConnected(): Promise<$ZigGeneratedClasses.PostgresSQLConnection> {
+    if (this.state === "connected" && this.connection) {
+      return Promise.resolve(this.connection);
+    }
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
+    if (this.state === "closed" || this.adapter.closed) {
+      return Promise.$reject(this.adapter.connectionClosedError());
+    }
+
+    this.state = "connecting";
+    const { promise, resolve, reject } = Promise.withResolvers<$ZigGeneratedClasses.PostgresSQLConnection>();
+    this.connectPromise = promise;
+
+    const opts = {
+      ...this.adapter.connectionInfo,
+      idleTimeout: 0,
+      maxLifetime: 0,
+    };
+
+    PooledPostgresConnection.createConnection(
+      opts,
+      (err, conn) => {
+        if (this.connectPromise === promise) {
+          this.connectPromise = null;
+        }
+        if (this.state === "closed" || this.adapter.closed) {
+          if (!err && conn) {
+            conn.close();
+          }
+          reject(this.adapter.connectionClosedError());
+          return;
+        }
+        if (err || !conn) {
+          this.state = "disconnected";
+          reject(err ? wrapPostgresError(err) : this.adapter.connectionClosedError());
+          return;
+        }
+        this.connection = conn;
+        this.state = "connected";
+        this.reconnectAttempts = 0;
+        if (this.channels.size > 0) {
+          conn.ref();
+        }
+        conn.onnotify = (channel: string, payload: string) => {
+          this.#handleNotify(channel, payload);
+        };
+        resolve(conn);
+      },
+      err => {
+        if (this.connectPromise === promise) {
+          this.connectPromise = null;
+        }
+        const wasConnected = this.state === "connected";
+        this.connection = null;
+        for (const state of this.channels.values()) {
+          state.subscribed = false;
+          state.listeningPromise = null;
+        }
+        const wrapped = err ? wrapPostgresError(err) : this.adapter.connectionClosedError();
+        const pending = Array.from(this.pendingQueries);
+        this.pendingQueries.clear();
+        for (const fail of pending) {
+          fail(wrapped);
+        }
+
+        if (this.state === "closed" || this.adapter.closed) {
+          const resolvers = this.closeResolvers.splice(0);
+          for (const r of resolvers) r();
+          return;
+        }
+
+        this.state = "disconnected";
+        if (!wasConnected) {
+          reject(wrapped);
+        }
+
+        if (this.channels.size === 0) {
+          return;
+        }
+        if (this.retryTimer) {
+          clearTimeout(this.retryTimer);
+        }
+        const delay = Math.min(20 * 2 ** ++this.reconnectAttempts, 1000);
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null;
+          this.#reconnect();
+        }, delay);
+      },
+      { saslprep: this.adapter.saslprep ?? false },
+    ).catch(e => {
+      if (this.connectPromise === promise) {
+        this.connectPromise = null;
+      }
+      this.state = "disconnected";
+      reject(wrapPostgresError(e));
+    });
+
+    return promise;
+  }
+
+  #exec(conn: $ZigGeneratedClasses.PostgresSQLConnection, sql: string): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const fail = (err: Error) => reject(err);
+    this.pendingQueries.add(fail);
+    const queryHandle = createPostgresQuery(sql, [], new SQLResultArray(), undefined, false, true);
+    const queryObj: any = {
+      [_handle]: queryHandle,
+      [_results]: undefined,
+      resolve: () => {
+        this.pendingQueries.delete(fail);
+        resolve();
+      },
+      reject: (err: any) => {
+        this.pendingQueries.delete(fail);
+        reject(wrapPostgresError(err));
+      },
+    };
+    conn.queries ??= [];
+    conn.queries.push(queryObj);
+    try {
+      queryHandle.run(conn, queryObj);
+    } catch (err) {
+      this.pendingQueries.delete(fail);
+      reject(wrapPostgresError(err));
+    }
+    return promise;
+  }
+
+  #handleNotify(channel: string, payload: string) {
+    const state = this.channels.get(channel);
+    if (!state) return;
+    for (const entry of Array.from(state.entries)) {
+      if (entry.removed) continue;
+      try {
+        entry.onnotify(payload);
+      } catch (err) {
+        reportError(err);
+      }
+    }
+  }
+
+  async #reconnect() {
+    if (this.state === "closed" || this.adapter.closed || this.channels.size === 0) return;
+    try {
+      const conn = await this.#ensureConnected();
+      for (const [channel, state] of Array.from(this.channels.entries())) {
+        if (state.entries.size === 0 || this.state !== "connected" || this.connection !== conn) return;
+        if (!state.subscribed) {
+          await this.#exec(conn, "LISTEN " + escapeChannel(channel));
+          state.subscribed = true;
+          for (const entry of Array.from(state.entries)) {
+            if (!entry.removed && entry.onlisten) {
+              try {
+                entry.onlisten();
+              } catch (err) {
+                reportError(err);
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  async listen(
+    channel: string,
+    onnotify: (payload: string) => void,
+    onlisten?: () => void,
+  ): Promise<Bun.SQL.ListenSubscription> {
+    if (this.state === "closed" || this.adapter.closed) {
+      throw this.adapter.connectionClosedError();
+    }
+    let state = this.channels.get(channel);
+    if (!state) {
+      state = { entries: new Set(), listeningPromise: null, subscribed: false };
+      this.channels.set(channel, state);
+    }
+    const entry: ListenerEntry = { channel, onnotify, onlisten, removed: false };
+    state.entries.add(entry);
+    if (this.connection && this.state === "connected") {
+      this.connection.ref();
+    }
+
+    const sub: Bun.SQL.ListenSubscription = {
+      channel,
+      unlisten: () => this.#unlisten(entry),
+      [Symbol.asyncDispose]: () => this.#unlisten(entry),
+    };
+
+    try {
+      if (state.subscribed && this.state === "connected") {
+        if (onlisten) {
+          try {
+            onlisten();
+          } catch (err) {
+            reportError(err);
+          }
+        }
+        return sub;
+      }
+
+      const conn = await this.#ensureConnected();
+      if (entry.removed) return sub;
+
+      if (!state.subscribed) {
+        if (!state.listeningPromise) {
+          state.listeningPromise = this.#exec(conn, "LISTEN " + escapeChannel(channel)).then(
+            () => {
+              state!.subscribed = true;
+              state!.listeningPromise = null;
+            },
+            err => {
+              state!.listeningPromise = null;
+              throw err;
+            },
+          );
+        }
+        await state.listeningPromise;
+      }
+
+      if (!entry.removed && onlisten) {
+        try {
+          onlisten();
+        } catch (err) {
+          reportError(err);
+        }
+      }
+      return sub;
+    } catch (err) {
+      entry.removed = true;
+      state.entries.delete(entry);
+      if (state.entries.size === 0) {
+        this.channels.delete(channel);
+        if (this.channels.size === 0 && this.connection) {
+          this.connection.unref();
+        }
+      }
+      throw err;
+    }
+  }
+
+  async #unlisten(entry: ListenerEntry): Promise<void> {
+    if (entry.removed) return;
+    entry.removed = true;
+    const state = this.channels.get(entry.channel);
+    if (!state) return;
+    state.entries.delete(entry);
+    if (state.entries.size > 0) return;
+
+    this.channels.delete(entry.channel);
+    const wasSubscribed = state.subscribed;
+    if (this.state === "connected" && this.connection && wasSubscribed) {
+      try {
+        await this.#exec(this.connection, "UNLISTEN " + escapeChannel(entry.channel));
+      } catch {}
+    }
+
+    if (this.channels.size === 0 && this.connection) {
+      const conn = this.connection;
+      this.connection = null;
+      this.state = "disconnected";
+      conn.unref();
+      conn.close();
+    }
+  }
+
+  close(err: Error): Promise<void> {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.state = "closed";
+    const pending = Array.from(this.pendingQueries);
+    this.pendingQueries.clear();
+    for (const fail of pending) {
+      fail(err);
+    }
+    for (const state of this.channels.values()) {
+      for (const entry of state.entries) {
+        entry.removed = true;
+      }
+    }
+    this.channels.clear();
+    if (!this.connection) {
+      return Promise.resolve();
+    }
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.closeResolvers.push(resolve);
+    const conn = this.connection;
+    conn.unref();
+    conn.close();
+    return promise;
+  }
+}
+
 class PostgresAdapter
   extends SQLDialect
   implements
@@ -899,8 +1239,14 @@ class PostgresAdapter
     return commit ? this.getCommitDistributedSQL(name) : this.getRollbackDistributedSQL(name);
   }
 
-  listen(_channel: string, _onnotify: (payload: string) => void, _onlisten?: () => void): Promise<unknown> {
-    return Promise.$reject(new Error("LISTEN/NOTIFY is not supported in this build"));
+  #listener: PostgresListener | null = null;
+
+  listen(channel: string, onnotify: (payload: string) => void, onlisten?: () => void): Promise<unknown> {
+    if (this.closed) {
+      return Promise.$reject(this.connectionClosedError());
+    }
+    this.#listener ??= new PostgresListener(this);
+    return this.#listener.listen(channel, onnotify, onlisten);
   }
 
   array(values: any[], typeNameOrID?: number | ArrayType): SQLArrayParameter {
@@ -1045,6 +1391,7 @@ class PostgresAdapter
       }
     }
     const currentQueryCount = connection.queryCount;
+    const wasReserved = (connection.flags & PooledConnectionFlags.reserved) !== 0;
     if (currentQueryCount == 0) {
       connection.flags &= ~PooledConnectionFlags.reserved;
       connection.flags &= ~PooledConnectionFlags.preReserved;
@@ -1080,6 +1427,14 @@ class PostgresAdapter
         if (this.onAllQueriesFinished && !this.hasPendingQueries()) {
           this.onAllQueriesFinished();
         }
+      }
+      return;
+    }
+
+    if ((wasReserved || this.connectionInfo.max !== 1) && connection.connection?.inTransaction) {
+      this.readyConnections.delete(connection);
+      if (currentQueryCount === 0) {
+        connection.close();
       }
       return;
     }
@@ -1222,6 +1577,10 @@ class PostgresAdapter
       }
     }
 
+    if (this.#listener) {
+      promises.push(this.#listener.close(this.connectionClosedError()));
+      this.#listener = null;
+    }
     this.readyConnections.clear();
     this.waitingQueue.length = 0;
     return Promise.all(promises);

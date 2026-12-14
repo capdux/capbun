@@ -31,6 +31,19 @@ for (const type of types) {
               sasl: {
                 getter: "getSasl",
               },
+              inTransaction: {
+                getter: "getInTransaction",
+              },
+              onready: {
+                getter: "getOnReady",
+                setter: "setOnReady",
+                this: true,
+              },
+              onnotify: {
+                getter: "getOnNotify",
+                setter: "setOnNotify",
+                this: true,
+              },
             }
           : {}),
         ref: {
@@ -57,7 +70,7 @@ for (const type of types) {
           this: true,
         },
       },
-      values: ["onconnect", "onclose", "queries"],
+      values: type === "PostgresSQL" ? ["onconnect", "onclose", "queries", "onready", "onnotify"] : ["onconnect", "onclose", "queries"],
     }),
   );
 

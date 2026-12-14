@@ -3494,8 +3494,12 @@ CPP_DECL void JSC__JSValue__unpinArrayBuffer(JSC::EncodedJSValue v)
         buf = static_cast<JSC::JSDataView*>(cell)->possiblySharedBuffer();
     else if (JSC::isTypedArrayType(type)) {
         auto* view = static_cast<JSC::JSArrayBufferView*>(cell);
-        if (JSC::isWastefulTypedArray(view->mode()))
-            buf = view->butterfly()->indexingHeader()->arrayBuffer();
+        if (!view->isDetached()) {
+            if (JSC::isWastefulTypedArray(view->mode()) && view->butterfly())
+                buf = view->butterfly()->indexingHeader()->arrayBuffer();
+            else if (view->isResizableOrGrowableShared() && view->hasArrayBuffer())
+                buf = view->possiblySharedBuffer();
+        }
     }
     if (buf && !buf->isShared())
         buf->unpin();

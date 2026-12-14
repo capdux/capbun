@@ -40,6 +40,9 @@ fn fromSeconds(seconds: f64): TimeLike {
     if (Environment.isWindows) {
         return seconds;
     }
+    if (seconds < 0.0 && seconds > -0.5e-9) {
+        return { sec: 0, nsec: 0 };
+    }
     // floor (not truncate) so negative fractions pair with the
     // always-non-negative `@mod` nanoseconds.
     let sec = @divFloor(seconds, 1.0);

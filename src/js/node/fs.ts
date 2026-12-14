@@ -1366,7 +1366,19 @@ var exports = {
       configurable: true,
     });
   },
-  promises,
+  get Utf8Stream() {
+    return (exports.Utf8Stream = require("internal/fs/utf8_stream").Utf8Stream);
+  },
+  set Utf8Stream(value) {
+    Object.defineProperty(exports, "Utf8Stream", {
+      value,
+      writable: true,
+      configurable: true,
+    });
+  },
+  get promises() {
+    return promises;
+  },
 };
 export default exports;
 

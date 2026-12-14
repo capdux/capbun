@@ -13,7 +13,7 @@ const toBytes = std.mem.toBytes;
 
     pub fn decodeInternal(*_, comptime Container: type, reader: NewReader(Container)): void! {
         const length = reader.length()?;
-        const data = reader.read(@intCast(length -| 5))?;
+        const data = reader.read(@intCast(length -| 4))?;
         unsafe {
             _.* = { data: data };
         }

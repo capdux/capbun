@@ -648,6 +648,7 @@ pub union(enum) PathLike {
             .buffer => {
                 const duped = bun.handleOom(bun.default_allocator.dupe(u8, _.buffer.slice()));
                 unsafe { JSC__JSValue__unpinArrayBuffer(_.buffer.buffer.value); }
+                _.buffer.buffer.value.unprotect();
                 _.* = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
             },
             else => {},
@@ -777,6 +778,12 @@ pub union(enum) PathLike {
                 Valid.pathBuffer(buffer, ctx)?;
                 Valid.pathNullBytes(buffer.slice(), ctx)?;
 
+                if (buffer.buffer.canBeFreedWhilePinned()) {
+                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+                    arguments.eat();
+                    return .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                }
+
                 arguments.protectEat();
                 unsafe { * = JSC__JSValue__pinArrayBuffer(buffer.buffer.value); }
                 return .{ buffer: buffer };
@@ -786,6 +793,12 @@ pub union(enum) PathLike {
                 const buffer = Buffer.fromArrayBuffer(ctx, arg);
                 Valid.pathBuffer(buffer, ctx)?;
                 Valid.pathNullBytes(buffer.slice(), ctx)?;
+
+                if (buffer.buffer.canBeFreedWhilePinned()) {
+                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+                    arguments.eat();
+                    return .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                }
 
                 arguments.protectEat();
                 unsafe { * = JSC__JSValue__pinArrayBuffer(buffer.buffer.value); }
@@ -933,10 +946,18 @@ pub struct Valid {
 extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 
+pub struct VectorScratchEntry {
+    index: usize,
+    slice: []u8,
+}
+
 pub struct VectorArrayBuffer {
     value: jsc.JSValue,
     buffers: std.array_list.Managed(bun.PlatformIOVec),
     views: std.array_list.Managed(jsc.JSValue),
+    pinned_views: std.array_list.Managed(jsc.JSValue),
+    protected_views: std.array_list.Managed(jsc.JSValue),
+    scratches: std.array_list.Managed(VectorScratchEntry),
     pinned: bool = false,
 
     fn toJS(_: *jsc.JSGlobalObject): jsc.JSValue {
@@ -944,11 +965,43 @@ pub struct VectorArrayBuffer {
     }
 
     fn release(*_) {
-        if (!_.pinned) return;
-        _.pinned = false;
-        for (view of _.views.items) {
+        for (entry of _.scratches.items) {
+            bun.default_allocator.free(entry.slice);
+        }
+        _.scratches.deinit();
+        for (view of _.pinned_views.items) {
             unsafe { JSC__JSValue__unpinArrayBuffer(view); }
+        }
+        _.pinned_views.deinit();
+        for (view of _.protected_views.items) {
             view.unprotect();
+        }
+        _.protected_views.deinit();
+        _.pinned = false;
+    }
+
+    fn commitRead(*_, ctx: *jsc.JSGlobalObject, bytes_read: u52) {
+        if (_.scratches.items.len == 0) return;
+        let remaining: usize = @intCast(bytes_read);
+        let s_idx: usize = 0;
+        let b_idx: usize = 0;
+        while (b_idx < _.buffers.items.len && remaining > 0) : (b_idx += 1) {
+            const vec_len = _.buffers.items[b_idx].len;
+            const to_copy = @min(remaining, vec_len);
+            if (s_idx < _.scratches.items.len && _.scratches.items[s_idx].index == b_idx) {
+                const entry = _.scratches.items[s_idx];
+                s_idx += 1;
+                if (b := Buffer.fromJS(ctx, _.views.items[b_idx])) {
+                    if (!b.buffer.isDetached()) {
+                        const dst = b.slice();
+                        const n = @min(to_copy, @min(dst.len, entry.slice.len));
+                        if (n > 0) @memcpy(dst[0..n], entry.slice[0..n]);
+                    }
+                }
+            } else {
+                while (s_idx < _.scratches.items.len && _.scratches.items[s_idx].index < b_idx) : (s_idx += 1) {}
+            }
+            remaining -= to_copy;
         }
     }
 
@@ -985,23 +1038,52 @@ pub struct VectorArrayBuffer {
             value: val,
             buffers: bufferlist,
             views: views,
+            pinned_views: std.array_list.Managed(jsc.JSValue).init(bun.default_allocator),
+            protected_views: std.array_list.Managed(jsc.JSValue).init(bun.default_allocator),
+            scratches: std.array_list.Managed(VectorScratchEntry).init(bun.default_allocator),
             pinned: false,
         };
 
+        let idx: usize = 0;
         for (element of out.views.items) {
-            if (pin) {
-                out.pinned = true;
-                unsafe { * = JSC__JSValue__pinArrayBuffer(element); }
-                element.protect();
-            }
-            const array_buf_opt = element.asArrayBuffer(globalObject);
+            const cur_idx = idx;
+            idx += 1;
+            let array_buf_opt = element.asArrayBuffer(globalObject);
             if (array_buf_opt == null) {
                 out.release();
                 out.views.deinit();
                 out.buffers.deinit();
                 return globalObject.throwInvalidArguments("Expected ArrayBufferView[]", .{});
             }
+            if (pin) {
+                out.pinned = true;
+                element.protect();
+                bun.handleOom(out.protected_views.append(element));
+                if (array_buf_opt.?.canBeFreedWhilePinned()) {
+                    if (array_buf_opt.?.isDetached()) {
+                        bun.handleOom(out.buffers.append(bun.platformIOVecCreate("")));
+                        continue;
+                    }
+                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, array_buf_opt.?.byteSlice()));
+                    bun.handleOom(out.scratches.append({ index: cur_idx, slice: duped }));
+                    bun.handleOom(out.buffers.append(bun.platformIOVecCreate(duped)));
+                    continue;
+                }
+                unsafe { * = JSC__JSValue__pinArrayBuffer(element); }
+                bun.handleOom(out.pinned_views.append(element));
+                array_buf_opt = element.asArrayBuffer(globalObject);
+                if (array_buf_opt == null) {
+                    out.release();
+                    out.views.deinit();
+                    out.buffers.deinit();
+                    return globalObject.throwInvalidArguments("Expected ArrayBufferView[]", .{});
+                }
+            }
             const array_buffer = array_buf_opt.?;
+            if (array_buffer.isDetached()) {
+                bun.handleOom(out.buffers.append(bun.platformIOVecCreate("")));
+                continue;
+            }
             const buf = array_buffer.byteSlice();
             bun.handleOom(out.buffers.append(bun.platformIOVecCreate(buf)));
         }
@@ -1017,7 +1099,7 @@ pub fn modeFromJS(ctx: *jsc.JSGlobalObject, value: jsc.JSValue): bun.JSError!Mod
     } else {
         if (value.isUndefinedOrNull()) return null;
 
-        if (!value.isString()) {
+        if (!value.isString() || value.isObject()) {
             return ctx.throwInvalidArgumentTypeValue("mode", "number", value);
         }
 
@@ -1029,18 +1111,47 @@ pub fn modeFromJS(ctx: *jsc.JSGlobalObject, value: jsc.JSValue): bun.JSError!Mod
 
         let zig_str = jsc.ZigString.Empty;
         value.toZigString(&zig_str, ctx)?;
-        let slice = zig_str.slice();
-        if (strings.hasPrefix(slice, "0o")) {
-            slice = slice[2..];
+        let acc: u64 = 0;
+        let overflow = false;
+        let invalid = zig_str.isEmpty();
+        if (!invalid) {
+            if (zig_str.is16Bit()) {
+                for (c of zig_str.utf16SliceAligned()) {
+                    if (c < '0' || c > '7') {
+                        invalid = true;
+                        break;
+                    }
+                    acc = acc * 8 + @as(u64, c - '0');
+                    if (acc > std.math.maxInt(u32)) {
+                        overflow = true;
+                        break;
+                    }
+                }
+            } else {
+                for (c of zig_str.slice()) {
+                    if (c < '0' || c > '7') {
+                        invalid = true;
+                        break;
+                    }
+                    acc = acc * 8 + @as(u64, c - '0');
+                    if (acc > std.math.maxInt(u32)) {
+                        overflow = true;
+                        break;
+                    }
+                }
+            }
         }
-
-        const parsed = std.fmt.parseInt(Mode, slice, 8) catch null;
-        if (parsed == null) {
+        if (overflow) {
+            let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx };
+            const _guard_fmt = DeinitGuard<bun.jsc.ConsoleObject.Formatter>{ ptr: &formatter };
+            return ctx.throwValue(ctx.ERR(.OUT_OF_RANGE, "The value of \"mode\" is out of range. It must be >= 0 and <= 4294967295. Received {f}", .{ value.toFmt(&formatter) }).toJS());
+        }
+        if (invalid) {
             let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx };
             const _guard_fmt = DeinitGuard<bun.jsc.ConsoleObject.Formatter>{ ptr: &formatter };
             return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'mode' must be a 32-bit unsigned integer or an octal string. Received {f}", .{ value.toFmt(&formatter) }).toJS());
         }
-        mode_int = @intCast(parsed.?);
+        mode_int = @intCast(acc);
     }
 
     return @as(Mode, @intCast(mode_int & 0o7777));
@@ -1163,28 +1274,13 @@ pub enum FileSystemFlags: c_int {
         .{ "rs+", O.RDWR | O.SYNC },
         .{ "sr+", O.RDWR | O.SYNC },
 
-        .{ "R", O.RDONLY },
-        .{ "RS", O.RDONLY | O.SYNC },
-        .{ "SR", O.RDONLY | O.SYNC },
-        .{ "R+", O.RDWR },
-        .{ "RS+", O.RDWR | O.SYNC },
-        .{ "SR+", O.RDWR | O.SYNC },
-
         .{ "w", O.TRUNC | O.CREAT | O.WRONLY },
         .{ "wx", O.TRUNC | O.CREAT | O.WRONLY | O.EXCL },
         .{ "xw", O.TRUNC | O.CREAT | O.WRONLY | O.EXCL },
 
-        .{ "W", O.TRUNC | O.CREAT | O.WRONLY },
-        .{ "WX", O.TRUNC | O.CREAT | O.WRONLY | O.EXCL },
-        .{ "XW", O.TRUNC | O.CREAT | O.WRONLY | O.EXCL },
-
         .{ "w+", O.TRUNC | O.CREAT | O.RDWR },
         .{ "wx+", O.TRUNC | O.CREAT | O.RDWR | O.EXCL },
         .{ "xw+", O.TRUNC | O.CREAT | O.RDWR | O.EXCL },
-
-        .{ "W+", O.TRUNC | O.CREAT | O.RDWR },
-        .{ "WX+", O.TRUNC | O.CREAT | O.RDWR | O.EXCL },
-        .{ "XW+", O.TRUNC | O.CREAT | O.RDWR | O.EXCL },
 
         .{ "a", O.APPEND | O.CREAT | O.WRONLY },
         .{ "ax", O.APPEND | O.CREAT | O.WRONLY | O.EXCL },
@@ -1192,31 +1288,20 @@ pub enum FileSystemFlags: c_int {
         .{ "as", O.APPEND | O.CREAT | O.WRONLY | O.SYNC },
         .{ "sa", O.APPEND | O.CREAT | O.WRONLY | O.SYNC },
 
-        .{ "A", O.APPEND | O.CREAT | O.WRONLY },
-        .{ "AX", O.APPEND | O.CREAT | O.WRONLY | O.EXCL },
-        .{ "XA", O.APPEND | O.CREAT | O.WRONLY | O.EXCL },
-        .{ "AS", O.APPEND | O.CREAT | O.WRONLY | O.SYNC },
-        .{ "SA", O.APPEND | O.CREAT | O.WRONLY | O.SYNC },
-
         .{ "a+", O.APPEND | O.CREAT | O.RDWR },
         .{ "ax+", O.APPEND | O.CREAT | O.RDWR | O.EXCL },
         .{ "xa+", O.APPEND | O.CREAT | O.RDWR | O.EXCL },
         .{ "as+", O.APPEND | O.CREAT | O.RDWR | O.SYNC },
         .{ "sa+", O.APPEND | O.CREAT | O.RDWR | O.SYNC },
-
-        .{ "A+", O.APPEND | O.CREAT | O.RDWR },
-        .{ "AX+", O.APPEND | O.CREAT | O.RDWR | O.EXCL },
-        .{ "XA+", O.APPEND | O.CREAT | O.RDWR | O.EXCL },
-        .{ "AS+", O.APPEND | O.CREAT | O.RDWR | O.SYNC },
-        .{ "SA+", O.APPEND | O.CREAT | O.RDWR | O.SYNC },
     });
 
     static fn fromJS(ctx: *jsc.JSGlobalObject, val: jsc.JSValue): bun.JSError!FileSystemFlags? {
         if (val.isNumber()) {
-            if (!val.isInt32()) {
-                return ctx.throwValue(ctx.ERR(.OUT_OF_RANGE, "The value of \"flags\" is out of range. It must be an integer. Received {d}", .{ val.asNumber() }).toJS());
+            const d = val.asNumber();
+            if (!std.math.isFinite(d) || @trunc(d) != d || d < std.math.minInt(i32) || d > std.math.maxInt(i32)) {
+                return ctx.throwValue(ctx.ERR(.OUT_OF_RANGE, "The value of \"flags\" is out of range. It must be an integer. Received {d}", .{d}).toJS());
             }
-            const number = val.coerce(i32, ctx)?;
+            const number: i32 = @intFromFloat(d);
             const flags = @max(number, 0);
             // On Windows, numeric flags from fs.constants (e.g. O_CREAT=0x100)
             // use the platform's native MSVC/libuv values which differ from the
@@ -1228,44 +1313,29 @@ pub enum FileSystemFlags: c_int {
             return @as(FileSystemFlags, @enumFromInt(flags));
         }
 
-        const jsType = val.jsType();
-        if (jsType.isStringLike()) {
+        if (val.isString() && !val.isObject()) {
             const str = val.getZigString(ctx)?;
-            if (str.isEmpty()) {
-                return ctx.throwInvalidArguments("Expected flags to be a non-empty string. Learn more at https://nodejs.org/api/fs.html#fs_file_system_flags", .{});
-            }
-            // it's definitely wrong when the string is super long
-            else if (str.len > 12) {
-                return ctx.throwInvalidArguments("Invalid flag '{f}'. Learn more at https://nodejs.org/api/fs.html#fs_file_system_flags", .{str});
+            if (str.isEmpty() || str.len > 12) {
+                let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx };
+                const _guard_fmt = DeinitGuard<bun.jsc.ConsoleObject.Formatter>{ ptr: &formatter };
+                return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received '{f}'", .{ val.toFmt(&formatter) }).toJS());
             }
 
-            const flags_opt: i32? = brk: {
-                switch (str.is16Bit()) {
-                    inline else => |is_16bit| {
-                        const chars = if (is_16bit) str.utf16SliceAligned() else str.slice();
-
-                        if (std.ascii.isDigit(@as(u8, @truncate(chars[0])))) {
-                            // node allows "0o644" as a string :(
-                            if (is_16bit) {
-                                let slice = str.toSlice(bun.default_allocator);
-                                const _guard_slice = DeinitGuard<@TypeOf(slice)>{ ptr: &slice };
-
-                                break :brk @as(i32, @intCast(std.fmt.parseInt(Mode, slice.slice(), 10) catch break :brk null));
-                            } else {
-                                break :brk @as(i32, @intCast(std.fmt.parseInt(Mode, chars, 10) catch break :brk null));
-                            }
-                        }
-                    },
-                }
-
-                break :brk map.getWithEql(str, jsc.ZigString.eqlComptime);
-            };
+            const flags_opt = map.getWithEql(str, jsc.ZigString.eqlComptime);
             if (flags_opt == null) {
-                return ctx.throwInvalidArguments("Invalid flag '{f}'. Learn more at https://nodejs.org/api/fs.html#fs_file_system_flags", .{str});
+                let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx };
+                const _guard_fmt = DeinitGuard<bun.jsc.ConsoleObject.Formatter>{ ptr: &formatter };
+                return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received '{f}'", .{ val.toFmt(&formatter) }).toJS());
             }
             const flags = flags_opt.?;
 
             return @enumFromInt(flags);
+        }
+
+        if (!val.isUndefinedOrNull()) {
+            let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx };
+            const _guard_fmt = DeinitGuard<bun.jsc.ConsoleObject.Formatter>{ ptr: &formatter };
+            return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received {f}", .{ val.toFmt(&formatter) }).toJS());
         }
 
         return null;

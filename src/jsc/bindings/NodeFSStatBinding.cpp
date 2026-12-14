@@ -641,6 +641,23 @@ extern "C" JSC::EncodedJSValue Bun__createJSStatsObject(Zig::GlobalObject* globa
     return JSC::JSValue::encode(object);
 }
 
+static JSC::JSValue makeNsBigInt(JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, int64_t sec, int64_t nsec)
+{
+    if (sec >= -9000000 && sec <= 9000000) {
+        return JSC::JSBigInt::createFrom(globalObject, static_cast<int64_t>(sec * 1000000000LL + nsec));
+    }
+    auto* js_sec = JSC::JSBigInt::createFrom(globalObject, sec);
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* js_scale = JSC::JSBigInt::createFrom(globalObject, static_cast<int64_t>(1000000000LL));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto js_sec_ns = JSC::JSBigInt::multiply(globalObject, js_sec, js_scale);
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* js_nsec = JSC::JSBigInt::createFrom(globalObject, nsec);
+    RETURN_IF_EXCEPTION(scope, {});
+    ASSERT(js_sec_ns.isHeapBigInt());
+    return JSC::JSBigInt::add(globalObject, js_sec_ns.asHeapBigInt(), js_nsec);
+}
+
 extern "C" JSC::EncodedJSValue Bun__createJSBigIntStatsObject(Zig::GlobalObject* globalObject,
     uint64_t dev,
     uint64_t ino,
@@ -656,10 +673,14 @@ extern "C" JSC::EncodedJSValue Bun__createJSBigIntStatsObject(Zig::GlobalObject*
     int64_t mtimeMs,
     int64_t ctimeMs,
     int64_t birthtimeMs,
-    uint64_t atimeNs,
-    uint64_t mtimeNs,
-    uint64_t ctimeNs,
-    uint64_t birthtimeNs)
+    int64_t atimeSec,
+    int64_t atimeNsec,
+    int64_t mtimeSec,
+    int64_t mtimeNsec,
+    int64_t ctimeSec,
+    int64_t ctimeNsec,
+    int64_t birthtimeSec,
+    int64_t birthtimeNsec)
 {
     auto& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -694,13 +715,13 @@ extern "C" JSC::EncodedJSValue Bun__createJSBigIntStatsObject(Zig::GlobalObject*
     RETURN_IF_EXCEPTION(scope, {});
     JSC::JSValue js_birthtimeMs = JSC::JSBigInt::createFrom(globalObject, birthtimeMs);
     RETURN_IF_EXCEPTION(scope, {});
-    JSC::JSValue js_atimeNs = JSC::JSBigInt::createFrom(globalObject, atimeNs);
+    JSC::JSValue js_atimeNs = makeNsBigInt(globalObject, scope, atimeSec, atimeNsec);
     RETURN_IF_EXCEPTION(scope, {});
-    JSC::JSValue js_mtimeNs = JSC::JSBigInt::createFrom(globalObject, mtimeNs);
+    JSC::JSValue js_mtimeNs = makeNsBigInt(globalObject, scope, mtimeSec, mtimeNsec);
     RETURN_IF_EXCEPTION(scope, {});
-    JSC::JSValue js_ctimeNs = JSC::JSBigInt::createFrom(globalObject, ctimeNs);
+    JSC::JSValue js_ctimeNs = makeNsBigInt(globalObject, scope, ctimeSec, ctimeNsec);
     RETURN_IF_EXCEPTION(scope, {});
-    JSC::JSValue js_birthtimeNs = JSC::JSBigInt::createFrom(globalObject, birthtimeNs);
+    JSC::JSValue js_birthtimeNs = makeNsBigInt(globalObject, scope, birthtimeSec, birthtimeNsec);
     RETURN_IF_EXCEPTION(scope, {});
 
     auto* object = JSC::JSFinalObject::create(vm, structure);

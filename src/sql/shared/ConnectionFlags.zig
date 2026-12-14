@@ -12,5 +12,6 @@ pub const ConnectionFlags = packed struct {
     has_backpressure: bool = false,
     used_sasl: bool = false,
     used_channel_binding: bool = false,
+    is_writing: bool = false,
 };
 

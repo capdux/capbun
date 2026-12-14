@@ -492,6 +492,9 @@ _ = try connection.on(.DataRow, Context, reader);
 'd' => {
 _ = try connection.on(.CopyData, Context, reader);
 },
+'A' => {
+_ = try connection.on(.NotificationResponse, Context, reader);
+},
 'S' => {
 if ((connection.tls_status == .message_sent)) {
                 _ = bun.debugAssert((connection.tls_status.message_sent == 8));

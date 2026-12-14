@@ -27,7 +27,7 @@
 }
 
 pub fn StatFSType(comptime big: bool): type {
-    const Int = if (big) i64 else i32;
+    const Int = i64;
 
     return struct {
         // Common fields between Linux and macOS

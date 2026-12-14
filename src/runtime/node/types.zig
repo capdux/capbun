@@ -62,6 +62,8 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -260,52 +262,49 @@ pub const FileSystemFlags = enum(c_int) {
 
 pub fn fromJS(ctx: *jsc.JSGlobalObject, val: jsc.JSValue) bun.JSError!?FileSystemFlags {
             if (val.isNumber()) {
-                if ((!val.isInt32())) {
-                    return ctx.throwValue(ctx.ERR(.OUT_OF_RANGE, "The value of \"flags\" is out of range. It must be an integer. Received {d}", .{ val.asNumber() }).toJS());
+                const d = val.asNumber();
+                if (((((!std.math.isFinite(d)) or (@trunc(d) != d)) or (d < std.math.minInt(i32))) or (d > std.math.maxInt(i32)))) {
+                    return ctx.throwValue(ctx.ERR(.OUT_OF_RANGE, "The value of \"flags\" is out of range. It must be an integer. Received {d}", .{ d }).toJS());
                 }
-                const number = try val.coerce(i32, ctx);
+                const number: i32 = @intFromFloat(d);
                 const flags = @max(number, 0);
                 if (comptime bun.Environment.isWindows) {
                     return @as(FileSystemFlags, @enumFromInt(bun.windows.libuv.O.toBunO(flags)));
                 }
                 return @as(FileSystemFlags, @enumFromInt(flags));
             }
-            const jsType = val.jsType();
-            if (jsType.isStringLike()) {
+            if ((val.isString() and (!val.isObject()))) {
                 const str = try val.getZigString(ctx);
-                if (str.isEmpty()) {
-                    return ctx.throwInvalidArguments("Expected flags to be a non-empty string. Learn more at https://nodejs.org/api/fs.html#fs_file_system_flags", .{});
-                } else {
-                    if ((str.len > 12)) {
-                        return ctx.throwInvalidArguments("Invalid flag '{f}'. Learn more at https://nodejs.org/api/fs.html#fs_file_system_flags", .{ str });
-                    }
+                if ((str.isEmpty() or (str.len > 12))) {
+                    var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
+                    _ = &formatter;
+                    var _guard_fmt = DeinitGuard(bun.jsc.ConsoleObject.Formatter){ .ptr = (&formatter) };
+                    _ = &_guard_fmt;
+                    var ___guard_fmt_moved = false; _ = &___guard_fmt_moved;
+                    defer if (!___guard_fmt_moved) { ___guard_fmt_moved = true; const __T = @TypeOf(_guard_fmt); if (@typeInfo(__T) == .optional) { if (_guard_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fmt; _drop_val.__cp_deinit(); } };
+                    return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received '{f}'", .{ val.toFmt((&formatter)) }).toJS());
                 }
-                const flags_opt: ?i32 = brk: {
-                switch (str.is16Bit()) {
-inline else => |is_16bit| {
-const chars = (if (is_16bit) str.utf16SliceAligned() else str.slice());
-                if (std.ascii.isDigit(@as(u8, @truncate(chars[0])))) {
-                    if (is_16bit) {
-                        var slice = str.toSlice(bun.default_allocator);
-                        _ = &slice;
-                        var _guard_slice = DeinitGuard(@TypeOf(slice)){ .ptr = (&slice) };
-                        _ = &_guard_slice;
-                        var ___guard_slice_moved = false; _ = &___guard_slice_moved;
-                        defer if (!___guard_slice_moved) { ___guard_slice_moved = true; const __T = @TypeOf(_guard_slice); if (@typeInfo(__T) == .optional) { if (_guard_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_slice; _drop_val.__cp_deinit(); } };
-                        break :brk @as(i32, @intCast((blk_catch_2: { break :blk_catch_2 ((std.fmt.parseInt(Mode, slice.slice(), 10)) catch |__ce_2| { _ = &__ce_2; break :brk null; }); })));
-                    } else {
-                        break :brk @as(i32, @intCast((blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(Mode, chars, 10)) catch |__ce_3| { _ = &__ce_3; break :brk null; }); })));
-                    }
-                }
-},
-}
-                break :brk map.getWithEql(str, jsc.ZigString.eqlComptime);
-};
+                const flags_opt = map.getWithEql(str, jsc.ZigString.eqlComptime);
                 if ((flags_opt == null)) {
-                    return ctx.throwInvalidArguments("Invalid flag '{f}'. Learn more at https://nodejs.org/api/fs.html#fs_file_system_flags", .{ str });
+                    var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
+                    _ = &formatter;
+                    var _guard_fmt = DeinitGuard(bun.jsc.ConsoleObject.Formatter){ .ptr = (&formatter) };
+                    _ = &_guard_fmt;
+                    var ___guard_fmt_moved = false; _ = &___guard_fmt_moved;
+                    defer if (!___guard_fmt_moved) { ___guard_fmt_moved = true; const __T = @TypeOf(_guard_fmt); if (@typeInfo(__T) == .optional) { if (_guard_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fmt; _drop_val.__cp_deinit(); } };
+                    return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received '{f}'", .{ val.toFmt((&formatter)) }).toJS());
                 }
                 const flags = flags_opt.?;
                 return @enumFromInt(flags);
+            }
+            if ((!val.isUndefinedOrNull())) {
+                var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
+                _ = &formatter;
+                var _guard_fmt = DeinitGuard(bun.jsc.ConsoleObject.Formatter){ .ptr = (&formatter) };
+                _ = &_guard_fmt;
+                var ___guard_fmt_moved = false; _ = &___guard_fmt_moved;
+                defer if (!___guard_fmt_moved) { ___guard_fmt_moved = true; const __T = @TypeOf(_guard_fmt); if (@typeInfo(__T) == .optional) { if (_guard_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fmt; _drop_val.__cp_deinit(); } };
+                return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received {f}", .{ val.toFmt((&formatter)) }).toJS());
             }
             return null;
     }
@@ -345,7 +344,7 @@ pub fn asInt(self: FileSystemFlags) tag_type {
     
     pub const O = bun.O;
     
-    pub const map = bun.ComptimeStringMap(i32, .{ .{ "r", O.RDONLY }, .{ "rs", (O.RDONLY | O.SYNC) }, .{ "sr", (O.RDONLY | O.SYNC) }, .{ "r+", O.RDWR }, .{ "rs+", (O.RDWR | O.SYNC) }, .{ "sr+", (O.RDWR | O.SYNC) }, .{ "R", O.RDONLY }, .{ "RS", (O.RDONLY | O.SYNC) }, .{ "SR", (O.RDONLY | O.SYNC) }, .{ "R+", O.RDWR }, .{ "RS+", (O.RDWR | O.SYNC) }, .{ "SR+", (O.RDWR | O.SYNC) }, .{ "w", ((O.TRUNC | O.CREAT) | O.WRONLY) }, .{ "wx", (((O.TRUNC | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "xw", (((O.TRUNC | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "W", ((O.TRUNC | O.CREAT) | O.WRONLY) }, .{ "WX", (((O.TRUNC | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "XW", (((O.TRUNC | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "w+", ((O.TRUNC | O.CREAT) | O.RDWR) }, .{ "wx+", (((O.TRUNC | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "xw+", (((O.TRUNC | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "W+", ((O.TRUNC | O.CREAT) | O.RDWR) }, .{ "WX+", (((O.TRUNC | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "XW+", (((O.TRUNC | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "a", ((O.APPEND | O.CREAT) | O.WRONLY) }, .{ "ax", (((O.APPEND | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "xa", (((O.APPEND | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "as", (((O.APPEND | O.CREAT) | O.WRONLY) | O.SYNC) }, .{ "sa", (((O.APPEND | O.CREAT) | O.WRONLY) | O.SYNC) }, .{ "A", ((O.APPEND | O.CREAT) | O.WRONLY) }, .{ "AX", (((O.APPEND | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "XA", (((O.APPEND | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "AS", (((O.APPEND | O.CREAT) | O.WRONLY) | O.SYNC) }, .{ "SA", (((O.APPEND | O.CREAT) | O.WRONLY) | O.SYNC) }, .{ "a+", ((O.APPEND | O.CREAT) | O.RDWR) }, .{ "ax+", (((O.APPEND | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "xa+", (((O.APPEND | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "as+", (((O.APPEND | O.CREAT) | O.RDWR) | O.SYNC) }, .{ "sa+", (((O.APPEND | O.CREAT) | O.RDWR) | O.SYNC) }, .{ "A+", ((O.APPEND | O.CREAT) | O.RDWR) }, .{ "AX+", (((O.APPEND | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "XA+", (((O.APPEND | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "AS+", (((O.APPEND | O.CREAT) | O.RDWR) | O.SYNC) }, .{ "SA+", (((O.APPEND | O.CREAT) | O.RDWR) | O.SYNC) } });
+    pub const map = bun.ComptimeStringMap(i32, .{ .{ "r", O.RDONLY }, .{ "rs", (O.RDONLY | O.SYNC) }, .{ "sr", (O.RDONLY | O.SYNC) }, .{ "r+", O.RDWR }, .{ "rs+", (O.RDWR | O.SYNC) }, .{ "sr+", (O.RDWR | O.SYNC) }, .{ "w", ((O.TRUNC | O.CREAT) | O.WRONLY) }, .{ "wx", (((O.TRUNC | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "xw", (((O.TRUNC | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "w+", ((O.TRUNC | O.CREAT) | O.RDWR) }, .{ "wx+", (((O.TRUNC | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "xw+", (((O.TRUNC | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "a", ((O.APPEND | O.CREAT) | O.WRONLY) }, .{ "ax", (((O.APPEND | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "xa", (((O.APPEND | O.CREAT) | O.WRONLY) | O.EXCL) }, .{ "as", (((O.APPEND | O.CREAT) | O.WRONLY) | O.SYNC) }, .{ "sa", (((O.APPEND | O.CREAT) | O.WRONLY) | O.SYNC) }, .{ "a+", ((O.APPEND | O.CREAT) | O.RDWR) }, .{ "ax+", (((O.APPEND | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "xa+", (((O.APPEND | O.CREAT) | O.RDWR) | O.EXCL) }, .{ "as+", (((O.APPEND | O.CREAT) | O.RDWR) | O.SYNC) }, .{ "sa+", (((O.APPEND | O.CREAT) | O.RDWR) | O.SYNC) } });
 };
 
 pub fn DeinitGuard(comptime T: type) type {
@@ -527,7 +526,7 @@ pub fn fromJSMaybeFileMaybeAsync(global: *jsc.JSGlobalObject, allocator: std.mem
             }
             if (is_async) {
                 const blob_data = blob.sharedView();
-                const owned_data = (blk_catch_4: { break :blk_catch_4 ((allocator.dupe(u8, blob_data)) catch |__ce_4| { _ = &__ce_4; return error.OutOfMemory; }); });
+                const owned_data = (blk_catch_2: { break :blk_catch_2 ((allocator.dupe(u8, blob_data)) catch |__ce_2| { _ = &__ce_2; return error.OutOfMemory; }); });
                 return .{ .string_or_buffer = .{ .encoded_slice = jsc.ZigString.Slice.init(allocator, owned_data) } };
             }
             if (blob.store) |store| {
@@ -880,6 +879,7 @@ const duped = bun.handleOom(bun.default_allocator.dupe(u8, self.buffer.slice()))
             {
                 _ = JSC__JSValue__unpinArrayBuffer((if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value));
             }
+            _ = (if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value).unprotect();
             self.* = .{ .encoded_slice = jsc.ZigString.Slice.init(bun.default_allocator, duped) };
 },
 else => {
@@ -921,7 +921,7 @@ pub fn sliceZWithForceCopy(self: PathLike, buf: *bun.PathBuffer, comptime force:
                         buf[cp_cast_int(usize, (4 + n))] = 0;
                         return buf[0..(4 + n) :0];
                     }
-                    return (blk_catch_5: { break :blk_catch_5 ((path_handler.PosixToWinNormalizer.resolveCWDWithExternalBufZ(buf, sliced)) catch |__ce_5| { _ = &__ce_5; @panic("Error while resolving path."); }); });
+                    return (blk_catch_3: { break :blk_catch_3 ((path_handler.PosixToWinNormalizer.resolveCWDWithExternalBufZ(buf, sliced)) catch |__ce_3| { _ = &__ce_3; @panic("Error while resolving path."); }); });
                 }
             }
             if ((sliced.len == 0)) {
@@ -979,7 +979,7 @@ pub inline fn osPathKernel32(self: PathLike, buf: *bun.PathBuffer) bun.OSPathSli
 }), s);
                 }
                 if (((s.len > 0) and bun.path.isSepAny(s[0]))) {
-                    const resolve = (blk_catch_6: { break :blk_catch_6 ((path_handler.PosixToWinNormalizer.resolveCWDWithExternalBuf(buf, s)) catch |__ce_6| { _ = &__ce_6; @panic("Error while resolving path."); }); });
+                    const resolve = (blk_catch_4: { break :blk_catch_4 ((path_handler.PosixToWinNormalizer.resolveCWDWithExternalBuf(buf, s)) catch |__ce_4| { _ = &__ce_4; @panic("Error while resolving path."); }); });
                     const normal = path_handler.normalizeBuf(resolve, b, .windows);
                     return strings.toKernel32Path((blk: {
                     break :blk @alignCast(std.mem.bytesAsSlice(u16, buf));
@@ -1016,6 +1016,11 @@ pub fn fromJSWithAllocator(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice,
 const buffer = Buffer.fromTypedArray(ctx, arg);
             _ = try Valid.pathBuffer(buffer, ctx);
             _ = try Valid.pathNullBytes(buffer.slice(), ctx);
+            if (buffer.buffer.canBeFreedWhilePinned()) {
+                const duped = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+                _ = arguments.eat();
+                return .{ .encoded_slice = jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+            }
             _ = arguments.protectEat();
             {
                 _ = JSC__JSValue__pinArrayBuffer((if (@typeInfo(@TypeOf(buffer.buffer)) == .@"enum") @intFromEnum(buffer.buffer) else buffer.buffer.value));
@@ -1026,6 +1031,11 @@ const buffer = Buffer.fromTypedArray(ctx, arg);
 const buffer = Buffer.fromArrayBuffer(ctx, arg);
             _ = try Valid.pathBuffer(buffer, ctx);
             _ = try Valid.pathNullBytes(buffer.slice(), ctx);
+            if (buffer.buffer.canBeFreedWhilePinned()) {
+                const duped = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+                _ = arguments.eat();
+                return .{ .encoded_slice = jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+            }
             _ = arguments.protectEat();
             {
                 _ = JSC__JSValue__pinArrayBuffer((if (@typeInfo(@TypeOf(buffer.buffer)) == .@"enum") @intFromEnum(buffer.buffer) else buffer.buffer.value));
@@ -1045,7 +1055,7 @@ var str = try arg.toBunString(ctx);
 else => {
 if (arg.@"as"(jsc.DOMURL)) |domurl| {
                 _ = &domurl;
-                var str: bun.String = (blk_catch_7: { break :blk_catch_7 ((domurl.fileSystemPath()) catch |e| { _ = &e; if ((e == error.NotFileUrl)) {
+                var str: bun.String = (blk_catch_5: { break :blk_catch_5 ((domurl.fileSystemPath()) catch |e| { _ = &e; if ((e == error.NotFileUrl)) {
                     return ctx.ERR(.INVALID_URL_SCHEME, "URL must be a non-empty \"file:\" path", .{}).throw();
                 } else {
                     if ((e == error.InvalidPath)) {
@@ -1180,10 +1190,18 @@ pub fn pathNullBytes(slice: []const u8, global: *jsc.JSGlobalObject) !void {
     const MAX_VALID_PATH_BYTES = (MAX_PATH_BYTES - 1);
 };
 
+pub const VectorScratchEntry = struct {
+    index: usize,
+    slice: []u8,
+};
+
 pub const VectorArrayBuffer = struct {
     value: jsc.JSValue,
     buffers: std.array_list.Managed(bun.PlatformIOVec),
     views: std.array_list.Managed(jsc.JSValue),
+    pinned_views: std.array_list.Managed(jsc.JSValue),
+    protected_views: std.array_list.Managed(jsc.JSValue),
+    scratches: std.array_list.Managed(VectorScratchEntry),
     pinned: bool = false,
 
 pub fn toJS(self: *VectorArrayBuffer, _: *jsc.JSGlobalObject) jsc.JSValue {
@@ -1191,16 +1209,57 @@ pub fn toJS(self: *VectorArrayBuffer, _: *jsc.JSGlobalObject) jsc.JSValue {
     }
 
 pub fn release(self: *VectorArrayBuffer) void {
-            if ((!self.pinned)) {
-                return;
+            for (self.scratches.items) |entry| {
+                _ = &entry;
+                _ = bun.default_allocator.free(entry.slice);
             }
-            self.pinned = false;
-            for (self.views.items) |view| {
+            _ = self.scratches.deinit();
+            for (self.pinned_views.items) |view| {
                 _ = &view;
                 {
                     _ = JSC__JSValue__unpinArrayBuffer(view);
                 }
+            }
+            _ = self.pinned_views.deinit();
+            for (self.protected_views.items) |view| {
+                _ = &view;
                 _ = view.unprotect();
+            }
+            _ = self.protected_views.deinit();
+            self.pinned = false;
+    }
+
+pub fn commitRead(self: *VectorArrayBuffer, ctx: *jsc.JSGlobalObject, bytes_read: u52) void {
+            if ((self.scratches.items.len == 0)) {
+                return;
+            }
+            var remaining: usize = @intCast(bytes_read);
+            _ = &remaining;
+            var s_idx: usize = 0;
+            _ = &s_idx;
+            var b_idx: usize = 0;
+            _ = &b_idx;
+            while (((b_idx < self.buffers.items.len) and (remaining > 0))) : (b_idx = (b_idx + 1)) {
+                const vec_len = self.buffers.items[@as(usize, @intCast(b_idx))].len;
+                const to_copy = @min(remaining, vec_len);
+                if (((s_idx < self.scratches.items.len) and (self.scratches.items[@as(usize, @intCast(s_idx))].index == b_idx))) {
+                    const entry = self.scratches.items[@as(usize, @intCast(s_idx))];
+                    s_idx = (s_idx + 1);
+                    if (Buffer.fromJS(ctx, self.views.items[@as(usize, @intCast(b_idx))])) |b| {
+                        _ = &b;
+                        if ((!b.buffer.isDetached())) {
+                            const dst = b.slice();
+                            const n = @min(to_copy, @min(dst.len, entry.slice.len));
+                            if ((n > 0)) {
+                                _ = @memcpy(dst[0..n], entry.slice[0..n]);
+                            }
+                        }
+                    }
+                } else {
+                    while (((s_idx < self.scratches.items.len) and (self.scratches.items[@as(usize, @intCast(s_idx))].index < b_idx))) : (s_idx = (s_idx + 1)) {
+                    }
+                }
+                remaining = (remaining - to_copy);
             }
     }
 
@@ -1218,7 +1277,7 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, val: jsc.JSValue, allocator: st
             var i: usize = 0;
             _ = &i;
             while ((i < len)) {
-                const element = (blk_catch_8: { break :blk_catch_8 ((val.getIndex(globalObject, @as(u32, @truncate(i)))) catch |e| { _ = &e; _ = views.deinit();
+                const element = (blk_catch_6: { break :blk_catch_6 ((val.getIndex(globalObject, @as(u32, @truncate(i)))) catch |e| { _ = &e; _ = views.deinit();
                 _ = bufferlist.deinit();
                 return e; }); });
                 if ((!element.isCell())) {
@@ -1229,25 +1288,53 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, val: jsc.JSValue, allocator: st
                 _ = bun.handleOom(views.append(element));
                 i = (i + 1);
             }
-            var out = VectorArrayBuffer{ .value = val, .buffers = bufferlist, .views = views, .pinned = false };
+            var out = VectorArrayBuffer{ .value = val, .buffers = bufferlist, .views = views, .pinned_views = std.array_list.Managed(jsc.JSValue).init(bun.default_allocator), .protected_views = std.array_list.Managed(jsc.JSValue).init(bun.default_allocator), .scratches = std.array_list.Managed(VectorScratchEntry).init(bun.default_allocator), .pinned = false };
             _ = &out;
+            var idx: usize = 0;
+            _ = &idx;
             for (out.views.items) |element| {
                 _ = &element;
-                if (pin) {
-                    out.pinned = true;
-                    {
-                        _ = JSC__JSValue__pinArrayBuffer(element);
-                    }
-                    _ = element.protect();
-                }
-                const array_buf_opt = element.asArrayBuffer(globalObject);
+                const cur_idx = idx;
+                idx = (idx + 1);
+                var array_buf_opt = element.asArrayBuffer(globalObject);
+                _ = &array_buf_opt;
                 if ((array_buf_opt == null)) {
                     _ = out.release();
                     _ = out.views.deinit();
                     _ = out.buffers.deinit();
                     return globalObject.throwInvalidArguments("Expected ArrayBufferView[]", .{});
                 }
+                if (pin) {
+                    out.pinned = true;
+                    _ = element.protect();
+                    _ = bun.handleOom(out.protected_views.append(element));
+                    if (array_buf_opt.?.canBeFreedWhilePinned()) {
+                        if (array_buf_opt.?.isDetached()) {
+                            _ = bun.handleOom(out.buffers.append(bun.platformIOVecCreate("")));
+                            continue;
+                        }
+                        const duped = bun.handleOom(bun.default_allocator.dupe(u8, array_buf_opt.?.byteSlice()));
+                        _ = bun.handleOom(out.scratches.append(.{ .index = cur_idx, .slice = duped }));
+                        _ = bun.handleOom(out.buffers.append(bun.platformIOVecCreate(duped)));
+                        continue;
+                    }
+                    {
+                        _ = JSC__JSValue__pinArrayBuffer(element);
+                    }
+                    _ = bun.handleOom(out.pinned_views.append(element));
+                    array_buf_opt = element.asArrayBuffer(globalObject);
+                    if ((array_buf_opt == null)) {
+                        _ = out.release();
+                        _ = out.views.deinit();
+                        _ = out.buffers.deinit();
+                        return globalObject.throwInvalidArguments("Expected ArrayBufferView[]", .{});
+                    }
+                }
                 const array_buffer = array_buf_opt.?;
+                if (array_buffer.isDetached()) {
+                    _ = bun.handleOom(out.buffers.append(bun.platformIOVecCreate("")));
+                    continue;
+                }
                 const buf = array_buffer.byteSlice();
                 _ = bun.handleOom(out.buffers.append(bun.platformIOVecCreate(buf)));
             }
@@ -1429,19 +1516,57 @@ pub fn modeFromJS(ctx: *jsc.JSGlobalObject, value: jsc.JSValue) bun.JSError!?Mod
             if (value.isUndefinedOrNull()) {
                 return null;
             }
-            if ((!value.isString())) {
+            if (((!value.isString()) or value.isObject())) {
                 return ctx.throwInvalidArgumentTypeValue("mode", "number", value);
             }
             var zig_str = jsc.ZigString.Empty;
             _ = &zig_str;
             _ = try value.toZigString((&zig_str), ctx);
-            var slice = zig_str.slice();
-            _ = &slice;
-            if (strings.hasPrefix(slice, "0o")) {
-                slice = slice[2..];
+            var acc: u64 = 0;
+            _ = &acc;
+            var overflow = false;
+            _ = &overflow;
+            var invalid = zig_str.isEmpty();
+            _ = &invalid;
+            if ((!invalid)) {
+                if (zig_str.is16Bit()) {
+                    for (cp_iter_slice(zig_str.utf16SliceAligned())) |c| {
+                        _ = &c;
+                        if (((c < 48) or (c > 55))) {
+                            invalid = true;
+                            break;
+                        }
+                        acc = ((acc * 8) + (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u64, @intFromEnum((c - 48))) else cp_cast_int(u64, (c - 48))));
+                        if ((acc > std.math.maxInt(u32))) {
+                            overflow = true;
+                            break;
+                        }
+                    }
+                } else {
+                    for (cp_iter_slice(zig_str.slice())) |c| {
+                        _ = &c;
+                        if (((c < 48) or (c > 55))) {
+                            invalid = true;
+                            break;
+                        }
+                        acc = ((acc * 8) + (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u64, @intFromEnum((c - 48))) else cp_cast_int(u64, (c - 48))));
+                        if ((acc > std.math.maxInt(u32))) {
+                            overflow = true;
+                            break;
+                        }
+                    }
+                }
             }
-            const parsed = ((std.fmt.parseInt(Mode, slice, 8)) catch null);
-            if ((parsed == null)) {
+            if (overflow) {
+                var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
+                _ = &formatter;
+                var _guard_fmt = DeinitGuard(bun.jsc.ConsoleObject.Formatter){ .ptr = (&formatter) };
+                _ = &_guard_fmt;
+                var ___guard_fmt_moved = false; _ = &___guard_fmt_moved;
+                defer if (!___guard_fmt_moved) { ___guard_fmt_moved = true; const __T = @TypeOf(_guard_fmt); if (@typeInfo(__T) == .optional) { if (_guard_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fmt; _drop_val.__cp_deinit(); } };
+                return ctx.throwValue(ctx.ERR(.OUT_OF_RANGE, "The value of \"mode\" is out of range. It must be >= 0 and <= 4294967295. Received {f}", .{ value.toFmt((&formatter)) }).toJS());
+            }
+            if (invalid) {
                 var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
                 _ = &formatter;
                 var _guard_fmt = DeinitGuard(bun.jsc.ConsoleObject.Formatter){ .ptr = (&formatter) };
@@ -1450,7 +1575,7 @@ pub fn modeFromJS(ctx: *jsc.JSGlobalObject, value: jsc.JSValue) bun.JSError!?Mod
                 defer if (!___guard_fmt_moved) { ___guard_fmt_moved = true; const __T = @TypeOf(_guard_fmt); if (@typeInfo(__T) == .optional) { if (_guard_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fmt; _drop_val.__cp_deinit(); } };
                 return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'mode' must be a 32-bit unsigned integer or an octal string. Received {f}", .{ value.toFmt((&formatter)) }).toJS());
             }
-            mode_int = @intCast(parsed.?);
+            mode_int = @intCast(acc);
         }
         return @as(Mode, @intCast((mode_int & 4095)));
 }

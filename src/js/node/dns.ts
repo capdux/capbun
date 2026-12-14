@@ -328,15 +328,15 @@ function lookup(hostname, options, callback) {
       }
 
       if (options?.all) {
-        callback(null, res.map(mapLookupAll));
+        const mapped = res.map(mapLookupAll);
+        process.nextTick(callback, null, mapped);
       } else {
         const [{ address, family }] = res;
-        callback(null, address, family);
+        process.nextTick(callback, null, address, family);
       }
-    })
-    .catch(err => {
+    }, err => {
       if (err.code?.startsWith("DNS_")) err.code = err.code.slice(4);
-      callback(err, undefined, undefined);
+      process.nextTick(callback, err, undefined, undefined);
     });
 }
 
@@ -469,10 +469,10 @@ class Resolver {
       .resolveAny(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -485,10 +485,10 @@ class Resolver {
       .resolveCname(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -501,10 +501,10 @@ class Resolver {
       .resolveMx(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -517,10 +517,10 @@ class Resolver {
       .resolveNaptr(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -533,10 +533,10 @@ class Resolver {
       .resolveNs(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -549,10 +549,10 @@ class Resolver {
       .resolvePtr(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -565,10 +565,10 @@ class Resolver {
       .resolveSrv(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -583,10 +583,10 @@ class Resolver {
       .resolveCaa(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -601,10 +601,10 @@ class Resolver {
       .resolveTxt(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -618,10 +618,10 @@ class Resolver {
       .resolveSoa(hostname)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }
@@ -636,10 +636,10 @@ class Resolver {
       .reverse(ip)
       .then(
         results => {
-          callback(null, results);
+          process.nextTick(callback, null, results);
         },
         error => {
-          callback(withTranslatedError(error));
+          process.nextTick(callback, withTranslatedError(error));
         },
       );
   }

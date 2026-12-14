@@ -2320,3 +2320,11 @@
 ## [2026-12-14] Batch 1878–1884 关键技术攻关纪要
 1. **Release 链接与 `#29587` 持久化 `.node`**：`ZigSourceProvider.cpp` 补充 `IsoCellSetInlines.h` 使 `fn->clearCode(vm)` 在 `-O2` 下内联，打通 `./build/release/bun`；`ModuleLoader.cp` 改用 `.bun-<content_hash>.<ext>` 原子写入并复用已存在文件，`BunProcess.cpp` 对嵌入式 `.node` 不再 `unlink`。
 2. **三大套件 Release 实测收官**：`bun-build-api`（34.58s 0-fail）、`bundler_compile`（73.56s 85/85 0-fail）、`napi`（33.83s 204/227，剩余 21 项全为冻结/Node v24.3.0 对比差异）。
+
+## [2026-12-14] Batch 1885–1905 关键技术攻关纪要
+1. **PostgreSQL `postgres-dispatch` (19/19) & `postgres-connection` (41/41) 0-fail 收敛**：
+   - `PostgresSQLQuery.doRun` 先将请求写入 `connection.requests` 再进行参数序列化，配合 `is_writing` `defer` 守卫与 `StagingWriter` 局部缓冲原子追加，根除 `toString`/`toJSON` 重入导致的帧交错与 `canPipeline()` 入队后误判问题；
+   - `PostgresCancelConnection` 独立管理 TCP/Unix/TLS 第二连接发送 16B `CancelRequest`，主连接以 `cancel_in_flight` + `needs_cancel_when_head` 门控并由 `RequestsDrainGuard` 保留 `awaiting_ready_for_query` 请求，不早于服务端 `57014`/`ReadyForQuery` 结算；
+   - 非 FATAL `ErrorResponse` 延迟至 `ReadyForQuery` 循环排空并支持 `26000`/`0A000 (RevalidateCachedQuery)` 原地重制备重试；同帧 `FATAL` 通过 `DataReadGuard` 延迟 `on_connect` 避免污染池状态；新增 `onnotify` + `PostgresListener` 支撑 `LISTEN/NOTIFY` 与自动重连。
+2. **`node:fs` 105 fail → 11 fail 收敛**：
+   - `Stat.cp` + `NodeFSStatBinding.cpp` 改为传入 `(sec: i64, nsec: i64)` 经 `JSBigInt` 计算任意精度纳秒；`node_fs.cp` 新增 `resolvePosixStrict` 严格 POSIX 路径解析与 Linux `.native` `" (deleted)"` `nlink == 0` 校验；`types.cp`/`node_fs.cp`/`bindings.cpp` 补齐 `pinArrayBuffer` 与 `canBeFreedWhilePinned()` scratch 快照与 `commitToJS` 回写。

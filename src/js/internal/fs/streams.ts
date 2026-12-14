@@ -37,6 +37,7 @@ type FD = number;
 const { validateInteger, validateInt32, validateFunction } = require("internal/validators");
 
 const kIsPerformingIO = Symbol("kIsPerformingIO");
+const kIoDone = Symbol("kIoDone");
 // Bun supports a fast path for `createWriteStream("path.txt")` where instead of
 // using `node:fs`, `Bun.file(...).writer()` is used instead.
 const kWriteStreamFastPath = Symbol("kWriteStreamFastPath");
@@ -297,7 +298,13 @@ readStreamPrototype._read = function (n) {
 
   const buf = Buffer.allocUnsafeSlow(n);
 
+  this[kIsPerformingIO] = true;
   this[kFs].read(this.fd, buf, 0, n, this.pos, (er, bytesRead, buf) => {
+    this[kIsPerformingIO] = false;
+    if (this.destroyed) {
+      this.emit(kIoDone, er);
+      return;
+    }
     if (er) {
       require("internal/streams/destroy").errorOrDestroy(this, er);
     } else if (bytesRead > 0) {
@@ -324,13 +331,11 @@ readStreamPrototype._read = function (n) {
 };
 
 readStreamPrototype._destroy = function (this: FSStream, err, cb) {
-  // Usually for async IO it is safe to close a file descriptor
-  // even when there are pending operations. However, due to platform
-  // differences file IO is implemented using synchronous operations
-  // running in a thread pool. Therefore, file descriptors are not safe
-  // to close while used in a pending read or write operation. Wait for
-  // any pending IO (kIsPerformingIO) to complete (kIoDone).
-  close(this, err, cb);
+  if (this[kIsPerformingIO]) {
+    this.once(kIoDone, er => close(this, err || er, cb));
+  } else {
+    close(this, err, cb);
+  }
 };
 
 readStreamPrototype.close = function (cb) {
@@ -429,6 +434,9 @@ function WriteStream(this: FSStream, path: string | null, options?: any): void {
     if (writev) validateFunction(writev, "options.fs.writev");
     if (autoDestroy) validateFunction(close, "options.fs.close");
     if (flush) validateFunction(fsync, "options.fs.fsync");
+    if (!writev) {
+      this._writev = null;
+    }
     if (!write && !writev) {
       throw $ERR_INVALID_ARG_TYPE("options.fs.write", "function", write);
     }
@@ -500,7 +508,7 @@ function writeAll(data, size, pos, cb, retries = 0) {
 
     retries = bytesWritten ? 0 : retries + 1;
     size -= bytesWritten;
-    pos += bytesWritten;
+    if (pos !== undefined) pos += bytesWritten;
 
     // Try writing non-zero number of bytes up to 5 times.
     if (retries > 5) {
@@ -515,7 +523,7 @@ function writeAll(data, size, pos, cb, retries = 0) {
 }
 
 function writevAll(chunks, size, pos, cb, retries = 0) {
-  this[kFs].writev(this.fd, chunks, this.pos, (er, bytesWritten, buffers) => {
+  this[kFs].writev(this.fd, chunks, pos, (er, bytesWritten, buffers) => {
     // No data currently available and operation should be retried later.
     if (er?.code === "EAGAIN") {
       er = null;
@@ -530,7 +538,7 @@ function writevAll(chunks, size, pos, cb, retries = 0) {
 
     retries = bytesWritten ? 0 : retries + 1;
     size -= bytesWritten;
-    pos += bytesWritten;
+    if (pos !== undefined) pos += bytesWritten;
 
     // Try writing non-zero number of bytes up to 5 times.
     if (retries > 5) {
@@ -562,12 +570,13 @@ function _write(data, encoding, cb) {
       return true; // No backpressure
     }
   } else {
+    this[kIsPerformingIO] = true;
     writeAll.$call(this, data, data.length, this.pos, er => {
-      if (this.destroyed) {
-        cb(er);
-        return;
-      }
+      this[kIsPerformingIO] = false;
       cb(er);
+      if (this.destroyed) {
+        this.emit(kIoDone, er);
+      }
     });
 
     if (this.pos !== undefined) this.pos += data.length;
@@ -691,12 +700,13 @@ writeStreamPrototype._writev = function (data, cb) {
       return true;
     }
   } else {
+    this[kIsPerformingIO] = true;
     writevAll.$call(this, chunks, size, this.pos, er => {
-      if (this.destroyed) {
-        cb(er);
-        return;
-      }
+      this[kIsPerformingIO] = false;
       cb(er);
+      if (this.destroyed) {
+        this.emit(kIoDone, er);
+      }
     });
 
     if (this.pos !== undefined) this.pos += size;
@@ -718,13 +728,9 @@ writeStreamPrototype._final = function (cb) {
 };
 
 writeStreamPrototype._destroy = function (err, cb) {
-  const sink = this[kWriteStreamFastPath];
-  if (sink && sink !== true) {
-    const end = sink.end(err);
-    if ($isPromise(end)) {
-      end.then(() => cb(err), cb);
-      return;
-    }
+  if (this[kIsPerformingIO]) {
+    this.once(kIoDone, er => close(this, err || er, cb));
+    return;
   }
   close(this, err, cb);
 };

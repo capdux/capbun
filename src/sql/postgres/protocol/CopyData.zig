@@ -58,7 +58,7 @@ data: Data = .empty,
 
 pub fn decodeInternal(self: *CopyData, comptime Container: type, reader: NewReader(Container)) !void {
         const length = try reader.length();
-        const data = try reader.read(@intCast((length -| 5)));
+        const data = try reader.read(@intCast((length -| 4)));
         {
             self.* = .{ .data = data };
         }

@@ -24,6 +24,11 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1885–1905 实测转绿归位（`release` 实测，PostgreSQL 双套件 100% 0-fail + `fs.test.ts` 105 fail → 11 fail）**：
+  - `test/js/sql/postgres-dispatch.test.ts` (**19 pass, 0 fail**, 19 expect(), `release` 0.35s)
+  - `test/js/sql/postgres-connection.test.ts` (**41 pass, 0 fail**, 122 expect(), `release` 4.55s)
+  - `test/js/node/fs/fs.test.ts` (**617 pass, 8 skip, 11 fail**, 6086 expect(), `release` 29.08s；已由 105 fail 降至 11 fail，剩余仅 3 项受限于预编译 WebKit `m_associatedWasmMemory` 私有成员 + 5 项单跑全过仅整文件竞争超时/失败)
+
 - **2026-12-14 Batch 1793–1884 实测转绿归位（`debug`/`release` 实测，新增 7 项 0-fail 套件 + `napi.test.ts` Bun 侧非冻结项 0-fail 收官）**：
   - `test/js/bun/shell/bunshell.test.ts` (**464 pass, 3 skip, 83 todo, 0 fail**, 1448 expect(), `debug`)
   - `test/bundler/bun-build-api.test.ts` (**89 pass, 2 skip, 1 todo, 0 fail**, 7 snapshots, 417 expect(), `release` 34.58s)

@@ -525,6 +525,9 @@ pub struct Async {
                 const result = switch (_.result) {
                     .err e => e.toJSWithAsyncStack(globalObject, promise) catch e2 => return promise.reject(globalObject, globalObject.takeException(e2)),
                     .result => |*res| brk: {
+                        if (comptime @hasDecl(ArgumentType, "commitToJS")) {
+                            _.args.commitToJS(globalObject, res.bytes_read);
+                        }
                         break :brk globalObject.toJS(res) catch e => return promise.reject(globalObject, globalObject.takeException(e));
                     },
                 };
@@ -652,6 +655,9 @@ pub struct Async {
                     else
                         e.toJSWithAsyncStack(globalObject, promise) catch e2 => return promise.reject(globalObject, globalObject.takeException(e2))),
                     .result => |*res| brk: {
+                        if (comptime @hasDecl(ArgumentType, "commitToJS")) {
+                            _.args.commitToJS(globalObject, res.bytes_read);
+                        }
                         break :brk globalObject.toJS(res) catch e => return promise.reject(globalObject, globalObject.takeException(e));
                     },
                 };
@@ -1727,14 +1733,10 @@ pub struct _ArgumentsWritev {
         let position: u52? = null;
 
         if (pos_value := arguments.nextEat()) {
-            if (!pos_value.isUndefinedOrNull()) {
-                if (pos_value.isNumber()) {
-                    if (!std.math.isNan(pos_value.asNumber())) position = pos_value.to(u52);
-                } else {
-                    buffers.release();
-                    buffers.views.deinit();
-                    buffers.buffers.deinit();
-                    return ctx.throwInvalidArguments("position must be a number", {});
+            if (pos_value.isNumber()) {
+                const d = pos_value.asNumber();
+                if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
+                    position = @intFromFloat(d);
                 }
             }
         }
@@ -1749,6 +1751,10 @@ pub struct _ArgumentsReadv {
     position: u52? = 0,
 
     static fn deinit(_: *const @This()) {}
+
+    fn commitToJS(*_, ctx: *jsc.JSGlobalObject, bytes_read: u52) {
+        _.buffers.commitRead(ctx, bytes_read);
+    }
 
     fn deinitAndUnprotect(*_) {
         _.buffers.release();
@@ -1791,14 +1797,10 @@ pub struct _ArgumentsReadv {
         let position: u52? = null;
 
         if (pos_value := arguments.nextEat()) {
-            if (!pos_value.isUndefinedOrNull()) {
-                if (pos_value.isNumber()) {
-                    if (!std.math.isNan(pos_value.asNumber())) position = pos_value.to(u52);
-                } else {
-                    buffers.release();
-                    buffers.views.deinit();
-                    buffers.buffers.deinit();
-                    return ctx.throwInvalidArguments("position must be a number", {});
+            if (pos_value.isNumber()) {
+                const d = pos_value.asNumber();
+                if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
+                    position = @intFromFloat(d);
                 }
             }
         }
@@ -2501,8 +2503,7 @@ pub struct _ArgumentsMkdir {
                 if (mode_ := val.get(ctx, "mode")?) {
                     if (m := jsc.Node.modeFromJS(ctx, mode_)?) { mode = m; }
                 }
-            }
-            if (val.isNumber() || val.isString()) {
+            } else if (val.isNumber() || val.isString()) {
                 if (m := jsc.Node.modeFromJS(ctx, val)?) { mode = m; }
             }
         }
@@ -2685,17 +2686,8 @@ pub struct _ArgumentsOpen {
         if (val := arguments.next()) {
             arguments.eat();
 
-            if (val.isObject()) {
-                if (flags_ := val.getTruthy(ctx, "flags")?) {
-                    if (f := FileSystemFlags.fromJS(ctx, flags_)?) { flags = f; }
-                }
-
-                if (mode_ := val.getTruthy(ctx, "mode")?) {
-                    if (m := jsc.Node.modeFromJS(ctx, mode_)?) { mode = m; }
-                }
-            } else if (val != .zero) {
+            if (val != .zero) {
                 if (!val.isUndefinedOrNull()) {
-                    // error is handled below
                     if (f := FileSystemFlags.fromJS(ctx, val)?) { flags = f; }
                 }
 
@@ -2759,12 +2751,16 @@ pub struct _ArgumentsWrite {
     length: u64 = std.math.maxInt(u64),
     position: ReadPosition? = null,
     encoding: Encoding = Encoding.buffer,
+    pinned: bool = false,
 
     fn deinit() {
         _.buffer.deinit();
     }
 
     fn deinitAndUnprotect(*_) {
+        if (_.pinned) {
+            unsafe { JSC__JSValue__unpinArrayBuffer(_.buffer.buffer.buffer.value); }
+        }
         _.buffer.deinitAndUnprotect();
     }
 
@@ -2924,6 +2920,23 @@ pub struct _ArgumentsWrite {
             }
         }
 
+        if (arguments.will_be_async && args.buffer == .buffer) {
+            if (args.buffer.buffer.buffer.canBeFreedWhilePinned()) {
+                const full = args.buffer.slice();
+                const start = @min(args.offset, full.len);
+                const count = @min(full.len - start, args.length);
+                const duped = bun.handleOom(bun.default_allocator.dupe(u8, full[start..][0..count]));
+                args.buffer = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                args.offset = 0;
+                args.length = duped.len;
+            } else if (unsafe { JSC__JSValue__pinArrayBuffer(args.buffer.buffer.buffer.value) } == 1) {
+                args.pinned = true;
+                if (b := Buffer.fromJS(ctx, buffer_value.?)) {
+                    args.buffer = .{ buffer: b };
+                }
+            }
+        }
+
         _args_guard.armed = false;
         return args;
     }
@@ -2936,6 +2949,7 @@ pub struct _ArgumentsRead {
     length: u64,
     position: ReadPosition? = null,
     pinned: bool = false,
+    scratch: ([]u8)? = null,
 
     static fn deinit(_: *const @This()) {}
 
@@ -2943,7 +2957,26 @@ pub struct _ArgumentsRead {
         _.buffer.buffer.value.protect();
     }
 
+    fn commitToJS(*_, ctx: *jsc.JSGlobalObject, bytes_read: u52) {
+        if (s := _.scratch) {
+            const n = @min(@as(usize, bytes_read), s.len);
+            if (n == 0) return;
+            if (b := Buffer.fromJS(ctx, _.buffer.buffer.value)) {
+                if (b.buffer.isDetached()) return;
+                const dst = b.slice();
+                if (_.offset < dst.len) {
+                    const copy_len = @min(n, dst.len - _.offset);
+                    @memcpy(dst[_.offset..][0..copy_len], s[0..copy_len]);
+                }
+            }
+        }
+    }
+
     fn deinitAndUnprotect(*_) {
+        if (s := _.scratch) {
+            bun.default_allocator.free(s);
+            _.scratch = null;
+        }
         if (_.pinned) {
             unsafe { JSC__JSValue__unpinArrayBuffer(_.buffer.buffer.value); }
         }
@@ -3059,10 +3092,18 @@ pub struct _ArgumentsRead {
         else
             null;
 
-        const pinned = if (arguments.will_be_async) unsafe { JSC__JSValue__pinArrayBuffer(buffer_value) } == 1 else false;
-        if (pinned) {
-            if (b := Buffer.fromJS(ctx, buffer_value)) {
-                buffer = b;
+        let pinned = false;
+        let scratch: ([]u8)? = null;
+        if (arguments.will_be_async) {
+            if (buffer.buffer.canBeFreedWhilePinned()) {
+                scratch = bun.handleOom(bun.default_allocator.alloc(u8, @intCast(length)));
+            } else {
+                pinned = unsafe { JSC__JSValue__pinArrayBuffer(buffer_value) } == 1;
+                if (pinned) {
+                    if (b := Buffer.fromJS(ctx, buffer_value)) {
+                        buffer = b;
+                    }
+                }
             }
         }
 
@@ -3073,6 +3114,7 @@ pub struct _ArgumentsRead {
             length: length,
             position: position,
             pinned: pinned,
+            scratch: scratch,
         };
     }
 }
@@ -3115,8 +3157,13 @@ pub struct _ArgumentsReadFile {
 
         let _signal_guard = AbortSignalGuard{};
 
-        if (arguments.remaining.len > 1) {
-            const arg = arguments.remaining[1];
+        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
+        };
+        let _path_guard = PathOrFDGuard{ path: path };
+
+        if (arg := arguments.next()) {
+            arguments.eat();
             if (arg.isString()) {
                 encoding = Encoding.assert(arg, ctx, encoding)?;
             } else if (arg.isObject()) {
@@ -3139,15 +3186,6 @@ pub struct _ArgumentsReadFile {
                     }
                 }
             }
-        }
-
-        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
-        };
-        let _path_guard = PathOrFDGuard{ path: path };
-
-        if (arguments.remaining.len > 0) {
-            arguments.eat();
         }
 
         _path_guard.armed = false;
@@ -3183,6 +3221,7 @@ pub struct _ArgumentsWriteFile {
     dirfd: FD,
 
     signal: (*AbortSignal)? = null,
+    pinned: bool = false,
 
     fn deinit() {
         _.file.deinit();
@@ -3200,6 +3239,9 @@ pub struct _ArgumentsWriteFile {
 
     fn deinitAndUnprotect(*_) {
         _.file.deinitAndUnprotect();
+        if (_.pinned) {
+            unsafe { JSC__JSValue__unpinArrayBuffer(_.data.buffer.buffer.value); }
+        }
         _.data.deinitAndUnprotect();
         if (signal := _.signal) {
             signal.pendingActivityUnref();
@@ -3277,9 +3319,21 @@ pub struct _ArgumentsWriteFile {
         const allow_string_object = false;
         // the pattern in node_fs.zig is to call toThreadSafe after Arguments.*.fromJS
         const is_async = false;
-        const data = StringOrBuffer.fromJSWithEncodingMaybeAsync(ctx, bun.default_allocator, data_value, encoding, is_async, allow_string_object)? ?? {
+        let data = StringOrBuffer.fromJSWithEncodingMaybeAsync(ctx, bun.default_allocator, data_value, encoding, is_async, allow_string_object)? ?? {
             return ctx.ERR(.INVALID_ARG_TYPE, "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView", {}).throw();
         };
+        let pinned = false;
+        if (arguments.will_be_async && data == .buffer) {
+            if (data.buffer.buffer.canBeFreedWhilePinned()) {
+                const duped = bun.handleOom(bun.default_allocator.dupe(u8, data.slice()));
+                data = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+            } else if (unsafe { JSC__JSValue__pinArrayBuffer(data_value) } == 1) {
+                pinned = true;
+                if (b := Buffer.fromJS(ctx, data_value)) {
+                    data = .{ buffer: b };
+                }
+            }
+        }
 
         _path_guard.armed = false;
         _signal_guard.armed = false;
@@ -3292,6 +3346,7 @@ pub struct _ArgumentsWriteFile {
             dirfd: bun.FD.cwd(),
             signal: _signal_guard.signal,
             flush: flush,
+            pinned: pinned,
         };
     }
 
@@ -4506,12 +4561,20 @@ pub struct NodeFS {
         if (Environment.isLinux && Syscall.supports_statx_on_linux.load(.monotonic)) {
             return switch (Syscall.fstatx(args.fd, &[ .@"type", .mode, .nlink, .uid, .gid, .atime, .mtime, .ctime, .btime, .ino, .size, .blocks ])) {
                 .result result => .{ result: .init(&result, args.big_int) },
-                .err e => .{ err: e },
+                .err e => brk: {
+                    let err_val = e;
+                    err_val.syscall = .fstat;
+                    break :brk .{ err: err_val };
+                },
             };
         } else {
             return switch (Syscall.fstat(args.fd)) {
                 .result result => .{ result: .init(&Syscall.PosixStat.init(&result), args.big_int) },
-                .err e => .{ err: e },
+                .err e => brk: {
+                    let err_val = e;
+                    err_val.syscall = .fstat;
+                    break :brk .{ err: err_val };
+                },
             };
         }
     }
@@ -4544,7 +4607,11 @@ pub struct NodeFS {
         }
 
         return switch (Syscall.futimens(args.fd, args.atime, args.mtime)) {
-            .err e => .{ err: e },
+            .err e => brk: {
+                let err_val = e;
+                err_val.syscall = .futime;
+                break :brk .{ err: err_val };
+            },
             .result => .success,
         };
     }
@@ -4599,7 +4666,9 @@ pub struct NodeFS {
                     if (!args.throw_if_no_entry && e.getErrno() == .NOENT) {
                         return .{ result: .not_found };
                     }
-                    break :brk .{ err: e.withPath(args.path.slice()) };
+                    let err_val = e.withPath(args.path.slice());
+                    err_val.syscall = .lstat;
+                    break :brk .{ err: err_val };
                 },
             };
         } else {
@@ -4609,7 +4678,9 @@ pub struct NodeFS {
                     if (!args.throw_if_no_entry && e.getErrno() == .NOENT) {
                         return .{ result: .not_found };
                     }
-                    break :brk .{ err: e.withPath(args.path.slice()) };
+                    let err_val = e.withPath(args.path.slice());
+                    err_val.syscall = .lstat;
+                    break :brk .{ err: err_val };
                 },
             };
         }
@@ -4934,9 +5005,11 @@ pub struct NodeFS {
 
     fn readInner(_: *NodeFS, args: Arguments.Read): Maybe(Return.Read) {
         if (Environment.allow_assert) bun.assert(args.position == null);
-        let buf = args.buffer.slice();
-        buf = buf[@min(args.offset, buf.len)..];
-        buf = buf[0..@min(buf.len, args.length)];
+        const buf = if (args.scratch != null) args.scratch.? else brk: {
+            let b = args.buffer.slice();
+            b = b[@min(args.offset, b.len)..];
+            break :brk b[0..@min(b.len, args.length)];
+        };
 
         return switch (Syscall.read(args.fd, buf)) {
             .err e => .{ err: e },
@@ -4947,9 +5020,11 @@ pub struct NodeFS {
     }
 
     fn preadInner(_: *NodeFS, args: Arguments.Read): Maybe(Return.Read) {
-        let buf = args.buffer.slice();
-        buf = buf[@min(args.offset, buf.len)..];
-        buf = buf[0..@min(buf.len, args.length)];
+        const buf = if (args.scratch != null) args.scratch.? else brk: {
+            let b = args.buffer.slice();
+            b = b[@min(args.offset, b.len)..];
+            break :brk b[0..@min(b.len, args.length)];
+        };
 
         return switch (Syscall.pread(args.fd, buf, args.position.?)) {
             .err e => .{ err: .{
@@ -4964,7 +5039,7 @@ pub struct NodeFS {
     }
 
     fn read(*_, args: Arguments.Read, _: Flavor): Maybe(Return.Read) {
-        const len1 = args.buffer.slice().len;
+        const len1 = if (args.scratch != null) args.length else args.buffer.slice().len;
         const len2 = args.length;
         if (len1 == 0 || len2 == 0) {
             return Maybe(Return.Read).initResult(.{ bytes_read: 0 });
@@ -5363,6 +5438,10 @@ pub struct NodeFS {
         while (current := switch (entry) {
             .err e => {
                 if (comptime !is_root) {
+                    switch (e.getErrno()) {
+                        .NOENT, .NOTDIR, .PERM => return .success,
+                        else => {},
+                    }
                     const path_parts: [2]string = [ root_basename, basename ];
                     return {
                         err: e.withPath(bun.path.joinZBuf(buf, &path_parts, .auto)),
@@ -5515,6 +5594,12 @@ pub struct NodeFS {
 
             while (current := switch (entry) {
                 .err e => {
+                    if (root_basename.ptr != basename.ptr) {
+                        switch (e.getErrno()) {
+                            .NOENT, .NOTDIR, .PERM => break,
+                            else => {},
+                        }
+                    }
                     return {
                         err: e.withPath(args.path.slice()),
                     };
@@ -6211,15 +6296,19 @@ pub struct NodeFS {
                 .buffer => .{
                     .buffer = Buffer.fromString(link_path, bun.default_allocator) catch unreachable,
                 },
-                else => if (args.path == .slice_with_underlying_string &&
-                    strings.eqlLong(args.path.slice_with_underlying_string.slice(), link_path, true))
-                    .{
-                        .string = args.path.slice_with_underlying_string.dupeRef(),
+                .utf8 => utf8: {
+                    if (args.path == .slice_with_underlying_string &&
+                        strings.eqlLong(args.path.slice_with_underlying_string.slice(), link_path, true))
+                    {
+                        return { result: { string: args.path.slice_with_underlying_string.dupeRef() } };
                     }
-                else
-                    .{
-                        .string = .{ .utf8 = {}, .underlying = bun.String.cloneUTF8(link_path) },
-                    },
+                    break :utf8 {
+                        string: { utf8: {}, underlying: bun.String.cloneUTF8(link_path) },
+                    };
+                },
+                else => |enc| .{
+                    .string = .{ .utf8 = {}, .underlying = jsc.WebCore.encoding.toBunString(link_path, enc) },
+                },
             },
         };
     }
@@ -6252,6 +6341,44 @@ pub struct NodeFS {
     // `fs.realpath.native`. In Bun, the system call is the default, but the error
     // code must be changed to make it seem like it is using lstat (tests expect this),
     // in addition, some more subtle things depend on the variant.
+    static fn resolvePosixStrict(base: string, parts: []const string, out: []u8): ([]const u8)? {
+        let start_idx: usize = 0;
+        let use_base = true;
+        let i: usize = 0;
+        while (i < parts.len) : (i += 1) {
+            if (parts[i].len > 0 && parts[i][0] == '/') {
+                start_idx = i;
+                use_base = false;
+            }
+        }
+
+        let len: usize = 0;
+        let step: usize = if (use_base) 0 else start_idx + 1;
+        while (step <= parts.len) : (step += 1) {
+            const src = if (step == 0) base else parts[step - 1];
+            let it = std.mem.splitScalar(u8, src, '/');
+            while (seg := it.next()) {
+                if (seg.len == 0 || strings.eqlComptime(seg, ".")) continue;
+                if (strings.eqlComptime(seg, "..")) {
+                    while (len > 0 && out[len - 1] != '/') : (len -= 1) {}
+                    if (len > 0) len -= 1;
+                    continue;
+                }
+                if (len + 1 + seg.len > out.len) return null;
+                out[len] = '/';
+                len += 1;
+                @memcpy(out[len..][0..seg.len], seg);
+                len += seg.len;
+            }
+        }
+        if (len == 0) {
+            if (out.len == 0) return null;
+            out[0] = '/';
+            return out[0..1];
+        }
+        return out[0..len];
+    }
+
     fn realpathInner(*_, args: Arguments.Realpath, variant: RealpathVariant): Maybe(Return.Realpath) {
         if (Environment.isWindows) {
             let req: uv.fs_t = uv.fs_t.uninitialized;
@@ -6309,29 +6436,124 @@ pub struct NodeFS {
 
         const path_slice = args.path.slice();
 
-        let parts: [2]string = [ FileSystem.instance.top_level_dir, path_slice ];
-        const path_ = FileSystem.instance.absBuf(&parts, inbuf);
-        inbuf[path_.len] = 0;
-        const path: [:0]u8 = inbuf[0..path_.len :0];
+        const buf: []const u8 = switch (variant) {
+            .native => blk: {
+                if (path_slice.len >= inbuf.len) {
+                    return { err: Syscall.Error.fromCode(.NAMETOOLONG, .realpath).withPath(path_slice) };
+                }
+                if (path_slice.len > 0) {
+                    @memcpy(inbuf[0..path_slice.len], path_slice);
+                }
+                inbuf[path_slice.len] = 0;
+                const path: [:0]u8 = inbuf[0..path_slice.len :0];
 
-        const flags = if (comptime Environment.isLinux)
-            // O_PATH is faster
-            bun.O.PATH
-        else
-            // O_NONBLOCK prevents blocking on a FIFO.
-            // O_NOCTTY prevents acquiring a controlling terminal.
-            bun.O.RDONLY | bun.O.NONBLOCK | bun.O.NOCTTY;
+                const flags = if (comptime Environment.isLinux)
+                    // O_PATH is faster
+                    bun.O.PATH
+                else
+                    // O_NONBLOCK prevents blocking on a FIFO.
+                    // O_NOCTTY prevents acquiring a controlling terminal.
+                    bun.O.RDONLY | bun.O.NONBLOCK | bun.O.NOCTTY;
 
-        const fd = switch (bun.sys.open(path, flags, 0)) {
-            .err e => return { err: e.withPath(path) },
-            .result fd_ => fd_,
-        };
+                const fd = switch (bun.sys.open(path, flags, 0)) {
+                    .err e => return { err: e.withPath(path_slice) },
+                    .result fd_ => fd_,
+                };
 
-        const _fd_guard = FDGuard{ fd: fd };
+                const _fd_guard = FDGuard{ fd: fd };
 
-        const buf = switch (Syscall.getFdPath(fd, &outbuf)) {
-            .err e => return { err: e.withPath(path) },
-            .result buf_ => buf_,
+                break :blk switch (Syscall.getFdPath(fd, &outbuf)) {
+                    .err e => return { err: e.withPath(path_slice) },
+                    .result buf_ => lblk: {
+                        if (comptime Environment.isLinux) {
+                            if (strings.endsWith(buf_, " (deleted)")) {
+                                switch (bun.sys.fstat(fd)) {
+                                    .result st => {
+                                        if (st.nlink == 0) {
+                                            return { err: Syscall.Error.fromCode(.NOENT, .realpath).withPath(path_slice) };
+                                        }
+                                    },
+                                    .err => {},
+                                }
+                            }
+                        }
+                        break :lblk buf_;
+                    },
+                };
+            },
+            .emulated => blk: {
+                let init_parts: [1]string = [ path_slice ];
+                const initial = resolvePosixStrict(
+                    FileSystem.instance.top_level_dir,
+                    &init_parts,
+                    inbuf[0 .. inbuf.len - 1],
+                ) ?? return { err: Syscall.Error.fromCode(.NAMETOOLONG, .lstat).withPath(path_slice) };
+
+                if (initial.ptr != inbuf.ptr) {
+                    @memcpy(inbuf[0..initial.len], initial);
+                }
+                let work_len: usize = initial.len;
+
+                if (work_len == 1) {
+                    inbuf[1] = 0;
+                    switch (Syscall.lstat(inbuf[0..1 :0])) {
+                        .err e => return { err: e.withPath(path_slice) },
+                        .result => {},
+                    }
+                    break :blk inbuf[0..1];
+                }
+
+                let link_buf: bun.PathBuffer = undefined;
+                let pos: usize = 1;
+                let symlink_count: u8 = 0;
+
+                while (pos < work_len) {
+                    const next_slash = std.mem.indexOfScalarPos(u8, inbuf[0..work_len], pos, '/') ?? work_len;
+                    const has_more = next_slash < work_len;
+                    inbuf[next_slash] = 0;
+
+                    const stat_ = switch (Syscall.lstat(inbuf[0..next_slash :0])) {
+                        .err e => return { err: e.withPath(path_slice) },
+                        .result s => s,
+                    };
+
+                    if (!std.posix.S.ISLNK(stat_.mode)) {
+                        if (has_more) inbuf[next_slash] = '/';
+                        pos = if (has_more) next_slash + 1 else work_len;
+                        continue;
+                    }
+
+                    symlink_count += 1;
+                    if (symlink_count > 40) {
+                        return { err: Syscall.Error.fromCode(.LOOP, .lstat).withPath(path_slice) };
+                    }
+
+                    const target = switch (Syscall.readlink(inbuf[0..next_slash :0], &link_buf)) {
+                        .err e => return { err: e.withPath(path_slice) },
+                        .result t => t,
+                    };
+
+                    if (has_more) inbuf[next_slash] = '/';
+                    const rest = if (has_more) inbuf[next_slash + 1 .. work_len] else "";
+
+                    const resolved = (if (target.len > 0 && target[0] == '/') rblk: {
+                        let abs_parts: [2]string = [ target, rest ];
+                        break :rblk resolvePosixStrict("/", &abs_parts, outbuf[0 .. outbuf.len - 1]);
+                    } else rblk: {
+                        const parent = if (pos > 1) inbuf[0 .. pos - 1] else "/";
+                        let rel_parts: [3]string = [ parent, target, rest ];
+                        break :rblk resolvePosixStrict("/", &rel_parts, outbuf[0 .. outbuf.len - 1]);
+                    }) ?? return { err: Syscall.Error.fromCode(.NAMETOOLONG, .lstat).withPath(path_slice) };
+
+                    if (resolved.ptr != inbuf.ptr) {
+                        @memcpy(inbuf[0..resolved.len], resolved);
+                    }
+                    work_len = resolved.len;
+                    pos = 1;
+                }
+
+                break :blk inbuf[0..work_len];
+            },
         };
 
         return {
@@ -6770,7 +6992,11 @@ pub struct NodeFS {
             args.atime,
             args.mtime,
         )) {
-            .err e => .{ .err = e.withPath(args.path.slice()) },
+            .err e => brk: {
+                let err_val = e.withPath(args.path.slice());
+                err_val.syscall = .utime;
+                break :brk .{ .err = err_val };
+            },
             .result => .success,
         };
     }
@@ -6798,7 +7024,11 @@ pub struct NodeFS {
         }
 
         return switch (Syscall.lutimes(args.path.sliceZ(&_.sync_error_buf), args.atime, args.mtime)) {
-            .err e => .{ .err = e.withPath(args.path.slice()) },
+            .err e => brk: {
+                let err_val = e.withPath(args.path.slice());
+                err_val.syscall = .lutime;
+                break :brk .{ .err = err_val };
+            },
             .result => .success,
         };
     }

@@ -827,6 +827,9 @@ pub fn runFromJSThread(self: *@This()) bun.JSTerminated!void {
             const result = (switch (self.result) {
 .err => |e| (blk_catch_0: { break :blk_catch_0 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }),
 .result => |*res| brk: {
+            if (comptime @hasDecl(ArgumentType, "commitToJS")) {
+                _ = self.args.commitToJS(globalObject, res.bytes_read);
+            }
             break :brk (blk_catch_1: { break :blk_catch_1 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
 },
 });
@@ -959,6 +962,9 @@ pub fn runFromJSThread(self: *@This()) bun.JSTerminated!void {
             const result = (switch (self.result) {
 .err => |e| (if (((e.syscall == .rm) and (e.getErrno() == .ISDIR))) globalObject.ERR(.FS_EISDIR, "Path is a directory: rm returned EISDIR (is a directory) {s}", .{ e.path }).toJS() else (blk_catch_0: { break :blk_catch_0 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); })),
 .result => |*res| brk: {
+            if (comptime @hasDecl(ArgumentType, "commitToJS")) {
+                _ = self.args.commitToJS(globalObject, res.bytes_read);
+            }
             break :brk (blk_catch_1: { break :blk_catch_1 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
 },
 });
@@ -1516,16 +1522,10 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             _ = &position;
             if (arguments.nextEat()) |pos_value| {
                 _ = &pos_value;
-                if ((!pos_value.isUndefinedOrNull())) {
-                    if (pos_value.isNumber()) {
-                        if ((!std.math.isNan(pos_value.asNumber()))) {
-                            position = pos_value.to(u52);
-                        }
-                    } else {
-                        _ = buffers.release();
-                        _ = buffers.views.deinit();
-                        _ = buffers.buffers.deinit();
-                        return ctx.throwInvalidArguments("position must be a number", .{});
+                if (pos_value.isNumber()) {
+                    const d = pos_value.asNumber();
+                    if ((((std.math.isFinite(d) and (@trunc(d) == d)) and (d >= 0)) and (d <= std.math.maxInt(i52)))) {
+                        position = @intFromFloat(d);
                     }
                 }
             }
@@ -1539,6 +1539,10 @@ pub const _ArgumentsReadv = struct {
     position: ?u52 = 0,
 
 pub fn deinit(_: *const @This()) void {
+    }
+
+pub fn commitToJS(self: *_ArgumentsReadv, ctx: *jsc.JSGlobalObject, bytes_read: u52) void {
+            _ = self.buffers.commitRead(ctx, bytes_read);
     }
 
 pub fn deinitAndUnprotect(self: *_ArgumentsReadv) void {
@@ -1575,16 +1579,10 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             _ = &position;
             if (arguments.nextEat()) |pos_value| {
                 _ = &pos_value;
-                if ((!pos_value.isUndefinedOrNull())) {
-                    if (pos_value.isNumber()) {
-                        if ((!std.math.isNan(pos_value.asNumber()))) {
-                            position = pos_value.to(u52);
-                        }
-                    } else {
-                        _ = buffers.release();
-                        _ = buffers.views.deinit();
-                        _ = buffers.buffers.deinit();
-                        return ctx.throwInvalidArguments("position must be a number", .{});
+                if (pos_value.isNumber()) {
+                    const d = pos_value.asNumber();
+                    if ((((std.math.isFinite(d) and (@trunc(d) == d)) and (d >= 0)) and (d <= std.math.maxInt(i52)))) {
+                        position = @intFromFloat(d);
                     }
                 }
             }
@@ -2313,11 +2311,12 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                             mode = m;
                         }
                     }
-                }
-                if ((val.isNumber() or val.isString())) {
-                    if (try jsc.Node.modeFromJS(ctx, val)) |m| {
-                        _ = &m;
-                        mode = m;
+                } else {
+                    if ((val.isNumber() or val.isString())) {
+                        if (try jsc.Node.modeFromJS(ctx, val)) |m| {
+                            _ = &m;
+                            mode = m;
+                        }
                     }
                 }
             }
@@ -2490,35 +2489,18 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             if (arguments.next()) |val| {
                 _ = &val;
                 _ = arguments.eat();
-                if (val.isObject()) {
-                    if (try val.getTruthy(ctx, "flags")) |flags_| {
-                        _ = &flags_;
-                        if (try FileSystemFlags.fromJS(ctx, flags_)) |f| {
+                if ((val != .zero)) {
+                    if ((!val.isUndefinedOrNull())) {
+                        if (try FileSystemFlags.fromJS(ctx, val)) |f| {
                             _ = &f;
                             flags = f;
                         }
                     }
-                    if (try val.getTruthy(ctx, "mode")) |mode_| {
-                        _ = &mode_;
-                        if (try jsc.Node.modeFromJS(ctx, mode_)) |m| {
+                    if (arguments.nextEat()) |next| {
+                        _ = &next;
+                        if (try jsc.Node.modeFromJS(ctx, next)) |m| {
                             _ = &m;
                             mode = m;
-                        }
-                    }
-                } else {
-                    if ((val != .zero)) {
-                        if ((!val.isUndefinedOrNull())) {
-                            if (try FileSystemFlags.fromJS(ctx, val)) |f| {
-                                _ = &f;
-                                flags = f;
-                            }
-                        }
-                        if (arguments.nextEat()) |next| {
-                            _ = &next;
-                            if (try jsc.Node.modeFromJS(ctx, next)) |m| {
-                                _ = &m;
-                                mode = m;
-                            }
                         }
                     }
                 }
@@ -2567,12 +2549,18 @@ pub const _ArgumentsWrite = struct {
     length: u64 = std.math.maxInt(u64),
     position: ?ReadPosition = null,
     encoding: Encoding = Encoding.buffer,
+    pinned: bool = false,
 
 pub fn deinit(self: _ArgumentsWrite) void {
             _ = self.buffer.deinit();
     }
 
 pub fn deinitAndUnprotect(self: *_ArgumentsWrite) void {
+            if (self.pinned) {
+                {
+                    _ = JSC__JSValue__unpinArrayBuffer((if (@typeInfo(@TypeOf(self.buffer.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer.buffer) else self.buffer.buffer.buffer.value));
+                }
+            }
             _ = self.buffer.deinitAndUnprotect();
     }
 
@@ -2731,6 +2719,28 @@ else => {
 
 };
             }
+            if ((arguments.will_be_async and (args.buffer == .buffer))) {
+                if (args.buffer.buffer.buffer.canBeFreedWhilePinned()) {
+                    const full = args.buffer.slice();
+                    const start = @min(args.offset, full.len);
+                    const count = @min((full.len - start), args.length);
+                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, full[start..][0..count]));
+                    args.buffer = .{ .encoded_slice = jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                    args.offset = 0;
+                    args.length = duped.len;
+                } else {
+                    if (((blk: {
+                    break :blk JSC__JSValue__pinArrayBuffer((if (@typeInfo(@TypeOf(args.buffer.buffer.buffer)) == .@"enum") @intFromEnum(args.buffer.buffer.buffer) else args.buffer.buffer.buffer.value));
+
+}) == 1)) {
+                        args.pinned = true;
+                        if (Buffer.fromJS(ctx, buffer_value.?)) |b| {
+                            _ = &b;
+                            args.buffer = .{ .buffer = b };
+                        }
+                    }
+                }
+            }
             _args_guard.armed = false;
             return args;
     }
@@ -2743,6 +2753,7 @@ pub const _ArgumentsRead = struct {
     length: u64,
     position: ?ReadPosition = null,
     pinned: bool = false,
+    scratch: ?[]u8 = null,
 
 pub fn deinit(_: *const @This()) void {
     }
@@ -2751,7 +2762,33 @@ pub fn toThreadSafe(self: _ArgumentsRead) void {
             _ = (if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value).protect();
     }
 
+pub fn commitToJS(self: *_ArgumentsRead, ctx: *jsc.JSGlobalObject, bytes_read: u52) void {
+            if (self.scratch) |s| {
+                _ = &s;
+                const n = @min((if (comptime @typeInfo(@TypeOf(bytes_read)) == .@"enum") cp_cast_int(usize, @intFromEnum(bytes_read)) else cp_cast_int(usize, bytes_read)), s.len);
+                if ((n == 0)) {
+                    return;
+                }
+                if (Buffer.fromJS(ctx, (if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value))) |b| {
+                    _ = &b;
+                    if (b.buffer.isDetached()) {
+                        return;
+                    }
+                    const dst = b.slice();
+                    if ((self.offset < dst.len)) {
+                        const copy_len = @min(n, (dst.len - self.offset));
+                        _ = @memcpy(dst[self.offset..][0..copy_len], s[0..copy_len]);
+                    }
+                }
+            }
+    }
+
 pub fn deinitAndUnprotect(self: *_ArgumentsRead) void {
+            if (self.scratch) |s| {
+                _ = &s;
+                _ = bun.default_allocator.free(s);
+                self.scratch = null;
+            }
             if (self.pinned) {
                 {
                     _ = JSC__JSValue__unpinArrayBuffer((if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value));
@@ -2843,17 +2880,27 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                 }
             }
             const position: ?ReadPosition = (if ((position_int >= 0)) position_int else null);
-            const pinned = (if (arguments.will_be_async) ((blk: {
-            break :blk JSC__JSValue__pinArrayBuffer(buffer_value);
+            var pinned = false;
+            _ = &pinned;
+            var scratch: ?[]u8 = null;
+            _ = &scratch;
+            if (arguments.will_be_async) {
+                if (buffer.buffer.canBeFreedWhilePinned()) {
+                    scratch = bun.handleOom(bun.default_allocator.alloc(u8, @intCast(length)));
+                } else {
+                    pinned = ((blk: {
+                    break :blk JSC__JSValue__pinArrayBuffer(buffer_value);
 
-}) == 1) else false);
-            if (pinned) {
-                if (Buffer.fromJS(ctx, buffer_value)) |b| {
-                    _ = &b;
-                    buffer = b;
+}) == 1);
+                    if (pinned) {
+                        if (Buffer.fromJS(ctx, buffer_value)) |b| {
+                            _ = &b;
+                            buffer = b;
+                        }
+                    }
                 }
             }
-            return .{ .fd = fd, .buffer = buffer, .offset = offset, .length = length, .position = position, .pinned = pinned };
+            return .{ .fd = fd, .buffer = buffer, .offset = offset, .length = length, .position = position, .pinned = pinned, .scratch = scratch };
     }
 };
 
@@ -2897,8 +2944,16 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             _ = &_signal_guard;
             var ___signal_guard_moved = false; _ = &___signal_guard_moved;
             defer if (!___signal_guard_moved) { ___signal_guard_moved = true; const __T = @TypeOf(_signal_guard); if (@typeInfo(__T) == .optional) { if (_signal_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _signal_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _signal_guard; _drop_val.__cp_deinit(); } };
-            if ((arguments.remaining.len > 1)) {
-                const arg = arguments.remaining[1];
+            const path = ((try PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)) orelse {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", .{});
+});
+            var _path_guard = PathOrFDGuard{ .path = path };
+            _ = &_path_guard;
+            var ___path_guard_moved = false; _ = &___path_guard_moved;
+            defer if (!___path_guard_moved) { ___path_guard_moved = true; const __T = @TypeOf(_path_guard); if (@typeInfo(__T) == .optional) { if (_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_guard; _drop_val.__cp_deinit(); } };
+            if (arguments.next()) |arg| {
+                _ = &arg;
+                _ = arguments.eat();
                 if (arg.isString()) {
                     encoding = try Encoding.assert(arg, ctx, encoding);
                 } else {
@@ -2926,16 +2981,6 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                     }
                 }
             }
-            const path = ((try PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)) orelse {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", .{});
-});
-            var _path_guard = PathOrFDGuard{ .path = path };
-            _ = &_path_guard;
-            var ___path_guard_moved = false; _ = &___path_guard_moved;
-            defer if (!___path_guard_moved) { ___path_guard_moved = true; const __T = @TypeOf(_path_guard); if (@typeInfo(__T) == .optional) { if (_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_guard; _drop_val.__cp_deinit(); } };
-            if ((arguments.remaining.len > 0)) {
-                _ = arguments.eat();
-            }
             _path_guard.armed = false;
             _signal_guard.armed = false;
             return .{ .path = path, .encoding = encoding, .flag = flag, .limit_size_for_javascript = true, .signal = _signal_guard.signal };
@@ -2959,6 +3004,7 @@ pub const _ArgumentsWriteFile = struct {
     data: StringOrBuffer,
     dirfd: FD,
     signal: ?*AbortSignal = null,
+    pinned: bool = false,
 
 pub fn deinit(self: _ArgumentsWriteFile) void {
             _ = self.file.deinit();
@@ -2977,6 +3023,11 @@ pub fn toThreadSafe(self: *_ArgumentsWriteFile) void {
 
 pub fn deinitAndUnprotect(self: *_ArgumentsWriteFile) void {
             _ = self.file.deinitAndUnprotect();
+            if (self.pinned) {
+                {
+                    _ = JSC__JSValue__unpinArrayBuffer((if (@typeInfo(@TypeOf(self.data.buffer.buffer)) == .@"enum") @intFromEnum(self.data.buffer.buffer) else self.data.buffer.buffer.value));
+                }
+            }
             _ = self.data.deinitAndUnprotect();
             if (self.signal) |signal| {
                 _ = &signal;
@@ -3066,12 +3117,32 @@ pub fn fromJSWithDefaultFlag(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlic
             }
             const allow_string_object = false;
             const is_async = false;
-            const data = ((try StringOrBuffer.fromJSWithEncodingMaybeAsync(ctx, bun.default_allocator, data_value, encoding, is_async, allow_string_object)) orelse {
+            var data = ((try StringOrBuffer.fromJSWithEncodingMaybeAsync(ctx, bun.default_allocator, data_value, encoding, is_async, allow_string_object)) orelse {
             return ctx.ERR(.INVALID_ARG_TYPE, "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView", .{}).throw();
 });
+            _ = &data;
+            var pinned = false;
+            _ = &pinned;
+            if ((arguments.will_be_async and (data == .buffer))) {
+                if (data.buffer.buffer.canBeFreedWhilePinned()) {
+                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, data.slice()));
+                    data = .{ .encoded_slice = jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                } else {
+                    if (((blk: {
+                    break :blk JSC__JSValue__pinArrayBuffer(data_value);
+
+}) == 1)) {
+                        pinned = true;
+                        if (Buffer.fromJS(ctx, data_value)) |b| {
+                            _ = &b;
+                            data = .{ .buffer = b };
+                        }
+                    }
+                }
+            }
             _path_guard.armed = false;
             _signal_guard.armed = false;
-            return .{ .file = path, .encoding = encoding, .flag = flag, .mode = mode, .data = data, .dirfd = bun.FD.cwd(), .signal = _signal_guard.signal, .flush = flush };
+            return .{ .file = path, .encoding = encoding, .flag = flag, .mode = mode, .data = data, .dirfd = bun.FD.cwd(), .signal = _signal_guard.signal, .flush = flush, .pinned = pinned };
     }
 
 pub fn aborted(self: _ArgumentsWriteFile) bool {
@@ -4157,12 +4228,22 @@ pub fn fstat(self: *NodeFS, args: Arguments.Fstat, _: Flavor) Maybe(Return.Fstat
             if ((Environment.isLinux and Syscall.supports_statx_on_linux.load(.monotonic))) {
                 return (switch (Syscall.fstatx(args.fd, (&.{ .@"type", .mode, .nlink, .uid, .gid, .atime, .mtime, .ctime, .btime, .ino, .size, .blocks }))) {
 .result => |result| .{ .result = .init((&result), args.big_int) },
-.err => |e| .{ .err = e },
+.err => |e| brk: {
+                var err_val = e;
+                _ = &err_val;
+                err_val.syscall = .fstat;
+                break :brk .{ .err = err_val };
+},
 });
             } else {
                 return (switch (Syscall.fstat(args.fd)) {
 .result => |result| .{ .result = .init((&Syscall.PosixStat.init((&result))), args.big_int) },
-.err => |e| .{ .err = e },
+.err => |e| brk: {
+                var err_val = e;
+                _ = &err_val;
+                err_val.syscall = .fstat;
+                break :brk .{ .err = err_val };
+},
 });
             }
     }
@@ -4200,7 +4281,12 @@ pub fn futimes(self: *NodeFS, args: Arguments.Futimes, _: Flavor) Maybe(Return.F
                 return .success;
             }
             return (switch (Syscall.futimens(args.fd, args.atime, args.mtime)) {
-.err => |e| .{ .err = e },
+.err => |e| brk: {
+            var err_val = e;
+            _ = &err_val;
+            err_val.syscall = .futime;
+            break :brk .{ .err = err_val };
+},
 .result => .success,
 });
     }
@@ -4249,7 +4335,10 @@ pub fn lstat(self: *NodeFS, args: Arguments.Lstat, _: Flavor) Maybe(Return.Lstat
                 if (((!args.throw_if_no_entry) and (e.getErrno() == .NOENT))) {
                     return .{ .result = .not_found };
                 }
-                break :brk .{ .err = e.withPath(args.path.slice()) };
+                var err_val = e.withPath(args.path.slice());
+                _ = &err_val;
+                err_val.syscall = .lstat;
+                break :brk .{ .err = err_val };
 },
 });
             } else {
@@ -4259,7 +4348,10 @@ pub fn lstat(self: *NodeFS, args: Arguments.Lstat, _: Flavor) Maybe(Return.Lstat
                 if (((!args.throw_if_no_entry) and (e.getErrno() == .NOENT))) {
                     return .{ .result = .not_found };
                 }
-                break :brk .{ .err = e.withPath(args.path.slice()) };
+                var err_val = e.withPath(args.path.slice());
+                _ = &err_val;
+                err_val.syscall = .lstat;
+                break :brk .{ .err = err_val };
 },
 });
             }
@@ -4516,10 +4608,12 @@ pub fn readInner(self: *NodeFS, args: Arguments.Read) Maybe(Return.Read) {
             if (Environment.allow_assert) {
                 _ = bun.assert((args.position == null));
             }
-            var buf = args.buffer.slice();
-            _ = &buf;
-            buf = buf[@min(args.offset, buf.len)..];
-            buf = buf[0..@min(buf.len, args.length)];
+            const buf = (if ((args.scratch != null)) args.scratch.? else brk: {
+            var b = args.buffer.slice();
+            _ = &b;
+            b = b[@min(args.offset, b.len)..];
+            break :brk b[0..@min(b.len, args.length)];
+});
             return (switch (Syscall.read(args.fd, buf)) {
 .err => |e| .{ .err = e },
 .result => |amt| .{ .result = .{ .bytes_read = @as(u52, @truncate(amt)) } },
@@ -4528,10 +4622,12 @@ pub fn readInner(self: *NodeFS, args: Arguments.Read) Maybe(Return.Read) {
 
 pub fn preadInner(self: *NodeFS, args: Arguments.Read) Maybe(Return.Read) {
         _ = self;
-            var buf = args.buffer.slice();
-            _ = &buf;
-            buf = buf[@min(args.offset, buf.len)..];
-            buf = buf[0..@min(buf.len, args.length)];
+            const buf = (if ((args.scratch != null)) args.scratch.? else brk: {
+            var b = args.buffer.slice();
+            _ = &b;
+            b = b[@min(args.offset, b.len)..];
+            break :brk b[0..@min(b.len, args.length)];
+});
             return (switch (Syscall.pread(args.fd, buf, args.position.?)) {
 .err => |e| .{ .err = .{ .errno = e.errno, .fd = args.fd, .syscall = .read } },
 .result => |amt| .{ .result = .{ .bytes_read = @as(u52, @truncate(amt)) } },
@@ -4539,7 +4635,7 @@ pub fn preadInner(self: *NodeFS, args: Arguments.Read) Maybe(Return.Read) {
     }
 
 pub fn read(self: *NodeFS, args: Arguments.Read, _: Flavor) Maybe(Return.Read) {
-            const len1 = args.buffer.slice().len;
+            const len1 = (if ((args.scratch != null)) args.length else args.buffer.slice().len);
             const len2 = args.length;
             if (((len1 == 0) or (len2 == 0))) {
                 return Maybe(Return.Read).initResult(.{ .bytes_read = 0 });
@@ -4895,6 +4991,14 @@ else => {
 .err => |e| {
 {
                 if (comptime (!is_root)) {
+                    switch (e.getErrno()) {
+.NOENT, .NOTDIR, .PERM => {
+return .success;
+},
+else => {
+
+},
+}
                     const path_parts: [2][]const u8 = .{ root_basename, basename };
                     return .{ .err = e.withPath(bun.path.joinZBuf(buf, (&path_parts), .auto)) };
                 }
@@ -5047,7 +5151,19 @@ return .{ .err = e };
                 defer if (!___dirent_prev_guard_moved) { ___dirent_prev_guard_moved = true; const __T = @TypeOf(_dirent_prev_guard); if (@typeInfo(__T) == .optional) { if (_dirent_prev_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _dirent_prev_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _dirent_prev_guard; _drop_val.__cp_deinit(); } };
                 while ((switch (entry) {
 .err => |e| {
-return .{ .err = e.withPath(args.path.slice()) };
+{
+                    if ((root_basename.ptr != basename.ptr)) {
+                        switch (e.getErrno()) {
+.NOENT, .NOTDIR, .PERM => {
+break;
+},
+else => {
+
+},
+}
+                    }
+                    return .{ .err = e.withPath(args.path.slice()) };
+                }
 },
 .result => |ent| ent,
 })) |current| : (entry = iterator.next()) {
@@ -5594,7 +5710,13 @@ return .{ .err = e.withPath(args.path.slice()) };
 });
             return .{ .result = (switch (args.encoding) {
 .buffer => .{ .buffer = ((Buffer.fromString(link_path, bun.default_allocator)) catch unreachable) },
-else => (if (((args.path == .slice_with_underlying_string) and strings.eqlLong(args.path.slice_with_underlying_string.slice(), link_path, true))) .{ .string = args.path.slice_with_underlying_string.dupeRef() } else .{ .string = .{ .utf8 = .{}, .underlying = bun.String.cloneUTF8(link_path) } }),
+.utf8 => utf8: {
+            if (((args.path == .slice_with_underlying_string) and strings.eqlLong(args.path.slice_with_underlying_string.slice(), link_path, true))) {
+                return .{ .result = .{ .string = args.path.slice_with_underlying_string.dupeRef() } };
+            }
+            break :utf8 .{ .string = .{ .utf8 = .{}, .underlying = bun.String.cloneUTF8(link_path) } };
+},
+else => |enc| .{ .string = .{ .utf8 = .{}, .underlying = jsc.WebCore.encoding.toBunString(link_path, enc) } },
 }) };
     }
 
@@ -5610,6 +5732,58 @@ pub fn realpath(self: *NodeFS, args: Arguments.Realpath, _: Flavor) Maybe(Return
 .result => |res| .{ .result = res },
 .err => |e| .{ .err = .{ .errno = e.errno, .syscall = .realpath, .path = args.path.slice() } },
 });
+    }
+
+pub fn resolvePosixStrict(base: []const u8, parts: []const []const u8, out: []u8) ?[]const u8 {
+            var start_idx: usize = 0;
+            _ = &start_idx;
+            var use_base = true;
+            _ = &use_base;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < parts.len)) : (i = (i + 1)) {
+                if (((parts[@as(usize, @intCast(i))].len > 0) and (parts[@as(usize, @intCast(i))][0] == 47))) {
+                    start_idx = i;
+                    use_base = false;
+                }
+            }
+            var len: usize = 0;
+            _ = &len;
+            var step: usize = (if (use_base) 0 else (start_idx + 1));
+            _ = &step;
+            while ((step <= parts.len)) : (step = (step + 1)) {
+                const src = (if ((step == 0)) base else parts[@as(usize, @intCast((step - 1)))]);
+                var it = std.mem.splitScalar(u8, src, 47);
+                _ = &it;
+                while (it.next()) |seg| {
+                    if (((seg.len == 0) or strings.eqlComptime(seg, "."))) {
+                        continue;
+                    }
+                    if (strings.eqlComptime(seg, "..")) {
+                        while (((len > 0) and (out[@as(usize, @intCast((len - 1)))] != 47))) : (len = (len - 1)) {
+                        }
+                        if ((len > 0)) {
+                            len = (len - 1);
+                        }
+                        continue;
+                    }
+                    if ((((len + 1) + seg.len) > out.len)) {
+                        return null;
+                    }
+                    out[cp_cast_int(usize, len)] = 47;
+                    len = (len + 1);
+                    _ = @memcpy(out[len..][0..seg.len], seg);
+                    len = (len + seg.len);
+                }
+            }
+            if ((len == 0)) {
+                if ((out.len == 0)) {
+                    return null;
+                }
+                out[cp_cast_int(usize, 0)] = 47;
+                return out[0..1];
+            }
+            return out[0..len];
     }
 
 pub fn realpathInner(self: *NodeFS, args: Arguments.Realpath, variant: RealpathVariant) Maybe(Return.Realpath) {
@@ -5659,15 +5833,20 @@ else => |enc| .{ .string = .{ .utf8 = .{}, .underlying = jsc.WebCore.encoding.to
                 _ = bun.assert(FileSystem.instance_loaded);
             }
             const path_slice = args.path.slice();
-            var parts: [2][]const u8 = .{ FileSystem.instance.top_level_dir, path_slice };
-            _ = &parts;
-            const path_ = FileSystem.instance.absBuf((&parts), inbuf);
-            inbuf[cp_cast_int(usize, path_.len)] = 0;
-            const path: [:0]u8 = inbuf[0..path_.len :0];
+            const buf: []const u8 = (switch (variant) {
+.native => blk: {
+            if ((path_slice.len >= inbuf.len)) {
+                return .{ .err = Syscall.Error.fromCode(.NAMETOOLONG, .realpath).withPath(path_slice) };
+            }
+            if ((path_slice.len > 0)) {
+                _ = @memcpy(inbuf[0..path_slice.len], path_slice);
+            }
+            inbuf[cp_cast_int(usize, path_slice.len)] = 0;
+            const path: [:0]u8 = inbuf[0..path_slice.len :0];
             const flags = (if (comptime Environment.isLinux) bun.O.PATH else ((bun.O.RDONLY | bun.O.NONBLOCK) | bun.O.NOCTTY));
             const fd = (switch (bun.sys.open(path, flags, 0)) {
 .err => |e| {
-return .{ .err = e.withPath(path) };
+return .{ .err = e.withPath(path_slice) };
 },
 .result => |fd_| fd_,
 });
@@ -5675,11 +5854,105 @@ return .{ .err = e.withPath(path) };
             _ = &_fd_guard;
             var ___fd_guard_moved = false; _ = &___fd_guard_moved;
             defer if (!___fd_guard_moved) { ___fd_guard_moved = true; const __T = @TypeOf(_fd_guard); if (@typeInfo(__T) == .optional) { if (_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fd_guard; _drop_val.__cp_deinit(); } };
-            const buf = (switch (Syscall.getFdPath(fd, (&outbuf))) {
+            break :blk (switch (Syscall.getFdPath(fd, (&outbuf))) {
 .err => |e| {
-return .{ .err = e.withPath(path) };
+return .{ .err = e.withPath(path_slice) };
 },
-.result => |buf_| buf_,
+.result => |buf_| lblk: {
+            if (comptime Environment.isLinux) {
+                if (strings.endsWith(buf_, " (deleted)")) {
+                    switch (bun.sys.fstat(fd)) {
+.result => |st| {
+if ((st.nlink == 0)) {
+                        return .{ .err = Syscall.Error.fromCode(.NOENT, .realpath).withPath(path_slice) };
+                    }
+},
+.err => {
+
+},
+}
+                }
+            }
+            break :lblk buf_;
+},
+});
+},
+.emulated => blk: {
+            var init_parts: [1][]const u8 = .{ path_slice };
+            _ = &init_parts;
+            const initial = ((NodeFS.resolvePosixStrict(FileSystem.instance.top_level_dir, (&init_parts), inbuf[0..(inbuf.len - 1)])) orelse { return .{ .err = Syscall.Error.fromCode(.NAMETOOLONG, .lstat).withPath(path_slice) }; });
+            if ((initial.ptr != inbuf.ptr)) {
+                _ = @memcpy(inbuf[0..initial.len], initial);
+            }
+            var work_len: usize = initial.len;
+            _ = &work_len;
+            if ((work_len == 1)) {
+                inbuf[cp_cast_int(usize, 1)] = 0;
+                switch (Syscall.lstat(inbuf[0..1 :0])) {
+.err => |e| {
+return .{ .err = e.withPath(path_slice) };
+},
+.result => {
+
+},
+}
+                break :blk inbuf[0..1];
+            }
+            var link_buf: bun.PathBuffer = undefined;
+            _ = &link_buf;
+            var pos: usize = 1;
+            _ = &pos;
+            var symlink_count: u8 = 0;
+            _ = &symlink_count;
+            while ((pos < work_len)) {
+                const next_slash = ((std.mem.indexOfScalarPos(u8, inbuf[0..work_len], pos, 47)) orelse (work_len));
+                const has_more = (next_slash < work_len);
+                inbuf[cp_cast_int(usize, next_slash)] = 0;
+                const stat_ = (switch (Syscall.lstat(inbuf[0..next_slash :0])) {
+.err => |e| {
+return .{ .err = e.withPath(path_slice) };
+},
+.result => |s| s,
+});
+                if ((!std.posix.S.ISLNK(stat_.mode))) {
+                    if (has_more) {
+                        inbuf[cp_cast_int(usize, next_slash)] = 47;
+                    }
+                    pos = (if (has_more) (next_slash + 1) else work_len);
+                    continue;
+                }
+                symlink_count = (symlink_count + 1);
+                if ((symlink_count > 40)) {
+                    return .{ .err = Syscall.Error.fromCode(.LOOP, .lstat).withPath(path_slice) };
+                }
+                const target = (switch (Syscall.readlink(inbuf[0..next_slash :0], (&link_buf))) {
+.err => |e| {
+return .{ .err = e.withPath(path_slice) };
+},
+.result => |t| t,
+});
+                if (has_more) {
+                    inbuf[cp_cast_int(usize, next_slash)] = 47;
+                }
+                const rest = (if (has_more) inbuf[(next_slash + 1)..work_len] else "");
+                const resolved = (((if (((target.len > 0) and (target[0] == 47))) rblk: {
+                var abs_parts: [2][]const u8 = .{ target, rest };
+                _ = &abs_parts;
+                break :rblk NodeFS.resolvePosixStrict("/", (&abs_parts), outbuf[0..(outbuf.len - 1)]);
+} else rblk: {
+                const parent = (if ((pos > 1)) inbuf[0..(pos - 1)] else "/");
+                var rel_parts: [3][]const u8 = .{ parent, target, rest };
+                _ = &rel_parts;
+                break :rblk NodeFS.resolvePosixStrict("/", (&rel_parts), outbuf[0..(outbuf.len - 1)]);
+})) orelse { return .{ .err = Syscall.Error.fromCode(.NAMETOOLONG, .lstat).withPath(path_slice) }; });
+                if ((resolved.ptr != inbuf.ptr)) {
+                    _ = @memcpy(inbuf[0..resolved.len], resolved);
+                }
+                work_len = resolved.len;
+                pos = 1;
+            }
+            break :blk inbuf[0..work_len];
+},
 });
             return .{ .result = (switch (args.encoding) {
 .buffer => .{ .buffer = ((Buffer.fromString(buf, bun.default_allocator)) catch unreachable) },
@@ -5974,7 +6247,12 @@ pub fn utimes(self: *NodeFS, args: Arguments.Utimes, _: Flavor) Maybe(Return.Uti
                 return .success;
             }
             return (switch (Syscall.utimens(args.path.sliceZ((&self.sync_error_buf)), args.atime, args.mtime)) {
-.err => |e| .{ .err = e.withPath(args.path.slice()) },
+.err => |e| brk: {
+            var err_val = e.withPath(args.path.slice());
+            _ = &err_val;
+            err_val.syscall = .utime;
+            break :brk .{ .err = err_val };
+},
 .result => .success,
 });
     }
@@ -5998,7 +6276,12 @@ pub fn lutimes(self: *NodeFS, args: Arguments.Lutimes, _: Flavor) Maybe(Return.L
                 return .success;
             }
             return (switch (Syscall.lutimes(args.path.sliceZ((&self.sync_error_buf)), args.atime, args.mtime)) {
-.err => |e| .{ .err = e.withPath(args.path.slice()) },
+.err => |e| brk: {
+            var err_val = e.withPath(args.path.slice());
+            _ = &err_val;
+            err_val.syscall = .lutime;
+            break :brk .{ .err = err_val };
+},
 .result => .success,
 });
     }
