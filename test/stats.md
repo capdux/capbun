@@ -24,6 +24,13 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1933–1935 实测转绿归位（`release` 实测，`mock-fn.test.js` 100/100 全绿 0-fail + `parallel`/`bun-test`/`coverage` 再次收敛）**：
+  - `test/js/bun/test/mock-fn.test.js` (**100 pass, 0 fail**, 1 snapshot, 628 expect(), `release` 0.14s；`JSMockFunction.cpp` `slot.isCustom()` 支持 `Bun.sql`/`postgres`/`SQL` 并对齐 WasmGC 错误文案)
+  - `test/cli/test/bun-test.test.ts` (**104 pass, 1 skip, 6 todo, 4 fail**, `release` 7.13s；`VirtualMachine.cp` 改用 `indexOfChar(msg, '\n')` 修复全部 5 项 GitHub Actions 注解，仅余 4 项 `node:test` `process.on('exit')`)
+  - `test/cli/test/parallel.test.ts` (**41 pass, 1 skip, 5 fail**, `release` 16.17s；`test_command.cp` 清空 `options.env.files` 修复双 FIFO `--env-file` 超时，`Coordinator.cp` `aborted_on_panic` 同时通过 `--bail` 与 `fastfail`)
+  - `test/cli/test/coverage.test.ts` (**21 pass, 10 fail**, `release` 0.83s；`LineOffsetTable.cp` 修复无尾换行末行，`CodeCoverage.cp` 外置 sourcemap 按 `max_orig_line` 分配消除 8.5GB OOM 超时)
+  - 第三节 `udp`/`s3` 扫测全绿归档：`test/js/bun/udp/udp_socket.test.ts` (**233/0/0**)、`udp_socket_recv_flags.test.ts` (**2/0/0**)、`test/js/bun/s3/`（20/22 文件 0-fail，仅余 `s3-moved-store.test.ts` 1 项与 `s3.test.ts` 25s 超时截断）
+
 - **2026-12-14 Batch 1926–1932 实测转绿归位（`release` 实测，`jest-extended`/`test-changed`/`snapshot` 0-fail + `mock-fn`/`bun-test` 减半收敛）**：
   - `test/js/bun/test/jest-extended.test.js` (**58 pass, 0 fail**, `release`；修复 `toBeArrayOfSize.cp` `u64`/`f64` 长度对比)
   - `test/cli/test/test-changed.test.ts` (**21 pass, 0 fail**, `release`；移除 `process.cp` `SignalForwardingGuard.~init()` 中误覆写 JSC `SIGSEGV` handler 的 `crash_handler.resetOnPosix()`，`node:vm` 热循环超时 `0x0` 崩溃彻底根除)

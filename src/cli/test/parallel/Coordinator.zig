@@ -136,6 +136,7 @@ pub const Coordinator = struct {
     live_workers: u32 = 0,
     crashed_files: std.ArrayListUnmanaged(u32) = .empty,
     bailed: bool = false,
+    aborted_on_panic: bool = false,
     last_printed_dot: bool = false,
     windows_job: if (Environment.isWindows) ?std.os.windows.HANDLE else void = (if (Environment.isWindows) null else ({
 })),
@@ -486,9 +487,7 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                     var msg_buf: [64]u8 = undefined;
                     _ = &msg_buf;
                     const msg = ((std.fmt.bufPrint((&msg_buf), "worker crashed: {s}", .{ Coordinator.describeStatus((&status_buf), status) })) catch unreachable);
-                    if ((!self.bailed)) {
-                        _ = self.accountCrash(idx, msg);
-                    }
+                    _ = self.accountCrash(idx, (if (self.aborted_on_panic) "aborted: sibling worker panicked" else msg));
                 }
                 _ = Output.flush();
                 w.inflight = null;
@@ -503,6 +502,7 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                     if (Coordinator.isPanicStatus(status)) {
                         _ = Output.prettyError("\n<red>error<r>: a test worker process crashed with <b>{s}<r> during startup.\nThis indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n", .{ Coordinator.describeStatus((&buf), status) });
                         _ = Output.flush();
+                        self.aborted_on_panic = true;
                         _ = self.killLiveWorkers();
                         if ((!self.bailed)) {
                             self.bailed = true;
@@ -619,6 +619,7 @@ pub fn abortOnWorkerPanic(self: *Coordinator, file_idx: u32, status: bun.spawn.S
             _ = &buf;
             _ = Output.prettyError(("\n<red>error<r>: a test worker process crashed with <b>{s}<r> while running <b>{s}<r>.\n" ++ "This indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n"), .{ Coordinator.describeStatus((&buf), status), self.relPath(file_idx) });
             _ = Output.flush();
+            self.aborted_on_panic = true;
             _ = self.killLiveWorkers();
             if (self.bailed) {
                 return;

@@ -2343,3 +2343,7 @@
 ## [2026-12-14] Batch 1926–1932 关键技术攻关纪要
 1. **`bun.spawnSync` 误覆写 JSC `SIGSEGV` 处理器根除**：`SignalForwardingGuard.~init()` 析构时调用 `crash_handler.resetOnPosix()` 重新注册 Bun 的 `SIGSEGV` 处理器，覆盖了 JSC 用于 `node:vm` 超时 `hlt` trap 的信号链；移除该冗余重置后，`bun test --changed` 接 `node:vm` 热循环超时测试（21/21）恢复 0-fail。
 2. **Test Runner 与 Mock 收敛**：`Scanner.cp` 改为基于完整路径打开子目录并 `defer child_dir.close()` 配合 `store_fd=false`，消除 277 个目录 fd 泄漏；`JSMockFunction.cpp` 补充 `JSMock__jsResetAllMocks` 与 `WebAssemblyGCObjectType` 拦截消除 WasmGC `Structure` 转换断言崩溃；`toBeArrayOfSize.cp` 与 `toHaveBeenCalledTimes.cp` 消除 `i32` 截断溢出。
+
+## [2026-12-14] Batch 1933–1935 关键技术攻关纪要
+1. **`mock-fn.test.js` 100/100 收官**：`JSMock__jsSpyOn` 允许 `slot.isCustom()` 走 getter 取值后 `putDirect` 覆盖（兼容 `Bun.sql`/`postgres`/`SQL`），并统一 WasmGC 拒绝文案。
+2. **并行测试与覆盖率收敛**：`test_command.cp` 在 `test_worker` 下同时清空 `options.env.files`（因 `options.fromApi` 已先从 `transform_options.env_files` 拷贝），彻底解决 FIFO `--env-file` 二次打开死锁；`Coordinator.cp` 引入 `aborted_on_panic` 区分 `--bail` 与 `fastfail`；`CodeCoverage.cp` 对外置 JSON sourcemap 扫描 `mappings.impl` 最大原始行号，消除 `maxInt(i32)` 导致的 8.5GB 分配超时。

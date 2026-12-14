@@ -1879,6 +1879,7 @@ pub struct TestCommand {
         if (ctx.test_options.test_worker) {
             let empty_env_files: [0][]const u8 = undefined;
             vm.transpiler.options.transform_options.env_files = empty_env_files[0..0];
+            vm.transpiler.options.env.files = empty_env_files[0..0];
             vm.transpiler.options.env.disable_default_env_files = true;
         }
 

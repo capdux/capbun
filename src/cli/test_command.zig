@@ -1818,6 +1818,7 @@ pub fn exec(ctx: Command.Context) !void {
                 var empty_env_files: [0][]const u8 = undefined;
                 _ = &empty_env_files;
                 vm.transpiler.options.transform_options.env_files = empty_env_files[0..0];
+                vm.transpiler.options.env.files = empty_env_files[0..0];
                 vm.transpiler.options.env.disable_default_env_files = true;
             }
             _ = try vm.transpiler.configureDefines();

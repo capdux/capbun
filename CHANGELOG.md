@@ -3072,3 +3072,8 @@
 - `src/runtime/api/bun/process.{cp,zig}`: 移除 `SignalForwardingGuard.~init()` 对 `crash_handler.resetOnPosix()` 的误调用，保留 JSC `SIGSEGV` 处理器，`test-changed.test.ts` 21/21 0-fail。
 - `src/test_runner/expect/{toBeArrayOfSize,toHaveBeenCalledTimes}.{cp,zig}`, `src/test_runner/{jest,bun_test}.{cp,zig}`, `src/jsc/bindings/JSMockFunction.cpp`: 修复 `toBeArrayOfSize`、`toHaveBeenCalledTimes` `u32`、`JSMock__jsResetAllMocks`、`WebAssemblyGCObjectType` 拦截及 Worker 钩子校验，`jest-extended.test.js` 58/58 0-fail、`mock-fn.test.js` 96/100（消除 core dump）。
 - `src/bun_core/fmt.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`, `src/cli/test/Scanner.{cp,zig}`, `src/cli/test/parallel/{Coordinator,runner}.{cp,zig}`, `src/cli/test_command.{cp,zig}`: 修复 `Scanner` fd 泄漏、`--rerun-each` 组名覆盖、GitHub Actions 注解、`--dots` 文件头与 `--reporter=junit` 行号。
+
+## 2026-12-14 Batch 1933–1935
+- `src/jsc/bindings/JSMockFunction.cpp`: 支持 `slot.isCustom()` 并对齐 `WebAssemblyGCObjectType` 报错文案，`mock-fn.test.js` **100/100 0-fail**。
+- `src/jsc/VirtualMachine.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/cli/test/parallel/Coordinator.{cp,zig}`: 修复非 ASCII/Emoji 注解、worker `options.env.files` 清空与 `aborted_on_panic`，`bun-test.test.ts` 104/115、`parallel.test.ts` 41/47。
+- `src/sourcemap/LineOffsetTable.{cp,zig}`, `src/sourcemap_jsc/CodeCoverage.{cp,zig}`: 修复无尾换行末行索引与外置 sourcemap `max_orig_line` 计算，`coverage.test.ts` 21/31（0.83s）。

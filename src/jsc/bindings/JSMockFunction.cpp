@@ -1548,7 +1548,7 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
     if (object->type() == JSC::JSType::GlobalProxyType)
         object = uncheckedDowncast<JSC::JSGlobalProxy>(object)->target();
     if (object->type() == JSC::WebAssemblyGCObjectType) {
-        throwVMTypeError(globalObject, scope, "spyOn() cannot spy on WebAssembly GC objects"_s);
+        throwVMTypeError(globalObject, scope, "spyOn(target, prop) does not support WebAssembly GC objects"_s);
         return {};
     }
 
@@ -1556,8 +1556,8 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
     bool hasValue = object->getPropertySlot(globalObject, propertyKey, slot);
     RETURN_IF_EXCEPTION(scope, {});
 
-    // easymode: regular property or missing property
-    if (!hasValue || slot.isValue()) {
+    // easymode: regular property, custom property (e.g. Bun.sql), or missing property
+    if (!hasValue || slot.isValue() || slot.isCustom()) {
         JSValue value = jsUndefined();
         if (hasValue) {
             if (slot.isTaintedByOpaqueObject()) [[unlikely]] {

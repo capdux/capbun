@@ -77,6 +77,7 @@ pub struct Coordinator {
     live_workers: u32 = 0,
     crashed_files: std.ArrayListUnmanaged(u32) = .empty,
     bailed: bool = false,
+    aborted_on_panic: bool = false,
     last_printed_dot: bool = false,
     /// Kill-on-close Job Object so the OS reaps workers if the coordinator dies
     /// without running its signal handler (e.g. SIGKILL / TerminateProcess).
@@ -395,9 +396,7 @@ pub struct Coordinator {
                 let status_buf: [32]u8 = undefined;
                 let msg_buf: [64]u8 = undefined;
                 const msg = std.fmt.bufPrint(&msg_buf, "worker crashed: {s}", .{describeStatus(&status_buf, status)}) catch unreachable;
-                if (!_.bailed) {
-                    _.accountCrash(idx, msg);
-                }
+                _.accountCrash(idx, if (_.aborted_on_panic) "aborted: sibling worker panicked" else msg);
             }
             Output.flush();
             w.inflight = null;
@@ -408,7 +407,8 @@ pub struct Coordinator {
             if (isPanicStatus(status)) {
                 Output.prettyError("\n<red>error<r>: a test worker process crashed with <b>{s}<r> during startup.\nThis indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n", .{describeStatus(&buf, status)});
                 Output.flush();
-                _.killLiveWorkers();
+                _.aborted_on_panic = true;
+        _.killLiveWorkers();
                 if (!_.bailed) {
                     _.bailed = true;
                     _.abortQueuedFiles("aborted: worker panicked during startup");
@@ -556,6 +556,7 @@ pub struct Coordinator {
         // crash when the exit arrives. Runs even if --bail already set
         // `bailed`, since bailOut() only shutdown()s idle workers && would
         // leave inflight ones running past the banner.
+        _.aborted_on_panic = true;
         _.killLiveWorkers();
         if (_.bailed) return;
         _.bailed = true;

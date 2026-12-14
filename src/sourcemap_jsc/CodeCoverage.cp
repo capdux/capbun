@@ -642,7 +642,22 @@ pub struct ByteRangeMapping {
             }
         } else if (parsed_mappings_ != null) {
             const parsed_mapping = parsed_mappings_.?;
-            const input_lc: u32 = @truncate(parsed_mapping.input_line_count);
+            const input_lc: u32 = if (parsed_mapping.input_line_count >= std.math.maxInt(i32)) brk_lc: {
+                let max_orig_line: u32 = 0;
+                switch (parsed_mapping.mappings.impl) {
+                    .without_names => |*list| {
+                        for (orig of list.items(.original)) {
+                            if (orig.lines.isValid()) max_orig_line = @max(max_orig_line, @as(u32, @intCast(orig.lines.zeroBased())));
+                        }
+                    },
+                    .with_names => |*list| {
+                        for (orig of list.items(.original)) {
+                            if (orig.lines.isValid()) max_orig_line = @max(max_orig_line, @as(u32, @intCast(orig.lines.zeroBased())));
+                        }
+                    },
+                }
+                break :brk_lc max_orig_line + 1;
+            } else @truncate(parsed_mapping.input_line_count);
             line_count = input_lc + 1;
             executable_lines = Bitset.initEmpty(allocator, line_count)?;
             lines_which_have_executed = Bitset.initEmpty(allocator, line_count)?;

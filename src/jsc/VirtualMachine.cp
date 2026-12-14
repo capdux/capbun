@@ -4517,34 +4517,18 @@ pub noinline fn printGithubAnnotation(exception: *ZigException)  {
         const _msg_guard = DeinitGuard<@TypeOf(message_slice)>{ val: message_slice };
         const msg = message_slice.slice();
 
-        let cursor: u32 = 0;
-        let found_newline = false;
-        while (i := strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) {
-            cursor = i + 1;
-            if (msg[i] == '\n') {
-                writer.writeAll(": ") catch {};
-                bun.fmt.githubActionPropertyWriter(writer, msg[0..i]) catch {};
-                writer.writeAll("::") catch {};
-                found_newline = true;
-                break;
+        if (nl_idx := strings.indexOfChar(msg, '\n')) {
+            writer.writeAll(": ") catch {};
+            bun.fmt.githubActionPropertyWriter(writer, msg[0..nl_idx]) catch {};
+            writer.writeAll("::") catch {};
+            if (nl_idx + 1 < msg.len) {
+                const body = ZigString.initUTF8(msg[nl_idx + 1 ..]);
+                writer.print("{f}", .{body.githubAction()}) catch {};
             }
-        }
-        if (!found_newline) {
+        } else {
             writer.writeAll(": ") catch {};
             bun.fmt.githubActionPropertyWriter(writer, msg) catch {};
             writer.writeAll("::") catch {};
-        }
-
-        while (i := strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) {
-            cursor = i + 1;
-            if (msg[i] == '\n') {
-                break;
-            }
-        }
-
-        if (cursor > 0) {
-            const body = ZigString.initUTF8(msg[cursor..]);
-            writer.print("{f}", .{body.githubAction()}) catch {};
         }
     } else {
         writer.print("::", {}) catch {};

@@ -4156,34 +4156,19 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
             var ___msg_guard_moved = false; _ = &___msg_guard_moved;
             defer if (!___msg_guard_moved) { ___msg_guard_moved = true; const __T = @TypeOf(_msg_guard); if (@typeInfo(__T) == .optional) { if (_msg_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _msg_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _msg_guard; _drop_val.__cp_deinit(); } };
             const msg = message_slice.slice();
-            var cursor: u32 = 0;
-            _ = &cursor;
-            var found_newline = false;
-            _ = &found_newline;
-            while (strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) |i| {
-                cursor = (i + 1);
-                if ((msg[@as(usize, @intCast(i))] == 10)) {
-                    if (writer.writeAll(": ")) |_| {} else |__ce_90| { _ = &__ce_90;  }
-                    if (bun.fmt.githubActionPropertyWriter(writer, msg[0..i])) |_| {} else |__ce_91| { _ = &__ce_91;  }
-                    if (writer.writeAll("::")) |_| {} else |__ce_92| { _ = &__ce_92;  }
-                    found_newline = true;
-                    break;
+            if (strings.indexOfChar(msg, 10)) |nl_idx| {
+                _ = &nl_idx;
+                if (writer.writeAll(": ")) |_| {} else |__ce_90| { _ = &__ce_90;  }
+                if (bun.fmt.githubActionPropertyWriter(writer, msg[0..nl_idx])) |_| {} else |__ce_91| { _ = &__ce_91;  }
+                if (writer.writeAll("::")) |_| {} else |__ce_92| { _ = &__ce_92;  }
+                if (((nl_idx + 1) < msg.len)) {
+                    const body = ZigString.initUTF8(msg[(nl_idx + 1)..]);
+                    if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_93| { _ = &__ce_93;  }
                 }
-            }
-            if ((!found_newline)) {
-                if (writer.writeAll(": ")) |_| {} else |__ce_93| { _ = &__ce_93;  }
-                if (bun.fmt.githubActionPropertyWriter(writer, msg)) |_| {} else |__ce_94| { _ = &__ce_94;  }
-                if (writer.writeAll("::")) |_| {} else |__ce_95| { _ = &__ce_95;  }
-            }
-            while (strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) |i| {
-                cursor = (i + 1);
-                if ((msg[@as(usize, @intCast(i))] == 10)) {
-                    break;
-                }
-            }
-            if ((cursor > 0)) {
-                const body = ZigString.initUTF8(msg[cursor..]);
-                if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_96| { _ = &__ce_96;  }
+            } else {
+                if (writer.writeAll(": ")) |_| {} else |__ce_94| { _ = &__ce_94;  }
+                if (bun.fmt.githubActionPropertyWriter(writer, msg)) |_| {} else |__ce_95| { _ = &__ce_95;  }
+                if (writer.writeAll("::")) |_| {} else |__ce_96| { _ = &__ce_96;  }
             }
         } else {
             if (writer.print("::", .{})) |_| {} else |__ce_97| { _ = &__ce_97;  }

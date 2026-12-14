@@ -1730,3 +1730,8 @@
   - **`test-changed.test.ts` (21/0) & `jest-extended.test.js` (58/0)**：移除 `process.cp` `SignalForwardingGuard.~init()` 中的 `crash_handler.resetOnPosix()` 根除 `bun.spawnSync` 后 `node:vm` 超时 `0x0` 段错误；`toBeArrayOfSize.cp` 改用 `f64` 长度对比。
   - **`mock-fn.test.js` (96/4)**：`toHaveBeenCalledTimes.cp` 改 `u32`；`JSMockFunction.cpp` + `jest.cp` 补齐 `JSMock__jsResetAllMocks` 并拦截 `WebAssemblyGCObjectType` 消除 core dump。
   - **`test/cli/test/bun-test.test.ts` (102/1/6/6) & `parallel.test.ts` (37/1/9)**：`Scanner.cp` 改 `store_fd=false` 并 `defer close` 根除 277 fd 泄漏；`fmt.cp` + `VirtualMachine.cp` 补齐注解转义；`bun_test.cp` Worker 禁用钩子；`test_command.cp` 补齐 `BUN_TEST_WORKER_JUNIT` 与超长目录容错；`Coordinator.cp` `--dots` 失败显示文件头。
+- **[2026-12-14 21:45] Batch 1933–1935 里程碑（`mock-fn.test.js` 100/100 全绿 + `parallel` 41/47 + `bun-test` 104/115 + `coverage` 21/31）**：
+  - **用户指令 <-> 主智能体回应审计**：完成 `Batch 1933R–1935R` 定位与 `net`/`udp`/`s3` 全目录扫测；`agy-comm.service` `unacked` 为 `[]`。
+  - **`mock-fn.test.js` 100/100 0-fail 收官**：`JSMockFunction.cpp` 支持 `slot.isCustom()`（`Bun.sql`/`postgres`/`SQL`）并对齐 WasmGC 错误文案。
+  - **`bun-test` (104/1/6/4) & `parallel` (41/1/5) & `coverage` (21/10)**：`VirtualMachine.cp` 改用 `indexOfChar(msg, '\n')` 修复非 ASCII/Emoji 注解；`test_command.cp` 同步清空 `options.env.files` 消除 FIFO `--env-file` 阻塞；`Coordinator.cp` `aborted_on_panic` 区分 `--bail` 与 `fastfail`；`LineOffsetTable.cp` 支持无尾换行末行；`CodeCoverage.cp` 扫描 `max_orig_line` 消除 8.5GB 分配超时。
+  - **`udp`/`s3` 扫测归档**：`udp_socket.test.ts`（233/0）、`udp_socket_recv_flags.test.ts`（2/0）、`s3/` 20/22 文件 0-fail。

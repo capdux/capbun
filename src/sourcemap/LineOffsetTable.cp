@@ -55,6 +55,8 @@ export @root struct LineOffsetTable {
                 if (byte_offset < loc_start && loc_start < next_byte_offset) {
                     return i;
                 }
+            } else if (byte_offset < loc_start) {
+                return i;
             }
 
             if (byte_offset < loc_start) {
