@@ -108,6 +108,7 @@ pub struct WorkerLoop {
     reporter: *CommandLineReporter,
     vm: *jsc.VirtualMachine,
     cmds: WorkerCommands,
+    worker_tmp: ([]const u8)? = null,
     first_file: bool = true,
 
     pub fn begin(*_) {
@@ -148,6 +149,19 @@ pub struct WorkerLoop {
             _.first_file = false;
             if (isolate) { _.vm.swapGlobalForTestIsolation(); _.reporter.jest.bun_test_root.resetHookScopeForTestIsolation(); }
             _.reporter.jest.default_timeout_override = std.math.maxInt(u32);
+
+            if (dir := _.worker_tmp) {
+                if (junit := _.reporter.reporters.junit) {
+                    const id: i64 = if (Environment.isWindows) @intCast(std.os.windows.GetCurrentProcessId()) else @intCast(std.c.getpid());
+                    const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}_{d}.xml", .{ dir, id, idx }, 0));
+                    if (junit.current_file.len > 0) junit.endTestSuite() catch {};
+                    let junit_ok = true;
+                    junit.writeToFile(path) catch e => { junit_ok = false; Output.err(e, "failed to write JUnit fragment to {s}", .{path}); };
+                    if (junit_ok) { worker_frame.begin(.junit_file); worker_frame.str(path); _.cmds.send(worker_frame.finish()); }
+                    junit.deinit();
+                    _.reporter.reporters.junit = test_command.JunitReporter.init();
+                }
+            }
 
             const after = _.reporter.summary().*;
             worker_frame.begin(.file_done);
@@ -470,7 +484,7 @@ pub fn runAsWorker(
         reporter.reporters.junit = test_command.JunitReporter.init();
     }
 
-    let loop = WorkerLoop{ reporter: reporter, vm: vm, cmds: WorkerCommands{ vm: vm } };
+    let loop = WorkerLoop{ reporter: reporter, vm: vm, cmds: WorkerCommands{ vm: vm }, worker_tmp: worker_tmp };
     vm.runWithAPILock(WorkerLoop, &mut loop, WorkerLoop.begin);
 
     workerFlushAggregates(reporter, vm, ctx, worker_tmp, &mut loop.cmds);
@@ -503,20 +517,6 @@ fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine
             @intCast(std.os.windows.GetCurrentProcessId())
         else
             @intCast(std.c.getpid());
-        if (junit := reporter.reporters.junit) {
-            const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}.xml", .{ dir, id }, 0));
-            if (junit.current_file.len > 0) junit.endTestSuite() catch {};
-            let junit_ok = true;
-            junit.writeToFile(path) catch e => {
-                junit_ok = false;
-                Output.err(e, "failed to write JUnit fragment to {s}", .{path});
-            };
-            if (junit_ok) {
-                worker_frame.begin(.junit_file);
-                worker_frame.str(path);
-                cmds.send(worker_frame.finish());
-            }
-        }
         if (ctx.test_options.coverage.enabled) {
             const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
             let lcov_ok = true;

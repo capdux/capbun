@@ -5,6 +5,7 @@ import bun from "bun";
 import handlers from "./uws_handlers.zig";
 import std from "std";
 import vtable from "../../uws_sys/vtable.zig";
+import mysql from "../../sql_jsc/mysql.zig";
 
 const uws = bun.uws;
 const ConnectingSocket = uws.ConnectingSocket;
@@ -17,6 +18,8 @@ const TLSSocket = bun.jsc.API.NewSocket(true);
 type TLSSocketPtr = *TLSSocket;
 type ValkeyClientPtrOpt = *bun.valkey.JSValkeyClient?;
 type ValkeyClientSlot = *ValkeyClientPtrOpt;
+type PostgresConnPtrOpt = *bun.api.Postgres.PostgresSQLConnection?;
+type MySQLConnPtrOpt = *mysql.MySQLConnectionMod?;
 
 const tables = ({
     let t = std.EnumArray(SocketKind, OptVTable).initFill(null);
@@ -138,6 +141,14 @@ const tables = ({
     } else if (s.kind() == .valkey_tls) {
         if (client := s.ext(ValkeyClientPtrOpt).*) {
             bun.valkey.js_valkey.SocketHandler(true).onSSLError(client, code, message);
+        }
+    } else if (s.kind() == .postgres_tls) {
+        if (conn := s.ext(PostgresConnPtrOpt).*) {
+            bun.api.Postgres.PostgresSQLConnection.SocketHandler(true).onSSLError(conn, code, message);
+        }
+    } else if (s.kind() == .mysql_tls) {
+        if (conn := s.ext(MySQLConnPtrOpt).*) {
+            mysql.MySQLConnectionMod.SocketHandler(true).onSSLError(conn, code, message);
         }
     }
 }

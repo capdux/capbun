@@ -252,6 +252,16 @@ export struct SocketHandlerSSL {
 
     pub const onHandshake = onHandshake_;
 
+    pub static fn onSSLError(conn: *PostgresSQLConnection, _: [*:0]const u8, message: [*:0]const u8) {
+        const sys_err = jsc.SystemError{
+            .errno = -@as(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)),
+            .code = bun.String.static("EPROTO"),
+            .message = bun.String.cloneUTF8(std.mem.span(message)),
+            .syscall = bun.String.static("ssl"),
+        };
+        conn.failWithJSValue(sys_err.toErrorInstance(conn.globalObject));
+    }
+
     pub static fn onClose(conn: *PostgresSQLConnection, socket: SocketType, _: i32, _: *!?)  {
         * = socket;
         // usockets frees this socket at end-of-tick; drop the stored pointer

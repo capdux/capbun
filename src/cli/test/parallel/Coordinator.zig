@@ -80,12 +80,14 @@ pub const test_command = @import("../../test_command.zig");
 pub const bun = @import("bun");
 pub const CoordinatorAbortHandler = struct {
 
-pub fn posixHandler(_: i32, _: *const std.posix.siginfo_t, _: ?*anyopaque) callconv(.c) void {
+pub fn posixHandler(sig: i32, _: *const std.posix.siginfo_t, _: ?*anyopaque) callconv(.c) void {
+            _ = abort_signal.store(sig, .release);
             _ = abort_should_abort.store(true, .release);
     }
 
 pub fn windowsCtrlHandler(ctrl: std.os.windows.DWORD) callconv(.winapi) std.os.windows.BOOL {
             if ((((ctrl == std.os.windows.CTRL_C_EVENT) or (ctrl == std.os.windows.CTRL_BREAK_EVENT)) or (ctrl == std.os.windows.CTRL_CLOSE_EVENT))) {
+                _ = abort_signal.store(std.posix.SIG.INT, .release);
                 _ = abort_should_abort.store(true, .release);
                 return std.os.windows.TRUE;
             }
@@ -231,7 +233,10 @@ pub fn abortAll(self: *Coordinator) noreturn {
                 _ = &d;
                 if (bun.FD.cwd().deleteTree(d)) |_| {} else |__ce_0| { _ = &__ce_0;  }
             }
-            _ = bun.Global.exit(130);
+            _ = Output.prettyError("\nInterrupted\n", .{});
+            _ = Output.flush();
+            const sig = abort_signal.load(.acquire);
+            _ = bun.Global.exit((if ((sig > 0)) @intCast((128 + sig)) else 130));
     }
 
 pub fn spawnWorker(self: *Coordinator) bool {
@@ -471,6 +476,12 @@ pub fn tryReap(self: *Coordinator, w: *Worker) void {
     }
 
 pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void {
+            if (comptime Environment.isPosix) {
+                if (w.process) |p| {
+                    _ = &p;
+                    _ = std.c.kill((-p.pid), std.posix.SIG.TERM);
+                }
+            }
             self.live_workers = (self.live_workers - 1);
             _ = self.flushCaptured(w);
             if (w.inflight) |idx| {
@@ -667,6 +678,7 @@ pub fn createWindowsKillOnCloseJob() ?std.os.windows.HANDLE {
 const string = []const u8;
 const OptCStr = ?CStr;
 var abort_should_abort: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+var abort_signal: std.atomic.Value(i32) = std.atomic.Value(i32).init(0);
 var abort_prev_int: if (Environment.isPosix) bun.sys.Sigaction else void = undefined;
 var abort_prev_term: if (Environment.isPosix) bun.sys.Sigaction else void = undefined;
 const CStr = @TypeOf(@as([:0]const u8, "").ptr);

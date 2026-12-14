@@ -519,6 +519,13 @@ Server.prototype.unref = function () {
   return this;
 };
 
+Server.prototype.getConnections = function getConnections(callback) {
+  if (typeof callback === "function") {
+    callback(null, this[serverSymbol] ? (this[kConnections]?.size ?? 0) : 0);
+  }
+  return this;
+};
+
 function isUpgradedSocket(socket) {
   return Boolean(socket?.[kUpgraded] || socket?.[kHandle]?.upgraded || socket?._httpMessage?.req?.upgrade);
 }

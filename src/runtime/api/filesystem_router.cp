@@ -603,19 +603,31 @@ pub struct MatchedRoute {
             map.deinit();
         }
 
-        if (dir := _.base_dir) {
-            dir.deref();
-        }
-
-        if (prefix := _.asset_prefix) {
-            prefix.deref();
+        if (_.needs_deinit) {
+            if (_.route.pathname.len > 0) {
+                unsafe {
+                    if (bun.mimalloc.mi_is_in_heap_region(_.route.pathname.ptr)) {
+                        bun.mimalloc.mi_free(@constCast(_.route.pathname.ptr));
+                    }
+                }
+            }
+            _.params_list_holder.deinit(bun.default_allocator);
+            _.params_list_holder = .{};
         }
 
         if (prefix := _.origin) {
             prefix.deref();
         }
 
-        _.params_list_holder.deinit(bun.default_allocator);
+        if (prefix := _.asset_prefix) {
+            prefix.deref();
+        }
+
+        if (dir := _.base_dir) {
+            dir.deref();
+        }
+
+        bun.default_allocator.destroy(_);
     }
 
     fn getQueryString(*_, globalThis: *jsc.JSGlobalObject): JSValue {

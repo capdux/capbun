@@ -222,6 +222,11 @@ OnLoadResult handleOnLoadResultNotPromise(Zig::GlobalObject* globalObject, JSC::
     }
 
     if (wasModuleMock) {
+        if (!objectValue.isObject()) {
+            result.value.error = JSC::createTypeError(globalObject, "mock(module, fn) requires a function that returns an object"_s);
+            result.type = OnLoadResultTypeError;
+            return result;
+        }
         result.type = OnLoadResultTypeObject;
         result.value.object = objectValue;
         return result;

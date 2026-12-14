@@ -550,23 +550,17 @@ test("rejects cached module records containing out-of-range string indices", () 
     const esmLen = Number(data.readBigUInt64LE(ESM_RECORD_BYTE_LENGTH_AT));
     if (esmLen === 0 || esmOff + esmLen > data.length) return false;
 
-    const readUint = (at: number, width: number) =>
-      width === 1 ? data.readUInt8(at) : width === 2 ? data.readUInt16LE(at) : data.readUInt32LE(at);
-    const offsetWidth = data.readUInt8(esmOff);
-    const count = data.readUInt32LE(esmOff + 4);
-    const offsetsAt = esmOff + 8;
-    const total = readUint(offsetsAt + count * offsetWidth, offsetWidth);
-    const offsetsLen = (count + 1) * offsetWidth;
-    const bodyAt = offsetsAt + offsetsLen + (offsetsLen % 2) + total;
-    const nRequested = data.readUInt32LE(bodyAt + 4);
-    const nRecords = data.readUInt32LE(bodyAt + 8);
-    const idsAt = bodyAt + 12 + nRecords + nRequested;
-    const end = esmOff + esmLen;
-    if (nRecords === 0 || idsAt >= end) return false;
+    const recordKindsLen = data.readUInt32LE(esmOff);
+    if (recordKindsLen === 0) return false;
+    const bufferLenAt = esmOff + 4 + ((recordKindsLen + 3) & ~3);
+    const bufferLen = data.readUInt32LE(bufferLenAt);
+    const bufferAt = bufferLenAt + 4;
+    if (bufferLen === 0 || bufferAt + bufferLen * 4 > esmOff + esmLen) return false;
 
-    // Point every string id in the body past the table (and past the two
-    // sentinels count / count+1): all-ones at whatever width the ids use.
-    data.fill(0xff, idsAt, end);
+    // Point every string id in `buffer` past the string table (and past sentinels).
+    for (let off = bufferAt; off + 4 <= bufferAt + bufferLen * 4; off += 4) {
+      data.writeUInt32LE(0x7fffffff, off);
+    }
     // The cache loader skips esm-record content verification when the stored
     // hash field is zero, so whoever writes the cache file controls exactly
     // what reaches the module record deserializer.

@@ -309,6 +309,11 @@ pub fn onHandshake_(conn: *PostgresSQLConnection, _: anytype, success: i32, ssl_
             _ = conn.onHandshake(success, ssl_error);
     }
 
+pub fn onSSLError(conn: *PostgresSQLConnection, _: [*:0]const u8, message: [*:0]const u8) void {
+            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            _ = conn.failWithJSValue(sys_err.toErrorInstance(conn.globalObject));
+    }
+
 pub fn onClose(conn: *PostgresSQLConnection, socket: SocketType, _: i32, _: ?*anyopaque) void {
             _ = &socket;
             conn.socket = Socket{ .SocketTCP = .{ .socket = .detached } };

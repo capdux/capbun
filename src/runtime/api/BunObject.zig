@@ -2226,7 +2226,27 @@ pub fn allocUnsafe(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             return globalThis.throwRangeError(num, .{ .field_name = "size", .msg = "an integer" });
         }
         if (((num < 0.0) or (num > 4294967295.0))) {
-            return globalThis.throwRangeError(num, .{ .field_name = "size", .min = 0, .max = std.math.maxInt(u32) });
+            if ((((num >= 1000000000000.0) and (num <= 9007199254740992.0)) and (@trunc(num) == num))) {
+                var raw_buf: [32]u8 = undefined;
+                _ = &raw_buf;
+                const raw = (blk_catch_48: { break :blk_catch_48 ((std.fmt.bufPrint((&raw_buf), "{d}", .{ @as(u64, @intFromFloat(num)) })) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 ""; }); });
+                var sep_buf: [48]u8 = undefined;
+                _ = &sep_buf;
+                var out_len: usize = 0;
+                _ = &out_len;
+                var idx: usize = 0;
+                _ = &idx;
+                while ((idx < raw.len)) : (idx = (idx + 1)) {
+                    if (((idx > 0) and (@rem((raw.len - idx), 3) == 0))) {
+                        sep_buf[cp_cast_int(usize, out_len)] = 95;
+                        out_len = (out_len + 1);
+                    }
+                    sep_buf[cp_cast_int(usize, out_len)] = raw[@as(usize, @intCast(idx))];
+                    out_len = (out_len + 1);
+                }
+                return globalThis.ERR(.OUT_OF_RANGE, "The value of \"size\" is out of range. It must be >= 0 && <= 4294967295. Received {s}", .{ sep_buf[0..out_len] }).throw();
+            }
+            return globalThis.ERR(.OUT_OF_RANGE, "The value of \"size\" is out of range. It must be >= 0 && <= 4294967295. Received {f}", .{ bun.fmt.double(num) }).throw();
         }
         return jsc.JSValue.createUninitializedUint8Array(globalThis, @as(usize, @intFromFloat(num)));
 }
@@ -2258,7 +2278,7 @@ pub fn parseMmapOptionUsize(globalThis: *jsc.JSGlobalObject, raw_value: jsc.JSVa
             if (((slice.len > 0) and (slice[0] == 45))) {
                 return globalThis.throwInvalidArguments((field_name ++ " must be a non-negative integer"), .{});
             }
-            return (blk_catch_48: { break :blk_catch_48 ((std.fmt.parseInt(usize, slice, 10)) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 std.math.maxInt(usize); }); });
+            return (blk_catch_49: { break :blk_catch_49 ((std.fmt.parseInt(usize, slice, 10)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 std.math.maxInt(usize); }); });
         }
         const num = try value.toNumber(globalThis);
         if (std.math.isNan(num)) {
@@ -2346,7 +2366,7 @@ pub fn mmapFile(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.
         const page_size = std.heap.pageSize();
         const page_offset = std.mem.alignBackwardAnyAlign(usize, offset, page_size);
         const delta = (offset - page_offset);
-        const wanted_size: ?usize = (if (map_size) |s| (if ((s == 0)) 0 else (blk_catch_49: { break :blk_catch_49 ((std.math.add(usize, delta, s)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 std.math.maxInt(usize); }); })) else null);
+        const wanted_size: ?usize = (if (map_size) |s| (if ((s == 0)) 0 else (blk_catch_50: { break :blk_catch_50 ((std.math.add(usize, delta, s)) catch |__ce_50| { _ = &__ce_50; break :blk_catch_50 std.math.maxInt(usize); }); })) else null);
         const map = (switch (bun.sys.mmapFile(buf_z, flags, wanted_size, page_offset)) {
 .result => |map| map,
 .err => |e| {
@@ -2435,7 +2455,7 @@ pub fn setTLSDefaultCiphers(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject, c
 }
 
 pub fn getValkeyDefaultClient(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSValue {
-        var valkey = (blk_catch_50: { break :blk_catch_50 ((jsc.API.Valkey.createNoJsNoPubsub(globalThis, (&.{ .js_undefined }))) catch |e| { _ = &e; if ((e != error.JSError)) {
+        var valkey = (blk_catch_51: { break :blk_catch_51 ((jsc.API.Valkey.createNoJsNoPubsub(globalThis, (&.{ .js_undefined }))) catch |e| { _ = &e; if ((e != error.JSError)) {
             if ((globalThis.throwError(e, "Failed to create Redis client") == error.JSError)) {
             }
             return JSValue.zero;
@@ -2444,7 +2464,7 @@ pub fn getValkeyDefaultClient(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject)
         _ = &valkey;
         const as_js = valkey.toJS(globalThis);
         valkey.this_value = jsc.JSRef.initWeak(as_js);
-        valkey._subscription_ctx = (blk_catch_51: { break :blk_catch_51 ((SubscriptionCtx.init(valkey)) catch |e| { _ = &e; if ((e != error.JSError)) {
+        valkey._subscription_ctx = (blk_catch_52: { break :blk_catch_52 ((SubscriptionCtx.init(valkey)) catch |e| { _ = &e; if ((e != error.JSError)) {
             if ((globalThis.throwError(e, "Failed to create Redis client") == error.JSError)) {
             }
             return JSValue.zero;

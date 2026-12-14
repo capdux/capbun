@@ -652,19 +652,30 @@ pub fn deinit(self: *MatchedRoute) void {
                 _ = &map;
                 _ = (map.*).deinit();
             }
-            if (self.base_dir) |dir| {
-                _ = &dir;
-                _ = dir.deref();
-            }
-            if (self.asset_prefix) |prefix| {
-                _ = &prefix;
-                _ = prefix.deref();
+            if (self.needs_deinit) {
+                if ((self.route.pathname.len > 0)) {
+                    {
+                        if (bun.mimalloc.mi_is_in_heap_region(self.route.pathname.ptr)) {
+                            _ = bun.mimalloc.mi_free(@constCast(self.route.pathname.ptr));
+                        }
+                    }
+                }
+                _ = self.params_list_holder.deinit(bun.default_allocator);
+                self.params_list_holder = .{};
             }
             if (self.origin) |prefix| {
                 _ = &prefix;
                 _ = prefix.deref();
             }
-            _ = self.params_list_holder.deinit(bun.default_allocator);
+            if (self.asset_prefix) |prefix| {
+                _ = &prefix;
+                _ = prefix.deref();
+            }
+            if (self.base_dir) |dir| {
+                _ = &dir;
+                _ = dir.deref();
+            }
+            _ = bun.default_allocator.destroy(self);
     }
 
 pub fn getQueryString(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue {

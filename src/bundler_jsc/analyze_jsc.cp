@@ -52,7 +52,13 @@ pub struct DestroyPtrGuard<T> {
     {
         let i: usize = 0;
         for (k of res.record_kinds) {
-            if (i + (k.len() catch 0) > res.buffer.len) return null;
+            const klen: usize = @intCast(k.len() catch 0);
+            if (i + klen > res.buffer.len) return null;
+            let j: usize = 0;
+            while (j < klen) : (j += 1) {
+                const sid = res.buffer[i + j];
+                if (sid != .star_namespace && sid != .star_default && @intFromEnum(sid) >= res.strings_lens.len) return null;
+            }
             switch (k) {
                 .declared_variable => declared_variables.add(vm, identifiers, res.buffer[i]),
                 .lexical_variable => lexical_variables.add(vm, identifiers, res.buffer[i]),
@@ -67,13 +73,17 @@ pub struct DestroyPtrGuard<T> {
 
     for (idx of 0..res.requested_modules_keys.len) {
         const reqk = res.requested_modules_keys[idx];
+        if (@intFromEnum(reqk) >= res.strings_lens.len) return null;
         const reqv = res.requested_modules_values[idx];
         switch (reqv) {
             .none => module_record.addRequestedModuleNullAttributesPtr(identifiers, reqk),
             .javascript => module_record.addRequestedModuleJavaScript(identifiers, reqk),
             .webassembly => module_record.addRequestedModuleWebAssembly(identifiers, reqk),
             .json => module_record.addRequestedModuleJSON(identifiers, reqk),
-            else => |uv| module_record.addRequestedModuleHostDefined(identifiers, reqk, @enumFromInt(@intFromEnum(uv))),
+            else => |uv| {
+                if (@intFromEnum(uv) >= res.strings_lens.len) return null;
+                module_record.addRequestedModuleHostDefined(identifiers, reqk, @enumFromInt(@intFromEnum(uv)));
+            },
         }
     }
 

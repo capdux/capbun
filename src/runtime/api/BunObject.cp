@@ -1466,7 +1466,23 @@ pub fn allocUnsafe(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): 
         return globalThis.throwRangeError(num, .{ field_name: "size", msg: "an integer" });
     }
     if (num < 0.0 || num > 4294967295.0) {
-        return globalThis.throwRangeError(num, .{ field_name: "size", min: 0, max: std.math.maxInt(u32) });
+        if (num >= 1_000_000_000_000.0 && num <= 9007199254740992.0 && @trunc(num) == num) {
+            let raw_buf: [32]u8 = undefined;
+            const raw = std.fmt.bufPrint(&raw_buf, "{d}", .{@as(u64, @intFromFloat(num))}) catch "";
+            let sep_buf: [48]u8 = undefined;
+            let out_len: usize = 0;
+            let idx: usize = 0;
+            while (idx < raw.len) : (idx += 1) {
+                if (idx > 0 && @rem(raw.len - idx, 3) == 0) {
+                    sep_buf[out_len] = '_';
+                    out_len += 1;
+                }
+                sep_buf[out_len] = raw[idx];
+                out_len += 1;
+            }
+            return globalThis.ERR(.OUT_OF_RANGE, "The value of \"size\" is out of range. It must be >= 0 && <= 4294967295. Received {s}", .{sep_buf[0..out_len]}).throw();
+        }
+        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"size\" is out of range. It must be >= 0 && <= 4294967295. Received {f}", .{bun.fmt.double(num)}).throw();
     }
     return jsc.JSValue.createUninitializedUint8Array(globalThis, @as(usize, @intFromFloat(num)));
 }

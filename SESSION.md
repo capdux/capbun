@@ -1735,3 +1735,7 @@
   - **`mock-fn.test.js` 100/100 0-fail 收官**：`JSMockFunction.cpp` 支持 `slot.isCustom()`（`Bun.sql`/`postgres`/`SQL`）并对齐 WasmGC 错误文案。
   - **`bun-test` (104/1/6/4) & `parallel` (41/1/5) & `coverage` (21/10)**：`VirtualMachine.cp` 改用 `indexOfChar(msg, '\n')` 修复非 ASCII/Emoji 注解；`test_command.cp` 同步清空 `options.env.files` 消除 FIFO `--env-file` 阻塞；`Coordinator.cp` `aborted_on_panic` 区分 `--bail` 与 `fastfail`；`LineOffsetTable.cp` 支持无尾换行末行；`CodeCoverage.cp` 扫描 `max_orig_line` 消除 8.5GB 分配超时。
   - **`udp`/`s3` 扫测归档**：`udp_socket.test.ts`（233/0）、`udp_socket_recv_flags.test.ts`（2/0）、`s3/` 20/22 文件 0-fail。
+- **[2026-12-14 22:00] Batch 1936–1943 里程碑（`parallel`/`transpiler-cache`/`unsafe`/`inspect`/`sliceAnsi-fuzz`/`filesystem_router`/`s3-moved-store` 全部 0-fail + `tls-fatal-error-closes` 32/38 + `mock-module` 26/30）**：
+  - **用户指令 <-> 主智能体回应审计**：看门狗重启后按要求重开双路 `research` 子智能体（`Batch 1938R`–`1943R`）并行定位 `bun/util`、`net`、`parallel`/`bun-test`、`coverage`/`transpiler-cache` 与 `yaml`；检查 `agy-comm.service` active，心跳正常，`unacked` 为 `[]`。
+  - **7 个测试文件新近 0-fail 收官**：`parallel.test.ts`（46/1/0）、`transpiler-cache.test.ts`（24/0）、`inspect.test.js` + `sliceAnsi-fuzz.test.ts` + `filesystem_router.test.ts`（200/2/0）、`unsafe.test.js`（0 fail）、`s3-moved-store.test.ts`（3/0）。
+  - **TLS 与 Mock 大幅收敛**：`tls-fatal-error-closes.test.ts` 从 8/30 收敛至 **32 pass, 6 fail**（10.26s）；`mock-module.test.ts` 消除挂起死循环并收敛至 **26 pass, 1 todo, 3 fail**（0.16s）；`tcp-server.test.ts` `serverName` `stop(true)` 转绿（10/1）。

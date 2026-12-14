@@ -1669,9 +1669,20 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                         failing = true;
                     }
                     if (console_writer.writeAll("\n")) |_| {} else |__ce_50| { _ = &__ce_50; continue; }
+                } else {
+                    var fraction = base_fraction;
+                    _ = &fraction;
+                    var discard_buf: [0]u8 = undefined;
+                    _ = &discard_buf;
+                    var discard = std.Io.Writer.Discarding.init((&discard_buf));
+                    _ = &discard;
+                    if (CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, (&discard.writer), false)) |_| {} else |__ce_51| { _ = &__ce_51; continue; }
+                    if (fraction.failing) {
+                        failing = true;
+                    }
                 }
                 if (comptime reporters.lcov) {
-                    if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) |_| {} else |__ce_51| { _ = &__ce_51; continue; }
+                    if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) |_| {} else |__ce_52| { _ = &__ce_52; continue; }
                 }
             }
             if (comptime reporters.text) {
@@ -1689,14 +1700,14 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = try CodeCoverageReport.Text.writeFormatWithValues("All files", max_filepath_length, avg, failed, failing, console, false, enable_ansi_colors);
                     _ = try console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_ansi_colors));
                 }
-                if (console_writer.flush()) |_| {} else |__ce_52| { _ = &__ce_52; return; }
+                if (console_writer.flush()) |_| {} else |__ce_53| { _ = &__ce_53; return; }
                 _ = try console.writeAll(console_buffer.written());
                 _ = try console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors));
-                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_53| { _ = &__ce_53; return; }
-                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_54| { _ = &__ce_54; return; }
-                opts.fractions.failing = failing;
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_54| { _ = &__ce_54; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_55| { _ = &__ce_55; return; }
                 _ = Output.flush();
             }
+            opts.fractions.failing = failing;
             if (comptime reporters.lcov) {
                 _ = try lcov_writer.flush();
                 _guard_lcov.armed = false;
@@ -1732,15 +1743,15 @@ pub fn exec(ctx: Command.Context) !void {
             if ((!ctx.test_options.test_worker)) {
                 const w = Output.writer();
                 const colors = Output.enable_ansi_colors_stdout;
-                if (w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) |_| {} else |__ce_56| { _ = &__ce_56;  }
+                if (w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) |_| {} else |__ce_57| { _ = &__ce_57;  }
                 if ((ctx.test_options.parallel > 0)) {
                     if (colors) {
-                        if (w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) |_| {} else |__ce_57| { _ = &__ce_57;  }
+                        if (w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) |_| {} else |__ce_58| { _ = &__ce_58;  }
                     } else {
-                        if (w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) |_| {} else |__ce_58| { _ = &__ce_58;  }
+                        if (w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) |_| {} else |__ce_59| { _ = &__ce_59;  }
                     }
                 }
-                if (w.writeAll("\n")) |_| {} else |__ce_59| { _ = &__ce_59;  }
+                if (w.writeAll("\n")) |_| {} else |__ce_60| { _ = &__ce_60;  }
                 _ = Output.flush();
             }
             var env_loader = brk: {
@@ -2062,8 +2073,8 @@ pub fn lessThan(_: void, a: @This(), b: @This()) bool {
             if (ctx.test_options.changed) |changed_since| {
                 _ = &changed_since;
                 if ((all_test_files.len > 0)) {
-                    const result = (blk_catch_62: { break :blk_catch_62 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
-                    break :blk_catch_62 Global.exit(1); }); });
+                    const result = (blk_catch_63: { break :blk_catch_63 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
+                    break :blk_catch_63 Global.exit(1); }); });
                     changed_module_graph_files = result.module_graph_files;
                     _guard_changed.slice = changed_module_graph_files;
                     if (((result.test_files.len == 0) and (result.changed_count == 0))) {
@@ -2159,7 +2170,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    if (error_writer.writeAll(reporter.skips_to_repeat_buf.items)) |_| {} else |__ce_63| { _ = &__ce_63;  }
+                    if (error_writer.writeAll(reporter.skips_to_repeat_buf.items)) |_| {} else |__ce_64| { _ = &__ce_64;  }
                 }
                 if ((reporter.summary().todo > 0)) {
                     if ((reporter.summary().skip > 0)) {
@@ -2169,7 +2180,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    if (error_writer.writeAll(reporter.todos_to_repeat_buf.items)) |_| {} else |__ce_64| { _ = &__ce_64;  }
+                    if (error_writer.writeAll(reporter.todos_to_repeat_buf.items)) |_| {} else |__ce_65| { _ = &__ce_65;  }
                 }
                 if ((reporter.summary().fail > 0)) {
                     if (((reporter.summary().skip > 0) or (reporter.summary().todo > 0))) {
@@ -2179,7 +2190,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    if (error_writer.writeAll(reporter.failures_to_repeat_buf.items)) |_| {} else |__ce_65| { _ = &__ce_65;  }
+                    if (error_writer.writeAll(reporter.failures_to_repeat_buf.items)) |_| {} else |__ce_66| { _ = &__ce_66;  }
                 }
             }
             _ = Output.flush();

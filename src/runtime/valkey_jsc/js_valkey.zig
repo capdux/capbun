@@ -1634,9 +1634,9 @@ pub fn failHandshakeWithVerifyError(client: *JSValkeyClient, vm: *jsc.VirtualMac
             return try failHandshake(client, vm, ssl_js_value);
     }
 
-pub fn onSSLError(client: *JSValkeyClient, code: [*:0]const u8, message: [*:0]const u8) void {
+pub fn onSSLError(client: *JSValkeyClient, _: [*:0]const u8, message: [*:0]const u8) void {
             const vm = client.globalObject.bunVM();
-            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.cloneUTF8(std.mem.span(code)), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
             const err_val = sys_err.toErrorInstance(client.globalObject);
             if (failHandshake(client, vm, err_val)) |_| {} else |__ce_1| { _ = &__ce_1;  }
     }

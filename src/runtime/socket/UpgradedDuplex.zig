@@ -531,7 +531,7 @@ pub fn isClosed(self: *UpgradedDuplex) bool {
             _ = &wrapper;
             return wrapper.isClosed();
         }
-        return true;
+        return self.closed;
 }
 
 pub fn isEstablished(self: *UpgradedDuplex) bool {

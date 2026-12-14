@@ -437,6 +437,11 @@ pub fn SSLWrapper(comptime T: type): type {
                 log("just read {d}", .{just_read});
                 if (just_read <= 0) {
                     const ssl_err = BoringSSL.SSL_get_error(ssl, just_read);
+                    const err_code = ({
+                        const last = BoringSSL.ERR_peek_last_error();
+                        if (last != 0 && BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL) break last;
+                        break BoringSSL.ERR_peek_error();
+                    });
                     BoringSSL.ERR_clear_error();
 
                     if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE) {
@@ -500,19 +505,38 @@ pub fn SSLWrapper(comptime T: type): type {
                             _.triggerCloseCallback();
                             return false;
                         }
-                        _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
+                    _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
                     if (_.flags.fatal_error) {
                         let alert_buf: [BUFFER_SIZE]u8 = undefined;
                         _.handleWriting(&alert_buf);
                     }
 
-                        if (read > 0) {
-                            log("triggering data callback (read {d})", .{read});
-                            _.triggerDataCallback(buffer[0..read]);
+                    if (read > 0) {
+                        log("triggering data callback (read {d})", .{read});
+                        _.triggerDataCallback(buffer[0..read]);
+                        if (_.ssl == null || _.flags.closed_notified) return false;
+                    }
+                    if (_.flags.fatal_error && err_code != 0 && BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL) {
+                        if (on_err := _.handlers.onSSLError) {
+                            let msg_buf: [256]u8 = undefined;
+                            let code_buf: [128]u8 = undefined;
+                            * = BoringSSL.ERR_error_string_n(err_code, &msg_buf, msg_buf.len);
+                            let code_ptr: [*:0]const u8 = "EPROTO";
+                            if (reason_ptr := BoringSSL.ERR_reason_error_string(err_code)) {
+                                const reason = std.mem.span(reason_ptr);
+                                if (!std.mem.eql(u8, reason, "NO_RENEGOTIATION")) {
+                                    if (formatted := std.fmt.bufPrintZ(&code_buf, "ERR_SSL_{s}", .{reason}) catch null) {
+                                        code_ptr = formatted.ptr;
+                                    }
+                                }
+                            }
+                            const msg_ptr: [*:0]const u8 = unsafe { @ptrCast(&msg_buf) };
+                            on_err(_.handlers.ctx, code_ptr, msg_ptr);
                             if (_.ssl == null || _.flags.closed_notified) return false;
                         }
-                        _.triggerCloseCallback();
-                        return false;
+                    }
+                    _.triggerCloseCallback();
+                    return false;
                     } else {
                         log("wanna read/write just break", .{});
                         _.handleEndOfRenegotiation();

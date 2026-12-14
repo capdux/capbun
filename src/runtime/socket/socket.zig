@@ -1213,6 +1213,7 @@ pub fn handleError(self: *@This(), err_value: jsc.JSValue) void {
     }
 
 pub fn handleSSLError(self: *@This(), code: [*:0]const u8, message: [*:0]const u8) void {
+        _ = code;
             const h = self.getHandlers();
             if (((h.vm.scriptExecutionStatus() != .running) or (h.vm.test_isolation_enabled and (self.test_isolation_generation != h.vm.test_isolation_generation)))) {
                 if ((!self.socket.isClosed())) {
@@ -1226,7 +1227,7 @@ pub fn handleSSLError(self: *@This(), code: [*:0]const u8, message: [*:0]const u
             }
             self.flags.authorized = false;
             const globalObject = h.globalObject;
-            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.cloneUTF8(std.mem.span(code)), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
             if ((h.onError != .zero)) {
                 _ = self.handleError(sys_err.toErrorInstance(globalObject));
             }

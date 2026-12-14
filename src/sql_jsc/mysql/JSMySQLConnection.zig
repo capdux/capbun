@@ -523,6 +523,11 @@ pub fn _socket(s: SocketType) uws.AnySocket {
             return uws.AnySocket{ .SocketTCP = s };
     }
 
+pub fn onSSLError(conn: *JSMySQLConnection, _: [*:0]const u8, message: [*:0]const u8) void {
+            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            _ = conn.failWithJSValue(sys_err.toErrorInstance(conn.@"#globalObject"));
+    }
+
 pub fn onOpen(conn: *JSMySQLConnection, s: SocketType) void {
             const socket = _socket(s);
             _ = conn.@"#connection".setSocket(socket);

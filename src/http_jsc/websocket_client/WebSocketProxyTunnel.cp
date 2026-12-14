@@ -102,6 +102,14 @@ export enum SocketUnion {
             .none => true,
         };
     }
+
+    pub fn close() {
+        switch (_) {
+            .tcp => |s| if (!s.isClosed()) s.close(.normal) else @as(void, undefined),
+            .ssl => |s| if (!s.isClosed()) s.close(.normal) else @as(void, undefined),
+            .none => {},
+        }
+    }
 }
 
 const SSLWrapperType = SSLWrapper(*WebSocketProxyTunnel);
@@ -180,6 +188,7 @@ comptime {
             onOpen: onOpen,
             onData: onData,
             onHandshake: onHandshake,
+            onSSLError: onSSLError,
             onClose: onClose,
             write: writeEncrypted,
         })?;
@@ -270,11 +279,24 @@ comptime {
         }
     }
 
+    pub fn onSSLError(*_, _: [*:0]const u8, _: [*:0]const u8) {
+        _.ref();
+        const _ref_guard = DerefGuard<*WebSocketProxyTunnel>{ ptr: _ };
+        log("onSSLError", .{});
+        _.#socket.close();
+        _.#socket = .none;
+        if (!_.#upgrade_client.isNone()) {
+            _.#upgrade_client.terminate(ErrorCode.tls_handshake_failed);
+        }
+    }
+
     pub fn onClose(*_)  {
         _.ref();
         const _ref_guard = DerefGuard<*WebSocketProxyTunnel>{ ptr: _ };
 
         log("onClose", .{});
+        _.#socket.close();
+        _.#socket = .none;
 
         if (ws := _.#connected_websocket) {
             ws.handleTunnelClose();

@@ -3077,3 +3077,10 @@
 - `src/jsc/bindings/JSMockFunction.cpp`: 支持 `slot.isCustom()` 并对齐 `WebAssemblyGCObjectType` 报错文案，`mock-fn.test.js` **100/100 0-fail**。
 - `src/jsc/VirtualMachine.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/cli/test/parallel/Coordinator.{cp,zig}`: 修复非 ASCII/Emoji 注解、worker `options.env.files` 清空与 `aborted_on_panic`，`bun-test.test.ts` 104/115、`parallel.test.ts` 41/47。
 - `src/sourcemap/LineOffsetTable.{cp,zig}`, `src/sourcemap_jsc/CodeCoverage.{cp,zig}`: 修复无尾换行末行索引与外置 sourcemap `max_orig_line` 计算，`coverage.test.ts` 21/31（0.83s）。
+
+## 2026-12-14 Batch 1936–1943
+- `src/runtime/webcore/S3File.{cp,zig}`: `store.ref()`/`deref()` 修复 `s3-moved-store.test.ts` **3/3 0-fail**。
+- `src/jsc/bindings/webcore/JSPerformanceEntry.cpp`, `src/jsc/bindings/sliceAnsi.cpp`, `src/runtime/api/filesystem_router.{cp,zig}`, `src/runtime/api/UnsafeObject.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`: `inspect.test.js`、`sliceAnsi-fuzz.test.ts`、`filesystem_router.test.ts`（200/2/0）与 `unsafe.test.js`（0 fail）全部通过。
+- `src/cli/test/parallel/Coordinator.{cp,zig}`, `src/cli/test/parallel/runner.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/bundler_jsc/analyze_jsc.{cp,zig}`, `test/cli/run/transpiler-cache.test.ts`: `parallel.test.ts`（46/1/0）与 `transpiler-cache.test.ts`（24/0）**0-fail**。
+- `packages/bun-usockets/src/{internal/internal.h,context.c,crypto/openssl.c}`, `src/runtime/socket/{socket,ssl_wrapper,uws_dispatch,UpgradedDuplex}.{cp,zig}`, `src/http_jsc/websocket_client/WebSocketProxyTunnel.{cp,zig}`, `src/runtime/valkey_jsc/js_valkey.{cp,zig}`, `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`, `src/sql_jsc/mysql/JSMySQLConnection.{cp,zig}`, `src/js/node/{_http_server,net,tls}.ts`: `tls-fatal-error-closes.test.ts` 收敛至 **32/38**，`tcp-server.test.ts` `serverName` `stop(true)` 通过。
+- `src/jsc/bindings/{BunPlugin,ModuleLoader}.cpp`: 修复 `mock.module()` pending promise 死循环、`JSModuleNamespaceObject` 遍历与 `%` 非法 UTF-8 崩溃，`mock-module.test.ts` 收敛至 **26/30**。

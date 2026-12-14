@@ -343,11 +343,18 @@ const SocketHandlers: SocketHandler = {
     const self = socket.data;
     if (!self) return;
     if (self._hadError) return;
-    if (error?.code === "EPROTO" && typeof error?.message === "string" && error.message.includes("NO_RENEGOTIATION")) {
-      error.code = "ERR_SSL_NO_RENEGOTIATION";
-      self.emit("error", error);
-      if (!self.destroyed) process.nextTick(destroyNT, self);
-      return;
+    if (error?.code === "EPROTO" && error?.syscall === "ssl" && typeof error?.message === "string") {
+      const colonIdx = error.message.lastIndexOf(":");
+      const reason = colonIdx !== -1 ? error.message.slice(colonIdx + 1) : "";
+      if (reason === "NO_RENEGOTIATION") {
+        error.code = "ERR_SSL_NO_RENEGOTIATION";
+        self.emit("error", error);
+        if (!self.destroyed) process.nextTick(destroyNT, self);
+        return;
+      }
+      if (reason.length > 0 && !reason.includes(" ")) {
+        error.code = `ERR_SSL_${reason}`;
+      }
     }
     if (error?.code === "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED" && !self.secureConnecting) {
       self.emit("error", error);
@@ -965,11 +972,18 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (socket.data === undefined) return;
     const { self } = socket.data;
     if (self._hadError) return;
-    if (error?.code === "EPROTO" && typeof error?.message === "string" && error.message.includes("NO_RENEGOTIATION")) {
-      error.code = "ERR_SSL_NO_RENEGOTIATION";
-      self.emit("error", error);
-      if (!self.destroyed) process.nextTick(destroyNT, self);
-      return;
+    if (error?.code === "EPROTO" && error?.syscall === "ssl" && typeof error?.message === "string") {
+      const colonIdx = error.message.lastIndexOf(":");
+      const reason = colonIdx !== -1 ? error.message.slice(colonIdx + 1) : "";
+      if (reason === "NO_RENEGOTIATION") {
+        error.code = "ERR_SSL_NO_RENEGOTIATION";
+        self.emit("error", error);
+        if (!self.destroyed) process.nextTick(destroyNT, self);
+        return;
+      }
+      if (reason.length > 0 && !reason.includes(" ")) {
+        error.code = `ERR_SSL_${reason}`;
+      }
     }
     if (error?.code === "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED" && !self.secureConnecting) {
       self.emit("error", error);

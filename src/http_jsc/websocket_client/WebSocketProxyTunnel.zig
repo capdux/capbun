@@ -33,6 +33,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 comptime {
     _ = @export((&webSocketProxyTunnel__setConnectedWebSocket), .{ .name = "WebSocketProxyTunnel__setConnectedWebSocket" });
 
@@ -165,6 +166,20 @@ pub fn isClosed(self: SocketUnion) bool {
 .none => true,
 });
     }
+
+pub fn close(self: SocketUnion) void {
+            switch (self) {
+.tcp => |s| {
+_ = (if ((!s.isClosed())) s.close(.normal) else @as(void, undefined));
+},
+.ssl => |s| {
+_ = (if ((!s.isClosed())) s.close(.normal) else @as(void, undefined));
+},
+.none => {
+
+},
+}
+    }
 };
 
 pub fn DerefGuard(comptime T: type) type {
@@ -227,7 +242,7 @@ pub fn deinit(self: *WebSocketProxyTunnel) void {
 
 pub fn start(self: *WebSocketProxyTunnel, ssl_options: SSLConfig, initial_data: []const u8) anyerror!void {
         const options = ssl_options.forClientVerification();
-        self.@"#wrapper" = try SSLWrapperType.init(options, true, .{ .ctx = self, .onOpen = onOpen, .onData = onData, .onHandshake = onHandshake, .onClose = onClose, .write = writeEncrypted });
+        self.@"#wrapper" = try SSLWrapperType.init(options, true, .{ .ctx = self, .onOpen = onOpen, .onData = onData, .onHandshake = onHandshake, .onSSLError = onSSLError, .onClose = onClose, .write = writeEncrypted });
         if ((initial_data.len > 0)) {
             _ = self.@"#wrapper".?.startWithPayload(initial_data);
         } else {
@@ -321,6 +336,20 @@ pub fn onHandshake(self: *WebSocketProxyTunnel, success: bool, ssl_error: uws.us
         }
 }
 
+pub fn onSSLError(self: *WebSocketProxyTunnel, _: [*:0]const u8, _: [*:0]const u8) void {
+        _ = self.ref();
+        var _ref_guard = DerefGuard(*WebSocketProxyTunnel){ .ptr = self };
+        _ = &_ref_guard;
+        var ___ref_guard_moved = false; _ = &___ref_guard_moved;
+        defer if (!___ref_guard_moved) { ___ref_guard_moved = true; const __T = @TypeOf(_ref_guard); if (@typeInfo(__T) == .optional) { if (_ref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ref_guard; _drop_val.__cp_deinit(); } };
+        _ = log("onSSLError", .{});
+        _ = self.@"#socket".close();
+        self.@"#socket" = .none;
+        if ((!self.@"#upgrade_client".isNone())) {
+            _ = self.@"#upgrade_client".terminate(ErrorCode.tls_handshake_failed);
+        }
+}
+
 pub fn onClose(self: *WebSocketProxyTunnel) void {
         _ = self.ref();
         var _ref_guard = DerefGuard(*WebSocketProxyTunnel){ .ptr = self };
@@ -328,6 +357,8 @@ pub fn onClose(self: *WebSocketProxyTunnel) void {
         var ___ref_guard_moved = false; _ = &___ref_guard_moved;
         defer if (!___ref_guard_moved) { ___ref_guard_moved = true; const __T = @TypeOf(_ref_guard); if (@typeInfo(__T) == .optional) { if (_ref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ref_guard; _drop_val.__cp_deinit(); } };
         _ = log("onClose", .{});
+        _ = self.@"#socket".close();
+        self.@"#socket" = .none;
         if (self.@"#connected_websocket") |ws| {
             _ = &ws;
             _ = ws.handleTunnelClose();

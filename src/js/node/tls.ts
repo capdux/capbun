@@ -855,8 +855,12 @@ function TLSSocket(socket?, options?) {
           error(s, error) {
             const self = s.data?.self;
             if (!self) return;
-            if (error?.code === "EPROTO" && error?.message?.includes("NO_RENEGOTIATION")) {
-              error.code = "ERR_SSL_NO_RENEGOTIATION";
+            if (error?.code === "EPROTO" && error?.syscall === "ssl" && typeof error?.message === "string") {
+              const colonIdx = error.message.lastIndexOf(":");
+              const reason = colonIdx !== -1 ? error.message.slice(colonIdx + 1) : "";
+              if (reason.length > 0 && !reason.includes(" ")) {
+                error.code = `ERR_SSL_${reason}`;
+              }
             }
             self.emit("error", error);
           },

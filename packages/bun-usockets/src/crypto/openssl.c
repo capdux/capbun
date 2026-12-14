@@ -1493,6 +1493,9 @@ static long us_internal_verify_peer_certificate(const SSL *ssl, long def) {
     X509_free(peer_cert);
     err = SSL_get_verify_result(ssl);
   } else {
+    if (SSL_is_server(ssl) && !(SSL_get_verify_mode(ssl) & SSL_VERIFY_PEER)) {
+      return X509_V_OK;
+    }
     const SSL_CIPHER *curr_cipher = SSL_get_current_cipher(ssl);
     const SSL_SESSION *sess = SSL_get_session(ssl);
     if ((curr_cipher && SSL_CIPHER_get_auth_nid(curr_cipher) == NID_auth_psk) ||
@@ -1568,6 +1571,12 @@ static void ssl_flush_write_bio(struct us_socket_t *s) {
     if (written <= 0) break;
     pending = BIO_pending(wbio);
   }
+}
+
+static unsigned long ssl_peek_protocol_error(void) {
+  unsigned long last = ERR_peek_last_error();
+  if (last != 0 && ERR_GET_LIB(last) == ERR_LIB_SSL) return last;
+  return ERR_peek_error();
 }
 
 static void ssl_dispatch_protocol_error(struct us_socket_t *s, unsigned long ssl_err) {
@@ -1670,6 +1679,10 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
   if (ssl_gone(s) || (us_internal_poll_type(&s->p) & POLL_TYPE_KIND_MASK) == POLL_TYPE_SEMI_SOCKET) {
     return us_internal_socket_close_raw(s, code, reason);
   }
+  if (s->ssl_io_depth > 0) {
+    s->ssl_close_pending = 1;
+    return s;
+  }
   ssl_set_loop_data(s);
   ssl_update_handshake(s);
   if (ssl_gone(s)) return s;
@@ -1728,6 +1741,11 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     us_internal_ssl_detach(s);
     return;
   }
+  if (s->ssl_close_pending && s->ssl_io_depth == 0) {
+    s->ssl_close_pending = 0;
+    ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+    return;
+  }
   if (ssl_gone(s)) return;
 
   if (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) {
@@ -1742,7 +1760,7 @@ static void ssl_update_handshake(struct us_socket_t *s) {
       return;
     }
     if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
-      unsigned long ssl_err = ERR_peek_error();
+      unsigned long ssl_err = ssl_peek_protocol_error();
       if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
         ERR_clear_error();
         s->ssl_fatal_error = 1;
@@ -1825,11 +1843,16 @@ struct us_socket_t *us_internal_ssl_on_end(struct us_socket_t *s) {
         us_internal_ssl_detach(s);
         return NULL;
       }
+      if (s->ssl_close_pending && s->ssl_io_depth == 0) {
+        s->ssl_close_pending = 0;
+        ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+        return NULL;
+      }
       if (ssl_gone(s)) return NULL;
       if (result <= 0) {
         int err = SSL_get_error(s_ssl(s), result);
         if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
-          unsigned long ssl_err = ERR_peek_error();
+          unsigned long ssl_err = ssl_peek_protocol_error();
           ERR_clear_error();
           if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
               us_internal_ssl_verify_error(s).error == 0) {
@@ -1919,6 +1942,11 @@ restart:
       us_internal_ssl_detach(s);
       return NULL;
     }
+    if (s->ssl_close_pending && s->ssl_io_depth == 0) {
+      s->ssl_close_pending = 0;
+      ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+      return NULL;
+    }
     if (ssl_gone(s)) return NULL;
 
     if (just_read <= 0) {
@@ -1966,7 +1994,7 @@ restart:
         }
 
         if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
-          unsigned long ssl_err = ERR_peek_error();
+          unsigned long ssl_err = ssl_peek_protocol_error();
           ERR_clear_error();
           int has_peer_cert = 0;
           if (s->ssl_handshake_state != HANDSHAKE_COMPLETED) {

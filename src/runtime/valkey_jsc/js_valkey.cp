@@ -1732,11 +1732,11 @@ pub fn SocketHandler(comptime ssl: bool): type {
             return (failHandshake(client, vm, ssl_js_value))?;
         }
 
-        pub static fn onSSLError(client: *JSValkeyClient, code: [*:0]const u8, message: [*:0]const u8) {
+        pub static fn onSSLError(client: *JSValkeyClient, _: [*:0]const u8, message: [*:0]const u8) {
             const vm = client.globalObject.bunVM();
             const sys_err = jsc.SystemError{
                 .errno = -@as(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)),
-                .code = bun.String.cloneUTF8(std.mem.span(code)),
+                .code = bun.String.static("EPROTO"),
                 .message = bun.String.cloneUTF8(std.mem.span(message)),
                 .syscall = bun.String.static("ssl"),
             };

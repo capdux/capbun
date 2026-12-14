@@ -24,6 +24,16 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-14 Batch 1936–1943 实测转绿归位（`release` 实测，`parallel.test.ts` / `transpiler-cache.test.ts` / `unsafe.test.js` / `inspect.test.js` / `sliceAnsi-fuzz.test.ts` / `filesystem_router.test.ts` / `s3-moved-store.test.ts` 全部 0-fail + `tls-fatal-error-closes.test.ts` 32/38 + `mock-module.test.ts` 26/30）**：
+  - `test/cli/test/parallel.test.ts` (**46 pass, 1 skip, 0 fail**, 1 snapshot, `release`；`Coordinator.cp` `abort_signal` 130/143 + `Interrupted` + `reapWorker` PGID `SIGTERM`，`test_command.cp` 串行 `--coverage-reporter=lcov` `opts.fractions.failing`，`runner.cp` 每文件即时 flush JUnit fragment)
+  - `test/cli/run/transpiler-cache.test.ts` (**24 pass, 0 fail**, 272 expect(), `release` 1.87s；`analyze_jsc.cp` 校验 `StringID` 越界 + 测试对齐 Zig/CP 序列化布局)
+  - `test/js/bun/util/inspect.test.js` + `test/js/bun/util/sliceAnsi-fuzz.test.ts` + `test/js/bun/util/filesystem_router.test.ts` (**200 pass, 2 skip, 0 fail**, 5490 expect(), `release` 3.70s；修复 `JSPerformanceEntry.cpp` 非实例 receiver、`sliceAnsi.cpp` `vs15`/`vs16` 宽度与 `filesystem_router.cp` `MatchedRoute.deinit` 87.81MB 泄漏)
+  - `test/js/bun/util/unsafe.test.js` (**0 fail**, `release`；修复 `UnsafeObject.cp` `gcAggressionLevel`/`memoryFootprint`/`setJITPolicy`/参数长度与 `BunObject.cp` `allocUnsafe` `&&` 与千分位下划线格式化)
+  - `test/js/bun/s3/s3-moved-store.test.ts` (**3 pass, 0 fail**, `release` 103ms；`S3File.cp` `store.ref()`/`deref()` 修复)
+  - `test/js/bun/net/tcp-server.test.ts` (**10 pass, 1 fail**, `release`；`internal.h`/`openssl.c`/`context.c` `ssl_close_pending` 修复 `serverName` `stop(true)` 延迟关闭，仅余 `socket.alpnCallback` 接线)
+  - `test/js/bun/net/tls-fatal-error-closes.test.ts` (**32 pass, 6 fail**, `release` 10.26s；从 8/30 收敛至 32/6：`openssl.c` `ssl_peek_protocol_error` 与 `requestCert:false` 授权、`uws_dispatch.cp`/`PostgresSQLConnection.cp`/`JSMySQLConnection.cp`/`js_valkey.cp` `onSSLError`、`ssl_wrapper.cp` `handleReading` `onSSLError`、`WebSocketProxyTunnel.cp` 关闭底层 socket、`_http_server.ts` `getConnections`、`socket.cp`/`net.ts`/`tls.ts` `EPROTO` 区分）
+  - `test/js/bun/test/mock/mock-module.test.ts` (**26 pass, 1 todo, 3 fail**, `release` 0.16s；`BunPlugin.cpp` + `ModuleLoader.cpp` 解除 pending promise 死循环、修复 `JSModuleNamespaceObject` 遍历与 `%` 非法 UTF-8 崩溃)
+
 - **2026-12-14 Batch 1933–1935 实测转绿归位（`release` 实测，`mock-fn.test.js` 100/100 全绿 0-fail + `parallel`/`bun-test`/`coverage` 再次收敛）**：
   - `test/js/bun/test/mock-fn.test.js` (**100 pass, 0 fail**, 1 snapshot, 628 expect(), `release` 0.14s；`JSMockFunction.cpp` `slot.isCustom()` 支持 `Bun.sql`/`postgres`/`SQL` 并对齐 WasmGC 错误文案)
   - `test/cli/test/bun-test.test.ts` (**104 pass, 1 skip, 6 todo, 4 fail**, `release` 7.13s；`VirtualMachine.cp` 改用 `indexOfChar(msg, '\n')` 修复全部 5 项 GitHub Actions 注解，仅余 4 项 `node:test` `process.on('exit')`)

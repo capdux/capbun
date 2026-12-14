@@ -91,14 +91,14 @@ struct GraphemeWidthState {
         if (emojiBase && (skinTone || zwj))
             return 2;
         if (vs15 || vs16) {
+            if (baseWidth == 0)
+                return 0;
             if (baseWidth == 2)
                 return 2;
             if (vs16) {
-                if ((firstCp >= 0x30 && firstCp <= 0x39) || firstCp == 0x23 || firstCp == 0x2A)
-                    return 1;
-                if (firstCp < 0x80)
-                    return 1;
-                return 2;
+                if (emojiBase && !((firstCp >= 0x30 && firstCp <= 0x39) || firstCp == 0x23 || firstCp == 0x2A))
+                    return 2;
+                return baseWidth;
             }
             return 1;
         }

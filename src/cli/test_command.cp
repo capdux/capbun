@@ -1630,6 +1630,12 @@ pub struct CommandLineReporter {
                 }
 
                 console_writer.writeAll("\n") catch continue;
+            } else {
+                let fraction = base_fraction;
+                let discard_buf: [0]u8 = undefined;
+                let discard = std.Io.Writer.Discarding.init(&discard_buf);
+                CodeCoverageReport.Text.writeFormat(&report, max_filepath_length, &fraction, relative_dir, &discard.writer, false) catch continue;
+                if (fraction.failing) failing = true;
             }
 
             if (comptime reporters.lcov) {
@@ -1679,9 +1685,9 @@ pub struct CommandLineReporter {
             console.splatByteAll('-', max_filepath_length + 2) catch return;
             console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors)) catch return;
 
-            opts.fractions.failing = failing;
             Output.flush();
         }
+        opts.fractions.failing = failing;
 
         if (comptime reporters.lcov) {
             lcov_writer.flush()?;

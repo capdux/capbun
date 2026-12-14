@@ -499,6 +499,186 @@ JSObject* JSModuleMock::executeOnce(JSC::JSGlobalObject* lexicalGlobalObject)
     return object;
 }
 
+static bool applyModuleMockToLoadedModules(
+    Zig::GlobalObject* globalObject,
+    JSC::VM& vm,
+    const JSC::Identifier& specifierIdent,
+    JSC::JSString* specifierString,
+    const WTF::String& specifier,
+    JSModuleMock* mock,
+    JSValue exportsValue)
+{
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    bool removeFromESM = false;
+    bool removeFromCJS = false;
+
+    if (auto* entry = globalObject->moduleLoader()->registryEntry(specifierIdent)) {
+        removeFromESM = true;
+        if (auto* mod = entry->record()) {
+            bool linked = true;
+            if (auto* cyclic = dynamicDowncast<JSC::CyclicModuleRecord>(mod))
+                linked = cyclic->status() >= JSC::CyclicModuleRecord::Status::Linked;
+            if (linked) {
+                JSC::JSModuleNamespaceObject* moduleNamespaceObject = mod->getModuleNamespace(globalObject);
+                RETURN_IF_EXCEPTION(scope, false);
+                if (moduleNamespaceObject) {
+                    auto* object = exportsValue.getObject();
+                    removeFromESM = false;
+
+                    if (object) {
+                        JSC::PropertyNameArrayBuilder names(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
+                        object->methodTable()->getOwnPropertyNames(object, globalObject, names, DontEnumPropertiesMode::Exclude);
+                        RETURN_IF_EXCEPTION(scope, false);
+
+                        JSC::MarkedArgumentBuffer values;
+                        for (auto& name : names) {
+                            JSValue value = object->get(globalObject, name);
+                            RETURN_IF_EXCEPTION(scope, false);
+                            values.append(value);
+                        }
+                        if (values.hasOverflowed()) [[unlikely]] {
+                            JSC::throwOutOfMemoryError(globalObject, scope);
+                            return false;
+                        }
+
+                        size_t i = 0;
+                        for (auto& name : names) {
+                            moduleNamespaceObject->overrideExportValue(globalObject, name, values.at(i++));
+                            RETURN_IF_EXCEPTION(scope, false);
+                        }
+                    } else {
+                        moduleNamespaceObject->overrideExportValue(globalObject, vm.propertyNames->defaultKeyword, exportsValue);
+                        RETURN_IF_EXCEPTION(scope, false);
+                    }
+                }
+            }
+        }
+    }
+
+    JSValue entryValue = globalObject->requireMap()->get(globalObject, specifierString);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (entryValue) {
+        removeFromCJS = true;
+        if (auto* moduleObject = entryValue ? dynamicDowncast<Bun::JSCommonJSModule>(entryValue) : nullptr) {
+            moduleObject->putDirect(vm, Bun::builtinNames(vm).exportsPublicName(), exportsValue, 0);
+            moduleObject->hasEvaluated = true;
+            removeFromCJS = false;
+        }
+    }
+
+    if (removeFromESM) {
+        globalObject->moduleLoader()->removeEntry(specifierIdent);
+    }
+
+    if (removeFromCJS) {
+        globalObject->requireMap()->remove(globalObject, specifierString);
+        RETURN_IF_EXCEPTION(scope, false);
+    }
+
+    globalObject->onLoadPlugins.addModuleMock(vm, specifier, mock);
+    return true;
+}
+
+static bool isCurrentModuleMock(Zig::GlobalObject* globalObject, const WTF::String& specifier, JSModuleMock* mock)
+{
+    auto* virtualModules = globalObject->onLoadPlugins.virtualModules;
+    if (!virtualModules)
+        return false;
+    auto entry = virtualModules->get(specifier);
+    return entry.get() == mock;
+}
+
+static void removeModuleMockIfCurrent(Zig::GlobalObject* globalObject, const WTF::String& specifier, JSModuleMock* mock)
+{
+    auto* virtualModules = globalObject->onLoadPlugins.virtualModules;
+    if (!virtualModules)
+        return;
+    if (virtualModules->get(specifier).get() == mock) {
+        virtualModules->remove(specifier);
+    }
+}
+
+BUN_DEFINE_HOST_FUNCTION(jsFunctionModuleMockResolve, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    Zig::GlobalObject* globalObject = defaultGlobalObject(lexicalGlobalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue exportsValue = callFrame->argument(0);
+    auto* contextObj = uncheckedDowncast<JSC::JSArray>(callFrame->argument(1));
+    auto* resultPromise = uncheckedDowncast<JSC::JSPromise>(contextObj->getIndex(lexicalGlobalObject, 0));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* mock = uncheckedDowncast<JSModuleMock>(contextObj->getIndex(lexicalGlobalObject, 1));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* specifierString = uncheckedDowncast<JSC::JSString>(contextObj->getIndex(lexicalGlobalObject, 2));
+    RETURN_IF_EXCEPTION(scope, {});
+
+    WTF::String specifier = specifierString->value(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    if (!globalObject || !isCurrentModuleMock(globalObject, specifier, mock)) {
+        scope.release();
+        resultPromise->resolve(lexicalGlobalObject, vm, JSC::jsUndefined());
+        return JSValue::encode(JSC::jsUndefined());
+    }
+
+    if (!exportsValue.isObject()) {
+        removeModuleMockIfCurrent(globalObject, specifier, mock);
+        scope.release();
+        resultPromise->reject(vm, lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "mock(module, fn) requires a function that returns an object"_s));
+        return JSValue::encode(JSC::jsUndefined());
+    }
+
+    mock->callbackFunctionOrCachedResult.set(vm, mock, exportsValue.getObject());
+    auto specifierIdent = JSC::Identifier::fromString(vm, specifier);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    if (!applyModuleMockToLoadedModules(globalObject, vm, specifierIdent, specifierString, specifier, mock, exportsValue)) {
+        removeModuleMockIfCurrent(globalObject, specifier, mock);
+        if (scope.exception()) {
+            (void)resultPromise->rejectWithCaughtException(lexicalGlobalObject, scope);
+        } else {
+            scope.release();
+            resultPromise->reject(vm, lexicalGlobalObject, JSC::jsUndefined());
+        }
+        return JSValue::encode(JSC::jsUndefined());
+    }
+
+    scope.release();
+    resultPromise->resolve(lexicalGlobalObject, vm, JSC::jsUndefined());
+    return JSValue::encode(JSC::jsUndefined());
+}
+
+BUN_DEFINE_HOST_FUNCTION(jsFunctionModuleMockReject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    Zig::GlobalObject* globalObject = defaultGlobalObject(lexicalGlobalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue reason = callFrame->argument(0);
+    auto* contextObj = uncheckedDowncast<JSC::JSArray>(callFrame->argument(1));
+    auto* resultPromise = uncheckedDowncast<JSC::JSPromise>(contextObj->getIndex(lexicalGlobalObject, 0));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* mock = uncheckedDowncast<JSModuleMock>(contextObj->getIndex(lexicalGlobalObject, 1));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* specifierString = uncheckedDowncast<JSC::JSString>(contextObj->getIndex(lexicalGlobalObject, 2));
+    RETURN_IF_EXCEPTION(scope, {});
+
+    WTF::String specifier = specifierString->value(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    if (!globalObject || !isCurrentModuleMock(globalObject, specifier, mock)) {
+        scope.release();
+        resultPromise->resolve(lexicalGlobalObject, vm, JSC::jsUndefined());
+        return JSValue::encode(JSC::jsUndefined());
+    }
+
+    removeModuleMockIfCurrent(globalObject, specifier, mock);
+    scope.release();
+    resultPromise->reject(vm, lexicalGlobalObject, reason);
+    return JSValue::encode(JSC::jsUndefined());
+}
+
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsModuleMock);
 extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
@@ -545,7 +725,12 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
         if (specifier.startsWith("file:"_s)) {
             URL fileURL = URL(url, specifier);
             if (fileURL.isValid()) {
-                specifier = fileURL.fileSystemPath();
+                WTF::String fsPath = fileURL.fileSystemPath();
+                if (fsPath.isEmpty()) {
+                    scope.throwException(lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "Invalid \"file:\" URL"_s));
+                    return;
+                }
+                specifier = fsPath;
                 specifierString = jsString(vm, specifier);
                 globalObject->onLoadPlugins.mustDoExpensiveRelativeLookup = true;
                 return;
@@ -582,10 +767,20 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
                 if (relativeURL.isValid()) {
                     globalObject->onLoadPlugins.mustDoExpensiveRelativeLookup = true;
 
-                    if (relativeURL.protocolIsFile())
-                        specifier = relativeURL.fileSystemPath();
-                    else
+                    if (relativeURL.protocolIsFile()) {
+                        WTF::String fsPath = relativeURL.fileSystemPath();
+                        if (!fsPath.isEmpty()) {
+                            specifier = fsPath;
+                        } else {
+                            // Percent-sequence was not valid UTF-8 (e.g. ./50%deposit.ts); resolve path lexically without decoding.
+                            WTF::String basePath = url.fileSystemPath();
+                            size_t slash = basePath.reverseFind('/');
+                            WTF::String baseDir = (slash != WTF::notFound) ? basePath.substring(0, slash + 1) : "/"_s;
+                            specifier = WTF::makeString(baseDir, specifier.startsWith("./"_s) ? specifier.substring(2) : specifier);
+                        }
+                    } else {
                         specifier = relativeURL.string();
+                    }
 
                     specifierString = jsString(vm, specifier);
                 }
@@ -600,122 +795,70 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
 
     JSModuleMock* mock = JSModuleMock::create(vm, globalObject->mockModule.mockModuleStructure.getInitializedOnMainThread(globalObject), callback);
 
-    auto getJSValue = [&]() -> JSValue {
-        auto scope = DECLARE_THROW_SCOPE(vm);
-        JSValue result = mock->executeOnce(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-
-        if (result && result.isObject()) {
-            while (JSC::JSPromise* promise = dynamicDowncast<JSC::JSPromise>(result)) {
-                switch (promise->status()) {
-                case JSC::JSPromise::Status::Rejected: {
-                    result = promise->result();
-                    scope.throwException(globalObject, result);
-                    return {};
-                    break;
-                }
-                case JSC::JSPromise::Status::Fulfilled: {
-                    result = promise->result();
-                    break;
-                }
-                // TODO: blocking wait for promise
-                default: {
-                    break;
-                }
-                }
-            }
-        }
-
-        return result;
-    };
-
-    bool removeFromESM = false;
-    bool removeFromCJS = false;
-
     auto specifierIdent = JSC::Identifier::fromString(vm, specifierString->value(globalObject));
     RETURN_IF_EXCEPTION(scope, {});
-    if (auto* entry = globalObject->moduleLoader()->registryEntry(specifierIdent)) {
-        removeFromESM = true;
-        if (auto* mod = entry->record()) {
-            // getModuleNamespace asserts the record has progressed past linking.
-            // A previous import that failed during link (e.g. unresolved binding)
-            // leaves the record at New/Unlinked; in that case there is no
-            // namespace to patch — drop the stale entry so the mock takes over
-            // on the next import.
-            bool linked = true;
-            if (auto* cyclic = dynamicDowncast<JSC::CyclicModuleRecord>(mod))
-                linked = cyclic->status() >= JSC::CyclicModuleRecord::Status::Linked;
-            if (linked) {
-                {
-                    JSC::JSModuleNamespaceObject* moduleNamespaceObject = mod->getModuleNamespace(globalObject);
-                    RETURN_IF_EXCEPTION(scope, {});
-                    if (moduleNamespaceObject) {
-                        JSValue exportsValue = getJSValue();
-                        RETURN_IF_EXCEPTION(scope, {});
-                        auto* object = exportsValue.getObject();
-                        removeFromESM = false;
 
-                        if (object) {
-                            JSC::PropertyNameArrayBuilder names(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
-                            JSObject::getOwnPropertyNames(object, globalObject, names, DontEnumPropertiesMode::Exclude);
-                            RETURN_IF_EXCEPTION(scope, {});
+    auto* esmEntry = globalObject->moduleLoader()->registryEntry(specifierIdent);
+    JSValue cjsEntryValue = globalObject->requireMap()->get(globalObject, specifierString);
+    RETURN_IF_EXCEPTION(scope, {});
 
-                            JSC::MarkedArgumentBuffer values;
-                            for (auto& name : names) {
-                                JSValue value = object->get(globalObject, name);
-                                RETURN_IF_EXCEPTION(scope, {});
-                                values.append(value);
-                            }
-                            if (values.hasOverflowed()) [[unlikely]] {
-                                JSC::throwOutOfMemoryError(globalObject, scope);
-                                return {};
-                            }
-
-                            size_t i = 0;
-                            for (auto& name : names) {
-                                moduleNamespaceObject->overrideExportValue(globalObject, name, values.at(i++));
-                                RETURN_IF_EXCEPTION(scope, {});
-                            }
-
-                        } else {
-                            // if it's not an object, I guess we just set the default export?
-                            moduleNamespaceObject->overrideExportValue(globalObject, vm.propertyNames->defaultKeyword, exportsValue);
-                            RETURN_IF_EXCEPTION(scope, {});
-                        }
-
-                        // TODO: do we need to handle intermediate loading state here?
-                        // entry->putDirect(vm, Identifier::fromString(vm, String("evaluated"_s)), jsBoolean(true), 0);
-                        // entry->putDirect(vm, Identifier::fromString(vm, String("state"_s)), jsNumber(JSC::JSModuleLoader::Status::Ready), 0);
-                    }
-                }
-            }
-        }
+    if (!esmEntry && !cjsEntryValue) {
+        globalObject->onLoadPlugins.addModuleMock(vm, specifier, mock);
+        return JSValue::encode(jsUndefined());
     }
 
-    JSValue entryValue = globalObject->requireMap()->get(globalObject, specifierString);
+    JSValue result = mock->executeOnce(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
-    if (entryValue) {
-        removeFromCJS = true;
-        if (auto* moduleObject = entryValue ? dynamicDowncast<Bun::JSCommonJSModule>(entryValue) : nullptr) {
-            JSValue exportsValue = getJSValue();
+
+    while (JSC::JSPromise* promise = dynamicDowncast<JSC::JSPromise>(result)) {
+        switch (promise->status()) {
+        case JSC::JSPromise::Status::Rejected: {
+            promise->markAsHandled();
+            scope.throwException(globalObject, promise->result());
+            return {};
+        }
+        case JSC::JSPromise::Status::Fulfilled: {
+            result = promise->result();
+            break;
+        }
+        case JSC::JSPromise::Status::Pending: {
+            globalObject->onLoadPlugins.addModuleMock(vm, specifier, mock);
+
+            JSC::JSPromise* resultPromise = JSC::JSPromise::create(vm, globalObject->promiseStructure());
+            JSC::MarkedArgumentBuffer ctxArgs;
+            ctxArgs.append(resultPromise);
+            ctxArgs.append(mock);
+            ctxArgs.append(specifierString);
+            JSC::JSArray* contextArr = JSC::constructArray(globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), ctxArgs);
             RETURN_IF_EXCEPTION(scope, {});
 
-            moduleObject->putDirect(vm, Bun::builtinNames(vm).exportsPublicName(), exportsValue, 0);
-            moduleObject->hasEvaluated = true;
-            removeFromCJS = false;
+            JSFunction* performPromiseThenFunction = globalObject->performPromiseThenFunction();
+            auto callData = JSC::getCallData(performPromiseThenFunction);
+            ASSERT(callData.type != JSC::CallData::Type::None);
+            JSC::MarkedArgumentBuffer arguments;
+            arguments.append(promise);
+            arguments.append(JSC::JSFunction::create(vm, globalObject, 2, String(), jsFunctionModuleMockResolve, ImplementationVisibility::Public));
+            arguments.append(JSC::JSFunction::create(vm, globalObject, 2, String(), jsFunctionModuleMockReject, ImplementationVisibility::Public));
+            arguments.append(JSC::jsUndefined());
+            arguments.append(contextArr);
+            ASSERT(!arguments.hasOverflowed());
+            JSC::profiledCall(globalObject, JSC::ProfilingReason::Microtask, performPromiseThenFunction, callData, JSC::jsUndefined(), arguments);
+            RETURN_IF_EXCEPTION(scope, {});
+
+            RELEASE_AND_RETURN(scope, JSValue::encode(resultPromise));
+        }
         }
     }
 
-    if (removeFromESM) {
-        globalObject->moduleLoader()->removeEntry(specifierIdent);
+    if (!result.isObject()) {
+        scope.throwException(globalObject, JSC::createTypeError(globalObject, "mock(module, fn) requires a function that returns an object"_s));
+        return {};
     }
 
-    if (removeFromCJS) {
-        globalObject->requireMap()->remove(globalObject, specifierString);
-        RETURN_IF_EXCEPTION(scope, {});
-    }
+    mock->callbackFunctionOrCachedResult.set(vm, mock, result.getObject());
 
-    globalObject->onLoadPlugins.addModuleMock(vm, specifier, mock);
+    applyModuleMockToLoadedModules(globalObject, vm, specifierIdent, specifierString, specifier, mock, result);
+    RETURN_IF_EXCEPTION(scope, {});
 
     return JSValue::encode(jsUndefined());
 }
@@ -792,8 +935,16 @@ std::optional<String> BunPlugin::OnLoad::resolveVirtualModule(const String& path
 
         if (path.startsWith("./"_s) || path.startsWith(".."_s)) {
             auto url = WTF::URL::fileURLWithFileSystemPath(from);
-            ASSERT(url.isValid());
-            joinedPath = URL(url, path).fileSystemPath();
+            if (url.isValid()) {
+                WTF::String fsPath = URL(url, path).fileSystemPath();
+                if (!fsPath.isEmpty()) {
+                    joinedPath = fsPath;
+                } else {
+                    size_t slash = from.reverseFind('/');
+                    WTF::String baseDir = (slash != WTF::notFound) ? from.substring(0, slash + 1) : "/"_s;
+                    joinedPath = WTF::makeString(baseDir, path.startsWith("./"_s) ? path.substring(2) : path);
+                }
+            }
         }
 
         return virtualModules->contains(joinedPath) ? std::optional<String> { joinedPath } : std::nullopt;

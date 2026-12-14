@@ -513,6 +513,13 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                 _ = log("just read {d}", .{ just_read });
                 if ((just_read <= 0)) {
                     const ssl_err = BoringSSL.SSL_get_error(ssl, just_read);
+                    const err_code = blk: {
+                    const last = BoringSSL.ERR_peek_last_error();
+                    if (((last != 0) and (BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL))) {
+                        break :blk last;
+                    }
+                    break :blk BoringSSL.ERR_peek_error();
+};
                     _ = BoringSSL.ERR_clear_error();
                     if (((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE))) {
                         if ((ssl_err == BoringSSL.SSL_ERROR_WANT_RENEGOTIATE)) {
@@ -601,6 +608,36 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                             _ = self.triggerDataCallback(buffer[0..read]);
                             if (((self.ssl == null) or self.flags.closed_notified)) {
                                 return false;
+                            }
+                        }
+                        if (((self.flags.fatal_error and (err_code != 0)) and (BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL))) {
+                            if (self.handlers.onSSLError) |on_err| {
+                                _ = &on_err;
+                                var msg_buf: [256]u8 = undefined;
+                                _ = &msg_buf;
+                                var code_buf: [128]u8 = undefined;
+                                _ = &code_buf;
+                                _ = BoringSSL.ERR_error_string_n(err_code, (&msg_buf), msg_buf.len);
+                                var code_ptr: [*:0]const u8 = "EPROTO";
+                                _ = &code_ptr;
+                                if (BoringSSL.ERR_reason_error_string(err_code)) |reason_ptr| {
+                                    _ = &reason_ptr;
+                                    const reason = std.mem.span(reason_ptr);
+                                    if ((!std.mem.eql(u8, reason, "NO_RENEGOTIATION"))) {
+                                        if (((std.fmt.bufPrintZ((&code_buf), "ERR_SSL_{s}", .{ reason })) catch null)) |formatted| {
+                                            _ = &formatted;
+                                            code_ptr = formatted.ptr;
+                                        }
+                                    }
+                                }
+                                const msg_ptr: [*:0]const u8 = (blk: {
+                                break :blk @ptrCast((&msg_buf));
+
+});
+                                _ = on_err(self.handlers.ctx, code_ptr, msg_ptr);
+                                if (((self.ssl == null) or self.flags.closed_notified)) {
+                                    return false;
+                                }
                             }
                         }
                         _ = self.triggerCloseCallback();

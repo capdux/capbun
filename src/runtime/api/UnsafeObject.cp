@@ -1,36 +1,42 @@
 pub fn create(globalThis: *jsc.JSGlobalObject): jsc.JSValue {
-    const object = JSValue.createEmptyObject(globalThis, 3);
-    const fields = comptime {
-        gcAggressionLevel: gcAggressionLevel,
-        arrayBufferToString: arrayBufferToString,
-        mimallocDump: dump_mimalloc,
-    };
-    inline for (name of comptime std.@"meta".fieldNames(@TypeOf(fields))) {
-        object.put(
-            globalThis,
-            comptime ZigString.static(name),
-            jsc.JSFunction.create(globalThis, name, @field(fields, name), 1, {}),
-        );
-    }
+    const object = JSValue.createEmptyObject(globalThis, 5);
+    object.put(globalThis, comptime ZigString.static("gcAggressionLevel"), jsc.JSFunction.create(globalThis, "gcAggressionLevel", gcAggressionLevel, 0, {}));
+    object.put(globalThis, comptime ZigString.static("arrayBufferToString"), jsc.JSFunction.create(globalThis, "arrayBufferToString", arrayBufferToString, 1, {}));
+    object.put(globalThis, comptime ZigString.static("mimallocDump"), jsc.JSFunction.create(globalThis, "mimallocDump", dump_mimalloc, 0, {}));
+    object.put(globalThis, comptime ZigString.static("memoryFootprint"), jsc.JSFunction.create(globalThis, "memoryFootprint", memoryFootprint, 0, {}));
+    object.put(globalThis, comptime ZigString.static("setJITPolicy"), jsc.JSFunction.create(globalThis, "setJITPolicy", setJITPolicy, 1, {}));
     return object;
 }
 
-pub fn gcAggressionLevel(
-    globalThis: *jsc.JSGlobalObject,
-    callframe: *jsc.CallFrame,
-): bun.JSError!jsc.JSValue {
+pub fn gcAggressionLevel(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const ret = JSValue.jsNumber(@as(i32, @intFromEnum(globalThis.bunVM().aggressive_garbage_collection)));
     const value = callframe.arguments_old(1).ptr[0];
-
     if (!value.isEmptyOrUndefinedOrNull()) {
-        switch (value.coerce(i32, globalThis)?) {
-            1 => globalThis.bunVM().aggressive_garbage_collection = .mild,
-            2 => globalThis.bunVM().aggressive_garbage_collection = .aggressive,
-            0 => globalThis.bunVM().aggressive_garbage_collection = .none,
-            else => {},
+        const n = value.toNumber(globalThis)?;
+        if (!std.math.isNan(n) && std.math.isFinite(n) && n >= 0.0 && n < 3.0) {
+            globalThis.bunVM().aggressive_garbage_collection = @enumFromInt(@as(u2, @intFromFloat(n)));
         }
     }
     return ret;
+}
+
+fn memoryFootprint(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+    if (comptime bun.Environment.isLinux) {
+        const file = std.fs.openFileAbsolute("/proc/self/smaps_rollup", .{}) catch return .js_undefined;
+        defer file.close();
+        let buf: [2048]u8 = undefined;
+        const slice = buf[0..(file.read(&buf) catch return .js_undefined)];
+        if (idx := std.mem.indexOf(u8, slice, "\nPss:")) {
+            const rest = std.mem.trimLeft(u8, slice[idx + 5..], " \t");
+            const end = std.mem.indexOfAny(u8, rest, " \t\r\nkB") ?? rest.len;
+            if (kb := std.fmt.parseInt(u64, rest[0..end], 10) catch null) return JSValue.jsNumber(@as(f64, @floatFromInt(kb * 1024)));
+        }
+    }
+    return .js_undefined;
+}
+
+fn setJITPolicy(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+    return .js_undefined;
 }
 
 pub fn arrayBufferToString(

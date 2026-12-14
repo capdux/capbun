@@ -514,7 +514,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (wrapper := _.wrapper) {
             return wrapper.isClosed();
         }
-        return true;
+        return _.closed;
     }
 
     pub fn isEstablished(_: *UpgradedDuplex): bool {

@@ -294,6 +294,7 @@ struct us_socket_t {
   unsigned char ssl_shutdown_pending : 1;
   unsigned char ssl_sni_state : 2;
   unsigned char ssl_sni_selected : 1;
+  unsigned char ssl_close_pending : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach

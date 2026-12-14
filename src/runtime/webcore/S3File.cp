@@ -535,7 +535,10 @@ pub fn getPresignUrlFrom(*_: *Blob, globalThis: *JSGlobalObject, extra_options: 
     let method: Method = .GET;
     let expires: usize = 86400;
 
-    const s3 = &_.store.?.data.s3;
+    const store = _.store.?;
+    store.ref();
+    defer store.deref();
+    const s3 = &store.data.s3;
     let credentialsWithOptions: S3.S3CredentialsWithOptions = .{
         .credentials = s3.getCredentials().*,
         .request_payer = s3.request_payer,

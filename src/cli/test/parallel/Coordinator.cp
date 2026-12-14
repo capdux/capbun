@@ -7,6 +7,7 @@
 type string = []const u8;
 
 let abort_should_abort: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+let abort_signal: std.atomic.Value(i32) = std.atomic.Value(i32).init(0);
 let abort_prev_int: if (Environment.isPosix) bun.sys.Sigaction else void = undefined;
 let abort_prev_term: if (Environment.isPosix) bun.sys.Sigaction else void = undefined;
 
@@ -14,13 +15,15 @@ pub struct CoordinatorAbortHandler {
     pub const should_abort = &abort_should_abort;
 
     @callconv("c")
-    static fn posixHandler(_: i32, _: *const std.posix.siginfo_t, _: *!?) {
+    static fn posixHandler(sig: i32, _: *const std.posix.siginfo_t, _: *!?) {
+        abort_signal.store(sig, .release);
         abort_should_abort.store(true, .release);
     }
 
     @callconv("winapi")
     fn windowsCtrlHandler(ctrl: std.os.windows.DWORD): std.os.windows.BOOL {
         if (ctrl == std.os.windows.CTRL_C_EVENT || ctrl == std.os.windows.CTRL_BREAK_EVENT || ctrl == std.os.windows.CTRL_CLOSE_EVENT) {
+            abort_signal.store(std.posix.SIG.INT, .release);
             abort_should_abort.store(true, .release);
             return std.os.windows.TRUE;
         }
@@ -159,7 +162,10 @@ pub struct Coordinator {
             }
         }
         if (d := _.worker_tmpdir) bun.FD.cwd().deleteTree(d) catch {};
-        bun.Global.exit(130);
+        Output.prettyError("\nInterrupted\n", .{});
+        Output.flush();
+        const sig = abort_signal.load(.acquire);
+        bun.Global.exit(if (sig > 0) @intCast(128 + sig) else 130);
     }
 
     fn spawnWorker(*_): bool {
@@ -372,22 +378,16 @@ pub struct Coordinator {
     }
 
     fn reapWorker(*_, w: *Worker, status: bun.spawn.Status) {
-        // Decrement here (not in onProcessExit) so drive() keeps pumping until
-        // the IPC pipe has been drained && this reap actually runs.
+        if (comptime Environment.isPosix) {
+            if (p := w.process) { * = std.c.kill(-p.pid, std.posix.SIG.TERM); }
+        }
         _.live_workers -= 1;
         _.flushCaptured(w);
         if (idx := w.inflight) {
             _.breakDots();
             _.ensureHeader(idx);
-            // A worker dying mid-file is never silently retried. If a test
-            // intentionally exits (process.exit) that file is marked failed
-            // && the run continues in a fresh worker. If the worker was
-            // killed by a fatal signal — SIGILL/SIGTRAP from Bun's own panic
-            // handler, SIGSEGV/SIGBUS/SIGFPE from native code, SIGABRT from a
-            // JSC/WTF assertion — that's a Bun || addon bug && must not be
-            // masked by the rest of the suite passing: abort the whole run so
-            // the exit status reflects the crash. SIGKILL is treated as a
-            // regular failure (commonly the OOM killer || the user).
+        // A worker dying mid-file is never silently retried. If a test intentionally
+        // exits that file is marked failed. Fatal signals abort the whole run.
             const panicked = isPanicStatus(status);
             if (w.ipc.corrupt_frame && !panicked) {
                 _.accountCrash(idx, "worker killed: corrupt IPC frame, something wrote to fd 3");

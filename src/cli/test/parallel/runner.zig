@@ -168,6 +168,7 @@ pub const WorkerLoop = struct {
     reporter: *CommandLineReporter,
     vm: *jsc.VirtualMachine,
     cmds: WorkerCommands,
+    worker_tmp: ?[]const u8 = null,
     first_file: bool = true,
 
 pub fn begin(self: *WorkerLoop) void {
@@ -214,6 +215,28 @@ pub fn begin(self: *WorkerLoop) void {
                     _ = self.reporter.jest.bun_test_root.resetHookScopeForTestIsolation();
                 }
                 self.reporter.jest.default_timeout_override = std.math.maxInt(u32);
+                if (self.worker_tmp) |dir| {
+                    _ = &dir;
+                    if (self.reporter.reporters.junit) |junit| {
+                        _ = &junit;
+                        const id: i64 = (if (Environment.isWindows) @intCast(std.os.windows.GetCurrentProcessId()) else @intCast(std.c.getpid()));
+                        const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}_{d}.xml", .{ dir, id, idx }, 0));
+                        if ((junit.current_file.len > 0)) {
+                            if (junit.endTestSuite()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                        }
+                        var junit_ok = true;
+                        _ = &junit_ok;
+                        if (junit.writeToFile(path)) |_| {} else |e| { _ = &e; junit_ok = false;
+                        _ = Output.err(e, "failed to write JUnit fragment to {s}", .{ path }); }
+                        if (junit_ok) {
+                            _ = worker_frame.begin(.junit_file);
+                            _ = worker_frame.str(path);
+                            _ = self.cmds.send(worker_frame.finish());
+                        }
+                        _ = junit.deinit();
+                        self.reporter.reporters.junit = test_command.JunitReporter.init();
+                    }
+                }
                 const after = (self.reporter.summary()).*;
                 _ = worker_frame.begin(.file_done);
                 inline for (.{ idx, (after.pass - before.pass), (after.fail - before.fail), (after.skip - before.skip), (after.todo - before.todo), (after.expectations - before.expectations), (after.skipped_because_label - before.skipped_because_label), (after.files - before.files), (self.reporter.jest.unhandled_errors_between_tests - before_unhandled) }) |v| {
@@ -326,7 +349,7 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
         } else {
             if (vm.transpiler.env.get("BUN_TEST_PARALLEL_SCALE_MS")) |s| {
                 _ = &s;
-                scale_up_after_ms = @max((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i64, @intFromEnum(0)) else cp_cast_int(i64, 0)), (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(i64, s, 10)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 default_scale_up_after_ms; }); }));
+                scale_up_after_ms = @max((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i64, @intFromEnum(0)) else cp_cast_int(i64, 0)), (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(i64, s, 10)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 default_scale_up_after_ms; }); }));
             }
         }
         const windows_job = (if (Environment.isWindows) Coordinator.createWindowsKillOnCloseJob() else ({
@@ -374,7 +397,7 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         var argv: std.ArrayListUnmanaged(std.meta.Child(@FieldType(Coordinator, "argv"))) = .empty;
         _ = &argv;
         const opts = (&ctx.test_options);
-        _ = try argv.append(arena_alloc, (blk_catch_4: { break :blk_catch_4 ((bun.selfExePath()) catch |__ce_4| { _ = &__ce_4; return error.SelfExePathFailed; }); }).ptr);
+        _ = try argv.append(arena_alloc, (blk_catch_6: { break :blk_catch_6 ((bun.selfExePath()) catch |__ce_6| { _ = &__ce_6; return error.SelfExePathFailed; }); }).ptr);
         _ = try argv.append(arena_alloc, "test");
         _ = try argv.append(arena_alloc, "--test-worker");
         _ = try argv.append(arena_alloc, (if (opts.isolate) "--isolate" else "--no-isolate"));
@@ -540,7 +563,7 @@ pub fn runAsWorker(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx:
         if (((vm.transpiler.env.get("BUN_TEST_WORKER_JUNIT") != null) and (reporter.reporters.junit == null))) {
             reporter.reporters.junit = test_command.JunitReporter.init();
         }
-        var loop = WorkerLoop{ .reporter = reporter, .vm = vm, .cmds = WorkerCommands{ .vm = vm } };
+        var loop = WorkerLoop{ .reporter = reporter, .vm = vm, .cmds = WorkerCommands{ .vm = vm }, .worker_tmp = worker_tmp };
         _ = &loop;
         _ = vm.runWithAPILock(WorkerLoop, (&loop), WorkerLoop.begin);
         _ = workerFlushAggregates(reporter, vm, ctx, worker_tmp, (&loop.cmds));
@@ -557,8 +580,8 @@ pub fn runAsWorker(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx:
 pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx: Command.Context, worker_tmp: ?[]const u8, cmds: *WorkerCommands) void {
         if (jsc.Jest.Jest.runner) |runner| {
             _ = &runner;
-            if (runner.snapshots.writeInlineSnapshots()) |_| {} else |__ce_5| { _ = &__ce_5; _ = false; }
-            if (runner.snapshots.writeSnapshotFile()) |_| {} else |__ce_6| { _ = &__ce_6;  }
+            if (runner.snapshots.writeInlineSnapshots()) |_| {} else |__ce_7| { _ = &__ce_7; _ = false; }
+            if (runner.snapshots.writeSnapshotFile()) |_| {} else |__ce_8| { _ = &__ce_8;  }
         }
         _ = worker_frame.begin(.repeat_bufs);
         _ = worker_frame.str(reporter.failures_to_repeat_buf.items);
@@ -568,22 +591,6 @@ pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMac
         if (worker_tmp) |dir| {
             _ = &dir;
             const id: i64 = (if (Environment.isWindows) @intCast(std.os.windows.GetCurrentProcessId()) else @intCast(std.c.getpid()));
-            if (reporter.reporters.junit) |junit| {
-                _ = &junit;
-                const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}.xml", .{ dir, id }, 0));
-                if ((junit.current_file.len > 0)) {
-                    if (junit.endTestSuite()) |_| {} else |__ce_7| { _ = &__ce_7;  }
-                }
-                var junit_ok = true;
-                _ = &junit_ok;
-                if (junit.writeToFile(path)) |_| {} else |e| { _ = &e; junit_ok = false;
-                _ = Output.err(e, "failed to write JUnit fragment to {s}", .{ path }); }
-                if (junit_ok) {
-                    _ = worker_frame.begin(.junit_file);
-                    _ = worker_frame.str(path);
-                    _ = cmds.send(worker_frame.finish());
-                }
-            }
             if (ctx.test_options.coverage.enabled) {
                 const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
                 var lcov_ok = true;

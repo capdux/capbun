@@ -2347,3 +2347,8 @@
 ## [2026-12-14] Batch 1933–1935 关键技术攻关纪要
 1. **`mock-fn.test.js` 100/100 收官**：`JSMock__jsSpyOn` 允许 `slot.isCustom()` 走 getter 取值后 `putDirect` 覆盖（兼容 `Bun.sql`/`postgres`/`SQL`），并统一 WasmGC 拒绝文案。
 2. **并行测试与覆盖率收敛**：`test_command.cp` 在 `test_worker` 下同时清空 `options.env.files`（因 `options.fromApi` 已先从 `transform_options.env_files` 拷贝），彻底解决 FIFO `--env-file` 二次打开死锁；`Coordinator.cp` 引入 `aborted_on_panic` 区分 `--bail` 与 `fastfail`；`CodeCoverage.cp` 对外置 JSON sourcemap 扫描 `mappings.impl` 最大原始行号，消除 `maxInt(i32)` 导致的 8.5GB 分配超时。
+
+## [2026-12-14] Batch 1936–1943 关键技术攻关纪要
+1. **TLS 错误传播与 `ssl_io_depth` 延迟关闭**：`openssl.c` 新增 `ssl_peek_protocol_error()` 优先读取 `ERR_LIB_SSL` 避免先入队的 `ERR_LIB_CIPHER` 掩盖 `DECRYPTION_FAILED_OR_BAD_RECORD_MAC`，并增加 `ssl_close_pending` 在 `ssl_io_depth > 0` 期间延迟 `close` 与 `us_socket_group_close_all_ex` 强关；`uws_dispatch.cp`/`ssl_wrapper.cp`/`WebSocketProxyTunnel.cp` 补齐 `onSSLError` 与底层 socket 关闭，`socket.cp` 统一发射 `EPROTO` 并由 `node:net`/`node:tls` 按 `:REASON` 规范化为 `ERR_SSL_*`。
+2. **并行测试与模块缓存校验**：`Coordinator.cp` 记录 `abort_signal` 输出 `"Interrupted"` 并按 `128 + sig` 退出，并在 `reapWorker` 向死去 worker 的进程组发送 `SIGTERM`；`runner.cp` 在每个测试文件结束后即时写出 JUnit fragment；`analyze_jsc.cp` 校验 `StringID`（排除 `.star_namespace`/`.star_default`）越界并同步适配 `transpiler-cache.test.ts` Zig/CP 布局。
+3. **`mock.module` 异步工厂与 `bun/util` 收官**：`BunPlugin.cpp` 对已加载模块的 pending promise 返回代理 `JSPromise` 并使用 `object->methodTable()->getOwnPropertyNames()` 支持 `JSModuleNamespaceObject`、`fileSystemPath()` 空串回退支持非法 `%` 转义；`filesystem_router.cp` 补齐 `MatchedRoute.deinit` 释放 `route.pathname` 与 `MatchedRoute` 实例消除 87.81MB 泄漏。

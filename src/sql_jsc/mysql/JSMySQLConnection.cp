@@ -399,6 +399,16 @@ struct TlsSetupGuard {
                 return uws.AnySocket{ SocketTCP: s };
             }
 
+            pub static fn onSSLError(conn: *JSMySQLConnection, _: [*:0]const u8, message: [*:0]const u8) {
+                const sys_err = jsc.SystemError{
+                    .errno = -@as(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)),
+                    .code = bun.String.static("EPROTO"),
+                    .message = bun.String.cloneUTF8(std.mem.span(message)),
+                    .syscall = bun.String.static("ssl"),
+                };
+                conn.failWithJSValue(sys_err.toErrorInstance(conn.#globalObject));
+            }
+
             pub static fn onOpen(conn: *JSMySQLConnection, s: SocketType) {
                 const socket = _socket(s);
                 conn.#connection.setSocket(socket);

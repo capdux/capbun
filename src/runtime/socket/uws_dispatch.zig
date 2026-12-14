@@ -83,10 +83,13 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const bun = @import("bun");
 pub const handlers = @import("./uws_handlers.zig");
 pub const vtable = @import("../../uws_sys/vtable.zig");
+pub const mysql = @import("../../sql_jsc/mysql.zig");
 const OptVTable = ?*const VTable;
 const TLSSocketPtr = *TLSSocket;
 const ValkeyClientPtrOpt = ?*bun.valkey.JSValkeyClient;
 const ValkeyClientSlot = *ValkeyClientPtrOpt;
+const PostgresConnPtrOpt = ?*bun.api.Postgres.PostgresSQLConnection;
+const MySQLConnPtrOpt = ?*mysql.MySQLConnectionMod;
 const uws = bun.uws;
 const ConnectingSocket = uws.ConnectingSocket;
 const SocketKind = uws.SocketKind;
@@ -243,6 +246,20 @@ pub export fn us_dispatch_ssl_error(s: *us_socket_t, code: [*:0]const u8, messag
                         if ((s.ext(ValkeyClientPtrOpt)).*) |client| {
                             _ = &client;
                             _ = bun.valkey.js_valkey.SocketHandler(true).onSSLError(client, code, message);
+                        }
+                    } else {
+                        if ((s.kind() == .postgres_tls)) {
+                            if ((s.ext(PostgresConnPtrOpt)).*) |conn| {
+                                _ = &conn;
+                                _ = bun.api.Postgres.PostgresSQLConnection.SocketHandler(true).onSSLError(conn, code, message);
+                            }
+                        } else {
+                            if ((s.kind() == .mysql_tls)) {
+                                if ((s.ext(MySQLConnPtrOpt)).*) |conn| {
+                                    _ = &conn;
+                                    _ = mysql.MySQLConnectionMod.SocketHandler(true).onSSLError(conn, code, message);
+                                }
+                            }
                         }
                     }
                 }
