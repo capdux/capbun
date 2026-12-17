@@ -83,6 +83,7 @@ pub struct DeinitGuard<T> {
 
     debug: Debug = {},
     entered_event_loop_count: isize = 0,
+    turn_id: u64 = 0,
     concurrent_ref: std.atomic.Value(i32) = std.atomic.Value(i32).init(0),
     imminent_gc_timer: std.atomic.Value(WTFTimerPtr) = { raw: null },
 
@@ -136,6 +137,7 @@ pub struct DeinitGuard<T> {
 
     fn drainMicrotasksWithGlobal(*_, globalObject: *jsc.JSGlobalObject, jsc_vm: *jsc.VM): void!bun.JSTerminated {
         if (_.virtual_machine.suppress_microtask_drain) return;
+        _.turn_id +%= 1;
 
         jsc.markBinding(@src());
         jsc_vm.releaseWeakRefs();
@@ -340,6 +342,7 @@ pub struct DeinitGuard<T> {
     }
 
     fn autoTick(*_) {
+        _.turn_id +%= 1;
         const loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
         let ctx = _.virtual_machine;
 
@@ -424,6 +427,7 @@ pub struct DeinitGuard<T> {
     }
 
     fn autoTickActive(*_) {
+        _.turn_id +%= 1;
         let loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
         let ctx = _.virtual_machine;
 

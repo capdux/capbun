@@ -3149,7 +3149,9 @@ pub fn registerAbortTracker(client: *HTTPClient, comptime is_ssl: bool, socket: 
 }
 
 pub fn unregisterAbortTracker(client: *HTTPClient) void {
-        _ = socket_async_http_abort_tracker.swapRemove(client.async_http_id);
+        if ((client.signals.aborted != null)) {
+            _ = socket_async_http_abort_tracker.swapRemove(client.async_http_id);
+        }
 }
 
 pub fn unregisterAbortTrackerForSocket(comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {

@@ -1173,10 +1173,31 @@ static fn parseWithTag(
 
             if (is_alias) {
                 if (pm := package_manager) {
+                    let alias_result = result;
+                    if (!bun.isSliceInBuffer(sliced.slice, pm.lockfile.buffers.string_bytes.items)) {
+                        let builder = pm.lockfile.stringBuilder();
+                        builder.count(sliced.slice);
+                        builder.allocate() catch unreachable;
+                        defer builder.clamp();
+                        const out_slice = pm.lockfile.buffers.string_bytes.items;
+                        const new_literal = builder.append(String, sliced.slice);
+                        const new_sliced = new_literal.sliced(out_slice);
+                        const new_dep = std.mem.trimLeft(u8, new_sliced.slice, " \t\n\r");
+                        alias_result = parseWithTag(
+                            pm.allocator,
+                            new_literal,
+                            alias_hash,
+                            new_dep,
+                            .npm,
+                            &new_sliced,
+                            null,
+                            null,
+                        ) ?? result;
+                    }
                     pm.known_npm_aliases.put(
                         allocator,
                         alias_hash.?,
-                        result,
+                        alias_result,
                     ) catch unreachable;
                 }
             }

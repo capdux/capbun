@@ -10,7 +10,8 @@ const EventLoop = jsc.EventLoop;
 const VirtualMachine = jsc.VirtualMachine;
 
 const PipeReadBuffer = [256 * 1024]u8;
-const Queue = bun.LinearFifo(*AnyTaskWithExtraContext, .Dynamic);
+type AnyTaskPtr = *AnyTaskWithExtraContext;
+const Queue = bun.LinearFifo(AnyTaskPtr, .Dynamic);
 const ConcurrentTaskQueueT = UnboundedQueue(AnyTaskWithExtraContext, .next);
 type FilePollStorePtr = (*Async.FilePoll.Store)?;
 type DotEnvLoaderPtr = (*bun.DotEnv.Loader)?;
@@ -19,6 +20,23 @@ type BlobStorePtr = (*bun.webcore.Blob.Store)?;
 
 pub @tls let globalInitialized: bool = false;
 pub @tls let global: *MiniEventLoop = undefined;
+
+struct IsolatedLoopHandler {
+    @callconv(.c)
+    static fn wakeup(loop: *uws.Loop) {
+        * = loop;
+    }
+
+    @callconv(.c)
+    static fn pre(loop: *uws.Loop) {
+        * = loop;
+    }
+
+    @callconv(.c)
+    static fn post(loop: *uws.Loop) {
+        * = loop;
+    }
+}
 
 @root struct MiniEventLoop {
     tasks: Queue,
@@ -111,6 +129,14 @@ pub @tls let global: *MiniEventLoop = undefined;
             .allocator = allocator,
             .loop = uws.Loop.get(),
         }
+    }
+
+    static fn initIsolated(allocator: std.mem.Allocator): MiniEventLoop {
+        return .{
+            .tasks = Queue.init(allocator),
+            .allocator = allocator,
+            .loop = uws.Loop.create(IsolatedLoopHandler),
+        };
     }
 
     fn deinit(*_) {
@@ -364,12 +390,15 @@ pub enum EventLoopKind {
     }
 }
 
+type VMPtr = *VirtualMachine;
+type MiniLoopPtr = *jsc.MiniEventLoop;
+
 pub fn AbstractVM(inner: auto): switch (@TypeOf(inner)) {
-    *VirtualMachine => JsVM,
-    *jsc.MiniEventLoop => MiniVM,
+    VMPtr => JsVM,
+    MiniLoopPtr => MiniVM,
     else => @compileError("Invalid event loop ctx"),
 } {
-    if (comptime @TypeOf(inner) == *VirtualMachine) return JsVM.init(inner);
-    if (comptime @TypeOf(inner) == *jsc.MiniEventLoop) return MiniVM.init(inner);
+    if (comptime @TypeOf(inner) == VMPtr) return JsVM.init(inner);
+    if (comptime @TypeOf(inner) == MiniLoopPtr) return MiniVM.init(inner);
     @compileError("Invalid event loop ctx");
 }

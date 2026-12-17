@@ -1748,3 +1748,13 @@
   - **`test/js/bun/net/tls-reject-before-client-cert.test.ts` (126/10/0, 533ms)**：`openssl.c` 前移 `us_ex_idx_ensure`、新增 `ssl_defer_handshake_write`/`ssl_handshake_corked` 缓冲 TLS 1.3 尾包并修正 `has_peer_cert` 与 `SSL_RECEIVED_SHUTDOWN` 优先级；`ssl_wrapper.cp`/`socket.cp`/`tls_socket_functions.cp`/`Listener.cp`/`http.cp`/`ProxyTunnel.cp`/`HTTPContext.cp`/`WebSocketUpgradeClient.cp`/`WebSocketProxyTunnel.cp`/`js_valkey.cp`/`tls.ts`/`net.ts` 完善早期校验与 `ERR_TLS_CERT_ALTNAME_INVALID`。
   - **`s3.test.ts` (303/270/4, 16.00s)**：`packages/bun-uws/src/HttpContext.h` keep-alive 复用重置 `noBodyStatus = false` 与 `wroteConnectionHeader = false`，消除 `204` 后 `200` 响应丢体挂死。
   - **`mock-module` (27/1/2) & `coverage` (23/8) & `run-autoinstall` (134/1/166)**：`BunPlugin.h`/`.cpp` + `JSGlobalObject.cp` + `test_command.cp` 排干顶层 pending `mock.module`；`CodeCoverage.cp` + `P.cp` + `visit.cp` + `visitStmt.cp` 修复空行/重复计数/私有字段与 `using` 释放位置；`PackageManager.cp`/`package_json.cp`/`runTasks.cp`/`resolver.cp`/`ResolveMessage.cp`/`PackageManagerEnqueue.cp`/`Archive.cp` 推进 auto-install。
+- **[2026-12-18 03:25] 跨 AGY 协同结单验收（`task-bun-20261215-enum-tostring`）**：
+  - **工单编号**：`task-bun-20261215-enum-tostring`（`bun_agy -> cp_agy -> bun_agy`）。
+  - **修复结论**：上游 `cp_agy` 已修复 `cpc/src/codegen/expr/call.rs` 与 `cpc/src/codegen/runtime_emit.rs`，使定义自定义 `toString()` 的枚举（及跨模块导入枚举）在 `a.toString()` 与 `string(a)` 时直接调用自定义方法而非退化为 `@tagName(a)`。
+  - **本地复现与适配**：`cpc --lib /data/dev/cp/temp/repro_enum_tostring.cp` + `zig ast-check` 0 报错通过；已将 `src/s3_signing/credentials.cp` 恢复为直接调用 `acl_opt.toString()` / `sc_opt.toString()` 并执行 `ack`。
+- **[2026-12-18 06:12] Batch 1972–2012 里程碑（`s3`/`mock-module`/`run-autoinstall`/`parallel` 0-fail 收官 + `coverage` 收敛至 WebKit 边界）**：
+  - **用户指令 <-> 主智能体回应审计**：看门狗/配额重启后重开双路 `research` 子智能体（`Batch 2004R–2012R`）并行定位并完成收尾验证；检查 `agy-comm.service` 正常，`unacked` 为 `[]`。用户询问测试进度与剩余文件后确认执行最后测试并收尾。
+  - **`s3.test.ts` (307/270/0) & `mock-module.test.ts` (29/1/0)**：最新 Release 构建（`task-34323`）实测双文件合计 **336 pass, 270 skip, 1 todo, 0 fail**（6.16s）。
+  - **`run-autoinstall.test.ts` (300/1/0 `--max-concurrency=1`, 15.23s)**：修复 `isWorkspaceMemberDir` AST store 重置、`Lockfile.Package.parseWithJSON` 相对路径基准、`resolver.cp` workspace 成员 `lock_pkg_id` 与 `PackageJSON.findLocalDependency` 按需延迟解析、`ini.cp` 根路径匹配与 `MiniEventLoop.cp` 隔离事件循环；默认并发下仅 `take no memory` 因 `describe.concurrent` 子进程 `ru_maxrss` 抖动偶发超 10MB（孤立差值仅 -4KB~+86KB）。
+  - **`coverage.test.ts` (26/5, 919ms) & `parallel.test.ts` (46/1/0, 13.25s)**：`CodeCoverage.cp` 补齐 `in_class_header` 掩码、`skip_offsets`/`all_braces` 与无符号下溢防护；剩余 5 项均已实证为预编译 WebKit 1.3.14 / 未实现 API 边界。
+

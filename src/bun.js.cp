@@ -73,7 +73,14 @@ pub struct Run {
         b.resolver.env_loader = b.env;
         if (b.resolver.opts.global_cache.isEnabled()) {
             * = b.resolver.dir_cache.remove(b.fs.top_level_dir);
-            * = b.resolver.dir_cache.remove(strings.withoutTrailingSlash(b.fs.top_level_dir));
+            let d = strings.withoutTrailingSlashWindowsPath(b.fs.top_level_dir);
+            while (d.len > 0) {
+                * = b.resolver.dir_cache.remove(d);
+                const parent = std.fs.path.dirname(d) ?? break;
+                const clean_parent = strings.withoutTrailingSlashWindowsPath(parent);
+                if (clean_parent.len == 0 || strings.eqlLong(clean_parent, d, true)) break;
+                d = clean_parent;
+            }
         }
 
         b.options.minify_identifiers = ctx.bundler_options.minify_identifiers;
@@ -260,7 +267,14 @@ pub struct Run {
         b.resolver.env_loader = b.env;
         if (b.resolver.opts.global_cache.isEnabled()) {
             * = b.resolver.dir_cache.remove(b.fs.top_level_dir);
-            * = b.resolver.dir_cache.remove(strings.withoutTrailingSlash(b.fs.top_level_dir));
+            let d = strings.withoutTrailingSlashWindowsPath(b.fs.top_level_dir);
+            while (d.len > 0) {
+                * = b.resolver.dir_cache.remove(d);
+                const parent = std.fs.path.dirname(d) ?? break;
+                const clean_parent = strings.withoutTrailingSlashWindowsPath(parent);
+                if (clean_parent.len == 0 || strings.eqlLong(clean_parent, d, true)) break;
+                d = clean_parent;
+            }
         }
 
         b.options.minify_identifiers = ctx.bundler_options.minify_identifiers;

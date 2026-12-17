@@ -42,6 +42,14 @@ pub struct ConfigsGuard {
     }
 }
 
+pub struct HostCredential {
+    url: []const u8 = "",
+    token: []const u8 = "",
+    username: []const u8 = "",
+    password: []const u8 = "",
+    auth: []const u8 = "",
+}
+
 pub const IniTestingAPIs = ini_jsc.IniTestingAPIs;
 
 enum PrepareUsage {
@@ -1006,7 +1014,7 @@ struct _Internal {
         auto_loaded: bool,
         npmrc_paths: []const [:0]const u8,
     ) {
-        _Internal.loadNpmrcConfigWithDiagnostics(allocator, install, env, auto_loaded, .print, npmrc_paths);
+        _Internal.loadNpmrcConfigWithDiagnostics(allocator, install, env, auto_loaded, .print, npmrc_paths, null);
     }
 
     static fn loadNpmrcConfigWithDiagnostics(
@@ -1016,6 +1024,7 @@ struct _Internal {
         auto_loaded: bool,
         diagnostics: NpmrcDiagnostics,
         npmrc_paths: []const [:0]const u8,
+        host_creds: (*std.array_list.Managed(HostCredential))?,
     ) {
         let log = bun.logger.Log.init(allocator);
         const _g_log = DeinitGuard<bun.logger.Log>{ ptr: unsafe { &log } };
@@ -1034,7 +1043,7 @@ struct _Internal {
             });
             const _g_source = FreeGuard<u8>{ ptr: source.contents, alloc: allocator };
 
-            _Internal.loadNpmrc(allocator, install, env, npmrc_path, &log, source, &configs) catch e => {
+            _Internal.loadNpmrcImpl(allocator, install, env, npmrc_path, &log, source, &configs, host_creds) catch e => {
                 if (e == error.OutOfMemory) bun.outOfMemory();
             };
             _Internal.reportLog(&log, npmrc_path, diagnostics);
@@ -1049,6 +1058,19 @@ struct _Internal {
         log: *bun.logger.Log,
         source: *const bun.logger.Source,
         configs: *std.array_list.Managed(ConfigIterator.Item),
+    ): OOM!void {
+        return _Internal.loadNpmrcImpl(allocator, install, env, npmrc_path, log, source, configs, null);
+    }
+
+    static fn loadNpmrcImpl(
+        allocator: std.mem.Allocator,
+        install: *bun.schema.api.BunInstall,
+        env: *bun.DotEnv.Loader,
+        npmrc_path: [:0]const u8,
+        log: *bun.logger.Log,
+        source: *const bun.logger.Source,
+        configs: *std.array_list.Managed(ConfigIterator.Item),
+        host_creds: (*std.array_list.Managed(HostCredential))?,
     ): OOM!void {
         let parser = bun.ini.Parser.init(allocator, npmrc_path, source.contents, env);
         const _g_parser = DeinitGuard<bun.ini.Parser>{ ptr: unsafe { &parser } };
@@ -1365,15 +1387,52 @@ struct _Internal {
                         },
                         else => {},
                     }
+                    if (hc_list := host_creds) {
+                        let item_url_buf: [4096]u8 = undefined;
+                        const item_url = _Internal.parseRegistryUrl(conf_item.registry_url, &item_url_buf);
+                        let target_cred: (*HostCredential)? = null;
+                        for (hc_idx of 0..hc_list.items.len) {
+                            const existing = &hc_list.items[hc_idx];
+                            let ex_url_buf: [4096]u8 = undefined;
+                            const existing_url = _Internal.parseRegistryUrl(existing.url, &ex_url_buf);
+                            if (std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.host), bun.strings.withoutTrailingSlash(item_url.host)) &&
+                                std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.pathname), bun.strings.withoutTrailingSlash(item_url.pathname)))
+                            {
+                                target_cred = existing;
+                                break;
+                            }
+                        }
+                        if (target_cred == null) {
+                            hc_list.append(HostCredential{ url: allocator.dupe(u8, conf_item.registry_url)? })?;
+                            target_cred = &hc_list.items[hc_list.items.len - 1];
+                        }
+                        const tc = target_cred.?;
+                        switch (conf_item.optname) {
+                            ._authToken => {
+                                if (x := conf_item.dupeValueDecoded(allocator, log, source)?) tc.token = x;
+                            },
+                            .username => {
+                                if (x := conf_item.dupeValueDecoded(allocator, log, source)?) tc.username = x;
+                            },
+                            ._password => {
+                                if (x := conf_item.dupeValueDecoded(allocator, log, source)?) tc.password = x;
+                            },
+                            ._auth => {
+                                if (conf_item.value.len > 0) tc.auth = allocator.dupe(u8, conf_item.value)?;
+                            },
+                            else => {},
+                        }
+                    }
                     if (x := conf_item_.dupe(allocator)?) configs.append(x)?;
                 }
             }
 
             for (conf_item of configs.items) {
-                const conf_item_url = bun.URL.parse(conf_item.registry_url);
+                let conf_url_buf: [4096]u8 = undefined;
+                const conf_item_url = _Internal.parseRegistryUrl(conf_item.registry_url, &conf_url_buf);
 
                 if (std.mem.eql(u8, bun.strings.withoutTrailingSlash(default_registry_url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) &&
-                    std.mem.eql(u8, bun.strings.withoutTrailingSlash(default_registry_url.pathname), bun.strings.withoutTrailingSlash(conf_item_url.pathname)))
+                    _Internal.isSegmentAncestorPath(conf_item_url.pathname, default_registry_url.pathname))
                 {
                     // Apply config to default registry
                     const v: *bun.schema.api.NpmRegistry = brk: {
@@ -1414,7 +1473,7 @@ struct _Internal {
                     const url = url_map.get(k).?;
 
                     if (std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) &&
-                        std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.pathname), bun.strings.withoutTrailingSlash(conf_item_url.pathname)))
+                        _Internal.isSegmentAncestorPath(conf_item_url.pathname, url.pathname))
                     {
                         if (conf_item_url.hostname.len > 0) {
                             if (!std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.hostname), bun.strings.withoutTrailingSlash(conf_item_url.hostname))) {
@@ -1448,6 +1507,26 @@ struct _Internal {
         }
     }
 
+    static fn parseRegistryUrl(raw: []const u8, buf: *[4096]u8): bun.URL {
+        if (bun.strings.hasPrefixComptime(raw, "http://") || bun.strings.hasPrefixComptime(raw, "https://") || bun.strings.hasPrefixComptime(raw, "//")) {
+            return bun.URL.parse(raw);
+        }
+        if ("https://".len + raw.len <= buf.len) {
+            @memcpy(buf[0.."https://".len], "https://");
+            @memcpy(buf["https://".len .. "https://".len + raw.len], raw);
+            return bun.URL.parse(buf[0 .. "https://".len + raw.len]);
+        }
+        return bun.URL.parse(raw);
+    }
+
+    static fn isSegmentAncestorPath(ancestor_raw: []const u8, target_raw: []const u8): bool {
+        const ancestor = bun.strings.withoutTrailingSlash(ancestor_raw);
+        const target = bun.strings.withoutTrailingSlash(target_raw);
+        if (ancestor.len == 0 || std.mem.eql(u8, ancestor, "/")) return true;
+        if (std.mem.eql(u8, target, ancestor)) return true;
+        return target.len > ancestor.len && bun.strings.startsWith(target, ancestor) && target[ancestor.len] == '/';
+    }
+
     static fn @"handle _auth"(
         allocator: Allocator,
         v: *bun.schema.api.NpmRegistry,
@@ -1474,4 +1553,5 @@ struct _Internal {
 pub const loadNpmrcConfig = _Internal.loadNpmrcConfig;
 pub const loadNpmrcConfigWithDiagnostics = _Internal.loadNpmrcConfigWithDiagnostics;
 pub const loadNpmrc = _Internal.loadNpmrc;
+pub const isSegmentAncestorPath = _Internal.isSegmentAncestorPath;
 const @"handle _auth" = _Internal.@"handle _auth";

@@ -965,6 +965,7 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                     if ((readable.ptr == .Bytes)) {
                         const chunk = self.scheduled_response_buffer.list.items;
                         if (self.result.has_more) {
+                            self.byte_stream_ptr = readable.ptr.Bytes;
                             if ((readable.ptr.Bytes.on_drained == null)) {
                                 readable.ptr.Bytes.on_drained = (&FetchTasklet.onStreamDrainedCallback);
                                 readable.ptr.Bytes.on_drained_ctx = self;

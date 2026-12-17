@@ -24,6 +24,14 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-18 Batch 1972–2012 实测转绿归位（`release` 实测，`s3.test.ts` 307/0、`mock-module.test.ts` 29/0、`run-autoinstall.test.ts` 300/0 `--max-concurrency=1`、`parallel.test.ts` 46/0 收官 + `coverage.test.ts` 26/5 仅余预编译 WebKit 边界）**：
+  - `test/js/bun/s3/s3.test.ts` (**307 pass, 270 skip, 0 fail**, `release`；`src/s3_signing/credentials.cp` 恢复 `toString()` 调用、`src/runtime/webcore/s3/{credentials_jsc,multipart}.cp` 与 `src/http/http.cp`/`FetchTasklet.cp` 补齐流控与凭据处理)
+  - `test/js/bun/test/mock/mock-module.test.ts` (**29 pass, 1 todo, 0 fail**, `release`；`src/jsc/bindings/BunPlugin.cpp:827` 修复 `mock.module` 收尾)
+  - `test/cli/run/run-autoinstall.test.ts` (**300 pass, 1 skip, 0 fail**, 632 expect(), `release` `--max-concurrency=1` 15.23s；`PackageManager.cp` 修复 `isWorkspaceMemberDir` AST 存储重置、`project_root` 与分层 `bunfig.toml`/`.npmrc`、`ini.cp` 修复 `isSegmentAncestorPath` 根路径匹配、`MiniEventLoop.cp` 独立事件循环、`lockfile/Package.cp` 修复相对路径基准、`package_json.cp` + `resolver.cp` 实现 `findLocalDependency` 按需延迟解析与 workspace 成员 `lock_pkg_id` 解析)
+  - `test/cli/test/coverage.test.ts` (**26 pass, 5 fail**, 73 expect(), `release` 919ms；`CodeCoverage.cp` 修复无符号下溢、字节范围映射与 `in_class_header`，剩余 5 项均已实证为预编译 WebKit 1.3.14 / 未实现 API 边界：`Bun.ModuleGraph`、`node:inspector` Coverage、`rejected await`、`using` 栈帧及 `698a18b380c` 随 WebKit 变更更新的 `demo1.ts` `FNF:0` 快照)
+  - `test/cli/test/parallel.test.ts` (**46 pass, 1 skip, 0 fail**, `release` 13.25s 回归全绿)
+  - **扫测复验 0-fail 归档**：`test/js/bun/s3/s3-list-objects.test.ts` (**40/3/0**)、`test/js/bun/jsonc/` (**375/0**)、`test/js/bun/image/` + `test/js/node/stream/web-stream-state.test.ts` (**317/6/0**)、`test/js/node/process/process-stdin.test.ts` (**22/0**)
+
 - **2026-12-14 Batch 1947–1971 实测转绿归位（`release` 实测，`yaml/` 2837/0 与 `tls-reject-before-client-cert.test.ts` 126/0 全部 0-fail 收官 + `s3.test.ts` 303/4 + `mock-module.test.ts` 27/2 + `coverage.test.ts` 23/8 + `run-autoinstall.test.ts` 134/166）**：
   - `test/js/bun/yaml/` (**2837 pass, 2 skip, 18 todo, 0 fail**, 1360 snapshots, 18039 expect(), `release` 4.83s；`pretty_format.cp` 科学计数法阈值匹配 JS `Number.prototype.toString`，`yaml.cp` + `ParseTask.cp` + `transpiler.cp` 补齐 `enclosing_anchors`/`active_objects`/`.yaml` 模块 `allow_cycles = false`、流式显式键 `.flow_key` 修正与 merge/alias 膨胀预算限制)
   - `test/js/bun/net/tls-reject-before-client-cert.test.ts` (**126 pass, 10 skip, 0 fail**, 300 expect(), `release` 533ms；`openssl.c` `us_ex_idx_ensure` 前移 + `ssl_defer_handshake_write`/`ssl_handshake_corked` 延迟缓冲 TLS 1.3 客户端尾包并调整 `has_peer_cert` 与 `SSL_RECEIVED_SHUTDOWN` 优先级，`ssl_wrapper.cp`/`socket.cp`/`tls_socket_functions.cp`/`Listener.cp`/`http.cp`/`ProxyTunnel.cp`/`HTTPContext.cp`/`WebSocketUpgradeClient.cp`/`WebSocketProxyTunnel.cp`/`js_valkey.cp`/`tls.ts`/`net.ts` 补齐早期证书/主机名校验与 `ERR_TLS_CERT_ALTNAME_INVALID` 映射)

@@ -56,13 +56,16 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
     if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
     if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
     if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
 fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const CommandLineArguments = @import("./PackageManager/CommandLineArguments.zig");
 pub const Options = @import("./PackageManager/PackageManagerOptions.zig");
@@ -221,6 +224,7 @@ pub const PackageManager = @This();
 
 cache_directory_: ?std.fs.Dir = null,
 cache_directory_path: stringZ = "",
+project_root: []const u8 = "",
 root_dir: *Fs.FileSystem.DirEntry,
 allocator: std.mem.Allocator,
 log: *logger.Log,
@@ -543,6 +547,8 @@ else => ((if (Environment.isAndroid) "#!/system/bin/sh\n" else "#!/bin/sh\n") ++
     }
 };
 
+pub const SuccessFn = *const fn (*PackageManager, DependencyID, PackageID) void;
+pub const FailFn = *const fn (*PackageManager, *const Dependency, PackageID, anyerror) void;
 pub const InitResult_ = struct { *PackageManager, []const u8 };
 const string = []const u8;
 const stringZ = [:0]const u8;
@@ -553,10 +559,13 @@ pub var configureEnvForScriptsOnce = bun.once(ConfigureEnvForScriptsOnce_.run);
 const cached_package_folder_name_bufs = bun.ThreadlocalBuffers(struct {
     buf: bun.PathBuffer = undefined,
 });
-pub const SuccessFn = *const fn(*PackageManager, DependencyID, PackageID) void;
-pub const FailFn = *const fn(*PackageManager, *const Dependency, PackageID, anyerror) void;
 pub const debug = Output.scoped(.PackageManager, .hidden);
 var ensureTempNodeGypScriptOnce = bun.once(EnsureTempNodeGypScriptOnce_.run);
+const BunfigCredSnapshot = struct {
+    default_registry: ?Api.NpmRegistry,
+    scoped_keys: []const []const u8,
+    scoped_vals: []const Api.NpmRegistry,
+};
 var init_with_runtime_once = bun.once(initWithRuntimeOnce);
 var cwd_buf: bun.PathBuffer = undefined;
 var root_package_json_path_buf: bun.PathBuffer = undefined;
@@ -591,8 +600,11 @@ pub const cachedTarballFolderNamePrint = directories.cachedTarballFolderNamePrin
 pub const computeCacheDirAndSubpath = directories.computeCacheDirAndSubpath;
 pub const fetchCacheDirectoryPath = directories.fetchCacheDirectoryPath;
 pub const getCacheDirectory = directories.getCacheDirectory;
+pub const tryGetCacheDirectory = directories.tryGetCacheDirectory;
 pub const getCacheDirectoryAndAbsPath = directories.getCacheDirectoryAndAbsPath;
 pub const getTemporaryDirectory = directories.getTemporaryDirectory;
+pub const tryGetTemporaryDirectory = directories.tryGetTemporaryDirectory;
+pub const tryGlobalLinkDirPath = directories.tryGlobalLinkDirPath;
 pub const globalLinkDir = directories.globalLinkDir;
 pub const globalLinkDirAndPath = directories.globalLinkDirAndPath;
 pub const globalLinkDirPath = directories.globalLinkDirPath;
@@ -607,6 +619,7 @@ pub const updateLockfileIfNeeded = directories.updateLockfileIfNeeded;
 pub const writeYarnLock = directories.writeYarnLock;
 pub const enqueueDependencyList = enqueue.enqueueDependencyList;
 pub const enqueueDependencyToRoot = enqueue.enqueueDependencyToRoot;
+pub const waitForPendingTasks = enqueue.waitForPendingTasks;
 pub const enqueueDependencyWithMain = enqueue.enqueueDependencyWithMain;
 pub const enqueueDependencyWithMainAndSuccessFn = enqueue.enqueueDependencyWithMainAndSuccessFn;
 pub const enqueueExtractNPMPackage = enqueue.enqueueExtractNPMPackage;
@@ -661,6 +674,7 @@ pub const generateNetworkTaskForTarball = runTasksMod.generateNetworkTaskForTarb
 pub const getNetworkTask = runTasksMod.getNetworkTask;
 pub const hasCreatedNetworkTask = runTasksMod.hasCreatedNetworkTask;
 pub const markNetworkTaskFailed = runTasksMod.markNetworkTaskFailed;
+pub const markNetworkTaskNotFound = runTasksMod.markNetworkTaskNotFound;
 pub const networkTaskHasFailed = runTasksMod.networkTaskHasFailed;
 pub const incrementPendingTasks = runTasksMod.incrementPendingTasks;
 pub const isNetworkTaskRequired = runTasksMod.isNetworkTaskRequired;
@@ -1164,27 +1178,30 @@ else => null,
         _ = &empty_env_paths;
         _ = try env.load(bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries), (&empty_env_paths), .production, false);
         _ = initializeStore();
+        var bunfig_install = ((ctx.install) orelse (brk: {
+        const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
+        install_.* = std.mem.zeroes(Api.BunInstall);
+        ctx.install = install_;
+        break :brk install_;
+}));
+        _ = &bunfig_install;
+        const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, true);
+        var npmrc_install = clearBunfigCredentialsForNpmrc(ctx.allocator, bunfig_install);
+        _ = &npmrc_install;
         if (((bun.env_var.XDG_CONFIG_HOME.get()) orelse (bun.env_var.HOME.get()))) |data_dir| {
             _ = &data_dir;
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [1][]const u8 = .{ "./.npmrc" };
             const npmrc_paths: [2][:0]const u8 = .{ Path.joinAbsStringBufZ(data_dir, (&buf), (&parts), .auto), ".npmrc" };
-            _ = bun.ini.loadNpmrcConfig(ctx.allocator, ((ctx.install) orelse (brk: {
-            const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
-            install_.* = std.mem.zeroes(Api.BunInstall);
-            ctx.install = install_;
-            break :brk install_;
-})), env, true, (&npmrc_paths));
+            _ = bun.ini.loadNpmrcConfig(ctx.allocator, (&npmrc_install), env, true, (&npmrc_paths));
         } else {
             const default_npmrc: [1][:0]const u8 = .{ ".npmrc" };
-            _ = bun.ini.loadNpmrcConfig(ctx.allocator, ((ctx.install) orelse (brk: {
-            const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
-            install_.* = std.mem.zeroes(Api.BunInstall);
-            ctx.install = install_;
-            break :brk install_;
-})), env, true, (&default_npmrc));
+            _ = bun.ini.loadNpmrcConfig(ctx.allocator, (&npmrc_install), env, true, (&default_npmrc));
         }
+        _ = restoreBunfigCredentials((&npmrc_install), (&bunfig_snap));
+        bunfig_install.default_registry = npmrc_install.default_registry;
+        bunfig_install.scoped = npmrc_install.scoped;
         const cpu_count = bun.getThreadCount();
         const options = Options{ .global = cli.global, .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true };
         if ((env.get("BUN_INSTALL_VERBOSE") != null)) {
@@ -1203,8 +1220,9 @@ else => null,
         _ = workspace_names.map.deinit();
         _ = PackageManager.allocatePackageManager();
         const manager = PackageManager.get();
-        manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = options, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .patch_task_fifo = PatchTaskFifo.init(), .allocator = ctx.allocator, .log = ctx.log, .root_dir = entries_option.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .resolve_tasks = .{}, .lockfile = undefined, .root_package_json_file = root_package_json_file, .event_loop = .{ .mini = jsc.MiniEventLoop.init(bun.default_allocator) }, .original_package_json_path = original_package_json_path, .workspace_package_json_cache = workspace_package_json_cache, .workspace_name_hash = workspace_name_hash, .subcommand = subcommand, .root_package_json_name_at_time_of_init = root_package_json_name_at_time_of_init };
+        manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = options, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .patch_task_fifo = PatchTaskFifo.init(), .allocator = ctx.allocator, .log = ctx.log, .root_dir = entries_option.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .resolve_tasks = .{}, .lockfile = undefined, .root_package_json_file = root_package_json_file, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path, .workspace_package_json_cache = workspace_package_json_cache, .workspace_name_hash = workspace_name_hash, .subcommand = subcommand, .root_package_json_name_at_time_of_init = root_package_json_name_at_time_of_init };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
+        manager.event_loop.loop().internal_loop_data.jsc_vm = null;
         manager.lockfile = try ctx.allocator.create(Lockfile);
         {
             var normalized = PosixAbsPath.@"from"(root_package_json_path);
@@ -1284,12 +1302,418 @@ else => null,
         return .{ manager, original_cwd_clone };
 }
 
-pub fn initWithRuntime(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader) !*PackageManager {
-        _ = try init_with_runtime_once.call(.{ log, bun_install, allocator, cli, env });
+pub fn snapshotAndResolveBunfig(allocator: std.mem.Allocator, install: *Api.BunInstall, env: *DotEnv.Loader, warn_unset: bool) BunfigCredSnapshot {
+        var default_snap: ?Api.NpmRegistry = null;
+        _ = &default_snap;
+        if ((install.default_registry != null)) {
+            _ = Options.resolveBunfigRegistryEnvVars((&install.default_registry.?), env, warn_unset);
+            default_snap = install.default_registry.?;
+        }
+        var keys: []const []const u8 = &.{};
+        _ = &keys;
+        var vals: []const Api.NpmRegistry = &.{};
+        _ = &vals;
+        if ((install.scoped != null)) {
+            const k_slice = install.scoped.?.scopes.keys();
+            const v_slice = install.scoped.?.scopes.values();
+            var snap_vals = bun.handleOom(allocator.alloc(Api.NpmRegistry, v_slice.len));
+            _ = &snap_vals;
+            {
+                var i: i32 = 0;
+                _ = &i;
+                const __end_0 = v_slice.len;
+                while (i < __end_0) : (i += 1) {
+                    _ = Options.resolveBunfigRegistryEnvVars((&v_slice[@as(usize, @intCast(i))]), env, warn_unset);
+                    snap_vals[cp_cast_int(usize, i)] = v_slice[@as(usize, @intCast(i))];
+                }
+            }
+            keys = k_slice;
+            vals = snap_vals;
+        }
+        return BunfigCredSnapshot{ .default_registry = default_snap, .scoped_keys = keys, .scoped_vals = vals };
+}
+
+pub fn clearBunfigCredentialsForNpmrc(allocator: std.mem.Allocator, install: *const Api.BunInstall) Api.BunInstall {
+        var out = install.*;
+        _ = &out;
+        if ((out.default_registry != null)) {
+            out.default_registry.?.token = "";
+            out.default_registry.?.username = "";
+            out.default_registry.?.password = "";
+            out.default_registry.?.auth = "";
+        }
+        if (install.scoped) |sc| {
+            _ = &sc;
+            var new_map = Api.NpmRegistryMap{ .scopes = .{} };
+            _ = &new_map;
+            const k_slice = sc.scopes.keys();
+            const v_slice = sc.scopes.values();
+            {
+                var i: i32 = 0;
+                _ = &i;
+                const __end_1 = k_slice.len;
+                while (i < __end_1) : (i += 1) {
+                    var v = v_slice[@as(usize, @intCast(i))];
+                    _ = &v;
+                    v.token = "";
+                    v.username = "";
+                    v.password = "";
+                    v.auth = "";
+                    _ = bun.handleOom(new_map.scopes.put(allocator, k_slice[@as(usize, @intCast(i))], v));
+                }
+            }
+            out.scoped = new_map;
+        }
+        return out;
+}
+
+pub fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCredSnapshot) void {
+        if (snap.default_registry) |dr| {
+            _ = &dr;
+            if (((dr.url.len > 0) or Options.hasCompleteCredentials(dr))) {
+                if ((target.default_registry != null)) {
+                    if ((dr.url.len > 0)) {
+                        target.default_registry.?.url = dr.url;
+                    }
+                    if (Options.hasCompleteCredentials(dr)) {
+                        if ((dr.token.len > 0)) {
+                            target.default_registry.?.token = dr.token;
+                        }
+                        if ((dr.auth.len > 0)) {
+                            target.default_registry.?.auth = dr.auth;
+                        }
+                        if ((dr.username.len > 0)) {
+                            target.default_registry.?.username = dr.username;
+                        }
+                        if ((dr.password.len > 0)) {
+                            target.default_registry.?.password = dr.password;
+                        }
+                    }
+                } else {
+                    target.default_registry = dr;
+                }
+            }
+        }
+        if ((target.scoped != null)) {
+            {
+                var i: i32 = 0;
+                _ = &i;
+                const __end_2 = snap.scoped_keys.len;
+                while (i < __end_2) : (i += 1) {
+                    const v = snap.scoped_vals[@as(usize, @intCast(i))];
+                    if (target.scoped.?.scopes.getPtr(snap.scoped_keys[@as(usize, @intCast(i))])) |entry| {
+                        _ = &entry;
+                        if ((v.url.len > 0)) {
+                            entry.url = v.url;
+                        }
+                        if (Options.hasCompleteCredentials(v)) {
+                            if ((v.token.len > 0)) {
+                                entry.token = v.token;
+                            }
+                            if ((v.auth.len > 0)) {
+                                entry.auth = v.auth;
+                            }
+                            if ((v.username.len > 0)) {
+                                entry.username = v.username;
+                            }
+                            if ((v.password.len > 0)) {
+                                entry.password = v.password;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+}
+
+pub fn readPackageJSONExpr(allocator: std.mem.Allocator, dir: []const u8, log: *logger.Log) !?bun.ast.Expr {
+        var path_buf: bun.PathBuffer = undefined;
+        _ = &path_buf;
+        const clean_dir = strings.withoutTrailingSlash(dir);
+        if (((clean_dir.len + "/package.json".len) >= path_buf.len)) {
+            return null;
+        }
+        _ = @memcpy(path_buf[0..clean_dir.len], clean_dir);
+        _ = @memcpy(path_buf[clean_dir.len..(clean_dir.len + "/package.json".len)], "/package.json");
+        path_buf[cp_cast_int(usize, (clean_dir.len + "/package.json".len))] = 0;
+        const pkg_path = path_buf[0..(clean_dir.len + "/package.json".len) :0];
+        const source = (switch (bun.sys.File.toSource(pkg_path, allocator, .{ .convert_bom = true })) {
+.result => |s| s,
+.err => |e| {
+{
+            if (((e.getErrno() == .NOENT) or (e.getErrno() == .NOTDIR))) {
+                return null;
+            }
+            if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_13| { _ = &__ce_13;  }
+            return error.AutoInstallDisabledByUnreadableConfig;
+        }
+},
+});
+        var parse_log = logger.Log.init(allocator);
+        _ = &parse_log;
+        defer {
+        _ = parse_log.deinit();
+        }
+        _ = initializeStore();
+        const expr = (blk_catch_14: { break :blk_catch_14 ((JSON.parsePackageJSONUTF8((&source), (&parse_log), allocator)) catch |__ce_14| { _ = &__ce_14; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_15| { _ = &__ce_15;  }
+        return error.AutoInstallDisabledByUnreadableConfig; }); });
+        if (parse_log.hasErrors()) {
+            if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_16| { _ = &__ce_16;  }
+            return error.AutoInstallDisabledByUnreadableConfig;
+        }
+        return expr;
+}
+
+pub fn isTypeOnlyPackageJSON(json: bun.ast.Expr) bool {
+        if ((json.data != .e_object)) {
+            return true;
+        }
+        const props = json.data.e_object.properties.slice();
+        if ((props.len == 0)) {
+            return true;
+        }
+        for (cp_iter_slice(props)) |p| {
+            _ = &p;
+            if (p.key) |k| {
+                _ = &k;
+                if (k.asString(bun.default_allocator)) |k_str| {
+                    _ = &k_str;
+                    if ((!strings.eqlComptime(k_str, "type"))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+}
+
+pub fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, member_dir: []const u8, log: *logger.Log) !bool {
+        const clean_root = strings.withoutTrailingSlash(ws_root_dir);
+        const clean_member = strings.withoutTrailingSlash(member_dir);
+        if (strings.eqlLong(clean_root, clean_member, true)) {
+            return false;
+        }
+        const rel_raw = bun.path.relativeNormalized(clean_root, clean_member, .auto, true);
+        const rel = strings.withoutTrailingSlash(rel_raw);
+        if ((((rel.len == 0) or strings.eqlComptime(rel, ".")) or strings.startsWith(rel, ".."))) {
+            return false;
+        }
+        const member_json = ((((readPackageJSONExpr(allocator, clean_member, log)) catch null)) orelse { return false; });
+        const member_name_expr = ((member_json.get("name")) orelse { return false; });
+        if ((member_name_expr.data != .e_string)) {
+            return false;
+        }
+        const pkg_json_opt = try readPackageJSONExpr(allocator, clean_root, log);
+        const pkg_json = ((pkg_json_opt) orelse { return false; });
+        const prop = ((pkg_json.asProperty("workspaces")) orelse { return false; });
+        const json_array_opt: ?*bun.ast.E.Array = (switch (prop.expr.data) {
+.e_array => |arr| arr,
+.e_object => |obj| brk_pkg: {
+        if (obj.get("packages")) |packages| {
+            _ = &packages;
+            switch (packages.data) {
+.e_array => |arr| {
+break :brk_pkg arr;
+},
+else => {
+break :brk_pkg null;
+},
+}
+        } else {
+            break :brk_pkg null;
+        }
+},
+else => null,
+});
+        const json_array = ((json_array_opt) orelse { return false; });
+        {
+            var literal_matched = false;
+            _ = &literal_matched;
+            var glob_matched = false;
+            _ = &glob_matched;
+            var glob_negated = false;
+            _ = &glob_negated;
+            var has_non_string = false;
+            _ = &has_non_string;
+            var norm_buf: bun.PathBuffer = undefined;
+            _ = &norm_buf;
+            for (cp_iter_slice(json_array.items.slice())) |item| {
+                _ = &item;
+                if (item.asString(allocator)) |pat_raw| {
+                    _ = &pat_raw;
+                    if (((((pat_raw.len == 0) or ((pat_raw.len == 1) and (pat_raw[0] == 46))) or strings.eqlComptime(pat_raw, "./")) or strings.eqlComptime(pat_raw, ".\\"))) {
+                        continue;
+                    }
+                    if (bun.glob.detectGlobSyntax(pat_raw)) {
+                        const is_neg = strings.startsWithChar(pat_raw, 33);
+                        const raw_body = (if (is_neg) pat_raw[1..] else pat_raw);
+                        const norm_body = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(raw_body, (&norm_buf), true, .auto, false));
+                        if (is_neg) {
+                            if ((bun.glob.match(norm_body, rel) == .match)) {
+                                glob_negated = true;
+                            }
+                        } else {
+                            const is_dot_member = (strings.contains(rel, "/.") or strings.startsWithChar(rel, 46));
+                            const is_git = ((strings.contains(rel, "/.git/") or strings.endsWith(rel, "/.git")) or strings.eqlComptime(rel, ".git"));
+                            if (is_git) {
+                                continue;
+                            }
+                            if (((is_dot_member and (!strings.contains(norm_body, "/."))) and (!strings.startsWithChar(norm_body, 46)))) {
+                                continue;
+                            }
+                            if ((bun.glob.match(norm_body, rel) == .match)) {
+                                glob_matched = true;
+                            }
+                        }
+                    } else {
+                        const norm_pat = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(pat_raw, (&norm_buf), true, .auto, false));
+                        if (strings.eqlLong(norm_pat, rel, true)) {
+                            literal_matched = true;
+                        }
+                    }
+                } else {
+                    has_non_string = true;
+                    break;
+                }
+            }
+            if (has_non_string) {
+                return false;
+            }
+            return (literal_matched or (glob_matched and (!glob_negated)));
+        }
+        var lock_buf: bun.PathBuffer = undefined;
+        _ = &lock_buf;
+        if (((clean_root.len + "/bun.lock".len) < lock_buf.len)) {
+            _ = @memcpy(lock_buf[0..clean_root.len], clean_root);
+            _ = @memcpy(lock_buf[clean_root.len..(clean_root.len + "/bun.lock".len)], "/bun.lock");
+            lock_buf[cp_cast_int(usize, (clean_root.len + "/bun.lock".len))] = 0;
+            const lock_path = lock_buf[0..(clean_root.len + "/bun.lock".len) :0];
+            if (((bun.sys.File.toSource(lock_path, allocator, .{ .convert_bom = true }).unwrap()) catch null)) |lock_src| {
+                _ = &lock_src;
+                var lock_log = logger.Log.init(allocator);
+                _ = &lock_log;
+                defer {
+                _ = lock_log.deinit();
+                }
+                _ = initializeStore();
+                if (((JSON.parsePackageJSONUTF8((&lock_src), (&lock_log), allocator)) catch null)) |lock_json| {
+                    _ = &lock_json;
+                    if (lock_json.get("workspaces")) |ws_obj| {
+                        _ = &ws_obj;
+                        if (((ws_obj.data == .e_object) and (ws_obj.get(rel) != null))) {
+                            var matched = false;
+                            _ = &matched;
+                            for (cp_iter_slice(json_array.items.slice())) |item| {
+                                _ = &item;
+                                if (item.asString(allocator)) |pat_raw| {
+                                    _ = &pat_raw;
+                                    const pat = strings.withoutTrailingSlash(pat_raw);
+                                    if (strings.startsWithChar(pat, 33)) {
+                                        if ((bun.glob.match(pat[1..], rel) == .match)) {
+                                            matched = false;
+                                        }
+                                    } else {
+                                        if ((strings.eqlLong(pat, rel, true) or (bun.glob.match(pat, rel) == .match))) {
+                                            matched = true;
+                                        }
+                                    }
+                                }
+                            }
+                            if (matched) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var ws_names = Package.WorkspaceMap.init(allocator);
+        _ = &ws_names;
+        defer {
+        _ = ws_names.deinit();
+        }
+        var ws_cache: WorkspacePackageJSONCache = .{ .map = .{} };
+        _ = &ws_cache;
+        var ws_log = logger.Log.init(allocator);
+        _ = &ws_log;
+        defer {
+        _ = ws_log.deinit();
+        }
+        var src_buf: bun.PathBuffer = undefined;
+        _ = &src_buf;
+        _ = @memcpy(src_buf[0..clean_root.len], clean_root);
+        _ = @memcpy(src_buf[clean_root.len..(clean_root.len + "/package.json".len)], "/package.json");
+        const dummy_src = logger.Source.initPathString(src_buf[0..(clean_root.len + "/package.json".len)], "");
+        if (ws_names.processNamesArray(allocator, (&ws_cache), (&ws_log), json_array, (&dummy_src), prop.loc, null)) |_| {} else |__ce_20| { _ = &__ce_20; return false; }
+        for (cp_iter_slice(ws_names.keys())) |k| {
+            _ = &k;
+            if (strings.eqlLong(strings.withoutTrailingSlash(k), rel, true)) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn findRuntimeProjectRoot(allocator: std.mem.Allocator, start_dir: []const u8, referrer_dir: []const u8, log: *logger.Log) ![]const u8 {
+        const clean_start = strings.withoutTrailingSlash(start_dir);
+        const effective = (if ((referrer_dir.len > 0)) strings.withoutTrailingSlash(referrer_dir) else clean_start);
+        var search_start = effective;
+        _ = &search_start;
+        if (strings.indexOf(effective, "/node_modules/")) |nm_idx| {
+            _ = &nm_idx;
+            search_start = (if ((nm_idx > 0)) effective[0..nm_idx] else clean_start);
+        } else {
+            if (strings.endsWith(effective, "/node_modules")) {
+                const nm_idx = (effective.len - "/node_modules".len);
+                search_start = (if ((nm_idx > 0)) effective[0..nm_idx] else clean_start);
+            }
+        }
+        var nearest_pkg_dir: ?[]const u8 = null;
+        _ = &nearest_pkg_dir;
+        var fallback_pkg_dir: ?[]const u8 = null;
+        _ = &fallback_pkg_dir;
+        var cur: []const u8 = search_start;
+        _ = &cur;
+        while (true) {
+            const json_opt = try readPackageJSONExpr(allocator, cur, log);
+            if (json_opt) |json| {
+                _ = &json;
+                if (isTypeOnlyPackageJSON(json)) {
+                    fallback_pkg_dir = cur;
+                } else {
+                    nearest_pkg_dir = cur;
+                    break;
+                }
+            }
+            const parent = ((std.fs.path.dirname(cur)) orelse break);
+            const clean_parent = strings.withoutTrailingSlash(parent);
+            if (((clean_parent.len == 0) or strings.eqlLong(clean_parent, cur, true))) {
+                break;
+            }
+            cur = clean_parent;
+        }
+        const pkg_dir = ((nearest_pkg_dir) orelse (((fallback_pkg_dir) orelse (search_start))));
+        var walk: []const u8 = pkg_dir;
+        _ = &walk;
+        while (std.fs.path.dirname(walk)) |parent_raw| {
+            const parent = strings.withoutTrailingSlash(parent_raw);
+            if (((parent.len == 0) or strings.eqlLong(parent, walk, true))) {
+                break;
+            }
+            if (try isWorkspaceMemberDir(allocator, parent, pkg_dir, log)) {
+                return parent;
+            }
+            walk = parent;
+        }
+        return pkg_dir;
+}
+
+pub fn initWithRuntime(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader, referrer_dir: []const u8) !*PackageManager {
+        _ = try init_with_runtime_once.call(.{ log, bun_install, allocator, cli, env, referrer_dir });
         return PackageManager.get();
 }
 
-pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader) !void {
+pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allocator: std.mem.Allocator, cli: CommandLineArguments, env: *DotEnv.Loader, referrer_dir: []const u8) !void {
         if ((env.get("BUN_INSTALL_VERBOSE") != null)) {
             PackageManager.verbose_install = true;
         }
@@ -1306,8 +1730,9 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         _ = &original_package_json_path;
         _ = @memcpy(original_package_json_path[0..top_level_dir_no_trailing_slash.len], top_level_dir_no_trailing_slash);
         _ = @memcpy(original_package_json_path[top_level_dir_no_trailing_slash.len..][0.."/package.json".len], "/package.json");
-        manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .mini = jsc.MiniEventLoop.init(bun.default_allocator) }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
+        manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
+        manager.event_loop.loop().internal_loop_data.jsc_vm = null;
         manager.lockfile = bun.handleOom(allocator.create(Lockfile));
         if (Output.enable_ansi_colors_stderr) {
             manager.progress = Progress{  };
@@ -1335,46 +1760,261 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                 }
             }
         }
-        var npmrc_install = std.mem.zeroes(Api.BunInstall);
-        _ = &npmrc_install;
-        if (bun_install) |bi| {
-            _ = &bi;
-            npmrc_install = bi.*;
+        const phys_start_dir = strings.withoutTrailingSlash(Fs.FileSystem.instance.top_level_dir);
+        var start_dir = phys_start_dir;
+        _ = &start_dir;
+        if (env.get("PWD")) |pwd_raw| {
+            _ = &pwd_raw;
+            const pwd = strings.withoutTrailingSlash(pwd_raw);
+            if ((((pwd.len > 0) and std.fs.path.isAbsolute(pwd)) and (!strings.eqlLong(pwd, phys_start_dir, true)))) {
+                if (((std.fs.cwd().statFile(pwd)) catch null)) |pwd_stat| {
+                    _ = &pwd_stat;
+                    if (((std.fs.cwd().statFile(phys_start_dir)) catch null)) |phys_stat| {
+                        _ = &phys_stat;
+                        if ((pwd_stat.inode == phys_stat.inode)) {
+                            start_dir = pwd;
+                        }
+                    }
+                }
+            }
         }
-        var npmrc_paths_buf: [2][:0]const u8 = undefined;
-        _ = &npmrc_paths_buf;
-        var npmrc_count: usize = 0;
-        _ = &npmrc_count;
+        var effective_referrer = (if ((referrer_dir.len > 0)) strings.withoutTrailingSlash(referrer_dir) else start_dir);
+        _ = &effective_referrer;
+        if ((!strings.eqlLong(start_dir, phys_start_dir, true))) {
+            if (strings.eqlLong(effective_referrer, phys_start_dir, true)) {
+                effective_referrer = start_dir;
+            } else {
+                if (((strings.startsWith(effective_referrer, phys_start_dir) and (effective_referrer.len > phys_start_dir.len)) and (effective_referrer[@as(usize, @intCast(phys_start_dir.len))] == std.fs.path.sep))) {
+                    effective_referrer = bun.handleOom(std.fmt.allocPrint(allocator, "{s}{s}", .{ start_dir, effective_referrer[phys_start_dir.len..] }));
+                }
+            }
+        }
+        const project_root = try findRuntimeProjectRoot(allocator, start_dir, effective_referrer, log);
+        manager.project_root = bun.handleOom(allocator.dupe(u8, project_root));
+        var dir_chain = std.array_list.Managed([]const u8).init(allocator);
+        _ = &dir_chain;
+        defer {
+        _ = dir_chain.deinit();
+        }
+        if ((strings.startsWith(effective_referrer, project_root) and ((effective_referrer.len == project_root.len) or (effective_referrer[@as(usize, @intCast(project_root.len))] == std.fs.path.sep)))) {
+            var rev = std.array_list.Managed([]const u8).init(allocator);
+            _ = &rev;
+            defer {
+            _ = rev.deinit();
+            }
+            var d = effective_referrer;
+            _ = &d;
+            while (true) {
+                _ = bun.handleOom(rev.append(d));
+                if (strings.eqlLong(d, project_root, true)) {
+                    break;
+                }
+                const p = ((std.fs.path.dirname(d)) orelse break);
+                const cp = strings.withoutTrailingSlash(p);
+                if (((cp.len == 0) or strings.eqlLong(cp, d, true))) {
+                    break;
+                }
+                d = cp;
+            }
+            var idx = rev.items.len;
+            _ = &idx;
+            while ((idx > 0)) {
+                idx = (idx - 1);
+                _ = bun.handleOom(dir_chain.append(rev.items[@as(usize, @intCast(idx))]));
+            }
+        } else {
+            _ = bun.handleOom(dir_chain.append(project_root));
+            if ((!strings.eqlLong(effective_referrer, project_root, true))) {
+                _ = bun.handleOom(dir_chain.append(effective_referrer));
+            }
+        }
+        var start_in_chain = false;
+        _ = &start_in_chain;
+        for (dir_chain.items) |dc| {
+            _ = &dc;
+            if (strings.eqlLong(dc, start_dir, true)) {
+                start_in_chain = true;
+                break;
+            }
+        }
+        var cfg_prefer_offline = false;
+        _ = &cfg_prefer_offline;
+        var runtime_install = std.mem.zeroes(Api.BunInstall);
+        _ = &runtime_install;
+        {
+            var cfg_log = logger.Log.init(allocator);
+            _ = &cfg_log;
+            defer {
+            _ = cfg_log.deinit();
+            }
+            var cfg_ctx_data = bun.cli.Command.ContextData{ .start_time = 0, .args = std.mem.zeroes(Api.TransformOptions), .log = (&cfg_log), .allocator = allocator, .install = (&runtime_install) };
+            _ = &cfg_ctx_data;
+            var home_cfg_buf: bun.PathBuffer = undefined;
+            _ = &home_cfg_buf;
+            if (BunArguments.getHomeConfigPath((&home_cfg_buf))) |home_cfg_path| {
+                _ = &home_cfg_path;
+                if (BunArguments.loadBunfig(allocator, true, home_cfg_path, (&cfg_ctx_data), .RunCommand)) |_| {} else |__ce_23| { _ = &__ce_23; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ home_cfg_path })) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                return error.AutoInstallDisabledByUnreadableConfig; }
+                if (cfg_log.hasErrors()) {
+                    if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ home_cfg_path })) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                    return error.AutoInstallDisabledByUnreadableConfig;
+                }
+            }
+            if (bun_install) |bi| {
+                _ = &bi;
+                if ((bi.default_registry != null)) {
+                    runtime_install.default_registry = bi.default_registry;
+                }
+                if (bi.scoped) |bi_scoped| {
+                    _ = &bi_scoped;
+                    var cloned_map = Api.NpmRegistryMap{ .scopes = .{} };
+                    _ = &cloned_map;
+                    const keys = bi_scoped.scopes.keys();
+                    const values = bi_scoped.scopes.values();
+                    _ = bun.handleOom(cloned_map.scopes.ensureUnusedCapacity(allocator, keys.len));
+                    {
+                        var i: i32 = 0;
+                        _ = &i;
+                        const __end_8 = keys.len;
+                        while (i < __end_8) : (i += 1) {
+                            _ = bun.handleOom(cloned_map.scopes.put(allocator, keys[@as(usize, @intCast(i))], values[@as(usize, @intCast(i))]));
+                        }
+                    }
+                    runtime_install.scoped = cloned_map;
+                }
+                if ((bi.cache_directory != null)) {
+                    runtime_install.cache_directory = bi.cache_directory;
+                }
+                if ((bi.ca != null)) {
+                    runtime_install.ca = bi.ca;
+                }
+                if ((bi.cafile != null)) {
+                    runtime_install.cafile = bi.cafile;
+                }
+                if ((bi.security_scanner != null)) {
+                    runtime_install.security_scanner = bi.security_scanner;
+                }
+                if ((bi.node_linker != null)) {
+                    runtime_install.node_linker = bi.node_linker;
+                }
+                if ((bi.global_store != null)) {
+                    runtime_install.global_store = bi.global_store;
+                }
+                if ((bi.disable_cache != null)) {
+                    runtime_install.disable_cache = bi.disable_cache;
+                }
+                if ((bi.disable_manifest_cache != null)) {
+                    runtime_install.disable_manifest_cache = bi.disable_manifest_cache;
+                }
+                if ((bi.exact != null)) {
+                    runtime_install.exact = bi.exact;
+                }
+                if ((bi.save_text_lockfile != null)) {
+                    runtime_install.save_text_lockfile = bi.save_text_lockfile;
+                }
+                if ((bi.minimum_release_age_ms != null)) {
+                    runtime_install.minimum_release_age_ms = bi.minimum_release_age_ms;
+                }
+                if ((bi.minimum_release_age_excludes != null)) {
+                    runtime_install.minimum_release_age_excludes = bi.minimum_release_age_excludes;
+                }
+            }
+            if (((dir_chain.items.len > 1) or (!strings.eqlLong(project_root, start_dir, true)))) {
+                for (dir_chain.items) |dc| {
+                    _ = &dc;
+                    const cfg_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/bunfig.toml", .{ dc }, 0));
+                    if (BunArguments.loadBunfig(allocator, true, cfg_path, (&cfg_ctx_data), .RunCommand)) |_| {} else |__ce_26| { _ = &__ce_26; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ cfg_path })) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                    return error.AutoInstallDisabledByUnreadableConfig; }
+                    if (cfg_log.hasErrors()) {
+                        if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ cfg_path })) |_| {} else |__ce_28| { _ = &__ce_28;  }
+                        return error.AutoInstallDisabledByUnreadableConfig;
+                    }
+                }
+            }
+            if ((cfg_ctx_data.debug.offline_mode_setting == .offline)) {
+                cfg_prefer_offline = true;
+            }
+        }
+        const bunfig_snap = snapshotAndResolveBunfig(allocator, (&runtime_install), env, (manager.options.log_level != .silent));
+        var npmrc_install = clearBunfigCredentialsForNpmrc(allocator, (&runtime_install));
+        _ = &npmrc_install;
+        var npmrc_paths = std.array_list.Managed([:0]const u8).init(allocator);
+        _ = &npmrc_paths;
+        defer {
+        _ = npmrc_paths.deinit();
+        }
         if (env.get("NPM_CONFIG_USERCONFIG")) |uc| {
             _ = &uc;
             if ((uc.len > 0)) {
-                npmrc_paths_buf[cp_cast_int(usize, npmrc_count)] = bun.handleOom(allocator.dupeZ(u8, uc));
-                npmrc_count = (npmrc_count + 1);
+                _ = bun.handleOom(npmrc_paths.append(bun.handleOom(allocator.dupeZ(u8, uc))));
             }
         } else {
             if (((bun.env_var.XDG_CONFIG_HOME.get()) orelse (bun.env_var.HOME.get()))) |data_dir| {
                 _ = &data_dir;
                 if ((data_dir.len > 0)) {
-                    npmrc_paths_buf[cp_cast_int(usize, npmrc_count)] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ strings.withoutTrailingSlash(data_dir) }, 0));
-                    npmrc_count = (npmrc_count + 1);
+                    _ = bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ strings.withoutTrailingSlash(data_dir) }, 0))));
                 }
             }
         }
-        npmrc_paths_buf[cp_cast_int(usize, npmrc_count)] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ .top_level_dir_no_trailing_slash = top_level_dir_no_trailing_slash }, 0));
-        npmrc_count = (npmrc_count + 1);
-        _ = bun.ini.loadNpmrcConfigWithDiagnostics(allocator, (&npmrc_install), env, true, .discard, npmrc_paths_buf[0..npmrc_count]);
-        var runtime_install = std.mem.zeroes(Api.BunInstall);
-        _ = &runtime_install;
-        if (bun_install) |bi| {
-            _ = &bi;
-            runtime_install = bi.*;
+        if ((!start_in_chain)) {
+            _ = bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ start_dir }, 0))));
         }
+        for (dir_chain.items) |dc| {
+            _ = &dc;
+            _ = bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ dc }, 0))));
+        }
+        var host_creds = std.array_list.Managed(bun.ini.HostCredential).init(allocator);
+        _ = &host_creds;
+        defer {
+        _ = host_creds.deinit();
+        }
+        _ = bun.ini.loadNpmrcConfigWithDiagnostics(allocator, (&npmrc_install), env, true, .discard, npmrc_paths.items, (&host_creds));
+        _ = restoreBunfigCredentials((&npmrc_install), (&bunfig_snap));
         runtime_install.default_registry = npmrc_install.default_registry;
         runtime_install.scoped = npmrc_install.scoped;
-        if (manager.options.load(allocator, log, env, cli, (&runtime_install), .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        var runtime_cli = cli;
+        _ = &runtime_cli;
+        if (cfg_prefer_offline) {
+            runtime_cli.prefer_offline = true;
+        }
+        if (manager.options.load(allocator, log, env, runtime_cli, (&runtime_install), .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        if ((host_creds.items.len > 0)) {
+            var host_scopes = bun.handleOom(allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len));
+            _ = &host_scopes;
+            var empty_map = DotEnv.Map.init(allocator);
+            _ = &empty_map;
+            var empty_env = DotEnv.Loader.init((&empty_map), allocator);
+            _ = &empty_env;
+            {
+                var i: i32 = 0;
+                _ = &i;
+                const __end_11 = host_creds.items.len;
+                while (i < __end_11) : (i += 1) {
+                    const hc = host_creds.items[@as(usize, @intCast(i))];
+                    const url_with_proto = (if ((strings.hasPrefixComptime(hc.url, "http://") or strings.hasPrefixComptime(hc.url, "https://"))) hc.url else (if (strings.hasPrefixComptime(hc.url, "//")) bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{ hc.url })) else bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{ hc.url }))));
+                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_30: { break :blk_catch_30 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_30 bun.handleOom(e); }); });
+                }
+            }
+            manager.options.npmrc_hosts = host_scopes;
+        }
         manager.timestamp_for_manifest_cache_control = (@as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day);
-        if ((root_dir.entries.hasComptimeQuery("bun.lock") or root_dir.entries.hasComptimeQuery("bun.lockb"))) {
-            switch (manager.lockfile.loadFromCwd(manager, allocator, log, true)) {
+        const lock_dir = ((Fs.FileSystem.instance.fs.readDirectory(project_root, null, 0, true)) catch null);
+        const has_lock = (if (lock_dir) |ld| ((std.meta.activeTag(ld.*) != .@"err") and (ld.entries.hasComptimeQuery("bun.lock") or ld.entries.hasComptimeQuery("bun.lockb"))) else (root_dir.entries.hasComptimeQuery("bun.lock") or root_dir.entries.hasComptimeQuery("bun.lockb")));
+        if (has_lock) {
+            var load_result: Lockfile.LoadResult = .not_found;
+            _ = &load_result;
+            if (((std.fs.openDirAbsolute(project_root, .{})) catch null)) |dir_handle| {
+                _ = &dir_handle;
+                var lock_fd = bun.FD.fromStdDir(dir_handle);
+                _ = &lock_fd;
+                defer {
+                _ = lock_fd.close();
+                }
+                load_result = manager.lockfile.loadFromDir(lock_fd, manager, allocator, log, true);
+            } else {
+                load_result = manager.lockfile.loadFromCwd(manager, allocator, log, true);
+            }
+            switch (load_result) {
 .ok => |load| {
 manager.lockfile = load.lockfile;
 },
@@ -1384,6 +2024,48 @@ _ = manager.lockfile.initEmpty(allocator);
 }
         } else {
             _ = manager.lockfile.initEmpty(allocator);
+            const pkg_json_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/package.json", .{ project_root }, 0));
+            defer {
+            _ = allocator.free(pkg_json_path);
+            }
+            if (((std.fs.openFileAbsoluteZ(pkg_json_path, .{})) catch null)) |pkg_file| {
+                _ = &pkg_file;
+                defer {
+                _ = pkg_file.close();
+                }
+                if (((pkg_file.readToEndAlloc(allocator, ((1024 * 1024) * 16))) catch null)) |contents| {
+                    _ = &contents;
+                    var json_src = logger.Source.initPathString(pkg_json_path, contents);
+                    _ = &json_src;
+                    var parse_log = logger.Log.init(allocator);
+                    _ = &parse_log;
+                    defer {
+                    _ = parse_log.deinit();
+                    }
+                    if (((JSON.parsePackageJSONUTF8((&json_src), (&parse_log), allocator)) catch null)) |json| {
+                        _ = &json;
+                        var root_pkg: Lockfile.Package = .{};
+                        _ = &root_pkg;
+                        var dummy_resolver: void = undefined;
+                        _ = &dummy_resolver;
+                        var parsed_ok = true;
+                        _ = &parsed_ok;
+                        if (Lockfile.Package.parseWithJSON((&root_pkg), manager.lockfile, manager, allocator, (&parse_log), (&json_src), json, void, (&dummy_resolver), Features{ .is_main = true, .dependencies = true, .dev_dependencies = true, .optional_dependencies = true, .workspaces = true })) |_| {} else |__ce_36| { _ = &__ce_36; parsed_ok = false; }
+                        if (parsed_ok) {
+                            root_pkg.resolution = .{ .tag = .root, .value = .{ .root = undefined } };
+                            _ = root_pkg.@"meta".setHasInstallScript(root_pkg.scripts.hasAny());
+                            _ = bun.handleOom(manager.lockfile.appendPackage(root_pkg));
+                        }
+                    }
+                }
+            }
         }
         _ = Holder.initialized.store(true, .release);
+}
+
+pub fn currentTurnId(client: *const PackageManager) u64 {
+        if ((client.options.runtime_auto_install and jsc.VirtualMachine.isLoaded())) {
+            return jsc.VirtualMachine.get().eventLoop().turn_id;
+        }
+        return 0;
 }

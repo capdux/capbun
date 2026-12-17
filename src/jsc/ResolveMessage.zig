@@ -144,7 +144,7 @@ pub fn fmt(allocator: std.mem.Allocator, specifier: []const u8, referrer: []cons
             if (((import_kind != .require_resolve) and bun.strings.hasPrefixComptime(specifier, "node:"))) {
                 return try std.fmt.allocPrint(allocator, "No such built-in module: {s}", .{ specifier });
             }
-            if ((e == error.ModuleNotFound)) {
+            if (((e == error.ModuleNotFound) or (e == error.DirectoryUnavailable))) {
                 if (strings.eqlComptime(referrer, "bun:main")) {
                     return try std.fmt.allocPrint(allocator, "Module not found '{s}'", .{ specifier });
                 }

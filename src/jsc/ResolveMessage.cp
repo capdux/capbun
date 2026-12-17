@@ -119,7 +119,7 @@ pub struct ResolveMessage {
             // This matches Node.js exactly.
             return std.fmt.allocPrint(allocator, "No such built-in module: {s}", .{ specifier })?;
         }
-        if (e == error.ModuleNotFound) {
+        if (e == error.ModuleNotFound || e == error.DirectoryUnavailable) {
             if (strings.eqlComptime(referrer, "bun:main")) {
                 return std.fmt.allocPrint(allocator, "Module not found '{s}'", .{ specifier })?;
             }

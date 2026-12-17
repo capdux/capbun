@@ -57,6 +57,7 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
     if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
     if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
     if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
@@ -70,7 +71,7 @@ fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const PackageInstaller = @import("../PackageInstaller.zig");
@@ -230,10 +231,12 @@ pub fn enqueueDependencyList(mgr: *PackageManager, dependencies_list: Lockfile.D
 
 pub fn enqueueTarballForDownload(mgr: *PackageManager, dependency_id: DependencyID, package_id: PackageID, url: []const u8, task_context: TaskCallbackContext, patch_name_and_version_hash: ?u64) EnqueueTarballForDownloadError!void {
         const task_id = Task.Id.forTarball(url);
-        if (mgr.network_dedupe_map.get(task_id)) |entry| {
+        if (mgr.network_dedupe_map.getPtr(task_id)) |entry| {
             _ = &entry;
             if (entry.failed) {
-                return error.AlreadyFailed;
+                if (((!mgr.options.runtime_auto_install) or (entry.failed_turn_id == mgr.currentTurnId()))) {
+                    return error.AlreadyFailed;
+                }
             }
         }
         var task_queue = try mgr.task_queue.getOrPut(mgr.allocator, task_id);
@@ -245,7 +248,8 @@ pub fn enqueueTarballForDownload(mgr: *PackageManager, dependency_id: Dependency
         if (task_queue.found_existing) {
             return;
         }
-        if (try mgr.generateNetworkTaskForTarball(task_id, url, mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired(), dependency_id, mgr.lockfile.packages.get(package_id), patch_name_and_version_hash, .no_authorization)) |task| {
+        if ((blk_catch_5: { break :blk_catch_5 ((mgr.generateNetworkTaskForTarball(task_id, url, mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired(), dependency_id, mgr.lockfile.packages.get(package_id), patch_name_and_version_hash, .no_authorization)) catch |e| { _ = &e; _ = mgr.task_queue.remove(task_id);
+        return e; }); })) |task| {
             _ = &task;
             _ = task.schedule((&mgr.network_tarball_batch));
             if ((mgr.network_tarball_batch.len > 0)) {
@@ -319,10 +323,12 @@ pub fn enqueueParseNPMPackage(mgr: *PackageManager, task_id: Task.Id, name: stri
 
 pub fn enqueuePackageForDownload(mgr: *PackageManager, name: []const u8, dependency_id: DependencyID, package_id: PackageID, version: bun.Semver.Version, url: []const u8, task_context: TaskCallbackContext, patch_name_and_version_hash: ?u64) EnqueuePackageForDownloadError!void {
         const task_id = Task.Id.forNPMPackage(name, version);
-        if (mgr.network_dedupe_map.get(task_id)) |entry| {
+        if (mgr.network_dedupe_map.getPtr(task_id)) |entry| {
             _ = &entry;
             if (entry.failed) {
-                return error.AlreadyFailed;
+                if (((!mgr.options.runtime_auto_install) or (entry.failed_turn_id == mgr.currentTurnId()))) {
+                    return error.AlreadyFailed;
+                }
             }
         }
         var task_queue = try mgr.task_queue.getOrPut(mgr.allocator, task_id);
@@ -335,7 +341,8 @@ pub fn enqueuePackageForDownload(mgr: *PackageManager, name: []const u8, depende
             return;
         }
         const is_required = mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired();
-        if (try mgr.generateNetworkTaskForTarball(task_id, url, is_required, dependency_id, mgr.lockfile.packages.get(package_id), patch_name_and_version_hash, .allow_authorization)) |task| {
+        if ((blk_catch_12: { break :blk_catch_12 ((mgr.generateNetworkTaskForTarball(task_id, url, is_required, dependency_id, mgr.lockfile.packages.get(package_id), patch_name_and_version_hash, .allow_authorization)) catch |e| { _ = &e; _ = mgr.task_queue.remove(task_id);
+        return e; }); })) |task| {
             _ = &task;
             _ = task.schedule((&mgr.network_tarball_batch));
             if ((mgr.network_tarball_batch.len > 0)) {
@@ -379,7 +386,7 @@ pub fn enqueueDependencyToRoot(mgr: *PackageManager, name: []const u8, version: 
 }));
         if ((mgr.lockfile.buffers.resolutions.items[@as(usize, @intCast(dep_id))] == invalid_package_id)) {
             const dependency = mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
-            if (mgr.enqueueDependencyWithMainAndSuccessFn(dep_id, (&dependency), invalid_package_id, false, assignRootResolution, failRootResolution)) |_| {} else |e| { _ = &e; return .{ .failure = e }; }
+            if (mgr.enqueueDependencyWithMainAndSuccessFn(dep_id, (&dependency), invalid_package_id, true, assignRootResolution, failRootResolution)) |_| {} else |e| { _ = &e; return .{ .failure = e }; }
         }
         _ = mgr.drainDependencyList();
         var resolution_id = mgr.lockfile.buffers.resolutions.items[@as(usize, @intCast(dep_id))];
@@ -405,6 +412,25 @@ pub fn enqueueDependencyToRoot(mgr: *PackageManager, name: []const u8, version: 
             return .not_found;
         }
         return .{ .resolution = .{ .resolution = mgr.lockfile.packages.items(.resolution)[@as(usize, @intCast(resolution_id))], .package_id = resolution_id } };
+}
+
+pub fn waitForPendingTasks(mgr: *PackageManager) !void {
+        if ((mgr.pendingTaskCount() > 0)) {
+            if (mgr.options.log_level.showProgress()) {
+                _ = mgr.startProgressBarIfNone();
+            }
+            var closure = EnqueueClosure{ .manager = mgr, .log = mgr.log };
+            _ = &closure;
+            _ = mgr.sleepUntil((&closure), (&EnqueueClosure.isDone));
+            if (mgr.options.log_level.showProgress()) {
+                _ = mgr.endProgressBar();
+                _ = Output.flush();
+            }
+            if (closure.e) |e| {
+                _ = &e;
+                return e;
+            }
+        }
 }
 
 pub fn enqueueNetworkTask(client: *PackageManager, task: *NetworkTask) void {
@@ -473,24 +499,36 @@ else => dependency.name_hash,
                 }
             }
         }
+        if (((mgr.options.runtime_auto_install and dependency.behavior.isPeer()) and (mgr.lockfile.packages.len > 0))) {
+            const root_deps = mgr.lockfile.packages.items(.dependencies)[0].get(mgr.lockfile.buffers.dependencies.items);
+            for (cp_iter_slice(root_deps)) |root_dep| {
+                _ = &root_dep;
+                if (((root_dep.name_hash == name_hash) and (root_dep.version.tag != .uninitialized))) {
+                    version_was_replaced = true;
+                    break :version root_dep.version;
+                }
+            }
+        }
         if (((!dependency.behavior.isWorkspace()) and ((dependency.version.tag != .npm) or (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)))) {
             if (mgr.lockfile.overrides.get(name_hash)) |new_override| {
                 _ = &new_override;
-                _ = debug("override: {s} -> {s}", .{ mgr.lockfile.str((&dependency.version.literal)), mgr.lockfile.str((&new_override.literal)) });
-                const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
-                name = name_pair[0];
-                name_hash = name_pair[1];
-                version_was_replaced = true;
-                if ((new_override.tag == .catalog)) {
-                    if (mgr.lockfile.catalogs.get(mgr.lockfile, (if (@typeInfo(@TypeOf(new_override)) == .@"enum") @intFromEnum(new_override) else new_override.value).catalog, name)) |catalog_dep| {
-                        _ = &catalog_dep;
-                        const name_pair2 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
-                        name = name_pair2[0];
-                        name_hash = name_pair2[1];
-                        break :version catalog_dep.version;
+                if ((!(mgr.options.runtime_auto_install and ((new_override.tag == .folder) or (new_override.tag == .symlink))))) {
+                    _ = debug("override: {s} -> {s}", .{ mgr.lockfile.str((&dependency.version.literal)), mgr.lockfile.str((&new_override.literal)) });
+                    const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
+                    name = name_pair[0];
+                    name_hash = name_pair[1];
+                    version_was_replaced = true;
+                    if ((new_override.tag == .catalog)) {
+                        if (mgr.lockfile.catalogs.get(mgr.lockfile, (if (@typeInfo(@TypeOf(new_override)) == .@"enum") @intFromEnum(new_override) else new_override.value).catalog, name)) |catalog_dep| {
+                            _ = &catalog_dep;
+                            const name_pair2 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
+                            name = name_pair2[0];
+                            name_hash = name_pair2[1];
+                            break :version catalog_dep.version;
+                        }
                     }
+                    break :version new_override;
                 }
-                break :version new_override;
             }
             if ((dependency.version.tag == .catalog)) {
                 if (mgr.lockfile.catalogs.get(mgr.lockfile, (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).catalog, name)) |catalog_dep| {
@@ -524,7 +562,7 @@ else => dependency.name_hash,
                 var resolve_result_ = getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn);
                 _ = &resolve_result_;
                 retry_with_new_resolve_result: while (true) {
-                    const resolve_result = (blk_catch_18: { break :blk_catch_18 ((resolve_result_) catch |e| { _ = &e; if ((e == error.DistTagNotFound)) {
+                    const resolve_result = (blk_catch_20: { break :blk_catch_20 ((resolve_result_) catch |e| { _ = &e; if ((e == error.DistTagNotFound)) {
                         if (dependency.behavior.isRequired()) {
                             if (failFn) |fail| {
                                 _ = &fail;
@@ -668,7 +706,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                                                         if (((!loaded_manifest.?.shouldExcludeFromAgeFilter(mgr.options.minimum_release_age_excludes)) and Npm.PackageManifest.isPackageVersionTooRecent(find_result.package, min_age_ms))) {
                                                             const package_name = mgr.lockfile.str((&name));
                                                             const min_age_seconds = (min_age_ms / std.time.ms_per_s);
-                                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Version \"{s}@{f}\" was published within minimum release age of {d} seconds", .{ package_name, find_result.version.fmt(mgr.lockfile.buffers.string_bytes.items), min_age_seconds })) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Version \"{s}@{f}\" was published within minimum release age of {d} seconds", .{ package_name, find_result.version.fmt(mgr.lockfile.buffers.string_bytes.items), min_age_seconds })) |_| {} else |__ce_28| { _ = &__ce_28;  }
                                                             return;
                                                         }
                                                     }
@@ -680,7 +718,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                                                     }
                                                 }
                                             }
-                                            if ((mgr.options.enable.manifest_cache_control and (!expired))) {
+                                            if (((mgr.options.enable.manifest_cache_control or mgr.options.enable.prefer_offline) and (!expired))) {
                                                 _ = mgr.network_dedupe_map.remove(task_id);
                                                 continue :retry_from_manifests_ptr;
                                             }
@@ -854,7 +892,7 @@ if ((dependency_tag == .symlink)) {
                 return;
             }
         }
-        const _result = (blk_catch_32: { break :blk_catch_32 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_32 @as(?ResolvedPackageResult, brk: {
+        const _result = (blk_catch_34: { break :blk_catch_34 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_34 @as(?ResolvedPackageResult, brk: {
         if ((e == error.MissingPackageJSON)) {
             break :brk @as(?ResolvedPackageResult, null);
         }
@@ -1287,7 +1325,7 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         _ = successFn(mgr, dependency_id, package.@"meta".id);
         }
         const placed = behavior.isPlaced(mgr.options.local_package_features);
-        const unplaced = ((!mgr.options.runtime_auto_install) and (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
+        const unplaced = (if (mgr.options.runtime_auto_install) (behavior.isBundled() or mgr.lockfile.isInUnplacedSubtree(dependency_id)) else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
         if (unplaced) {
             _ = mgr.lockfile.markUnplacedSubtree(package.dependencies);
         }
@@ -1380,8 +1418,8 @@ if ((version.tag == .npm)) {
                     {
                         var dep_i: i32 = 0;
                         _ = &dep_i;
-                        const __end_4 = root_dependencies.len;
-                        while (dep_i < __end_4) : (dep_i += 1) {
+                        const __end_5 = root_dependencies.len;
+                        while (dep_i < __end_5) : (dep_i += 1) {
                             const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                             const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                             if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1395,11 +1433,32 @@ if ((version.tag == .npm)) {
         }
         const name_str = mgr.lockfile.str((&name));
         const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse { return null; });
-        const version_result: Npm.PackageManifest.FindVersionResult = (switch (version.tag) {
+        const patched_find_result: ?Npm.PackageManifest.FindResult = (if (((version.tag == .npm) and (mgr.lockfile.patched_dependencies.entries.len > 0))) brk: {
+        const releases = manifest.pkg.releases.keys.get(manifest.versions);
+        var ri = releases.len;
+        _ = &ri;
+        while ((ri > 0)) : (ri = (ri - 1)) {
+            const rel_ver = releases[@as(usize, @intCast((ri - 1)))];
+            if ((if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.satisfies(rel_ver, mgr.lockfile.buffers.string_bytes.items, manifest.string_buf)) {
+                var sfb = std.heap.stackFallback(1024, mgr.allocator);
+                _ = &sfb;
+                const sfb_alloc = sfb.get();
+                const nv = (blk_catch_57: { break :blk_catch_57 ((std.fmt.allocPrint(sfb_alloc, "{s}@{f}", .{ name_str, rel_ver.fmt(manifest.string_buf) })) catch |__ce_57| { _ = &__ce_57; break :brk null; }); });
+                defer {
+                _ = sfb_alloc.free(nv);
+                }
+                if (mgr.lockfile.patched_dependencies.contains(String.Builder.stringHash(nv))) {
+                    break :brk Npm.PackageManifest.FindResult{ .version = rel_ver, .package = (&manifest.pkg.releases.values.get(manifest.package_versions)[@as(usize, @intCast((ri - 1)))]) };
+                }
+            }
+        }
+        break :brk null;
+} else null);
+        const version_result: Npm.PackageManifest.FindVersionResult = (if (patched_find_result) |pfr| Npm.PackageManifest.FindVersionResult{ .found = pfr } else (switch (version.tag) {
 .dist_tag => manifest.findByDistTagWithFilter(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag)), mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
 .npm => manifest.findBestVersionWithFilter((if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version, mgr.lockfile.buffers.string_bytes.items, mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
 else => unreachable,
-});
+}));
         const maybe_find_result: ?Npm.PackageManifest.FindResult = (switch (version_result) {
 .found => |result| result,
 .found_with_filter => |filtered| blk: {
@@ -1443,8 +1502,8 @@ return error.TooRecentVersion;
                         {
                             var dep_i: i32 = 0;
                             _ = &dep_i;
-                            const __end_5 = root_dependencies.len;
-                            while (dep_i < __end_5) : (dep_i += 1) {
+                            const __end_6 = root_dependencies.len;
+                            while (dep_i < __end_6) : (dep_i += 1) {
                                 const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                 const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                 if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1541,7 +1600,8 @@ _ = successFn(mgr, dependency_id, package_id);
 }
 },
 .symlink => {
-const res = FolderResolution.getOrPut(.{ .global = mgr.globalLinkDirPath() }, version, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)), mgr);
+const global_link_dir_path = (blk_catch_58: { break :blk_catch_58 ((mgr.tryGlobalLinkDirPath()) catch |__ce_58| { _ = &__ce_58; return error.DirectoryUnavailable; }); });
+        const res = FolderResolution.getOrPut(.{ .global = global_link_dir_path }, version, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)), mgr);
         switch (res) {
 .err => |e| {
 return e;

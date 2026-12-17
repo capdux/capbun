@@ -230,7 +230,7 @@ pub fn runTasks(
                 if (task.response.fail != null || task.response.metadata == null || task.response.metadata.?.response.status_code > 499) {
                     const e = task.response.fail ?? error.HTTPError;
 
-                    if (task.retried < manager.options.max_retry_count) {
+                    if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
                         armRetry(manager, e);
                         manager.enqueueNetworkTask(task);
@@ -252,6 +252,7 @@ pub fn runTasks(
                 if (task.response.metadata == null || task.response.fail != null) {
                     // Handle non-retry-able errors.
                     const e = task.response.fail ?? error.HTTPError;
+                    markNetworkTaskFailed(manager, task.task_id);
 
                     if ((@TypeOf(callbacks.onPackageManifestError) != void && @TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{}))) {
                         callbacks.onPackageManifestError(
@@ -282,6 +283,7 @@ pub fn runTasks(
 
                         failUpdateRequests(manager, task.task_id, name.slice(), null);
                     }
+                    clearTaskQueueEntry(manager, task.task_id);
 
                     continue;
                 }
@@ -290,6 +292,17 @@ pub fn runTasks(
                 const response = metadata.response;
 
                 if (response.status_code > 399) {
+                    if (response.status_code == 404) {
+                        const max_age = manifestNotFoundMaxAge(response.headers.list);
+                        if (max_age > 0) {
+                            const now = @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp())))));
+                            markNetworkTaskNotFound(manager, task.task_id, now +| max_age);
+                        } else {
+                            markNetworkTaskFailed(manager, task.task_id);
+                        }
+                    } else {
+                        markNetworkTaskFailed(manager, task.task_id);
+                    }
                     if ((@TypeOf(callbacks.onPackageManifestError) != void && @TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{}))) {
                         const e: PackageManifestError = switch (response.status_code) {
                             400 => error.PackageManifestHTTP400,
@@ -307,6 +320,7 @@ pub fn runTasks(
                             e,
                             task.url_buf,
                         );
+                        clearTaskQueueEntry(manager, task.task_id);
 
                         continue;
                     }
@@ -329,6 +343,7 @@ pub fn runTasks(
                         ) catch oom_err => bun.handleOom(oom_err);
                     }
                     failUpdateRequests(manager, task.task_id, name.slice(), null);
+                    clearTaskQueueEntry(manager, task.task_id);
 
                     continue;
                 }
@@ -360,12 +375,16 @@ pub fn runTasks(
                         }
 
                         if (manager.options.enable.manifest_cache) {
-                            Npm.PackageManifest.Serializer.saveAsync(
-                                &entry.value_ptr.manifest,
-                                manager.scopeForPackageName(name.slice()),
-                                manager.getTemporaryDirectory().handle,
-                                manager.getCacheDirectory(),
-                            );
+                            if (tmp_dir := manager.tryGetTemporaryDirectory() catch null) {
+                                if (cache_dir := manager.tryGetCacheDirectory() catch null) {
+                                    Npm.PackageManifest.Serializer.saveAsync(
+                                        &entry.value_ptr.manifest,
+                                        manager.scopeForPackageName(name.slice()),
+                                        tmp_dir.handle,
+                                        cache_dir,
+                                    );
+                                }
+                            }
                         }
 
                         // A task that `populateManifestCache` started has no entry.
@@ -408,7 +427,7 @@ pub fn runTasks(
                 if (task.response.fail != null || task.response.metadata == null || task.response.metadata.?.response.status_code > 499) {
                     const e = task.response.fail ?? error.TarballFailedToDownload;
 
-                    if (task.retried < manager.options.max_retry_count) {
+                    if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
                         armRetry(manager, e);
                         // Streaming never committed (asserted above), so
@@ -461,6 +480,12 @@ pub fn runTasks(
                     // warnings to errors on the void-callback fallback below.
                     const is_required = manager.isNetworkTaskRequired(task.task_id);
                     markNetworkTaskFailed(manager, task.task_id);
+                    if (manager.options.runtime_auto_install && extract.dependency_id < manager.lockfile.buffers.resolutions.items.len) {
+                        const failed_pkg_id = manager.lockfile.buffers.resolutions.items[extract.dependency_id];
+                        if (failed_pkg_id != invalid_package_id && manager.getPreinstallState(failed_pkg_id) == .extracting) {
+                            manager.setPreinstallState(failed_pkg_id, manager.lockfile, .extract);
+                        }
+                    }
 
                     if ((@TypeOf(callbacks.onPackageDownloadError) != void && @TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{}))) {
                         if (Ctx == *Store.Installer) {
@@ -535,6 +560,12 @@ pub fn runTasks(
                     // map and returns `true` when the entry is gone.
                     const is_required = manager.isNetworkTaskRequired(task.task_id);
                     markNetworkTaskFailed(manager, task.task_id);
+                    if (manager.options.runtime_auto_install && extract.dependency_id < manager.lockfile.buffers.resolutions.items.len) {
+                        const failed_pkg_id = manager.lockfile.buffers.resolutions.items[extract.dependency_id];
+                        if (failed_pkg_id != invalid_package_id && manager.getPreinstallState(failed_pkg_id) == .extracting) {
+                            manager.setPreinstallState(failed_pkg_id, manager.lockfile, .extract);
+                        }
+                    }
 
                     if ((@TypeOf(callbacks.onPackageDownloadError) != void && @TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{}))) {
                         const e = switch (response.status_code) {
@@ -657,6 +688,7 @@ pub fn runTasks(
                 if (task.status == .fail) {
                     const name = task.request.package_manifest.name;
                     const e = task.err ?? error.Failed;
+                    markNetworkTaskFailed(manager, task.id);
 
                     if ((@TypeOf(callbacks.onPackageManifestError) != void && @TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{}))) {
                         callbacks.onPackageManifestError(
@@ -677,6 +709,7 @@ pub fn runTasks(
                             },
                         ) catch oom_err => bun.handleOom(oom_err);
                     }
+                    clearTaskQueueEntry(manager, task.id);
 
                     continue;
                 }
@@ -727,6 +760,9 @@ pub fn runTasks(
                     // is covered too. `network_dedupe_map.remove` is a no-op for
                     // `local_tarball` tasks (they never populate the map).
                     markNetworkTaskFailed(manager, task.id);
+                    if (manager.options.runtime_auto_install && package_id != invalid_package_id && manager.getPreinstallState(package_id) == .extracting) {
+                        manager.setPreinstallState(package_id, manager.lockfile, .extract);
+                    }
 
                     if ((@TypeOf(callbacks.onPackageDownloadError) != void && @TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{}))) {
                         const fail_url = switch (task.tag) {
@@ -1243,22 +1279,69 @@ pub fn allocGitHubURL(client: *const PackageManager, repository: *const Reposito
     ) catch unreachable;
 }
 
+fn clearTaskQueueEntry(manager: *PackageManager, task_id: Task.Id) {
+    if (removed := manager.task_queue.fetchRemove(task_id)) {
+        let list = removed.value;
+        list.deinit(manager.allocator);
+    }
+}
+
+fn manifestNotFoundMaxAge(headers: []const bun.picohttp.Header): u32 {
+    for (header of headers) {
+        if (strings.eqlCaseInsensitiveASCIIICheckLength(header.name, "cache-control")) {
+            let iter = std.mem.splitScalar(u8, header.value, ',');
+            while (part := iter.next()) {
+                const trimmed = std.mem.trim(u8, part, " \t");
+                if (strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-cache") ||
+                    strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-store"))
+                {
+                    return 0;
+                }
+                if (trimmed.len > "max-age=".len && strings.eqlCaseInsensitiveASCIIICheckLength(trimmed[0.."max-age=".len], "max-age=")) {
+                    const val = std.mem.trim(u8, trimmed["max-age=".len..], " \t");
+                    return std.fmt.parseInt(u32, val, 10) catch 0;
+                }
+            }
+        }
+    }
+    return 300;
+}
+
 pub fn hasCreatedNetworkTask(client: *PackageManager, task_id: Task.Id, is_required: bool): bool {
     const gpe = bun.handleOom(client.network_dedupe_map.getOrPut(task_id));
 
-    if (gpe.found_existing && gpe.value_ptr.failed) {
-        gpe.value_ptr.failed = false;
-        gpe.value_ptr.is_required = is_required;
-        return false;
+    if (gpe.found_existing) {
+        if (gpe.value_ptr.not_found_expires_at > 0) {
+            const now = @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp())))));
+            if (now < gpe.value_ptr.not_found_expires_at) {
+                gpe.value_ptr.is_required = gpe.value_ptr.is_required || is_required;
+                return true;
+            }
+            gpe.value_ptr.not_found_expires_at = 0;
+            gpe.value_ptr.failed = false;
+            gpe.value_ptr.is_required = is_required;
+            return false;
+        }
+        if (gpe.value_ptr.failed) {
+            if (client.options.runtime_auto_install && gpe.value_ptr.failed_turn_id == client.currentTurnId()) {
+                gpe.value_ptr.is_required = gpe.value_ptr.is_required || is_required;
+                return true;
+            }
+            gpe.value_ptr.failed = false;
+            gpe.value_ptr.is_required = is_required;
+            return false;
+        }
+        gpe.value_ptr.is_required = gpe.value_ptr.is_required || is_required;
+        return true;
     }
 
-    // if there's an existing network task that is optional, we want to make it non-optional if this one would be required
-    gpe.value_ptr.is_required = if (!gpe.found_existing)
-        is_required
-    else
-        gpe.value_ptr.is_required || is_required;
-
-    return gpe.found_existing;
+    gpe.value_ptr.* = {
+        is_required: is_required,
+        failed: false,
+        failed_turn_id: 0,
+        not_found_expires_at: 0,
+    };
+    return false;
 }
 
 pub fn isNetworkTaskRequired(client: *const PackageManager, task_id: Task.Id): bool {
@@ -1268,6 +1351,16 @@ pub fn isNetworkTaskRequired(client: *const PackageManager, task_id: Task.Id): b
 pub fn markNetworkTaskFailed(client: *PackageManager, task_id: Task.Id) {
     if (entry := client.network_dedupe_map.getPtr(task_id)) {
         entry.failed = true;
+        entry.failed_turn_id = client.currentTurnId();
+        entry.not_found_expires_at = 0;
+    }
+}
+
+pub fn markNetworkTaskNotFound(client: *PackageManager, task_id: Task.Id, expires_at: u32) {
+    if (entry := client.network_dedupe_map.getPtr(task_id)) {
+        entry.failed = false;
+        entry.failed_turn_id = 0;
+        entry.not_found_expires_at = expires_at;
     }
 }
 
@@ -1299,6 +1392,19 @@ pub fn generateNetworkTaskForTarball(
         }
         return null;
     }
+
+    const cache_dir = client.tryGetCacheDirectory() catch {
+        if (client.options.runtime_auto_install) {
+            return error.DirectoryUnavailable;
+        }
+        return null;
+    };
+    const temp_dir = client.tryGetTemporaryDirectory() catch {
+        if (client.options.runtime_auto_install) {
+            return error.DirectoryUnavailable;
+        }
+        return null;
+    };
 
     if (client.hasCreatedNetworkTask(task_id, is_required)) {
         return null;
@@ -1337,8 +1443,8 @@ pub fn generateNetworkTaskForTarball(
                 FileSystem.FilenameStore.instance,
             ) catch oom_err => bun.handleOom(oom_err),
             resolution: package.resolution,
-            cache_dir: client.getCacheDirectory(),
-            temp_dir: client.getTemporaryDirectory().handle,
+            cache_dir: cache_dir,
+            temp_dir: temp_dir.handle,
             dependency_id: dependency_id,
             integrity: package.@"meta".integrity,
             url: strings.StringOrTinyString.initAppendIfNeeded(

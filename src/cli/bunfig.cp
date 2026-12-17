@@ -771,7 +771,17 @@ pub struct BunfigParser {
                             }
 
                             if (value := cache.asString(allocator)) {
-                                install.cache_directory = value;
+                                if (!std.fs.path.isAbsolute(value)) {
+                                    if (dir := std.fs.path.dirname(_.source.path.text)) {
+                                        let cache_buf: bun.PathBuffer = undefined;
+                                        const parts: [1]string = [value];
+                                        install.cache_directory = allocator.dupe(u8, bun.path.joinAbsStringBuf(dir, &cache_buf, &parts, .auto))?;
+                                    } else {
+                                        install.cache_directory = value;
+                                    }
+                                } else {
+                                    install.cache_directory = value;
+                                }
                                 break :load;
                             }
 
@@ -790,7 +800,17 @@ pub struct BunfigParser {
 
                                 if (directory := cache.get("dir")) {
                                     if (value := directory.asString(allocator)) {
-                                        install.cache_directory = value;
+                                        if (!std.fs.path.isAbsolute(value)) {
+                                            if (dir := std.fs.path.dirname(_.source.path.text)) {
+                                                let cache_buf: bun.PathBuffer = undefined;
+                                                const parts: [1]string = [value];
+                                                install.cache_directory = allocator.dupe(u8, bun.path.joinAbsStringBuf(dir, &cache_buf, &parts, .auto))?;
+                                            } else {
+                                                install.cache_directory = value;
+                                            }
+                                        } else {
+                                            install.cache_directory = value;
+                                        }
                                     }
                                 }
                             }

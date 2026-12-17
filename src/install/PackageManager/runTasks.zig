@@ -56,6 +56,7 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
     if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
     if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
     if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
@@ -77,7 +78,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub fn DeinitGuard(comptime T: type) type {
@@ -299,7 +300,7 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
             }
             if ((((task.response.fail != null) or (task.response.metadata == null)) or (task.response.metadata.?.response.status_code > 499))) {
                 const e = ((task.response.fail) orelse (error.HTTPError));
-                if ((task.retried < manager.options.max_retry_count)) {
+                if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
                     _ = armRetry(manager, e);
                     _ = manager.enqueueNetworkTask(task);
@@ -311,6 +312,7 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
             }
             if (((task.response.metadata == null) or (task.response.fail != null))) {
                 const e = ((task.response.fail) orelse (error.HTTPError));
+                _ = markNetworkTaskFailed(manager, task.task_id);
                 if (((@TypeOf(callbacks.onPackageManifestError) != void) and (@TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{})))) {
                     _ = callbacks.onPackageManifestError(extract_ctx, name.slice(), e, task.url_buf);
                 } else {
@@ -322,11 +324,23 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                     }
                     _ = failUpdateRequests(manager, task.task_id, name.slice(), null);
                 }
+                _ = clearTaskQueueEntry(manager, task.task_id);
                 continue;
             }
             const metadata = task.response.metadata.?;
             const response = metadata.response;
             if ((response.status_code > 399)) {
+                if ((response.status_code == 404)) {
+                    const max_age = manifestNotFoundMaxAge(response.headers.list);
+                    if ((max_age > 0)) {
+                        const now = @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp())))));
+                        _ = markNetworkTaskNotFound(manager, task.task_id, (now +| max_age));
+                    } else {
+                        _ = markNetworkTaskFailed(manager, task.task_id);
+                    }
+                } else {
+                    _ = markNetworkTaskFailed(manager, task.task_id);
+                }
                 if (((@TypeOf(callbacks.onPackageManifestError) != void) and (@TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{})))) {
                     const e: PackageManifestError = (switch (response.status_code) {
 400 => error.PackageManifestHTTP400,
@@ -338,6 +352,7 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
 else => error.PackageManifestHTTP5xx,
 });
                     _ = callbacks.onPackageManifestError(extract_ctx, name.slice(), e, task.url_buf);
+                    _ = clearTaskQueueEntry(manager, task.task_id);
                     continue;
                 }
                 if (manager.isNetworkTaskRequired(task.task_id)) {
@@ -346,6 +361,7 @@ else => error.PackageManifestHTTP5xx,
                     if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow><b>GET<r><yellow> {f}<d> - {d}<r>", .{ bun.fmt.forTerminal(metadata.url), response.status_code })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 _ = failUpdateRequests(manager, task.task_id, name.slice(), null);
+                _ = clearTaskQueueEntry(manager, task.task_id);
                 continue;
             }
             if (log_level.isVerbose()) {
@@ -370,7 +386,13 @@ else => error.PackageManifestHTTP5xx,
                         _ = unreachable;
                     }
                     if (manager.options.enable.manifest_cache) {
-                        _ = Npm.PackageManifest.Serializer.saveAsync((&entry.value_ptr.manifest), manager.scopeForPackageName(name.slice()), manager.getTemporaryDirectory().handle, manager.getCacheDirectory());
+                        if (((manager.tryGetTemporaryDirectory()) catch null)) |tmp_dir| {
+                            _ = &tmp_dir;
+                            if (((manager.tryGetCacheDirectory()) catch null)) |cache_dir| {
+                                _ = &cache_dir;
+                                _ = Npm.PackageManifest.Serializer.saveAsync((&entry.value_ptr.manifest), manager.scopeForPackageName(name.slice()), tmp_dir.handle, cache_dir);
+                            }
+                        }
                     }
                     if (manager.task_queue.getEntry(task.task_id)) |dependency_list_entry| {
                         _ = &dependency_list_entry;
@@ -395,7 +417,7 @@ _ = bun.debugAssert((!task.streaming_committed));
             }
             if ((((task.response.fail != null) or (task.response.metadata == null)) or (task.response.metadata.?.response.status_code > 499))) {
                 const e = ((task.response.fail) orelse (error.TarballFailedToDownload));
-                if ((task.retried < manager.options.max_retry_count)) {
+                if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
                     _ = armRetry(manager, e);
                     _ = task.resetStreamingForRetry();
@@ -411,6 +433,12 @@ _ = bun.debugAssert((!task.streaming_committed));
                 const e = ((task.response.fail) orelse (error.TarballFailedToDownload));
                 const is_required = manager.isNetworkTaskRequired(task.task_id);
                 _ = markNetworkTaskFailed(manager, task.task_id);
+                if ((manager.options.runtime_auto_install and (extract.dependency_id < manager.lockfile.buffers.resolutions.items.len))) {
+                    const failed_pkg_id = manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(extract.dependency_id))];
+                    if (((failed_pkg_id != invalid_package_id) and (manager.getPreinstallState(failed_pkg_id) == .extracting))) {
+                        _ = manager.setPreinstallState(failed_pkg_id, manager.lockfile, .extract);
+                    }
+                }
                 if (((@TypeOf(callbacks.onPackageDownloadError) != void) and (@TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{})))) {
                     if ((Ctx == *Store.Installer)) {
                         _ = callbacks.onPackageDownloadError(extract_ctx, task.task_id, (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), (&extract.resolution), e, task.url_buf);
@@ -440,6 +468,12 @@ _ = bun.debugAssert((!task.streaming_committed));
             if ((response.status_code > 399)) {
                 const is_required = manager.isNetworkTaskRequired(task.task_id);
                 _ = markNetworkTaskFailed(manager, task.task_id);
+                if ((manager.options.runtime_auto_install and (extract.dependency_id < manager.lockfile.buffers.resolutions.items.len))) {
+                    const failed_pkg_id = manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(extract.dependency_id))];
+                    if (((failed_pkg_id != invalid_package_id) and (manager.getPreinstallState(failed_pkg_id) == .extracting))) {
+                        _ = manager.setPreinstallState(failed_pkg_id, manager.lockfile, .extract);
+                    }
+                }
                 if (((@TypeOf(callbacks.onPackageDownloadError) != void) and (@TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{})))) {
                     const e = (switch (response.status_code) {
 400 => error.TarballHTTP400,
@@ -513,7 +547,7 @@ _ = unreachable;
                 }
                 }
                 if ((clone_output.len > 0)) {
-                    if (Output.errorWriter().print("{f}", .{ bun.fmt.redacted(bun.fmt.escapeControlCharsMultiline(clone_output)) })) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                    if (Output.errorWriter().print("{f}", .{ bun.fmt.redacted(bun.fmt.escapeControlCharsMultiline(clone_output)) })) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 }
             }
             if ((task.log.msgs.items.len > 0)) {
@@ -532,11 +566,13 @@ var _net_guard = PutBackGuard(@TypeOf(manager.preallocated_network_tasks), @Type
             if ((task.status == .fail)) {
                 const name = (if (@typeInfo(@TypeOf(task.request.package_manifest)) == .@"enum" or @typeInfo(@TypeOf(task.request.package_manifest)) == .@"union") @tagName(task.request.package_manifest) else task.request.package_manifest.name);
                 const e = ((task.err) orelse (error.Failed));
+                _ = markNetworkTaskFailed(manager, task.id);
                 if (((@TypeOf(callbacks.onPackageManifestError) != void) and (@TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{})))) {
                     _ = callbacks.onPackageManifestError(extract_ctx, name.slice(), e, task.request.package_manifest.network.url_buf);
                 } else {
                     if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} parsing package manifest for <b>{s}<r>", .{ @errorName(e), name.slice() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
+                _ = clearTaskQueueEntry(manager, task.id);
                 continue;
             }
             const manifest = (&task.data.package_manifest);
@@ -572,6 +608,9 @@ else => unreachable,
             if ((task.status == .fail)) {
                 const e = ((task.err) orelse (error.TarballFailedToExtract));
                 _ = markNetworkTaskFailed(manager, task.id);
+                if (((manager.options.runtime_auto_install and (package_id != invalid_package_id)) and (manager.getPreinstallState(package_id) == .extracting))) {
+                    _ = manager.setPreinstallState(package_id, manager.lockfile, .extract);
+                }
                 if (((@TypeOf(callbacks.onPackageDownloadError) != void) and (@TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{})))) {
                     const fail_url = (switch (task.tag) {
 .extract => task.request.extract.network.url_buf,
@@ -898,7 +937,7 @@ pub fn doFlushDependencyQueue(client: *PackageManager) void {
             const end = (dependencies_list.off + dependencies_list.len);
             while ((i < end)) : (i = (i + 1)) {
                 const dependency = lockfile.buffers.dependencies.items[@as(usize, @intCast(i))];
-                if (client.enqueueDependencyWithMain(i, (&dependency), lockfile.buffers.resolutions.items[@as(usize, @intCast(i))], false)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                if (client.enqueueDependencyWithMain(i, (&dependency), lockfile.buffers.resolutions.items[@as(usize, @intCast(i))], false)) |_| {} else |__ce_23| { _ = &__ce_23;  }
             }
         }
         _ = client.flushNetworkQueue();
@@ -961,15 +1000,64 @@ pub fn allocGitHubURL(client: *const PackageManager, repository: *const Reposito
         return ((std.fmt.allocPrint(client.allocator, "{s}/repos/{s}/{s}{s}tarball/{s}", .{ strings.withoutTrailingSlash(github_api_url), owner, repo, (if ((repo.len > 0)) "/" else ""), committish })) catch unreachable);
 }
 
+pub fn clearTaskQueueEntry(manager: *PackageManager, task_id: Task.Id) void {
+        if (manager.task_queue.fetchRemove(task_id)) |removed| {
+            _ = &removed;
+            var list = (if (@typeInfo(@TypeOf(removed)) == .@"enum") @intFromEnum(removed) else removed.value);
+            _ = &list;
+            _ = list.deinit(manager.allocator);
+        }
+}
+
+pub fn manifestNotFoundMaxAge(headers: []const bun.picohttp.Header) u32 {
+        for (cp_iter_slice(headers)) |header| {
+            _ = &header;
+            if (strings.eqlCaseInsensitiveASCIIICheckLength((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "cache-control")) {
+                var iter = std.mem.splitScalar(u8, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 44);
+                _ = &iter;
+                while (iter.next()) |part| {
+                    const trimmed = std.mem.trim(u8, part, " \t");
+                    if ((strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-cache") or strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-store"))) {
+                        return 0;
+                    }
+                    if (((trimmed.len > "max-age=".len) and strings.eqlCaseInsensitiveASCIIICheckLength(trimmed[0.."max-age=".len], "max-age="))) {
+                        const val = std.mem.trim(u8, trimmed["max-age=".len..], " \t");
+                        return (blk_catch_25: { break :blk_catch_25 ((std.fmt.parseInt(u32, val, 10)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 0; }); });
+                    }
+                }
+            }
+        }
+        return 300;
+}
+
 pub fn hasCreatedNetworkTask(client: *PackageManager, task_id: Task.Id, is_required: bool) bool {
         const gpe = bun.handleOom(client.network_dedupe_map.getOrPut(task_id));
-        if ((gpe.found_existing and gpe.value_ptr.failed)) {
-            gpe.value_ptr.failed = false;
-            gpe.value_ptr.is_required = is_required;
-            return false;
+        if (gpe.found_existing) {
+            if ((gpe.value_ptr.not_found_expires_at > 0)) {
+                const now = @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp())))));
+                if ((now < gpe.value_ptr.not_found_expires_at)) {
+                    gpe.value_ptr.is_required = (gpe.value_ptr.is_required or is_required);
+                    return true;
+                }
+                gpe.value_ptr.not_found_expires_at = 0;
+                gpe.value_ptr.failed = false;
+                gpe.value_ptr.is_required = is_required;
+                return false;
+            }
+            if (gpe.value_ptr.failed) {
+                if ((client.options.runtime_auto_install and (gpe.value_ptr.failed_turn_id == client.currentTurnId()))) {
+                    gpe.value_ptr.is_required = (gpe.value_ptr.is_required or is_required);
+                    return true;
+                }
+                gpe.value_ptr.failed = false;
+                gpe.value_ptr.is_required = is_required;
+                return false;
+            }
+            gpe.value_ptr.is_required = (gpe.value_ptr.is_required or is_required);
+            return true;
         }
-        gpe.value_ptr.is_required = (if ((!gpe.found_existing)) is_required else (gpe.value_ptr.is_required or is_required));
-        return gpe.found_existing;
+        gpe.value_ptr.* = .{ .is_required = is_required, .failed = false, .failed_turn_id = 0, .not_found_expires_at = 0 };
+        return false;
 }
 
 pub fn isNetworkTaskRequired(client: *const PackageManager, task_id: Task.Id) bool {
@@ -980,6 +1068,17 @@ pub fn markNetworkTaskFailed(client: *PackageManager, task_id: Task.Id) void {
         if (client.network_dedupe_map.getPtr(task_id)) |entry| {
             _ = &entry;
             entry.failed = true;
+            entry.failed_turn_id = client.currentTurnId();
+            entry.not_found_expires_at = 0;
+        }
+}
+
+pub fn markNetworkTaskNotFound(client: *PackageManager, task_id: Task.Id, expires_at: u32) void {
+        if (client.network_dedupe_map.getPtr(task_id)) |entry| {
+            _ = &entry;
+            entry.failed = false;
+            entry.failed_turn_id = 0;
+            entry.not_found_expires_at = expires_at;
         }
 }
 
@@ -996,6 +1095,14 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
             }
             return null;
         }
+        const cache_dir = (blk_catch_27: { break :blk_catch_27 ((client.tryGetCacheDirectory()) catch |__ce_27| { _ = &__ce_27; if (client.options.runtime_auto_install) {
+            return error.DirectoryUnavailable;
+        }
+        return null; }); });
+        const temp_dir = (blk_catch_28: { break :blk_catch_28 ((client.tryGetTemporaryDirectory()) catch |__ce_28| { _ = &__ce_28; if (client.options.runtime_auto_install) {
+            return error.DirectoryUnavailable;
+        }
+        return null; }); });
         if (client.hasCreatedNetworkTask(task_id, is_required)) {
             return null;
         }
@@ -1017,7 +1124,7 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
         }
         network_task.* = .{ .task_id = task_id, .callback = undefined, .allocator = client.allocator, .package_manager = client, .apply_patch_task = apply_patch_task };
         const scope = client.scopeForPackageName(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))));
-        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_24: { break :blk_catch_24 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_24 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = client.getCacheDirectory(), .temp_dir = client.getTemporaryDirectory().handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_25: { break :blk_catch_25 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_25 bun.handleOom(oom_err); }); }) }), scope, authorization);
+        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_29: { break :blk_catch_29 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_29 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = cache_dir, .temp_dir = temp_dir.handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_30: { break :blk_catch_30 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_30 bun.handleOom(oom_err); }); }) }), scope, authorization);
         if (ExtractTarball.usesStreamingExtraction()) {
             const extract_task = client.createExtractTaskForStreaming((&network_task.callback.extract), network_task);
             network_task.streaming_extract_task = extract_task;

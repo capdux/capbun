@@ -57,6 +57,7 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
     if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
     if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
     if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
@@ -78,7 +79,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const ini_jsc = @import("../install_jsc/ini_jsc.zig");
@@ -169,6 +170,14 @@ pub fn __cp_deinit(self: *ConfigsGuard) void {
             }
             _ = self.items.deinit();
     }
+};
+
+pub const HostCredential = struct {
+    url: []const u8 = "",
+    token: []const u8 = "",
+    username: []const u8 = "",
+    password: []const u8 = "",
+    auth: []const u8 = "",
 };
 
 pub const _ParserOptions = struct {
@@ -1054,10 +1063,10 @@ pub fn reportLog(log: *bun.logger.Log, npmrc_path: [:0]const u8, diagnostics: Np
     }
 
 pub fn loadNpmrcConfig(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, auto_loaded: bool, npmrc_paths: []const [:0]const u8) void {
-            _ = _Internal.loadNpmrcConfigWithDiagnostics(allocator, install, env, auto_loaded, .print, npmrc_paths);
+            _ = _Internal.loadNpmrcConfigWithDiagnostics(allocator, install, env, auto_loaded, .print, npmrc_paths, null);
     }
 
-pub fn loadNpmrcConfigWithDiagnostics(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, auto_loaded: bool, diagnostics: NpmrcDiagnostics, npmrc_paths: []const [:0]const u8) void {
+pub fn loadNpmrcConfigWithDiagnostics(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, auto_loaded: bool, diagnostics: NpmrcDiagnostics, npmrc_paths: []const [:0]const u8, host_creds: ?*std.array_list.Managed(HostCredential)) void {
             var log = bun.logger.Log.init(allocator);
             _ = &log;
             var _g_log = DeinitGuard(bun.logger.Log){ .ptr = (blk: {
@@ -1087,7 +1096,7 @@ pub fn loadNpmrcConfigWithDiagnostics(allocator: std.mem.Allocator, install: *bu
                 _ = &_g_source;
                 var ___g_source_moved = false; _ = &___g_source_moved;
                 defer if (!___g_source_moved) { ___g_source_moved = true; const __T = @TypeOf(_g_source); if (@typeInfo(__T) == .optional) { if (_g_source) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_source.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_source; _drop_val.__cp_deinit(); } };
-                if (_Internal.loadNpmrc(allocator, install, env, npmrc_path, (&log), source, (&configs))) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                if (_Internal.loadNpmrcImpl(allocator, install, env, npmrc_path, (&log), source, (&configs), host_creds)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     _ = bun.outOfMemory();
                 } }
                 _ = _Internal.reportLog((&log), npmrc_path, diagnostics);
@@ -1095,6 +1104,10 @@ pub fn loadNpmrcConfigWithDiagnostics(allocator: std.mem.Allocator, install: *bu
     }
 
 pub fn loadNpmrc(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, npmrc_path: [:0]const u8, log: *bun.logger.Log, source: *const bun.logger.Source, configs: *std.array_list.Managed(ConfigIterator.Item)) OOM!void {
+            return _Internal.loadNpmrcImpl(allocator, install, env, npmrc_path, log, source, configs, null);
+    }
+
+pub fn loadNpmrcImpl(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, npmrc_path: [:0]const u8, log: *bun.logger.Log, source: *const bun.logger.Source, configs: *std.array_list.Managed(ConfigIterator.Item), host_creds: ?*std.array_list.Managed(HostCredential)) OOM!void {
             var parser = bun.ini.Parser.init(allocator, npmrc_path, source.contents, env);
             _ = &parser;
             var _g_parser = DeinitGuard(bun.ini.Parser){ .ptr = (blk: {
@@ -1420,6 +1433,62 @@ else => {
 
 },
 }
+                    if (host_creds) |hc_list| {
+                        _ = &hc_list;
+                        var item_url_buf: [4096]u8 = undefined;
+                        _ = &item_url_buf;
+                        const item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&item_url_buf));
+                        var target_cred: ?*HostCredential = null;
+                        _ = &target_cred;
+                        {
+                            var hc_idx: i32 = 0;
+                            _ = &hc_idx;
+                            const __end_9 = hc_list.items.len;
+                            while (hc_idx < __end_9) : (hc_idx += 1) {
+                                const existing = (&hc_list.items[@as(usize, @intCast(hc_idx))]);
+                                var ex_url_buf: [4096]u8 = undefined;
+                                _ = &ex_url_buf;
+                                const existing_url = _Internal.parseRegistryUrl(existing.url, (&ex_url_buf));
+                                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.host), bun.strings.withoutTrailingSlash(item_url.host)) and std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.pathname), bun.strings.withoutTrailingSlash(item_url.pathname)))) {
+                                    target_cred = existing;
+                                    break;
+                                }
+                            }
+                        }
+                        if ((target_cred == null)) {
+                            _ = try hc_list.append(HostCredential{ .url = try allocator.dupe(u8, conf_item.registry_url) });
+                            target_cred = (&hc_list.items[@as(usize, @intCast((hc_list.items.len - 1)))]);
+                        }
+                        const tc = target_cred.?;
+                        switch (conf_item.optname) {
+._authToken => {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                            _ = &x;
+                            tc.token = x;
+                        }
+},
+.username => {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                            _ = &x;
+                            tc.username = x;
+                        }
+},
+._password => {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                            _ = &x;
+                            tc.password = x;
+                        }
+},
+._auth => {
+if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len > 0)) {
+                            tc.auth = try allocator.dupe(u8, (if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value));
+                        }
+},
+else => {
+
+},
+}
+                    }
                     if (try conf_item_.dupe(allocator)) |x| {
                         _ = &x;
                         _ = try configs.append(x);
@@ -1428,8 +1497,10 @@ else => {
             }
             for (configs.items) |conf_item| {
                 _ = &conf_item;
-                const conf_item_url = bun.URL.parse(conf_item.registry_url);
-                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(default_registry_url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) and std.mem.eql(u8, bun.strings.withoutTrailingSlash(default_registry_url.pathname), bun.strings.withoutTrailingSlash(conf_item_url.pathname)))) {
+                var conf_url_buf: [4096]u8 = undefined;
+                _ = &conf_url_buf;
+                const conf_item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&conf_url_buf));
+                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(default_registry_url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) and _Internal.isSegmentAncestorPath(conf_item_url.pathname, default_registry_url.pathname))) {
                     const v: *bun.schema.api.NpmRegistry = brk: {
                     if ((install.default_registry != null)) {
                         break :brk (&install.default_registry.?);
@@ -1473,12 +1544,12 @@ _ = unreachable;
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_10 = scope_keys.len;
-                    while (i < __end_10) : (i += 1) {
+                    const __end_11 = scope_keys.len;
+                    while (i < __end_11) : (i += 1) {
                         const k = scope_keys[@as(usize, @intCast(i))];
                         const v = (&scope_vals[@as(usize, @intCast(i))]);
                         const url = (url_map.get(k)).?;
-                        if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) and std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.pathname), bun.strings.withoutTrailingSlash(conf_item_url.pathname)))) {
+                        if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) and _Internal.isSegmentAncestorPath(conf_item_url.pathname, url.pathname))) {
                             if ((conf_item_url.hostname.len > 0)) {
                                 if ((!std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.hostname), bun.strings.withoutTrailingSlash(conf_item_url.hostname)))) {
                                     continue;
@@ -1524,6 +1595,30 @@ _ = unreachable;
 };
     }
 
+pub fn parseRegistryUrl(raw: []const u8, buf: *[4096]u8) bun.URL {
+            if (((bun.strings.hasPrefixComptime(raw, "http://") or bun.strings.hasPrefixComptime(raw, "https://")) or bun.strings.hasPrefixComptime(raw, "//"))) {
+                return bun.URL.parse(raw);
+            }
+            if ((("https://".len + raw.len) <= buf.len)) {
+                _ = @memcpy(buf[0.."https://".len], "https://");
+                _ = @memcpy(buf["https://".len..("https://".len + raw.len)], raw);
+                return bun.URL.parse(buf[0..("https://".len + raw.len)]);
+            }
+            return bun.URL.parse(raw);
+    }
+
+pub fn isSegmentAncestorPath(ancestor_raw: []const u8, target_raw: []const u8) bool {
+            const ancestor = bun.strings.withoutTrailingSlash(ancestor_raw);
+            const target = bun.strings.withoutTrailingSlash(target_raw);
+            if (((ancestor.len == 0) or std.mem.eql(u8, ancestor, "/"))) {
+                return true;
+            }
+            if (std.mem.eql(u8, target, ancestor)) {
+                return true;
+            }
+            return (((target.len > ancestor.len) and bun.strings.startsWith(target, ancestor)) and (target[@as(usize, @intCast(ancestor.len))] == 47));
+    }
+
 pub fn @"handle _auth"(allocator: Allocator, v: *bun.schema.api.NpmRegistry, conf_item: *const ConfigIterator.Item, log: *bun.logger.Log, source: *const bun.logger.Source) OOM!void {
             if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len == 0)) {
                 _ = try log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
@@ -1551,6 +1646,7 @@ const NodeLinkerMap = bun.ComptimeStringMap(bun.install.PackageManager.Options.N
 pub const loadNpmrcConfig = _Internal.loadNpmrcConfig;
 pub const loadNpmrcConfigWithDiagnostics = _Internal.loadNpmrcConfigWithDiagnostics;
 pub const loadNpmrc = _Internal.loadNpmrc;
+pub const isSegmentAncestorPath = _Internal.isSegmentAncestorPath;
 const @"handle _auth" = _Internal.@"handle _auth";
 
 pub fn Option(comptime T: type) type {

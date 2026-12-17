@@ -951,27 +951,37 @@ pub struct PackageJSON {
                 }
 
                 // // if there is a name & version, check if the lockfile has the package
-                if (package_json.name.len > 0 && package_json.version.len > 0) {
+                if (package_json.name.len > 0) {
                     if (pm := r.package_manager) {
-                        const tag = Dependency.Version.Tag.infer(package_json.version);
+                        const name_hash = String.Builder.stringHash(package_json.name);
+                        if (pm.lockfile.workspace_paths.get(name_hash) != null) {
+                            const ws_pkg_id = pm.lockfile.getWorkspacePackageID(name_hash);
+                            if (ws_pkg_id > 0) {
+                                package_json.package_manager_package_id = ws_pkg_id;
+                                break :update_dependencies;
+                            }
+                        }
+                        if (package_json.version.len > 0) {
+                            const tag = Dependency.Version.Tag.infer(package_json.version);
 
-                        if (tag == .npm) {
-                            const sliced = Semver.SlicedString.init(package_json.version, package_json.version);
-                            if (dependency_version := Dependency.parseWithTag(
-                                allocator,
-                                String.init(package_json.name, package_json.name),
-                                String.Builder.stringHash(package_json.name),
-                                package_json.version,
-                                .npm,
-                                &sliced,
-                                r.log,
-                                pm,
-                            )) {
-                                if (dependency_version.value.npm.version.isExact()) {
-                                    if (resolved := pm.lockfile.resolvePackageFromNameAndVersion(package_json.name, dependency_version)) {
-                                        package_json.package_manager_package_id = resolved;
-                                        if (resolved > 0) {
-                                            break :update_dependencies;
+                            if (tag == .npm) {
+                                const sliced = Semver.SlicedString.init(package_json.version, package_json.version);
+                                if (dependency_version := Dependency.parseWithTag(
+                                    allocator,
+                                    String.init(package_json.name, package_json.name),
+                                    null,
+                                    package_json.version,
+                                    .npm,
+                                    &sliced,
+                                    r.log,
+                                    null,
+                                )) {
+                                    if (dependency_version.value.npm.version.isExact()) {
+                                        if (resolved := pm.lockfile.resolvePackageFromNameAndVersion(package_json.name, dependency_version, package_json.version)) {
+                                            package_json.package_manager_package_id = resolved;
+                                            if (resolved > 0) {
+                                                break :update_dependencies;
+                                            }
                                         }
                                     }
                                 }
@@ -1009,13 +1019,13 @@ pub struct PackageJSON {
 
                 const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
                 const dependency_groups = if (include_dependencies == .main)
-                    [DependencyGroup.optional, DependencyGroup.dev, DependencyGroup.dependencies, DependencyGroup.peer]
+                    [DependencyGroup.peer, DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional]
                 else
-                    [DependencyGroup.optional, DependencyGroup.dependencies, DependencyGroup.peer];
+                    [DependencyGroup.peer, DependencyGroup.dependencies, DependencyGroup.optional];
 
                 let total_dependency_count: usize = 0;
                 inline for (group of dependency_groups) {
-                    if (group_json := json.get(group.field)) {
+                    if (group_json := json.get(group.prop)) {
                         if (group_json.data == .e_object) {
                             total_dependency_count += group_json.data.e_object.properties.len;
                         }
@@ -1036,7 +1046,7 @@ pub struct PackageJSON {
                     ) catch unreachable;
 
                     inline for (group of dependency_groups) {
-                        if (group_json := json.get(group.field)) {
+                        if (group_json := json.get(group.prop)) {
                             if (group_json.data == .e_object) {
                                 let group_obj = group_json.data.e_object;
                                 for (*prop of group_obj.properties.slice()) {
@@ -1096,6 +1106,60 @@ pub struct PackageJSON {
         hasher.update(module);
 
         return @as(u32, @truncate(hasher.final()));
+    }
+
+    pub fn findLocalDependency(
+        r: *resolver.Resolver,
+        target_name: string,
+        manager: *Install.PackageManager,
+    ): Dependency? {
+        if (_.source.contents.len == 0) return null;
+        const allocator = bun.default_allocator;
+        let json_source = _.source;
+        const json: js_ast.Expr = (r.caches.json.parsePackageJSON(r.log, &json_source, allocator, true) catch null) ?? return null;
+        if (json.data != .e_object) return null;
+
+        const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
+        const dependency_groups = [DependencyGroup.peer, DependencyGroup.dependencies, DependencyGroup.optional];
+
+        let matched: Dependency? = null;
+        inline for (group of dependency_groups) {
+            if (group_json := json.get(group.prop)) {
+                if (group_json.data == .e_object) {
+                    let group_obj = group_json.data.e_object;
+                    for (*prop of group_obj.properties.slice()) {
+                        const name_prop = prop.key ?? continue;
+                        const name_str = name_prop.asString(allocator) ?? continue;
+                        if (!strings.eqlLong(name_str, target_name, true)) continue;
+                        const version_value = prop.value ?? continue;
+                        const version_str = version_value.asString(allocator) ?? continue;
+                        const sliced_str = Semver.SlicedString.init(
+                            if (bun.rangeOfSliceInBuffer(version_str, json_source.contents) != null) json_source.contents else version_str,
+                            version_str,
+                        );
+                        const name_hash = String.Builder.stringHash(name_str);
+                        const dep_name = String.init(json_source.contents, name_str);
+                        if (dependency_version := Dependency.parse(
+                            allocator,
+                            dep_name,
+                            name_hash,
+                            version_str,
+                            &sliced_str,
+                            r.log,
+                            manager,
+                        )) {
+                            matched = Dependency{
+                                name: dep_name,
+                                version: dependency_version,
+                                name_hash: name_hash,
+                                behavior: group.behavior,
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        return matched;
     }
 }
 

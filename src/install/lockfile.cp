@@ -2419,7 +2419,7 @@ pub static fn generateMetaHash(client: *Lockfile, print_name_version_string: boo
     return digest;
 }
 
-pub static fn resolvePackageFromNameAndVersion(client: *Lockfile, package_name: []const u8, version: Dependency.Version): PackageID? {
+pub static fn resolvePackageFromNameAndVersion(client: *Lockfile, package_name: []const u8, version: Dependency.Version, version_buf: []const u8): PackageID? {
     const name_hash = String.Builder.stringHash(package_name);
     const entry_opt = client.package_index.get(name_hash);
     if (entry_opt == null) {
@@ -2434,7 +2434,7 @@ pub static fn resolvePackageFromNameAndVersion(client: *Lockfile, package_name: 
                 const resolutions = client.packages.items(.resolution);
 
                 if (comptime Environment.allow_assert) assert(id < resolutions.len);
-                if (resolutions[id].tag == .npm && version.value.npm.version.satisfies(resolutions[id].value.npm.version, buf, buf)) {
+                if (resolutions[id].tag == .npm && version.value.npm.version.satisfies(resolutions[id].value.npm.version, version_buf, buf)) {
                     return id;
                 }
             },
@@ -2443,7 +2443,7 @@ pub static fn resolvePackageFromNameAndVersion(client: *Lockfile, package_name: 
 
                 for (id of ids.items) {
                     if (comptime Environment.allow_assert) assert(id < resolutions.len);
-                    if (resolutions[id].tag == .npm && version.value.npm.version.satisfies(resolutions[id].value.npm.version, buf, buf)) {
+                    if (resolutions[id].tag == .npm && version.value.npm.version.satisfies(resolutions[id].value.npm.version, version_buf, buf)) {
                         return id;
                     }
                 }

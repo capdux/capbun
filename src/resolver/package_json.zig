@@ -57,6 +57,7 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
     if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
     if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
     if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
@@ -85,7 +86,7 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val >> shift;
 }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const Dependency = @import("../install/dependency.zig");
 pub const Install = @import("../install/install.zig");
@@ -946,20 +947,30 @@ else => {
                     package_json.package_manager_package_id = pkg;
                     break :update_dependencies;
                 }
-                if (((package_json.name.len > 0) and (package_json.version.len > 0))) {
+                if ((package_json.name.len > 0)) {
                     if (r.package_manager) |pm| {
                         _ = &pm;
-                        const tag = Dependency.Version.Tag.infer(package_json.version);
-                        if ((tag == .npm)) {
-                            const sliced = Semver.SlicedString.init(package_json.version, package_json.version);
-                            if (Dependency.parseWithTag(allocator, String.init(package_json.name, package_json.name), String.Builder.stringHash(package_json.name), package_json.version, .npm, (&sliced), r.log, pm)) |dependency_version| {
-                                _ = &dependency_version;
-                                if ((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm.version.isExact()) {
-                                    if (pm.lockfile.resolvePackageFromNameAndVersion(package_json.name, dependency_version)) |resolved| {
-                                        _ = &resolved;
-                                        package_json.package_manager_package_id = resolved;
-                                        if ((resolved > 0)) {
-                                            break :update_dependencies;
+                        const name_hash = String.Builder.stringHash(package_json.name);
+                        if ((pm.lockfile.workspace_paths.get(name_hash) != null)) {
+                            const ws_pkg_id = pm.lockfile.getWorkspacePackageID(name_hash);
+                            if ((ws_pkg_id > 0)) {
+                                package_json.package_manager_package_id = ws_pkg_id;
+                                break :update_dependencies;
+                            }
+                        }
+                        if ((package_json.version.len > 0)) {
+                            const tag = Dependency.Version.Tag.infer(package_json.version);
+                            if ((tag == .npm)) {
+                                const sliced = Semver.SlicedString.init(package_json.version, package_json.version);
+                                if (Dependency.parseWithTag(allocator, String.init(package_json.name, package_json.name), null, package_json.version, .npm, (&sliced), r.log, null)) |dependency_version| {
+                                    _ = &dependency_version;
+                                    if ((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm.version.isExact()) {
+                                        if (pm.lockfile.resolvePackageFromNameAndVersion(package_json.name, dependency_version, package_json.version)) |resolved| {
+                                            _ = &resolved;
+                                            package_json.package_manager_package_id = resolved;
+                                            if ((resolved > 0)) {
+                                                break :update_dependencies;
+                                            }
                                         }
                                     }
                                 }
@@ -1002,11 +1013,11 @@ else => {
                     }
                 }
                 const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
-                const dependency_groups = (if ((include_dependencies == .main)) .{ DependencyGroup.optional, DependencyGroup.dev, DependencyGroup.dependencies, DependencyGroup.peer } else .{ DependencyGroup.optional, DependencyGroup.dependencies, DependencyGroup.peer });
+                const dependency_groups = (if ((include_dependencies == .main)) .{ DependencyGroup.peer, DependencyGroup.dependencies, DependencyGroup.dev, DependencyGroup.optional } else .{ DependencyGroup.peer, DependencyGroup.dependencies, DependencyGroup.optional });
                 var total_dependency_count: usize = 0;
                 _ = &total_dependency_count;
                 inline for (dependency_groups) |group| {
-                    if (json.get(group.field)) |group_json| {
+                    if (json.get(group.prop)) |group_json| {
                         _ = &group_json;
                         if ((group_json.data == .e_object)) {
                             total_dependency_count = (total_dependency_count + group_json.data.e_object.properties.len);
@@ -1019,7 +1030,7 @@ else => {
                     const ctx = String.ArrayHashContext{ .arg_buf = json_source.contents, .existing_buf = json_source.contents };
                     _ = (package_json.dependencies.map.ensureTotalCapacityContext(allocator, total_dependency_count, ctx)) catch unreachable;
                     inline for (dependency_groups) |group| {
-                        if (json.get(group.field)) |group_json| {
+                        if (json.get(group.prop)) |group_json| {
                             _ = &group_json;
                             if ((group_json.data == .e_object)) {
                                 var group_obj = group_json.data.e_object;
@@ -1064,6 +1075,50 @@ pub fn hashModule(self: PackageJSON, module: []const u8) u32 {
             _ = hasher.update(std.mem.asBytes((&self.hash)));
             _ = hasher.update(module);
             return @as(u32, @truncate(hasher.final()));
+    }
+
+pub fn findLocalDependency(self: PackageJSON, r: *resolver.Resolver, target_name: []const u8, manager: *Install.PackageManager) ?Dependency {
+            if ((self.source.contents.len == 0)) {
+                return null;
+            }
+            const allocator = bun.default_allocator;
+            var json_source = self.source;
+            _ = &json_source;
+            const json: js_ast.Expr = ((((r.caches.json.parsePackageJSON(r.log, (&json_source), allocator, true)) catch null)) orelse { return null; });
+            if ((json.data != .e_object)) {
+                return null;
+            }
+            const DependencyGroup = Install.Lockfile.Package.DependencyGroup;
+            const dependency_groups = .{ DependencyGroup.peer, DependencyGroup.dependencies, DependencyGroup.optional };
+            var matched: ?Dependency = null;
+            _ = &matched;
+            inline for (dependency_groups) |group| {
+                if (json.get(group.prop)) |group_json| {
+                    _ = &group_json;
+                    if ((group_json.data == .e_object)) {
+                        var group_obj = group_json.data.e_object;
+                        _ = &group_obj;
+                        for (cp_mut_slice(&group_obj.properties.slice())) |*prop| {
+                            _ = &prop;
+                            const name_prop = (((prop.*).key) orelse continue);
+                            const name_str = ((name_prop.asString(allocator)) orelse continue);
+                            if ((!strings.eqlLong(name_str, target_name, true))) {
+                                continue;
+                            }
+                            const version_value = (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)) orelse continue);
+                            const version_str = ((version_value.asString(allocator)) orelse continue);
+                            const sliced_str = Semver.SlicedString.init((if ((bun.rangeOfSliceInBuffer(version_str, json_source.contents) != null)) json_source.contents else version_str), version_str);
+                            const name_hash = String.Builder.stringHash(name_str);
+                            const dep_name = String.init(json_source.contents, name_str);
+                            if (Dependency.parse(allocator, dep_name, name_hash, version_str, (&sliced_str), r.log, manager)) |dependency_version| {
+                                _ = &dependency_version;
+                                matched = Dependency{ .name = dep_name, .version = dependency_version, .name_hash = name_hash, .behavior = group.behavior };
+                            }
+                        }
+                    }
+                }
+            }
+            return matched;
     }
     const LoadFramework = PackageJSON_LoadFramework;
     pub const new = bun.TrivialNew(@This());
@@ -1429,7 +1484,7 @@ pub fn finalize(result_: Resolution) Resolution {
             _ = &fbs;
             var writer = fbs.writer();
             _ = &writer;
-            const len = (blk_catch_50: { break :blk_catch_50 ((url_mod.PercentEncoding.decode(@TypeOf((&writer)), (&writer), result.path)) catch |__ce_50| { _ = &__ce_50; return Resolution{ .status = .InvalidModuleSpecifier, .path = result.path, .debug = result.debug }; }); });
+            const len = (blk_catch_51: { break :blk_catch_51 ((url_mod.PercentEncoding.decode(@TypeOf((&writer)), (&writer), result.path)) catch |__ce_51| { _ = &__ce_51; return Resolution{ .status = .InvalidModuleSpecifier, .path = result.path, .debug = result.debug }; }); });
             const resolved_path = resolved_path_buf_percent[0..len];
             if (strings.endsWithAnyComptime(resolved_path, "/\\")) {
                 return Resolution{ .status = .UnsupportedDirectoryImport, .path = result.path, .debug = result.debug };
@@ -1928,7 +1983,7 @@ pub fn sideEffectsHasSideEffects(side_effects: PackageJSON.SideEffects, path: []
 .map => |map| map.contains(bun.StringHashMapUnowned.Key.init(path)),
 .glob => |glob_list| {
 {
-            const normalized_path = (blk_catch_53: { break :blk_catch_53 ((PackageJSON.normalizePathForGlob(bun.default_allocator, path)) catch |__ce_53| { _ = &__ce_53; return true; }); });
+            const normalized_path = (blk_catch_54: { break :blk_catch_54 ((PackageJSON.normalizePathForGlob(bun.default_allocator, path)) catch |__ce_54| { _ = &__ce_54; return true; }); });
             var normalized_path_guard = FreeGuard{ .allocator = bun.default_allocator, .ptr = normalized_path };
             _ = &normalized_path_guard;
             var __normalized_path_guard_moved = false; _ = &__normalized_path_guard_moved;
@@ -1947,7 +2002,7 @@ pub fn sideEffectsHasSideEffects(side_effects: PackageJSON.SideEffects, path: []
             if (mixed.exact.contains(bun.StringHashMapUnowned.Key.init(path))) {
                 return true;
             }
-            const normalized_path = (blk_catch_54: { break :blk_catch_54 ((PackageJSON.normalizePathForGlob(bun.default_allocator, path)) catch |__ce_54| { _ = &__ce_54; return true; }); });
+            const normalized_path = (blk_catch_55: { break :blk_catch_55 ((PackageJSON.normalizePathForGlob(bun.default_allocator, path)) catch |__ce_55| { _ = &__ce_55; return true; }); });
             var normalized_path_guard = FreeGuard{ .allocator = bun.default_allocator, .ptr = normalized_path };
             _ = &normalized_path_guard;
             var __normalized_path_guard_moved = false; _ = &__normalized_path_guard_moved;

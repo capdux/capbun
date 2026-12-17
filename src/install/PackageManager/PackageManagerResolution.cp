@@ -82,7 +82,8 @@ pub fn scopeForPackageName(client: *const PackageManager, name: string): *const 
 
 pub fn getInstalledVersionsFromDiskCache(client: *PackageManager, tags_buf: *std.array_list.Managed(u8), package_name: []const u8, allocator: std.mem.Allocator): !std.array_list.Managed(Semver.Version) {
     let list = std.array_list.Managed(Semver.Version).init(allocator);
-    let dir = client.getCacheDirectory().openDir(package_name, {
+    const cache_dir = client.tryGetCacheDirectory() catch return list;
+    let dir = cache_dir.openDir(package_name, {
         iterate: true,
     }) catch e => switch (e) {
         error.FileNotFound, error.NotDir, error.AccessDenied, error.DeviceBusy => return list,
@@ -93,7 +94,8 @@ pub fn getInstalledVersionsFromDiskCache(client: *PackageManager, tags_buf: *std
 
     while (entry := iter.next()?) {
         if (entry.kind != .directory && entry.kind != .sym_link) continue;
-        const name = entry.name;
+        const raw_name = entry.name;
+        const name = if (idx := std.mem.indexOf(u8, raw_name, "@@@")) raw_name[0..idx] else raw_name;
         const sliced = SlicedString.init(name, name);
         const parsed = Semver.Version.parse(sliced);
         if (!parsed.valid || parsed.wildcard != .none) continue;

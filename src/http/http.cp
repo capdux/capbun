@@ -565,7 +565,9 @@ pub fn registerAbortTracker(
 fn unregisterAbortTracker(
     client: *HTTPClient,
 ) {
-    * = socket_async_http_abort_tracker.swapRemove(client.async_http_id);
+    if (client.signals.aborted != null) {
+        * = socket_async_http_abort_tracker.swapRemove(client.async_http_id);
+    }
 }
 
 pub fn unregisterAbortTrackerForSocket(

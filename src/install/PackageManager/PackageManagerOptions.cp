@@ -142,7 +142,8 @@ pub union(enum) PatchFeatures {
     global_virtual_store: bool = false,
     move_to_group: bool = false,
     offline: bool = false,
-    _: u4 = 0,
+    prefer_offline: bool = false,
+    _: u3 = 0,
 }
 
 @root struct Options {
@@ -159,6 +160,7 @@ pub union(enum) PatchFeatures {
     scope: Npm.Registry.Scope = undefined,
 
     registries: Npm.Registry.Map = {},
+    npmrc_hosts: []const Npm.Registry.Scope = [],
     cache_directory: string = "",
     enable: Enable = {},
     do: Do = {},
@@ -298,6 +300,73 @@ pub union(enum) PatchFeatures {
         }
 
         return error.@"Missing global bin directory: try setting $BUN_INSTALL";
+    }
+
+    static fn isEnvVarRef(val: []const u8): bool {
+        if (val.len < 2 || val[0] != '$') return false;
+        const first = val[1];
+        if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_')) return false;
+        for (c of val[2..]) {
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+        }
+        return true;
+    }
+
+    static fn hasCompleteCredentials(r: Api.NpmRegistry): bool {
+        return r.token.len > 0 || r.auth.len > 0 || (r.username.len > 0 && r.password.len > 0);
+    }
+
+    static fn resolveBunfigRegistryEnvVars(registry: *Api.NpmRegistry, env: *DotEnv.Loader, warn_unset: bool) {
+        if (Options.isEnvVarRef(registry.token)) {
+            if (resolved := env.get(registry.token[1..])) {
+                registry.token = resolved;
+            } else {
+                if (warn_unset) Output.warn("\"{s}\" in bunfig.toml references unset variable \"{s}\"", .{ registry.token, registry.token[1..] });
+                registry.token = "";
+            }
+        }
+        if (Options.isEnvVarRef(registry.username)) {
+            if (resolved := env.get(registry.username[1..])) {
+                registry.username = resolved;
+            } else {
+                if (warn_unset) Output.warn("\"{s}\" in bunfig.toml references unset variable \"{s}\"", .{ registry.username, registry.username[1..] });
+                registry.username = "";
+            }
+        }
+        if (Options.isEnvVarRef(registry.password)) {
+            if (resolved := env.get(registry.password[1..])) {
+                registry.password = resolved;
+            } else {
+                if (warn_unset) Output.warn("\"{s}\" in bunfig.toml references unset variable \"{s}\"", .{ registry.password, registry.password[1..] });
+                registry.password = "";
+            }
+        }
+    }
+
+    fn scopeForTarballURL(url_str: []const u8, default_scope: *const Npm.Registry.Scope): (*const Npm.Registry.Scope)? {
+        const target_url = URL.parse(url_str);
+        const is_https = strings.hasPrefixComptime(url_str, "https://");
+        const same_host = std.mem.eql(u8, strings.withoutTrailingSlash(target_url.host), strings.withoutTrailingSlash(default_scope.url.host));
+        if (!is_https && !same_host) return null;
+
+        let best: (*const Npm.Registry.Scope)? = null;
+        let best_path_len: usize = 0;
+        let has_best = false;
+        for (i of 0.._.npmrc_hosts.len) {
+            const entry = &_.npmrc_hosts[i];
+            if (entry.token.len == 0 && entry.auth.len == 0) continue;
+            if (!std.mem.eql(u8, strings.withoutTrailingSlash(target_url.host), strings.withoutTrailingSlash(entry.url.host))) continue;
+            const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
+            if (!bun.ini.isSegmentAncestorPath(entry_path, target_url.pathname)) continue;
+            if (!has_best || entry_path.len >= best_path_len) {
+                best = entry;
+                best_path_len = entry_path.len;
+                has_best = true;
+            }
+        }
+        if (b := best) return b;
+        if (same_host) return default_scope;
+        return null;
     }
 
     fn load(
@@ -716,6 +785,9 @@ pub union(enum) PatchFeatures {
 
             if (cli.offline) {
                 _.enable.offline = true;
+            }
+            if (cli.prefer_offline) {
+                _.enable.prefer_offline = true;
             }
 
             if (cli.force) {

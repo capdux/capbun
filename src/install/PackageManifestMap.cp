@@ -91,12 +91,12 @@ pub enum CacheBehavior {
         }
 
         if (pm.options.enable.manifest_cache) {
-            const loaded = Npm.PackageManifest.Serializer.loadByFileID(
+            const loaded = if (cache_dir := pm.tryGetCacheDirectory() catch null) Npm.PackageManifest.Serializer.loadByFileID(
                 pm.allocator,
                 scope,
-                pm.getCacheDirectory(),
+                cache_dir,
                 name_hash,
-            ) catch null;
+            ) catch null else null;
             if (manifest := loaded) {
                 if (needs_extended_manifest && !manifest.pkg.has_extended_manifest) {
                     entry.value_ptr.* = .{ expired: manifest };
@@ -107,7 +107,7 @@ pub enum CacheBehavior {
                     return null;
                 }
 
-                if (pm.options.enable.manifest_cache_control && manifest.pkg.public_max_age > pm.timestamp_for_manifest_cache_control) {
+                if (pm.options.enable.prefer_offline || (pm.options.enable.manifest_cache_control && manifest.pkg.public_max_age > pm.timestamp_for_manifest_cache_control)) {
                     entry.value_ptr.* = .{ manifest: manifest };
                     return &entry.value_ptr.manifest;
                 } else {

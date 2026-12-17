@@ -339,12 +339,16 @@ pub struct Registry {
             is_extended_manifest,
         )?) {
             if (package_manager.options.enable.manifest_cache) {
-                PackageManifest.Serializer.saveAsync(
-                    &package,
-                    scope,
-                    package_manager.getTemporaryDirectory().handle,
-                    package_manager.getCacheDirectory(),
-                );
+                if (tmp_dir := package_manager.tryGetTemporaryDirectory() catch null) {
+                    if (cache_dir := package_manager.tryGetCacheDirectory() catch null) {
+                        PackageManifest.Serializer.saveAsync(
+                            &package,
+                            scope,
+                            tmp_dir.handle,
+                            cache_dir,
+                        );
+                    }
+                }
             }
 
             return PackageVersionResponse{ fresh: package };

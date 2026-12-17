@@ -69,6 +69,19 @@ pub struct Block {
     end_line: u32 = 0,
 }
 
+enum BraceKind {
+    block,
+    object,
+    template_expr,
+}
+
+enum PrevTokenKind {
+    stmt_or_block,
+    expr_ok,
+    rparen,
+    ident_or_kw,
+}
+
 struct Generator {
     allocator: std.mem.Allocator,
     byte_range_mapping: *ByteRangeMapping,
@@ -292,7 +305,7 @@ pub struct ReportText {
 
         writer.writeAll(filename)?;
         const pad_extra: usize = @intFromBool(!indent_name);
-        writer.splatByteAll(' ', max_filename_length - filename.len + pad_extra)?;
+        writer.splatByteAll(' ', (max_filename_length -| filename.len) + pad_extra)?;
         writer.writeAll(prettyFmt("<r><d> | <r>", enable_colors))?;
 
         @if (enable_colors) {
@@ -439,6 +452,9 @@ pub struct ByteRangeMapping {
     source_ids: SourceIDList = {},
     content_hash: u64 = 0,
     content_len: usize = 0,
+    skip_offsets: Bitset = {},
+    all_braces: Bitset = {},
+    class_starts: Bitset = {},
 
     pub const HashMap = ByteRangeMappingHashMap;
     @tls pub let map: (*ByteRangeMappingHashMap)? = null;
@@ -450,6 +466,9 @@ pub struct ByteRangeMapping {
     pub fn deinit(*_) {
         _.line_offset_table.deinit(bun.default_allocator);
         _.source_ids.deinit(bun.default_allocator);
+        _.skip_offsets.deinit(bun.default_allocator);
+        _.all_braces.deinit(bun.default_allocator);
+        _.class_starts.deinit(bun.default_allocator);
     }
 
     @c pub static fn generate(str: bun.String, source_contents_str: bun.String, source_id: i32) {
@@ -526,6 +545,211 @@ pub struct ByteRangeMapping {
         while (line := block_iter.next()) line_hits_slice[line] = 1;
     }
 
+    static fn blockLenLessThan(blocks: []const BasicBlockRange, a_idx: usize, b_idx: usize): bool {
+        const a = blocks[a_idx];
+        const b = blocks[b_idx];
+        const a_len: i64 = @as(i64, @max(a.startOffset, a.endOffset)) - @as(i64, @min(a.startOffset, a.endOffset));
+        const b_len: i64 = @as(i64, @max(b.startOffset, b.endOffset)) - @as(i64, @min(b.startOffset, b.endOffset));
+        if (a_len != b_len) return a_len < b_len;
+        return a_idx < b_idx;
+    }
+
+    static fn isIdentStart(c: u8): bool {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
+    }
+
+    static fn isIdentContinue(c: u8): bool {
+        return isIdentStart(c) || (c >= '0' && c <= '9');
+    }
+
+    static fn isExprKeyword(word: []const u8): bool {
+        return bun.strings.eqlComptime(word, "return") ||
+            bun.strings.eqlComptime(word, "throw") ||
+            bun.strings.eqlComptime(word, "yield") ||
+            bun.strings.eqlComptime(word, "await") ||
+            bun.strings.eqlComptime(word, "typeof") ||
+            bun.strings.eqlComptime(word, "void") ||
+            bun.strings.eqlComptime(word, "delete") ||
+            bun.strings.eqlComptime(word, "in") ||
+            bun.strings.eqlComptime(word, "instanceof") ||
+            bun.strings.eqlComptime(word, "new") ||
+            bun.strings.eqlComptime(word, "of");
+    }
+
+    static fn computeSourceMasks(allocator: std.mem.Allocator, src: []const u8, skip_offsets: *Bitset, all_braces: *Bitset, class_starts: *Bitset) {
+        let stack = std.array_list.Managed(BraceKind).init(allocator);
+        defer stack.deinit();
+
+        let prev = PrevTokenKind.stmt_or_block;
+        let in_class_header = false;
+        let i: usize = 0;
+        while (i < src.len) {
+            const c = src[i];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0B || c == 0x0C) {
+                if (i < skip_offsets.bit_length) skip_offsets.set(i);
+                if (in_class_header && i < class_starts.bit_length) class_starts.set(i);
+                i += 1;
+                continue;
+            }
+            if (c == ';') {
+                in_class_header = false;
+                if (i < skip_offsets.bit_length) skip_offsets.set(i);
+                prev = .stmt_or_block;
+                i += 1;
+                continue;
+            }
+            if (c == '/' && i + 1 < src.len && src[i + 1] == '/') {
+                while (i < src.len && src[i] != '\n') : (i += 1) {
+                    if (i < skip_offsets.bit_length) skip_offsets.set(i);
+                }
+                continue;
+            }
+            if (c == '/' && i + 1 < src.len && src[i + 1] == '*') {
+                if (i < skip_offsets.bit_length) skip_offsets.set(i);
+                if (i + 1 < skip_offsets.bit_length) skip_offsets.set(i + 1);
+                i += 2;
+                while (i < src.len) {
+                    if (i < skip_offsets.bit_length) skip_offsets.set(i);
+                    if (src[i] == '*' && i + 1 < src.len && src[i + 1] == '/') {
+                        if (i + 1 < skip_offsets.bit_length) skip_offsets.set(i + 1);
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                const quote = c;
+                i += 1;
+                while (i < src.len) {
+                    if (src[i] == '\\' && i + 1 < src.len) {
+                        i += 2;
+                        continue;
+                    }
+                    if (src[i] == quote) {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                prev = .ident_or_kw;
+                continue;
+            }
+            if (c == '`') {
+                i += 1;
+                while (i < src.len) {
+                    if (src[i] == '\\' && i + 1 < src.len) {
+                        i += 2;
+                        continue;
+                    }
+                    if (src[i] == '$' && i + 1 < src.len && src[i + 1] == '{') {
+                        stack.append(.template_expr) catch {};
+                        if (i + 1 < all_braces.bit_length) all_braces.set(i + 1);
+                        if (i + 1 < skip_offsets.bit_length) skip_offsets.set(i + 1);
+                        i += 2;
+                        prev = .expr_ok;
+                        break;
+                    }
+                    if (src[i] == '`') {
+                        i += 1;
+                        prev = .ident_or_kw;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if (c == '{') {
+                if (in_class_header) {
+                    if (i < class_starts.bit_length) class_starts.set(i);
+                    in_class_header = false;
+                }
+                if (i < all_braces.bit_length) all_braces.set(i);
+                const kind: BraceKind = if (prev == .expr_ok) .object else .block;
+                stack.append(kind) catch {};
+                if (kind == .block && i < skip_offsets.bit_length) skip_offsets.set(i);
+                prev = if (kind == .object) .expr_ok else .stmt_or_block;
+                i += 1;
+                continue;
+            }
+            if (c == '}') {
+                if (i < all_braces.bit_length) all_braces.set(i);
+                const kind: BraceKind = stack.pop() ?? .block;
+                if (kind == .template_expr) {
+                    if (i < skip_offsets.bit_length) skip_offsets.set(i);
+                    i += 1;
+                    while (i < src.len) {
+                        if (src[i] == '\\' && i + 1 < src.len) {
+                            i += 2;
+                            continue;
+                        }
+                        if (src[i] == '$' && i + 1 < src.len && src[i + 1] == '{') {
+                            stack.append(.template_expr) catch {};
+                            if (i + 1 < all_braces.bit_length) all_braces.set(i + 1);
+                            if (i + 1 < skip_offsets.bit_length) skip_offsets.set(i + 1);
+                            i += 2;
+                            prev = .expr_ok;
+                            break;
+                        }
+                        if (src[i] == '`') {
+                            i += 1;
+                            prev = .ident_or_kw;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                if (kind == .block && i < skip_offsets.bit_length) skip_offsets.set(i);
+                prev = if (kind == .object) .ident_or_kw else .stmt_or_block;
+                i += 1;
+                continue;
+            }
+            if (c == '=' && i + 1 < src.len && src[i + 1] == '>') {
+                in_class_header = false;
+                prev = .stmt_or_block;
+                i += 2;
+                continue;
+            }
+            if (c == '(' || c == '[' || c == ',' || c == '?' || c == ':' || c == '=' || c == '!' || c == '~' || c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '&' || c == '|' || c == '^' || c == '<' || c == '>') {
+                if (c == '(') in_class_header = false;
+                prev = .expr_ok;
+                i += 1;
+                continue;
+            }
+            if (c == ')') {
+                prev = .rparen;
+                i += 1;
+                continue;
+            }
+            if (isIdentStart(c)) {
+                const start = i;
+                i += 1;
+                while (i < src.len && isIdentContinue(src[i])) : (i += 1) {}
+                const word = src[start..i];
+                if (bun.strings.eqlComptime(word, "class")) {
+                    in_class_header = true;
+                }
+                if (in_class_header) {
+                    let k: usize = start;
+                    while (k < i && k < class_starts.bit_length) : (k += 1) {
+                        class_starts.set(k);
+                    }
+                }
+                prev = if (isExprKeyword(word)) .expr_ok else if (bun.strings.eqlComptime(word, "else") || bun.strings.eqlComptime(word, "do") || bun.strings.eqlComptime(word, "try") || bun.strings.eqlComptime(word, "finally")) .stmt_or_block else .ident_or_kw;
+                continue;
+            }
+            if (c >= '0' && c <= '9') {
+                while (i < src.len && (isIdentContinue(src[i]) || src[i] == '.')) : (i += 1) {}
+                prev = .ident_or_kw;
+                continue;
+            }
+            prev = .ident_or_kw;
+            i += 1;
+        }
+    }
+
     pub fn generateReportFromBlocks(
         *_,
         allocator: std.mem.Allocator,
@@ -560,6 +784,22 @@ pub struct ByteRangeMapping {
         let _guard_lines_exec = ErrDeinitWithAllocGuard<Bitset>{ ptr: &lines_which_have_executed, allocator: allocator };
         let line_count: u32 = 0;
 
+        let sorted_indices = allocator.alloc(usize, blocks.len)?;
+        defer allocator.free(sorted_indices);
+        let idx: usize = 0;
+        while (idx < blocks.len) : (idx += 1) sorted_indices[idx] = idx;
+        std.sort.pdq(usize, sorted_indices, blocks, blockLenLessThan);
+
+        let max_block_end: usize = 0;
+        for (blk of blocks) {
+            if (blk.startOffset >= 0 && blk.endOffset >= 0) {
+                const end_u: usize = @intCast(@max(blk.startOffset, blk.endOffset));
+                max_block_end = @max(max_block_end, end_u);
+            }
+        }
+        let covered_bytes: Bitset = Bitset.initEmpty(allocator, max_block_end)?;
+        const _guard_covered = DeinitWithAllocGuard<Bitset>{ ptr: &covered_bytes, allocator: allocator };
+
         if (ignore_sourcemap || parsed_mappings_ == null) {
             line_count = @truncate(line_starts.len);
             executable_lines = Bitset.initEmpty(allocator, line_count)?;
@@ -573,7 +813,7 @@ pub struct ByteRangeMapping {
             let block_lines: Bitset = Bitset.initEmpty(allocator, line_count)?;
             const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
 
-            for (i of 0..blocks.len) {
+            for (i of sorted_indices) {
                 const block = blocks[i];
                 if (block.endOffset < 0 || block.startOffset < 0) continue;
 
@@ -588,10 +828,12 @@ pub struct ByteRangeMapping {
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
+                    if (byte_offset < covered_bytes.bit_length && covered_bytes.isSet(byte_offset)) continue;
+                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
                     const line_start_byte_offset = line_starts[new_line_index];
-                    if (line_start_byte_offset >= byte_offset) continue;
+                    if (line_start_byte_offset > byte_offset) continue;
 
                     const line: u32 = @intCast(new_line_index);
                     if (line < line_count) block_lines.set(line);
@@ -599,6 +841,7 @@ pub struct ByteRangeMapping {
                     max_line = @max(max_line, line);
 
                     executable_lines.set(line);
+                    if (byte_offset < covered_bytes.bit_length) covered_bytes.set(byte_offset);
                     if (has_executed) {
                         lines_which_have_executed.set(line);
                         block_lines.set(line);
@@ -618,16 +861,20 @@ pub struct ByteRangeMapping {
 
                 const min: usize = @intCast(@min(function.startOffset, function.endOffset));
                 const max: usize = @intCast(@max(function.startOffset, function.endOffset));
+                if (max - min <= 1) continue;
+                if (min < _.class_starts.bit_length && _.class_starts.isSet(min)) continue;
                 let min_line: u32 = std.math.maxInt(u32);
                 let max_line: u32 = 0;
                 block_lines.setRangeValue({ start: 0, end: line_count }, false);
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
+                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
                     const line_start_byte_offset = line_starts[new_line_index];
-                    if (line_start_byte_offset >= byte_offset) continue;
+                    if (line_start_byte_offset > byte_offset) continue;
 
                     const line: u32 = @intCast(new_line_index);
                     if (line < line_count) block_lines.set(line);
@@ -638,21 +885,11 @@ pub struct ByteRangeMapping {
                 const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
                 if (!did_fn_execute) {
                     if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-                    let all_already_executed = min_line < max_line;
-                    let check_iter = block_lines.iterator({});
-                    while (line := check_iter.next()) {
-                        if (!lines_which_have_executed.isSet(line)) {
-                            all_already_executed = false;
-                            break;
-                        }
-                    }
-                    if (all_already_executed) continue;
                     let unexec_iter = block_lines.iterator({});
                     while (line := unexec_iter.next()) {
                         executable_lines.set(line);
-                        if (!lines_which_have_executed.isSet(line)) {
-                            line_hits_slice[line] = 0;
-                        }
+                        lines_which_have_executed.unset(line);
+                        line_hits_slice[line] = 0;
                     }
                 }
 
@@ -691,7 +928,7 @@ pub struct ByteRangeMapping {
             const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
             const object_braces = parsed_mapping.objectBraces();
 
-            for (i of 0..blocks.len) {
+            for (i of sorted_indices) {
                 const block = blocks[i];
                 if (block.endOffset < 0 || block.startOffset < 0) continue;
 
@@ -706,10 +943,13 @@ pub struct ByteRangeMapping {
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
+                    if (byte_offset < covered_bytes.bit_length && covered_bytes.isSet(byte_offset)) continue;
+                    if (object_braces.len > 0 && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
                     const line_start_byte_offset = line_starts[new_line_index];
-                    if (line_start_byte_offset >= byte_offset) continue;
+                    if (line_start_byte_offset > byte_offset) continue;
                     const column_position = byte_offset -| line_start_byte_offset;
 
                     const line_zb: i32 = @intCast(new_line_index);
@@ -725,6 +965,7 @@ pub struct ByteRangeMapping {
                         const line: u32 = @intCast(point.original.lines.zeroBased());
                         if (line >= line_count) continue;
                         executable_lines.set(line);
+                        if (byte_offset < covered_bytes.bit_length) covered_bytes.set(byte_offset);
                         if (has_executed) {
                             lines_which_have_executed.set(line);
                             block_lines.set(line);
@@ -744,6 +985,8 @@ pub struct ByteRangeMapping {
                     if (gen_line >= line_starts.len) continue;
                     const gen_offset: usize = @as(usize, line_starts[gen_line]) + @as(usize, @intCast(gen_col_i32));
                     if (gen_offset < min || gen_offset >= max) continue;
+                    if (gen_offset < covered_bytes.bit_length && covered_bytes.isSet(gen_offset)) continue;
+                    if (gen_offset < covered_bytes.bit_length) covered_bytes.set(gen_offset);
 
                     const orig_line: u32 = @intCast(orig_line_i32);
                     if (orig_line >= line_count) continue;
@@ -770,16 +1013,20 @@ pub struct ByteRangeMapping {
 
                 const min: usize = @intCast(@min(function.startOffset, function.endOffset));
                 const max: usize = @intCast(@max(function.startOffset, function.endOffset));
+                if (max - min <= 1) continue;
+                if (min < _.class_starts.bit_length && _.class_starts.isSet(min)) continue;
                 let min_line: u32 = std.math.maxInt(u32);
                 let max_line: u32 = 0;
                 block_lines.setRangeValue({ start: 0, end: line_count }, false);
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
+                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
                     const line_start_byte_offset = line_starts[new_line_index];
-                    if (line_start_byte_offset >= byte_offset) continue;
+                    if (line_start_byte_offset > byte_offset) continue;
                     const column_position = byte_offset -| line_start_byte_offset;
 
                     const line_zb: i32 = @intCast(new_line_index);
@@ -804,21 +1051,11 @@ pub struct ByteRangeMapping {
                 const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
                 if (!did_fn_execute) {
                     if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-                    let all_already_executed = min_line < max_line;
-                    let check_iter = block_lines.iterator({});
-                    while (line := check_iter.next()) {
-                        if (!lines_which_have_executed.isSet(line)) {
-                            all_already_executed = false;
-                            break;
-                        }
-                    }
-                    if (all_already_executed) continue;
                     let unexec_iter = block_lines.iterator({});
                     while (line := unexec_iter.next()) {
                         executable_lines.set(line);
-                        if (!lines_which_have_executed.isSet(line)) {
-                            line_hits_slice[line] = 0;
-                        }
+                        lines_which_have_executed.unset(line);
+                        line_hits_slice[line] = 0;
                     }
                 }
 
@@ -919,6 +1156,10 @@ pub struct ByteRangeMapping {
         const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
         let source_ids = SourceIDList{};
         bun.handleOom(source_ids.append(bun.default_allocator, source_id));
+        let skip_offsets = bun.handleOom(Bitset.initEmpty(bun.default_allocator, source_contents.len));
+        let all_braces = bun.handleOom(Bitset.initEmpty(bun.default_allocator, source_contents.len));
+        let class_starts = bun.handleOom(Bitset.initEmpty(bun.default_allocator, source_contents.len));
+        computeSourceMasks(bun.default_allocator, source_contents, &skip_offsets, &all_braces, &class_starts);
         return ByteRangeMapping{
             line_offset_table: LineOffsetTable.generate(vm.allocator, source_contents, 0),
             source_id: source_id,
@@ -926,6 +1167,9 @@ pub struct ByteRangeMapping {
             source_ids: source_ids,
             content_hash: content_hash,
             content_len: content_len,
+            skip_offsets: skip_offsets,
+            all_braces: all_braces,
+            class_starts: class_starts,
         };
     }
 }

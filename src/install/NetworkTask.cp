@@ -28,6 +28,8 @@ type string = []const u8;
 pub struct DedupeMapEntry {
     is_required: bool,
     failed: bool = false,
+    failed_turn_id: u64 = 0,
+    not_found_expires_at: u32 = 0,
 }
 pub const DedupeMap = std.HashMap(Task.Id, DedupeMapEntry, IdentityContext(Task.Id), 80);
 
@@ -154,6 +156,7 @@ const ForManifestError = OOM || error{
 pub const ForTarballError = OOM || error{
     InvalidURL,
     AlreadyFailed,
+    DirectoryUnavailable,
 };
 
 @root struct NetworkTask {
@@ -535,8 +538,13 @@ pub const ForTarballError = OOM || error{
         let header_builder = HeaderBuilder{};
         let header_buf: []const u8 = "";
 
-        if (authorization == .allow_authorization) {
-            countAuth(&header_builder, scope);
+        const effective_scope: (*const Npm.Registry.Scope)? = if (authorization == .allow_authorization)
+            _.package_manager.options.scopeForTarballURL(_.url_buf, scope)
+        else
+            null;
+
+        if (es := effective_scope) {
+            countAuth(&header_builder, es);
         }
 
         // Registry credentials win over URL userinfo, as in npm.
@@ -553,8 +561,8 @@ pub const ForTarballError = OOM || error{
 
             if (use_url_auth) {
                 header_builder.append("Authorization", url_authorization.?);
-            } else if (authorization == .allow_authorization) {
-                appendAuth(&header_builder, scope);
+            } else if (es := effective_scope) {
+                appendAuth(&header_builder, es);
             }
 
             if (cptr := header_builder.content.ptr) {

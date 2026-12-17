@@ -106,6 +106,11 @@ pub fn getCredentialsWithOptions(
                             let _raw_guard = DeinitGuard<jsc.ZigString.Slice>{ ptr: unsafe { &raw_slice } };
                             const raw_endpoint = raw_slice.slice();
                             if (raw_endpoint.len > 0) {
+                                for (b of raw_endpoint) {
+                                    if (b >= 0x80) {
+                                        return globalObject.throwInvalidArgumentTypeValue("endpoint", "string", js_value);
+                                    }
+                                }
                                 const parsed = S3Credentials.parseEndpoint(bun.default_allocator, raw_endpoint) catch {
                                     return globalObject.throwInvalidArgumentTypeValue("endpoint", "string", js_value);
                                 };

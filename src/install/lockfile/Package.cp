@@ -1219,7 +1219,7 @@ pub fn Package(comptime SemverIntType: type): type {
                                 sliced.slice,
                                 &sliced,
                                 log,
-                                pm,
+                                null,
                             ) ?? empty_version,
                         };
 
@@ -1407,10 +1407,11 @@ pub fn Package(comptime SemverIntType: type): type {
 
             switch (dependency_version.tag) {
                 .folder => {
+                    const base_dir = if (pm.project_root.len > 0) pm.project_root else FileSystem.instance.top_level_dir;
                     const relative = Path.relative(
-                        FileSystem.instance.top_level_dir,
+                        base_dir,
                         Path.joinAbsString(
-                            FileSystem.instance.top_level_dir,
+                            base_dir,
                             [
                                 source.path.name.dir,
                                 dependency_version.value.folder.slice(buf),
@@ -1492,10 +1493,11 @@ pub fn Package(comptime SemverIntType: type): type {
                         const workspace = dependency_version.value.workspace.slice(buf);
                         const path = string_builder.append(String, if (strings.eqlComptime(workspace, "*") || strings.trim(workspace, strings.whitespace_chars).len == 0) "*" else brk: {
                             let buf2: bun.PathBuffer = undefined;
+                            const base_dir = if (pm.project_root.len > 0) pm.project_root else FileSystem.instance.top_level_dir;
                             const rel = Path.relativePlatform(
-                                FileSystem.instance.top_level_dir,
+                                base_dir,
                                 Path.joinAbsStringBuf(
-                                    FileSystem.instance.top_level_dir,
+                                    base_dir,
                                     &buf2,
                                     [
                                         source.path.name.dir,

@@ -85,6 +85,8 @@ pub const Authorization = enum {
 pub const DedupeMapEntry = struct {
     is_required: bool,
     failed: bool = false,
+    failed_turn_id: u64 = 0,
+    not_found_expires_at: u32 = 0,
 };
 
 pub fn DeinitGuard(comptime T: type) type {
@@ -403,8 +405,10 @@ pub fn forTarball(self: *NetworkTask, allocator: std.mem.Allocator, tarball_: *c
         _ = &header_builder;
         var header_buf: []const u8 = "";
         _ = &header_buf;
-        if ((authorization == .allow_authorization)) {
-            _ = countAuth((&header_builder), scope);
+        const effective_scope: ?*const Npm.Registry.Scope = (if ((authorization == .allow_authorization)) self.package_manager.options.scopeForTarballURL(self.url_buf, scope) else null);
+        if (effective_scope) |es| {
+            _ = &es;
+            _ = countAuth((&header_builder), es);
         }
         var use_url_auth = false;
         _ = &use_url_auth;
@@ -420,8 +424,9 @@ pub fn forTarball(self: *NetworkTask, allocator: std.mem.Allocator, tarball_: *c
             if (use_url_auth) {
                 _ = header_builder.append("Authorization", url_authorization.?);
             } else {
-                if ((authorization == .allow_authorization)) {
-                    _ = appendAuth((&header_builder), scope);
+                if (effective_scope) |es| {
+                    _ = &es;
+                    _ = appendAuth((&header_builder), es);
                 }
             }
             if (header_builder.content.ptr) |cptr| {
@@ -500,6 +505,7 @@ const ForManifestError = (OOM || error{
 pub const ForTarballError = (OOM || error{
     InvalidURL,
     AlreadyFailed,
+    DirectoryUnavailable,
 });
 
 pub fn appendAuth(header_builder: *HeaderBuilder, scope: *const Npm.Registry.Scope) void {

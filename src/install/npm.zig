@@ -438,7 +438,13 @@ else => {
             if (try PackageManifest.parse(allocator, scope, log, body, package_name, newly_last_modified, new_etag, (@as(u32, @truncate((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))))) + 300), is_extended_manifest)) |package| {
                 _ = &package;
                 if (package_manager.options.enable.manifest_cache) {
-                    _ = PackageManifest.Serializer.saveAsync((&package), scope, package_manager.getTemporaryDirectory().handle, package_manager.getCacheDirectory());
+                    if (((package_manager.tryGetTemporaryDirectory()) catch null)) |tmp_dir| {
+                        _ = &tmp_dir;
+                        if (((package_manager.tryGetCacheDirectory()) catch null)) |cache_dir| {
+                            _ = &cache_dir;
+                            _ = PackageManifest.Serializer.saveAsync((&package), scope, tmp_dir.handle, cache_dir);
+                        }
+                    }
                 }
                 return PackageVersionResponse{ .fresh = package };
             }
@@ -997,7 +1003,7 @@ is_using_o_tmpfile = true;
                     _ = &_guard_file;
                     var ___guard_file_moved = false; _ = &___guard_file_moved;
                     defer if (!___guard_file_moved) { ___guard_file_moved = true; const __T = @TypeOf(_guard_file); if (@typeInfo(__T) == .optional) { if (_guard_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_file; _drop_val.__cp_deinit(); } };
-                    if (bun.sys.linkatTmpfile(file.handle, cache_dir, outpath).unwrap()) |_| {} else |__ce_2| { _ = &__ce_2; if (bun.sys.unlinkat(cache_dir, outpath).unwrap()) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                    if (bun.sys.linkatTmpfile(file.handle, cache_dir, outpath).unwrap()) |_| {} else |__ce_4| { _ = &__ce_4; if (bun.sys.unlinkat(cache_dir, outpath).unwrap()) |_| {} else |__ce_5| { _ = &__ce_5;  }
                     _ = try bun.sys.linkatTmpfile(file.handle, cache_dir, outpath).unwrap(); }
                 } else {
                     var _guard_file = CloseValGuard(@TypeOf(file)){ .val = file };
@@ -1054,7 +1060,7 @@ pub fn loadByFileID(allocator: std.mem.Allocator, scope: *const Registry.Scope, 
             var file_path_buf: [576]u8 = undefined;
             _ = &file_path_buf;
             const file_name = try manifestFileName((&file_path_buf), file_id, scope);
-            const cache_file = (blk_catch_4: { break :blk_catch_4 ((File.openat(.fromStdDir(cache_dir), file_name, bun.O.RDONLY, 0).unwrap()) catch |__ce_4| { _ = &__ce_4; return null; }); });
+            const cache_file = (blk_catch_6: { break :blk_catch_6 ((File.openat(.fromStdDir(cache_dir), file_name, bun.O.RDONLY, 0).unwrap()) catch |__ce_6| { _ = &__ce_6; return null; }); });
             var _guard_cache_file = CloseValGuard(@TypeOf(cache_file)){ .val = cache_file };
             _ = &_guard_cache_file;
             var ___guard_cache_file_moved = false; _ = &___guard_cache_file_moved;
@@ -1185,7 +1191,7 @@ pub fn byteLength(self: PackageManifest, scope: *const Registry.Scope) usize {
             if (Serializer.write((blk: {
             break :blk (&self);
 
-}), scope, @TypeOf(writer), writer)) |_| {} else |__ce_6| { _ = &__ce_6; return 0; }
+}), scope, @TypeOf(writer), writer)) |_| {} else |__ce_8| { _ = &__ce_8; return 0; }
             return counter.count;
     }
 
@@ -1531,7 +1537,7 @@ pub fn parse(allocator: std.mem.Allocator, scope: *const Registry.Scope, log: *l
             _ = &_guard_arena;
             var ___guard_arena_moved = false; _ = &___guard_arena_moved;
             defer if (!___guard_arena_moved) { ___guard_arena_moved = true; const __T = @TypeOf(_guard_arena); if (@typeInfo(__T) == .optional) { if (_guard_arena) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arena.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arena; _drop_val.__cp_deinit(); } };
-            const json = (blk_catch_7: { break :blk_catch_7 ((BunJSON.parseUTF8(source, log, arena_.allocator())) catch |__ce_7| { _ = &__ce_7; var cloned_log: logger.Log = .init(bun.default_allocator);
+            const json = (blk_catch_9: { break :blk_catch_9 ((BunJSON.parseUTF8(source, log, arena_.allocator())) catch |__ce_9| { _ = &__ce_9; var cloned_log: logger.Log = .init(bun.default_allocator);
             _ = &cloned_log;
             _ = try log.cloneToWithRecycled((&cloned_log), true);
             log.* = cloned_log;
@@ -2153,7 +2159,7 @@ else => {
                                 _ = &shasum;
                                 if (shasum.expr.asString(allocator)) |shasum_str| {
                                     _ = &shasum_str;
-                                    package_version.integrity = (blk_catch_10: { break :blk_catch_10 ((Integrity.parseSHASum(shasum_str)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 Integrity{  }; }); });
+                                    package_version.integrity = (blk_catch_12: { break :blk_catch_12 ((Integrity.parseSHASum(shasum_str)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 Integrity{  }; }); });
                                 }
                             }
                         }
@@ -2469,7 +2475,7 @@ else => {
             const how_many_bytes_to_store_indices = (switch (max_versions_count) {
 0 => 0,
 1 => 1,
-else => (blk_catch_12: { break :blk_catch_12 ((std.math.divCeil(usize, std.math.log2_int_ceil(usize, max_versions_count), 8)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 0; }); }),
+else => (blk_catch_14: { break :blk_catch_14 ((std.math.divCeil(usize, std.math.log2_int_ceil(usize, max_versions_count), 8)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 0; }); }),
 });
             switch (how_many_bytes_to_store_indices) {
 1 => {
@@ -2641,11 +2647,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         const url = URL.parse(print_buf.items);
         var req = http.AsyncHTTP.initSync(allocator, .GET, url, headers.entries, headers.content.ptr.?[0..headers.content.len], (&response_buf), "", null, null, .follow);
         _ = &req;
-        const res = (blk_catch_13: { break :blk_catch_13 ((req.sendSync()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const res = (blk_catch_15: { break :blk_catch_15 ((req.sendSync()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         _ = Output.err(e, "whoami request failed to send", .{});
-        break :blk_catch_13 Global.crash(); }); });
+        break :blk_catch_15 Global.crash(); }); });
         if ((res.status_code >= 400)) {
             const otp_response = false;
             _ = try responseError(allocator, (&req), (&res), null, (&response_buf), otp_response);
@@ -2659,11 +2665,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         var log = logger.Log.init(allocator);
         _ = &log;
         const source = (&logger.Source.initPathString("???", response_buf.list.items));
-        const json = (blk_catch_14: { break :blk_catch_14 ((BunJSON.parseUTF8(source, (&log), allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const json = (blk_catch_16: { break :blk_catch_16 ((BunJSON.parseUTF8(source, (&log), allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         _ = Output.err(e, "failed to parse '/-/whoami' response body as JSON", .{});
-        break :blk_catch_14 Global.crash(); }); });
+        break :blk_catch_16 Global.crash(); }); });
         const user_pair = try json.getString(allocator, "username");
         if (user_pair) |pair| {
             _ = &pair;
@@ -2673,7 +2679,7 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
 }
 
 pub fn parseOptionalJson(source: *const logger.Source, log: *logger.Log, allocator: std.mem.Allocator) !?BunJSON.Expr {
-        return (blk_catch_15: { break :blk_catch_15 ((BunJSON.parseUTF8(source, log, allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        return (blk_catch_17: { break :blk_catch_17 ((BunJSON.parseUTF8(source, log, allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         return null; }); });

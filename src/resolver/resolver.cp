@@ -746,13 +746,13 @@ pub struct Resolver {
     custom_dir_paths: ([]const bun.String)? = null,
 
     fn getPackageManager(*_): *PackageManager {
-        return _.tryGetPackageManager() catch e => {
+        return _.tryGetPackageManager("") catch e => {
             Output.err(e, "failed to initialize package manager", .{});
             @panic("Failed to initialize package manager");
         };
     }
 
-    fn tryGetPackageManager(*_): !*PackageManager {
+    fn tryGetPackageManager(*_, referrer_dir: string): !*PackageManager {
         return _.package_manager ?? brk: {
             bun.HTTPThread.init([]);
             const pm = PackageManager.initWithRuntime(
@@ -762,19 +762,22 @@ pub struct Resolver {
                 // This cannot be the threadlocal allocator. It goes to the HTTP thread.
                 bun.default_allocator,
 
-                {},
+                { prefer_offline: _.opts.prefer_offline_install },
                 _.env_loader.?,
+                referrer_dir,
             ) catch e => {
-                _.log.addErrorFmt(
-                    null,
-                    logger.Loc.Empty,
-                    _.allocator,
-                    "Cannot read directory \"{s}\": {s}",
-                    .{
-                        bun.strings.withoutTrailingSlashWindowsPath(Fs.FileSystem.instance.top_level_dir),
-                        @errorName(e),
-                    },
-                ) catch {};
+                if (e != error.AutoInstallDisabledByUnreadableConfig && e != error.AutoInstallDisabledBySecurityScanner) {
+                    _.log.addErrorFmt(
+                        null,
+                        logger.Loc.Empty,
+                        _.allocator,
+                        "Cannot read directory \"{s}\": {s}",
+                        .{
+                            bun.strings.withoutTrailingSlashWindowsPath(Fs.FileSystem.instance.top_level_dir),
+                            @errorName(e),
+                        },
+                    ) catch {};
+                }
                 return e;
             };
             pm.onWake = _.onWakePackageManager;
@@ -2326,7 +2329,7 @@ pub struct Resolver {
             load_module_from_cache: {
                 // If the source directory doesn't have a node_modules directory, we can
                 // check the global cache directory for a package.json file.
-                const manager = r.tryGetPackageManager() catch e => {
+                const manager = r.tryGetPackageManager(dir_info.abs_path) catch e => {
                     return { failure: e };
                 };
                 if (manager.options.security_scanner != null) {
@@ -2336,44 +2339,107 @@ pub struct Resolver {
                 let dependency_behavior: Dependency.Behavior = { prod: true };
                 let string_buf = esm.version;
 
+                const is_in_cache = manager.cache_directory_path.len > 0 && strings.hasPrefix(dir_info.abs_path, manager.cache_directory_path);
+                let declaring_package_json: (*PackageJSON)? = dir_info.package_json_for_dependencies ?? dir_info.package_json;
+
                 // const initial_pending_tasks = manager.pending_tasks;
                 let resolved_package_id: Install.PackageID = brk: {
-                    // check if the package.json in the source directory was already added to the lockfile
+                    // check if the package.json in the source directory or an ancestor was already added to the lockfile
                     // and try to look up the dependency from there
-                    if (package_json := dir_info.package_json_for_dependencies) {
-                        let dependencies_list: []const Dependency = [];
-                        const resolve_from_lockfile = esm_.?.version.len == 0 && package_json.package_manager_package_id != Install.invalid_package_id;
+                    let cur_opt: (*DirInfo)? = dir_info;
+                    let last_pkg: (*PackageJSON)? = null;
+                    while (cur := cur_opt) {
+                        if (cur.isNodeModules()) break;
+                        if (package_json := cur.package_json_for_dependencies ?? cur.package_json) {
+                            if (last_pkg == null || last_pkg.? != package_json) {
+                                last_pkg = package_json;
+                                let dependencies_list: []const Dependency = [];
+                                let resolved_pkg_id = package_json.package_manager_package_id;
+                                if (esm_.?.version.len == 0 && resolved_pkg_id == Install.invalid_package_id && package_json.name.len > 0) {
+                                    const pkg_name_hash = Semver.String.Builder.stringHash(package_json.name);
+                                    if (manager.lockfile.workspace_paths.get(pkg_name_hash) != null) {
+                                        const ws_pkg_id = manager.lockfile.getWorkspacePackageID(pkg_name_hash);
+                                        if (ws_pkg_id > 0) {
+                                            resolved_pkg_id = ws_pkg_id;
+                                        }
+                                    }
+                                }
+                                const resolve_from_lockfile = esm_.?.version.len == 0 && resolved_pkg_id != Install.invalid_package_id;
 
-                        if (resolve_from_lockfile) {
-                            const dependencies = &manager.lockfile.packages.items(.dependencies)[package_json.package_manager_package_id];
+                                if (resolve_from_lockfile) {
+                                    const dependencies = &manager.lockfile.packages.items(.dependencies)[resolved_pkg_id];
 
-                            // try to find this package name in the dependencies of the enclosing package
-                            dependencies_list = dependencies.get(manager.lockfile.buffers.dependencies.items);
-                            string_buf = manager.lockfile.buffers.string_bytes.items;
-                        } else if (esm_.?.version.len == 0) {
-                            // If you don't specify a version, default to the one chosen in your package.json
-                            dependencies_list = package_json.dependencies.map.values();
-                            string_buf = package_json.dependencies.source_buf;
+                                    // try to find this package name in the dependencies of the enclosing package
+                                    dependencies_list = dependencies.get(manager.lockfile.buffers.dependencies.items);
+                                    string_buf = manager.lockfile.buffers.string_bytes.items;
+                                } else if (esm_.?.version.len == 0) {
+                                    if (cur.package_json_for_dependencies != null) {
+                                        // If you don't specify a version, default to the one chosen in your package.json
+                                        dependencies_list = package_json.dependencies.map.values();
+                                        string_buf = package_json.dependencies.source_buf;
+                                    } else if (dep := package_json.findLocalDependency(r, esm.name, manager)) {
+                                        dependency_version = dep.version;
+                                        dependency_behavior = dep.behavior;
+                                        declaring_package_json = package_json;
+                                        string_buf = package_json.source.contents;
+                                        break;
+                                    }
+                                }
+
+                                let dependency_id: usize = 0;
+                                let found = false;
+                                for (dependency of dependencies_list) {
+                                    defer dependency_id += 1;
+                                    if (!strings.eqlLong(dependency.name.slice(string_buf), esm.name, true)) {
+                                        continue;
+                                    }
+
+                                    dependency_version = dependency.version;
+                                    dependency_behavior = dependency.behavior;
+                                    declaring_package_json = package_json;
+
+                                    if (resolve_from_lockfile) {
+                                        const resolutions = &manager.lockfile.packages.items(.resolutions)[resolved_pkg_id];
+                                        const lock_pkg_id = resolutions.get(manager.lockfile.buffers.resolutions.items)[dependency_id];
+                                        if (lock_pkg_id != Install.invalid_package_id) {
+                                            const lock_res_tag = manager.lockfile.packages.items(.resolution)[lock_pkg_id].tag;
+                                            const pkg_res_tag = manager.lockfile.packages.items(.resolution)[resolved_pkg_id].tag;
+                                            if ((lock_res_tag == .folder || lock_res_tag == .symlink) &&
+                                                (is_in_cache || dir_info.isInsideNodeModules() || pkg_res_tag == .npm))
+                                            {
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+
+                                        // found it!
+                                        break :brk lock_pkg_id;
+                                    }
+
+                                    found = true;
+                                    break;
+                                }
+                                if (found) break;
+                            }
                         }
+                        if (esm_.?.version.len > 0) break;
+                        cur_opt = cur.getParent(r.dir_cache);
+                    }
 
-                        let dependency_id: usize = 0;
-                        for (dependency of dependencies_list) {
-                            defer dependency_id += 1;
-                            if (!strings.eqlLong(dependency.name.slice(string_buf), esm.name, true)) {
-                                continue;
-                            }
-
-                            dependency_version = dependency.version;
-                            dependency_behavior = dependency.behavior;
-
-                            if (resolve_from_lockfile) {
-                                const resolutions = &manager.lockfile.packages.items(.resolutions)[package_json.package_manager_package_id];
-
-                                // found it!
-                                break :brk resolutions.get(manager.lockfile.buffers.resolutions.items)[dependency_id];
-                            }
-
-                            break;
+                    if (dependency_behavior.isPeer() && manager.lockfile.packages.len > 0) {
+                        const lock_buf = manager.lockfile.buffers.string_bytes.items;
+                        const root_deps = manager.lockfile.packages.items(.dependencies)[0].get(manager.lockfile.buffers.dependencies.items);
+                        const root_res = manager.lockfile.packages.items(.resolutions)[0].get(manager.lockfile.buffers.resolutions.items);
+                        let root_dep_i: usize = 0;
+                        for (root_dep of root_deps) {
+                            defer root_dep_i += 1;
+                            if (!strings.eqlLong(root_dep.name.slice(lock_buf), esm.name, true)) continue;
+                            dependency_version = root_dep.version;
+                            dependency_behavior = root_dep.behavior;
+                            string_buf = lock_buf;
+                            const peer_ws_root = if (manager.project_root.len > 0) manager.project_root else r.fs.top_level_dir;
+                            declaring_package_json = if (root_dir := r.dirInfoCached(peer_ws_root) catch null) root_dir.package_json_for_dependencies else null;
+                            break :brk root_res[root_dep_i];
                         }
                     }
 
@@ -2396,8 +2462,26 @@ pub struct Resolver {
                 // If this returns null, then it means we need to *resolve* the package
                 // Even after resolution, we might still need to download the package
                 // There are two steps here! Two steps!
+                let local_dir_path: string? = null;
+                const is_external_pkg = dir_info.isInsideNodeModules() ||
+                    (declaring_package_json != null && declaring_package_json.?.source.path.isNodeModule()) ||
+                    is_in_cache;
+                const ws_root = if (manager.project_root.len > 0) manager.project_root else r.fs.top_level_dir;
                 const resolution: Resolution = brk: {
                     if (resolved_package_id == Install.invalid_package_id) {
+                        if (esm_.?.version.len == 0 && dependency_version.tag == .uninitialized && !is_external_pkg) {
+                            const name_hash = Semver.String.Builder.stringHash(esm.name);
+                            if (ws_path := manager.lockfile.workspace_paths.get(name_hash)) {
+                                const rel = manager.lockfile.str(&ws_path);
+                                if (std.fs.path.isAbsolute(rel)) {
+                                    local_dir_path = rel;
+                                } else {
+                                    const join_parts: [2]string = [ws_root, rel];
+                                    local_dir_path = ResolvePath.joinAbsStringBuf(ws_root, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                                }
+                                break :brk Resolution{};
+                            }
+                        }
                         if (dependency_version.tag == .uninitialized) {
                             const sliced_string = Semver.SlicedString.init(esm.version, esm.version);
                             if (esm_.?.version.len > 0 && dir_info.enclosing_package_json != null && !global_cache.allowVersionSpecifier()) {
@@ -2417,18 +2501,111 @@ pub struct Resolver {
                             dependency_version = parsed_dep.?;
                         }
 
-                        if (id := manager.lockfile.resolvePackageFromNameAndVersion(esm.name, dependency_version)) {
+                        if (id := manager.lockfile.resolvePackageFromNameAndVersion(esm.name, dependency_version, string_buf)) {
                             resolved_package_id = id;
                         }
                     }
 
                     if (resolved_package_id != Install.invalid_package_id) {
-                        break :brk manager.lockfile.packages.items(.resolution)[resolved_package_id];
+                        const res = manager.lockfile.packages.items(.resolution)[resolved_package_id];
+                        const lock_rel: string? = switch (res.tag) {
+                            .folder => res.value.folder.slice(manager.lockfile.buffers.string_bytes.items),
+                            .symlink => brk_sym: {
+                                const sym = res.value.symlink.slice(manager.lockfile.buffers.string_bytes.items);
+                                break :brk_sym if (Dependency.isLinkPath(sym)) sym else null;
+                            },
+                            .workspace => res.value.workspace.slice(manager.lockfile.buffers.string_bytes.items),
+                            else => null,
+                        };
+                        if (rel := lock_rel) {
+                            if (std.fs.path.isAbsolute(rel)) {
+                                local_dir_path = rel;
+                            } else {
+                                const join_parts: [2]string = [ws_root, rel];
+                                local_dir_path = ResolvePath.joinAbsStringBuf(ws_root, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                            }
+                        }
+                        break :brk res;
+                    }
+
+                    const base_dir = if (declaring_package_json != null) declaring_package_json.?.source.path.name.dir else dir_info.abs_path;
+                    switch (dependency_version.tag) {
+                        .folder, .symlink => {
+                            if (is_external_pkg) return .not_found;
+                            const rel = if (dependency_version.tag == .folder) dependency_version.value.folder.slice(string_buf) else dependency_version.value.symlink.slice(string_buf);
+                            if (dependency_version.tag == .folder || Dependency.isLinkPath(rel)) {
+                                if (std.fs.path.isAbsolute(rel)) {
+                                    local_dir_path = rel;
+                                } else {
+                                    const join_parts: [2]string = [base_dir, rel];
+                                    local_dir_path = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                                }
+                                break :brk Resolution{};
+                            }
+                        },
+                        .workspace => {
+                            if (is_external_pkg) return .not_found;
+                            if (ws_path := manager.lockfile.workspace_paths.get(Semver.String.Builder.stringHash(esm.name))) {
+                                const rel = manager.lockfile.str(&ws_path);
+                                if (std.fs.path.isAbsolute(rel)) {
+                                    local_dir_path = rel;
+                                } else {
+                                    const join_parts: [2]string = [ws_root, rel];
+                                    local_dir_path = ResolvePath.joinAbsStringBuf(ws_root, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                                }
+                                break :brk Resolution{};
+                            }
+                            const rel = dependency_version.value.workspace.slice(string_buf);
+                            if (strings.startsWithChar(rel, '.') || std.fs.path.isAbsolute(rel)) {
+                                if (std.fs.path.isAbsolute(rel)) {
+                                    local_dir_path = rel;
+                                } else {
+                                    const join_parts: [2]string = [base_dir, rel];
+                                    local_dir_path = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                                }
+                                break :brk Resolution{};
+                            }
+                            return .not_found;
+                        },
+                        .npm => {
+                            if (!is_external_pkg && !dependency_version.value.npm.is_alias) {
+                                const name_hash = Semver.String.Builder.stringHash(esm.name);
+                                if (ws_path := manager.lockfile.workspace_paths.get(name_hash)) {
+                                    if (ws_ver := manager.lockfile.workspace_versions.get(name_hash)) {
+                                        if (dependency_version.value.npm.version.satisfies(ws_ver, string_buf, manager.lockfile.buffers.string_bytes.items)) {
+                                            const rel = manager.lockfile.str(&ws_path);
+                                            if (std.fs.path.isAbsolute(rel)) {
+                                                local_dir_path = rel;
+                                            } else {
+                                                const join_parts: [2]string = [ws_root, rel];
+                                                local_dir_path = ResolvePath.joinAbsStringBuf(ws_root, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                                            }
+                                            break :brk Resolution{};
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        .tarball => {
+                            if (dependency_version.value.tarball.uri == .local) {
+                                if (is_external_pkg) return .not_found;
+                                const rel = dependency_version.value.tarball.uri.local.slice(string_buf);
+                                if (!std.fs.path.isAbsolute(rel) && declaring_package_json != null) {
+                                    const join_parts: [2]string = [base_dir, rel];
+                                    const joined = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), &join_parts, .auto);
+                                    const new_lit = bun.handleOom(std.fmt.allocPrint(r.allocator, "file:{s}", .{joined}));
+                                    dependency_version.literal = Semver.String.init(new_lit, new_lit);
+                                    dependency_version.value.tarball.uri.local = Semver.String.init(new_lit, new_lit["file:".len..]);
+                                    string_buf = new_lit;
+                                }
+                            }
+                        },
+                        else => {},
                     }
 
                     // unsupported or not found dependency, we might need to install it to the cache
                     switch (r.enqueueDependencyToResolve(
-                        dir_info.package_json_for_dependencies ?? dir_info.package_json,
+                        declaring_package_json,
                         esm,
                         dependency_behavior,
                         &resolved_package_id,
@@ -2443,74 +2620,152 @@ pub struct Resolver {
                     }
                 };
 
-                const dir_path_for_resolution = manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache)) catch e => {
-                    // if it's missing, we need to install it
-                    if (e == error.FileNotFound || e == error.ENOENT) {
-                        let preinstall_state = manager.getPreinstallState(resolved_package_id);
-                        if (preinstall_state == .unknown) {
-                            const pkg = manager.lockfile.packages.get(resolved_package_id);
-                            if (pkg.resolution.tag != .root) {
-                                let name_and_version_hash: u64? = null;
-                                let patchfile_hash: u64? = null;
-                                preinstall_state = manager.determinePreinstallState(pkg, manager.lockfile, &name_and_version_hash, &patchfile_hash);
+                let tried_extract = false;
+                let resolve_steps: u8 = 0;
+                const dir_path_for_resolution = if (local_dir_path != null) local_dir_path.? else resolve_path_loop: while (true) {
+                    const path_res = manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache)) catch e => {
+                        // if it's missing, we need to install it
+                        if ((e == error.FileNotFound || e == error.ENOENT) && resolve_steps < 4) {
+                            resolve_steps += 1;
+                            let name_and_version_hash: u64? = null;
+                            let patchfile_hash: u64? = null;
+                            let preinstall_state = manager.getPreinstallState(resolved_package_id);
+                            if (preinstall_state == .unknown) {
+                                const pkg = manager.lockfile.packages.get(resolved_package_id);
+                                if (pkg.resolution.tag != .root) {
+                                    preinstall_state = manager.determinePreinstallState(pkg, manager.lockfile, &name_and_version_hash, &patchfile_hash);
+                                }
+                            } else if (preinstall_state == .calc_patch_hash || preinstall_state == .apply_patch) {
+                                const pkg = manager.lockfile.packages.get(resolved_package_id);
+                                if (pkg.resolution.tag != .root) {
+                                    * = manager.determinePreinstallState(pkg, manager.lockfile, &name_and_version_hash, &patchfile_hash);
+                                }
+                            }
+                            switch (preinstall_state) {
+                                .done => {
+                                    let path = Fs.Path.init(import_path);
+                                    path.is_disabled = true;
+                                    // this might mean the package is disabled
+                                    return {
+                                        success: {
+                                            path_pair: {
+                                                primary: path,
+                                            },
+                                        },
+                                    };
+                                },
+                                .extract, .extracting => |st| {
+                                    if (!global_cache.canInstall() || tried_extract) {
+                                        return .not_found;
+                                    }
+                                    tried_extract = true;
+                                    const dep_id = manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id) catch 0;
+                                    if (st == .extract) {
+                                        switch (resolution.tag) {
+                                            .npm => {
+                                                manager.enqueuePackageForDownload(
+                                                    esm.name,
+                                                    dep_id,
+                                                    resolved_package_id,
+                                                    resolution.value.npm.version,
+                                                    manager.lockfile.str(&resolution.value.npm.url),
+                                                    {
+                                                        root_request_id: 0,
+                                                    },
+                                                    name_and_version_hash,
+                                                ) catch enqueue_download_err => return { failure: enqueue_download_err };
+                                            },
+                                            .remote_tarball => {
+                                                manager.enqueueTarballForDownload(
+                                                    dep_id,
+                                                    resolved_package_id,
+                                                    manager.lockfile.str(&resolution.value.remote_tarball),
+                                                    {
+                                                        root_request_id: 0,
+                                                    },
+                                                    name_and_version_hash,
+                                                ) catch enqueue_download_err => return { failure: enqueue_download_err };
+                                            },
+                                            .local_tarball => {
+                                                manager.enqueueTarballForReading(
+                                                    dep_id,
+                                                    resolved_package_id,
+                                                    esm.name,
+                                                    &resolution,
+                                                    {
+                                                        root_request_id: 0,
+                                                    },
+                                                );
+                                                * = manager.scheduleTasks();
+                                            },
+                                            else => return .not_found,
+                                        }
+                                        manager.setPreinstallState(resolved_package_id, manager.lockfile, .extracting);
+                                    }
+                                    manager.waitForPendingTasks() catch wait_err => return { failure: wait_err };
+                                    continue :resolve_path_loop;
+                                },
+                                .calc_patch_hash => {
+                                    if (!global_cache.canInstall()) {
+                                        return .not_found;
+                                    }
+                                    const dep_id = manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id) catch 0;
+                                    manager.enqueuePatchTaskPre(Install.PatchTask.newCalcPatchHash(
+                                        manager,
+                                        name_and_version_hash.?,
+                                        {
+                                            pkg_id: resolved_package_id,
+                                            dependency_id: dep_id,
+                                            url: bun.handleOom(manager.allocator.dupe(u8, manager.lockfile.str(&resolution.value.npm.url))),
+                                        },
+                                    ));
+                                    * = manager.scheduleTasks();
+                                    manager.waitForPendingTasks() catch wait_err => return { failure: wait_err };
+                                    continue :resolve_path_loop;
+                                },
+                                .apply_patch => {
+                                    if (!global_cache.canInstall()) {
+                                        return .not_found;
+                                    }
+                                    manager.enqueuePatchTaskPre(Install.PatchTask.newApplyPatchHash(
+                                        manager,
+                                        resolved_package_id,
+                                        patchfile_hash.?,
+                                        name_and_version_hash.?,
+                                    ));
+                                    * = manager.scheduleTasks();
+                                    manager.waitForPendingTasks() catch wait_err => return { failure: wait_err };
+                                    continue :resolve_path_loop;
+                                },
+                                else => {},
                             }
                         }
-                        switch (preinstall_state) {
-                            .done => {
-                                let path = Fs.Path.init(import_path);
-                                path.is_disabled = true;
-                                // this might mean the package is disabled
-                                return {
-                                    success: {
-                                        path_pair: {
-                                            primary: path,
-                                        },
-                                    },
-                                };
-                            },
-                            .extract, .extracting => |st| {
-                                if (!global_cache.canInstall()) {
-                                    return .not_found;
-                                }
-                                let builder = Semver.String.Builder{};
-                                esm.count(&builder);
-                                builder.allocate(manager.allocator) catch unreachable;
-                                const cloned = esm.clone(&builder);
 
-                                if (st == .extract)
-                                    manager.enqueuePackageForDownload(
-                                        esm.name,
-                                        manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id) catch unreachable,
-                                        resolved_package_id,
-                                        resolution.value.npm.version,
-                                        manager.lockfile.str(&resolution.value.npm.url),
-                                        {
-                                            root_request_id: 0,
-                                        },
-                                        null,
-                                    ) catch enqueue_download_err => return { failure: enqueue_download_err };
+                        return { failure: e };
+                    };
+                    break :resolve_path_loop path_res;
+                };
 
-                                return {
-                                    pending: {
-                                        esm: cloned,
-                                        dependency: dependency_version,
-                                        resolution_id: resolved_package_id,
-
-                                        string_buf: builder.allocatedSlice(),
-                                        tag: .download,
-                                    },
-                                };
-                            },
-                            else => {},
-                        }
+                const dir_info_to_use_ = if (local_dir_path != null)
+                    (r.dirInfoCached(local_dir_path.?) catch e => {
+                        return { failure: e };
+                    })
+                else
+                    (r.dirInfoForResolution(dir_path_for_resolution, resolved_package_id) catch e => {
+                        return { failure: e };
+                    });
+                if (local_dir_path != null && dir_info_to_use_ == null) {
+                    if (dependency_version.tag == .folder) {
+                        const rel = dependency_version.value.folder.slice(string_buf);
+                        r.log.addErrorFmt(
+                            null,
+                            logger.Loc.Empty,
+                            r.allocator,
+                            "\"{s}@file:{s}\": folder \"{s}\" does not exist",
+                            .{ esm.name, rel, local_dir_path.? },
+                        ) catch {};
                     }
-
-                    return { failure: e };
-                };
-
-                const dir_info_to_use_ = r.dirInfoForResolution(dir_path_for_resolution, resolved_package_id) catch e => {
-                    return { failure: e };
-                };
+                }
                 if (pkg_dir_info := dir_info_to_use_) {
                         const abs_package_path = pkg_dir_info.abs_path;
                         let module_type = options.ModuleType.unknown;
@@ -2763,12 +3018,12 @@ pub struct Resolver {
         }
 
         const input_package_id = input_package_id_.*;
-        let pm = r.tryGetPackageManager() catch e => {
+        let pm = r.tryGetPackageManager(if (pj := package_json_) pj.source.path.name.dir else "") catch e => {
             return { failure: e };
         };
         if (comptime Environment.allow_assert) {
             // we should never be trying to resolve a dependency that is already resolved
-            assert(pm.lockfile.resolvePackageFromNameAndVersion(esm.name, version) == null);
+            assert(pm.lockfile.resolvePackageFromNameAndVersion(esm.name, version, version_buf) == null);
         }
 
         // Add the containing package to the lockfile
@@ -2787,6 +3042,7 @@ pub struct Resolver {
                         is_main: true,
                         dependencies: true,
                         optional_dependencies: true,
+                        peer_dependencies: true,
                     },
                 ) catch e => {
                     return { failure: e };
@@ -3116,7 +3372,7 @@ pub struct Resolver {
         file: string,
         dirname_fd: FD,
         package_id: Install.PackageID?,
-        comptime allow_dependencies: bool,
+        comptime include_dependencies: package_json_mod.IncludeDependencies,
     ): !(*PackageJSON)? {
         let pkg: PackageJSON = undefined;
         if (!r.care_about_scripts) {
@@ -3126,7 +3382,7 @@ pub struct Resolver {
                 dirname_fd,
                 package_id,
                 .ignore_scripts,
-                if (allow_dependencies) .local else .none,
+                include_dependencies,
             );
             if (p := parsed) {
                 pkg = p;
@@ -3140,7 +3396,7 @@ pub struct Resolver {
                 dirname_fd,
                 package_id,
                 .include_scripts,
-                if (allow_dependencies) .local else .none,
+                include_dependencies,
             );
             if (p := parsed) {
                 pkg = p;
@@ -4585,9 +4841,14 @@ pub struct Resolver {
                 const entry = lookup.entry;
                 if (entry.kind(rfs, r.store_fd) == .file) {
                     info.package_json = if (r.usePackageManager() && !info.hasNodeModules() && !info.isNodeModules())
-                        r.parsePackageJSON(path, if (FeatureFlags.store_file_descriptors) fd else .invalid, package_id, true) catch null
+                        (if (!info.isInsideNodeModules())
+                            r.parsePackageJSON(path, if (FeatureFlags.store_file_descriptors) fd else .invalid, package_id, .main) catch null
+                        else if (package_id != null)
+                            r.parsePackageJSON(path, if (FeatureFlags.store_file_descriptors) fd else .invalid, package_id, .local) catch null
+                        else
+                            r.parsePackageJSON(path, if (FeatureFlags.store_file_descriptors) fd else .invalid, null, .none) catch null)
                     else
-                        r.parsePackageJSON(path, if (FeatureFlags.store_file_descriptors) fd else .invalid, null, false) catch null;
+                        r.parsePackageJSON(path, if (FeatureFlags.store_file_descriptors) fd else .invalid, null, .none) catch null;
 
                     if (pkg := info.package_json) {
                         info.package_json_for_module_type = pkg;

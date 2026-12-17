@@ -146,8 +146,12 @@ pub fn enqueueTarballForDownload(
     patch_name_and_version_hash: u64?,
 ): EnqueueTarballForDownloadError!void {
     const task_id = Task.Id.forTarball(url);
-    if (entry := mgr.network_dedupe_map.get(task_id)) {
-        if (entry.failed) return error.AlreadyFailed;
+    if (entry := mgr.network_dedupe_map.getPtr(task_id)) {
+        if (entry.failed) {
+            if (!mgr.options.runtime_auto_install || entry.failed_turn_id == mgr.currentTurnId()) {
+                return error.AlreadyFailed;
+            }
+        }
     }
     let task_queue = mgr.task_queue.getOrPut(mgr.allocator, task_id)?;
     if (!task_queue.found_existing) {
@@ -169,7 +173,10 @@ pub fn enqueueTarballForDownload(
         mgr.lockfile.packages.get(package_id),
         patch_name_and_version_hash,
         .no_authorization,
-    )?) {
+    ) catch e => {
+        * = mgr.task_queue.remove(task_id);
+        return e;
+    }) {
         task.schedule(&mgr.network_tarball_batch);
         if (mgr.network_tarball_batch.len > 0) {
             * = mgr.scheduleTasks();
@@ -302,8 +309,12 @@ pub fn enqueuePackageForDownload(
     patch_name_and_version_hash: u64?,
 ): EnqueuePackageForDownloadError!void {
     const task_id = Task.Id.forNPMPackage(name, version);
-    if (entry := mgr.network_dedupe_map.get(task_id)) {
-        if (entry.failed) return error.AlreadyFailed;
+    if (entry := mgr.network_dedupe_map.getPtr(task_id)) {
+        if (entry.failed) {
+            if (!mgr.options.runtime_auto_install || entry.failed_turn_id == mgr.currentTurnId()) {
+                return error.AlreadyFailed;
+            }
+        }
     }
     let task_queue = mgr.task_queue.getOrPut(mgr.allocator, task_id)?;
     if (!task_queue.found_existing) {
@@ -327,7 +338,10 @@ pub fn enqueuePackageForDownload(
         mgr.lockfile.packages.get(package_id),
         patch_name_and_version_hash,
         .allow_authorization,
-    )?) {
+    ) catch e => {
+        * = mgr.task_queue.remove(task_id);
+        return e;
+    }) {
         task.schedule(&mgr.network_tarball_batch);
         if (mgr.network_tarball_batch.len > 0) {
             * = mgr.scheduleTasks();
@@ -392,7 +406,7 @@ pub fn enqueueDependencyToRoot(
             dep_id,
             &dependency,
             invalid_package_id,
-            false,
+            true,
             assignRootResolution,
             failRootResolution,
         ) catch e => {
@@ -435,6 +449,26 @@ pub fn enqueueDependencyToRoot(
             package_id: resolution_id,
         },
     };
+}
+
+pub fn waitForPendingTasks(mgr: *PackageManager)! {
+    if (mgr.pendingTaskCount() > 0) {
+        if (mgr.options.log_level.showProgress()) {
+            mgr.startProgressBarIfNone();
+        }
+
+        let closure = EnqueueClosure{ manager: mgr, log: mgr.log };
+        mgr.sleepUntil(&closure, &EnqueueClosure.isDone);
+
+        if (mgr.options.log_level.showProgress()) {
+            mgr.endProgressBar();
+            Output.flush();
+        }
+
+        if (e := closure.e) {
+            return e;
+        }
+    }
 }
 
 pub fn enqueueNetworkTask(client: *PackageManager, task: *NetworkTask) {
@@ -514,28 +548,40 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             }
         }
 
+        if (mgr.options.runtime_auto_install && dependency.behavior.isPeer() && mgr.lockfile.packages.len > 0) {
+            const root_deps = mgr.lockfile.packages.items(.dependencies)[0].get(mgr.lockfile.buffers.dependencies.items);
+            for (root_dep of root_deps) {
+                if (root_dep.name_hash == name_hash && root_dep.version.tag != .uninitialized) {
+                    version_was_replaced = true;
+                    break :version root_dep.version;
+                }
+            }
+        }
+
         // allow overriding all dependencies unless the dependency is coming directly from an alias, "npm:<this dep>" or
         // if it's a workspaceOnly dependency
         if (!dependency.behavior.isWorkspace() && (dependency.version.tag != .npm || !dependency.version.value.npm.is_alias)) {
             if (new_override := mgr.lockfile.overrides.get(name_hash)) {
-                debug("override: {s} -> {s}", .{ mgr.lockfile.str(&dependency.version.literal), mgr.lockfile.str(&new_override.literal) });
+                if (!(mgr.options.runtime_auto_install && (new_override.tag == .folder || new_override.tag == .symlink))) {
+                    debug("override: {s} -> {s}", .{ mgr.lockfile.str(&dependency.version.literal), mgr.lockfile.str(&new_override.literal) });
 
-                const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
-                name = name_pair[0];
-                name_hash = name_pair[1];
-                version_was_replaced = true;
+                    const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
+                    name = name_pair[0];
+                    name_hash = name_pair[1];
+                    version_was_replaced = true;
 
-                if (new_override.tag == .catalog) {
-                    if (catalog_dep := mgr.lockfile.catalogs.get(mgr.lockfile, new_override.value.catalog, name)) {
-                        const name_pair2 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
-                        name = name_pair2[0];
-                        name_hash = name_pair2[1];
-                        break :version catalog_dep.version;
+                    if (new_override.tag == .catalog) {
+                        if (catalog_dep := mgr.lockfile.catalogs.get(mgr.lockfile, new_override.value.catalog, name)) {
+                            const name_pair2 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
+                            name = name_pair2[0];
+                            name_hash = name_pair2[1];
+                            break :version catalog_dep.version;
+                        }
                     }
-                }
 
-                // `name_hash` stays the same
-                break :version new_override;
+                    // `name_hash` stays the same
+                    break :version new_override;
+                }
             }
 
             if (dependency.version.tag == .catalog) {
@@ -868,7 +914,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                         }
 
                                         // Was it recent enough to just load it without the network call?
-                                        if (mgr.options.enable.manifest_cache_control && !expired) {
+                                        if ((mgr.options.enable.manifest_cache_control || mgr.options.enable.prefer_offline) && !expired) {
                                             * = mgr.network_dedupe_map.remove(task_id);
                                             continue :retry_from_manifests_ptr;
                                         }
@@ -1941,8 +1987,10 @@ fn getOrPutResolvedPackageWithFindResult(
     defer successFn(mgr, dependency_id, package.@"meta".id);
 
     const placed = behavior.isPlaced(mgr.options.local_package_features);
-    const unplaced = !mgr.options.runtime_auto_install &&
-        (!placed || package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os) || mgr.lockfile.isInUnplacedSubtree(dependency_id));
+    const unplaced = if (mgr.options.runtime_auto_install)
+        behavior.isBundled() || mgr.lockfile.isInUnplacedSubtree(dependency_id)
+    else
+        !placed || package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os) || mgr.lockfile.isInUnplacedSubtree(dependency_id);
     if (unplaced) {
         mgr.lockfile.markUnplacedSubtree(package.dependencies);
     }
@@ -2159,7 +2207,30 @@ fn getOrPutResolvedPackage(
                 mgr.options.minimum_release_age_ms != null,
             ) ?? return null; // manifest might still be downloading. This feels unreliable.
 
-            const version_result: Npm.PackageManifest.FindVersionResult = switch (version.tag) {
+            const patched_find_result: Npm.PackageManifest.FindResult? = if (version.tag == .npm && mgr.lockfile.patched_dependencies.entries.len > 0) brk: {
+                const releases = manifest.pkg.releases.keys.get(manifest.versions);
+                let ri = releases.len;
+                while (ri > 0) : (ri -= 1) {
+                    const rel_ver = releases[ri - 1];
+                    if (version.value.npm.version.satisfies(rel_ver, mgr.lockfile.buffers.string_bytes.items, manifest.string_buf)) {
+                        let sfb = std.heap.stackFallback(1024, mgr.allocator);
+                        const sfb_alloc = sfb.get();
+                        const nv = std.fmt.allocPrint(sfb_alloc, "{s}@{f}", .{ name_str, rel_ver.fmt(manifest.string_buf) }) catch break :brk null;
+                        defer sfb_alloc.free(nv);
+                        if (mgr.lockfile.patched_dependencies.contains(String.Builder.stringHash(nv))) {
+                            break :brk Npm.PackageManifest.FindResult{
+                                version: rel_ver,
+                                package: &manifest.pkg.releases.values.get(manifest.package_versions)[ri - 1],
+                            };
+                        }
+                    }
+                }
+                break :brk null;
+            } else null;
+
+            const version_result: Npm.PackageManifest.FindVersionResult = if (pfr := patched_find_result)
+                Npm.PackageManifest.FindVersionResult{ found: pfr }
+            else switch (version.tag) {
                 .dist_tag => manifest.findByDistTagWithFilter(mgr.lockfile.str(&version.value.dist_tag.tag), mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
                 .npm => manifest.findBestVersionWithFilter(version.value.npm.version, mgr.lockfile.buffers.string_bytes.items, mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
                 else => unreachable,
@@ -2363,7 +2434,8 @@ fn getOrPutResolvedPackage(
             }
         },
         .symlink => {
-            const res = FolderResolution.getOrPut({ global: mgr.globalLinkDirPath() }, version, mgr.lockfile.str(&version.value.symlink), mgr);
+            const global_link_dir_path = mgr.tryGlobalLinkDirPath() catch return error.DirectoryUnavailable;
+            const res = FolderResolution.getOrPut({ global: global_link_dir_path }, version, mgr.lockfile.str(&version.value.symlink), mgr);
 
             switch (res) {
                 .err => |e| return e,

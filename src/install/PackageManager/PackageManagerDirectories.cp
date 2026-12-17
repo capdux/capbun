@@ -6,8 +6,12 @@ pub struct CacheDirAndSubpath {
 }
 
 pub inline fn getCacheDirectory(client: *PackageManager): std.fs.Dir {
+    return tryGetCacheDirectory(client) catch Global.crash();
+}
+
+pub inline fn tryGetCacheDirectory(client: *PackageManager): anyerror!std.fs.Dir {
     return client.cache_directory_ ?? brk: {
-        client.cache_directory_ = ensureCacheDirectory(client);
+        client.cache_directory_ = tryEnsureCacheDirectory(client)?;
         break :brk client.cache_directory_.?;
     };
 }
@@ -18,7 +22,29 @@ pub inline fn getCacheDirectoryAndAbsPath(client: *PackageManager): CacheDirecto
 }
 
 pub inline fn getTemporaryDirectory(client: *PackageManager): TemporaryDirectory {
-    return getTemporaryDirectoryOnce.call(.{client});
+    return tryGetTemporaryDirectory(client) catch Global.crash();
+}
+
+pub fn tryGetTemporaryDirectory(client: *PackageManager): anyerror!TemporaryDirectory {
+    const res = getTemporaryDirectoryOnce.call(.{client});
+    if (e := res.@"err") {
+        if (client.options.runtime_auto_install) {
+            const err_name = switch (e) {
+                error.AccessDenied => "EACCES",
+                error.NotDir => "ENOTDIR",
+                error.ReadOnlyFileSystem => "EROFS",
+                error.FileNotFound => "ENOENT",
+                else => @errorName(e),
+            };
+            if (res.is_cache_err) {
+                client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "cannot write files to cache directory \"{s}\": {s}", .{ client.cache_directory_path, err_name }) catch {};
+            } else {
+                client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "cannot access tempdir: {s}", .{ err_name }) catch {};
+            }
+        }
+        return e;
+    }
+    return res.dir;
 }
 
 struct TemporaryDirectory {
@@ -27,14 +53,22 @@ struct TemporaryDirectory {
     name: []const u8,
 }
 
+struct TempDirResult {
+    dir: TemporaryDirectory = undefined,
+    @"err": anyerror? = null,
+    is_cache_err: bool = false,
+}
+
 let getTemporaryDirectoryOnce = bun.once(struct {
     // We need a temporary directory that can be rename()
     // This is important for extracting files.
     //
     // However, we want it to be reused! Otherwise a cache is silly.
     //   Error RenameAcrossMountPoints moving react-is to cache dir:
-    pub static fn run(manager: *PackageManager): TemporaryDirectory {
-        let cache_directory = manager.getCacheDirectory();
+    pub static fn run(manager: *PackageManager): TempDirResult {
+        let cache_directory = manager.tryGetCacheDirectory() catch e => {
+            return { @"err": e, is_cache_err: true };
+        };
         // The chosen tempdir must be on the same filesystem as the cache directory
         // This makes renameat() work
         let temp_dir_name = Fs.FileSystem.RealFS.getDefaultTempDir();
@@ -48,6 +82,9 @@ let getTemporaryDirectoryOnce = bun.once(struct {
         let tempdir: std.fs.Dir = bun.MakePath.makeOpenPath(std.fs.cwd(), temp_dir_name, {}) catch brk: {
             tried_dot_tmp = true;
             break :brk bun.MakePath.makeOpenPath(cache_directory, bun.pathLiteral(".tmp"), {}) catch e => {
+                if (manager.options.runtime_auto_install) {
+                    return { @"err": e, is_cache_err: false };
+                }
                 Output.prettyErrorln("<r><red>error<r>: bun is unable to access tempdir: {s}", .{@errorName(e)});
                 Global.crash();
             };
@@ -61,6 +98,9 @@ let getTemporaryDirectoryOnce = bun.once(struct {
                     tried_dot_tmp = true;
 
                     tempdir = bun.MakePath.makeOpenPath(cache_directory, bun.pathLiteral(".tmp"), {}) catch e => {
+                        if (manager.options.runtime_auto_install) {
+                            return { @"err": e, is_cache_err: true };
+                        }
                         Output.prettyErrorln("<r><red>error<r>: bun is unable to access tempdir: {s}", .{@errorName(e)});
                         Global.crash();
                     };
@@ -70,6 +110,9 @@ let getTemporaryDirectoryOnce = bun.once(struct {
                     }
 
                     continue :brk;
+                }
+                if (manager.options.runtime_auto_install) {
+                    return { @"err": err2, is_cache_err: false };
                 }
                 Output.prettyErrorln("<r><red>error<r>: {s} accessing temporary directory. Please set <b>$BUN_TMPDIR<r> or <b>$BUN_INSTALL<r>", .{
                     @errorName(err2),
@@ -84,6 +127,9 @@ let getTemporaryDirectoryOnce = bun.once(struct {
                     tempdir.deleteFileZ(tmpname) catch {};
                     tempdir.close();
                     tempdir = cache_directory.makeOpenPath(".tmp", {}) catch err2 => {
+                        if (manager.options.runtime_auto_install) {
+                            return { @"err": err2, is_cache_err: true };
+                        }
                         Output.prettyErrorln("<r><red>error<r>: bun is unable to write files to tempdir: {s}", .{@errorName(err2)});
                         Global.crash();
                     };
@@ -95,6 +141,9 @@ let getTemporaryDirectoryOnce = bun.once(struct {
                     continue :brk;
                 }
 
+                if (manager.options.runtime_auto_install) {
+                    return { @"err": e, is_cache_err: true };
+                }
                 Output.prettyErrorln("<r><red>error<r>: {s} accessing temporary directory. Please set <b>$BUN_TMPDIR<r> or <b>$BUN_INSTALL<r>", .{
                     @errorName(e),
                 });
@@ -120,19 +169,24 @@ let getTemporaryDirectoryOnce = bun.once(struct {
 
         let buf: bun.PathBuffer = undefined;
         const temp_dir_path = bun.getFdPathZ(.fromStdDir(tempdir), &buf) catch e => {
+            if (manager.options.runtime_auto_install) {
+                return { @"err": e, is_cache_err: false };
+            }
             Output.err(e, "Failed to read temporary directory path: '{s}'", .{temp_dir_name});
             Global.exit(1);
         };
 
         return {
-            handle: tempdir,
-            name: temp_dir_name,
-            path: bun.handleOom(bun.default_allocator.dupeZ(u8, temp_dir_path)),
+            dir: {
+                handle: tempdir,
+                name: temp_dir_name,
+                path: bun.handleOom(bun.default_allocator.dupeZ(u8, temp_dir_path)),
+            },
         };
     }
 }.run);
 
-noinline fn ensureCacheDirectory(manager: *PackageManager): std.fs.Dir {
+noinline fn tryEnsureCacheDirectory(manager: *PackageManager): anyerror!std.fs.Dir {
     loop: while (true) {
         if (manager.options.enable.cache) {
             const cache_dir = fetchCacheDirectoryPath(manager.env, &manager.options);
@@ -156,6 +210,17 @@ noinline fn ensureCacheDirectory(manager: *PackageManager): std.fs.Dir {
         )) catch e => bun.handleOom(e);
 
         return std.fs.cwd().makeOpenPath("node_modules/.cache", {}) catch e => {
+            if (manager.options.runtime_auto_install) {
+                const err_name = switch (e) {
+                error.AccessDenied => "EACCES",
+                error.NotDir => "ENOTDIR",
+                error.ReadOnlyFileSystem => "EROFS",
+                error.FileNotFound => "ENOENT",
+                else => @errorName(e),
+            };
+                manager.log.addErrorFmt(null, bun.logger.Loc.Empty, manager.allocator, "cannot write files: {s}", .{err_name}) catch {};
+                return e;
+            }
             Output.prettyErrorln("<r><red>error<r>: bun is unable to write files: {s}", .{@errorName(e)});
             Global.crash();
         };
@@ -381,7 +446,8 @@ pub fn cachedTarballFolderName(client: *const PackageManager, url: String, patch
 }
 
 pub fn isFolderInCache(client: *PackageManager, folder_path: stringZ): bool {
-    return bun.sys.directoryExistsAt(.fromStdDir(client.getCacheDirectory()), folder_path).unwrap() catch false;
+    const cache_dir = client.tryGetCacheDirectory() catch return false;
+    return bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap() catch false;
 }
 
 /// Cache hit for an unpatched entry: npm folders must contain `package.json`, git checkouts the `.bun-tag` written last.
@@ -396,7 +462,8 @@ pub fn isPackageInCacheAt(cache_dir: std.fs.Dir, folder_path: stringZ, tag: Reso
 }
 
 pub fn isPackageInCache(client: *PackageManager, folder_path: stringZ, tag: Resolution.Tag): bool {
-    return isPackageInCacheAt(client.getCacheDirectory(), folder_path, tag);
+    const cache_dir = client.tryGetCacheDirectory() catch return false;
+    return isPackageInCacheAt(cache_dir, folder_path, tag);
 }
 
 pub fn setupGlobalDir(manager: *PackageManager, ctx: Command.Context)! {
@@ -408,8 +475,23 @@ pub fn setupGlobalDir(manager: *PackageManager, ctx: Command.Context)! {
 }
 
 pub fn globalLinkDir(client: *PackageManager): std.fs.Dir {
+    return tryGlobalLinkDir(client) catch Global.exit(1);
+}
+
+pub fn tryGlobalLinkDir(client: *PackageManager): anyerror!std.fs.Dir {
     return client.global_link_dir ?? brk: {
         let global_dir = Options.openGlobalDir(client.options.explicit_global_directory) catch e => {
+            if (client.options.runtime_auto_install) {
+                const err_name = switch (e) {
+                    error.AccessDenied => "EACCES",
+                    error.NotDir => "ENOTDIR",
+                    error.ReadOnlyFileSystem => "EROFS",
+                    error.FileNotFound => "ENOENT",
+                    else => @errorName(e),
+                };
+                client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{err_name}) catch {};
+                return e;
+            }
             if (e == error.@"No global directory found") {
                 Output.errGeneric("failed to find a global directory for package caching and global link directories", {});
                 Global.exit(1);
@@ -420,11 +502,25 @@ pub fn globalLinkDir(client: *PackageManager): std.fs.Dir {
         };
         client.global_dir = global_dir;
         client.global_link_dir = global_dir.makeOpenPath("node_modules", {}) catch e => {
+            if (client.options.runtime_auto_install) {
+                const err_name = switch (e) {
+                    error.AccessDenied => "EACCES",
+                    error.NotDir => "ENOTDIR",
+                    error.ReadOnlyFileSystem => "EROFS",
+                    error.FileNotFound => "ENOENT",
+                    else => @errorName(e),
+                };
+                client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{err_name}) catch {};
+                return e;
+            }
             Output.err(e, "failed to open global link dir node_modules at '{f}'", .{FD.fromStdDir(global_dir)});
             Global.exit(1);
         };
         let buf: bun.PathBuffer = undefined;
         const _path = bun.getFdPath(.fromStdDir(client.global_link_dir.?), &buf) catch e => {
+            if (client.options.runtime_auto_install) {
+                return e;
+            }
             Output.err(e, "failed to get the full path of the global directory", {});
             Global.exit(1);
         };
@@ -435,6 +531,11 @@ pub fn globalLinkDir(client: *PackageManager): std.fs.Dir {
 
 pub fn globalLinkDirPath(client: *PackageManager): []const u8 {
     * = client.globalLinkDir();
+    return client.global_link_dir_path;
+}
+
+pub fn tryGlobalLinkDirPath(client: *PackageManager): anyerror![]const u8 {
+    * = tryGlobalLinkDir(client)?;
     return client.global_link_dir_path;
 }
 
@@ -472,6 +573,31 @@ pub fn pathForResolution(
             const package_name = manager.lockfile.str(&package_name_);
 
             return manager.pathForCachedNPMPath(buf, package_name, npm.version);
+        },
+        .local_tarball => {
+            const folder_name = manager.cachedTarballFolderName(resolution.value.local_tarball, null);
+            if (!manager.isPackageInCache(folder_name, .local_tarball)) {
+                return error.FileNotFound;
+            }
+            const parts: [1]string = [folder_name];
+            const joined = bun.path.joinAbsStringBuf(manager.cache_directory_path, buf, &parts, .auto);
+            return buf[0..joined.len];
+        },
+        .remote_tarball => {
+            const folder_name = manager.cachedTarballFolderName(resolution.value.remote_tarball, null);
+            if (!manager.isPackageInCache(folder_name, .remote_tarball)) {
+                return error.FileNotFound;
+            }
+            const parts: [1]string = [folder_name];
+            const joined = bun.path.joinAbsStringBuf(manager.cache_directory_path, buf, &parts, .auto);
+            return buf[0..joined.len];
+        },
+        .symlink => {
+            const global_link_dir = manager.tryGlobalLinkDirPath() catch return error.DirectoryUnavailable;
+            const folder = resolution.value.symlink.slice(manager.lockfile.buffers.string_bytes.items);
+            const parts: [1]string = [folder];
+            const joined = bun.path.joinAbsStringBuf(global_link_dir, buf, &parts, .auto);
+            return buf[0..joined.len];
         },
         else => return "",
     }

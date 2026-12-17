@@ -16,7 +16,10 @@ pub enum GlobalCache {
     });
 
     fn allowVersionSpecifier(): bool {
-        return _ == .force;
+        return switch (_) {
+            .@"auto", .allow_install, .force, .fallback => true,
+            .read_only, .disable => false,
+        };
     }
 
     fn canUse(has_a_node_modules_folder: bool): bool {

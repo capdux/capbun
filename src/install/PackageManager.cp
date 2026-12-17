@@ -41,6 +41,7 @@ struct PatchTaskPtrHolder { p: *PatchTask }
 @root struct PackageManager {
 cache_directory_: std.fs.Dir? = null,
 cache_directory_path: stringZ = "",
+project_root: string = "",
 root_dir: *Fs.FileSystem.DirEntry,
 allocator: std.mem.Allocator,
 log: *logger.Log,
@@ -933,6 +934,15 @@ fn isSharedDirectory(dir: []const u8): bool {
 
     initializeStore();
 
+    let bunfig_install = ctx.install ?? brk: {
+        const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
+        install_.* = std.mem.zeroes(Api.BunInstall);
+        ctx.install = install_;
+        break :brk install_;
+    };
+    const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, true);
+    let npmrc_install = clearBunfigCredentialsForNpmrc(ctx.allocator, bunfig_install);
+
     if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
         let buf: bun.PathBuffer = undefined;
         const parts: [1]string = .{ "./.npmrc" };
@@ -945,21 +955,14 @@ fn isSharedDirectory(dir: []const u8): bool {
             ),
             ".npmrc",
         };
-        bun.ini.loadNpmrcConfig(ctx.allocator, ctx.install ?? brk: {
-            const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
-            install_.* = std.mem.zeroes(Api.BunInstall);
-            ctx.install = install_;
-            break :brk install_;
-        }, env, true, &npmrc_paths);
+        bun.ini.loadNpmrcConfig(ctx.allocator, &npmrc_install, env, true, &npmrc_paths);
     } else {
         const default_npmrc: [1][:0]const u8 = .{ ".npmrc" };
-        bun.ini.loadNpmrcConfig(ctx.allocator, ctx.install ?? brk: {
-            const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
-            install_.* = std.mem.zeroes(Api.BunInstall);
-            ctx.install = install_;
-            break :brk install_;
-        }, env, true, &default_npmrc);
+        bun.ini.loadNpmrcConfig(ctx.allocator, &npmrc_install, env, true, &default_npmrc);
     }
+    restoreBunfigCredentials(&npmrc_install, &bunfig_snap);
+    bunfig_install.default_registry = npmrc_install.default_registry;
+    bunfig_install.scoped = npmrc_install.scoped;
     const cpu_count = bun.getThreadCount();
 
     const options = Options{
@@ -1013,7 +1016,7 @@ fn isSharedDirectory(dir: []const u8): bool {
         root_package_json_file: root_package_json_file,
         // .progress
         event_loop: {
-            mini: jsc.MiniEventLoop.init(bun.default_allocator),
+            mini: jsc.MiniEventLoop.initIsolated(bun.default_allocator),
         },
         original_package_json_path: original_package_json_path,
         workspace_package_json_cache: workspace_package_json_cache,
@@ -1022,6 +1025,7 @@ fn isSharedDirectory(dir: []const u8): bool {
         root_package_json_name_at_time_of_init: root_package_json_name_at_time_of_init,
     };
     manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(&manager.event_loop));
+    manager.event_loop.loop().internal_loop_data.jsc_vm = null;
     manager.lockfile = ctx.allocator.create(Lockfile)?;
 
     {
@@ -1121,12 +1125,315 @@ fn isSharedDirectory(dir: []const u8): bool {
     };
 }
 
+const BunfigCredSnapshot = struct {
+    default_registry: Api.NpmRegistry?,
+    scoped_keys: []const []const u8,
+    scoped_vals: []const Api.NpmRegistry,
+};
+
+fn snapshotAndResolveBunfig(allocator: std.mem.Allocator, install: *Api.BunInstall, env: *DotEnv.Loader, warn_unset: bool): BunfigCredSnapshot {
+    let default_snap: Api.NpmRegistry? = null;
+    if (install.default_registry != null) {
+        Options.resolveBunfigRegistryEnvVars(&install.default_registry.?, env, warn_unset);
+        default_snap = install.default_registry.?;
+    }
+    let keys: []const []const u8 = [];
+    let vals: []const Api.NpmRegistry = [];
+    if (install.scoped != null) {
+        const k_slice = install.scoped.?.scopes.keys();
+        const v_slice = install.scoped.?.scopes.values();
+        let snap_vals = bun.handleOom(allocator.alloc(Api.NpmRegistry, v_slice.len));
+        for (i of 0..v_slice.len) {
+            Options.resolveBunfigRegistryEnvVars(&v_slice[i], env, warn_unset);
+            snap_vals[i] = v_slice[i];
+        }
+        keys = k_slice;
+        vals = snap_vals;
+    }
+    return BunfigCredSnapshot{
+        default_registry: default_snap,
+        scoped_keys: keys,
+        scoped_vals: vals,
+    };
+}
+
+fn clearBunfigCredentialsForNpmrc(allocator: std.mem.Allocator, install: *const Api.BunInstall): Api.BunInstall {
+    let out = install.*;
+    if (out.default_registry != null) {
+        out.default_registry.?.token = "";
+        out.default_registry.?.username = "";
+        out.default_registry.?.password = "";
+        out.default_registry.?.auth = "";
+    }
+    if (sc := install.scoped) {
+        let new_map = Api.NpmRegistryMap{
+            scopes: .{},
+        };
+        const k_slice = sc.scopes.keys();
+        const v_slice = sc.scopes.values();
+        for (i of 0..k_slice.len) {
+            let v = v_slice[i];
+            v.token = "";
+            v.username = "";
+            v.password = "";
+            v.auth = "";
+            bun.handleOom(new_map.scopes.put(allocator, k_slice[i], v));
+        }
+        out.scoped = new_map;
+    }
+    return out;
+}
+
+fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCredSnapshot) {
+    if (dr := snap.default_registry) {
+        if (dr.url.len > 0 || Options.hasCompleteCredentials(dr)) {
+            if (target.default_registry != null) {
+                if (dr.url.len > 0) target.default_registry.?.url = dr.url;
+                if (Options.hasCompleteCredentials(dr)) {
+                    if (dr.token.len > 0) target.default_registry.?.token = dr.token;
+                    if (dr.auth.len > 0) target.default_registry.?.auth = dr.auth;
+                    if (dr.username.len > 0) target.default_registry.?.username = dr.username;
+                    if (dr.password.len > 0) target.default_registry.?.password = dr.password;
+                }
+            } else {
+                target.default_registry = dr;
+            }
+        }
+    }
+    if (target.scoped != null) {
+        for (i of 0..snap.scoped_keys.len) {
+            const v = snap.scoped_vals[i];
+            if (entry := target.scoped.?.scopes.getPtr(snap.scoped_keys[i])) {
+                if (v.url.len > 0) entry.url = v.url;
+                if (Options.hasCompleteCredentials(v)) {
+                    if (v.token.len > 0) entry.token = v.token;
+                    if (v.auth.len > 0) entry.auth = v.auth;
+                    if (v.username.len > 0) entry.username = v.username;
+                    if (v.password.len > 0) entry.password = v.password;
+                }
+            }
+        }
+    }
+}
+
+fn readPackageJSONExpr(allocator: std.mem.Allocator, dir: []const u8, log: *logger.Log): (bun.ast.Expr)?! {
+    let path_buf: bun.PathBuffer = undefined;
+    const clean_dir = strings.withoutTrailingSlash(dir);
+    if (clean_dir.len + "/package.json".len >= path_buf.len) return null;
+    @memcpy(path_buf[0..clean_dir.len], clean_dir);
+    @memcpy(path_buf[clean_dir.len .. clean_dir.len + "/package.json".len], "/package.json");
+    path_buf[clean_dir.len + "/package.json".len] = 0;
+    const pkg_path = path_buf[0 .. clean_dir.len + "/package.json".len :0];
+    const source = switch (bun.sys.File.toSource(pkg_path, allocator, { convert_bom: true })) {
+        .result => |s| s,
+        .err => |e| {
+            if (e.getErrno() == .NOENT || e.getErrno() == .NOTDIR) return null;
+            log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{pkg_path}) catch {};
+            return error.AutoInstallDisabledByUnreadableConfig;
+        },
+    };
+    let parse_log = logger.Log.init(allocator);
+    defer parse_log.deinit();
+    initializeStore();
+    const expr = JSON.parsePackageJSONUTF8(&source, &parse_log, allocator) catch {
+        log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{pkg_path}) catch {};
+        return error.AutoInstallDisabledByUnreadableConfig;
+    };
+    if (parse_log.hasErrors()) {
+        log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{pkg_path}) catch {};
+        return error.AutoInstallDisabledByUnreadableConfig;
+    }
+    return expr;
+}
+
+fn isTypeOnlyPackageJSON(json: bun.ast.Expr): bool {
+    if (json.data != .e_object) return true;
+    const props = json.data.e_object.properties.slice();
+    if (props.len == 0) return true;
+    for (p of props) {
+        if (k := p.key) {
+            if (k_str := k.asString(bun.default_allocator)) {
+                if (!strings.eqlComptime(k_str, "type")) return false;
+            }
+        }
+    }
+    return true;
+}
+
+fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, member_dir: []const u8, log: *logger.Log): !bool {
+    const clean_root = strings.withoutTrailingSlash(ws_root_dir);
+    const clean_member = strings.withoutTrailingSlash(member_dir);
+    if (strings.eqlLong(clean_root, clean_member, true)) return false;
+    const rel_raw = bun.path.relativeNormalized(clean_root, clean_member, .auto, true);
+    const rel = strings.withoutTrailingSlash(rel_raw);
+    if (rel.len == 0 || strings.eqlComptime(rel, ".") || strings.startsWith(rel, "..")) return false;
+
+    // Check member has a string "name" field before parsing root (readPackageJSONExpr resets JSAst store)
+    const member_json = (readPackageJSONExpr(allocator, clean_member, log) catch null) ?? return false;
+    const member_name_expr = member_json.get("name") ?? return false;
+    if (member_name_expr.data != .e_string) return false;
+
+    const pkg_json_opt = readPackageJSONExpr(allocator, clean_root, log)?;
+    const pkg_json = pkg_json_opt ?? return false;
+    const prop = pkg_json.asProperty("workspaces") ?? return false;
+    const json_array_opt: (*bun.ast.E.Array)? = switch (prop.expr.data) {
+        .e_array => |arr| arr,
+        .e_object => |obj| brk_pkg: {
+            if (packages := obj.get("packages")) {
+                switch (packages.data) {
+                    .e_array => |arr| break :brk_pkg arr,
+                    else => break :brk_pkg null,
+                }
+            } else break :brk_pkg null;
+        },
+        else => null,
+    };
+    const json_array = json_array_opt ?? return false;
+
+    // Check workspace patterns directly without reading sibling package.json files
+    {
+        let literal_matched = false;
+        let glob_matched = false;
+        let glob_negated = false;
+        let has_non_string = false;
+        let norm_buf: bun.PathBuffer = undefined;
+        for (item of json_array.items.slice()) {
+            if (pat_raw := item.asString(allocator)) {
+                if (pat_raw.len == 0 || (pat_raw.len == 1 && pat_raw[0] == '.') || strings.eqlComptime(pat_raw, "./") || strings.eqlComptime(pat_raw, ".\\")) continue;
+                if (bun.glob.detectGlobSyntax(pat_raw)) {
+                    const is_neg = strings.startsWithChar(pat_raw, '!');
+                    const raw_body = if (is_neg) pat_raw[1..] else pat_raw;
+                    const norm_body = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(raw_body, &norm_buf, true, .auto, false));
+                    if (is_neg) {
+                        if (bun.glob.match(norm_body, rel) == .match) {
+                            glob_negated = true;
+                        }
+                    } else {
+                        const is_dot_member = strings.contains(rel, "/.") || strings.startsWithChar(rel, '.');
+                        const is_git = strings.contains(rel, "/.git/") || strings.endsWith(rel, "/.git") || strings.eqlComptime(rel, ".git");
+                        if (is_git) continue;
+                        if (is_dot_member && !strings.contains(norm_body, "/.") && !strings.startsWithChar(norm_body, '.')) continue;
+                        if (bun.glob.match(norm_body, rel) == .match) {
+                            glob_matched = true;
+                        }
+                    }
+                } else {
+                    const norm_pat = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(pat_raw, &norm_buf, true, .auto, false));
+                    if (strings.eqlLong(norm_pat, rel, true)) {
+                        literal_matched = true;
+                    }
+                }
+            } else {
+                has_non_string = true;
+                break;
+            }
+        }
+        if (has_non_string) return false;
+        return literal_matched || (glob_matched && !glob_negated);
+    }
+
+    // Check bun.lock + workspaces patterns without reading sibling package.json files
+    let lock_buf: bun.PathBuffer = undefined;
+    if (clean_root.len + "/bun.lock".len < lock_buf.len) {
+        @memcpy(lock_buf[0..clean_root.len], clean_root);
+        @memcpy(lock_buf[clean_root.len .. clean_root.len + "/bun.lock".len], "/bun.lock");
+        lock_buf[clean_root.len + "/bun.lock".len] = 0;
+        const lock_path = lock_buf[0 .. clean_root.len + "/bun.lock".len :0];
+        if (lock_src := bun.sys.File.toSource(lock_path, allocator, .{ .convert_bom = true }).unwrap() catch null) {
+            let lock_log = logger.Log.init(allocator);
+            defer lock_log.deinit();
+            initializeStore();
+            if (lock_json := JSON.parsePackageJSONUTF8(&lock_src, &lock_log, allocator) catch null) {
+                if (ws_obj := lock_json.get("workspaces")) {
+                    if (ws_obj.data == .e_object && ws_obj.get(rel) != null) {
+                        let matched = false;
+                        for (item of json_array.items.slice()) {
+                            if (pat_raw := item.asString(allocator)) {
+                                const pat = strings.withoutTrailingSlash(pat_raw);
+                                if (strings.startsWithChar(pat, '!')) {
+                                    if (bun.glob.match(pat[1..], rel) == .match) {
+                                        matched = false;
+                                    }
+                                } else if (strings.eqlLong(pat, rel, true) || bun.glob.match(pat, rel) == .match) {
+                                    matched = true;
+                                }
+                            }
+                        }
+                        if (matched) return true;
+                    }
+                }
+            }
+        }
+    }
+
+    let ws_names = Package.WorkspaceMap.init(allocator);
+    defer ws_names.deinit();
+    let ws_cache: WorkspacePackageJSONCache = {
+        map: {},
+    };
+    let ws_log = logger.Log.init(allocator);
+    defer ws_log.deinit();
+    let src_buf: bun.PathBuffer = undefined;
+    @memcpy(src_buf[0..clean_root.len], clean_root);
+    @memcpy(src_buf[clean_root.len .. clean_root.len + "/package.json".len], "/package.json");
+    const dummy_src = logger.Source.initPathString(src_buf[0 .. clean_root.len + "/package.json".len], "");
+    * = ws_names.processNamesArray(allocator, &ws_cache, &ws_log, json_array, &dummy_src, prop.loc, null) catch return false;
+    for (k of ws_names.keys()) {
+        if (strings.eqlLong(strings.withoutTrailingSlash(k), rel, true)) return true;
+    }
+    return false;
+}
+
+fn findRuntimeProjectRoot(allocator: std.mem.Allocator, start_dir: []const u8, referrer_dir: []const u8, log: *logger.Log): ![]const u8 {
+    const clean_start = strings.withoutTrailingSlash(start_dir);
+    const effective = if (referrer_dir.len > 0) strings.withoutTrailingSlash(referrer_dir) else clean_start;
+    let search_start = effective;
+    if (nm_idx := strings.indexOf(effective, "/node_modules/")) {
+        search_start = if (nm_idx > 0) effective[0..nm_idx] else clean_start;
+    } else if (strings.endsWith(effective, "/node_modules")) {
+        const nm_idx = effective.len - "/node_modules".len;
+        search_start = if (nm_idx > 0) effective[0..nm_idx] else clean_start;
+    }
+
+    let nearest_pkg_dir: ([]const u8)? = null;
+    let fallback_pkg_dir: ([]const u8)? = null;
+    let cur: []const u8 = search_start;
+    while (true) {
+        const json_opt = readPackageJSONExpr(allocator, cur, log)?;
+        if (json := json_opt) {
+            if (isTypeOnlyPackageJSON(json)) {
+                fallback_pkg_dir = cur;
+            } else {
+                nearest_pkg_dir = cur;
+                break;
+            }
+        }
+        const parent = std.fs.path.dirname(cur) ?? break;
+        const clean_parent = strings.withoutTrailingSlash(parent);
+        if (clean_parent.len == 0 || strings.eqlLong(clean_parent, cur, true)) break;
+        cur = clean_parent;
+    }
+
+    const pkg_dir = nearest_pkg_dir ?? (fallback_pkg_dir ?? search_start);
+    let walk: []const u8 = pkg_dir;
+    while (parent_raw := std.fs.path.dirname(walk)) {
+        const parent = strings.withoutTrailingSlash(parent_raw);
+        if (parent.len == 0 || strings.eqlLong(parent, walk, true)) break;
+        if (isWorkspaceMemberDir(allocator, parent, pkg_dir, log)?) {
+            return parent;
+        }
+        walk = parent;
+    }
+    return pkg_dir;
+}
+
 pub fn initWithRuntime(
     log: *logger.Log,
     bun_install: (*Api.BunInstall)?,
     allocator: std.mem.Allocator,
     cli: CommandLineArguments,
     env: *DotEnv.Loader,
+    referrer_dir: []const u8,
 ): !*PackageManager {
     init_with_runtime_once.call(.{
         log,
@@ -1134,6 +1441,7 @@ pub fn initWithRuntime(
         allocator,
         cli,
         env,
+        referrer_dir,
     })?;
     return PackageManager.get();
 }
@@ -1146,6 +1454,7 @@ pub fn initWithRuntimeOnce(
     allocator: std.mem.Allocator,
     cli: CommandLineArguments,
     env: *DotEnv.Loader,
+    referrer_dir: []const u8,
 )! {
     if (env.get("BUN_INSTALL_VERBOSE") != null) {
         PackageManager.verbose_install = true;
@@ -1193,12 +1502,13 @@ pub fn initWithRuntimeOnce(
         lockfile: undefined,
         root_package_json_file: undefined,
         event_loop: {
-            mini: jsc.MiniEventLoop.init(bun.default_allocator),
+            mini: jsc.MiniEventLoop.initIsolated(bun.default_allocator),
         },
         original_package_json_path: original_package_json_path[0..original_package_json_path.len :0],
         subcommand: .install,
     };
     manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(&manager.event_loop));
+    manager.event_loop.loop().internal_loop_data.jsc_vm = null;
     manager.lockfile = bun.handleOom(allocator.create(Lockfile));
 
     if (Output.enable_ansi_colors_stderr) {
@@ -1227,57 +1537,277 @@ pub fn initWithRuntimeOnce(
         }
     }
 
-    let npmrc_install = std.mem.zeroes(Api.BunInstall);
-    if (bi := bun_install) {
-        npmrc_install = bi.*;
+    const phys_start_dir = strings.withoutTrailingSlash(Fs.FileSystem.instance.top_level_dir);
+    let start_dir = phys_start_dir;
+    if (pwd_raw := env.get("PWD")) {
+        const pwd = strings.withoutTrailingSlash(pwd_raw);
+        if (pwd.len > 0 && std.fs.path.isAbsolute(pwd) && !strings.eqlLong(pwd, phys_start_dir, true)) {
+            if (pwd_stat := std.fs.cwd().statFile(pwd) catch null) {
+                if (phys_stat := std.fs.cwd().statFile(phys_start_dir) catch null) {
+                    if (pwd_stat.inode == phys_stat.inode) {
+                        start_dir = pwd;
+                    }
+                }
+            }
+        }
     }
-    let npmrc_paths_buf: [2][:0]const u8 = undefined;
-    let npmrc_count: usize = 0;
+    let effective_referrer = if (referrer_dir.len > 0) strings.withoutTrailingSlash(referrer_dir) else start_dir;
+    if (!strings.eqlLong(start_dir, phys_start_dir, true)) {
+        if (strings.eqlLong(effective_referrer, phys_start_dir, true)) {
+            effective_referrer = start_dir;
+        } else if (strings.startsWith(effective_referrer, phys_start_dir) && effective_referrer.len > phys_start_dir.len && effective_referrer[phys_start_dir.len] == std.fs.path.sep) {
+            effective_referrer = bun.handleOom(std.fmt.allocPrint(allocator, "{s}{s}", .{ start_dir, effective_referrer[phys_start_dir.len..] }));
+        }
+    }
+    const project_root = findRuntimeProjectRoot(allocator, start_dir, effective_referrer, log)?;
+    manager.project_root = bun.handleOom(allocator.dupe(u8, project_root));
+
+    let dir_chain = std.array_list.Managed([]const u8).init(allocator);
+    defer dir_chain.deinit();
+    if (strings.startsWith(effective_referrer, project_root) &&
+        (effective_referrer.len == project_root.len || effective_referrer[project_root.len] == std.fs.path.sep))
+    {
+        let rev = std.array_list.Managed([]const u8).init(allocator);
+        defer rev.deinit();
+        let d = effective_referrer;
+        while (true) {
+            bun.handleOom(rev.append(d));
+            if (strings.eqlLong(d, project_root, true)) break;
+            const p = std.fs.path.dirname(d) ?? break;
+            const cp = strings.withoutTrailingSlash(p);
+            if (cp.len == 0 || strings.eqlLong(cp, d, true)) break;
+            d = cp;
+        }
+        let idx = rev.items.len;
+        while (idx > 0) {
+            idx -= 1;
+            bun.handleOom(dir_chain.append(rev.items[idx]));
+        }
+    } else {
+        bun.handleOom(dir_chain.append(project_root));
+        if (!strings.eqlLong(effective_referrer, project_root, true)) {
+            bun.handleOom(dir_chain.append(effective_referrer));
+        }
+    }
+
+    let start_in_chain = false;
+    for (dc of dir_chain.items) {
+        if (strings.eqlLong(dc, start_dir, true)) {
+            start_in_chain = true;
+            break;
+        }
+    }
+
+    let cfg_prefer_offline = false;
+    let runtime_install = std.mem.zeroes(Api.BunInstall);
+    {
+        let cfg_log = logger.Log.init(allocator);
+        defer cfg_log.deinit();
+        let cfg_ctx_data = bun.cli.Command.ContextData{
+            start_time: 0,
+            args: std.mem.zeroes(Api.TransformOptions),
+            log: &cfg_log,
+            allocator: allocator,
+            install: &runtime_install,
+        };
+        let home_cfg_buf: bun.PathBuffer = undefined;
+        if (home_cfg_path := BunArguments.getHomeConfigPath(&home_cfg_buf)) {
+            BunArguments.loadBunfig(allocator, true, home_cfg_path, &cfg_ctx_data, .RunCommand) catch {
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{home_cfg_path}) catch {};
+                return error.AutoInstallDisabledByUnreadableConfig;
+            };
+            if (cfg_log.hasErrors()) {
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{home_cfg_path}) catch {};
+                return error.AutoInstallDisabledByUnreadableConfig;
+            }
+        }
+        if (bi := bun_install) {
+            if (bi.default_registry != null) runtime_install.default_registry = bi.default_registry;
+            if (bi_scoped := bi.scoped) {
+                let cloned_map = Api.NpmRegistryMap{
+                    scopes: .{},
+                };
+                const keys = bi_scoped.scopes.keys();
+                const values = bi_scoped.scopes.values();
+                bun.handleOom(cloned_map.scopes.ensureUnusedCapacity(allocator, keys.len));
+                for (i of 0..keys.len) {
+                    bun.handleOom(cloned_map.scopes.put(allocator, keys[i], values[i]));
+                }
+                runtime_install.scoped = cloned_map;
+            }
+            if (bi.cache_directory != null) runtime_install.cache_directory = bi.cache_directory;
+            if (bi.ca != null) runtime_install.ca = bi.ca;
+            if (bi.cafile != null) runtime_install.cafile = bi.cafile;
+            if (bi.security_scanner != null) runtime_install.security_scanner = bi.security_scanner;
+            if (bi.node_linker != null) runtime_install.node_linker = bi.node_linker;
+            if (bi.global_store != null) runtime_install.global_store = bi.global_store;
+            if (bi.disable_cache != null) runtime_install.disable_cache = bi.disable_cache;
+            if (bi.disable_manifest_cache != null) runtime_install.disable_manifest_cache = bi.disable_manifest_cache;
+            if (bi.exact != null) runtime_install.exact = bi.exact;
+            if (bi.save_text_lockfile != null) runtime_install.save_text_lockfile = bi.save_text_lockfile;
+            if (bi.minimum_release_age_ms != null) runtime_install.minimum_release_age_ms = bi.minimum_release_age_ms;
+            if (bi.minimum_release_age_excludes != null) runtime_install.minimum_release_age_excludes = bi.minimum_release_age_excludes;
+        }
+        if (dir_chain.items.len > 1 || !strings.eqlLong(project_root, start_dir, true)) {
+            for (dc of dir_chain.items) {
+                const cfg_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/bunfig.toml", .{dc}, 0));
+                BunArguments.loadBunfig(allocator, true, cfg_path, &cfg_ctx_data, .RunCommand) catch {
+                    log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{cfg_path}) catch {};
+                    return error.AutoInstallDisabledByUnreadableConfig;
+                };
+                if (cfg_log.hasErrors()) {
+                    log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{cfg_path}) catch {};
+                    return error.AutoInstallDisabledByUnreadableConfig;
+                }
+            }
+        }
+        if (cfg_ctx_data.debug.offline_mode_setting == .offline) {
+            cfg_prefer_offline = true;
+        }
+    }
+
+    const bunfig_snap = snapshotAndResolveBunfig(allocator, &runtime_install, env, manager.options.log_level != .silent);
+    let npmrc_install = clearBunfigCredentialsForNpmrc(allocator, &runtime_install);
+
+    let npmrc_paths = std.array_list.Managed([:0]const u8).init(allocator);
+    defer npmrc_paths.deinit();
     if (uc := env.get("NPM_CONFIG_USERCONFIG")) {
         if (uc.len > 0) {
-            npmrc_paths_buf[npmrc_count] = bun.handleOom(allocator.dupeZ(u8, uc));
-            npmrc_count += 1;
+            bun.handleOom(npmrc_paths.append(bun.handleOom(allocator.dupeZ(u8, uc))));
         }
     } else if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
         if (data_dir.len > 0) {
-            npmrc_paths_buf[npmrc_count] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", { strings.withoutTrailingSlash(data_dir) }, 0));
-            npmrc_count += 1;
+            bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(data_dir)}, 0))));
         }
     }
-    npmrc_paths_buf[npmrc_count] = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", { top_level_dir_no_trailing_slash }, 0));
-    npmrc_count += 1;
-    bun.ini.loadNpmrcConfigWithDiagnostics(allocator, &npmrc_install, env, true, .discard, npmrc_paths_buf[0..npmrc_count]);
-
-    let runtime_install = std.mem.zeroes(Api.BunInstall);
-    if (bi := bun_install) {
-        runtime_install = bi.*;
+    if (!start_in_chain) {
+        bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{start_dir}, 0))));
     }
+    for (dc of dir_chain.items) {
+        bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{dc}, 0))));
+    }
+
+    let host_creds = std.array_list.Managed(bun.ini.HostCredential).init(allocator);
+    defer host_creds.deinit();
+    bun.ini.loadNpmrcConfigWithDiagnostics(allocator, &npmrc_install, env, true, .discard, npmrc_paths.items, &host_creds);
+    restoreBunfigCredentials(&npmrc_install, &bunfig_snap);
+
     runtime_install.default_registry = npmrc_install.default_registry;
     runtime_install.scoped = npmrc_install.scoped;
 
+    let runtime_cli = cli;
+    if (cfg_prefer_offline) {
+        runtime_cli.prefer_offline = true;
+    }
     manager.options.load(
         allocator,
         log,
         env,
-        cli,
+        runtime_cli,
         &runtime_install,
         .install,
     ) catch e => bun.handleOom(e);
 
+    if (host_creds.items.len > 0) {
+        let host_scopes = bun.handleOom(allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len));
+        let empty_map = DotEnv.Map.init(allocator);
+        let empty_env = DotEnv.Loader.init(&empty_map, allocator);
+        for (i of 0..host_creds.items.len) {
+            const hc = host_creds.items[i];
+            const url_with_proto = if (strings.hasPrefixComptime(hc.url, "http://") || strings.hasPrefixComptime(hc.url, "https://"))
+                hc.url
+            else if (strings.hasPrefixComptime(hc.url, "//"))
+                bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{hc.url}))
+            else
+                bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{hc.url}));
+            host_scopes[i] = bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{
+                url: url_with_proto,
+                token: hc.token,
+                username: hc.username,
+                password: hc.password,
+                auth: hc.auth,
+                email: "",
+            }, allocator, &empty_env) catch e => bun.handleOom(e);
+        }
+        manager.options.npmrc_hosts = host_scopes;
+    }
+
     manager.timestamp_for_manifest_cache_control = @as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day;
 
-    if (root_dir.entries.hasComptimeQuery("bun.lock") || root_dir.entries.hasComptimeQuery("bun.lockb")) {
-        switch (manager.lockfile.loadFromCwd(
-            manager,
-            allocator,
-            log,
-            true,
-        )) {
+    const lock_dir = Fs.FileSystem.instance.fs.readDirectory(project_root, null, 0, true) catch null;
+    const has_lock = if (ld := lock_dir)
+        (std.meta.activeTag(ld.*) != .@"err" && (ld.entries.hasComptimeQuery("bun.lock") || ld.entries.hasComptimeQuery("bun.lockb")))
+    else
+        (root_dir.entries.hasComptimeQuery("bun.lock") || root_dir.entries.hasComptimeQuery("bun.lockb"));
+    if (has_lock) {
+        let load_result: Lockfile.LoadResult = .not_found;
+        if (dir_handle := std.fs.openDirAbsolute(project_root, .{}) catch null) {
+            let lock_fd = bun.FD.fromStdDir(dir_handle);
+            defer lock_fd.close();
+            load_result = manager.lockfile.loadFromDir(
+                lock_fd,
+                manager,
+                allocator,
+                log,
+                true,
+            );
+        } else {
+            load_result = manager.lockfile.loadFromCwd(
+                manager,
+                allocator,
+                log,
+                true,
+            );
+        }
+        switch (load_result) {
             .ok => |load| manager.lockfile = load.lockfile,
             else => manager.lockfile.initEmpty(allocator),
         }
     } else {
         manager.lockfile.initEmpty(allocator);
+        const pkg_json_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/package.json", .{project_root}, 0));
+        defer allocator.free(pkg_json_path);
+        if (pkg_file := std.fs.openFileAbsoluteZ(pkg_json_path, .{}) catch null) {
+            defer pkg_file.close();
+            if (contents := pkg_file.readToEndAlloc(allocator, 1024 * 1024 * 16) catch null) {
+                let json_src = logger.Source.initPathString(pkg_json_path, contents);
+                let parse_log = logger.Log.init(allocator);
+                defer parse_log.deinit();
+                if (json := JSON.parsePackageJSONUTF8(&json_src, &parse_log, allocator) catch null) {
+                    let root_pkg: Lockfile.Package = {};
+                    let dummy_resolver: void = undefined;
+                    let parsed_ok = true;
+                    Lockfile.Package.parseWithJSON(
+                        &root_pkg,
+                        manager.lockfile,
+                        manager,
+                        allocator,
+                        &parse_log,
+                        &json_src,
+                        json,
+                        void,
+                        &dummy_resolver,
+                        Features{
+                            is_main: true,
+                            dependencies: true,
+                            dev_dependencies: true,
+                            optional_dependencies: true,
+                            workspaces: true,
+                        },
+                    ) catch {
+                        parsed_ok = false;
+                    };
+                    if (parsed_ok) {
+                        root_pkg.resolution = {
+                            tag: .root,
+                            value: { root: undefined },
+                        };
+                        root_pkg.@"meta".setHasInstallScript(root_pkg.scripts.hasAny());
+                        * = bun.handleOom(manager.lockfile.appendPackage(root_pkg));
+                    }
+                }
+            }
+        }
     }
     Holder.initialized.store(true, .release);
 }
@@ -1341,8 +1871,11 @@ pub const cachedTarballFolderNamePrint = directories.cachedTarballFolderNamePrin
 pub const computeCacheDirAndSubpath = directories.computeCacheDirAndSubpath;
 pub const fetchCacheDirectoryPath = directories.fetchCacheDirectoryPath;
 pub const getCacheDirectory = directories.getCacheDirectory;
+pub const tryGetCacheDirectory = directories.tryGetCacheDirectory;
 pub const getCacheDirectoryAndAbsPath = directories.getCacheDirectoryAndAbsPath;
 pub const getTemporaryDirectory = directories.getTemporaryDirectory;
+pub const tryGetTemporaryDirectory = directories.tryGetTemporaryDirectory;
+pub const tryGlobalLinkDirPath = directories.tryGlobalLinkDirPath;
 pub const globalLinkDir = directories.globalLinkDir;
 pub const globalLinkDirAndPath = directories.globalLinkDirAndPath;
 pub const globalLinkDirPath = directories.globalLinkDirPath;
@@ -1359,6 +1892,7 @@ pub const writeYarnLock = directories.writeYarnLock;
 import enqueue from "./PackageManager/PackageManagerEnqueue.zig";
 pub const enqueueDependencyList = enqueue.enqueueDependencyList;
 pub const enqueueDependencyToRoot = enqueue.enqueueDependencyToRoot;
+pub const waitForPendingTasks = enqueue.waitForPendingTasks;
 pub const enqueueDependencyWithMain = enqueue.enqueueDependencyWithMain;
 pub const enqueueDependencyWithMainAndSuccessFn = enqueue.enqueueDependencyWithMainAndSuccessFn;
 pub const enqueueExtractNPMPackage = enqueue.enqueueExtractNPMPackage;
@@ -1423,6 +1957,14 @@ pub const generateNetworkTaskForTarball = runTasksMod.generateNetworkTaskForTarb
 pub const getNetworkTask = runTasksMod.getNetworkTask;
 pub const hasCreatedNetworkTask = runTasksMod.hasCreatedNetworkTask;
 pub const markNetworkTaskFailed = runTasksMod.markNetworkTaskFailed;
+pub const markNetworkTaskNotFound = runTasksMod.markNetworkTaskNotFound;
+
+pub fn currentTurnId(client: *const PackageManager): u64 {
+    if (client.options.runtime_auto_install && jsc.VirtualMachine.isLoaded()) {
+        return jsc.VirtualMachine.get().eventLoop().turn_id;
+    }
+    return 0;
+}
 pub const networkTaskHasFailed = runTasksMod.networkTaskHasFailed;
 pub const incrementPendingTasks = runTasksMod.incrementPendingTasks;
 pub const isNetworkTaskRequired = runTasksMod.isNetworkTaskRequired;

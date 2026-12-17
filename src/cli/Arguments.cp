@@ -339,7 +339,7 @@ fn unreadableConfig(auto_loaded: bool, e: bun.sys.Error, config_path: []const u8
     Global.exit(1);
 }
 
-fn loadBunfig(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag)! {
+pub fn loadBunfig(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag)! {
     const source = switch (bun.sys.File.toSource(config_path, allocator, { convert_bom: true })) {
         .result => |s| s,
         .err => |e| return unreadableConfig(auto_loaded, e, config_path),
@@ -367,7 +367,7 @@ fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer): ([:0
     return null;
 }
 
-fn getHomeConfigPath(buf: *bun.PathBuffer): [:0]const u8? {
+pub fn getHomeConfigPath(buf: *bun.PathBuffer): [:0]const u8? {
     if (data_dir := bun.env_var.XDG_CONFIG_HOME.get()) {
         return joinConfigPath(data_dir, ".bunfig.toml", buf);
     }
@@ -963,12 +963,13 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             bun.http.overridden_default_user_agent = user_agent;
         }
 
-        ctx.debug.offline_mode_setting = if (args.flag("--prefer-offline"))
-            Bunfig.OfflineMode.offline
-        else if (args.flag("--prefer-latest"))
-            Bunfig.OfflineMode.latest
-        else
-            Bunfig.OfflineMode.online;
+        if (args.flag("--prefer-offline")) {
+            ctx.debug.offline_mode_setting = Bunfig.OfflineMode.offline;
+        } else if (args.flag("--prefer-latest")) {
+            ctx.debug.offline_mode_setting = Bunfig.OfflineMode.latest;
+        } else if (ctx.debug.offline_mode_setting == null) {
+            ctx.debug.offline_mode_setting = Bunfig.OfflineMode.online;
+        }
 
         if (args.flag("--no-install")) {
             ctx.debug.global_cache = .disable;

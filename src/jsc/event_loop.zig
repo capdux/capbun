@@ -134,6 +134,7 @@ deferred_tasks: DeferredTaskQueue = .{},
 uws_loop: ?*uws.Loop = null,
 debug: Debug = .{},
 entered_event_loop_count: isize = 0,
+turn_id: u64 = 0,
 concurrent_ref: std.atomic.Value(i32) = std.atomic.Value(i32).init(0),
 imminent_gc_timer: std.atomic.Value(WTFTimerPtr) = .{ .raw = null },
 signal_handler: if (Environment.isPosix) ?*PosixSignalHandle else void = (if (Environment.isPosix) null else ({
@@ -187,6 +188,7 @@ pub fn drainMicrotasksWithGlobal(self: *EventLoop, globalObject: *jsc.JSGlobalOb
         if (self.virtual_machine.suppress_microtask_drain) {
             return;
         }
+        self.turn_id = (self.turn_id +% 1);
         _ = jsc.markBinding(@src());
         _ = jsc_vm.releaseWeakRefs();
         defer {
@@ -395,6 +397,7 @@ pub fn usocketsLoop(self: *const EventLoop) *uws.Loop {
 }
 
 pub fn autoTick(self: *EventLoop) void {
+        self.turn_id = (self.turn_id +% 1);
         const loop = (if (comptime Environment.isWindows) self.uws_loop.? else self.virtual_machine.event_loop_handle.?);
         var ctx = self.virtual_machine;
         _ = &ctx;
@@ -475,6 +478,7 @@ pub fn tickPossiblyForever(self: *EventLoop) void {
 }
 
 pub fn autoTickActive(self: *EventLoop) void {
+        self.turn_id = (self.turn_id +% 1);
         var loop = (if (comptime Environment.isWindows) self.uws_loop.? else self.virtual_machine.event_loop_handle.?);
         _ = &loop;
         var ctx = self.virtual_machine;

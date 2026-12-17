@@ -57,6 +57,7 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
     if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
     if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
     if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
@@ -65,7 +66,7 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const CacheDirAndSubpath = struct {
@@ -77,6 +78,12 @@ pub const TemporaryDirectory = struct {
     handle: std.fs.Dir,
     path: [:0]const u8,
     name: []const u8,
+};
+
+pub const TempDirResult = struct {
+    dir: TemporaryDirectory = undefined,
+    @"err": ?anyerror = null,
+    is_cache_err: bool = false,
 };
 
 pub const CacheDir = struct {
@@ -116,8 +123,8 @@ pub const GlobalLinkDirAndPath = struct { std.fs.Dir, []const u8 };
 const stringZ = [:0]const u8;
 var getTemporaryDirectoryOnce = bun.once((struct {
 
-pub fn run(manager: *PackageManager) TemporaryDirectory {
-            var cache_directory = manager.getCacheDirectory();
+pub fn run(manager: *PackageManager) TempDirResult {
+            var cache_directory = (blk_catch_0: { break :blk_catch_0 ((manager.tryGetCacheDirectory()) catch |e| { _ = &e; return .{ .@"err" = e, .is_cache_err = true }; }); });
             _ = &cache_directory;
             var temp_dir_name = Fs.FileSystem.RealFS.getDefaultTempDir();
             _ = &temp_dir_name;
@@ -129,10 +136,13 @@ pub fn run(manager: *PackageManager) TemporaryDirectory {
             }
             var tried_dot_tmp = false;
             _ = &tried_dot_tmp;
-            var tempdir: std.fs.Dir = (blk_catch_0: { break :blk_catch_0 ((bun.MakePath.makeOpenPath(std.fs.cwd(), temp_dir_name, .{})) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 brk: {
+            var tempdir: std.fs.Dir = (blk_catch_1: { break :blk_catch_1 ((bun.MakePath.makeOpenPath(std.fs.cwd(), temp_dir_name, .{})) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 brk: {
             tried_dot_tmp = true;
-            break :brk (blk_catch_1: { break :blk_catch_1 ((bun.MakePath.makeOpenPath(cache_directory, bun.pathLiteral(".tmp"), .{})) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to access tempdir: {s}", .{ @errorName(e) });
-            break :blk_catch_1 Global.crash(); }); });
+            break :brk (blk_catch_2: { break :blk_catch_2 ((bun.MakePath.makeOpenPath(cache_directory, bun.pathLiteral(".tmp"), .{})) catch |e| { _ = &e; if (manager.options.runtime_auto_install) {
+                return .{ .@"err" = e, .is_cache_err = false };
+            }
+            _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to access tempdir: {s}", .{ @errorName(e) });
+            break :blk_catch_2 Global.crash(); }); });
 }; }); });
             _ = &tempdir;
             var tmpbuf: bun.PathBuffer = undefined;
@@ -141,33 +151,45 @@ pub fn run(manager: *PackageManager) TemporaryDirectory {
             var timer: std.time.Timer = (if ((manager.options.log_level != .silent)) ((std.time.Timer.start()) catch unreachable) else undefined);
             _ = &timer;
             brk: while (true) {
-                var file = (blk_catch_4: { break :blk_catch_4 ((tempdir.createFileZ(tmpname, .{ .truncate = true })) catch |err2| { _ = &err2; if ((!tried_dot_tmp)) {
+                var file = (blk_catch_5: { break :blk_catch_5 ((tempdir.createFileZ(tmpname, .{ .truncate = true })) catch |err2| { _ = &err2; if ((!tried_dot_tmp)) {
                     tried_dot_tmp = true;
-                    tempdir = (blk_catch_5: { break :blk_catch_5 ((bun.MakePath.makeOpenPath(cache_directory, bun.pathLiteral(".tmp"), .{})) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to access tempdir: {s}", .{ @errorName(e) });
-                    break :blk_catch_5 Global.crash(); }); });
+                    tempdir = (blk_catch_6: { break :blk_catch_6 ((bun.MakePath.makeOpenPath(cache_directory, bun.pathLiteral(".tmp"), .{})) catch |e| { _ = &e; if (manager.options.runtime_auto_install) {
+                        return .{ .@"err" = e, .is_cache_err = true };
+                    }
+                    _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to access tempdir: {s}", .{ @errorName(e) });
+                    break :blk_catch_6 Global.crash(); }); });
                     if (PackageManager.verbose_install) {
                         _ = Output.prettyErrorln("<r><yellow>warn<r>: bun is unable to access tempdir: {s}, using fallback", .{ @errorName(err2) });
                     }
                     continue :brk;
                 }
+                if (manager.options.runtime_auto_install) {
+                    return .{ .@"err" = err2, .is_cache_err = false };
+                }
                 _ = Output.prettyErrorln("<r><red>error<r>: {s} accessing temporary directory. Please set <b>$BUN_TMPDIR<r> or <b>$BUN_INSTALL<r>", .{ @errorName(err2) });
-                break :blk_catch_4 Global.crash(); }); });
+                break :blk_catch_5 Global.crash(); }); });
                 _ = &file;
                 _ = file.close();
                 if (std.posix.renameatZ(tempdir.fd, tmpname, cache_directory.fd, tmpname)) |_| {} else |e| { _ = &e; if ((!tried_dot_tmp)) {
                     tried_dot_tmp = true;
-                    if (tempdir.deleteFileZ(tmpname)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                    if (tempdir.deleteFileZ(tmpname)) |_| {} else |__ce_8| { _ = &__ce_8;  }
                     _ = tempdir.close();
-                    tempdir = (blk_catch_8: { break :blk_catch_8 ((cache_directory.makeOpenPath(".tmp", .{})) catch |err2| { _ = &err2; _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to write files to tempdir: {s}", .{ @errorName(err2) });
-                    break :blk_catch_8 Global.crash(); }); });
+                    tempdir = (blk_catch_9: { break :blk_catch_9 ((cache_directory.makeOpenPath(".tmp", .{})) catch |err2| { _ = &err2; if (manager.options.runtime_auto_install) {
+                        return .{ .@"err" = err2, .is_cache_err = true };
+                    }
+                    _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to write files to tempdir: {s}", .{ @errorName(err2) });
+                    break :blk_catch_9 Global.crash(); }); });
                     if (PackageManager.verbose_install) {
                         _ = Output.prettyErrorln("<r><d>info<r>: cannot move files from tempdir: {s}, using fallback", .{ @errorName(e) });
                     }
                     continue :brk;
                 }
+                if (manager.options.runtime_auto_install) {
+                    return .{ .@"err" = e, .is_cache_err = true };
+                }
                 _ = Output.prettyErrorln("<r><red>error<r>: {s} accessing temporary directory. Please set <b>$BUN_TMPDIR<r> or <b>$BUN_INSTALL<r>", .{ @errorName(e) });
                 _ = Global.crash(); }
-                if (cache_directory.deleteFileZ(tmpname)) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (cache_directory.deleteFileZ(tmpname)) |_| {} else |__ce_10| { _ = &__ce_10;  }
                 break;
             }
             if (tried_dot_tmp) {
@@ -178,15 +200,18 @@ pub fn run(manager: *PackageManager) TemporaryDirectory {
                 if ((elapsed > (std.time.ns_per_ms * 100))) {
                     var path_buf: bun.PathBuffer = undefined;
                     _ = &path_buf;
-                    const cache_dir_path = (blk_catch_10: { break :blk_catch_10 ((bun.getFdPath(.fromStdDir(cache_directory), (&path_buf))) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 "it"; }); });
+                    const cache_dir_path = (blk_catch_11: { break :blk_catch_11 ((bun.getFdPath(.fromStdDir(cache_directory), (&path_buf))) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "it"; }); });
                     _ = Output.prettyErrorln("<r><yellow>warn<r>: Slow filesystem detected. If {s} is a network drive, consider setting $BUN_INSTALL_CACHE_DIR to a local folder.", .{ cache_dir_path });
                 }
             }
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
-            const temp_dir_path = (blk_catch_11: { break :blk_catch_11 ((bun.getFdPathZ(.fromStdDir(tempdir), (&buf))) catch |e| { _ = &e; _ = Output.err(e, "Failed to read temporary directory path: '{s}'", .{ temp_dir_name });
-            break :blk_catch_11 Global.exit(1); }); });
-            return .{ .handle = tempdir, .name = temp_dir_name, .path = bun.handleOom(bun.default_allocator.dupeZ(u8, temp_dir_path)) };
+            const temp_dir_path = (blk_catch_12: { break :blk_catch_12 ((bun.getFdPathZ(.fromStdDir(tempdir), (&buf))) catch |e| { _ = &e; if (manager.options.runtime_auto_install) {
+                return .{ .@"err" = e, .is_cache_err = false };
+            }
+            _ = Output.err(e, "Failed to read temporary directory path: '{s}'", .{ temp_dir_name });
+            break :blk_catch_12 Global.exit(1); }); });
+            return .{ .dir = .{ .handle = tempdir, .name = temp_dir_name, .path = bun.handleOom(bun.default_allocator.dupeZ(u8, temp_dir_path)) } };
     }
 }).run);
 var using_fallback_temp_dir: bool = false;
@@ -214,8 +239,12 @@ const Options = PackageManager.Options;
 const ProgressStrings = PackageManager.ProgressStrings;
 
 pub inline fn getCacheDirectory(client: *PackageManager) std.fs.Dir {
+        return (blk_catch_0: { break :blk_catch_0 ((tryGetCacheDirectory(client)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 @as(std.fs.Dir, Global.crash()); }); });
+}
+
+pub inline fn tryGetCacheDirectory(client: *PackageManager) anyerror!std.fs.Dir {
         return ((client.cache_directory_) orelse (brk: {
-        client.cache_directory_ = ensureCacheDirectory(client);
+        client.cache_directory_ = try tryEnsureCacheDirectory(client);
         break :brk client.cache_directory_.?;
 }));
 }
@@ -226,10 +255,27 @@ pub inline fn getCacheDirectoryAndAbsPath(client: *PackageManager) CacheDirector
 }
 
 pub inline fn getTemporaryDirectory(client: *PackageManager) TemporaryDirectory {
-        return getTemporaryDirectoryOnce.call(.{ client });
+        return (blk_catch_1: { break :blk_catch_1 ((tryGetTemporaryDirectory(client)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 @as(TemporaryDirectory, Global.crash()); }); });
 }
 
-pub noinline fn ensureCacheDirectory(manager: *PackageManager) std.fs.Dir {
+pub fn tryGetTemporaryDirectory(client: *PackageManager) anyerror!TemporaryDirectory {
+        const res = getTemporaryDirectoryOnce.call(.{ client });
+        if (res.@"err") |e| {
+            _ = &e;
+            if (client.options.runtime_auto_install) {
+                const err_name = (__sw_blk_0: { const __disc_0 = e; _ = &__disc_0; if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .AccessDenied)) {  break :__sw_blk_0 cp_val("EACCES"); } } if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .NotDir)) {  break :__sw_blk_0 cp_val("ENOTDIR"); } } if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .ReadOnlyFileSystem)) {  break :__sw_blk_0 cp_val("EROFS"); } } if ((!cp_has_ok_val(__disc_0) and !cp_is_null_val(__disc_0))) { const __err_v_0 = cp_unwrap_err_val(__disc_0); _ = &__err_v_0; if (cp_match_tag(__err_v_0, .FileNotFound)) {  break :__sw_blk_0 cp_val("ENOENT"); } } {  break :__sw_blk_0 cp_val(@errorName(e)); }  unreachable; });
+                if (res.is_cache_err) {
+                    if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "cannot write files to cache directory \"{s}\": {s}", .{ client.cache_directory_path, err_name })) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                } else {
+                    if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "cannot access tempdir: {s}", .{ err_name })) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                }
+            }
+            return e;
+        }
+        return res.dir;
+}
+
+pub noinline fn tryEnsureCacheDirectory(manager: *PackageManager) anyerror!std.fs.Dir {
         loop: while (true) {
             if (manager.options.enable.cache) {
                 const cache_dir = fetchCacheDirectoryPath(manager.env, (&manager.options));
@@ -242,9 +288,14 @@ pub noinline fn ensureCacheDirectory(manager: *PackageManager) std.fs.Dir {
                 _ = manager.allocator.free(manager.cache_directory_path);
                 continue :loop;
             }
-            manager.cache_directory_path = (blk_catch_1: { break :blk_catch_1 ((manager.allocator.dupeZ(u8, Path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&.{ "node_modules", ".cache" }), .auto))) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
-            return (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().makeOpenPath("node_modules/.cache", .{})) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to write files: {s}", .{ @errorName(e) });
-            break :blk_catch_2 Global.crash(); }); });
+            manager.cache_directory_path = (blk_catch_5: { break :blk_catch_5 ((manager.allocator.dupeZ(u8, Path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&.{ "node_modules", ".cache" }), .auto))) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+            return (blk_catch_6: { break :blk_catch_6 ((std.fs.cwd().makeOpenPath("node_modules/.cache", .{})) catch |e| { _ = &e; if (manager.options.runtime_auto_install) {
+                const err_name = (__sw_blk_1: { const __disc_1 = e; _ = &__disc_1; if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .AccessDenied)) {  break :__sw_blk_1 cp_val("EACCES"); } } if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .NotDir)) {  break :__sw_blk_1 cp_val("ENOTDIR"); } } if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .ReadOnlyFileSystem)) {  break :__sw_blk_1 cp_val("EROFS"); } } if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .FileNotFound)) {  break :__sw_blk_1 cp_val("ENOENT"); } } {  break :__sw_blk_1 cp_val(@errorName(e)); }  unreachable; });
+                if (manager.log.addErrorFmt(null, bun.logger.Loc.Empty, manager.allocator, "cannot write files: {s}", .{ err_name })) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                return e;
+            }
+            _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to write files: {s}", .{ @errorName(e) });
+            break :blk_catch_6 Global.crash(); }); });
         }
         _ = unreachable;
 }
@@ -369,7 +420,8 @@ pub fn cachedTarballFolderName(client: *const PackageManager, url: String, patch
 }
 
 pub fn isFolderInCache(client: *PackageManager, folder_path: stringZ) bool {
-        return (blk_catch_14: { break :blk_catch_14 ((bun.sys.directoryExistsAt(.fromStdDir(client.getCacheDirectory()), folder_path).unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 false; }); });
+        const cache_dir = (blk_catch_19: { break :blk_catch_19 ((client.tryGetCacheDirectory()) catch |__ce_19| { _ = &__ce_19; return false; }); });
+        return (blk_catch_20: { break :blk_catch_20 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 false; }); });
 }
 
 pub fn isPackageInCacheAt(cache_dir: std.fs.Dir, folder_path: stringZ, tag: Resolution.Tag) bool {
@@ -377,7 +429,7 @@ pub fn isPackageInCacheAt(cache_dir: std.fs.Dir, folder_path: stringZ, tag: Reso
 .npm => "package.json",
 .git => ".bun-tag",
 else => {
-return (blk_catch_15: { break :blk_catch_15 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 false; }); });
+return (blk_catch_21: { break :blk_catch_21 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 false; }); });
 },
 });
         const marker_path = bun.path.joinZ((&.{ folder_path, marker }), .auto);
@@ -385,7 +437,8 @@ return (blk_catch_15: { break :blk_catch_15 ((bun.sys.directoryExistsAt(.fromStd
 }
 
 pub fn isPackageInCache(client: *PackageManager, folder_path: stringZ, tag: Resolution.Tag) bool {
-        return isPackageInCacheAt(client.getCacheDirectory(), folder_path, tag);
+        const cache_dir = (blk_catch_22: { break :blk_catch_22 ((client.tryGetCacheDirectory()) catch |__ce_22| { _ = &__ce_22; return false; }); });
+        return isPackageInCacheAt(cache_dir, folder_path, tag);
 }
 
 pub fn setupGlobalDir(manager: *PackageManager, ctx: Command.Context) !void {
@@ -398,8 +451,17 @@ pub fn setupGlobalDir(manager: *PackageManager, ctx: Command.Context) !void {
 }
 
 pub fn globalLinkDir(client: *PackageManager) std.fs.Dir {
+        return (blk_catch_23: { break :blk_catch_23 ((tryGlobalLinkDir(client)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 @as(std.fs.Dir, Global.exit(1)); }); });
+}
+
+pub fn tryGlobalLinkDir(client: *PackageManager) anyerror!std.fs.Dir {
         return ((client.global_link_dir) orelse (brk: {
-        var global_dir = (blk_catch_16: { break :blk_catch_16 ((Options.openGlobalDir(client.options.explicit_global_directory)) catch |e| { _ = &e; if ((e == error.@"No global directory found")) {
+        var global_dir = (blk_catch_24: { break :blk_catch_24 ((Options.openGlobalDir(client.options.explicit_global_directory)) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
+            const err_name = (__sw_blk_2: { const __disc_2 = e; _ = &__disc_2; if ((!cp_has_ok_val(__disc_2) and !cp_is_null_val(__disc_2))) { const __err_v_2 = cp_unwrap_err_val(__disc_2); _ = &__err_v_2; if (cp_match_tag(__err_v_2, .AccessDenied)) {  break :__sw_blk_2 cp_val("EACCES"); } } if ((!cp_has_ok_val(__disc_2) and !cp_is_null_val(__disc_2))) { const __err_v_2 = cp_unwrap_err_val(__disc_2); _ = &__err_v_2; if (cp_match_tag(__err_v_2, .NotDir)) {  break :__sw_blk_2 cp_val("ENOTDIR"); } } if ((!cp_has_ok_val(__disc_2) and !cp_is_null_val(__disc_2))) { const __err_v_2 = cp_unwrap_err_val(__disc_2); _ = &__err_v_2; if (cp_match_tag(__err_v_2, .ReadOnlyFileSystem)) {  break :__sw_blk_2 cp_val("EROFS"); } } if ((!cp_has_ok_val(__disc_2) and !cp_is_null_val(__disc_2))) { const __err_v_2 = cp_unwrap_err_val(__disc_2); _ = &__err_v_2; if (cp_match_tag(__err_v_2, .FileNotFound)) {  break :__sw_blk_2 cp_val("ENOENT"); } } {  break :__sw_blk_2 cp_val(@errorName(e)); }  unreachable; });
+            if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{ err_name })) |_| {} else |__ce_25| { _ = &__ce_25;  }
+            return e;
+        }
+        if ((e == error.@"No global directory found")) {
             _ = Output.errGeneric("failed to find a global directory for package caching and global link directories", .{});
             _ = Global.exit(1);
         } else {
@@ -408,12 +470,20 @@ pub fn globalLinkDir(client: *PackageManager) std.fs.Dir {
         } }); });
         _ = &global_dir;
         client.global_dir = global_dir;
-        client.global_link_dir = (blk_catch_17: { break :blk_catch_17 ((global_dir.makeOpenPath("node_modules", .{})) catch |e| { _ = &e; _ = Output.err(e, "failed to open global link dir node_modules at '{f}'", .{ FD.fromStdDir(global_dir) });
-        break :blk_catch_17 Global.exit(1); }); });
+        client.global_link_dir = (blk_catch_26: { break :blk_catch_26 ((global_dir.makeOpenPath("node_modules", .{})) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
+            const err_name = (__sw_blk_3: { const __disc_3 = e; _ = &__disc_3; if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .AccessDenied)) {  break :__sw_blk_3 cp_val("EACCES"); } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .NotDir)) {  break :__sw_blk_3 cp_val("ENOTDIR"); } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .ReadOnlyFileSystem)) {  break :__sw_blk_3 cp_val("EROFS"); } } if ((!cp_has_ok_val(__disc_3) and !cp_is_null_val(__disc_3))) { const __err_v_3 = cp_unwrap_err_val(__disc_3); _ = &__err_v_3; if (cp_match_tag(__err_v_3, .FileNotFound)) {  break :__sw_blk_3 cp_val("ENOENT"); } } {  break :__sw_blk_3 cp_val(@errorName(e)); }  unreachable; });
+            if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{ err_name })) |_| {} else |__ce_27| { _ = &__ce_27;  }
+            return e;
+        }
+        _ = Output.err(e, "failed to open global link dir node_modules at '{f}'", .{ FD.fromStdDir(global_dir) });
+        break :blk_catch_26 Global.exit(1); }); });
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
-        const _path = (blk_catch_18: { break :blk_catch_18 ((bun.getFdPath(.fromStdDir(client.global_link_dir.?), (&buf))) catch |e| { _ = &e; _ = Output.err(e, "failed to get the full path of the global directory", .{});
-        break :blk_catch_18 Global.exit(1); }); });
+        const _path = (blk_catch_28: { break :blk_catch_28 ((bun.getFdPath(.fromStdDir(client.global_link_dir.?), (&buf))) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
+            return e;
+        }
+        _ = Output.err(e, "failed to get the full path of the global directory", .{});
+        break :blk_catch_28 Global.exit(1); }); });
         client.global_link_dir_path = bun.handleOom(Fs.FileSystem.DirnameStore.instance.append(string, _path));
         break :brk client.global_link_dir.?;
 }));
@@ -421,6 +491,11 @@ pub fn globalLinkDir(client: *PackageManager) std.fs.Dir {
 
 pub fn globalLinkDirPath(client: *PackageManager) []const u8 {
         _ = client.globalLinkDir();
+        return client.global_link_dir_path;
+}
+
+pub fn tryGlobalLinkDirPath(client: *PackageManager) anyerror![]const u8 {
+        _ = try tryGlobalLinkDir(client);
         return client.global_link_dir_path;
 }
 
@@ -447,6 +522,31 @@ const npm = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolu
         const package_name_ = manager.lockfile.packages.items(.name)[@as(usize, @intCast(package_id))];
         const package_name = manager.lockfile.str((&package_name_));
         return manager.pathForCachedNPMPath(buf, package_name, npm.version);
+},
+.local_tarball => {
+const folder_name = manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).local_tarball, null);
+        if ((!manager.isPackageInCache(folder_name, .local_tarball))) {
+            return error.FileNotFound;
+        }
+        const parts: [1][]const u8 = .{ folder_name };
+        const joined = bun.path.joinAbsStringBuf(manager.cache_directory_path, buf, (&parts), .auto);
+        return buf[0..joined.len];
+},
+.remote_tarball => {
+const folder_name = manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball, null);
+        if ((!manager.isPackageInCache(folder_name, .remote_tarball))) {
+            return error.FileNotFound;
+        }
+        const parts: [1][]const u8 = .{ folder_name };
+        const joined = bun.path.joinAbsStringBuf(manager.cache_directory_path, buf, (&parts), .auto);
+        return buf[0..joined.len];
+},
+.symlink => {
+const global_link_dir = (blk_catch_29: { break :blk_catch_29 ((manager.tryGlobalLinkDirPath()) catch |__ce_29| { _ = &__ce_29; return error.DirectoryUnavailable; }); });
+        const folder = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).symlink.slice(manager.lockfile.buffers.string_bytes.items);
+        const parts: [1][]const u8 = .{ folder };
+        const joined = bun.path.joinAbsStringBuf(global_link_dir, buf, (&parts), .auto);
+        return buf[0..joined.len];
 },
 else => {
 return "";
@@ -541,8 +641,8 @@ else => {
 }
 
 pub fn attemptToCreatePackageJSONAndOpen() !std.fs.File {
-        const package_json_file = (blk_catch_19: { break :blk_catch_19 ((std.fs.cwd().createFileZ("package.json", .{ .read = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> {s} create package.json", .{ @errorName(e) });
-        break :blk_catch_19 Global.crash(); }); });
+        const package_json_file = (blk_catch_30: { break :blk_catch_30 ((std.fs.cwd().createFileZ("package.json", .{ .read = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> {s} create package.json", .{ @errorName(e) });
+        break :blk_catch_30 Global.crash(); }); });
         _ = try package_json_file.pwriteAll("{\"dependencies\": {}}", 0);
         return package_json_file;
 }
@@ -562,7 +662,7 @@ pub fn saveLockfile(manager: *PackageManager, load_result: *const Lockfile.LoadR
 .err => |e| e.format,
 .ok => |ok| ok.format,
 });
-                break :delete (blk_catch_20: { break :blk_catch_20 ((bun.sys.unlinkat(FD.cwd(), (if ((delete_format == .text)) (comptime bun.OSPathLiteral("bun.lock")) else (comptime bun.OSPathLiteral("bun.lockb")))).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
+                break :delete (blk_catch_31: { break :blk_catch_31 ((bun.sys.unlinkat(FD.cwd(), (if ((delete_format == .text)) (comptime bun.OSPathLiteral("bun.lock")) else (comptime bun.OSPathLiteral("bun.lockb")))).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
                     if (had_any_diffs) {
                         return;
                     }
@@ -608,7 +708,7 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
                         _ = Output.panic("Lockfile non-deterministic after saving", .{});
                     }
                 } else {
-                    if ((blk_catch_21: { break :blk_catch_21 ((manager.lockfile.hasMetaHashChanged(false, packages_len_before_install)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 false; }); })) {
+                    if ((blk_catch_32: { break :blk_catch_32 ((manager.lockfile.hasMetaHashChanged(false, packages_len_before_install)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 false; }); })) {
                         _ = Output.panic("Lockfile metahash non-deterministic after saving", .{});
                     }
                 }

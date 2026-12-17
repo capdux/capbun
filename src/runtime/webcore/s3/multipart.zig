@@ -668,7 +668,7 @@ var slice: []const u8 = response.body.list.items;
             _ = &has_invalid_upload_id_char;
             for (cp_iter_slice(upload.upload_id)) |ch| {
                 _ = &ch;
-                if (((ch < 32) or (ch == 127))) {
+                if (((ch < 32) or (ch >= 127))) {
                     has_invalid_upload_id_char = true;
                     break;
                 }
@@ -681,6 +681,8 @@ var slice: []const u8 = response.body.list.items;
                 }
                 _ = log("startMultiPartRequestResult {s} failed invalid id", .{ upload.path });
                 _ = try upload.fail(.{ .code = "UnknownError", .message = "Failed to initiate multipart upload" });
+                upload.abort_on_create = false;
+                _ = upload.deref();
                 return;
             }
             if (upload.abort_on_create) {

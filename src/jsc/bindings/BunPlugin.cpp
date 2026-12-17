@@ -824,7 +824,7 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
     JSValue cjsEntryValue = globalObject->requireMap()->get(globalObject, specifierString);
     RETURN_IF_EXCEPTION(scope, {});
 
-    if (!esmEntry && !cjsEntryValue) {
+    if (!esmEntry && (!cjsEntryValue || cjsEntryValue.isUndefined())) {
         globalObject->onLoadPlugins.addModuleMock(vm, specifier, mock);
         return JSValue::encode(jsUndefined());
     }

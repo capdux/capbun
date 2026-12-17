@@ -534,7 +534,7 @@ export class MultiPartUpload {
                 }
                 let has_invalid_upload_id_char = false;
                 for (ch of upload.upload_id) {
-                    if (ch < 0x20 || ch == 0x7f) {
+                    if (ch < 0x20 || ch >= 0x7f) {
                         has_invalid_upload_id_char = true;
                         break;
                     }
@@ -550,6 +550,8 @@ export class MultiPartUpload {
                         .code = "UnknownError",
                         .message = "Failed to initiate multipart upload",
                     })?;
+                    upload.abort_on_create = false;
+                    upload.deref();
                     return;
                 }
                 if (upload.abort_on_create) {

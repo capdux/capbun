@@ -343,7 +343,8 @@ pub fn processNamesArray(
             let walker: GlobWalker = {};
             let cwd = bun.path.dirname(source.path.text, .auto);
             cwd = if (bun.strings.eql(cwd, "")) bun.fs.FileSystem.instance.top_level_dir else cwd;
-            const init_res = walker.initWithCwd(unsafe { &arena_alloc.val }, glob_pattern, cwd, false, false, false, false, true)?;
+            const follow_symlinks = !strings.contains(user_pattern, "**");
+            const init_res = walker.initWithCwd(unsafe { &arena_alloc.val }, glob_pattern, cwd, false, false, follow_symlinks, false, true)?;
             if (err_opt := init_res.asErr()) {
                 return addGlobError(log, source, loc, allocator, user_pattern, cwd, err_opt);
             }
@@ -386,8 +387,8 @@ pub fn processNamesArray(
                 {
                     const matched_path_without_package_json = strings.withoutTrailingSlash(strings.withoutSuffixComptime(matched_path, "package.json"));
 
-                    // check if it's negated by any remaining patterns
-                    for (next_pattern of workspace_globs.val.items[idx + 1 ..]) {
+                    // check if it's negated by any glob pattern
+                    for (next_pattern of workspace_globs.val.items) {
                         switch (bun.glob.match(next_pattern, matched_path_without_package_json)) {
                             .no_match,
                             .match,

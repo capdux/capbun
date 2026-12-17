@@ -1315,7 +1315,7 @@ pub fn GlobWalker_(
             is_last: bool,
             add: *bool,
         ): u32? {
-            if (!_.dot && @This().startsWithDot(entry_name)) return null;
+            if (!_.dot && @This().startsWithDot(entry_name) && !@This().startsWithDot(pattern.patternSlice(_.pattern))) return null;
             if (is_ignored(entry_name)) return null;
 
             if (pattern.syntax_hint == .Double) {
@@ -1369,7 +1369,7 @@ pub fn GlobWalker_(
             filepath: []const u8,
         ): bool {
             log("matchPatternImpl: {s}", .{filepath});
-            if (!_.dot && @This().startsWithDot(filepath)) return false;
+            if (!_.dot && @This().startsWithDot(filepath) && !@This().startsWithDot(pattern_component.patternSlice(_.pattern))) return false;
             if (is_ignored(filepath)) return false;
 
             return switch (pattern_component.syntax_hint) {
