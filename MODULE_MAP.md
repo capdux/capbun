@@ -3350,3 +3350,17 @@
 | `src/aot/compile/bind_stage.cp` | `src/aot/compile/bind_stage.rs` | 新增 | `decouple` | 2,119 | 2,468 | 1.165x |
 | `src/aot/modules/commonjs_exports.cp` | `src/aot/modules/commonjs_exports.rs` | 新增 | `decouple` | 4,795 | 5,987 | 1.249x |
 | `src/aot/compile/program_reach.cp` | `src/aot/compile/program_reach.rs` | 新增 | `decouple` | 4,976 | 5,913 | 1.188x |
+
+### Phase 4 · Batch 192（AOT 测试文件解冻首批 10 文件，累计 1,918 / 1,918，Phase 4：10 / 201 = 5.0%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/tests/support/mod.cp` | `src/aot/tests/support/mod.rs` | 新增 | `decouple` | 18 | 18 | 1.000x |
+| `src/aot/builtins/table/tests.cp` | `src/aot/builtins/table/tests.rs` | 新增 | `decouple` | 20 | 26 | 1.300x |
+| `src/aot/compile/runtime_reach/known_regions_tests.cp` | `src/aot/compile/runtime_reach/known_regions_tests.rs` | 新增 | `decouple` | 23 | 35 | 1.522x |
+| `src/aot/builtins/table/tests/by_name.cp` | `src/aot/builtins/table/tests/by_name.rs` | 新增 | `decouple` | 31 | 30 | 0.968x |
+| `src/aot/modules/kept_frames_tests.cp` | `src/aot/modules/kept_frames_tests.rs` | 新增 | `decouple` | 47 | 52 | 1.106x |
+| `src/aot/lower/call/callee/tests.cp` | `src/aot/lower/call/callee/tests.rs` | 新增 | `decouple` | 55 | 56 | 1.018x |
+| `src/aot/emit/tests/output.cp` | `src/aot/emit/tests/output.rs` | 新增 | `standalone` | 61 | 61 | 1.000x |
+| `src/aot/lower/call/tests.cp` | `src/aot/lower/call/tests.rs` | 新增 | `decouple` | 61 | 60 | 0.984x |
+| `src/aot/builtins/resolve/tests/parts_of_a_file.cp` | `src/aot/builtins/resolve/tests/parts_of_a_file.rs` | 新增 | `decouple` | 62 | 66 | 1.065x |
+| `src/aot/lower/expression/tests.cp` | `src/aot/lower/expression/tests.rs` | 新增 | `decouple` | 63 | 68 | 1.079x |

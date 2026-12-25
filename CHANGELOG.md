@@ -3687,3 +3687,5 @@
 - **Phase 3 Batch 190** (`src/aot/` 10 核心根模块，累计 1,899，AOT 98.1%): 新增 `build`, `module_list`, `linked`, `diagnostic_codes`, `diagnostics`, `known_helpers`, `options`, `engine`, `module_keys`, `statistics` 的 `.cp`/`.zig`（RS 3,317L -> CP 3,095L，0.933x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 191** (**Phase 3 AOT 479/479 = 100.0% 收官！** 累计 1,908): 新增 `compile`, `compile/program_reach/loaded_objects`, `compile/removable`, `compile/lower_stage`, `compile/runtime_reach`, `compile/load_stage`, `compile/bind_stage`, `modules/commonjs_exports`, `compile/program_reach` 的 `.cp`/`.zig`（RS 20,330L -> CP 23,765L，1.169x，9/9 0 违例 + `ast-check` PASS）。
+
+- **Phase 4 Batch 192** (AOT 测试首批 10 文件，累计 1,918): 新增 `tests/support/mod`, `builtins/table/tests`, `compile/runtime_reach/known_regions_tests`, `builtins/table/tests/by_name`, `modules/kept_frames_tests`, `lower/call/callee/tests`, `emit/tests/output`, `lower/call/tests`, `builtins/resolve/tests/parts_of_a_file`, `lower/expression/tests` 的 `.cp`/`.zig`（RS 441L -> CP 472L，1.070x，10/10 0 违例 + `ast-check` PASS）。
