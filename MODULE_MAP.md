@@ -3155,3 +3155,17 @@
 | `src/aot/lower/commonjs/body.cp` | `src/aot/lower/commonjs/body.rs` | 新增 | `decouple` | 404 | 458 | 1.134x |
 | `src/aot/lower/scope/plan/tables.cp` | `src/aot/lower/scope/plan/tables.rs` | 新增 | `decouple` | 413 | 494 | 1.196x |
 | `src/aot/lower/captures/needs.cp` | `src/aot/lower/captures/needs.rs` | 新增 | `decouple` | 422 | 498 | 1.180x |
+
+### Phase 3 · Batch 178（`src/aot/lower/` 10 个中型子模块，累计 1,779 / 1,779，AOT 350 / 479 = 73.1%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/types/shape_table.cp` | `src/aot/lower/types/shape_table.rs` | 新增 | `decouple` | 424 | 469 | 1.106x |
+| `src/aot/lower/module/library.cp` | `src/aot/lower/module/library.rs` | 新增 | `decouple` | 439 | 506 | 1.153x |
+| `src/aot/lower/convert/calls.cp` | `src/aot/lower/convert/calls.rs` | 新增 | `decouple` | 447 | 442 | 0.989x |
+| `src/aot/lower/call/intrinsic_call.cp` | `src/aot/lower/call/intrinsic_call.rs` | 新增 | `decouple` | 304 | 328 | 1.079x |
+| `src/aot/lower/decorators/standard.cp` | `src/aot/lower/decorators/standard.rs` | 新增 | `decouple` | 308 | 332 | 1.078x |
+| `src/aot/lower/function/text_of_jsx.cp` | `src/aot/lower/function/text_of_jsx.rs` | 新增 | `decouple` | 324 | 371 | 1.145x |
+| `src/aot/lower/statement/loops.cp` | `src/aot/lower/statement/loops.rs` | 新增 | `decouple` | 324 | 381 | 1.176x |
+| `src/aot/lower/member/key.cp` | `src/aot/lower/member/key.rs` | 新增 | `decouple` | 331 | 387 | 1.169x |
+| `src/aot/lower/scope/plan/forms.cp` | `src/aot/lower/scope/plan/forms.rs` | 新增 | `decouple` | 331 | 370 | 1.118x |
+| `src/aot/lower/expression/logical.cp` | `src/aot/lower/expression/logical.rs` | 新增 | `decouple` | 337 | 397 | 1.178x |
