@@ -1458,3 +1458,13 @@
 | `src/trim/edges.cp` | `src/trim/edges.rs` | 1.5.0-B14 | 新增 | 1.133x | decouple (去Bun桥接后可进生态) |
 | `src/trim/settings.cp` | `src/trim/settings.rs` | 1.5.0-B14 | 新增 | 1.093x | decouple (去Bun桥接后可进生态) |
 | `src/trim/summary.cp` | `src/trim/summary.rs` | 1.5.0-B14 | 新增 | 1.037x | decouple (去Bun桥接后可进生态) |
+| `src/trim/error.cp` | `src/trim/error.rs` | 1.5.0-B15 | 新增 | 1.121x | decouple (去Bun桥接后可进生态) |
+| `src/trim/locales.cp` | `src/trim/locales.rs` | 1.5.0-B15 | 新增 | 1.097x | decouple (去Bun桥接后可进生态) |
+| `src/trim/model.cp` | `src/trim/model.rs` | 1.5.0-B15 | 新增 | 1.074x | decouple (去Bun桥接后可进生态) |
+| `src/trim/table.cp` | `src/trim/table.rs` | 1.5.0-B15 | 新增 | 1.178x | decouple (去Bun桥接后可进生态) |
+| `src/trim/icu_data.cp` | `src/trim/icu_data.rs` | 1.5.0-B15 | 新增 | 0.823x | decouple (去Bun桥接后可进生态) |
+| `src/trim/plan.cp` | `src/trim/plan.rs` | 1.5.0-B15 | 新增 | 1.179x | decouple (去Bun桥接后可进生态) |
+| `src/trim/decide.cp` | `src/trim/decide.rs` | 1.5.0-B15 | 新增 | 1.162x | decouple (去Bun桥接后可进生态) |
+| `src/trim/apply.cp` | `src/trim/apply.rs` | 1.5.0-B15 | 新增 | 0.374x | decouple (去Bun桥接后可进生态) |
+| `src/trim/mod.cp` | `src/trim/lib.rs` | 1.5.0-B15 | 新增 | 1.121x | decouple (去Bun桥接后可进生态) |
+| `src/http/RequestOwner.cp` | `src/http/RequestOwner.rs` | 1.5.0-B15 | 新增 | 1.195x | decouple (去Bun桥接后可进生态) |

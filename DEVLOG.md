@@ -2424,6 +2424,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 14（10 文件，`trim/removable_features` 闭合）纪要
 - **`src/trim/removable_features`（7/7 闭合）**：完整迁移 `trap`/`build`/`requirement`/`feature_set`（纯栈 512-bit 位集）/`state`（`@assertLayout` 536B/16B C-ABI 守护）/`entry_point`（24B 入口表 RAII）/`mod`（全特性元信息表与二分查找）。
 - **`src/trim/{edges,settings,summary}`**：完成依赖边图 `FeatureEdges`（`OwnedVec<T>` `move` 接管原地去重排序）、构建配置需求收集 `OptionRequirementList` 及半入兆字节裁剪摘要与警告格式化 `LineList`（对接 `exe_format/cut_model.cp`）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 15（10 文件，`src/trim/` 全树 19/19 闭合，突破 150 文件）纪要
+- **`src/trim/` 全量闭合**：完成错误诊断与拼写建议（`error`）、BCP-47 locale 解析（`locales`）、`TrimPlan`/`TrimTable` 递归装箱 `BoxedTrimPlan` 与级联 RAII 模型（`model`）、11 段裁剪表编解码（`table`）、`CmnD\x01` ICU 数据包墓碑裁剪（`icu_data`）、特征依赖决策与规划引擎（`decide`/`plan`）及二进制补丁/陷阱填充/重定位清理执行器（`apply`）。
+- **`src/http/RequestOwner.cp`**：以 `RequestOwnerVTable` + `RequestOwnerHandle`（`move _` 消费 `onFinish`/`onShutdown`、`take(*_)` 移交、`~init()` 析构）替代 Rust `Unique<dyn RequestOwner>`。
 
 
 

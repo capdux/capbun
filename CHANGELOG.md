@@ -3167,6 +3167,10 @@
 - 新增 `src/trim/removable_features/{trap,build,requirement,feature_set,state,entry_point,mod}.{cp,zig}`（7 文件，RS 1,545 → CP 1,572, 1.017x，闭合 `removable_features` 7/7）。
 - 新增 `src/trim/{edges,settings,summary}.{cp,zig}`（3 文件，RS 607 → CP 657, 1.082x）。
 - 10/10 严格落入 `[0.80x, 1.20x]`（`0.832x~1.191x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 15（10 文件，0.929x，`--strict-raii` 全绿，`src/trim/` 全树 19/19 闭合，累计 150 文件）
+- 新增 `src/trim/{error,locales,model,table,icu_data,plan,decide,apply,mod}.{cp,zig}`（9 文件，RS 6,491 → CP 6,021, 0.928x；`apply.cp` 生产代码 601/568 = 1.058x，原 `.rs` 另含 1,040 行 `#[cfg(test)]`）。
+- 新增 `src/http/RequestOwner.{cp,zig}`（RS 41 → CP 49, 1.195x）。
+- 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`，闭合 `src/trim/` 全树 19/19 生产文件。
 
 
 
