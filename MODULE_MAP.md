@@ -1388,3 +1388,13 @@
 | `src/http1/chunked.cp` | `src/http1/chunked.rs` | 1.5.0-B7 | 新增 | 1.143x | standalone (零JSC) |
 | `src/http1/message/method.cp` | `src/http1/message/method.rs` | 1.5.0-B7 | 新增 | 1.154x | standalone (零JSC) |
 | `src/http1/message/error.cp` | `src/http1/message/error.rs` | 1.5.0-B7 | 新增 | 0.889x | standalone (零JSC) |
+| `src/http1/message/chunks.cp` | `src/http1/message/chunks.rs` | 1.5.0-B8 | 新增 | 1.050x | standalone (零JSC) |
+| `src/http1/message/fields.cp` | `src/http1/message/fields.rs` | 1.5.0-B8 | 新增 | 1.114x | standalone (零JSC) |
+| `src/http1/message/start_line.cp` | `src/http1/message/start_line.rs` | 1.5.0-B8 | 新增 | 1.140x | standalone (零JSC) |
+| `src/http1/message/mod.cp` | `src/http1/message/mod.rs` | 1.5.0-B8 | 新增 | 0.985x | standalone (零JSC) |
+| `src/http1/message/texts.cp` | `src/http1/message/texts.rs` | 1.5.0-B8 | 新增 | 1.133x | standalone (零JSC) |
+| `src/http1/request/error.cp` | `src/http1/request/error.rs` | 1.5.0-B8 | 新增 | 0.881x | standalone (零JSC) |
+| `src/http1/request/chunks.cp` | `src/http1/request/chunks.rs` | 1.5.0-B8 | 新增 | 1.126x | standalone (零JSC) |
+| `src/http1/request/framing.cp` | `src/http1/request/framing.rs` | 1.5.0-B8 | 新增 | 1.062x | standalone (零JSC) |
+| `src/http1/request/head.cp` | `src/http1/request/head.rs` | 1.5.0-B8 | 新增 | 1.044x | standalone (零JSC) |
+| `src/http1/request/mod.cp` | `src/http1/request/mod.rs` | 1.5.0-B8 | 新增 | 1.115x | standalone (零JSC) |

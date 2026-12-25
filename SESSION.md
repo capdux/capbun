@@ -1814,6 +1814,9 @@
 - **[2026-12-25 17:10] Bun 1.5.0 自底向上 Layer 1 Batch 7（10 文件）里程碑完成与提交**：
   - 三线并行完成 `src/websocket/mod.cp`（闭合 `src/websocket`）、`src/hpack/{dynamic_table,decoder,encoder,mod}.cp`（闭合 `src/hpack`）与 `src/http1/{error,byte_sets,chunked}.cp`、`src/http1/message/{method,error}.cp` 共 10 个 `Eco: standalone` 文件迁移。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,539 RS -> 1,689 CP (1.097x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.864x~1.157x`）；累计 70 文件。
+- **[2026-12-25 17:17] Bun 1.5.0 自底向上 Layer 1 Batch 8（10 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/http1/message/{chunks,fields,start_line,mod,texts}.cp` 与 `src/http1/request/{error,chunks,framing,head,mod}.cp` 共 10 个 `Eco: standalone` 文件迁移（`http1/message` 与 `http1/request` 双子目录 100% 闭合）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,099 RS -> 3,311 CP (1.068x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.881x~1.140x`）；累计 80 文件。
 
 
 

@@ -2400,6 +2400,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 7（10 文件）`hpack` 闭合与 `http1` 起步纪要
 - **`src/hpack` 全量闭合**：`EntryDeque<T>`（SoA 双数组环形缓冲）、`DynamicTable<T>`、`Decoder`、`Encoder` 完整迁移 32 字节条目开销与 `~init()` 确定性释放。
 - **`src/http1` 基础 5 文件**：零 `unsafe`、零堆分配迁移 RFC 9112 15 字符集、`ChunkedDecoder` 14 态增量解码器、47 方法表与 55 变体 `ParseError`（已独立通过 `zig test`）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 8（10 文件）`http1/{message,request}` 闭合纪要
+- **`src/http1/message/`（5 文件）**：采用无环 DAG + `auto` 泛型单态化，100% 零 `unsafe` / 零堆分配完成请求与响应起始行、头字段、chunked 与 `MessageParser` 状态机（已通过 `zig test` 3/3 端到端验证）。
+- **`src/http1/request/`（5 文件）**：完整迁移 `RequestParser` RAII（`~init()` 释放 `partial_head`/`trailers`，`take`/`continueHead` `move` 移交）、256-bit `NameFilter`、HTTP/2 preface 探测与防走私 framing 校验。
 
 
 

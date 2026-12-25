@@ -3136,6 +3136,10 @@
 - 新增 `src/hpack/{dynamic_table,decoder,encoder,mod}.{cp,zig}`（4 文件，RS 1,010 → CP 1,126, 1.115x，闭合 `src/hpack` 8 文件）。
 - 新增 `src/http1/{error,byte_sets,chunked}.{cp,zig}`、`src/http1/message/{method,error}.{cp,zig}`（5 文件，RS 520 → CP 555, 1.067x，零 `unsafe` / 零堆分配）。
 - 10/10 全部 `Eco: standalone`、严格落入 `[0.80x, 1.20x]` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 8（10 文件，1.068x，`--strict-raii` 全绿，`http1/{message,request}` 闭合）
+- 新增 `src/http1/message/{chunks,fields,start_line,mod,texts}.{cp,zig}`（5 文件，RS 1,913 → CP 2,036, 1.064x，零 `unsafe` / 零堆分配，已通过 `zig test` GET/chunked POST/200 响应端到端验证）。
+- 新增 `src/http1/request/{error,chunks,framing,head,mod}.{cp,zig}`（5 文件，RS 1,186 → CP 1,275, 1.075x，完整保留 RFC 9112 防走私与 framing 校验）。
+- 10/10 全部 `Eco: standalone`、严格落入 `[0.80x, 1.20x]` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
