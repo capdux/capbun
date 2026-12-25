@@ -2420,3 +2420,13 @@
 | `src/jsc/JSCell.cp` | `src/jsc/JSCell.rs` | 1.5.0-B110 | 修改 | 6.500x | bun-only (强绑JSC) |
 | `src/jsc/JSGlobalObject.cp` | `src/jsc/JSGlobalObject.rs` | 1.5.0-B110 | 修改 | 0.710x | bun-only (强绑JSC) |
 | `src/jsc/JSMap.cp` | `src/jsc/JSMap.rs` | 1.5.0-B110 | 修改 | 0.234x | bun-only (强绑JSC) |
+| `src/jsc/JSModuleLoader.cp` | `src/jsc/JSModuleLoader.rs` | 1.5.0-B111 | 修改 | 1.308x | bun-only (强绑JSC) |
+| `src/jsc/JSObject.cp` | `src/jsc/JSObject.rs` | 1.5.0-B111 | 修改 | 0.207x | bun-only (强绑JSC) |
+| `src/jsc/JSPromise.cp` | `src/jsc/JSPromise.rs` | 1.5.0-B111 | 修改 | 1.053x | bun-only (强绑JSC) |
+| `src/jsc/JSPropertyIterator.cp` | `src/jsc/JSPropertyIterator.rs` | 1.5.0-B111 | 修改 | 0.526x | bun-only (强绑JSC) |
+| `src/jsc/JSRef.cp` | `src/jsc/JSRef.rs` | 1.5.0-B111 | 修改 | 1.097x | bun-only (强绑JSC) |
+| `src/jsc/JSSecrets.cp` | `src/jsc/JSSecrets.rs` | 1.5.0-B111 | 修改 | 1.207x | bun-only (强绑JSC) |
+| `src/jsc/JSString.cp` | `src/jsc/JSString.rs` | 1.5.0-B111 | 修改 | 0.145x | bun-only (强绑JSC) |
+| `src/jsc/JSType.cp` | `src/jsc/JSType.rs` | 1.5.0-B111 | 修改 | 1.019x | bun-only (强绑JSC) |
+| `src/jsc/JSUint8Array.cp` | `src/jsc/JSUint8Array.rs` | 1.5.0-B111 | 修改 | 1.053x | bun-only (强绑JSC) |
+| `src/jsc/MarkedArgumentBuffer.cp` | `src/jsc/MarkedArgumentBuffer.rs` | 1.5.0-B111 | 修改 | 0.782x | bun-only (强绑JSC) |

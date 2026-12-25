@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSObject.rs | Eco: bun-only
 import bun from "bun";
 const JSError = bun.JSError;
 
@@ -46,6 +47,10 @@ type InitializeCallback = *const @TypeOf(_initCbProto);
     fn Bun__JSObject__getCodePropertyVMInquiry(global: *JSGlobalObject, obj: *JSObject): JSValue;
     fn JSC__createStructure(global: *jsc.JSGlobalObject, owner: (*jsc.JSCell)?, length: u32, names: [*]_ExternColumnIdentifier): jsc.JSValue;
     fn JSC__JSObject__create(global_object: *JSGlobalObject, length: usize, ctx: *!, initializer: InitializeCallback): JSValue;
+    fn JSC__JSObject__markAsUncloneable(obj: *JSObject, global: *JSGlobalObject);
+    fn JSC__JSObject__markAsUntransferable(obj: *JSObject, global: *JSGlobalObject);
+    fn JSC__JSObject__isMarkedAsUncloneable(obj: *const JSObject): bool;
+    fn JSC__JSObject__isMarkedAsUntransferable(obj: *const JSObject): bool;
 }
 
 @opaque pub struct JSObject {
@@ -57,6 +62,10 @@ type InitializeCallback = *const @TypeOf(_initCbProto);
 
     static fn toJS(obj: *JSObject): JSValue {
         return JSValue.fromCell(obj);
+    }
+
+    static fn createEmpty(global: *JSGlobalObject, len: usize): *JSObject {
+        return JSValue.createEmptyObject(global, len).uncheckedPtrCast(JSObject);
     }
 
     /// Marshall a struct instance into a JSObject, copying its properties.
@@ -180,5 +189,21 @@ type InitializeCallback = *const @TypeOf(_initCbProto);
         const v = Bun__JSObject__getCodePropertyVMInquiry(global, obj);
         if (v == .zero) return null;
         return v;
+    }
+
+    fn markAsUncloneable(*_, global: *JSGlobalObject) {
+        JSC__JSObject__markAsUncloneable(_, global);
+    }
+
+    fn markAsUntransferable(*_, global: *JSGlobalObject) {
+        JSC__JSObject__markAsUntransferable(_, global);
+    }
+
+    fn isMarkedAsUncloneable(): bool {
+        return JSC__JSObject__isMarkedAsUncloneable(_);
+    }
+
+    fn isMarkedAsUntransferable(): bool {
+        return JSC__JSObject__isMarkedAsUntransferable(_);
     }
 }

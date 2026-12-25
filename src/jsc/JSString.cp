@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSString.rs | Eco: bun-only
 @c {
     fn JSC__JSString__toObject(str: *JSString, global: *JSGlobalObject): (*JSObject)?;
     fn JSC__JSString__toZigString(str: *JSString, global: *JSGlobalObject, zig_str: *jsc.ZigString);
@@ -5,6 +6,9 @@
     fn JSC__JSString__iterator(str: *JSString, globalObject: *JSGlobalObject, iter: *!);
     fn JSC__JSString__length(str: *const JSString): usize;
     fn JSC__JSString__is8Bit(str: *const JSString): bool;
+    fn JSC__JSString__firstCharacters(str: *const JSString, characters: [*]u16!, capacity: u32): u32;
+    fn JSC__JSString__addressVersion(str: *const JSString): u32;
+    fn JSC__JSString__singleLatin1Character(global: *JSGlobalObject, character: u8): JSValue;
 }
 
 pub type _JStringIteratorAppend8Callback = @c fn (iter: *_Iterator, ptr: [*]const u8, len: u32) void;
@@ -27,6 +31,7 @@ pub type _JStringIteratorWrite16Callback = @c fn (iter: *_Iterator, ptr: [*]cons
     pub const JStringIteratorAppend16Callback = _JStringIteratorAppend16Callback;
     pub const JStringIteratorWrite8Callback = _JStringIteratorWrite8Callback;
     pub const JStringIteratorWrite16Callback = _JStringIteratorWrite16Callback;
+    pub const MAX_LENGTH: usize = std.math.maxInt(i32);
 
     static fn toJS(str: *JSString): JSValue {
         return JSValue.fromCell(str);
@@ -86,6 +91,18 @@ pub type _JStringIteratorWrite16Callback = @c fn (iter: *_Iterator, ptr: [*]cons
 
     fn is8Bit(*_): bool {
         return JSC__JSString__is8Bit(_);
+    }
+
+    fn firstCharacters(*_, characters: []u16): usize {
+        return @as(usize, JSC__JSString__firstCharacters(_, characters.ptr, @intCast(characters.len)));
+    }
+
+    fn addressVersion(): u32 {
+        return JSC__JSString__addressVersion(_);
+    }
+
+    static fn singleLatin1Character(global: *JSGlobalObject, character: u8): JSValue {
+        return JSC__JSString__singleLatin1Character(global, character);
     }
 }
 

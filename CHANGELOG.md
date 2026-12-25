@@ -3472,6 +3472,9 @@
 ## [2026-12-26] 🎉 Phase 2 Batch 110（10 个 Layer 2 `jsc` 修改文件 `M`，0.708x，**Phase 2 过半 341/683 (50.0%)！**，`--strict-raii` 全绿，累计 **1,102 文件**！）
 - 增量同步 `src/jsc/{ErrorCode,GarbageCollectionController,HTTPServerAgent,JSArray,JSArrayIterator,JSBigInt,JSCScheduler,JSCell,JSGlobalObject,JSMap}.{cp,zig}`（10 文件全 `bun-only`，RS 2,988 → CP 2,116）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 达成 **50.0% 里程碑**！
+## [2026-12-26] Phase 2 Batch 111（10 个 Layer 2 `jsc` 修改文件 `M`，0.595x，`--strict-raii` 全绿，累计 **1,112 文件**！）
+- 增量同步 `src/jsc/{JSModuleLoader,JSObject,JSPromise,JSPropertyIterator,JSRef,JSSecrets,JSString,JSType,JSUint8Array,MarkedArgumentBuffer}.{cp,zig}`（10 文件全 `bun-only`，RS 3,834 → CP 2,280）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

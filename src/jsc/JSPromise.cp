@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSPromise.rs | Eco: bun-only
 import bun from "bun";
 const JSError = bun.JSError;
 const String = bun.String;

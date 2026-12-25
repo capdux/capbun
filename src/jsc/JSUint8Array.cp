@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSUint8Array.rs | Eco: bun-only
 @c {
     fn JSUint8Array__fromDefaultAllocator(globalThis: *jsc.JSGlobalObject, ptr: [*]u8!, len: usize): jsc.JSValue;
     fn Bun__createUint8ArrayForCopy(globalThis: *jsc.JSGlobalObject, ptr: (*const void)?, len: usize, buffer: bool): JSValue;

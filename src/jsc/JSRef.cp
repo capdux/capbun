@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSRef.rs | Eco: bun-only
 /// Holds a reference to a JSValue with lifecycle management.
 ///
 /// JSRef is used to safely maintain a reference to a JavaScript object from native code,
@@ -114,6 +115,10 @@ pub union(enum) JSRef {
         };
     }
 
+    fn get(): jsc.JSValue {
+        return _.tryGet() ?? .js_undefined;
+    }
+
     fn setWeak(*_, value: jsc.JSValue) {
         bun.assert(!value.isEmptyOrUndefinedOrNull());
         switch (_.*) {
@@ -183,6 +188,24 @@ pub union(enum) JSRef {
     /// Test whether this reference is a strong reference.
     fn isStrong(): bool {
         return _ == .strong;
+    }
+
+    /// Test whether this reference has been finalized.
+    fn isFinalized(): bool {
+        return _ == .finalized;
+    }
+
+    /// Upgrade if needed and alive, otherwise downgrade.
+    fn keepObjectIf(*_, is_needed: bool, globalThis: *jsc.JSGlobalObject) {
+        if (is_needed) {
+            if (!_.isStrong()) {
+                if (obj := _.tryGet()) {
+                    _.setStrong(obj, globalThis);
+                }
+            }
+            return;
+        }
+        _.downgrade();
     }
 
     fn deinit(*_) {

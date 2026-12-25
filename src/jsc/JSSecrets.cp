@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSSecrets.rs | Eco: bun-only
 @c {
     fn Bun__SecretsJobOptions__runTask(ctx: *SecretsJobOptions, global: *jsc.JSGlobalObject);
     fn Bun__SecretsJobOptions__runFromJS(ctx: *SecretsJobOptions, global: *jsc.JSGlobalObject, promise: jsc.JSValue);

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSModuleLoader.rs | Eco: bun-only
 import bun from "bun";
 import js_internal_promise_mod from "./JSInternalPromise.zig";
 
@@ -15,6 +16,7 @@ import js_internal_promise_mod from "./JSInternalPromise.zig";
     ): JSValue ;
 
     fn JSC__JSModuleLoader__loadAndEvaluateModule(arg0: *JSGlobalObject, arg1: (*const String)?): *JSInternalPromise ;
+    fn JSC__JSModuleLoader__resolveAndLoadAndEvaluateModule(arg0: *JSGlobalObject, arg1: (*const String)?): (*JSInternalPromise)? ;
 
     fn JSModuleLoader__import(globalObject: *JSGlobalObject, module_name: *const bun.String): (*JSInternalPromise)? ;
 }
@@ -46,6 +48,11 @@ import js_internal_promise_mod from "./JSInternalPromise.zig";
 
     static fn loadAndEvaluateModule(globalObject: *JSGlobalObject, module_name: (*const bun.String)?): (*JSInternalPromise)? {
         return JSC__JSModuleLoader__loadAndEvaluateModule(globalObject, module_name);
+    }
+
+    /// `JSModuleLoader::resolve` with no importer, then `loadAndEvaluateModule` of the key.
+    static fn resolveAndLoadAndEvaluateModule(globalObject: *JSGlobalObject, module_name: (*const bun.String)?): (*JSInternalPromise)? {
+        return JSC__JSModuleLoader__resolveAndLoadAndEvaluateModule(globalObject, module_name);
     }
 
     static fn @"import"(globalObject: *JSGlobalObject, module_name: *const bun.String): bun.JSError!*JSInternalPromise {
