@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/NetworkTask.rs | Eco: decouple
 import install from "./install.zig";
 const ExtractTarball = install.ExtractTarball;
 const Npm = install.Npm;
@@ -5,7 +6,6 @@ const PackageManager = install.PackageManager;
 const PatchTask = install.PatchTask;
 const TarballStream = install.TarballStream;
 const Task = install.Task;
-
 import bun from "bun";
 const GlobalStringBuilder = bun.StringBuilder;
 const IdentityContext = bun.IdentityContext;
@@ -15,49 +15,19 @@ const ThreadPool = bun.ThreadPool;
 const URL = bun.URL;
 const logger = bun.logger;
 const strings = bun.strings;
-
 const Fs = bun.fs;
 const FileSystem = Fs.FileSystem;
-
 const HTTP = bun.http;
 const AsyncHTTP = HTTP.AsyncHTTP;
 const HeaderBuilder = HTTP.HeaderBuilder;
-
 type string = []const u8;
-
-pub struct DedupeMapEntry {
-    is_required: bool,
-    failed: bool = false,
-    failed_turn_id: u64 = 0,
-    not_found_expires_at: u32 = 0,
-}
+pub struct DedupeMapEntry { is_required: bool, failed: bool = false, failed_turn_id: u64 = 0, not_found_expires_at: u32 = 0 }
 pub const DedupeMap = std.HashMap(Task.Id, DedupeMapEntry, IdentityContext(Task.Id), 80);
-
-struct DeinitGuard<T> {
-    val: T,
-    ~init() {
-        _.val.deinit();
-    }
-}
-
-struct DerefGuard<T> {
-    val: T,
-    ~init() {
-        _.val.deref();
-    }
-}
-
-pub enum Authorization {
-    no_authorization,
-    allow_authorization,
-}
-
-// We must use a less restrictive Accept header value
-// https://github.com/oven-sh/bun/issues/341
-// https://www.jfrog.com/jira/browse/RTFACT-18398
+struct DeinitGuard<T> { val: T, ~init() { _.val.deinit(); } }
+struct DerefGuard<T> { val: T, ~init() { _.val.deref(); } }
+pub enum Authorization { no_authorization, allow_authorization }
 const accept_header_value = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*";
 const accept_header_value_extended = "application/json, */*";
-
 const default_headers_buf: string = "Accept" ++ accept_header_value;
 const extended_headers_buf: string = "Accept" ++ accept_header_value_extended;
 
@@ -99,28 +69,22 @@ fn splitUrlUserinfo(allocator: std.mem.Allocator, url: []const u8): OOM!SplitUse
     const authority = rest[0..authority_end];
     const at = strings.lastIndexOfChar(authority, '@') ?? return null;
 
-    let without_userinfo = allocator.alloc(u8, url.len - (at + 1))?;
+    let without_userinfo = unsafe { allocator.alloc(u8, url.len - (at + 1))? };
     @memcpy(without_userinfo[0..authority_start], url[0..authority_start]);
     @memcpy(without_userinfo[authority_start..], rest[at + 1 ..]);
-    return SplitUserinfo{
-        userinfo: rest[0..at],
-        url_without_userinfo: without_userinfo,
-    };
+    return SplitUserinfo{ userinfo: rest[0..at], url_without_userinfo: without_userinfo };
 }
 
-/// `Basic base64(userinfo)` as written (no percent-decoding, `user` means `user:`), matching what npm sends via node's `auth` option.
 fn basicAuthorizationFromUserinfo(allocator: std.mem.Allocator, userinfo: []const u8): OOM![]const u8 {
     const scheme = "Basic ";
     const has_colon = strings.containsChar(userinfo, ':');
     const raw_len = userinfo.len + (if (has_colon) @as(usize, 0) else @as(usize, 1));
-    let user_pass = allocator.alloc(u8, raw_len)?;
-    defer allocator.free(user_pass);
+    let user_pass = unsafe { allocator.alloc(u8, raw_len)? };
+    defer unsafe { allocator.free(user_pass); }
     @memcpy(user_pass[0..userinfo.len], userinfo);
-    if (!has_colon) {
-        user_pass[userinfo.len] = ':';
-    }
+    if (!has_colon) user_pass[userinfo.len] = ':';
     const encoded_len = std.base64.standard.Encoder.calcSize(user_pass.len);
-    let value = allocator.alloc(u8, scheme.len + encoded_len)?;
+    let value = unsafe { allocator.alloc(u8, scheme.len + encoded_len)? };
     @memcpy(value[0..scheme.len], scheme);
     * = std.base64.standard.Encoder.encode(value[scheme.len..], user_pass);
     return value;
@@ -378,7 +342,7 @@ pub const ForTarballError = OOM || error{
                             bun.fmt.redactedNpmUrl(scope.url.href),
                         ],
                     );
-                    allocator.free(url_bytes);
+                    unsafe { allocator.free(url_bytes); }
                     return error.InvalidURL;
                 }
             }
@@ -388,7 +352,7 @@ pub const ForTarballError = OOM || error{
         };
 
         let url_authorization: ([]const u8)? = stripUrlUserinfoAuth(allocator, &_.url_buf)?;
-        defer if (ua := url_authorization) allocator.free(ua);
+        defer if (ua := url_authorization) unsafe { allocator.free(ua); }
         let last_modified: string = "";
         let etag: string = "";
         if (manifest := loaded_manifest) {
@@ -530,7 +494,7 @@ pub const ForTarballError = OOM || error{
 
         // Userinfo becomes a header and leaves the URL: `bun.URL` keeps it in `origin`, which the redirect same-origin check compares.
         let url_authorization: ([]const u8)? = stripUrlUserinfoAuth(allocator, &_.url_buf)?;
-        defer if (ua := url_authorization) allocator.free(ua);
+        defer if (ua := url_authorization) unsafe { allocator.free(ua); }
 
         _.response_buffer = MutableString.initEmpty(allocator);
         _.allocator = allocator;

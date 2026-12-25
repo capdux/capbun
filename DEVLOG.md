@@ -2649,3 +2649,5 @@
 - 完成 4,955L `VirtualMachine.cp`（新增 `ErrorOrigin`/`Lifecycle`/`IpcMode`、`emitBeforeExit`/`hasWorkLeft`/`leaveEnteredContexts`、清零 24 处 `raw_alloc`）等 6 项收尾 **`src/jsc/` 67/67 100% 闭合（Layer 2 全线闭合）**，并同步 `PackageManager` 及 3 个子模块（吸收 #50799、清零 67 处 `raw_alloc` 与 7 处 `zig_unmanaged`），累计 **1,152/1,152**（Phase 2 391/683 = 57.2%）！
 ## [2026-12-26] Phase 2 Batch 116（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,162 文件**！）纪要
 - 完成 `PackageManager` 7 个子模块 + `PackageManagerTask`（吸收 #49779 prerelease ID 哈希）+ `PackageManifestMap` + `TarballStream`（升级 `Managed(u8)`），清零 70+ 处 `raw_alloc` 与 30 处 `zig_unmanaged`，10/10 全绿，累计 **1,162/1,162**（Phase 2 **401/683 = 58.7%**）！
+## [2026-12-26] Phase 2 Batch 117（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,172 文件**！）纪要
+- 完成 `audit_fix`/`NetworkTask`/`PackageInstall`（#49518/#49985）/`PackageInstaller`/`CommandLineArguments`（#50938）/`PackageJSONEditor`/`PackageManagerOptions`（#47900）等 10 项，10/10 全绿，累计 **1,172/1,172**（Phase 2 **411/683 = 60.2%**）！

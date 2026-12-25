@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PackageManagerLifecycle.rs | Eco: decouple
 pub struct UnlockGuard<T> {
     ptr: *T!,
 
@@ -23,7 +24,7 @@ pub struct FreeGuard<T> {
     ptr: T,
 
     ~init() {
-        _.alloc.free(_.ptr);
+        unsafe { _.alloc.free(_.ptr); }
     }
 }
 
@@ -39,45 +40,52 @@ pub struct LifecycleScriptTimeLog {
     const Entry = LifecycleScriptTimeLogEntry;
 
     mutex: bun.Mutex = {},
-    list: std.ArrayListUnmanaged(Entry) = {},
+    list: std.array_list.Managed(Entry)? = null,
 
     static fn appendConcurrent(log: *LifecycleScriptTimeLog, allocator: std.mem.Allocator, entry: Entry) {
         log.mutex.lock();
         const unlock_guard = UnlockGuard<bun.Mutex>{ ptr: unsafe { &log.mutex } };
-        bun.handleOom(log.list.append(allocator, entry));
+        if (log.list == null) {
+            log.list = std.array_list.Managed(Entry).init(allocator);
+        }
+        bun.handleOom(log.list.?.append(entry));
     }
 
     /// this can be called if .start was never called
     static fn printAndDeinit(log: *LifecycleScriptTimeLog, allocator: std.mem.Allocator) {
+        * = allocator;
         if (Environment.isDebug) {
             if (!log.mutex.tryLock()) @panic("LifecycleScriptTimeLog.print is not intended to be thread-safe");
             log.mutex.unlock();
         }
 
-        if (log.list.items.len > 0) {
-            const longest: Entry = longest: {
-                let i: usize = 0;
-                let longest: u64 = log.list.items[0].duration;
-                let j: usize = 1;
-                while (j < log.list.items.len) : (j += 1) {
-                    const item = log.list.items[j];
-                    if (item.duration > longest) {
-                        i = j;
-                        longest = item.duration;
+        if (list := log.list) {
+            if (list.items.len > 0) {
+                const longest: Entry = longest: {
+                    let i: usize = 0;
+                    let longest: u64 = list.items[0].duration;
+                    let j: usize = 1;
+                    while (j < list.items.len) : (j += 1) {
+                        const item = list.items[j];
+                        if (item.duration > longest) {
+                            i = j;
+                            longest = item.duration;
+                        }
                     }
-                }
-                break :longest log.list.items[i];
-            };
+                    break :longest list.items[i];
+                };
 
-            // extra \n will print a blank line after this one
-            Output.warn("{s}'s {s} script took {f}\n\n", .{
-                longest.package_name,
-                Lockfile.Scripts.names[longest.script_id],
-                bun.fmt.fmtDurationOneDecimal(longest.duration),
-            });
-            Output.flush();
+                // extra \n will print a blank line after this one
+                Output.warn("{s}'s {s} script took {f}\n\n", .{
+                    longest.package_name,
+                    Lockfile.Scripts.names[longest.script_id],
+                    bun.fmt.fmtDurationOneDecimal(longest.duration),
+                });
+                Output.flush();
+            }
+            list.deinit();
+            log.list = null;
         }
-        log.list.deinit(allocator);
     }
 }
 
@@ -136,7 +144,7 @@ pub fn determinePreinstallState(
                         pkg.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .posix),
                     },
                 ) catch unreachable;
-                defer sfb_alloc.free(name_and_version);
+                defer unsafe { sfb_alloc.free(name_and_version); }
                 const name_and_version_hash = String.Builder.stringHash(name_and_version);
                 const patched_dep_opt = manager.lockfile.patched_dependencies.get(name_and_version_hash);
                 if (patched_dep_opt == null) break :brk null;
@@ -183,7 +191,7 @@ pub fn determinePreinstallState(
             // 4. rename temp dir to `folder_path`
             if (patch_hash != null) {
                 const non_patched_path_ = folder_path[0 .. std.mem.indexOf(u8, folder_path, "_patch_hash=") ?? @panic("Expected folder path to contain `patch_hash=`, this is a bug in Bun. Please file a GitHub issue.")];
-                const non_patched_path = bun.handleOom(manager.lockfile.allocator.dupeZ(u8, non_patched_path_));
+                const non_patched_path = unsafe { bun.handleOom(manager.lockfile.allocator.dupeZ(u8, non_patched_path_)) };
                 const non_patched_path_guard = FreeGuard<[:0]u8>{ alloc: manager.lockfile.allocator, ptr: non_patched_path };
                 if (manager.isPackageInCache(non_patched_path, pkg.resolution.tag)) {
                     manager.setPreinstallState(pkg.@"meta".id, manager.lockfile, .apply_patch);

@@ -2168,3 +2168,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 4,955L `VirtualMachine.cp` 同步 `ErrorOrigin`/`Lifecycle`/`IpcMode`、`ModuleGraph` 上下文隔离与 24 处 `raw_alloc` 清零，以及 `PackageManager` 吸收 #50799 alias workspace 回写修复），总行数 `16,118 RS -> 11,889 CP (0.738x)`；累计 **1,152/1,152 文件**全绿（Phase 2 391/683 = 57.2%，**Layer 2 100% 闭合**！）。
 - **[2026-12-26] Phase 2 Batch 116（10 个 Layer 3 `src/install/` 修改文件 `M`）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 #49779 prerelease 下载 ID 哈希修复、修复 `BunJSON` 命名冲突、`TarballStream` 全面升级 `Managed(u8)`，清零 70+ 处 `raw_alloc` 与 30 处 `zig_unmanaged`），总行数 `8,966 RS -> 7,717 CP (0.861x)`；累计 **1,162/1,162 文件**全绿（Phase 2 已推进 **401/683 = 58.7%**，突破 400 大关！）。
+- **[2026-12-26] Phase 2 Batch 117（10 个 Layer 3 `src/install/` 修改文件 `M`）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 #49518 macOS `clonefileat` `.NOTSUP` fallback、#49985 拷贝错误格式、#50938 空 positionals 帮助提示、#47900 `hasTarballUrlCredentials()`，清零 60+ 处 `raw_alloc` 与 5 处 `zig_unmanaged`），总行数 `18,909 RS -> 12,109 CP (0.640x)`；累计 **1,172/1,172 文件**全绿（Phase 2 突破 **411/683 = 60.2%**！）。

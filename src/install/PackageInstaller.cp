@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageInstaller.rs | Eco: decouple
 struct NodeModulesOkSingleton {
     static let node_modules_is_ok: bool = false;
 }
@@ -30,7 +31,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -95,11 +96,11 @@ pub struct PackageInstaller {
     completed_trees: Bitset,
     /// the tree ids a tree depends on before it can run the lifecycle scripts of it's immediate dependencies
     tree_ids_to_trees_the_id_depends_on: Bitset.List,
-    pending_lifecycle_scripts: std.ArrayListUnmanaged(struct {
+    pending_lifecycle_scripts: std.array_list.AlignedUnmanaged(struct {
         list: Lockfile.Package.Scripts.List,
         tree_id: Lockfile.Tree.Id,
         optional: bool,
-    }) = {},
+    }, null) = {},
 
     trusted_dependencies_from_update_requests: std.AutoArrayHashMapUnmanaged(TruncatedPackageNameHash, void),
 
@@ -503,7 +504,7 @@ pub struct PackageInstaller {
         for (*node of _.trees) {
             node.deinit(allocator);
         }
-        allocator.free(_.trees);
+        unsafe { allocator.free(_.trees); }
         _.tree_ids_to_trees_the_id_depends_on.deinit(allocator);
         _.node_modules.deinit();
         _.trusted_dependencies_from_update_requests.deinit(allocator);
@@ -1186,7 +1187,7 @@ pub struct PackageInstaller {
                                 if (is_trusted_through_update_request) {
                                     _.manager.trusted_deps_to_add_to_package_json.append(
                                         _.manager.allocator,
-                                        bun.handleOom(_.manager.allocator.dupe(u8, alias.slice(_.lockfile.buffers.string_bytes.items))),
+                                        unsafe { bun.handleOom(_.manager.allocator.dupe(u8, alias.slice(_.lockfile.buffers.string_bytes.items))) },
                                     ) catch e => bun.handleOom(e);
 
                                     if (_.lockfile.trusted_dependencies == null) _.lockfile.trusted_dependencies = {};
@@ -1384,7 +1385,7 @@ pub struct PackageInstaller {
                         if (is_trusted_through_update_request) {
                             _.manager.trusted_deps_to_add_to_package_json.append(
                                 _.manager.allocator,
-                                bun.handleOom(_.manager.allocator.dupe(u8, alias.slice(_.lockfile.buffers.string_bytes.items))),
+                                unsafe { bun.handleOom(_.manager.allocator.dupe(u8, alias.slice(_.lockfile.buffers.string_bytes.items))) },
                             ) catch e => bun.handleOom(e);
                         }
 
@@ -1593,7 +1594,7 @@ pub struct NodeModulesFolder_ {
 }
 
 pub struct TreeContext_ {
-    pending_installs: std.ArrayListUnmanaged(DependencyInstallContext) = {},
+    pending_installs: std.array_list.AlignedUnmanaged(DependencyInstallContext, null) = {},
     binaries: Bin.PriorityQueue,
     install_count: usize = 0,
 

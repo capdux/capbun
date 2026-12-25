@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/CommandLineArguments.rs | Eco: decouple
 import Npm from "../npm.zig";
 import Options from "./PackageManagerOptions.zig";
 import bun from "bun";
@@ -1209,6 +1210,12 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
             Global.crash();
         }
         cli.registry = registry;
+    }
+
+    // `bun --cwd update`: the name is the value of the flag.
+    if ((subcommand == .update || subcommand == .link) && cli.positionals.len == 0 && !cli.interactive) {
+        printHelp(subcommand);
+        Global.exit(1);
     }
 
     if (subcommand == .patch && cli.positionals.len < 2) {

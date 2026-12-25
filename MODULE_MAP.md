@@ -2480,3 +2480,13 @@
 | `src/install/PackageManagerTask.cp` | `src/install/PackageManagerTask.rs` | 1.5.0-B116 | 修改 | 0.971x | decouple (包管理任务) |
 | `src/install/PackageManifestMap.cp` | `src/install/PackageManifestMap.rs` | 1.5.0-B116 | 修改 | 0.667x | decouple (包清单映射) |
 | `src/install/TarballStream.cp` | `src/install/TarballStream.rs` | 1.5.0-B116 | 修改 | 1.316x | decouple (Tarball 流解压) |
+| `src/install/audit_fix.cp` | `src/install/audit_fix.rs` | 1.5.0-B117 | 修改 | 0.824x | decouple (安全审计修复) |
+| `src/install/NetworkTask.cp` | `src/install/NetworkTask.rs` | 1.5.0-B117 | 修改 | 0.720x | decouple (包网络下载任务) |
+| `src/install/PackageInstall.cp` | `src/install/PackageInstall.rs` | 1.5.0-B117 | 修改 | 0.772x | decouple (包安装策略) |
+| `src/install/PackageInstaller.cp` | `src/install/PackageInstaller.rs` | 1.5.0-B117 | 修改 | 0.655x | decouple (包安装执行器) |
+| `src/install/PackageManager/CommandLineArguments.cp` | `src/install/PackageManager/CommandLineArguments.rs` | 1.5.0-B117 | 修改 | 0.588x | decouple (包管理 CLI 参数) |
+| `src/install/PackageManager/PackageJSONEditor.cp` | `src/install/PackageManager/PackageJSONEditor.rs` | 1.5.0-B117 | 修改 | 0.610x | decouple (package.json 编辑器) |
+| `src/install/PackageManager/PackageManagerDirectories.cp` | `src/install/PackageManager/PackageManagerDirectories.rs` | 1.5.0-B117 | 修改 | 0.702x | decouple (包管理目录) |
+| `src/install/PackageManager/PackageManagerEnqueue.cp` | `src/install/PackageManager/PackageManagerEnqueue.rs` | 1.5.0-B117 | 修改 | 0.512x | decouple (包任务入队) |
+| `src/install/PackageManager/PackageManagerLifecycle.cp` | `src/install/PackageManager/PackageManagerLifecycle.rs` | 1.5.0-B117 | 修改 | 0.801x | decouple (生命周期脚本日志) |
+| `src/install/PackageManager/PackageManagerOptions.cp` | `src/install/PackageManager/PackageManagerOptions.rs` | 1.5.0-B117 | 修改 | 0.603x | decouple (包管理选项) |

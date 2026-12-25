@@ -3493,3 +3493,6 @@
 ## [2026-12-26] Phase 2 Batch 116（10 个 Layer 3 `src/install/` 修改文件 `M`，0.861x，`--strict-raii` 全绿，累计 **1,162 文件**！）
 - 增量同步 `src/install/{PackageManager/{patchPackage,processDependencyList,runTasks,security_scanner,updatePackageJSONAndInstall,workspace_manifests,workspace_selection},PackageManagerTask,PackageManifestMap,TarballStream}.{cp,zig}`（`decouple` ×10），RS 8,966 → CP 7,717。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **401/683 (58.7%)**！
+## [2026-12-26] Phase 2 Batch 117（10 个 Layer 3 `src/install/` 修改文件 `M`，0.640x，`--strict-raii` 全绿，累计 **1,172 文件**！）
+- 增量同步 `src/install/{audit_fix,NetworkTask,PackageInstall,PackageInstaller,PackageManager/{CommandLineArguments,PackageJSONEditor,PackageManagerDirectories,PackageManagerEnqueue,PackageManagerLifecycle,PackageManagerOptions}}.{cp,zig}`（`decouple` ×10），RS 18,909 → CP 12,109。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **60.2% (411/683)**！

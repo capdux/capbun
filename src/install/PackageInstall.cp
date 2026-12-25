@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageInstall.rs | Eco: decouple
 pub struct DeinitGuard<T> {
     ptr: T,
     ~init() {
@@ -79,7 +80,7 @@ fn copyFilesClonefile(
                 if (rc != 0) {
                     switch (std.posix.errno(rc)) {
                         .XDEV => return error.NotSupported, // not same file system
-                        .OPNOTSUPP => return error.NotSupported,
+                        .NOTSUP, .OPNOTSUPP => return error.NotSupported,
                         .NOENT => return error.FileNotFound,
                         // sometimes the downloaded npm package has already node_modules with it, so just ignore exist error here
                         .EXIST => {},
@@ -156,9 +157,9 @@ fn copyFilesCopyfile(
                         }
 
                         if (e := bun.windows.Win32Error.get().toSystemErrno()) {
-                            Output.prettyError("<r><red>{s}<r>: copying file {f}", .{ @tagName(e), bun.fmt.fmtOSPath(entry.path, .{}) });
+                            Output.prettyError("<r><red>error<r>: could not copy {f}: {s}", .{ bun.fmt.fmtOSPath(entry.path, .{}), @tagName(e) });
                         } else {
-                            Output.prettyError("<r><red>error<r> copying file {f}", .{bun.fmt.fmtOSPath(entry.path, .{})});
+                            Output.prettyError("<r><red>error<r>: could not copy {f}", .{bun.fmt.fmtOSPath(entry.path, .{})});
                         }
 
                         Global.crash();
@@ -188,7 +189,7 @@ fn copyFilesCopyfile(
                         progress.refresh();
                     }
 
-                    Output.prettyErrorln("<r><red>{s}<r>: copying file {f}", .{ @errorName(e2), bun.fmt.fmtOSPath(entry.path, .{}) });
+                    Output.prettyErrorln("<r><red>error<r>: could not copy {f}: {s}", .{ bun.fmt.fmtOSPath(entry.path, .{}), @errorName(e2) });
                     Global.crash();
                 };
             };
@@ -205,7 +206,7 @@ fn copyFilesCopyfile(
                     progress.refresh();
                 }
 
-                Output.prettyError("<r><red>{s}<r>: copying file {f}", .{ @errorName(e), bun.fmt.fmtOSPath(entry.path, .{}) });
+                Output.prettyError("<r><red>error<r>: could not copy {f}: {s}", .{ bun.fmt.fmtOSPath(entry.path, .{}), @errorName(e) });
                 Global.crash();
             };
         }
@@ -571,7 +572,7 @@ struct HardLinkWindowsInstallTask {
         const allocation_size =
             (src.len) + 1 + (dest.len) + 1;
 
-        const combined = bun.handleOom(bun.default_allocator.alloc(u16, allocation_size));
+        const combined = unsafe { bun.handleOom(bun.default_allocator.alloc(u16, allocation_size)) };
         let remaining = combined;
         @memcpy(remaining[0..src.len], src);
         remaining[src.len] = 0;
@@ -607,7 +608,7 @@ struct HardLinkWindowsInstallTask {
     /// Don't call this method if the task has been scheduled on a thread pool.
     /// It will already be called when the task is complete.
     fn deinit(*_) {
-        bun.default_allocator.free(_.bytes);
+        unsafe { bun.default_allocator.free(_.bytes); }
         unsafe { _.* = undefined; }
         bun.destroy(_);
     }
@@ -709,7 +710,7 @@ struct UninstallTask {
     }
 
     fn deinit(*_) {
-        bun.default_allocator.free(_.absolute_path);
+        unsafe { bun.default_allocator.free(_.absolute_path); }
         bun.destroy(_);
     }
 }
@@ -1020,7 +1021,7 @@ pub struct PackageInstall {
             0 => .{ .success = {} },
             else => |errno| switch (std.posix.errno(errno)) {
                 .XDEV => error.NotSupported, // not same file system
-                .OPNOTSUPP => error.NotSupported,
+                .NOTSUP, .OPNOTSUPP => error.NotSupported,
                 .NOENT => error.FileNotFound,
                 // We first try to delete the directory
                 // But, this can happen if this package contains a node_modules folder
@@ -1277,7 +1278,7 @@ pub struct PackageInstall {
                 //
 
                 let task = UninstallTask.new(.{
-                    .absolute_path = bun.handleOom(bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(FileSystem.instance.top_level_dir, &.{ _.node_modules.path.items, temp_path }, .auto))),
+                    .absolute_path = unsafe { bun.handleOom(bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(FileSystem.instance.top_level_dir, &.{ _.node_modules.path.items, temp_path }, .auto))) },
                 });
                 PackageManager.get().incrementPendingTasks(1);
                 PackageManager.get().thread_pool.schedule(bun.ThreadPool.Batch.from(&task.task));
@@ -1560,14 +1561,14 @@ const FolderEntrySortCtx = struct {
 };
 
 fn freeFolderEntries(allocator: std.mem.Allocator, entries: []FolderEntry) {
-    for (entry of entries) allocator.free(entry.name);
-    allocator.free(entries);
+    for (entry of entries) unsafe { allocator.free(entry.name); }
+    unsafe { allocator.free(entries); }
 }
 
 fn listFolderEntries(allocator: std.mem.Allocator, dir: std.fs.Dir): ([]FolderEntry)? {
     let list = std.array_list.Managed(FolderEntry).init(allocator);
     errdefer {
-        for (entry of list.items) allocator.free(entry.name);
+        for (entry of list.items) unsafe { allocator.free(entry.name); }
         list.deinit();
     }
     let iter = bun.iterateDir(.fromStdDir(dir));
@@ -1599,9 +1600,9 @@ fn listFolderEntries(allocator: std.mem.Allocator, dir: std.fs.Dir): ([]FolderEn
         } else {
             continue;
         }
-        const duped = allocator.dupe(u8, name) catch return null;
+        const duped = unsafe { allocator.dupe(u8, name) catch return null };
         list.append(FolderEntry{ name: duped, kind: kind, ino: ino }) catch {
-            allocator.free(duped);
+            unsafe { allocator.free(duped); }
             return null;
         };
     }

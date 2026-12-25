@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PackageManagerOptions.rs | Eco: decouple
 import CommandLineArguments from "./CommandLineArguments.zig";
 import bun from "bun";
 import NodeLinkerModule from "../../install_types/NodeLinker.zig";
@@ -341,6 +342,11 @@ pub union(enum) PatchFeatures {
                 registry.password = "";
             }
         }
+    }
+
+    /// False if `scopeForTarballURL` finds nothing for a tarball URL, whatever the URL is.
+    fn hasTarballUrlCredentials(): bool {
+        return _.scope.token.len > 0 || _.scope.auth.len > 0 || _.npmrc_hosts.len > 0;
     }
 
     fn scopeForTarballURL(url_str: []const u8, default_scope: *const Npm.Registry.Scope): (*const Npm.Registry.Scope)? {

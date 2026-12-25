@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PackageManagerEnqueue.rs | Eco: decouple
 import bun from "bun";
 const Environment = bun.Environment;
 const Output = bun.Output;
@@ -5,13 +6,10 @@ const Path = bun.path;
 const ThreadPool = bun.ThreadPool;
 const logger = bun.logger;
 const strings = bun.strings;
-
 const Semver = bun.Semver;
 const String = Semver.String;
-
 const Fs = bun.fs;
 const FileSystem = Fs.FileSystem;
-
 const Behavior = bun.install.Behavior;
 const Dependency = bun.install.Dependency;
 const DependencyID = bun.install.DependencyID;
@@ -29,14 +27,11 @@ const Resolution = bun.install.Resolution;
 const Task = bun.install.Task;
 const TaskCallbackContext = bun.install.TaskCallbackContext;
 const invalid_package_id = bun.install.invalid_package_id;
-
 const Lockfile = bun.install.Lockfile;
 const Package = Lockfile.Package;
-
 const NetworkTask = bun.install.NetworkTask;
 const EnqueuePackageForDownloadError = NetworkTask.ForTarballError;
 const EnqueueTarballForDownloadError = NetworkTask.ForTarballError;
-
 const PackageManager = bun.install.PackageManager;
 const FailFn = PackageManager.FailFn;
 const SuccessFn = PackageManager.SuccessFn;
@@ -45,14 +40,7 @@ const assignResolution = PackageManager.assignResolution;
 const assignRootResolution = PackageManager.assignRootResolution;
 const debug = PackageManager.debug;
 const failRootResolution = PackageManager.failRootResolution;
-
-struct FreeGuard<T> {
-    alloc: std.mem.Allocator,
-    slice: T,
-    ~init() {
-        _.alloc.free(_.slice);
-    }
-}
+struct FreeGuard<T> { alloc: std.mem.Allocator, slice: T, ~init() { unsafe { _.alloc.free(_.slice); } } }
 
 pub fn enqueueDependencyWithMain(
     mgr: *PackageManager,
@@ -78,11 +66,9 @@ pub fn enqueueDependencyList(
 ) {
     mgr.task_queue.ensureUnusedCapacity(mgr.allocator, dependencies_list.len) catch unreachable;
     const lockfile = mgr.lockfile;
-
     // Step 1. Go through main dependencies
     let begin = dependencies_list.off;
     const end = dependencies_list.off +| dependencies_list.len;
-
     // if dependency is peer and is going to be installed
     // through "dependencies", skip it
     if (end - begin > 1 && lockfile.buffers.dependencies.items[0].behavior.isPeer()) {
@@ -107,9 +93,7 @@ pub fn enqueueDependencyList(
             peer = &lockfile.buffers.dependencies.items[peer_i];
         }
     }
-
     let i = begin;
-
     // we have to be very careful with pointers here
     while (i < end) : (i += 1) {
         const dependency = lockfile.buffers.dependencies.items[i];
@@ -124,16 +108,13 @@ pub fn enqueueDependencyList(
             const note_arg = bun.fmt.fmtPath(u8, lockfile.str(&dependency.realname()), {
                 path_sep: if (dependency.version.tag == .folder) .@"auto" else .@"any",
             });
-
             if (dependency.behavior.isOptional() || dependency.behavior.isPeer())
                 mgr.log.addWarningWithNote(null, {}, mgr.allocator, @errorName(e), note_fmt, .{note_arg}) catch unreachable
             else
                 mgr.log.addZigErrorWithNote(mgr.allocator, e, note_fmt, .{note_arg}) catch unreachable;
-
             continue;
         };
     }
-
     mgr.drainDependencyList();
 }
 
@@ -157,14 +138,11 @@ pub fn enqueueTarballForDownload(
     if (!task_queue.found_existing) {
         task_queue.value_ptr.* = {};
     }
-
     task_queue.value_ptr.append(
         mgr.allocator,
         task_context,
     )?;
-
     if (task_queue.found_existing) return;
-
     if (task := mgr.generateNetworkTaskForTarball(
         task_id,
         url,
@@ -198,16 +176,12 @@ pub fn enqueueTarballForReading(
     if (!task_queue.found_existing) {
         task_queue.value_ptr.* = {};
     }
-
     task_queue.value_ptr.append(
         mgr.allocator,
         task_context,
     ) catch unreachable;
-
     if (task_queue.found_existing) return;
-
     const integrity = mgr.lockfile.packages.items(.@"meta")[package_id].integrity;
-
     mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(
         mgr,
         task_id,
@@ -236,14 +210,11 @@ pub fn enqueueGitForCheckout(
     if (!checkout_queue.found_existing) {
         checkout_queue.value_ptr.* = {};
     }
-
     checkout_queue.value_ptr.append(
         mgr.allocator,
         task_context,
     ) catch unreachable;
-
     if (checkout_queue.found_existing) return;
-
     if (repo_fd := mgr.git_repositories.get(clone_id)) {
         mgr.task_batch.push(ThreadPool.Batch.@"from"(mgr.enqueueGitCheckout(checkout_id, repo_fd, dependency_id, alias, resolution.*, resolved, patch_name_and_version_hash)));
     } else {
@@ -251,18 +222,14 @@ pub fn enqueueGitForCheckout(
         if (!clone_queue.found_existing) {
             clone_queue.value_ptr.* = {};
         }
-
         clone_queue.value_ptr.append(
             mgr.allocator,
             { dependency: dependency_id },
         ) catch unreachable;
-
         if (clone_queue.found_existing) return;
-
         const is_required = mgr.lockfile.buffers.dependencies.items[dependency_id].behavior.isRequired();
         const dep_name = mgr.lockfile.buffers.dependencies.items[dependency_id].name;
         if (offlineGitMiss(mgr, clone_id, dep_name, is_required)) return;
-
         mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueGitClone(
             mgr,
             clone_id,
@@ -320,16 +287,12 @@ pub fn enqueuePackageForDownload(
     if (!task_queue.found_existing) {
         task_queue.value_ptr.* = {};
     }
-
     task_queue.value_ptr.append(
         mgr.allocator,
         task_context,
     )?;
-
     if (task_queue.found_existing) return;
-
     const is_required = mgr.lockfile.buffers.dependencies.items[dependency_id].behavior.isRequired();
-
     if (task := mgr.generateNetworkTaskForTarball(
         task_id,
         url,
@@ -848,7 +811,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                         // Owned copy: `getOrPutResolvedPackageWithFindResult` below appends to
                         // `string_bytes` (and may reallocate it), and `name_str` is still read
                         // afterwards on the fall-through path.
-                        const name_str = bun.handleOom(mgr.allocator.dupe(u8, mgr.lockfile.str(&name)));
+                        const name_str = unsafe { bun.handleOom(mgr.allocator.dupe(u8, mgr.lockfile.str(&name))) };
                         const _name_str_guard = FreeGuard<@TypeOf(name_str)>{ alloc: mgr.allocator, slice: name_str };
                         const task_id = Task.Id.forManifest(name_str);
 
@@ -2048,7 +2011,7 @@ fn getOrPutResolvedPackageWithFindResult(
                     {
                         pkg_id: package.@"meta".id,
                         dependency_id: dependency_id,
-                        url: bun.handleOom(mgr.allocator.dupe(u8, manifest.str(&find_result.package.tarball_url))),
+                        url: unsafe { bun.handleOom(mgr.allocator.dupe(u8, manifest.str(&find_result.package.tarball_url))) },
                     },
                 ),
             },
@@ -2216,7 +2179,7 @@ fn getOrPutResolvedPackage(
                         let sfb = std.heap.stackFallback(1024, mgr.allocator);
                         const sfb_alloc = sfb.get();
                         const nv = std.fmt.allocPrint(sfb_alloc, "{s}@{f}", .{ name_str, rel_ver.fmt(manifest.string_buf) }) catch break :brk null;
-                        defer sfb_alloc.free(nv);
+                        defer unsafe { sfb_alloc.free(nv); }
                         if (mgr.lockfile.patched_dependencies.contains(String.Builder.stringHash(nv))) {
                             break :brk Npm.PackageManifest.FindResult{
                                 version: rel_ver,

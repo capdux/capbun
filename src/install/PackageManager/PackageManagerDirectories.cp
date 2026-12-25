@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PackageManagerDirectories.rs | Eco: decouple
 pub type CacheDirectoryAndAbsPath = [FD, bun.AbsPath(.{})];
 pub type GlobalLinkDirAndPath = [std.fs.Dir, []const u8];
 pub struct CacheDirAndSubpath {
@@ -180,7 +181,7 @@ let getTemporaryDirectoryOnce = bun.once(struct {
             dir: {
                 handle: tempdir,
                 name: temp_dir_name,
-                path: bun.handleOom(bun.default_allocator.dupeZ(u8, temp_dir_path)),
+                path: unsafe { bun.handleOom(bun.default_allocator.dupeZ(u8, temp_dir_path)) },
             },
         };
     }
@@ -190,24 +191,24 @@ noinline fn tryEnsureCacheDirectory(manager: *PackageManager): anyerror!std.fs.D
     loop: while (true) {
         if (manager.options.enable.cache) {
             const cache_dir = fetchCacheDirectoryPath(manager.env, &manager.options);
-            manager.cache_directory_path = bun.handleOom(manager.allocator.dupeZ(u8, cache_dir.path));
+            manager.cache_directory_path = unsafe { bun.handleOom(manager.allocator.dupeZ(u8, cache_dir.path)) };
 
             if (open_result := std.fs.cwd().makeOpenPath(cache_dir.path, {}) catch null) {
                 return open_result;
             }
             manager.options.enable.cache = false;
-            manager.allocator.free(manager.cache_directory_path);
+            unsafe { manager.allocator.free(manager.cache_directory_path); }
             continue :loop;
         }
 
-        manager.cache_directory_path = manager.allocator.dupeZ(u8, Path.joinAbsString(
+        manager.cache_directory_path = unsafe { manager.allocator.dupeZ(u8, Path.joinAbsString(
             Fs.FileSystem.instance.top_level_dir,
             &.{
                 "node_modules",
                 ".cache",
             },
             .auto,
-        )) catch e => bun.handleOom(e);
+        )) } catch e => bun.handleOom(e);
 
         return std.fs.cwd().makeOpenPath("node_modules/.cache", {}) catch e => {
             if (manager.options.runtime_auto_install) {

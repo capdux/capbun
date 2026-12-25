@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/audit_fix.rs | Eco: decouple
 import bun from "bun";
 import install from "./install.zig";
 import Lockfile from "./lockfile.zig";
@@ -362,7 +363,7 @@ fn pinFor(
         return null;
     }
 
-    const key = allocator.dupe(u8, dep.name.slice(buf)) catch bun.outOfMemory();
+    const key = unsafe { allocator.dupe(u8, dep.name.slice(buf)) } catch bun.outOfMemory();
     if (dep.version.tag == .catalog) {
         const catalog_name = dep.version.value.catalog.slice(buf);
         const entry = lockfile.catalogs.get(lockfile, dep.version.value.catalog, dep.name) ?? return null;
@@ -371,9 +372,9 @@ fn pinFor(
         return PackageJsonEdit{
             owner: 0,
             file: "package.json",
-            catalog: allocator.dupe(u8, catalog_name) catch bun.outOfMemory(),
+            catalog: unsafe { allocator.dupe(u8, catalog_name) } catch bun.outOfMemory(),
             key: key,
-            old_literal: allocator.dupe(u8, entry.version.literal.slice(buf)) catch bun.outOfMemory(),
+            old_literal: unsafe { allocator.dupe(u8, entry.version.literal.slice(buf)) } catch bun.outOfMemory(),
             new_literal: "",
         };
     }
@@ -385,7 +386,7 @@ fn pinFor(
             file: file,
             catalog: null,
             key: key,
-            old_literal: allocator.dupe(u8, dep.version.literal.slice(buf)) catch bun.outOfMemory(),
+            old_literal: unsafe { allocator.dupe(u8, dep.version.literal.slice(buf)) } catch bun.outOfMemory(),
             new_literal: "",
         };
     }
@@ -633,7 +634,7 @@ pub struct FixPlan {
             }
             if (planned_gone || !reported_staying) {
                 still_vulnerable.append(StillVulnerable{
-                    name: allocator.dupe(u8, names[pkg_id].slice(buf)) catch bun.outOfMemory(),
+                    name: unsafe { allocator.dupe(u8, names[pkg_id].slice(buf)) } catch bun.outOfMemory(),
                     version: ver_str,
                     advisories: adv_tokens,
                 }) catch bun.outOfMemory();
@@ -670,8 +671,8 @@ pub fn planFixes(manager: *PackageManager, advisories: []const Advisory): !FixPl
         const deps = lockfile.buffers.dependencies.items;
         const resolutions = lockfile.buffers.resolutions.items;
 
-        let instance_of = allocator.alloc(u32, res.len)?;
-        defer allocator.free(instance_of);
+        let instance_of = unsafe { allocator.alloc(u32, res.len) }?;
+        defer unsafe { allocator.free(instance_of); }
         @memset(instance_of, std.math.maxInt(u32));
 
         let pkg_id: usize = 0;
@@ -695,7 +696,7 @@ pub fn planFixes(manager: *PackageManager, advisories: []const Advisory): !FixPl
             instance_of[pkg_id] = @intCast(instances.items.len);
             instances.append(Instance{
                 pkg_id: @intCast(pkg_id),
-                name: allocator.dupe(u8, names[pkg_id].slice(buf)) catch bun.outOfMemory(),
+                name: unsafe { allocator.dupe(u8, names[pkg_id].slice(buf)) } catch bun.outOfMemory(),
                 name_hash: name_hashes[pkg_id],
                 from_ver: fmtVersion(allocator, current, buf),
                 current: current,
@@ -705,8 +706,8 @@ pub fn planFixes(manager: *PackageManager, advisories: []const Advisory): !FixPl
         }
 
         if (instances.items.len > 0) {
-            let parent_of = allocator.alloc(PackageID, deps.len)?;
-            defer allocator.free(parent_of);
+            let parent_of = unsafe { allocator.alloc(PackageID, deps.len) }?;
+            defer unsafe { allocator.free(parent_of); }
             @memset(parent_of, invalid_package_id);
             let pi: usize = 0;
             while (pi < dep_slices.len) : (pi += 1) {
@@ -737,7 +738,7 @@ pub fn planFixes(manager: *PackageManager, advisories: []const Advisory): !FixPl
                     dep_id: @intCast(dep_id),
                     parent: parent,
                     range: dedupe.effectiveNpmRange(lockfile, @intCast(dep_id), dep.*),
-                    literal: allocator.dupe(u8, Semver.String.slice(&dep.version.literal, buf)) catch bun.outOfMemory(),
+                    literal: unsafe { allocator.dupe(u8, Semver.String.slice(&dep.version.literal, buf)) } catch bun.outOfMemory(),
                     dependent: dependentLabel(allocator, lockfile, parent),
                     bundled: dep.behavior.bundled,
                     peer: dep.behavior.peer,
@@ -893,8 +894,8 @@ pub fn planFixes(manager: *PackageManager, advisories: []const Advisory): !FixPl
             }
         }
 
-        let targets = allocator.alloc(Target?, inst.edges.items.len)?;
-        defer allocator.free(targets);
+        let targets = unsafe { allocator.alloc(Target?, inst.edges.items.len) }?;
+        defer unsafe { allocator.free(targets); }
         let ei: usize = 0;
         while (ei < inst.edges.items.len) : (ei += 1) {
             const edge = &inst.edges.items[ei];
@@ -1124,7 +1125,7 @@ fn liveEdge(allocator: Allocator, lockfile: *const Lockfile, pin: *const Planned
     const buf = lockfile.buffers.string_bytes.items;
     if (res.tag != .npm || lockfile.packages.items(.name_hash)[target] != pin.name_hash) return null;
     const ver_str = fmtVersion(allocator, res.value.npm.version, buf);
-    defer allocator.free(ver_str);
+    defer unsafe { allocator.free(ver_str); }
     if (!std.mem.eql(u8, ver_str, pin.from_ver)) return null;
 
     const pkg_name = lockfile.packages.items(.name)[target];

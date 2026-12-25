@@ -1,31 +1,27 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PackageJSONEditor.rs | Eco: decouple
 const dependency_groups = &.{
     .{ "optionalDependencies", { optional: true } },
     .{ "devDependencies", { dev: true } },
     .{ "dependencies", { prod: true } },
     .{ "peerDependencies", { peer: true } },
 };
-
 pub struct ExprDisablerGuard {
     _unused: u8 = 0,
-
     ~init() {
         Expr.Disabler.enable();
     }
 }
-
 pub struct EditOptions {
     exact_versions: bool = false,
     add_trusted_dependencies: bool = false,
     before_install: bool = false,
 }
-
 pub fn editPatchedDependencies(
     manager: *PackageManager,
     package_json: *Expr,
     patch_key: []const u8,
     patchfile_path: []const u8,
 )! {
-
     // const pkg_to_patch = manager.
     let patched_dependencies: E.Object = brk: {
         const empty_obj: E.Object = {};
@@ -35,7 +31,6 @@ pub fn editPatchedDependencies(
         }
         break :brk empty_obj;
     };
-
     const patchfile_expr = Expr.init(
         E.String,
         E.String{
@@ -43,23 +38,19 @@ pub fn editPatchedDependencies(
         },
         logger.Loc.Empty,
     ).clone(manager.allocator)?;
-
     patched_dependencies.put(
         manager.allocator,
         patch_key,
         patchfile_expr,
     )?;
-
     package_json.data.e_object.put(
         manager.allocator,
         "patchedDependencies",
         Expr.init(E.Object, patched_dependencies, logger.Loc.Empty).clone(manager.allocator)?,
     )?;
 }
-
 pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr, names_to_add: []string)! {
     let len = names_to_add.len;
-
     let original_trusted_dependencies: E.Array = brk: {
         const empty_arr: E.Array = {};
         if (query := package_json.asProperty(trusted_dependencies_string)) {
@@ -69,7 +60,6 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
         }
         break :brk empty_arr;
     };
-
     for (i of 0..len) {
         const name = names_to_add[i];
         for (item of original_trusted_dependencies.items.slice()) {
@@ -84,20 +74,17 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
             }
         }
     }
-
     let trusted_dependencies: []Expr = [];
     if (query := package_json.asProperty(trusted_dependencies_string)) {
         if (query.expr.data == .e_array) {
             trusted_dependencies = query.expr.data.e_array.items.slice();
         }
     }
-
     const trusted_dependencies_to_add = len;
     const new_trusted_deps: JSAst.ExprNodeList = brk: {
-        let deps = allocator.alloc(Expr, trusted_dependencies.len + trusted_dependencies_to_add)?;
+        let deps = unsafe { allocator.alloc(Expr, trusted_dependencies.len + trusted_dependencies_to_add)? };
         @memcpy(deps[0..trusted_dependencies.len], trusted_dependencies);
         @memset(deps[trusted_dependencies.len..], Expr.empty);
-
         for (name of names_to_add[0..len]) {
             if (comptime Environment.allow_assert) {
                 let has_missing = false;
@@ -106,7 +93,6 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
                 }
                 bun.assert(has_missing);
             }
-
             let i = deps.len;
             while (i > 0) {
                 i -= 1;
@@ -122,14 +108,11 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
                 }
             }
         }
-
         if (comptime Environment.allow_assert) {
             for (dep of deps) bun.assert(dep.data != .e_missing);
         }
-
         break :brk .fromOwnedSlice(deps);
     };
-
     let needs_new_trusted_dependencies_list = true;
     const trusted_dependencies_array: Expr = brk: {
         if (query := package_json.asProperty(trusted_dependencies_string)) {
@@ -138,21 +121,18 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
                 break :brk query.expr;
             }
         }
-
         break :brk Expr.init(
             E.Array,
             E.Array{ .items = new_trusted_deps },
             logger.Loc.Empty,
         );
     };
-
     if (trusted_dependencies_to_add > 0 && new_trusted_deps.len > 0) {
         trusted_dependencies_array.data.e_array.items = new_trusted_deps;
         trusted_dependencies_array.data.e_array.alphabetizeStrings();
     }
-
     if (package_json.data != .e_object || package_json.data.e_object.properties.len == 0) {
-        let root_properties = allocator.alloc(JSAst.G.Property, 1)?;
+        let root_properties = unsafe { allocator.alloc(JSAst.G.Property, 1)? };
         root_properties[0] = JSAst.G.Property{
             key: Expr.init(
                 E.String,
@@ -163,7 +143,6 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
             ),
             value: trusted_dependencies_array,
         };
-
         package_json.* = Expr.init(
             E.Object,
             E.Object{
@@ -172,7 +151,7 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
             logger.Loc.Empty,
         );
     } else if (needs_new_trusted_dependencies_list) {
-        let root_properties = allocator.alloc(G.Property, package_json.data.e_object.properties.len + 1)?;
+        let root_properties = unsafe { allocator.alloc(G.Property, package_json.data.e_object.properties.len + 1)? };
         @memcpy(root_properties[0..package_json.data.e_object.properties.len], package_json.data.e_object.properties.slice());
         root_properties[root_properties.len - 1] = {
             key: Expr.init(
@@ -193,7 +172,6 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
         );
     }
 }
-
 /// When `bun update` is called without package names, all dependencies are updated.
 /// This function will identify the current workspace and update all changed package
 /// versions.
@@ -208,12 +186,9 @@ pub fn editUpdateNoArgs(
     Expr.Disabler.disable();
     const _disabler_guard = ExprDisablerGuard{};
     * = &_disabler_guard;
-
     const allocator = manager.allocator;
-
     inline for (group of dependency_groups) {
         const group_str = group[0];
-
         if (root := current_package_json.asProperty(group_str)) {
             if (root.expr.data == .e_object) {
                 if (options.before_install) {
@@ -223,13 +198,10 @@ pub fn editUpdateNoArgs(
                         if (key.data != .e_string) continue;
                         const value = dep.value ?? continue;
                         if (value.data != .e_string) continue;
-
                         const version_literal = (value.asStringCloned(allocator)?) ?? bun.outOfMemory()?;
                         let tag = Dependency.Version.Tag.infer(version_literal);
-
                         // only updating dependencies with npm versions, dist-tags if `--latest`, and catalog versions.
                         if (tag != .npm && (tag != .dist_tag || !manager.options.do.update_to_latest) && tag != .catalog) continue;
-
                         let alias_at_index: usize? = null;
                         if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
                             // negative because the real package might have a scope
@@ -240,30 +212,25 @@ pub fn editUpdateNoArgs(
                                 alias_at_index = at_index;
                             }
                         }
-
                         const key_str = (key.asStringCloned(allocator)?) ?? unreachable;
                         const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, key_str));
-
                         // If a dependency is present in more than one dependency group, only one of it's versions
                         // will be updated. The group is determined by the order of `dependency_groups`, the same
                         // order used to choose which version to install.
                         if (entry.found_existing) continue;
-
                         entry.value_ptr.* = {
                             original_version_literal: version_literal,
                             is_alias: alias_at_index != null,
                             original_version: null,
                         };
-
                         if (manager.options.do.update_to_latest) {
                             // is it an aliased package
                             let temp_version: []u8 = undefined;
                             if (at_index := alias_at_index) {
                                 temp_version = bun.handleOom(std.fmt.allocPrint(allocator, "{s}@latest", .{version_literal[0..at_index]}));
                             } else {
-                                temp_version = bun.handleOom(allocator.dupe(u8, "latest"));
+                                temp_version = unsafe { bun.handleOom(allocator.dupe(u8, "latest")) };
                             }
-
                             dep.value = Expr.allocate(allocator, E.String, {
                                 data: temp_version,
                             }, logger.Loc.Empty);
@@ -279,15 +246,12 @@ pub fn editUpdateNoArgs(
                     const resolution_ids = packages.items(.resolutions)[workspace_package_id];
                     const workspace_deps: []const Dependency = deps.get(lockfile.buffers.dependencies.items);
                     const workspace_resolution_ids = resolution_ids.get(lockfile.buffers.resolutions.items);
-
                     for (*dep of root.expr.data.e_object.properties.slice()) {
                         const key = dep.key ?? continue;
                         if (key.data != .e_string) continue;
                         const value = dep.value ?? continue;
                         if (value.data != .e_string) continue;
-
                         const key_str = key.asString(allocator) ?? bun.outOfMemory();
-
                         updated: {
                             // fetchSwapRemove because we want to update the first dependency with a matching
                             // name, or none at all
@@ -298,26 +262,21 @@ pub fn editUpdateNoArgs(
                                     const workspace_dep = &workspace_deps[dep_idx];
                                     const package_id = workspace_resolution_ids[dep_idx];
                                     if (package_id == invalid_package_id) continue;
-
                                     const resolution = resolutions[package_id];
                                     if (resolution.tag != .npm) continue;
-
                                     const workspace_dep_name = workspace_dep.name.slice(string_buf);
                                     if (!strings.eqlLong(workspace_dep_name, dep_name, true)) continue;
-
                                     const resolved_version = manager.lockfile.resolveCatalogDependency(workspace_dep) ?? workspace_dep.version;
                                     if (npm_version := resolved_version.npm()) {
                                         // It's possible we inserted a dependency that won't update (version is an exact version).
                                         // If we find one, skip to keep the original version literal.
                                         if (!manager.options.do.update_to_latest && npm_version.version.isExact()) break :updated;
                                     }
-
                                     const new_version = new_version: {
                                         const version_fmt = resolution.value.npm.version.fmt(string_buf);
                                         if (options.exact_versions) {
                                             break :new_version std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
                                         }
-
                                         const version_literal = version_literal: {
                                             if (!is_alias) break :version_literal entry.value.original_version_literal;
                                             if (at_index := strings.lastIndexOfChar(entry.value.original_version_literal, '@')) {
@@ -325,7 +284,6 @@ pub fn editUpdateNoArgs(
                                             }
                                             break :version_literal entry.value.original_version_literal;
                                         };
-
                                         const pinned_version = Semver.Version.whichVersionIsPinned(version_literal);
                                         break :new_version switch (pinned_version) {
                                             .patch => std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?,
@@ -333,10 +291,8 @@ pub fn editUpdateNoArgs(
                                             .major => std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?,
                                         };
                                     };
-
                                     if (is_alias) {
                                         const dep_literal = workspace_dep.version.literal.slice(string_buf);
-
                                         // negative because the real package might have a scope
                                         // e.g. "dep": "npm:@foo/bar@1.2.3"
                                         if (at_index := strings.lastIndexOfChar(dep_literal, '@')) {
@@ -348,10 +304,8 @@ pub fn editUpdateNoArgs(
                                             }, logger.Loc.Empty);
                                             break :updated;
                                         }
-
                                         // fallthrough and replace entire version.
                                     }
-
                                     dep.value = Expr.allocate(allocator, E.String, {
                                         data: new_version,
                                     }, logger.Loc.Empty);
@@ -365,7 +319,6 @@ pub fn editUpdateNoArgs(
         }
     }
 }
-
 /// edits dependencies and trusted dependencies
 /// Also removes `list` once nothing is left in it. Returns whether `name` was there.
 pub fn removeEntry(package_json: *Expr, list: string, name: string): bool {
@@ -392,7 +345,6 @@ pub fn removeEntry(package_json: *Expr, list: string, name: string): bool {
     }
     return false;
 }
-
 fn stringEntry(package_json: *Expr, list: string, name: string): (*E.String)? {
     if (list_query := package_json.asProperty(list)) {
         if (entry := list_query.expr.asProperty(name)) {
@@ -403,22 +355,18 @@ fn stringEntry(package_json: *Expr, list: string, name: string): (*E.String)? {
     }
     return null;
 }
-
 pub fn movesToTarget(manager: *PackageManager): bool {
     return manager.options.enable.move_to_group;
 }
-
 pub enum Declared {
     stays,
     takes_spec,
     removed,
 }
-
 const DeclaredPair = struct {
     first: *E.String,
     second: *E.String,
 };
-
 /// Decides what happens to the entry that `list` already has for a package that `bun add` puts into
 /// `target`.
 pub fn fateOfDeclared(list: string, target: string, move_to_target: bool): Declared {
@@ -442,10 +390,8 @@ pub fn fateOfDeclared(list: string, target: string, move_to_target: bool): Decla
         return .removed;
     }
 }
-
 /// if options.add_trusted_dependencies is true, gets list from PackageManager.trusted_deps_to_add_to_package_json
 const UpdateRequestSlice = []UpdateRequest;
-
 pub fn edit(
     manager: *PackageManager,
     updates: *UpdateRequestSlice,
@@ -459,7 +405,6 @@ pub fn edit(
     Expr.Disabler.disable();
     const _disabler_guard = ExprDisablerGuard{};
     * = &_disabler_guard;
-
     const allocator = manager.allocator;
     const update_to_latest = manager.subcommand == .update && manager.options.do.update_to_latest;
     if (update_to_latest && options.before_install) {
@@ -477,9 +422,8 @@ pub fn edit(
     const fold_positionals = !options.before_install &&
         manager.subcommand == .add &&
         manager.options.add_catalog == null;
-    let also_declared: std.ArrayListUnmanaged(DeclaredPair) = .{};
-    defer also_declared.deinit(allocator);
-
+    let also_declared = std.array_list.Managed(DeclaredPair).init(allocator);
+    defer also_declared.deinit();
     // There are three possible scenarios here
     // 1. There is no "dependencies" (or equivalent list) or it is empty
     // 2. There is a "dependencies" (or equivalent list), but the package name already exists in a separate list
@@ -497,7 +441,6 @@ pub fn edit(
             }
             break :brk empty_arr;
         };
-
         if (options.add_trusted_dependencies) {
             // Iterate backwards to avoid index issues when removing items
             let i: usize = manager.trusted_deps_to_add_to_package_json.items.len;
@@ -507,7 +450,7 @@ pub fn edit(
                 for (item of original_trusted_dependencies.items.slice()) {
                     if (item.data == .e_string) {
                         if (item.data.e_string.eql(string, trusted_package_name)) {
-                            allocator.free(manager.trusted_deps_to_add_to_package_json.swapRemove(i));
+                            unsafe { allocator.free(manager.trusted_deps_to_add_to_package_json.swapRemove(i)); }
                             break;
                         }
                     }
@@ -523,7 +466,7 @@ pub fn edit(
                     if (fold_positionals && !request.is_aliased && stringEntry(current_package_json, dependency_list, request.getName()) != null) {
                         if (rname := request.getNameInLockfile(manager.lockfile)) {
                             if (rname.len > 0 && !strings.eqlLong(rname, request.getName(), true)) {
-                                break :brk allocator.dupe(u8, rname)?;
+                                break :brk unsafe { allocator.dupe(u8, rname)? };
                             }
                         }
                     }
@@ -557,7 +500,7 @@ pub fn edit(
                                     if (move_to_target && !strings.eqlLong(list, dependency_list, true)) {
                                         // The dev entry beside a new peer entry follows it at the end.
                                     } else if (first := slot) {
-                                        also_declared.append(allocator, DeclaredPair{ first: first, second: declared })?;
+                                        also_declared.append(DeclaredPair{ first: first, second: declared })?;
                                     } else {
                                         slot = declared;
                                     }
@@ -577,7 +520,6 @@ pub fn edit(
                     if (query := current_package_json.asProperty(list)) {
                         if (query.expr.data == .e_object) {
                             const name = request.getName();
-
                             if (value := query.expr.asProperty(name)) {
                                 if (value.expr.data == .e_string) {
                                     const in_target_list = strings.eqlLong(list, dependency_list, true);
@@ -596,14 +538,10 @@ pub fn edit(
                                             if (maybe_version_literal == null) break :add_packages_to_update;
                                             const version_literal = maybe_version_literal.?;
                                             let tag = Dependency.Version.Tag.infer(version_literal);
-
                                             if (tag != .npm && tag != .dist_tag) break :add_packages_to_update;
-
                                             const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, name));
-
                                             // first come, first serve
                                             if (entry.found_existing) break :add_packages_to_update;
-
                                             let is_alias = false;
                                             if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
                                                 if (at_index := strings.lastIndexOfChar(version_literal, '@')) {
@@ -612,7 +550,6 @@ pub fn edit(
                                                     is_alias = true;
                                                 }
                                             }
-
                                             entry.value_ptr.* = {
                                                 original_version_literal: version_literal,
                                                 is_alias: is_alias,
@@ -627,7 +564,6 @@ pub fn edit(
                                             if (i < updates.*.len - 1) {
                                                 updates.*[i] = updates.*[updates.*.len - 1];
                                             }
-
                                             updates.*.len -= 1;
                                             remaining -= 1;
                                             continue :loop;
@@ -667,7 +603,6 @@ pub fn edit(
             }
         }
     }
-
     const update_in_place = manager.subcommand == .update;
     if (update_in_place) {
         for (request of updates.*) {
@@ -676,7 +611,6 @@ pub fn edit(
             }
         }
     }
-
     if (remaining != 0) {
         let dependencies: []G.Property = [];
         if (query := current_package_json.asProperty(dependency_list)) {
@@ -684,15 +618,12 @@ pub fn edit(
                 dependencies = query.expr.data.e_object.properties.slice();
             }
         }
-
-        let new_dependencies = std.ArrayListUnmanaged(G.Property)
+        let new_dependencies = std.array_list.AlignedUnmanaged(G.Property, null)
             .initCapacity(allocator, dependencies.len + remaining - replacing)?;
         new_dependencies.expandToCapacity();
-
         bun.copy(G.Property, new_dependencies.items, dependencies);
         const empty_prop: G.Property = {};
         @memset(new_dependencies.items[dependencies.len..], empty_prop);
-
         let trusted_dependencies: []Expr = [];
         if (options.add_trusted_dependencies) {
             if (query := current_package_json.asProperty(trusted_dependencies_string)) {
@@ -701,15 +632,12 @@ pub fn edit(
                 }
             }
         }
-
         const trusted_dependencies_to_add = manager.trusted_deps_to_add_to_package_json.items.len;
         const new_trusted_deps: JSAst.ExprNodeList = brk: {
             if (!options.add_trusted_dependencies || trusted_dependencies_to_add == 0) break :brk .empty;
-
-            let deps = allocator.alloc(Expr, trusted_dependencies.len + trusted_dependencies_to_add)?;
+            let deps = unsafe { allocator.alloc(Expr, trusted_dependencies.len + trusted_dependencies_to_add)? };
             @memcpy(deps[0..trusted_dependencies.len], trusted_dependencies);
             @memset(deps[trusted_dependencies.len..], Expr.empty);
-
             for (package_name of manager.trusted_deps_to_add_to_package_json.items) {
                 if (comptime Environment.allow_assert) {
                     let has_missing = false;
@@ -718,7 +646,6 @@ pub fn edit(
                     }
                     bun.assert(has_missing);
                 }
-
                 let i = deps.len;
                 while (i > 0) {
                     i -= 1;
@@ -730,18 +657,14 @@ pub fn edit(
                     }
                 }
             }
-
             if (comptime Environment.allow_assert) {
                 for (dep of deps) bun.assert(dep.data != .e_missing);
             }
-
             break :brk .fromOwnedSlice(deps);
         };
-
         for (*request of updates.*) {
             if (request.e_string != null || (update_in_place && request.package_id == invalid_package_id)) continue;
             defer if (comptime Environment.allow_assert) bun.assert(request.e_string != null);
-
             let k: usize = 0;
             while (k < new_dependencies.items.len) : (k += 1) {
                 if (key := new_dependencies.items[k].key) {
@@ -754,21 +677,17 @@ pub fn edit(
                         new_dependencies.items.len -= 1;
                     }
                 }
-
                 new_dependencies.items[k].key = JSAst.Expr.allocate(
                     allocator,
                     JSAst.E.String,
-                    { data: allocator.dupe(u8, request.getResolvedName(manager.lockfile))? },
+                    { data: unsafe { allocator.dupe(u8, request.getResolvedName(manager.lockfile))? } },
                     logger.Loc.Empty,
                 );
-
                 new_dependencies.items[k].value = JSAst.Expr.allocate(allocator, JSAst.E.String, .{
                     // we set it later
                     data: "",
                 }, logger.Loc.Empty);
-
                 request.e_string = new_dependencies.items[k].value.?.data.e_string;
-
                 // For a non-aliased git/github/tarball/folder request, `getName()` is the
                 // URL or path literal: if the list already declared this package under
                 // the resolved name with a different literal, drop that stale entry.
@@ -791,26 +710,21 @@ pub fn edit(
                 break;
             }
         }
-
         let needs_new_dependency_list = true;
         const dependencies_object: JSAst.Expr = brk: {
             if (query := current_package_json.asProperty(dependency_list)) {
                 if (query.expr.data == .e_object) {
                     needs_new_dependency_list = false;
-
                     break :brk query.expr;
                 }
             }
-
             break :brk JSAst.Expr.allocate(allocator, JSAst.E.Object, {
                 properties: .empty,
             }, logger.Loc.Empty);
         };
-
         dependencies_object.data.e_object.properties = JSAst.G.Property.List.moveFromList(&new_dependencies);
         if (dependencies_object.data.e_object.properties.len > 1)
             dependencies_object.data.e_object.alphabetizeProperties();
-
         let needs_new_trusted_dependencies_list = true;
         const trusted_dependencies_array: Expr = brk: {
             if (!options.add_trusted_dependencies || trusted_dependencies_to_add == 0) {
@@ -823,94 +737,70 @@ pub fn edit(
                     break :brk query.expr;
                 }
             }
-
             break :brk Expr.allocate(allocator, E.Array, {
                 items: new_trusted_deps,
             }, logger.Loc.Empty);
         };
-
         if (options.add_trusted_dependencies && trusted_dependencies_to_add > 0) {
             trusted_dependencies_array.data.e_array.items = new_trusted_deps;
             if (new_trusted_deps.len > 1) {
                 trusted_dependencies_array.data.e_array.alphabetizeStrings();
             }
         }
-
         if (current_package_json.data != .e_object || current_package_json.data.e_object.properties.len == 0) {
-            let root_properties = allocator.alloc(JSAst.G.Property, if (options.add_trusted_dependencies) 2 else 1)?;
+            let root_properties = unsafe { allocator.alloc(JSAst.G.Property, if (options.add_trusted_dependencies) 2 else 1)? };
             root_properties[0] = JSAst.G.Property{
-                key: JSAst.Expr.allocate(allocator, JSAst.E.String, {
-                    data: dependency_list,
-                }, logger.Loc.Empty),
+                key: JSAst.Expr.allocate(allocator, JSAst.E.String, { data: dependency_list }, logger.Loc.Empty),
                 value: dependencies_object,
             };
-
             if (options.add_trusted_dependencies) {
                 root_properties[1] = JSAst.G.Property{
-                    key: Expr.allocate(allocator, E.String, {
-                        data: trusted_dependencies_string,
-                    }, logger.Loc.Empty),
+                    key: Expr.allocate(allocator, E.String, { data: trusted_dependencies_string }, logger.Loc.Empty),
                     value: trusted_dependencies_array,
                 };
             }
-
-            current_package_json.* = JSAst.Expr.allocate(allocator, JSAst.E.Object, {
-                properties: JSAst.G.Property.List.fromOwnedSlice(root_properties),
-            }, logger.Loc.Empty);
+            current_package_json.* = JSAst.Expr.allocate(allocator, JSAst.E.Object, { properties: JSAst.G.Property.List.fromOwnedSlice(root_properties) }, logger.Loc.Empty);
         } else {
             if (needs_new_dependency_list && needs_new_trusted_dependencies_list) {
-                let root_properties = allocator.alloc(G.Property, current_package_json.data.e_object.properties.len + 2)?;
+                let root_properties = unsafe { allocator.alloc(G.Property, current_package_json.data.e_object.properties.len + 2)? };
                 @memcpy(root_properties[0..current_package_json.data.e_object.properties.len], current_package_json.data.e_object.properties.slice());
                 root_properties[root_properties.len - 2] = {
-                    key: Expr.allocate(allocator, E.String, E.String{
-                        data: dependency_list,
-                    }, logger.Loc.Empty),
+                    key: Expr.allocate(allocator, E.String, E.String{ data: dependency_list }, logger.Loc.Empty),
                     value: dependencies_object,
                 };
                 root_properties[root_properties.len - 1] = {
-                    key: Expr.allocate(allocator, E.String, {
-                        data: trusted_dependencies_string,
-                    }, logger.Loc.Empty),
+                    key: Expr.allocate(allocator, E.String, { data: trusted_dependencies_string }, logger.Loc.Empty),
                     value: trusted_dependencies_array,
                 };
-                current_package_json.* = Expr.allocate(allocator, E.Object, {
-                    properties: G.Property.List.fromOwnedSlice(root_properties),
-                }, logger.Loc.Empty);
+                current_package_json.* = Expr.allocate(allocator, E.Object, { properties: G.Property.List.fromOwnedSlice(root_properties) }, logger.Loc.Empty);
             } else if (needs_new_dependency_list || needs_new_trusted_dependencies_list) {
-                let root_properties = allocator.alloc(JSAst.G.Property, current_package_json.data.e_object.properties.len + 1)?;
+                let root_properties = unsafe { allocator.alloc(JSAst.G.Property, current_package_json.data.e_object.properties.len + 1)? };
                 @memcpy(root_properties[0..current_package_json.data.e_object.properties.len], current_package_json.data.e_object.properties.slice());
                 root_properties[root_properties.len - 1] = {
-                    key: JSAst.Expr.allocate(allocator, JSAst.E.String, {
-                        data: if (needs_new_dependency_list) dependency_list else trusted_dependencies_string,
-                    }, logger.Loc.Empty),
+                    key: JSAst.Expr.allocate(allocator, JSAst.E.String, { data: if (needs_new_dependency_list) dependency_list else trusted_dependencies_string }, logger.Loc.Empty),
                     value: if (needs_new_dependency_list) dependencies_object else trusted_dependencies_array,
                 };
-                current_package_json.* = JSAst.Expr.allocate(allocator, JSAst.E.Object, {
-                    properties: JSAst.G.Property.List.fromOwnedSlice(root_properties),
-                }, logger.Loc.Empty);
+                current_package_json.* = JSAst.Expr.allocate(allocator, JSAst.E.Object, { properties: JSAst.G.Property.List.fromOwnedSlice(root_properties) }, logger.Loc.Empty);
             }
         }
     }
-
     const resolutions = if (!options.before_install) manager.lockfile.packages.items(.resolution) else [];
     for (*request of updates.*) {
         if (e_string := request.e_string) {
             if (request.package_id >= resolutions.len || resolutions[request.package_id].tag == .uninitialized) {
                 e_string.data = uninitialized: {
                     if (manager.subcommand == .update && manager.options.do.update_to_latest) {
-                        break :uninitialized allocator.dupe(u8, "latest")?;
+                        break :uninitialized unsafe { allocator.dupe(u8, "latest")? };
                     }
-
                     if (manager.subcommand != .update || !options.before_install || e_string.isBlank() || request.version.tag == .npm) {
                         break :uninitialized switch (request.version.tag) {
-                            .uninitialized => allocator.dupe(u8, "latest")?,
-                            else => allocator.dupe(u8, request.version.literal.slice(request.version_buf))?,
+                            .uninitialized => unsafe { allocator.dupe(u8, "latest")? },
+                            else => unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? },
                         };
                     } else {
                         break :uninitialized e_string.data;
                     }
                 };
-
                 continue;
             }
             e_string.data = switch (resolutions[request.package_id].tag) {
@@ -918,23 +808,19 @@ pub fn edit(
                     if (manager.subcommand == .update && manager.options.do.update_to_latest && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
                         if (entry := manager.updating_packages.fetchSwapRemove(request.name)) {
                             let alias_at_index: usize? = null;
-
                             const new_version = new_version: {
                                 const version_fmt = resolutions[request.package_id].value.npm.version.fmt(manager.lockfile.buffers.string_bytes.items);
                                 if (options.exact_versions) {
                                     break :new_version std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
                                 }
-
                                 const version_literal = version_literal: {
                                     if (!entry.value.is_alias) break :version_literal entry.value.original_version_literal;
                                     if (at_index := strings.lastIndexOfChar(entry.value.original_version_literal, '@')) {
                                         alias_at_index = at_index;
                                         break :version_literal entry.value.original_version_literal[at_index + 1 ..];
                                     }
-
                                     break :version_literal entry.value.original_version_literal;
                                 };
-
                                 const pinned_version = Semver.Version.whichVersionIsPinned(version_literal);
                                 break :new_version switch (pinned_version) {
                                     .patch => std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?,
@@ -942,10 +828,8 @@ pub fn edit(
                                     .major => std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?,
                                 };
                             };
-
                             if (entry.value.is_alias) {
                                 const dep_literal = entry.value.original_version_literal;
-
                                 if (at_index := strings.lastIndexOfChar(dep_literal, '@')) {
                                     break :npm std.fmt.allocPrint(allocator, "{s}@{s}", .{
                                         dep_literal[0..at_index],
@@ -953,7 +837,6 @@ pub fn edit(
                                     })?;
                                 }
                             }
-
                             break :npm new_version;
                         }
                     }
@@ -970,7 +853,6 @@ pub fn edit(
                                 },
                             )?,
                         };
-
                         if (request.version.tag == .npm && request.version.value.npm.is_alias) {
                             const dep_literal = request.version.literal.slice(request.version_buf);
                             const alias = if (at_index := strings.lastIndexOfChar(dep_literal, '@'))
@@ -982,15 +864,12 @@ pub fn edit(
                                 new_version,
                             })?;
                         }
-
                         break :npm new_version;
                     }
-
-                    break :npm allocator.dupe(u8, request.version.literal.slice(request.version_buf))?;
+                    break :npm unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? };
                 },
-
-                .workspace => allocator.dupe(u8, "workspace:*")?,
-                else => allocator.dupe(u8, request.version.literal.slice(request.version_buf))?,
+                .workspace => unsafe { allocator.dupe(u8, "workspace:*")? },
+                else => unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? },
             };
         }
     }
@@ -1019,7 +898,6 @@ pub fn edit(
                 }
             }
             if (skip) continue;
-
             let first_slot: (*E.String)? = null;
             idx = 0;
             while (idx < 3) : (idx += 1) {
@@ -1048,9 +926,7 @@ pub fn edit(
         }
     }
 }
-
 const trusted_dependencies_string = "trustedDependencies";
-
 pub fn editCatalogsAfterUpdate(
     manager: *PackageManager,
     root_package_json: *Expr,
@@ -1059,22 +935,16 @@ pub fn editCatalogsAfterUpdate(
     manager.updating_catalogs.clearRetainingCapacity();
     return false;
 }
-
-
-
 import bun from "bun";
 const Environment = bun.Environment;
 const Semver = bun.Semver;
 const logger = bun.logger;
 const strings = bun.strings;
-
 const JSAst = bun.ast;
 const E = JSAst.E;
 const Expr = JSAst.Expr;
 const G = JSAst.G;
-
 const Dependency = bun.install.Dependency;
 const invalid_package_id = bun.install.invalid_package_id;
-
 const PackageManager = bun.install.PackageManager;
 const UpdateRequest = bun.install.PackageManager.UpdateRequest;
