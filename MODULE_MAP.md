@@ -3127,3 +3127,17 @@
 | `src/aot/lower/function/closures.cp` | `src/aot/lower/function/closures.rs` | 新增 | `decouple` | 181 | 169 | 0.934x |
 | `src/aot/lower/context/function_table.cp` | `src/aot/lower/context/function_table.rs` | 新增 | `decouple` | 182 | 170 | 0.934x |
 | `src/aot/lower/object/builder.cp` | `src/aot/lower/object/builder.rs` | 新增 | `decouple` | 185 | 220 | 1.189x |
+
+### Phase 3 · Batch 176（`src/aot/lower/` 10 个子模块，累计 1,759 / 1,759，AOT 330 / 479 = 68.9%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/layouts/own_fields.cp` | `src/aot/lower/layouts/own_fields.rs` | 新增 | `decouple` | 186 | 178 | 0.957x |
+| `src/aot/lower/jsx/props.cp` | `src/aot/lower/jsx/props.rs` | 新增 | `decouple` | 195 | 211 | 1.082x |
+| `src/aot/lower/quoted_source/jsx.cp` | `src/aot/lower/quoted_source/jsx.rs` | 新增 | `decouple` | 197 | 222 | 1.127x |
+| `src/aot/lower/convert/flows/parts.cp` | `src/aot/lower/convert/flows/parts.rs` | 新增 | `decouple` | 212 | 222 | 1.047x |
+| `src/aot/lower/parameters/binding.cp` | `src/aot/lower/parameters/binding.rs` | 新增 | `decouple` | 214 | 240 | 1.121x |
+| `src/aot/lower/captures/values.cp` | `src/aot/lower/captures/values.rs` | 新增 | `decouple` | 216 | 227 | 1.051x |
+| `src/aot/lower/decorators/metadata.cp` | `src/aot/lower/decorators/metadata.rs` | 新增 | `decouple` | 223 | 200 | 0.897x |
+| `src/aot/lower/switch/dispatch.cp` | `src/aot/lower/switch/dispatch.rs` | 新增 | `decouple` | 225 | 209 | 0.929x |
+| `src/aot/lower/module/throwing.cp` | `src/aot/lower/module/throwing.rs` | 新增 | `decouple` | 229 | 241 | 1.052x |
+| `src/aot/lower/function/this.cp` | `src/aot/lower/function/this.rs` | 新增 | `decouple` | 235 | 258 | 1.098x |
