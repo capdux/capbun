@@ -2807,3 +2807,13 @@
 | `src/aot/ir/property_keys.cp` | `src/aot/ir/property_keys.rs` | 1.5.0-B149 | 新增 | 0.930x | standalone (AOT IR 属性键池) |
 | `src/aot/ir/strings.cp` | `src/aot/ir/strings.rs` | 1.5.0-B149 | 新增 | 1.086x | standalone (AOT IR 字符串池) |
 | `src/aot/builtins/build.cp` | `src/aot/builtins/build.rs` | 1.5.0-B149 | 新增 | 1.049x | standalone (AOT 内置表构建) |
+| `src/aot/builtins/generated.cp` | `src/aot/builtins/generated.rs` | 1.5.0-B150 | 新增 | 2.000x | standalone (AOT 内置生成表) |
+| `src/aot/builtins/id.cp` | `src/aot/builtins/id.rs` | 1.5.0-B150 | 新增 | 2.400x | standalone (AOT 内置 ID) |
+| `src/aot/builtins/intrinsics.cp` | `src/aot/builtins/intrinsics.rs` | 1.5.0-B150 | 新增 | 1.121x | standalone (AOT 内置原语) |
+| `src/aot/builtins/lib.cp` | `src/aot/builtins/lib.rs` | 1.5.0-B150 | 新增 | 1.222x | standalone (AOT 内置库入口) |
+| `src/aot/builtins/mod.cp` | `src/aot/builtins/mod.rs` | 1.5.0-B150 | 新增 | 1.467x | standalone (AOT 内置模块入口) |
+| `src/aot/builtins/names.cp` | `src/aot/builtins/names.rs` | 1.5.0-B150 | 新增 | 1.181x | standalone (AOT 内置名称表) |
+| `src/aot/builtins/prototype_operations.cp` | `src/aot/builtins/prototype_operations.rs` | 1.5.0-B150 | 新增 | 1.167x | standalone (AOT 原型操作表) |
+| `src/aot/builtins/table.cp` | `src/aot/builtins/table.rs` | 1.5.0-B150 | 新增 | 2.739x | standalone (AOT 内置表导出) |
+| `src/aot/builtins/type_paths.cp` | `src/aot/builtins/type_paths.rs` | 1.5.0-B150 | 新增 | 1.031x | standalone (AOT 类型路径表) |
+| `src/aot/builtins/table/by_name.cp` | `src/aot/builtins/table/by_name.rs` | 1.5.0-B150 | 新增 | 1.222x | standalone (AOT 按名查表) |

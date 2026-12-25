@@ -2715,3 +2715,5 @@
 - 闭合 `src/aot/emit/`（7/7）与 `src/aot/engine/`（3/3），**AOT Layer A0（33/33）100% 闭合**，同步入库 `ir/{mod,body}`，Phase 3 达 **50/479 (10.4%)**！
 ## [2026-12-26] Phase 3 Batch 149（9 个 `aot/ir` + `builtins/build`，累计 **1,489 文件**！）纪要
 - 完成 `body_decode`/`keys`/`packed_{body,function,layout}`/`parallel`/`print_names`/`property_keys`/`strings` + `builtins/build` 10 项全 `standalone` 模块，整批 `0.990x`（10/10 精准落入 ±20%），累计 **1,489/1,489**（Phase 3: **60/479**）！
+## [2026-12-26] Phase 3 Batch 150（10 个 `aot/builtins` 模块，累计 **1,499 文件**！）纪要
+- 完成 `builtins/{generated,id,intrinsics,lib,mod,names,prototype_operations,table,type_paths,table/by_name}` 10 项全 `standalone` 模块，10/10 全绿，累计 **1,499/1,499**（Phase 3: **70/479 = 14.6%**）！

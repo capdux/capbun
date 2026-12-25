@@ -3592,3 +3592,6 @@
 ## [2026-12-26] Phase 3 Batch 149（9 个 `src/aot/ir/` + `builtins/build` 新增模块 `A`，0.990x，`--strict-raii` 全绿，累计 **1,489 文件**！）
 - 1:1 迁移 `src/aot/{ir/{body_decode,keys,packed_body,packed_function,packed_layout,parallel,print_names,property_keys,strings},builtins/build}.{cp,zig}`（`standalone` ×10），RS 3,206 → CP 3,175。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，10/10 全部落入 `[0.857x, 1.165x]`！
+## [2026-12-26] Phase 3 Batch 150（10 个 `src/aot/builtins/` 新增模块 `A`，1.283x，`--strict-raii` 全绿，累计 **1,499 文件**！）
+- 1:1 迁移 `src/aot/builtins/{generated,id,intrinsics,lib,mod,names,prototype_operations,table,type_paths,table/by_name}.{cp,zig}`（`standalone` ×10），RS 598 → CP 767。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,499/1,499**（Phase 3: **70/479 = 14.6%**）！
