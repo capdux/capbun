@@ -2867,3 +2867,13 @@
 | `src/aot/report/json.cp` | `src/aot/report/json.rs` | 1.5.0-B155 | 新增 | 0.993x | decouple (AOT 报告 JSON 序列化) |
 | `src/aot/report/levels.cp` | `src/aot/report/levels.rs` | 1.5.0-B155 | 新增 | 1.156x | decouple (AOT 报告级别分类) |
 | `src/aot/report/names.cp` | `src/aot/report/names.rs` | 1.5.0-B155 | 新增 | 1.044x | decouple (AOT 报告符号名展示) |
+| `src/aot/report/outline.cp` | `src/aot/report/outline.rs` | 1.5.0-B156 | 新增 | 1.035x | decouple (AOT 报告大纲主控) |
+| `src/aot/report/runtime_use.cp` | `src/aot/report/runtime_use.rs` | 1.5.0-B156 | 新增 | 0.998x | decouple (AOT 运行时使用报告) |
+| `src/aot/report/source_texts.cp` | `src/aot/report/source_texts.rs` | 1.5.0-B156 | 新增 | 1.105x | decouple (AOT 报告源码片段) |
+| `src/aot/report/wording.cp` | `src/aot/report/wording.rs` | 1.5.0-B156 | 新增 | 1.161x | decouple (AOT 报告措辞模板) |
+| `src/aot/report/outline/waits.cp` | `src/aot/report/outline/waits.rs` | 1.5.0-B156 | 新增 | 1.183x | decouple (AOT 大纲等待分析) |
+| `src/aot/load/bun_run_parser.cp` | `src/aot/load/bun_run_parser.rs` | 1.5.0-B156 | 新增 | 1.154x | decouple (AOT bun run 解析器) |
+| `src/aot/load/globals_of_a_window.cp` | `src/aot/load/globals_of_a_window.rs` | 1.5.0-B156 | 新增 | 0.986x | standalone (Window 全局表) |
+| `src/aot/load/manual_mocks.cp` | `src/aot/load/manual_mocks.rs` | 1.5.0-B156 | 新增 | 1.195x | decouple (AOT 手动 Mock 加载) |
+| `src/aot/load/import_phases.cp` | `src/aot/load/import_phases.rs` | 1.5.0-B156 | 新增 | 1.179x | decouple (AOT 导入阶段分类) |
+| `src/aot/load/project.cp` | `src/aot/load/project.rs` | 1.5.0-B156 | 新增 | 0.938x | standalone (AOT 项目根解析) |
