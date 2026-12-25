@@ -1668,3 +1668,13 @@
 | `src/runtime/webcore/websocket/WebSocketDeflate.cp` | `src/runtime/webcore/websocket/WebSocketDeflate.rs` | 1.5.0-B35 | 新增 | 2.776x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/webcore/blob/memfd.cp` | `src/runtime/webcore/blob/memfd.rs` | 1.5.0-B35 | 新增 | 3.287x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/server/PendingRequest.cp` | `src/runtime/server/PendingRequest.rs` | 1.5.0-B35 | 新增 | 3.098x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/server/ServerRouteList.cp` | `src/runtime/server/ServerRouteList.rs` | 1.5.0-B36 | 新增 | 4.000x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/server/BunRequest.cp` | `src/runtime/server/BunRequest.rs` | 1.5.0-B36 | 新增 | 2.709x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/socket/pending_writes.cp` | `src/runtime/socket/pending_writes.rs` | 1.5.0-B36 | 新增 | 1.921x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/shell/StdinPipe.cp` | `src/runtime/shell/StdinPipe.rs` | 1.5.0-B36 | 新增 | 2.983x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/shell/builtin/batch.cp` | `src/runtime/shell/builtin/batch.rs` | 1.5.0-B36 | 新增 | 4.042x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/node_process_windows.cp` | `src/runtime/node/node_process_windows.rs` | 1.5.0-B36 | 新增 | 2.017x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/quic/state_and_stats.cp` | `src/runtime/node/quic/state_and_stats.rs` | 1.5.0-B36 | 新增 | 1.878x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/node_url_binding.cp` | `src/runtime/node/node_url_binding.rs` | 1.5.0-B36 | 新增 | 3.683x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/bun/h2/inbound_fields.cp` | `src/runtime/api/bun/h2/inbound_fields.rs` | 1.5.0-B36 | 新增 | 3.423x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/typescript_front.cp` | `src/runtime/typescript_front.rs` | 1.5.0-B36 | 新增 | 4.514x | decouple (去Bun桥接后可进生态) |

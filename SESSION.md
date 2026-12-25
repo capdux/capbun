@@ -1905,6 +1905,9 @@
 - **[2026-12-25 20:39] Bun 1.5.0 自底向上 Layer 2→3 Batch 35（10 文件，`FetchHeaders`/`deserializer` 两大重型模块 + `src/runtime/` 首批 8 模块，突破 **350 文件**大关！）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/jsc/webcore/{FetchHeaders,structured_clone/deserializer}.cp`（2 大文件，双双严格落入 `[0.80x, 1.20x]`：`1.198x`/`1.196x`）与 `src/runtime/{webcore/{serializable,url_pattern/component,websocket/{WebSocketProxy,native,payload,WebSocketDeflate},blob/memfd},server/PendingRequest}.cp`（8 文件 `bun-only`）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,840 RS -> 5,833 CP (1.519x)`；累计 **350/350 文件**全绿！
+- **[2026-12-25 20:44] Bun 1.5.0 自底向上 Layer 3 Batch 36（10 文件，`src/runtime/` server/socket/shell/node/h2/ts_front 10 模块，累计 360 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{server/{ServerRouteList,BunRequest},socket/pending_writes,shell/{StdinPipe,builtin/batch},node/{node_process_windows,quic/state_and_stats,node_url_binding},api/bun/h2/inbound_fields,typescript_front}.cp` 共 10 个新增文件（2 `decouple` + 8 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,049 RS -> 3,333 CP (3.177x)`（原 Rust 均为 59~130 行薄运行时模块，纯 Safe CP 显式展开 `@c` FFI、环形队列/游标缓冲与全链路 `~init()` RAII 守卫，已详述）；累计 **360/360 文件**全绿。
 
 
 

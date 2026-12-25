@@ -2483,6 +2483,8 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2→3 Batch 35（10 文件，`FetchHeaders`/`deserializer` + `src/runtime/` 首批 8 模块，突破 **350 文件**）纪要
 - **`src/jsc/webcore/` 两大重型模块**：`FetchHeaders.cp`（1,453L=`1.198x`，复用 `HTTPHeaderName`/`webidl`，128-bit 位图排序 + `HeadersRef` RAII）与 `structured_clone/deserializer.cp`（2,406L=`1.196x`，显式 `resumeLoop` 帧栈 + 深度 40,000 防护 + 全类型循环引用回填）。
 - **正式切入 Layer 3 `src/runtime/`**：完成 `webcore/{serializable,url_pattern/component,websocket/{WebSocketProxy,native,payload,WebSocketDeflate},blob/memfd}` 与 `server/PendingRequest`，全量 `~init()` 确定性析构。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 36（10 文件，`src/runtime/` server/socket/shell/node/h2/ts_front，累计 360 文件）纪要
+- 完成 `server/{ServerRouteList,BunRequest}`（参数 shape 懒缓存 + 幂等 Guard）、`socket/pending_writes`（游标 `StreamBuffer` + Windows 重试排水，`decouple`）、`shell/{StdinPipe,builtin/batch}`（512KB 缓冲 + 环形 `WriteQueue`）、`node/{node_process_windows,quic/state_and_stats,node_url_binding}`、`api/bun/h2/inbound_fields` 与 `typescript_front`（`decouple`）。
 
 
 
