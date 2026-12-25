@@ -2552,6 +2552,8 @@
 - 完成 `program/{code_walk/imported_constants,code_test_host}`、`check/{aot/{class_shape,written_type},errors_declaration_emit/publish}`、`bind/runtime/queries`、`resolve/code/{computed,search}`、`hir/stretch` 与 `erasure/type_ranges`，10/10 全数控制在 `0.965x ~ 1.192x`（总计 9,453 RS → 10,500 CP），累计达 **680/680** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 6 个外仅剩最后 15 个）！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 69（10 文件，`src/sema/`，**连续第 5 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，单批 12,812 行 CP，`1.095x`，累计 690 文件）纪要
 - 完成 `check/aot/{constructor_function_parents,prototype_links}`、`driver/declaration_imports`、`standalone/questions`、`program/{code_walk/only_imported,surface,code_imports}`、`fold/string_affixes`、`resolve/code/manifest` 与 `import_sites/changed_files`，10/10 全数控制在 `0.981x ~ 1.192x`，累计达 **690/690** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 5 个外仅剩最后 7 个巨型文件）！
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 70（10 文件，**连续第 6 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，单批 **22,121 行 CP (`1.151x`)**，正式突破 **700 文件**大关！）纪要
+- 一举攻克 9 个 1,472~2,944L 巨型 `src/sema/` 模块（`constructor_evidence`、`static_referent/walk`、`class_stores`、`made_requires`、`check/aot/queries`、`call_sites`、`content_mapper`、`code_walk`、`alternatives/execution`）及 `sourcemap/url`，10/10 全数控制在 `1.087x ~ 1.193x`，累计正式突破 **700/700** 文件全绿！
 
 
 

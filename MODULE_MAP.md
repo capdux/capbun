@@ -2008,3 +2008,13 @@
 | `src/sema/program/code_imports.cp` | `src/sema/program/code_imports.rs` | 1.5.0-B69 | 新增 | 1.137x | standalone (零JSC) |
 | `src/sema/resolve/code/manifest.cp` | `src/sema/resolve/code/manifest.rs` | 1.5.0-B69 | 新增 | 1.007x | standalone (零JSC) |
 | `src/sema/import_sites/changed_files.cp` | `src/sema/import_sites/changed_files.rs` | 1.5.0-B69 | 新增 | 1.134x | standalone (零JSC) |
+| `src/sema/check/aot/constructor_evidence.cp` | `src/sema/check/aot/constructor_evidence.rs` | 1.5.0-B70 | 新增 | 1.148x | standalone (零JSC) |
+| `src/sema/bind/static_referent/walk.cp` | `src/sema/bind/static_referent/walk.rs` | 1.5.0-B70 | 新增 | 1.171x | standalone (零JSC) |
+| `src/sema/check/aot/class_stores.cp` | `src/sema/check/aot/class_stores.rs` | 1.5.0-B70 | 新增 | 1.110x | standalone (零JSC) |
+| `src/sema/import_sites/made_requires.cp` | `src/sema/import_sites/made_requires.rs` | 1.5.0-B70 | 新增 | 1.170x | standalone (零JSC) |
+| `src/sema/check/aot/queries.cp` | `src/sema/check/aot/queries.rs` | 1.5.0-B70 | 新增 | 1.152x | standalone (零JSC) |
+| `src/sema/import_sites/call_sites.cp` | `src/sema/import_sites/call_sites.rs` | 1.5.0-B70 | 新增 | 1.193x | standalone (零JSC) |
+| `src/sema/content_mapper.cp` | `src/sema/content_mapper.rs` | 1.5.0-B70 | 新增 | 1.087x | standalone (零JSC) |
+| `src/sema/program/code_walk.cp` | `src/sema/program/code_walk.rs` | 1.5.0-B70 | 新增 | 1.153x | standalone (零JSC) |
+| `src/sema/import_sites/alternatives/execution.cp` | `src/sema/import_sites/alternatives/execution.rs` | 1.5.0-B70 | 新增 | 1.171x | standalone (零JSC) |
+| `src/sourcemap/url.cp` | `src/sourcemap/url.rs` | 1.5.0-B70 | 新增 | 1.180x | standalone (零JSC) |
