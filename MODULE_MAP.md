@@ -2817,3 +2817,13 @@
 | `src/aot/builtins/table.cp` | `src/aot/builtins/table.rs` | 1.5.0-B150 | 新增 | 2.739x | standalone (AOT 内置表导出) |
 | `src/aot/builtins/type_paths.cp` | `src/aot/builtins/type_paths.rs` | 1.5.0-B150 | 新增 | 1.031x | standalone (AOT 类型路径表) |
 | `src/aot/builtins/table/by_name.cp` | `src/aot/builtins/table/by_name.rs` | 1.5.0-B150 | 新增 | 1.222x | standalone (AOT 按名查表) |
+| `src/aot/builtins/table/entries.cp` | `src/aot/builtins/table/entries.rs` | 1.5.0-B151 | 新增 | 1.097x | standalone (AOT 内置表条目) |
+| `src/aot/builtins/table/ids.cp` | `src/aot/builtins/table/ids.rs` | 1.5.0-B151 | 新增 | 1.198x | standalone (AOT 内置表 ID) |
+| `src/aot/builtins/table/lookup.cp` | `src/aot/builtins/table/lookup.rs` | 1.5.0-B151 | 新增 | 0.951x | standalone (AOT 内置表查找) |
+| `src/aot/builtins/table/syntax.cp` | `src/aot/builtins/table/syntax.rs` | 1.5.0-B151 | 新增 | 0.981x | standalone (AOT 内置表语法) |
+| `src/aot/ir/builder.cp` | `src/aot/ir/builder.rs` | 1.5.0-B151 | 新增 | 1.125x | standalone (AOT IR 构造器) |
+| `src/aot/ir/finish.cp` | `src/aot/ir/finish.rs` | 1.5.0-B151 | 新增 | 1.190x | standalone (AOT IR 封包定稿) |
+| `src/aot/ir/ssa.cp` | `src/aot/ir/ssa.rs` | 1.5.0-B151 | 新增 | 1.185x | standalone (AOT IR SSA 构造) |
+| `src/aot/ir/types.cp` | `src/aot/ir/types.rs` | 1.5.0-B151 | 新增 | 1.198x | standalone (AOT IR 类型系统) |
+| `src/aot/builtins/resolve.cp` | `src/aot/builtins/resolve.rs` | 1.5.0-B151 | 新增 | 1.154x | decouple (AOT 内置解析主控) |
+| `src/aot/builtins/resolve/aliases.cp` | `src/aot/builtins/resolve/aliases.rs` | 1.5.0-B151 | 新增 | 1.194x | decouple (AOT 内置别名解析) |

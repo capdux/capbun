@@ -2236,3 +2236,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,206 RS -> 3,175 CP (0.990x)`；累计 **1,489/1,489 文件**全绿（Phase 3: **60/479 = 12.5%**）。
 - **[2026-12-26] Phase 3 Batch 150（10 个 `src/aot/builtins/` 新增模块 `A`）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `598 RS -> 767 CP (1.283x)`；累计 **1,499/1,499 文件**全绿（Phase 3: **70/479 = 14.6%**）。
+- **[2026-12-26] Phase 3 Batch 151（`src/aot/ir/` 30/30 + `builtins/table/` 5/5 闭合，总累计突破 **1,509 文件**！10/10 全部落入 ±20%！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 `ir/{builder,finish,ssa,types}` 四大核心与 `builtins/table` 全套），总行数 `6,113 RS -> 7,044 CP (1.152x)`；累计 **1,509/1,509 文件**全绿（Phase 3: **80/479 = 16.7%**！）。
