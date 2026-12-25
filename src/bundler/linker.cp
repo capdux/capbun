@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker.rs | Eco: decouple
 // This file is the old linker, used by Bun.Transpiler.
 
 pub err CSSResolveError { ResolveMessage }
@@ -94,7 +95,7 @@ pub struct Linker {
 
         if (Transpiler.isCacheEnabled) {
             const hashed = bun.hash(file_path.text);
-            _.hashed_filenames.put(hashed, _.allocator.dupe(u8, hash_name)?)?;
+            _.hashed_filenames.put(hashed, unsafe { _.allocator.dupe(u8, hash_name)? })?;
         }
 
         return hash_name;
@@ -151,6 +152,9 @@ pub struct Linker {
                     if (comptime is_bun) {
                         if (replacement := jsc.ModuleLoader.HardcodedModule.Alias.get(import_record.path.text, linker.options.target, { rewrite_jest_for_tests: linker.options.rewrite_jest_for_tests })) {
                             if (replacement.tag == .builtin && import_record.kind.isCommonJS())
+                                continue;
+                            // The `module.import` tracing channel publishes dynamic node builtin imports as written.
+                            if (replacement.tag == .builtin && import_record.kind == .dynamic && strings.startsWith(import_record.path.text, "node:"))
                                 continue;
                             import_record.path.text = replacement.path;
                             import_record.tag = replacement.tag;
@@ -298,19 +302,19 @@ pub struct Linker {
                     let basepath = Fs.Path.init(source_path);
                     const basename = linker.getHashedFilename(basepath, null)?;
                     const dir = basepath.name.dirWithTrailingSlash();
-                    let _pretty = linker.allocator.alloc(u8, dir.len + basename.len + basepath.name.ext.len)?;
+                    let _pretty = unsafe { linker.allocator.alloc(u8, dir.len + basename.len + basepath.name.ext.len)? };
                     bun.copy(u8, _pretty, dir);
                     let remaining_pretty = _pretty[dir.len..];
                     bun.copy(u8, remaining_pretty, basename);
                     remaining_pretty = remaining_pretty[basename.len..];
                     bun.copy(u8, remaining_pretty, basepath.name.ext);
                     pretty = _pretty;
-                    relative_name = linker.allocator.dupe(u8, relative_name)?;
+                    relative_name = unsafe { linker.allocator.dupe(u8, relative_name)? };
                 } else {
                     if (relative_name.len > 1 && !(relative_name[0] == std.fs.path.sep || relative_name[0] == '.')) {
                         pretty = strings.concat(linker.allocator, &.{ "./", relative_name })?;
                     } else {
-                        pretty = linker.allocator.dupe(u8, relative_name)?;
+                        pretty = unsafe { linker.allocator.dupe(u8, relative_name)? };
                     }
 
                     relative_name = pretty;

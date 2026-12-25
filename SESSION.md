@@ -2134,7 +2134,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、9/10 `ratio_ok=True`）及 `ast-check`，总行数 `13,916 RS -> 12,875 CP (0.925x)`；**整个 `src/css/`（68/68）100% 闭合**，累计 **1,052/1,052 文件**全绿（已推送 `8764a627c5c`）！
 - **[2026-12-26 05:19] Phase 2 Batch 106（10 个 Layer 2 `src/bundler/linker_context/` 修改文件 `M`，累计 **1,062 文件**！）里程碑完成与提交**：
   - 子智能体同步 `src/bundler/linker_context/{generateCodeForLazyExport,generateCompileResultForCssChunk,generateCompileResultForHtmlChunk,generateCompileResultForJSChunk,postProcessCSSChunk,postProcessHTMLChunk,postProcessJSChunk,renameSymbolsInChunk,scanImportsAndExports,writeOutputFilesToDisk}.cp` 共 10 个 `decouple` 修改文件，吸收 `ArenaResetGuard` 8MiB 内存上限、CSS 注释 `*/` 防提前闭合、`rel_parent` 跳过 `"."` 与 `FreeGuard` RAII，清零全部 `raw_alloc`/`E0133`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `6,144 RS -> 4,748 CP (0.773x)`；累计 **1,062/1,062 文件**全绿（Phase 2 突破 **301/683 = 44.1%**！）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `6,144 RS -> 4,748 CP (0.773x)`；累计 **1,062/1,062 文件**全绿（已推送 `c85a44857b2`）！
+- **[2026-12-26 05:24] Phase 2 Batch 107（10 个 Layer 2 `src/bundler/` 修改文件 `M`，累计 **1,072 文件**！）里程碑完成与提交**：
+  - 子智能体同步 `src/bundler/{barrel_imports,cache,defines,entry_points,linker}.cp`（5）与 `src/bundler/linker_context/{MetafileBuilder,OutputFileListBuilder,StaticRouteVisitor,computeChunks,computeCrossChunkDependencies}.cp`（5）共 10 个 `decouple` 修改文件，吸收 `requestEveryExport`、`isNodeEnvKey` 零 JSON 快路径、`StaticRouteVisitor` 显式迭代栈防爆栈、`has_css` 预扫描并清零 37 处 `raw_alloc`/`ArrayListUnmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,268 RS -> 4,902 CP (0.931x)`；累计 **1,072/1,072 文件**全绿（Phase 2 已推进 311/683）！
 
 
 

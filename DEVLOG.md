@@ -2626,6 +2626,8 @@
 - 完成 `css/values/{calc,color,gradient}`（8,958 行收官：`Calc.quotient`/色彩空间数学/`LinearGradient.getPrefixed`）及 `bundler` 7 项（`@tls` `getWorker`/`star_source`/`generateChunksInParallel` 去 `zig_unmanaged`），**`src/css/` 68/68 闭合**，累计 **1,052/1,052**（Phase 2 291/683）！
 ## [2026-12-26] Phase 2 Batch 106（10 个 Layer 2 `bundler/linker_context` 修改文件 `M`，累计 **1,062 文件**！）纪要
 - 完成 `bundler/linker_context` 后 10 项（`ArenaResetGuard` 8MiB 限制、CSS 注释 `*/` 转义、`rel_parent` 跳过 `"."` 与清零 11 处 `raw_alloc`），10/10 全绿且 `ratio_ok=True`，累计 **1,062/1,062**（Phase 2 突破 **301/683**）！
+## [2026-12-26] Phase 2 Batch 107（10 个 Layer 2 `bundler` 修改文件 `M`，累计 **1,072 文件**！）纪要
+- 完成 `bundler/{barrel_imports,cache,defines,entry_points,linker}` 与 `linker_context/{MetafileBuilder,OutputFileListBuilder,StaticRouteVisitor,computeChunks,computeCrossChunkDependencies}`（`StaticRouteVisitor` 显式迭代栈、`isNodeEnvKey` 零 JSON 快路径与清零 37 处违例），10/10 全绿，累计 **1,072/1,072**（Phase 2 311/683）！
 
 
 

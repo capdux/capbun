@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/computeChunks.rs | Eco: decouple
 import bun from "bun";
 
 pub const DeferredBatchTask = bun.bundle_v2.DeferredBatchTask;
@@ -122,13 +123,20 @@ pub noinline fn computeChunks(
     let css_chunks = std.AutoArrayHashMap(u64, Chunk).init(temp_allocator);
     let js_chunks_with_css: usize = 0;
 
-    let entry_point_to_js_chunk_idx = temp_allocator.alloc(u32, ctx.graph.entry_points.len)?;
+    let entry_point_to_js_chunk_idx = unsafe { temp_allocator.alloc(u32, ctx.graph.entry_points.len)? };
     @memset(entry_point_to_js_chunk_idx, std.math.maxInt(u32));
 
     const entry_source_indices = ctx.graph.entry_points.items(.source_index);
     const css_asts = ctx.graph.ast.items(.css);
     let html_chunks = bun.StringArrayHashMap(Chunk).init(temp_allocator);
     const loaders = ctx.parse_graph.input_files.items(.loader);
+    let has_css = false;
+    for (l of loaders) {
+        if (l.isCSS()) {
+            has_css = true;
+            break;
+        }
+    }
     const ast_targets = ctx.graph.ast.items(.target);
 
     const code_splitting = ctx.graph.code_splitting;
@@ -149,7 +157,7 @@ pub noinline fn computeChunks(
 
         const js_chunk_key = brk: {
             if (code_splitting) {
-                break :brk temp_allocator.dupe(u8, entry_point_chunk_bits.bytes(ctx.graph.entry_points.len))?;
+                break :brk unsafe { temp_allocator.dupe(u8, entry_point_chunk_bits.bytes(ctx.graph.entry_points.len))? };
             } else {
                 break :brk std.fmt.allocPrint(temp_allocator, "{f}", .{ JSChunkKeyFormatter{
                     has_html: has_html_chunk,
@@ -178,7 +186,7 @@ pub noinline fn computeChunks(
         if (css_asts[source_index] != null) {
             const order = ctx.findImportedFilesInCSSOrder(temp_allocator, &[ Index.init(source_index) ]);
             const hash_to_use = if (!ctx.options.css_chunking)
-                bun.hash(temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))?)
+                bun.hash(unsafe { temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))? })
             else brk: {
                 let hasher = std.hash.Wyhash.init(5);
                 bun.writeAnyToHasher(&hasher, order.len);
@@ -230,7 +238,7 @@ pub noinline fn computeChunks(
             },
         };
 
-        {
+        if (has_css) {
             const css_source_indices = ctx.findImportedCSSFilesInJSOrder(temp_allocator, Index.init(source_index));
             if (css_source_indices.len > 0) {
                 const order = ctx.findImportedFilesInCSSOrder(temp_allocator, css_source_indices.slice());
@@ -313,7 +321,7 @@ pub noinline fn computeChunks(
                         if (!contributes_code.isSet(source_index.get())) {
                             continue;
                         }
-                        const js_chunk_key = temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))?;
+                        const js_chunk_key = unsafe { temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))? };
                         let js_chunk_entry = js_chunks.getOrPut(js_chunk_key)?;
 
                         if (!js_chunk_entry.found_existing) {
@@ -380,11 +388,11 @@ pub noinline fn computeChunks(
         }
 
         if (css_chunks.count() > 0) {
-            const sorted_css_keys = temp_allocator.dupe(u64, css_chunks.keys())?;
+            const sorted_css_keys = unsafe { temp_allocator.dupe(u64, css_chunks.keys())? };
             const void_ctx: void = undefined;
             std.sort.pdq(u64, sorted_css_keys, void_ctx, std.sort.asc(u64));
 
-            let remapped_css_indexes = temp_allocator.alloc(u32, css_chunks.count())?;
+            let remapped_css_indexes = unsafe { temp_allocator.alloc(u32, css_chunks.count())? };
 
             const css_chunk_values = css_chunks.values();
             const base_sorted_len: usize = @as(usize, sorted_chunks.len);

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/computeCrossChunkDependencies.rs | Eco: decouple
 import bun from "bun";
 const BabyList = bun.BabyList;
 const Environment = bun.Environment;
@@ -65,7 +66,9 @@ struct ChunkMetasGuard {
             chunk_meta.exports.deinit();
             chunk_meta.dynamic_imports.deinit();
         }
-        _.allocator.free(_.chunk_metas);
+        unsafe {
+            _.allocator.free(_.chunk_metas);
+        }
     }
 }
 
@@ -168,6 +171,8 @@ pub struct CrossChunkDependencies {
                         // identifier. In that case we want to pull in the namespace symbol
                         // instead. The namespace symbol stores the result of "require()".
                         if (*namespace_alias := symbol.namespace_alias) {
+                            // Nothing declares the namespace of a file without exports.
+                            if (symbol.import_item_status == .missing) continue;
                             ref_to_use = namespace_alias.namespace_ref;
                         }
                         break :brk ref_to_use;
@@ -206,7 +211,9 @@ pub struct CrossChunkDependencies {
                         // property access off the namespace symbol instead of a bare
                         // identifier. In that case we want to pull in the namespace symbol
                         // instead. The namespace symbol stores the result of "require()".
-                        if (namespace_alias := deps.symbols.getConst(target_ref).?.namespace_alias) {
+                        const target_sym = deps.symbols.getConst(target_ref).?;
+                        if (namespace_alias := target_sym.namespace_alias) {
+                            if (target_sym.import_item_status == .missing) continue;
                             target_ref = namespace_alias.namespace_ref;
                         }
 

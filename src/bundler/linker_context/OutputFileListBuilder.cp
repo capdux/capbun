@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/OutputFileListBuilder.rs | Eco: decouple
 //! Q: What does this struct do?
 //! A: This struct segments the `OutputFile` list into 3 separate spaces so
 //!    chunk indexing remains the same:

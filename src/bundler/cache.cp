@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/cache.rs | Eco: decouple
 pub struct CacheSet {
     js: JavaScript,
     fs: Fs,
@@ -71,7 +72,9 @@ pub struct FsEntry {
         if (func := entry.external_free_function.function) {
             func(entry.external_free_function.ctx);
         } else if (entry.contents.len > 0) {
-            allocator.free(entry.contents);
+            unsafe {
+                allocator.free(entry.contents);
+            }
             entry.contents = "";
         }
     }
@@ -275,6 +278,7 @@ pub struct JavaScript {
             temp_log.appendToMaybeRecycled(log, source) catch {};
             return null;
         };
+        bun.debugAssert(temp_log.errors == 0);
 
         temp_log.appendToMaybeRecycled(log, source) catch {};
         return result;

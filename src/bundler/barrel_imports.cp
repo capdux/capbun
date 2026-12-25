@@ -1,11 +1,5 @@
-//! Barrel optimization: detect pure re-export barrel files and defer loading
-//! of unused submodules. Uses a persistent `requested_exports` map to track
-//! which exports have been requested from each barrel, providing cross-call
-//! deduplication and cycle detection (inspired by Rolldown's pattern).
-//!
-//! Import requests are recorded eagerly as each file is processed — before
-//! barrels are known. When a barrel later loads, applyBarrelOptimization reads
-//! `requested_exports` to see what's already been requested. No graph scan needed.
+// Source: bun-v1.5.0 src/bundler/barrel_imports.rs | Eco: decouple
+//! Barrel optimization: detect pure re-export barrel files and defer loading.
 
 const log = Output.scoped(.barrel, .hidden);
 
@@ -229,10 +223,17 @@ fn applyBarrelOptimizationImpl(client: *BundleV2, parse_result: *ParseTask.Resul
             const alloc = dev.allocator();
             const barrel_gop = dev.barrel_files_with_deferrals.getOrPut(alloc, result.source.path.text)?;
             if (!barrel_gop.found_existing) {
-                barrel_gop.key_ptr.* = alloc.dupe(u8, result.source.path.text)?;
+                barrel_gop.key_ptr.* = unsafe { alloc.dupe(u8, result.source.path.text)? };
             }
         }
     }
+}
+
+/// A module that became an entry point after an import made it: users can read every export.
+pub fn requestEveryExport(client: *BundleV2, source_index: u32)! {
+    const gop = client.requested_exports.getOrPut(bun.default_allocator, source_index)?;
+    if (gop.found_existing && gop.value_ptr.* == .partial) gop.value_ptr.partial.deinit(bun.default_allocator);
+    gop.value_ptr.* = .all;
 }
 
 /// Clear is_unused on a deferred barrel record. Returns true if the record was un-deferred.
@@ -286,6 +287,7 @@ fn resolveBarrelRecords(client: *BundleV2, barrel_idx: u32, barrels_to_resolve: 
 /// Returns the number of newly scheduled parse tasks.
 pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Result.Success): !i32 {
     const file_import_records = result.ast.import_records;
+    if (file_import_records.len == 0) return 0;
 
     // Phase 1: Seed — eagerly record what this file requests from each target.
     // This runs for every file, even before any barrels are known. When a barrel
@@ -400,8 +402,8 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
     // (targets with deferred records).
     let queue_stack = std.heap.stackFallback(8192, client.allocator());
     const queue_alloc = queue_stack.get();
-    let queue: std.ArrayListUnmanaged(BarrelWorkItem) = {};
-    const queue_guard = DeinitWithAllocGuard<@TypeOf(queue)>{ ptr: &queue, alloc: queue_alloc };
+    let queue = std.array_list.Managed(BarrelWorkItem).init(queue_alloc);
+    const queue_guard = DeinitGuard<@TypeOf(queue)>{ ptr: &queue };
 
     let ni_iter2 = result.ast.named_imports.iterator();
     while (ni_entry := ni_iter2.next()) {
@@ -427,14 +429,12 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
         }
 
         if (ni.alias_is_star) {
-            queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: ir_target, alias: "", is_star: true })?;
+            queue.append(BarrelWorkItem{ barrel_source_index: ir_target, alias: "", is_star: true })?;
         } else if (alias := ni.alias) {
-            queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: ir_target, alias: alias, is_star: false })?;
+            queue.append(BarrelWorkItem{ barrel_source_index: ir_target, alias: alias, is_star: false })?;
         }
     }
 
-    // Add bare require/dynamic-import targets to BFS as star imports — both
-    // always need the full namespace.
     let fir_idx2: usize = 0;
     for (ir of file_import_records.slice()) {
         const idx = fir_idx2;
@@ -458,30 +458,25 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
         if (ir.flags.was_originally_bare_import) continue;
         const should_add = ir.kind == .require || ir.kind == .dynamic;
         if (should_add) {
-            queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: target, alias: "", is_star: true })?;
+            queue.append(BarrelWorkItem{ barrel_source_index: target, alias: "", is_star: true })?;
         }
     }
 
-    // Also seed the BFS with exports previously requested from THIS file
-    // that couldn't propagate because this file wasn't parsed yet.
-    // This handles the case where file A requests export "d" from file B,
-    // but B hadn't been parsed when A's BFS ran, so B's export * records
-    // were empty and the propagation stopped.
     const this_source_index = result.source.index.get();
     if (existing := client.requested_exports.get(this_source_index)) {
         switch (existing) {
-            .all => queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: this_source_index, alias: "", is_star: true })?,
+            .all => queue.append(BarrelWorkItem{ barrel_source_index: this_source_index, alias: "", is_star: true })?,
             .partial => |partial| {
                 let partial_iter = partial.iterator();
                 while (p_entry := partial_iter.next()) {
-                    queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: this_source_index, alias: p_entry.key_ptr.*, is_star: false })?;
+                    queue.append(BarrelWorkItem{ barrel_source_index: this_source_index, alias: p_entry.key_ptr.*, is_star: false })?;
                 }
             },
         }
     }
 
     if (queue.items.len == 0) return 0;
-    return runBarrelUnDeferBFS(client, &queue, queue_alloc, queue.items.len);
+    return runBarrelUnDeferBFS(client, &queue, queue.items.len);
 }
 
 fn seedRequestedExport(client: *BundleV2, target: u32, is_star: bool, alias_opt: ([]const u8)?, dev_path_opt: ([]const u8)?): !bool {
@@ -512,8 +507,8 @@ pub fn onAsyncImportRecordResolved(client: *BundleV2, importer_source_index: u32
     }
     let queue_stack = std.heap.stackFallback(1024, client.allocator());
     const queue_alloc = queue_stack.get();
-    let queue: std.ArrayListUnmanaged(BarrelWorkItem) = {};
-    const queue_guard = DeinitWithAllocGuard<@TypeOf(queue)>{ ptr: &queue, alloc: queue_alloc };
+    let queue = std.array_list.Managed(BarrelWorkItem).init(queue_alloc);
+    const queue_guard = DeinitGuard<@TypeOf(queue)>{ ptr: &queue };
     let has_named = false;
     const ir = import_records.slice()[import_record_index];
     let ni_iter = graph_ast.items(.named_imports)[importer_source_index].iterator();
@@ -522,17 +517,17 @@ pub fn onAsyncImportRecordResolved(client: *BundleV2, importer_source_index: u32
         if (ni.import_record_index != import_record_index) continue;
         has_named = true;
         * = seedRequestedExport(client, target_source_index, ni.alias_is_star, ni.alias, ir.path.text)?;
-        if (ni.alias_is_star || ni.alias != null) queue.append(queue_alloc, .{ barrel_source_index: target_source_index, alias: ni.alias ?? "", is_star: ni.alias_is_star })?;
+        if (ni.alias_is_star || ni.alias != null) queue.append(.{ barrel_source_index: target_source_index, alias: ni.alias ?? "", is_star: ni.alias_is_star })?;
     }
     if (!has_named && !ir.flags.is_internal && !ir.flags.was_originally_bare_import && (ir.kind == .require || ir.kind == .dynamic)) {
         * = seedRequestedExport(client, target_source_index, true, null, null)?;
-        queue.append(queue_alloc, .{ barrel_source_index: target_source_index, alias: "", is_star: true })?;
+        queue.append(.{ barrel_source_index: target_source_index, alias: "", is_star: true })?;
     }
     if (queue.items.len == 0) return 0;
-    return runBarrelUnDeferBFS(client, &queue, queue_alloc, queue.items.len);
+    return runBarrelUnDeferBFS(client, &queue, queue.items.len);
 }
 
-fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.ArrayListUnmanaged(BarrelWorkItem), queue_alloc: std.mem.Allocator, initial_queue_len: usize): !i32 {
+fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelWorkItem), initial_queue_len: usize): !i32 {
     // Items [0, initial_queue_len) are from this file's imports and were
     // already recorded in requested_exports during seeding (phase 1).
     // Skip dedup for them so un-deferral proceeds correctly.
@@ -579,6 +574,18 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.ArrayListUnmanaged(BarrelW
         const alias = item.alias;
         const graph_ast_snapshot = client.graph.ast.slice();
         if (resolution := resolveBarrelExport(alias, graph_ast_snapshot.items(.named_exports)[barrel_idx], graph_ast_snapshot.items(.named_imports)[barrel_idx])) {
+            if (client.transpiler.options.dev_server != null && resolution.import_record_index < barrel_ir.len) {
+                const target_rec = barrel_ir.slice()[resolution.import_record_index];
+                if (target_rec.flags.is_unused && !target_rec.flags.is_internal) {
+                    let dup_i: u32 = 0;
+                    for (dup_rec of barrel_ir.slice()) {
+                        if (dup_i != resolution.import_record_index && bun.strings.eql(dup_rec.path.text, target_rec.path.text)) {
+                            * = unDeferRecord(barrel_ir, dup_i);
+                        }
+                        dup_i += 1;
+                    }
+                }
+            }
             const went_live = unDeferRecord(barrel_ir, resolution.import_record_index);
             if (went_live) {
                 barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
@@ -588,18 +595,13 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.ArrayListUnmanaged(BarrelW
             if (resolution.import_record_index < barrel_ir.len) {
                 let rec = barrel_ir.slice()[resolution.import_record_index];
                 if (!rec.source_index.isValid()) {
-                    // Deferred record was never resolved — resolve inline now.
                     newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve);
                     barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
                     rec = barrel_ir.slice()[resolution.import_record_index];
                 }
                 if (rec.source_index.isValid()) {
-                    // When the barrel re-exports a namespace import (`import * as X; export { X }`),
-                    // propagate as a star import so the target barrel loads all exports.
-                    queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: propagate_alias, is_star: resolution.alias_is_star })?;
+                    queue.append(BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: propagate_alias, is_star: resolution.alias_is_star })?;
 
-                    // The record just went from deferred to live. Propagate every
-                    // other alias this barrel imports through it (#40657).
                     if (went_live) {
                         const named_imports_map = &client.graph.ast.slice().items(.named_imports)[barrel_idx];
                         let ni_iter3 = named_imports_map.iterator();
@@ -607,16 +609,15 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.ArrayListUnmanaged(BarrelW
                             const ni = ni_entry.value_ptr;
                             if (ni.import_record_index != resolution.import_record_index) continue;
                             if (ni.alias_is_star) {
-                                queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: "", is_star: true })?;
+                                queue.append(BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: "", is_star: true })?;
                             } else if (ni_alias := ni.alias) {
-                                queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: ni_alias, is_star: false })?;
+                                queue.append(BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: ni_alias, is_star: false })?;
                             }
                         }
                     }
                 }
             }
         } else {
-            // Name not in named re-exports — might come from export *.
             for (star_idx of graph_ast_snapshot.items(.export_star_import_records)[barrel_idx]) {
                 if (star_idx >= barrel_ir.len) continue;
                 if (unDeferRecord(barrel_ir, star_idx)) {
@@ -624,14 +625,12 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.ArrayListUnmanaged(BarrelW
                 }
                 let star_rec = barrel_ir.slice()[star_idx];
                 if (!star_rec.source_index.isValid()) {
-                    // Deferred record was never resolved — resolve inline now.
                     newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve);
-                    // Re-derive pointer after resolution may have mutated slices.
                     barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
                     star_rec = barrel_ir.slice()[star_idx];
                 }
                 if (star_rec.source_index.isValid()) {
-                    queue.append(queue_alloc, BarrelWorkItem{ barrel_source_index: star_rec.source_index.get(), alias: alias, is_star: false })?;
+                    queue.append(BarrelWorkItem{ barrel_source_index: star_rec.source_index.get(), alias: alias, is_star: false })?;
                 }
             }
         }
@@ -646,20 +645,16 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.ArrayListUnmanaged(BarrelW
     return newly_scheduled;
 }
 
-/// Persist an export name for a barrel file on the DevServer. Called during
-/// seeding so that exports requested in previous builds are not lost when the
-/// barrel is re-parsed in an incremental build where the requesting file is
-/// not stale.
 fn persistBarrelExport(dev: *bun.bake.DevServer, barrel_path: []const u8, alias: []const u8) {
     const alloc = dev.allocator();
     const outer_gop = dev.barrel_needed_exports.getOrPut(alloc, barrel_path) catch return;
     if (!outer_gop.found_existing) {
-        outer_gop.key_ptr.* = alloc.dupe(u8, barrel_path) catch return;
+        outer_gop.key_ptr.* = unsafe { alloc.dupe(u8, barrel_path) catch return };
         outer_gop.value_ptr.* = .{};
     }
     const inner_gop = outer_gop.value_ptr.getOrPut(alloc, alias) catch return;
     if (!inner_gop.found_existing) {
-        inner_gop.key_ptr.* = alloc.dupe(u8, alias) catch return;
+        inner_gop.key_ptr.* = unsafe { alloc.dupe(u8, alias) catch return };
     }
 }
 

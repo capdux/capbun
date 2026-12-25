@@ -2380,3 +2380,13 @@
 | `src/bundler/linker_context/renameSymbolsInChunk.cp` | `src/bundler/linker_context/renameSymbolsInChunk.rs` | 1.5.0-B106 | 修改 | 0.655x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/linker_context/scanImportsAndExports.cp` | `src/bundler/linker_context/scanImportsAndExports.rs` | 1.5.0-B106 | 修改 | 0.594x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/linker_context/writeOutputFilesToDisk.cp` | `src/bundler/linker_context/writeOutputFilesToDisk.rs` | 1.5.0-B106 | 修改 | 1.007x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/barrel_imports.cp` | `src/bundler/barrel_imports.rs` | 1.5.0-B107 | 修改 | 0.706x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/cache.cp` | `src/bundler/cache.rs` | 1.5.0-B107 | 修改 | 4.094x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/defines.cp` | `src/bundler/defines.rs` | 1.5.0-B107 | 修改 | 4.870x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/entry_points.cp` | `src/bundler/entry_points.rs` | 1.5.0-B107 | 修改 | 1.086x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker.cp` | `src/bundler/linker.rs` | 1.5.0-B107 | 修改 | 1.438x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/MetafileBuilder.cp` | `src/bundler/linker_context/MetafileBuilder.rs` | 1.5.0-B107 | 修改 | 0.661x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/OutputFileListBuilder.cp` | `src/bundler/linker_context/OutputFileListBuilder.rs` | 1.5.0-B107 | 修改 | 0.819x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/StaticRouteVisitor.cp` | `src/bundler/linker_context/StaticRouteVisitor.rs` | 1.5.0-B107 | 修改 | 0.591x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/computeChunks.cp` | `src/bundler/linker_context/computeChunks.rs` | 1.5.0-B107 | 修改 | 0.801x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/computeCrossChunkDependencies.cp` | `src/bundler/linker_context/computeCrossChunkDependencies.rs` | 1.5.0-B107 | 修改 | 0.746x | decouple (去Bun桥接后可进生态) |

@@ -1,15 +1,23 @@
+// Source: bun-v1.5.0 src/bundler/defines.rs | Eco: decouple
 struct Globals {
     pub const Undefined = js_ast.E.Undefined{};
     pub const UndefinedPtr = &Globals.Undefined;
-
     pub const NaN = js_ast.E.Number{ value: std.math.nan(f64) };
     pub const NanPtr = &Globals.NaN;
-
     pub const Infinity = js_ast.E.Number{ value: std.math.inf(f64) };
     pub const InfinityPtr = &Globals.Infinity;
     pub const UndefinedData = js_ast.Expr.Data{ e_undefined: Globals.UndefinedPtr };
     pub const NaNData = js_ast.Expr.Data{ e_number: Globals.NanPtr };
     pub const InfinityData = js_ast.Expr.Data{ e_number: Globals.InfinityPtr };
+    pub const DevStr = js_ast.E.String{ data: "development" };
+    pub const ProdStr = js_ast.E.String{ data: "production" };
+    pub const TestStr = js_ast.E.String{ data: "test" };
+}
+
+pub fn isNodeEnvKey(key: []const u8): bool {
+    return strings.eqlComptime(key, "process.env.NODE_ENV") ||
+        strings.eqlComptime(key, "process.env[\"NODE_ENV\"]") ||
+        strings.eqlComptime(key, "process.env['NODE_ENV']");
 }
 
 const defines_path = fs.Path.initWithNamespace("defines.json", "internal");
@@ -21,7 +29,7 @@ pub struct DestroyGuard<T> {
     allocator: std.mem.Allocator,
     ptr: *T!,
     ~errinit() {
-        _.allocator.destroy(_.ptr);
+        unsafe { _.allocator.destroy(_.ptr); }
     }
 }
 
@@ -205,6 +213,13 @@ pub struct DefineData {
                 },
             };
         }
+        if (!value_is_undefined && !method_call_must_be_replaced_with_undefined_) {
+            if (strings.eqlComptime(value_str, "\"development\"")) return DefineData.initStaticString(&Globals.DevStr);
+            if (strings.eqlComptime(value_str, "\"production\"")) return DefineData.initStaticString(&Globals.ProdStr);
+            if (strings.eqlComptime(value_str, "\"test\"")) return DefineData.initStaticString(&Globals.TestStr);
+            if (strings.eqlComptime(value_str, "true")) return DefineData.initBoolean(true);
+            if (strings.eqlComptime(value_str, "false")) return DefineData.initBoolean(false);
+        }
         const _log = log;
         const source = &logger.Source{
             contents: value_str,
@@ -271,7 +286,7 @@ fn cloneDefineExprData(
     switch (data.*) {
         .e_array el => {
             const slice = el.items.slice();
-            let items = allocator.alloc(js_ast.Expr, slice.len)?;
+            let items = unsafe { allocator.alloc(js_ast.Expr, slice.len)? };
             for (i of 0..slice.len) {
                 items[i] = js_ast.Expr{
                     loc: logger.Loc.Empty,
@@ -290,7 +305,7 @@ fn cloneDefineExprData(
         },
         .e_object el => {
             const slice = el.properties.slice();
-            let props = allocator.alloc(js_ast.G.Property, slice.len)?;
+            let props = unsafe { allocator.alloc(js_ast.G.Property, slice.len)? };
             for (i of 0..slice.len) {
                 let prop = slice[i];
                 if (k := prop.key) {
@@ -396,7 +411,7 @@ pub struct Define {
             const tail = key[last_dot + 1 .. key.len];
             const remainder = key[0..last_dot];
             const count = std.mem.count(u8, remainder, ".") + 1;
-            let parts = allocator.alloc(string, count + 1)?;
+            let parts = unsafe { allocator.alloc(string, count + 1)? };
             let splitter = std.mem.splitScalar(u8, remainder, '.');
             let i: usize = 0;
             while (split := splitter.next()) : (i += 1) {
@@ -448,7 +463,7 @@ pub struct Define {
                 data: value_define.*,
             });
 
-            _.allocator.free(gpe.value_ptr.*);
+            unsafe { _.allocator.free(gpe.value_ptr.*); }
             gpe.value_ptr.* = list.toOwnedSlice()?;
         } else {
             let list = std.array_list.Managed(DotDefine).initCapacity(allocator, 1)?;
@@ -462,7 +477,7 @@ pub struct Define {
     }
 
     static fn init(allocator: std.mem.Allocator, _user_defines: UserDefines?, string_defines: UserDefinesArray?, drop_debugger: bool, omit_unused_global_calls: bool): (*Define) ! bun.OOM {
-        const define = allocator.create(Define)?;
+        const define = unsafe { allocator.create(Define)? };
         const define_guard = DestroyGuard<Define>{ allocator: allocator, ptr: define };
         * = define_guard;
         define.* = {
@@ -559,10 +574,10 @@ pub struct Define {
 
     fn deinit(*_) {
         let diter = _.dots.valueIterator();
-        while (key := diter.next()) _.allocator.free(key.*);
+        while (key := diter.next()) unsafe { _.allocator.free(key.*); }
         _.dots.clearAndFree();
         _.identifiers.clearAndFree();
-        _.allocator.destroy(_);
+        unsafe { _.allocator.destroy(_); }
     }
 }
 

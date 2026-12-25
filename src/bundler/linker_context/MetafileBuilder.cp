@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/MetafileBuilder.rs | Eco: decouple
 import bun from "bun";
 
 const StringJoiner = bun.StringJoiner;
@@ -6,7 +7,7 @@ const Index = bun.bundle_v2.Index;
 const LinkerContext = bun.bundle_v2.LinkerContext;
 
 type string = []const u8;
-type StringList = std.ArrayListUnmanaged(string);
+type StringList = std.array_list.Managed(string);
 
 pub struct InputFileInfo {
     path: []const u8,
@@ -99,11 +100,10 @@ fn sortPathOnlyLex(_: EmptySortCtx, a: PathOnly, b: PathOnly): bool {
 
 struct ImportedByGuard {
     map: *bun.StringHashMap(StringList)!,
-    allocator: std.mem.Allocator,
     ~init() {
         let it = _.map.valueIterator();
         while (list := it.next()) {
-            list.deinit(_.allocator);
+            list.deinit();
         }
         _.map.deinit();
     }
@@ -398,7 +398,7 @@ pub fn generate(
             },
             .json => "json",
             .css => "css",
-            else => null,
+            else => if (loader.isCSS()) "css" else null,
         };
         if (fmt := format) {
             j.pushStatic(",\n      \"format\": \"");
@@ -561,11 +561,11 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
 
     // Build reverse dependency map: who imports each file?
     // Also collect input file data for sorting
-    let input_files: std.ArrayListUnmanaged(InputFileInfo) = {};
-    const _guard_input_files = DeinitWithAllocGuard<std.ArrayListUnmanaged(InputFileInfo)>{ ptr: &input_files, allocator: allocator };
+    let input_files = std.array_list.Managed(InputFileInfo).init(allocator);
+    const _guard_input_files = DeinitGuard<std.array_list.Managed(InputFileInfo)>{ ptr: &input_files };
 
     let imported_by = bun.StringHashMap(StringList).init(allocator);
-    const _guard_imported_by = ImportedByGuard{ map: &imported_by, allocator: allocator };
+    const _guard_imported_by = ImportedByGuard{ map: &imported_by };
 
     // Second pass: collect all input file info && build reverse dependency map
     let input_iter = inputs.object.iterator();
@@ -661,9 +661,9 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
                                 if (key := matched_key) {
                                     const gop = imported_by.getOrPut(key)?;
                                     if (!gop.found_existing) {
-                                        gop.value_ptr.* = {};
+                                        gop.value_ptr.* = StringList.init(allocator);
                                     }
-                                    gop.value_ptr.append(allocator, path)?;
+                                    gop.value_ptr.append(path)?;
                                 }
                             }
                         }
@@ -672,7 +672,7 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
             }
         }
 
-        input_files.append(allocator, info)?;
+        input_files.append(info)?;
     }
 
     // Count outputs && entry points
@@ -809,20 +809,24 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
         // Chunk dependencies
         if (chunk_imports := output.object.get("imports")) {
             if (chunk_imports == .array && chunk_imports.array.items.len > 0) {
-                writer.writeAll("\n**Loads these chunks** (code-splitting):\n")?;
+                let wrote_header = false;
                 for (imp of chunk_imports.array.items) {
                     if (imp == .object) {
+                        if (imp.object.get("external") != null) continue;
                         const path = imp.object.get("path") ?? continue;
                         const kind = imp.object.get("kind") ?? continue;
                         if (path == .@"string" && kind == .@"string") {
-                            // Try to get chunk size
+                            if (!wrote_header) {
+                                writer.writeAll("\n**Loads these chunks** (code-splitting):\n")?;
+                                wrote_header = true;
+                            }
                             if (chunk := outputs.object.get(path.string)) {
                                 if (chunk == .object) {
                                     if (bytes := chunk.object.get("bytes")) {
                                         if (bytes == .integer) {
                                             writer.print("- `{s}` ({f}, {s})\n", .{
                                                 path.string,
-                                                bun.fmt.size(@as(u64, @as(u64, @intCast(bytes.integer))), .{}),
+                                                bun.fmt.size(@as(u64, @intCast(bytes.integer)), .{}),
                                                 kind.string,
                                             })?;
                                             continue;
@@ -845,8 +849,8 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
                 writer.writeAll("|-------|--------|\n")?;
 
                 // Collect && sort by size
-                let module_sizes: std.ArrayListUnmanaged(ModuleSize) = {};
-                const _guard_module_sizes = DeinitWithAllocGuard<std.ArrayListUnmanaged(ModuleSize)>{ ptr: &module_sizes, allocator: allocator };
+                let module_sizes = std.array_list.Managed(ModuleSize).init(allocator);
+                const _guard_module_sizes = DeinitGuard<std.array_list.Managed(ModuleSize)>{ ptr: &module_sizes };
 
                 let oi_iter = output_inputs.object.iterator();
                 while (oi_entry := oi_iter.next()) {
@@ -855,7 +859,7 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
                     if (module_info == .object) {
                         if (bio := module_info.object.get("bytesInOutput")) {
                             if (bio == .integer) {
-                                module_sizes.append(allocator, ModuleSize{ path: module_path, bytes: @as(u64, @intCast(bio.integer)) })?;
+                                module_sizes.append(ModuleSize{ path: module_path, bytes: @as(u64, @intCast(bio.integer)) })?;
                             }
                         }
                     }
@@ -867,7 +871,7 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
                 let i_ms: usize = 0;
                 for (ms of module_sizes.items) {
                     defer i_ms += 1;
-                    if (i_input >= max_modules) break;
+                    if (i_ms >= max_modules) break;
                     writer.print("| {f} | `{s}` |\n", .{ bun.fmt.size(ms.bytes, .{}), ms.path })?;
                 }
                 if (module_sizes.items.len > max_modules) {
@@ -884,12 +888,12 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
     writer.writeAll("For each module, shows what files import it. Use this to understand why a module is included.\n\n")?;
 
     // Show modules that are imported by many files (potential optimization targets)
-    let highly_imported: std.ArrayListUnmanaged(ImportedByInfo) = {};
-    const _guard_highly_imported = DeinitWithAllocGuard<std.ArrayListUnmanaged(ImportedByInfo)>{ ptr: &highly_imported, allocator: allocator };
+    let highly_imported = std.array_list.Managed(ImportedByInfo).init(allocator);
+    const _guard_highly_imported = DeinitGuard<std.array_list.Managed(ImportedByInfo)>{ ptr: &highly_imported };
 
     let ib_iter = imported_by.iterator();
     while (entry := ib_iter.next()) {
-        highly_imported.append(allocator, ImportedByInfo{ path: entry.key_ptr.*, count: entry.value_ptr.items.len })?;
+        highly_imported.append(ImportedByInfo{ path: entry.key_ptr.*, count: entry.value_ptr.items.len })?;
     }
 
     std.mem.sort(ImportedByInfo, highly_imported.items, EmptySortCtx{}, sortImportedByCount);
@@ -905,7 +909,7 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
         let i_hi: usize = 0;
         for (hi of highly_imported.items) {
             defer i_hi += 1;
-            if (i_input >= max_common) break;
+            if (i_hi >= max_common) break;
             if (hi.count < 2) break; // Only show if imported by 2+ files
 
             writer.print("| {d} | `{s}` | ", .{ hi.count, hi.path })?;
@@ -933,12 +937,12 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
     writer.writeAll("Complete dependency information for each module.\n\n")?;
 
     // Sort inputs alphabetically for easier navigation
-    let sorted_paths: std.ArrayListUnmanaged(PathOnly) = {};
-    const _guard_sorted_paths = DeinitWithAllocGuard<std.ArrayListUnmanaged(PathOnly)>{ ptr: &sorted_paths, allocator: allocator };
+    let sorted_paths = std.array_list.Managed(PathOnly).init(allocator);
+    const _guard_sorted_paths = DeinitGuard<std.array_list.Managed(PathOnly)>{ ptr: &sorted_paths };
 
     let path_iter = inputs.object.iterator();
     while (entry := path_iter.next()) {
-        sorted_paths.append(allocator, PathOnly{ path: entry.key_ptr.* })?;
+        sorted_paths.append(PathOnly{ path: entry.key_ptr.* })?;
     }
 
     std.mem.sort(PathOnly, sorted_paths.items, EmptySortCtx{}, sortPathOnlyLex);

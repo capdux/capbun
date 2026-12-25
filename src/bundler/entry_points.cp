@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/entry_points.rs | Eco: decouple
 import bun from "bun";
 import Fs from "../resolver/fs.zig";
 
@@ -169,7 +170,9 @@ pub struct ServerEntryPoint {
 
     fn deinit(*_) {
         if (_.contents.len > 0) {
-            bun.default_allocator.free(_.contents);
+            unsafe {
+                bun.default_allocator.free(_.contents);
+            }
         }
         _.contents = "";
         _.generated = false;
@@ -185,7 +188,7 @@ pub struct ServerEntryPoint {
         // slice is read later from `getHardcodedModule` which outlives any
         // per-transpile arena.
         const allocator = bun.default_allocator;
-        const code = brk: {
+        const generated_code = brk: {
             if (is_hot_reload_enabled) {
                 break :brk std.fmt.allocPrint(
                     allocator,
@@ -207,9 +210,11 @@ pub struct ServerEntryPoint {
         // Free the previous buffer on regenerate (hot reload) instead of
         // leaking it. `contents` is either "" or a prior allocPrint result.
         if (_.contents.len > 0) {
-            allocator.free(_.contents);
+            unsafe {
+                allocator.free(_.contents);
+            }
         }
-        _.contents = code;
+        _.contents = generated_code;
         _.generated = true;
     }
 }
@@ -218,6 +223,11 @@ pub struct MacroEntryPoint {
     code_buffer: [MACRO_CODE_BUFFER_LEN]u8 = undefined,
     output_code_buffer: [MACRO_OUTPUT_CODE_BUFFER_LEN]u8 = undefined,
     source: logger.Source = undefined,
+    code_len: usize = 0,
+
+    pub fn code(): string {
+        return _.source.contents;
+    }
 
     static fn generateID(entry_path: string, function_name: string, buf: []u8, len: *u32): i32 {
         let hasher = bun.Wyhash11.init(0);
@@ -249,7 +259,7 @@ pub struct MacroEntryPoint {
         bun.copy(u8, &_.code_buffer, macro_label_);
         const macro_label = _.code_buffer[0..macro_label_.len];
 
-        const code = brk: {
+        const generated_code = brk: {
             if (strings.eqlComptime(import_path.base, "bun")) {
                 break :brk std.fmt.bufPrint(
                     _.code_buffer[macro_label.len..],
@@ -286,7 +296,8 @@ pub struct MacroEntryPoint {
             )?;
         };
 
-        _.source = logger.Source.initPathString(macro_label, code);
+        _.code_len = generated_code.len;
+        _.source = logger.Source.initPathString(macro_label, generated_code);
         _.source.path.text = macro_label;
         _.source.path.namespace = js_ast.Macro.namespace;
     }
