@@ -2518,6 +2518,8 @@
 - 完成 `src/sema/check/aot/` 10 个语义检查模块：`type_identity/{lanes,mod}`、`early_errors/{mod,syntax_class,sink}`、`diagnostic_{location,subject}`、`alias_mentions`（双层按需原子位图+`~init()`）、`type_shape/{primitives,unions}`；整批平均行数比大幅收敛至 `1.376x`，累计达 **510/510** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 52（10 文件，`src/sema/` 10 个 `standalone` 模块，整批 `1.154x`，累计 520 文件）纪要
 - 完成 `check/aot/{lowering_hooks,early_errors/{report,names},mod,const_inlining}`、`check/{related,errors_js}`、`driver/incremental/ahead`、`fold/folder_commonjs` 与 `import_sites/scan`，整批 7/10 严格落入 `[0.80x, 1.20x]`（总比 `1.154x`），累计达 **520/520** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 53（10 文件，`src/sema/` 10 个 `standalone` 模块，整批 `1.262x`，累计 530 文件）纪要
+- 完成 `fold/known_constructors`、`hir/module_syntax`、`program/explain_files`、`check/aot/{type_arguments,builtin_types}`、`parser/parser/pure_calls`、`bind/runtime/{binding_kinds,metadata_references}`、`check/related_expected` 与 `driver/compile/log_message`，后 5 项全数落入 `[0.80x, 1.20x]`，累计达 **530/530** 文件全绿！
 
 
 

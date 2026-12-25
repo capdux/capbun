@@ -1838,3 +1838,13 @@
 | `src/sema/driver/incremental/ahead.cp` | `src/sema/driver/incremental/ahead.rs` | 1.5.0-B52 | 新增 | 1.353x | standalone (零JSC) |
 | `src/sema/fold/folder_commonjs.cp` | `src/sema/fold/folder_commonjs.rs` | 1.5.0-B52 | 新增 | 1.098x | standalone (零JSC) |
 | `src/sema/import_sites/scan.cp` | `src/sema/import_sites/scan.rs` | 1.5.0-B52 | 新增 | 1.107x | standalone (零JSC) |
+| `src/sema/fold/known_constructors.cp` | `src/sema/fold/known_constructors.rs` | 1.5.0-B53 | 新增 | 1.250x | standalone (零JSC) |
+| `src/sema/hir/module_syntax.cp` | `src/sema/hir/module_syntax.rs` | 1.5.0-B53 | 新增 | 1.427x | standalone (零JSC) |
+| `src/sema/program/explain_files.cp` | `src/sema/program/explain_files.rs` | 1.5.0-B53 | 新增 | 1.339x | standalone (零JSC) |
+| `src/sema/check/aot/type_arguments.cp` | `src/sema/check/aot/type_arguments.rs` | 1.5.0-B53 | 新增 | 1.320x | standalone (零JSC) |
+| `src/sema/parser/parser/pure_calls.cp` | `src/sema/parser/parser/pure_calls.rs` | 1.5.0-B53 | 新增 | 1.398x | standalone (零JSC) |
+| `src/sema/bind/runtime/binding_kinds.cp` | `src/sema/bind/runtime/binding_kinds.rs` | 1.5.0-B53 | 新增 | 1.191x | standalone (零JSC) |
+| `src/sema/bind/runtime/metadata_references.cp` | `src/sema/bind/runtime/metadata_references.rs` | 1.5.0-B53 | 新增 | 1.182x | standalone (零JSC) |
+| `src/sema/check/related_expected.cp` | `src/sema/check/related_expected.rs` | 1.5.0-B53 | 新增 | 1.164x | standalone (零JSC) |
+| `src/sema/driver/compile/log_message.cp` | `src/sema/driver/compile/log_message.rs` | 1.5.0-B53 | 新增 | 1.179x | standalone (零JSC) |
+| `src/sema/check/aot/builtin_types.cp` | `src/sema/check/aot/builtin_types.rs` | 1.5.0-B53 | 新增 | 1.193x | standalone (零JSC) |
