@@ -1508,3 +1508,13 @@
 | `src/js_parser/visit/visit_jsx.cp` | `src/js_parser/visit/visit_jsx.rs` | 1.5.0-B19 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |
 | `src/js_parser/visit/substitute.cp` | `src/js_parser/visit/substitute.rs` | 1.5.0-B19 | 新增 | 1.188x | decouple (去Bun桥接后可进生态) |
 | `src/js_parser/visit/mangle_stmts.cp` | `src/js_parser/visit/mangle_stmts.rs` | 1.5.0-B19 | 新增 | 1.114x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/lower/lower_class.cp` | `src/js_parser/lower/lower_class.rs` | 1.5.0-B20 | 新增 | 1.184x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/css_module_graph.cp` | `src/bundler/css_module_graph.rs` | 1.5.0-B20 | 新增 | 0.965x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/css_stubs.cp` | `src/bundler/css_stubs.rs` | 1.5.0-B20 | 新增 | 1.096x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/inline_runtime.cp` | `src/bundler/inline_runtime.rs` | 1.5.0-B20 | 新增 | 1.075x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/input_source_map.cp` | `src/bundler/input_source_map.rs` | 1.5.0-B20 | 新增 | 1.344x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/no_bundle.cp` | `src/bundler/no_bundle.rs` | 1.5.0-B20 | 新增 | 0.935x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/plugin_data.cp` | `src/bundler/plugin_data.rs` | 1.5.0-B20 | 新增 | 1.772x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/resolve_for_plugin.cp` | `src/bundler/resolve_for_plugin.rs` | 1.5.0-B20 | 新增 | 1.021x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/entry_point_globs.cp` | `src/bundler/entry_point_globs.rs` | 1.5.0-B20 | 新增 | 1.080x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/overwrite.cp` | `src/bundler/overwrite.rs` | 1.5.0-B20 | 新增 | 1.339x | decouple (去Bun桥接后可进生态) |

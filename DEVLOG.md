@@ -2443,6 +2443,9 @@
 - **`defines` & `visit_define` & `scan_inlinable`**：完成 4096-bit `DotFilter` + 级联 RAII `Define` 表、`UsedAs`/`OptionalChain` 常量替换决策与空/恒等函数内联标记。
 - **`lower/{hoist_test_mocks,defer_requires,import_meta_glob}`**：完整迁移 `vi`/`jest` mock 提升与尾调用帧保护、53 包延迟 `require` 不动点传播与纯 Safe CP `globMatch` / `import.meta.glob` 展开。
 - **`visit/{mangle_expr,visit_jsx,substitute,mangle_stmts}`**：复用 `src/ast/{known_value,simplify}.cp` RAII 存储，完成表达式/语句混淆、JSX 转换与单次使用符号替换内联。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 20（10 文件，`js_parser` 15/15 新增闭合 + `bundler` 起步，突破 200 文件！）纪要
+- **`src/js_parser/lower/lower_class.cp`（2,399L）**：完整迁移 `LowerClassContext`（参数属性、标准/实验装饰器、`accessor`、计算属性提升、`super()` 顶层切分与箭头 shim），以 `OwnedVec<T>`/`OwnedSlicePool<T>`/`ClassAstStore` 全链路 RAII 实现；避开变量名 `reflect` 触发的 `cpc` 反射 preamble 注入。
+- **`src/bundler/` 首批 9 模块**：`input_source_map.cp` 沉淀共享 `OwnedBytes`/`OwnedList<T>` 供 `css_module_graph`/`css_stubs`/`inline_runtime`/`no_bundle` 直接复用；`plugin_data`/`resolve_for_plugin`/`entry_point_globs`/`overwrite` 复用 `OwnedPathBuf` 完成插件数据槽、resolve 回退、glob 展开与覆写防护。
 
 
 

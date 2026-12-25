@@ -3191,6 +3191,10 @@
 - 新增 `src/js_parser/lower/{hoist_test_mocks,defer_requires,import_meta_glob}.{cp,zig}`（3 文件，RS 2,735 → CP 2,984, 1.091x）。
 - 新增 `src/js_parser/visit/{mangle_expr,visit_jsx,substitute,mangle_stmts}.{cp,zig}`（4 文件，RS 2,364 → CP 2,726, 1.153x）。
 - 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 20（10 文件，1.157x，`--strict-raii` 全绿，`js_parser` 新增全闭合，突破 200 文件！）
+- 新增 `src/js_parser/lower/lower_class.{cp,zig}`（RS 2,026 → CP 2,399, 1.184x，闭合 `src/js_parser/` 全部 15 个新增文件）。
+- 新增 `src/bundler/{css_module_graph,css_stubs,inline_runtime,input_source_map,no_bundle,plugin_data,resolve_for_plugin,entry_point_globs,overwrite}.{cp,zig}`（9 文件，RS 1,653 → CP 1,856, 1.123x）。
+- 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
