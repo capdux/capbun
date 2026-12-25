@@ -3476,3 +3476,17 @@
 | `src/aot/lower/scope/plan/tests/module_level.cp` | `src/aot/lower/scope/plan/tests/module_level.rs` | 新增 | `decouple` | 317 | 258 | 0.814x |
 | `src/aot/lower/call/intrinsic/tests/calls.cp` | `src/aot/lower/call/intrinsic/tests/calls.rs` | 新增 | `decouple` | 320 | 261 | 0.816x |
 | `src/aot/ir/print_body/tests.cp` | `src/aot/ir/print_body/tests.rs` | 新增 | `decouple` | 327 | 263 | 0.804x |
+
+### Phase 4 · Batch 201（`test_run_loads`/`test_run_report`/`test_runs` 全部 10 文件闭环，**累计突破 2,000：2,008 / 2,008**，Phase 4：100 / 201 = 49.8%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/test_run_loads/factories_in_flight.cp` | `src/aot/test_run_loads/factories_in_flight.rs` | 新增 | `decouple` | 188 | 222 | 1.181x |
+| `src/aot/test_run_loads/changed_on_disk.cp` | `src/aot/test_run_loads/changed_on_disk.rs` | 新增 | `decouple` | 240 | 281 | 1.171x |
+| `src/aot/test_runs/out_of_sight.cp` | `src/aot/test_runs/out_of_sight.rs` | 新增 | `decouple` | 245 | 232 | 0.947x |
+| `src/aot/test_run_loads/keys_of_cache.cp` | `src/aot/test_run_loads/keys_of_cache.rs` | 新增 | `decouple` | 338 | 384 | 1.136x |
+| `src/aot/test_run_report/mod.cp` | `src/aot/test_run_report/mod.rs` | 新增 | `decouple` | 353 | 373 | 1.057x |
+| `src/aot/test_run_loads/mod.cp` | `src/aot/test_run_loads/mod.rs` | 新增 | `decouple` | 425 | 496 | 1.167x |
+| `src/aot/test_runs/mod.cp` | `src/aot/test_runs/mod.rs` | 新增 | `decouple` | 643 | 770 | 1.198x |
+| `src/aot/test_runs/texts.cp` | `src/aot/test_runs/texts.rs` | 新增 | `decouple` | 970 | 1,135 | 1.170x |
+| `src/aot/test_runs/names_from_outside.cp` | `src/aot/test_runs/names_from_outside.rs` | 新增 | `decouple` | 1,089 | 1,095 | 1.006x |
+| `src/aot/test_runs/files_of_run.cp` | `src/aot/test_runs/files_of_run.rs` | 新增 | `decouple` | 1,759 | 2,095 | 1.191x |
