@@ -2959,3 +2959,17 @@
 | `src/aot/link/merge_property_keys.cp` | `src/aot/link/merge_property_keys.rs` | 新增 | `decouple` | 296 | 305 | 1.030x |
 | `src/aot/link/tables.cp` | `src/aot/link/tables.rs` | 新增 | `decouple` | 316 | 296 | 0.937x |
 | `src/aot/link/module_table.cp` | `src/aot/link/module_table.rs` | 新增 | `decouple` | 317 | 266 | 0.839x |
+
+### Phase 3 · Batch 164（`src/aot/load/` 59/59 & Layer A2 88/88 闭环 + 7 个 `src/aot/link/`，累计 1,639 / 1,639，AOT 210 / 479 = 43.8%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/load/contents/entry_points.cp` | `src/aot/load/contents/entry_points.rs` | 新增 | `decouple` | 2,208 | 2,403 | 1.088x |
+| `src/aot/load/known_evaluations/evaluator.cp` | `src/aot/load/known_evaluations/evaluator.rs` | 新增 | `decouple` | 2,392 | 2,858 | 1.195x |
+| `src/aot/load/host.cp` | `src/aot/load/host.rs` | 新增 | `decouple` | 2,515 | 2,089 | 0.831x |
+| `src/aot/link/program_keys.cp` | `src/aot/link/program_keys.rs` | 新增 | `decouple` | 409 | 441 | 1.078x |
+| `src/aot/link/merge_strings.cp` | `src/aot/link/merge_strings.rs` | 新增 | `decouple` | 465 | 486 | 1.045x |
+| `src/aot/link/unused_records.cp` | `src/aot/link/unused_records.rs` | 新增 | `decouple` | 485 | 470 | 0.969x |
+| `src/aot/link/mod.cp` | `src/aot/link/mod.rs` | 新增 | `decouple` | 518 | 527 | 1.017x |
+| `src/aot/link/merged_keys.cp` | `src/aot/link/merged_keys.rs` | 新增 | `decouple` | 541 | 556 | 1.028x |
+| `src/aot/link/move_records.cp` | `src/aot/link/move_records.rs` | 新增 | `decouple` | 698 | 785 | 1.125x |
+| `src/aot/link/numbering.cp` | `src/aot/link/numbering.rs` | 新增 | `decouple` | 733 | 723 | 0.986x |

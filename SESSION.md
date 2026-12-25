@@ -2262,3 +2262,5 @@
 - **[Phase 3 · Batch 162]** 验收并提交 7 个 `src/aot/load/` 大模块 + 3 个 `src/aot/link/` 起步模块（RS 9,521L -> CP 10,113L，1.062x，10/10 全部在 `[0.817x, 1.198x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA3_Link3Mod0 Migrator` 收尾 `aot/link` 剩余 2 大模块并启动 `aot/modules`；累计 **1,619 / 1,619 PASS**（Phase 3 AOT **190 / 479 = 39.7%**）。
 
 - **[Phase 3 · Batch 163]** 验收并提交 `src/aot/link/` 10 个模块（RS 2,142L -> CP 2,225L，1.039x，10/10 全部在 `[0.839x, 1.187x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,629 / 1,629 PASS**，**Phase 3 AOT 突破 200 / 479（41.8%）**！
+
+- **[Phase 3 · Batch 164]** 验收并提交 `src/aot/load/` 最后 3 个超大型模块（**`aot/load` 59/59 & Layer A2 88/88 100% 闭环**）+ 7 个 `src/aot/link/` 核心模块（RS 10,964L -> CP 11,338L，1.034x，10/10 全部在 `[0.831x, 1.195x]` 且 0 静态违例 + `ast-check` 0 报错），并补派 `Phase3 AotA3_Mod1`、`Phase3 AotA3_Mod2` 推进 `src/aot/modules/`；累计 **1,639 / 1,639 PASS**（Phase 3 AOT **210 / 479 = 43.8%**）。
