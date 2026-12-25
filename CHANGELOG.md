@@ -3131,6 +3131,11 @@
 - 新增 `src/websocket/{deflate,frame,handshake,reader,topics}.{cp,zig}`（5 文件，RS 1,242 → CP 1,504, 1.211x；`deflate.cp` 对接 `vendor/zlib` C `z_stream`）。
 - 新增 `src/hpack/{error,integer,static_table,huffman}.{cp,zig}`（4 文件，RS 537 → CP 577, 1.074x，零 `unsafe` / 零堆分配）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`，同步更新 `MODULE_MAP.md` 新增「类型」与「CP 生态适配」两列。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 7（10 文件，1.097x，`--strict-raii` 全绿，`websocket`/`hpack` 闭合）
+- 新增 `src/websocket/mod.{cp,zig}`（RS 9 → CP 8, 0.889x，闭合 `src/websocket` 6 文件）。
+- 新增 `src/hpack/{dynamic_table,decoder,encoder,mod}.{cp,zig}`（4 文件，RS 1,010 → CP 1,126, 1.115x，闭合 `src/hpack` 8 文件）。
+- 新增 `src/http1/{error,byte_sets,chunked}.{cp,zig}`、`src/http1/message/{method,error}.{cp,zig}`（5 文件，RS 520 → CP 555, 1.067x，零 `unsafe` / 零堆分配）。
+- 10/10 全部 `Eco: standalone`、严格落入 `[0.80x, 1.20x]` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

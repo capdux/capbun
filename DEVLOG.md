@@ -2397,6 +2397,9 @@
 - **`src/histogram/mod.cp`**：纯 Safe CP HdrHistogram（512-slot 惰性分块 `ChunkTable` + `~init()` 级联销毁、零 `libm` 依赖、`take(*_)` 所有权移交）。
 - **`src/websocket/`（5 文件）**：完整迁移 RFC 6455 帧/掩码/握手/UTF-8 校验/主题路由与 RFC 7692 permessage-deflate（底层对接 `vendor/zlib` `z_stream` + `~init()` 自动 `deflateEnd`/`inflateEnd`）；规避 `cpc` 顶层 `Message` 重名问题（改用 `FrameMessage`）。
 - **`src/hpack/` 基础 4 文件**：零 `unsafe`、零堆分配实现 RFC 7541 整数编解码、61 项静态表完美哈希与完整 Huffman 编解码器（已独立通过 `zig test` RFC 7541 C.1/C.4.1 用例）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 7（10 文件）`hpack` 闭合与 `http1` 起步纪要
+- **`src/hpack` 全量闭合**：`EntryDeque<T>`（SoA 双数组环形缓冲）、`DynamicTable<T>`、`Decoder`、`Encoder` 完整迁移 32 字节条目开销与 `~init()` 确定性释放。
+- **`src/http1` 基础 5 文件**：零 `unsafe`、零堆分配迁移 RFC 9112 15 字符集、`ChunkedDecoder` 14 态增量解码器、47 方法表与 55 变体 `ParseError`（已独立通过 `zig test`）。
 
 
 

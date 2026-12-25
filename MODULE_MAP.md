@@ -1378,3 +1378,13 @@
 | `src/hpack/integer.cp` | `src/hpack/integer.rs` | 1.5.0-B6 | 新增 | 1.188x | standalone (零JSC) |
 | `src/hpack/static_table.cp` | `src/hpack/static_table.rs` | 1.5.0-B6 | 新增 | 1.099x | standalone (零JSC) |
 | `src/hpack/huffman.cp` | `src/hpack/huffman.rs` | 1.5.0-B6 | 新增 | 1.049x | standalone (零JSC) |
+| `src/websocket/mod.cp` | `src/websocket/lib.rs` | 1.5.0-B7 | 新增 | 0.889x | standalone (零JSC) |
+| `src/hpack/dynamic_table.cp` | `src/hpack/dynamic_table.rs` | 1.5.0-B7 | 新增 | 1.157x | standalone (零JSC) |
+| `src/hpack/decoder.cp` | `src/hpack/decoder.rs` | 1.5.0-B7 | 新增 | 1.114x | standalone (零JSC) |
+| `src/hpack/encoder.cp` | `src/hpack/encoder.rs` | 1.5.0-B7 | 新增 | 1.129x | standalone (零JSC) |
+| `src/hpack/mod.cp` | `src/hpack/lib.rs` | 1.5.0-B7 | 新增 | 0.864x | standalone (零JSC) |
+| `src/http1/error.cp` | `src/http1/error.rs` | 1.5.0-B7 | 新增 | 1.091x | standalone (零JSC) |
+| `src/http1/byte_sets.cp` | `src/http1/byte_sets.rs` | 1.5.0-B7 | 新增 | 1.082x | standalone (零JSC) |
+| `src/http1/chunked.cp` | `src/http1/chunked.rs` | 1.5.0-B7 | 新增 | 1.143x | standalone (零JSC) |
+| `src/http1/message/method.cp` | `src/http1/message/method.rs` | 1.5.0-B7 | 新增 | 1.154x | standalone (零JSC) |
+| `src/http1/message/error.cp` | `src/http1/message/error.rs` | 1.5.0-B7 | 新增 | 0.889x | standalone (零JSC) |
