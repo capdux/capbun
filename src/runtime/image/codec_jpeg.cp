@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/codec_jpeg.rs | Eco: bun-only
 //! libjpeg-turbo (TurboJPEG 3 API) decode/encode for `Bun.Image`.
 //! Dispatch lives in codecs.zig; this file is the codec body.
 
@@ -68,13 +69,6 @@ struct TjFreeGuard {
     }
 }
 
-struct SliceFreeGuard {
-    slice: []u8,
-    ~errinit() {
-        bun.default_allocator.free(_.slice);
-    }
-}
-
 pub fn decode(bytes: []const u8, max_pixels: u64, hint: codecs.DecodeHint): codecs.Error!codecs.Decoded {
     const h_opt = tj3Init(1);
     if (h_opt == null) return error.OutOfMemory;
@@ -137,8 +131,10 @@ pub fn decode(bytes: []const u8, max_pixels: u64, hint: codecs.DecodeHint): code
     if (!is_lossless) {
         * = tj3SetCroppingRegion(h, { x: 0, y: 0, w: @intCast(w), h: @intCast(ht) });
     }
-    const out = bun.default_allocator.alloc(u8, @as(usize, w) * ht * 4)?;
-    const out_guard = SliceFreeGuard{ slice: out };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, w) * ht * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    const out = out_list.items;
     if (tj3Decompress8(h, bytes.ptr, bytes.len, out.ptr, @intCast(w * 4), if (cmyk) TJPF_CMYK else TJPF_RGBA) != 0 && tj3GetErrorCode(h) != TJERR_WARNING)
         return error.DecodeFailed;
     if (tj3Get(h, TJPARAM_JPEGWIDTH) != rw || tj3Get(h, TJPARAM_JPEGHEIGHT) != rh)
@@ -164,11 +160,14 @@ pub fn decode(bytes: []const u8, max_pixels: u64, hint: codecs.DecodeHint): code
         if (tj3GetICCProfile(h, &icc_ptr, &icc_size) != 0 || icc_size == 0) break :icc_blk null;
         const icc_guard = TjFreeGuard{ ptr: icc_ptr };
         if (p := icc_guard.ptr) {
-            break :icc_blk bun.default_allocator.dupe(u8, unsafe { p[0..icc_size] })?;
+            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, icc_size)?;
+            errdefer icc_list.deinit();
+            icc_list.appendSliceAssumeCapacity(unsafe { p[0..icc_size] });
+            break :icc_blk icc_list.toOwnedSlice()?;
         }
         break :icc_blk null;
     };
-    return { rgba: out, width: w, height: ht, icc_profile: icc };
+    return { rgba: out_list.toOwnedSlice()?, width: w, height: ht, icc_profile: icc };
 }
 
 pub fn encode(rgba: []const u8, w: u32, ht: u32, quality: u8, progressive: bool, icc_profile: ([]const u8)?): codecs.Error!codecs.Encoded {

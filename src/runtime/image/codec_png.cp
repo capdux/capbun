@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/codec_png.rs | Eco: bun-only
 //! libspng decode/encode for `Bun.Image`. Indexed-PNG encode quantises via
 //! `quantize.zig`. Dispatch lives in codecs.zig; this file is the codec body.
 
@@ -80,13 +81,6 @@ struct SpngCtxGuard {
     }
 }
 
-struct SliceFreeGuard {
-    slice: []u8,
-    ~errinit() {
-        bun.default_allocator.free(_.slice);
-    }
-}
-
 struct DeinitGuard<T> {
     val: T,
     ~init() {
@@ -108,25 +102,24 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     * = spng_set_chunk_limits(ctx, chunk_limit, chunk_limit);
     let size: usize = 0;
     if (spng_decoded_image_size(ctx, SPNG_FMT_RGBA8, &size) != 0) return error.DecodeFailed;
-    const out = bun.default_allocator.alloc(u8, size)?;
-    const out_guard = SliceFreeGuard{ slice: out };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, size)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    const out = out_list.items;
     if (spng_decode_image(ctx, out.ptr, out.len, SPNG_FMT_RGBA8, SPNG_DECODE_TRNS) != 0)
         return error.DecodeFailed;
 
-    // iCCP after decode so the chunk has definitely been parsed. A non-zero
-    // return here means "no iCCP" or "iCCP was malformed" — treat both as
-    // the no-profile case; the pixels are still valid RGBA. `profile` is
-    // context-owned memory, so copy it out before `spng_ctx_free` runs at
-    // function exit. Propagate OutOfMemory on allocator failure rather
-    // than silently degrading colour fidelity — the pixels may be Display
-    // P3 / Adobe RGB / XYB, and a "no profile" result there is a visible
-    // colour shift, which is the exact bug #30197 is about.
     let iccp: Iccp = std.mem.zeroes(Iccp);
-    const icc: ([]u8)? = if (spng_get_iccp(ctx, &iccp) == 0 && iccp.profile_len > 0 && iccp.profile != null)
-        bun.default_allocator.dupe(u8, unsafe { iccp.profile.?[0..iccp.profile_len] })?
-    else
-        null;
-    return { rgba: out, width: ihdr.width, height: ihdr.height, icc_profile: icc };
+    const icc: ([]u8)? = icc_blk: {
+        if (spng_get_iccp(ctx, &iccp) == 0 && iccp.profile_len > 0 && iccp.profile != null) {
+            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, iccp.profile_len)?;
+            errdefer icc_list.deinit();
+            icc_list.appendSliceAssumeCapacity(unsafe { iccp.profile.?[0..iccp.profile_len] });
+            break :icc_blk icc_list.toOwnedSlice()?;
+        }
+        break :icc_blk null;
+    };
+    return { rgba: out_list.toOwnedSlice()?, width: ihdr.width, height: ihdr.height, icc_profile: icc };
 }
 
 /// Attach `icc_profile` to the encoder as an iCCP chunk. libspng requires

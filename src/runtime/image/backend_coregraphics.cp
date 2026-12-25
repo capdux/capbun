@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/backend_coregraphics.rs | Eco: bun-only
 //! macOS ImageIO/CoreGraphics backend.
 //!
 //! All framework calls live in `src/jsc/bindings/image_coregraphics_shim.cpp`
@@ -33,11 +34,7 @@ const CG_UNAVAILABLE = 1;
 const CG_DECODE_FAILED = 2;
 const CG_ENCODE_FAILED = 3;
 const CG_TOO_MANY_PIXELS = 4;
-
-struct DefaultFreeGuard {
-    slice: ([]u8)? = null,
-    ~init() { if (s := _.slice) bun.default_allocator.free(s); }
-}
+const CG_NO_IMAGE = 5;
 
 fn mapErr(rc: i32): BackendError {
     return switch (rc) {
@@ -58,17 +55,17 @@ pub fn decode(bytes: []const u8, max_pixels: u64): BackendError!codecs.Decoded {
         CG_OK => {},
         else => |rc| return mapErr(rc),
     }
-    const out = bun.default_allocator.alloc(u8, @as(usize, w) * h * 4)?;
-    let out_guard = DefaultFreeGuard{ slice: out };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, w) * h * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
     // Phase 2: render. The C side re-creates the CGImageSource (cheap — the
     // header parse is the only repeated work) so we don't have to thread an
     // opaque handle across the boundary.
-    switch (bun_coregraphics_decode(bytes.ptr, bytes.len, max_pixels, &w, &h, out.ptr)) {
+    switch (bun_coregraphics_decode(bytes.ptr, bytes.len, max_pixels, &w, &h, out_list.items.ptr)) {
         CG_OK => {},
         else => |rc| return mapErr(rc),
     }
-    out_guard.slice = null;
-    return { rgba: out, width: w, height: h };
+    return { rgba: out_list.toOwnedSlice()?, width: w, height: h };
 }
 
 pub fn encode(rgba: []const u8, width: u32, height: u32, opts: codecs.EncodeOptions): BackendError![]u8 {
@@ -83,15 +80,16 @@ pub fn encode(rgba: []const u8, width: u32, height: u32, opts: codecs.EncodeOpti
         CG_OK => {},
         else => |rc| return mapErr(rc),
     }
-    const out = bun.default_allocator.alloc(u8, len)?;
-    let out_guard = DefaultFreeGuard{ slice: out };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, len)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
     // Phase 2: copy out and release the CFData.
-    switch (bun_coregraphics_encode(rgba.ptr, width, height, fmt, opts.quality, out.ptr, &len)) {
+    switch (bun_coregraphics_encode(rgba.ptr, width, height, fmt, opts.quality, out_list.items.ptr, &len)) {
         CG_OK => {},
         else => |rc| return mapErr(rc),
     }
-    out_guard.slice = null;
-    return out[0..len];
+    out_list.shrinkAndFree(len);
+    return out_list.toOwnedSlice()?;
 }
 
 // ── vImage geometry ────────────────────────────────────────────────────────
@@ -108,30 +106,30 @@ extern fn bun_coregraphics_reflect(src: [*]const u8, w: u32, h: u32, dst: [*]u8,
 /// filters fall through to the Highway kernel which honours them exactly.
 pub fn scale(src: []const u8, sw: u32, sh: u32, dw: u32, dh: u32, filter: codecs.Filter): BackendError![]u8 {
     if (filter != .lanczos3) return error.BackendUnavailable;
-    const out = bun.default_allocator.alloc(u8, @as(usize, dw) * dh * 4)?;
-    let out_guard = DefaultFreeGuard{ slice: out };
-    if (bun_coregraphics_scale(src.ptr, sw, sh, out.ptr, dw, dh) != CG_OK)
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, dw) * dh * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    if (bun_coregraphics_scale(src.ptr, sw, sh, out_list.items.ptr, dw, dh) != CG_OK)
         return error.BackendUnavailable;
-    out_guard.slice = null;
-    return out;
+    return out_list.toOwnedSlice()?;
 }
 
 pub fn rotate(src: []const u8, w: u32, h: u32, quarters: u32): BackendError![]u8 {
-    const out = bun.default_allocator.alloc(u8, @as(usize, w) * h * 4)?;
-    let out_guard = DefaultFreeGuard{ slice: out };
-    if (bun_coregraphics_rotate90(src.ptr, w, h, out.ptr, quarters) != CG_OK)
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, w) * h * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    if (bun_coregraphics_rotate90(src.ptr, w, h, out_list.items.ptr, quarters) != CG_OK)
         return error.BackendUnavailable;
-    out_guard.slice = null;
-    return out;
+    return out_list.toOwnedSlice()?;
 }
 
-pub fn flip(src: []const u8, w: u32, h: u32, horizontal: bool): BackendError![]u8 {
-    const out = bun.default_allocator.alloc(u8, @as(usize, w) * h * 4)?;
-    let out_guard = DefaultFreeGuard{ slice: out };
-    if (bun_coregraphics_reflect(src.ptr, w, h, out.ptr, @intFromBool(horizontal)) != CG_OK)
+pub fn flip(src: []const u8, w: u32, h: u32, mirror: codecs.Mirror): BackendError![]u8 {
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, w) * h * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    if (bun_coregraphics_reflect(src.ptr, w, h, out_list.items.ptr, @intFromEnum(mirror)) != CG_OK)
         return error.BackendUnavailable;
-    out_guard.slice = null;
-    return out;
+    return out_list.toOwnedSlice()?;
 }
 
 // ── NSPasteboard ───────────────────────────────────────────────────────────
@@ -150,13 +148,16 @@ err ClipboardError {
 /// (PNG/TIFF/HEIC/…); feed straight to `new Bun.Image(…)`.
 pub fn clipboard(): ClipboardError!(([]u8)?) {
     let len: usize = 0;
-    if (bun_coregraphics_clipboard(null, &len, 0) != CG_OK) return error.BackendUnavailable;
+    const rc = bun_coregraphics_clipboard(null, &len, 0);
+    if (rc == CG_NO_IMAGE) return null;
+    if (rc != CG_OK) return error.BackendUnavailable;
     if (len == 0) return null;
-    const out = bun.default_allocator.alloc(u8, len)?;
-    let out_guard = DefaultFreeGuard{ slice: out };
-    if (bun_coregraphics_clipboard(out.ptr, &len, 0) != CG_OK) return error.BackendUnavailable;
-    out_guard.slice = null;
-    return out[0..len];
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, len)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    if (bun_coregraphics_clipboard(out_list.items.ptr, &len, 0) != CG_OK) return error.BackendUnavailable;
+    out_list.shrinkAndFree(len);
+    return out_list.toOwnedSlice()?;
 }
 
 pub fn hasClipboardImage(): bool {

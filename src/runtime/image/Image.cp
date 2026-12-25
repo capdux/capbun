@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/Image.rs | Eco: bun-only
 import codecs from "./codecs.zig";
 import exif from "./exif.zig";
 import thumbhash from "./thumbhash.zig";
@@ -48,17 +49,39 @@ pub struct CloseGuard<T> {
     }
 }
 
+fn freeBytes(slice: []const u8) {
+    std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(slice) }).deinit();
+}
+
+fn freeBytesZ(slice: [:0]const u8) {
+    std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(slice.ptr[0 .. slice.len + 1]) }).deinit();
+}
+
+fn dupeBytes(bytes: []const u8): []u8! {
+    let list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len)?;
+    errdefer list.deinit();
+    list.appendSliceAssumeCapacity(bytes);
+    return list.toOwnedSlice()?;
+}
+
+fn dupeBytesZ(bytes: []const u8): ([:0]u8)! {
+    let list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len + 1)?;
+    errdefer list.deinit();
+    list.appendSliceAssumeCapacity(bytes);
+    return list.toOwnedSliceSentinel(0)?;
+}
+
 pub struct FreeGuard {
     slice: []const u8,
     ~init() {
-        bun.default_allocator.free(_.slice);
+        freeBytes(_.slice);
     }
 }
 
 pub struct OptFreeGuard {
     ptr: *([]u8)?!,
     ~init() {
-        if (f := unsafe { _.ptr.* }) bun.default_allocator.free(f);
+        if (f := unsafe { _.ptr.* }) freeBytes(f);
     }
 }
 
@@ -96,9 +119,9 @@ pub union(enum) Source {
 
     fn deinit(*_) {
         if (_.* == .owned) {
-            bun.default_allocator.free(_.owned);
+            freeBytes(_.owned);
         } else if (_.* == .path) {
-            bun.default_allocator.free(_.path);
+            freeBytesZ(_.path);
         } else if (_.* == .blob) {
             _.blob.deinit();
         }
@@ -160,7 +183,7 @@ pub struct PipelineTaskInput {
     }
     fn release(*_) {
         if (_.pinned != .zero) JSC__JSValue__unpinArrayBuffer(_.pinned);
-        if (c := _.copied) bun.default_allocator.free(c);
+        if (c := _.copied) freeBytes(c);
     }
 }
 
@@ -332,18 +355,21 @@ static fn sourceFromJS(global: *jsc.JSGlobalObject, value: jsc.JSValue, this_val
             if (!bun.strings.contains(meta_part, ";base64")) {
                 return global.throwInvalidArguments("Image(): only base64 data: URLs are supported", {});
             }
-            const out = bun.default_allocator.alloc(u8, bun.base64.decodeLen(payload))?;
-            const r = bun.base64.decode(out, payload);
+            let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, bun.base64.decodeLen(payload))?;
+            errdefer out_list.deinit();
+            out_list.expandToCapacity();
+            const r = bun.base64.decode(out_list.items, payload);
             if (!r.isSuccessful()) {
-                bun.default_allocator.free(out);
+                out_list.deinit();
                 return global.throwInvalidArguments("Image(): invalid base64 in data: URL", {});
             }
-            return { owned: out[0..r.count] };
+            out_list.shrinkAndFree(r.count);
+            return { owned: out_list.toOwnedSlice()? };
         }
         if (std.mem.indexOfScalar(u8, s, 0) != null) {
             return global.ERR(.INVALID_ARG_VALUE, "The argument 'path' must be a string, Uint8Array, or URL without null bytes", .{}).throw();
         }
-        return { path: bun.default_allocator.dupeZ(u8, s)? };
+        return { path: dupeBytesZ(s)? };
     }
     if (ab := value.asArrayBuffer(global)) {
         // A resizable/growable buffer can shrink or reallocate underneath any
@@ -365,7 +391,7 @@ static fn sourceFromJS(global: *jsc.JSGlobalObject, value: jsc.JSValue, this_val
         // independently).
         const view = blob.sharedView();
         if (view.len > 0)
-            return { owned: bun.default_allocator.dupe(u8, view)? };
+            return { owned: dupeBytes(view)? };
         // Anything with a backing store but no in-memory view yet
         // (`Bun.file()`, `Bun.s3()`, fd, …) — keep the JS object and read it
         // through ITS OWN `.bytes()` at terminal time, so we inherit whatever
@@ -553,7 +579,7 @@ fn pinForTask(this_value: jsc.JSValue, _: *jsc.JSGlobalObject): PinTaskError!Pip
             let len: usize = 0;
             return switch (JSC__JSValue__borrowBytesForOffThread(v, &ptr, &len)) {
                 0 => error.Detached,
-                1 => if (len == 0) error.Detached else PipelineTaskInput{ copied: bun.default_allocator.dupe(u8, unsafe { ptr[0..len] })? },
+                1 => if (len == 0) error.Detached else PipelineTaskInput{ copied: dupeBytes(unsafe { ptr[0..len] })? },
                 2 => if (len == 0) blk: {
                     JSC__JSValue__unpinArrayBuffer(v);
                     break :blk error.Detached;
@@ -795,7 +821,7 @@ fn encodeForBody(*_, global: *jsc.JSGlobalObject, this_value: jsc.JSValue): bun.
         // unreachable, but this path should throw, not abort, when it isn't.)
         if (store := blob.store) {
             if (store.data == .file && store.data.file.pathlike == .path) {
-                const p = bun.default_allocator.dupeZ(u8, store.data.file.pathlike.path.slice())?;
+                const p = dupeBytesZ(store.data.file.pathlike.path.slice())?;
                 _.source.deinit();
                 _.source = { path: p };
             } else return global.throw(refuse, {});
@@ -911,7 +937,7 @@ struct BlobReadChain {
                     image.source.deinit();
                     image.source = { owned: bytes };
                 } else {
-                    bun.default_allocator.free(bytes);
+                    freeBytes(bytes);
                 }
                 const this_val_opt = image.this_ref.tryGet();
                 if (this_val_opt == null) {
@@ -1190,7 +1216,7 @@ pub struct PipelineTask {
                 .buffer => promise.resolve(global, jsc.JSValue.createBufferWithCtx(global, enc.out.bytes, null, enc.out.free))?,
                 .blob => {
                     // Blob.Store frees via an Allocator; dupe for that path.
-                    const owned = bun.handleOom(bun.default_allocator.dupe(u8, enc.out.bytes));
+                    const owned = bun.handleOom(dupeBytes(enc.out.bytes));
                     enc.out.deinit();
                     let blob = jsc.WebCore.Blob.init(owned, bun.default_allocator, global);
                     blob.content_type = enc.format.mime();
@@ -1200,16 +1226,16 @@ pub struct PipelineTask {
                 .base64, .dataurl => {
                     let enc_out = enc.out;
                     const _guard_enc_out = DeinitGuard<@TypeOf(enc_out)>{ ptr: &enc_out };
-                    // `data:` and `;base64,` are both ASCII so the prefix
-                    // length is exact; one buffer holds prefix+payload.
                     let pre_buf: [40]u8 = undefined;
                     const is_dataurl = (_.deliver == .dataurl);
                     const pre: []const u8 = if (is_dataurl)
                         std.fmt.bufPrint(&pre_buf, "data:{s};base64,", .{enc.format.mime()}) catch unreachable
                     else
                         "";
-                    const buf = bun.handleOom(bun.default_allocator.alloc(u8, pre.len + bun.base64.encodeLen(enc.out.bytes)));
-                    const _guard_buf = FreeGuard{ slice: buf };
+                    let buf_list = bun.handleOom(std.array_list.Managed(u8).initCapacity(bun.default_allocator, pre.len + bun.base64.encodeLen(enc.out.bytes)));
+                    defer buf_list.deinit();
+                    buf_list.expandToCapacity();
+                    const buf = buf_list.items;
                     @memcpy(buf[0..pre.len], pre);
                     const wrote = pre.len + bun.base64.encode(buf[pre.len..], enc.out.bytes);
                     const str = bun.String.createUTF8ForJS(global, buf[0..wrote]) catch
@@ -1264,35 +1290,29 @@ pub struct PipelineTask {
         const p = _.pipeline;
         if (p.rotate != 0) {
             const next = codecs.rotate(decoded_img.rgba, decoded_img.width, decoded_img.height, p.rotate)?;
-            bun.default_allocator.free(decoded_img.rgba);
+            freeBytes(decoded_img.rgba);
             decoded_img.rgba = next.rgba;
             decoded_img.width = next.width;
             decoded_img.height = next.height;
         }
         if (p.flip) {
-            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, false)?;
-            bun.default_allocator.free(decoded_img.rgba);
+            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, .vertical)?;
+            freeBytes(decoded_img.rgba);
             decoded_img.rgba = next;
         }
         if (p.flop) {
-            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, true)?;
-            bun.default_allocator.free(decoded_img.rgba);
+            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, .horizontal)?;
+            freeBytes(decoded_img.rgba);
             decoded_img.rgba = next;
         }
         if (r := p.resize) {
             const t = resolveResize(r, decoded_img.width, decoded_img.height);
-            // Guard the output canvas AND the H-then-V intermediate (always
-            // dst_w × src_h — image_resize.cpp pass order is fixed). A 1×N
-            // source → resize(W,1) has tiny input AND output canvases yet a
-            // W×N intermediate; with W=262143, N=16383 that's a 17 GiB alloc
-            // from a ~200-byte PNG. The src_w×dst_h cross-product is bounded
-            // by max(input, output) so doesn't need its own check.
             if (@as(u64, t.w) * t.h > _.max_pixels ||
                 @as(u64, t.w) * decoded_img.height > _.max_pixels)
                 return error.TooManyPixels;
             if (t.w != decoded_img.width || t.h != decoded_img.height) {
                 const next = codecs.resize(decoded_img.rgba, decoded_img.width, decoded_img.height, t.w, t.h, r.filter)?;
-                bun.default_allocator.free(decoded_img.rgba);
+                freeBytes(decoded_img.rgba);
                 decoded_img.rgba = next;
                 decoded_img.width = t.w;
                 decoded_img.height = t.h;
@@ -1325,21 +1345,14 @@ pub struct PipelineTask {
 
     static fn applyOrientation(decoded_img: *codecs.Decoded, orient: exif.Orientation): codecs.Error!void {
         const t = orient.transform();
-        if (t.flip) {
-            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, false)?;
-            bun.default_allocator.free(decoded_img.rgba);
-            decoded_img.rgba = next;
-        }
-        if (t.flop) {
-            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, true)?;
-            bun.default_allocator.free(decoded_img.rgba);
+        if (mirror := t.mirror) {
+            const next = codecs.flip(decoded_img.rgba, decoded_img.width, decoded_img.height, mirror)?;
+            freeBytes(decoded_img.rgba);
             decoded_img.rgba = next;
         }
         if (t.rotate != 0) {
-            // Swap pixel slots only — `next` carries no ICC profile, and the
-            // one on `decoded_img` (set by decode) must survive EXIF auto-orient.
             const next = codecs.rotate(decoded_img.rgba, decoded_img.width, decoded_img.height, t.rotate)?;
-            bun.default_allocator.free(decoded_img.rgba);
+            freeBytes(decoded_img.rgba);
             decoded_img.rgba = next.rgba;
             decoded_img.width = next.width;
             decoded_img.height = next.height;

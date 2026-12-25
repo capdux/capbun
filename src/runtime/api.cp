@@ -1,8 +1,6 @@
-//! "api" in this context means "the Bun APIs", as in "the exposed JS APIs"
-
+// Source: bun-v1.5.0 src/runtime/api.rs | Eco: bun-only
 /// `globalThis.Bun`
 pub import Bun from "./api/BunObject.zig";
-
 pub import server from "./server/server.zig";
 pub import NativePromiseContext from "./api/NativePromiseContext.zig";
 pub const AnyRequestContext = server.AnyRequestContext;
@@ -16,7 +14,6 @@ pub const NodeHTTPResponse = server.NodeHTTPResponse;
 pub const SavedRequest = server.SavedRequest;
 pub const ServerConfig = server.ServerConfig;
 pub const ServerWebSocket = server.ServerWebSocket;
-
 pub import socket from "./socket/socket.zig";
 pub const Listener = socket.Listener;
 pub const SocketAddress = socket.SocketAddress;
@@ -30,9 +27,12 @@ comptime {
 }
 pub import SecureContext from "./api/bun/SecureContext.zig";
 pub import SSLContextCache from "./api/bun/SSLContextCache.zig";
-
 pub import Subprocess from "./api/bun/subprocess.zig";
+pub import bundler_plugin from "./api/bundler_plugin.zig";
 pub import cron from "./api/cron.zig";
+pub import cron_os from "./api/cron_os.zig";
+pub import JSSourceMap from "./api/JSSourceMap.zig";
+pub import trim_testing from "./api/trim_testing.zig";
 pub import Terminal from "./api/bun/Terminal.zig";
 pub import WebViewHostProcess from "./webview/HostProcess.zig";
 pub import ChromeProcess from "./webview/ChromeProcess.zig";
@@ -78,6 +78,5 @@ import valkeyMod from "./valkey_jsc/js_valkey.zig";
 pub const Valkey = valkeyMod.JSValkeyClient;
 pub import BlockList from "./node/net/BlockList.zig";
 pub import NativeZstd from "./node/zlib/NativeZstd.zig";
-
 pub import napi from "../napi/napi.zig";
 pub import node from "./node.zig";

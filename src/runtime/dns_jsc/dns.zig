@@ -279,7 +279,18 @@ pub fn FreeGuard(comptime T: type, comptime A: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.alloc.free(self.ptr);
+                const Elem = std.@"meta".Elem(T);
+                if (comptime (@typeInfo(T).pointer.sentinel_ptr != null)) {
+                    _ = std.array_list.Managed(Elem).fromOwnedSlice(self.alloc, (blk_u_0: {
+                    break :blk_u_0 @constCast(self.ptr.ptr[0..(self.ptr.len + 1)]);
+
+})).deinit();
+                } else {
+                    _ = std.array_list.Managed(Elem).fromOwnedSlice(self.alloc, (blk_u_2: {
+                    break :blk_u_2 @constCast(self.ptr);
+
+})).deinit();
+                }
         }
     };
 }
@@ -293,7 +304,7 @@ pub fn DestroyGuard(comptime T: type, comptime A: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.alloc.destroy(self.ptr);
+                _ = bun.destroy(self.ptr);
         }
     };
 }
@@ -412,7 +423,7 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
             var stack_fallback = std.heap.stackFallback(1024, bun.default_allocator);
             _ = &stack_fallback;
             const name_allocator = stack_fallback.get();
-            const name_z = bun.handleOom(name_allocator.dupeZ(u8, (if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name)));
+            const name_z = bun.handleOom(dupeBytesZ(name_allocator, (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name)));
             var _name_z_guard = FreeGuard(@TypeOf(name_z), @TypeOf(name_allocator)){ .ptr = name_z, .alloc = name_allocator };
             _ = &_name_z_guard;
             var ___name_z_guard_moved = false; _ = &___name_z_guard_moved;
@@ -431,7 +442,7 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
                     _ = dns_res.pending_host_cache_native.used.unset(pos);
                 }
                 _ = request.head.releaseInternal();
-                _ = dns_res.vm.allocator.destroy(request);
+                _ = bun.destroy(request);
                 return promise_value;
             }
             _ = bun.assert((request.backend.libinfo.machport != 0));
@@ -523,14 +534,13 @@ pub fn run(self: LibUVBackendHolder, held: *LibUVBackendHolder) void {
 pub const LibUVBackend = struct {
 
 pub fn onRawLibUVComplete(uv_info: *libuv.uv_getaddrinfo_t, _: c_int, _: ?*libuv.addrinfo) callconv(.c) void {
-            var req: *GetAddrInfoRequest = (blk_u_0: {
-            break :blk_u_0 @ptrCast(@alignCast(uv_info.data));
+            var req: *GetAddrInfoRequest = (blk_u_4: {
+            break :blk_u_4 @ptrCast(@alignCast(uv_info.data));
 
 });
             _ = &req;
-            var holder = bun.handleOom(bun.default_allocator.create(Holder));
+            var holder = bun.new(Holder, .{ .uv_info = uv_info, .task = undefined });
             _ = &holder;
-            holder.* = .{ .uv_info = uv_info, .task = undefined };
             holder.task = jsc.AnyTask.New(Holder, Holder.run).init(holder);
             _ = req.head.globalThis.bunVM().enqueueTask(jsc.Task.init((&holder.task)));
     }
@@ -556,11 +566,11 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
             const portZ = port_buf[0..port_len :0];
             var hostname: bun.PathBuffer = undefined;
             _ = &hostname;
-            const copied = strings.copy(hostname[0..(hostname.len - 1)], (if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
+            const copied = strings.copy(hostname[0..(hostname.len - 1)], (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
             hostname[cp_cast_int(usize, copied.len)] = 0;
             const host = hostname[0..copied.len :0];
-            request.backend.libc.uv.data = (blk_u_1: {
-            break :blk_u_1 @as(?*anyopaque, @ptrCast(request));
+            request.backend.libc.uv.data = (blk_u_5: {
+            break :blk_u_5 @as(?*anyopaque, @ptrCast(request));
 
 });
             const promise = request.head.promise.value();
@@ -576,7 +586,7 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
                 var head = request.head;
                 _ = &head;
                 _ = head.processGetAddrInfoNative(rc.int(), null);
-                _ = head.globalThis.allocator().destroy(request);
+                _ = bun.destroy(request);
                 return promise;
             }
             return promise;
@@ -619,7 +629,7 @@ pub const GetHostByAddrInfoRequest = struct {
     tail: *CAresReverse = undefined,
 
 pub fn init(cache: Resolver.LookupCacheHit(@This()), resolver: ?*Resolver, name: []const u8, globalThis: *jsc.JSGlobalObject, comptime cache_field: []const u8) !*@This() {
-            var request = try globalThis.allocator().create(@This());
+            var request = bun.new(@This(), undefined);
             _ = &request;
             var hasher = std.hash.Wyhash.init(0);
             _ = &hasher;
@@ -637,8 +647,8 @@ pub fn init(cache: Resolver.LookupCacheHit(@This()), resolver: ?*Resolver, name:
             if ((cache == .@"new")) {
                 request.resolver_for_caching = resolver;
                 request.cache = CacheConfig{ .pending_cache = true, .entry_cache = false, .pos_in_pending = @as(u5, @truncate(pendingIndexOf((&@field(resolver.?, cache_field)), cache.@"new"))), .name_len = @as(u9, @truncate(name.len)) };
-                cache.@"new".lookup = (blk_u_2: {
-                break :blk_u_2 @ptrCast(request);
+                cache.@"new".lookup = (blk_u_6: {
+                break :blk_u_6 @ptrCast(request);
 
 });
             }
@@ -662,7 +672,7 @@ pub fn onCaresComplete(self: *GetHostByAddrInfoRequest, err_: ?c_ares.Error, tim
             }
             var head = self.head;
             _ = &head;
-            _ = bun.default_allocator.destroy(self);
+            _ = bun.destroy(self);
             _ = head.processResolve(err_, timeout, result);
             if (untracked_resolver) |res| {
                 _ = &res;
@@ -684,7 +694,8 @@ pub const CAresNameInfo = struct {
     name: []const u8,
 
 pub fn init(globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator, name: []const u8) !*@This() {
-            var obj = try allocator.create(@This());
+            _ = &allocator;
+            var obj = bun.new(@This(), undefined);
             _ = &obj;
             var poll_ref = bun.Async.KeepAlive.init();
             _ = &poll_ref;
@@ -722,9 +733,9 @@ pub fn onComplete(self: *CAresNameInfo, result: jsc.JSValue) void {
 
 pub fn releaseInternal(self: *CAresNameInfo) void {
             _ = self.poll_ref.unref(self.globalThis.bunVM());
-            _ = bun.default_allocator.free(self.name);
+            _ = freeBytes(bun.default_allocator, self.name);
             if (self.allocated) {
-                _ = self.globalThis.allocator().destroy(self);
+                _ = bun.destroy(self);
             }
     }
 
@@ -762,7 +773,7 @@ pub const GetNameInfoRequest = struct {
     tail: *CAresNameInfo = undefined,
 
 pub fn init(cache: Resolver.LookupCacheHit(@This()), resolver: ?*Resolver, name: []const u8, globalThis: *jsc.JSGlobalObject, comptime cache_field: []const u8) !*@This() {
-            var request = try globalThis.allocator().create(@This());
+            var request = bun.new(@This(), undefined);
             _ = &request;
             var hasher = std.hash.Wyhash.init(0);
             _ = &hasher;
@@ -776,8 +787,8 @@ pub fn init(cache: Resolver.LookupCacheHit(@This()), resolver: ?*Resolver, name:
             if ((cache == .@"new")) {
                 request.resolver_for_caching = resolver;
                 request.cache = CacheConfig{ .pending_cache = true, .entry_cache = false, .pos_in_pending = @as(u5, @truncate(pendingIndexOf((&@field(resolver.?, cache_field)), cache.@"new"))), .name_len = @as(u9, @truncate(name.len)) };
-                cache.@"new".lookup = (blk_u_3: {
-                break :blk_u_3 @ptrCast(request);
+                cache.@"new".lookup = (blk_u_7: {
+                break :blk_u_7 @ptrCast(request);
 
 });
             }
@@ -805,7 +816,7 @@ pub fn onCaresComplete(self: *GetNameInfoRequest, err_: ?c_ares.Error, timeout: 
             }
             var head = self.head;
             _ = &head;
-            _ = bun.default_allocator.destroy(self);
+            _ = bun.destroy(self);
             _ = head.processResolve(err_, timeout, result);
             if (untracked_resolver) |res| {
                 _ = &res;
@@ -834,8 +845,8 @@ pub const GetAddrInfoRequestBackendLibcPosix = union(enum) {
 
 pub fn run(self: *GetAddrInfoRequestBackendLibcPosix) void {
             const query = self.query;
-            const _query_name_ptr = (blk_u_4: {
-            break :blk_u_4 @constCast((if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
+            const _query_name_ptr = (blk_u_8: {
+            break :blk_u_8 @constCast((if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
 
 });
             var _query_name_guard = FreeGuard(@TypeOf(_query_name_ptr), @TypeOf(bun.default_allocator)){ .ptr = _query_name_ptr, .alloc = bun.default_allocator };
@@ -851,14 +862,14 @@ pub fn run(self: *GetAddrInfoRequestBackendLibcPosix) void {
             const portZ = port_buf[0..port_len :0];
             var hostname: bun.PathBuffer = undefined;
             _ = &hostname;
-            const copied = strings.copy(hostname[0..(hostname.len - 1)], (if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
+            const copied = strings.copy(hostname[0..(hostname.len - 1)], (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
             hostname[cp_cast_int(usize, copied.len)] = 0;
             var addrinfo: ?*std.c.addrinfo = null;
             _ = &addrinfo;
             const host = hostname[0..copied.len :0];
             const debug_timer = bun.Output.DebugTimer.start();
             const err = std.c.getaddrinfo(host.ptr, (if ((port_len > 0)) portZ.ptr else null), (if ((hints != null)) (&hints.?) else null), (&addrinfo));
-            _ = bun.sys.syslog("getaddrinfo({s}, {s}) = {d} ({f})", .{ (if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), portZ, err, debug_timer });
+            _ = bun.sys.syslog("getaddrinfo({s}, {s}) = {d} ({f})", .{ (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), portZ, err, debug_timer });
             if (((@intFromEnum(err) != 0) or (addrinfo == null))) {
                 self.* = .{ .err = @intFromEnum(err) };
                 return;
@@ -907,7 +918,7 @@ pub fn append(self: *GetAddrInfoPendingCacheKey, dns_lookup: *DNSLookup) void {
     }
 
 pub fn init(query: GetAddrInfo) GetAddrInfoPendingCacheKey {
-            return GetAddrInfoPendingCacheKey{ .hash = query.hash(), .len = @as(u16, @truncate((if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name).len)), .lookup = undefined };
+            return GetAddrInfoPendingCacheKey{ .hash = query.hash(), .len = @as(u16, @truncate((if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name).len)), .lookup = undefined };
     }
 };
 
@@ -922,7 +933,7 @@ pub const GetAddrInfoRequest = struct {
 
 pub fn init(cache: Resolver.CacheHit, backend: Backend, resolver: ?*Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalObject, comptime cache_field: []const u8) !*GetAddrInfoRequest {
             _ = log("init", .{});
-            var request = try globalThis.allocator().create(GetAddrInfoRequest);
+            var request = bun.new(GetAddrInfoRequest, undefined);
             _ = &request;
             var poll_ref = Async.KeepAlive.init();
             _ = &poll_ref;
@@ -935,9 +946,9 @@ pub fn init(cache: Resolver.CacheHit, backend: Backend, resolver: ?*Resolver, qu
             request.tail = (&request.head);
             if ((cache == .@"new")) {
                 request.resolver_for_caching = resolver;
-                request.cache = CacheConfig{ .pending_cache = true, .entry_cache = false, .pos_in_pending = @as(u5, @truncate(pendingIndexOf((&@field(resolver.?, cache_field)), cache.@"new"))), .name_len = @as(u9, @truncate((if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name).len)) };
-                cache.@"new".lookup = (blk_u_5: {
-                break :blk_u_5 @ptrCast(request);
+                request.cache = CacheConfig{ .pending_cache = true, .entry_cache = false, .pos_in_pending = @as(u5, @truncate(pendingIndexOf((&@field(resolver.?, cache_field)), cache.@"new"))), .name_len = @as(u9, @truncate((if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name).len)) };
+                cache.@"new".lookup = (blk_u_9: {
+                break :blk_u_9 @ptrCast(request);
 
 });
             }
@@ -945,8 +956,8 @@ pub fn init(cache: Resolver.CacheHit, backend: Backend, resolver: ?*Resolver, qu
     }
 
 pub fn getAddrInfoAsyncCallback(status: i32, addr_info: ?*std.c.addrinfo, arg: ?*anyopaque) callconv(.c) void {
-            var req: *GetAddrInfoRequest = (blk_u_6: {
-            break :blk_u_6 @ptrCast(@alignCast(arg));
+            var req: *GetAddrInfoRequest = (blk_u_10: {
+            break :blk_u_10 @ptrCast(@alignCast(arg));
 
 });
             _ = &req;
@@ -966,7 +977,7 @@ pub fn getAddrInfoAsyncCallback(status: i32, addr_info: ?*std.c.addrinfo, arg: ?
             }
             var head = req.head;
             _ = &head;
-            _ = bun.default_allocator.destroy(req);
+            _ = bun.destroy(req);
             _ = head.processGetAddrInfoNative(status, addr_info);
     }
 
@@ -993,7 +1004,7 @@ const any_res = GetAddrInfo.Result.Any{ .list = result };
             }
             var head = self.head;
             _ = &head;
-            _ = bun.default_allocator.destroy(self);
+            _ = bun.destroy(self);
             _ = head.onCompleteNative(any_res);
 },
 .err => |err| {
@@ -1023,7 +1034,7 @@ pub fn onCaresComplete(self: *GetAddrInfoRequest, err_: ?c_ares.Error, timeout: 
             }
             var head = self.head;
             _ = &head;
-            _ = bun.default_allocator.destroy(self);
+            _ = bun.destroy(self);
             _ = head.processGetAddrInfo(err_, timeout, result);
             if (untracked_resolver) |res| {
                 _ = &res;
@@ -1033,8 +1044,8 @@ pub fn onCaresComplete(self: *GetAddrInfoRequest, err_: ?c_ares.Error, timeout: 
 
 pub fn onLibUVComplete(uv_info: *libuv.uv_getaddrinfo_t) void {
             _ = log("onLibUVComplete: status={d}", .{ uv_info.retcode.int() });
-            var req: *GetAddrInfoRequest = (blk_u_7: {
-            break :blk_u_7 @ptrCast(@alignCast(uv_info.data));
+            var req: *GetAddrInfoRequest = (blk_u_11: {
+            break :blk_u_11 @ptrCast(@alignCast(uv_info.data));
 
 });
             _ = &req;
@@ -1055,7 +1066,7 @@ pub fn onLibUVComplete(uv_info: *libuv.uv_getaddrinfo_t) void {
             var head = req.head;
             _ = &head;
             _ = head.processGetAddrInfoNative(uv_info.retcode.int(), uv_info.addrinfo);
-            _ = head.globalThis.allocator().destroy(req);
+            _ = bun.destroy(req);
     }
     pub const Backend = GetAddrInfoRequestBackend;
     pub const onMachportChange = Backend.LibInfo.onMachportChange;
@@ -1074,7 +1085,8 @@ pub const CAresReverse = struct {
     name: []const u8,
 
 pub fn init(resolver: ?*Resolver, globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator, name: []const u8) !*@This() {
-            var obj = try allocator.create(@This());
+            _ = &allocator;
+            var obj = bun.new(@This(), undefined);
             _ = &obj;
             if (resolver) |resolver_| {
                 _ = &resolver_;
@@ -1120,13 +1132,13 @@ pub fn onComplete(self: *CAresReverse, result: jsc.JSValue) void {
 
 pub fn releaseInternal(self: *CAresReverse) void {
             _ = self.poll_ref.unref(self.globalThis.bunVM());
-            _ = bun.default_allocator.free(self.name);
+            _ = freeBytes(bun.default_allocator, self.name);
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.deref();
             }
             if (self.allocated) {
-                _ = self.globalThis.allocator().destroy(self);
+                _ = bun.destroy(self);
             }
     }
 
@@ -1146,7 +1158,8 @@ pub const DNSLookup = struct {
 
 pub fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator) !*DNSLookup {
             _ = log("init", .{});
-            var obj = try allocator.create(DNSLookup);
+            _ = &allocator;
+            var obj = bun.new(DNSLookup, undefined);
             _ = &obj;
             _ = resolver.ref();
             var poll_ref = Async.KeepAlive.init();
@@ -1221,7 +1234,7 @@ pub fn releaseInternal(self: *DNSLookup) void {
                 _ = resolver.deref();
             }
             if (self.allocated) {
-                _ = self.globalThis.allocator().destroy(self);
+                _ = bun.destroy(self);
             }
     }
 
@@ -1234,10 +1247,7 @@ pub const GlobalData = struct {
     resolver: Resolver,
 
 pub fn init(allocator: std.mem.Allocator, vm: *jsc.VirtualMachine) *GlobalData {
-            var global = bun.handleOom(allocator.create(GlobalData));
-            _ = &global;
-            global.* = .{ .resolver = Resolver.setup(allocator, vm) };
-            return global;
+            return bun.new(GlobalData, .{ .resolver = Resolver.setup(allocator, vm) });
     }
 };
 
@@ -1263,7 +1273,7 @@ pub fn generateHash(name: [:0]const u8) u64 {
 pub fn toOwned(self: *const InternalKey) @This() {
             if (self.host) |host| {
                 _ = &host;
-                const host_copy = bun.handleOom(bun.default_allocator.dupeZ(u8, host));
+                const host_copy = bun.handleOom(dupeBytesZ(bun.default_allocator, host));
                 return .{ .host = host_copy, .hash = self.hash, .port = self.port };
             } else {
                 return self.*;
@@ -1332,7 +1342,7 @@ pub const InternalRequestResult = extern struct {
 pub const InternalRequest = struct {
     key: Key,
     result: ?Result = null,
-    notify: std.ArrayListUnmanaged(InternalDNSRequestOwner) = .{},
+    notify: std.array_list.Managed(InternalDNSRequestOwner) = std.array_list.Managed(InternalDNSRequestOwner).init(bun.default_allocator),
     refcount: u32 = 0,
     created_at: u32 = std.math.maxInt(u32),
     valid: bool = true,
@@ -1360,12 +1370,12 @@ pub fn releaseInternal(self: *InternalRequest) void {
                 _ = &res;
                 if (res.info) |info| {
                     _ = &info;
-                    _ = bun.default_allocator.destroy((&info[0]));
+                    _ = std.array_list.Managed(InternalResultEntry).fromOwnedSlice(bun.default_allocator, info).deinit();
                 }
             }
             if (self.key.host) |host| {
                 _ = &host;
-                _ = bun.default_allocator.free(host);
+                _ = freeBytesZ(bun.default_allocator, host);
             }
             _ = bun.destroy(self);
     }
@@ -1454,8 +1464,8 @@ pub fn tryPush(self: *InternalGlobalCache, entry: *InternalRequest) bool {
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_8 = slice.len;
-                    while (idx < __end_8) : (idx += 1) {
+                    const __end_12 = slice.len;
+                    while (idx < __end_12) : (idx += 1) {
                         const e = slice[@as(usize, @intCast(idx))];
                         if ((e.refcount == 0)) {
                             _ = e.deinit();
@@ -1518,7 +1528,7 @@ pub fn registerQuic(request: *Request, pc: *bun.http.H3.PendingConnect) void {
                 _ = owner.notify(request);
                 return;
             }
-            _ = bun.handleOom(request.notify.append(bun.default_allocator, owner));
+            _ = bun.handleOom(request.notify.append(owner));
             _ = global_cache.lock.unlock();
     }
 
@@ -1531,7 +1541,10 @@ pub fn processResults(info: *std.c.addrinfo) []InternalResultEntry {
                 count = (count + 1);
                 info_ = ai.next;
             }
-            var results = bun.handleOom(bun.default_allocator.alloc(InternalResultEntry, count));
+            var results_list = bun.handleOom(std.array_list.Managed(InternalResultEntry).initCapacity(bun.default_allocator, count));
+            _ = &results_list;
+            _ = results_list.expandToCapacity();
+            var results = bun.handleOom(results_list.toOwnedSlice());
             _ = &results;
             var i: usize = 0;
             _ = &i;
@@ -1541,26 +1554,26 @@ pub fn processResults(info: *std.c.addrinfo) []InternalResultEntry {
                 if (ai.addr) |addr| {
                     _ = &addr;
                     if ((ai.family == std.c.AF.INET)) {
-                        var addr_in: *std.c.sockaddr.in = (blk_u_9: {
-                        break :blk_u_9 @ptrCast(@alignCast((&results[@as(usize, @intCast(i))].addr)));
+                        var addr_in: *std.c.sockaddr.in = (blk_u_13: {
+                        break :blk_u_13 @ptrCast(@alignCast((&results[@as(usize, @intCast(i))].addr)));
 
 });
                         _ = &addr_in;
-                        var in_ptr: *std.c.sockaddr.in = (blk_u_10: {
-                        break :blk_u_10 @ptrCast(@alignCast(addr));
+                        var in_ptr: *std.c.sockaddr.in = (blk_u_14: {
+                        break :blk_u_14 @ptrCast(@alignCast(addr));
 
 });
                         _ = &in_ptr;
                         addr_in.* = in_ptr.*;
                     } else {
                         if ((ai.family == std.c.AF.INET6)) {
-                            var addr_in: *std.c.sockaddr.in6 = (blk_u_11: {
-                            break :blk_u_11 @ptrCast(@alignCast((&results[@as(usize, @intCast(i))].addr)));
+                            var addr_in: *std.c.sockaddr.in6 = (blk_u_15: {
+                            break :blk_u_15 @ptrCast(@alignCast((&results[@as(usize, @intCast(i))].addr)));
 
 });
                             _ = &addr_in;
-                            var in_ptr: *std.c.sockaddr.in6 = (blk_u_12: {
-                            break :blk_u_12 @ptrCast(@alignCast(addr));
+                            var in_ptr: *std.c.sockaddr.in6 = (blk_u_16: {
+                            break :blk_u_16 @ptrCast(@alignCast(addr));
 
 });
                             _ = &in_ptr;
@@ -1578,8 +1591,8 @@ pub fn processResults(info: *std.c.addrinfo) []InternalResultEntry {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_13 = count;
-                while (idx < __end_13) : (idx += 1) {
+                const __end_17 = count;
+                while (idx < __end_17) : (idx += 1) {
                     if ((results[@as(usize, @intCast(idx))].info.family == want)) {
                         want = (if ((want == std.c.AF.INET6)) std.c.AF.INET else std.c.AF.INET6);
                         continue;
@@ -1589,8 +1602,8 @@ pub fn processResults(info: *std.c.addrinfo) []InternalResultEntry {
                     {
                         var j: usize = (idx + 1);
                         _ = &j;
-                        const __end_14 = count;
-                        while (j < __end_14) : (j += 1) {
+                        const __end_18 = count;
+                        while (j < __end_18) : (j += 1) {
                             if ((results[@as(usize, @intCast(j))].info.family == want)) {
                                 _ = std.mem.swap(InternalResultEntry, (&results[@as(usize, @intCast(idx))]), (&results[@as(usize, @intCast(j))]));
                                 want = (if ((want == std.c.AF.INET6)) std.c.AF.INET else std.c.AF.INET6);
@@ -1618,8 +1631,8 @@ pub fn processResults(info: *std.c.addrinfo) []InternalResultEntry {
                     (entry.*).info.next = null;
                 }
                 if (((entry.*).info.addr != null)) {
-                    (entry.*).info.addr = (blk_u_16: {
-                    break :blk_u_16 @ptrCast(@alignCast((&(entry.*).addr)));
+                    (entry.*).info.addr = (blk_u_20: {
+                    break :blk_u_20 @ptrCast(@alignCast((&(entry.*).addr)));
 
 });
                 }
@@ -1641,11 +1654,10 @@ pub fn afterResult(req: *Request, info: ?*std.c.addrinfo, err: c_int) void {
             req.result = .{ .info = results, .err = err };
             var notify = req.notify;
             _ = &notify;
-            var _notify_guard = DeinitWithAllocGuard(@TypeOf(&notify), @TypeOf(bun.default_allocator)){ .val = (&notify), .alloc = bun.default_allocator };
-            _ = &_notify_guard;
-            var ___notify_guard_moved = false; _ = &___notify_guard_moved;
-            defer if (!___notify_guard_moved) { ___notify_guard_moved = true; const __T = @TypeOf(_notify_guard); if (@typeInfo(__T) == .optional) { if (_notify_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _notify_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _notify_guard; _drop_val.__cp_deinit(); } };
-            req.notify = .{};
+            defer {
+            _ = notify.deinit();
+            }
+            req.notify = std.array_list.Managed(InternalDNSRequestOwner).init(bun.default_allocator);
             req.refcount = (req.refcount - 1);
             _ = global_cache.lock.unlock();
             for (notify.items) |query| {
@@ -1664,8 +1676,8 @@ pub fn workPoolCallback(req: *Request) void {
                 var addrinfo: ?*wsa.addrinfo = null;
                 _ = &addrinfo;
                 const err = wsa.getaddrinfo((if ((req.key.host != null)) req.key.host.?.ptr else null), service, (&wsa_hints), (&addrinfo));
-                _ = afterResult(req, (blk_u_18: {
-                break :blk_u_18 @ptrCast(addrinfo);
+                _ = afterResult(req, (blk_u_22: {
+                break :blk_u_22 @ptrCast(addrinfo);
 
 }), err);
             } else {
@@ -1767,8 +1779,8 @@ pub fn isLocalhostName(host: []const u8) bool {
 
 pub fn familyOfLoopback(addr: *const std.c.sockaddr.storage) ?c_int {
             if ((addr.family == std.c.AF.INET)) {
-                const in4: *const std.c.sockaddr.in = (blk_u_19: {
-                break :blk_u_19 @ptrCast(@alignCast(addr));
+                const in4: *const std.c.sockaddr.in = (blk_u_23: {
+                break :blk_u_23 @ptrCast(@alignCast(addr));
 
 });
                 const octets = std.mem.asBytes((&in4.addr));
@@ -1778,8 +1790,8 @@ pub fn familyOfLoopback(addr: *const std.c.sockaddr.storage) ?c_int {
                 return null;
             }
             if ((addr.family == std.c.AF.INET6)) {
-                const in6: *const std.c.sockaddr.in6 = (blk_u_20: {
-                break :blk_u_20 @ptrCast(@alignCast(addr));
+                const in6: *const std.c.sockaddr.in6 = (blk_u_24: {
+                break :blk_u_24 @ptrCast(@alignCast(addr));
 
 });
                 const bytes = (&in6.addr);
@@ -1829,7 +1841,10 @@ pub fn localhostResults(port: u16) ?[*]InternalResultEntry {
             if ((count == 0)) {
                 return null;
             }
-            var results = bun.handleOom(bun.default_allocator.alloc(InternalResultEntry, count));
+            var results_list = bun.handleOom(std.array_list.Managed(InternalResultEntry).initCapacity(bun.default_allocator, count));
+            _ = &results_list;
+            _ = results_list.expandToCapacity();
+            var results = bun.handleOom(results_list.toOwnedSlice());
             _ = &results;
             var idx: usize = 0;
             _ = &idx;
@@ -1881,8 +1896,8 @@ pub fn localhostResults(port: u16) ?[*]InternalResultEntry {
                 } else {
                     (entry.*).info.next = null;
                 }
-                (entry.*).info.addr = (blk_u_22: {
-                break :blk_u_22 @ptrCast(@alignCast((&(entry.*).addr)));
+                (entry.*).info.addr = (blk_u_26: {
+                break :blk_u_26 @ptrCast(@alignCast((&(entry.*).addr)));
 
 });
             }
@@ -1966,7 +1981,7 @@ pub fn prefetchFromJS(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             } else {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "hostname must be a string", .{}).throw();
             }
-            const hostname_z = try bun.default_allocator.dupeZ(u8, hostname_slice.slice());
+            const hostname_z = try dupeBytesZ(bun.default_allocator, hostname_slice.slice());
             var _hostname_z_guard = FreeGuard(@TypeOf(hostname_z), @TypeOf(bun.default_allocator)){ .ptr = hostname_z, .alloc = bun.default_allocator };
             _ = &_hostname_z_guard;
             var ___hostname_z_guard_moved = false; _ = &___hostname_z_guard_moved;
@@ -1992,8 +2007,8 @@ pub fn us_getaddrinfo(loop: *bun.uws.Loop, _host: ?[*:0]u8, port: u16, socket: *
             _ = &is_cache_hit;
             var req = (getaddrinfo(loop, host, port, (&is_cache_hit))).?;
             _ = &req;
-            socket.* = (blk_u_23: {
-            break :blk_u_23 @ptrCast(req);
+            socket.* = (blk_u_27: {
+            break :blk_u_27 @ptrCast(req);
 
 });
             return (if (is_cache_hit) 0 else 1);
@@ -2010,7 +2025,7 @@ pub fn us_getaddrinfo_set(request: *Request, socket: *bun.uws.ConnectingSocket) 
                 _ = query.notify(request);
                 return;
             }
-            _ = bun.handleOom(request.notify.append(bun.default_allocator, .{ .socket = socket }));
+            _ = bun.handleOom(request.notify.append(.{ .socket = socket }));
     }
 
 pub fn us_getaddrinfo_cancel(request: *Request, socket: *bun.uws.ConnectingSocket) callconv(.c) c_int {
@@ -2204,7 +2219,7 @@ pub fn anyRequestsPending(self: *Resolver) bool {
                 return true;
             }
             inline for (@typeInfo(Resolver).@"struct".fields) |field| {
-                const fname = (if (comptime @typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (comptime @typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name);
+                const fname = (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (@typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name);
                 if (comptime std.mem.startsWith(u8, fname, "pending_")) {
                     const set = (&@field(self, fname).used);
                     if ((set.findFirstSet() != null)) {
@@ -2274,7 +2289,7 @@ pub fn drainPendingCares(self: *Resolver, index: u8, err: ?c_ares.Error, timeout
                 var pending: ?*CAresLookup(cares_type, lookup_name) = key.lookup.head.next;
                 _ = &pending;
                 _ = key.lookup.head.processResolve(err, timeout, null);
-                _ = bun.default_allocator.destroy(key.lookup);
+                _ = bun.destroy(key.lookup);
                 while (pending) |value| {
                     pending = value.next;
                     _ = value.processResolve(err, timeout, null);
@@ -2295,7 +2310,7 @@ pub fn drainPendingCares(self: *Resolver, index: u8, err: ?c_ares.Error, timeout
             defer if (!___addr_guard_moved) { ___addr_guard_moved = true; const __T = @TypeOf(_addr_guard); if (@typeInfo(__T) == .optional) { if (_addr_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _addr_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _addr_guard; _drop_val.__cp_deinit(); } };
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onComplete(array);
-            _ = bun.default_allocator.destroy(key.lookup);
+            _ = bun.destroy(key.lookup);
             _ = array.ensureStillAlive();
             while (pending) |value| {
                 const new_global = value.globalThis;
@@ -2321,7 +2336,7 @@ pub fn drainPendingHostCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
                 var pending: ?*DNSLookup = key.lookup.head.next;
                 _ = &pending;
                 _ = key.lookup.head.processGetAddrInfo(err, timeout, null);
-                _ = bun.default_allocator.destroy(key.lookup);
+                _ = bun.destroy(key.lookup);
                 while (pending) |value| {
                     pending = value.next;
                     _ = value.processGetAddrInfo(err, timeout, null);
@@ -2342,7 +2357,7 @@ pub fn drainPendingHostCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
             defer if (!___addr_guard_moved) { ___addr_guard_moved = true; const __T = @TypeOf(_addr_guard); if (@typeInfo(__T) == .optional) { if (_addr_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _addr_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _addr_guard; _drop_val.__cp_deinit(); } };
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onCompleteWithArray(array);
-            _ = bun.default_allocator.destroy(key.lookup);
+            _ = bun.destroy(key.lookup);
             _ = array.ensureStillAlive();
             while (pending) |value| {
                 const new_global = value.globalThis;
@@ -2372,7 +2387,7 @@ pub fn drainPendingHostNative(self: *Resolver, index: u8, globalObject: *jsc.JSG
                 var head = key.lookup.head;
                 _ = &head;
                 _ = head.processGetAddrInfoNative(err, null);
-                _ = bun.default_allocator.destroy(key.lookup);
+                _ = bun.destroy(key.lookup);
                 while (pending) |value| {
                     pending = value.next;
                     _ = value.processGetAddrInfoNative(err, null);
@@ -2387,7 +2402,7 @@ pub fn drainPendingHostNative(self: *Resolver, index: u8, globalObject: *jsc.JSG
             _ = &prev_global;
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onCompleteWithArray(array);
-            _ = bun.default_allocator.destroy(key.lookup);
+            _ = bun.destroy(key.lookup);
             _ = array.ensureStillAlive();
             while (pending) |value| {
                 const new_global = value.globalThis;
@@ -2413,7 +2428,7 @@ pub fn drainPendingAddrCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
                 var pending: ?*CAresReverse = key.lookup.head.next;
                 _ = &pending;
                 _ = key.lookup.head.processResolve(err, timeout, null);
-                _ = bun.default_allocator.destroy(key.lookup);
+                _ = bun.destroy(key.lookup);
                 while (pending) |value| {
                     pending = value.next;
                     _ = value.processResolve(err, timeout, null);
@@ -2430,7 +2445,7 @@ pub fn drainPendingAddrCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
             _ = &array;
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onComplete(array);
-            _ = bun.default_allocator.destroy(key.lookup);
+            _ = bun.destroy(key.lookup);
             _ = array.ensureStillAlive();
             while (pending) |value| {
                 const new_global = value.globalThis;
@@ -2456,7 +2471,7 @@ pub fn drainPendingNameInfoCares(self: *Resolver, index: u8, err: ?c_ares.Error,
                 var pending: ?*CAresNameInfo = key.lookup.head.next;
                 _ = &pending;
                 _ = key.lookup.head.processResolve(err, timeout, null);
-                _ = bun.default_allocator.destroy(key.lookup);
+                _ = bun.destroy(key.lookup);
                 while (pending) |value| {
                     pending = value.next;
                     _ = value.processResolve(err, timeout, null);
@@ -2473,7 +2488,7 @@ pub fn drainPendingNameInfoCares(self: *Resolver, index: u8, err: ?c_ares.Error,
             _ = &array;
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onComplete(array);
-            _ = bun.default_allocator.destroy(key.lookup);
+            _ = bun.destroy(key.lookup);
             _ = array.ensureStillAlive();
             while (pending) |value| {
                 const new_global = value.globalThis;
@@ -2588,8 +2603,8 @@ pub fn onDNSPollUv(watcher: [*c]bun.windows.libuv.uv_poll_t, status: c_int, even
     }
 
 pub fn onCloseUv(watcher: *anyopaque) callconv(.c) void {
-            const poll = UvDnsPoll.fromPoll((blk_u_25: {
-            break :blk_u_25 @ptrCast(@alignCast(watcher));
+            const poll = UvDnsPoll.fromPoll((blk_u_29: {
+            break :blk_u_29 @ptrCast(@alignCast(watcher));
 
 }));
             _ = poll.destroy();
@@ -2624,8 +2639,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 if (((!readable) and (!writable))) {
                     if (self.polls.fetchOrderedRemove(fd)) |entry| {
                         _ = &entry;
-                        _ = uv.uv_close((blk_u_26: {
-                        break :blk_u_26 @ptrCast((&(if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).poll));
+                        _ = uv.uv_close((blk_u_30: {
+                        break :blk_u_30 @ptrCast((&(if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).poll));
 
 }), onCloseUv);
                     }
@@ -2634,8 +2649,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 const poll_entry = bun.handleOom(self.polls.getOrPut(fd));
                 if ((!poll_entry.found_existing)) {
                     const poll = UvDnsPoll.new(.{ .parent = self, .socket = fd, .poll = undefined });
-                    if ((uv.uv_poll_init_socket(bun.uws.Loop.get().uv_loop, (&poll.poll), (blk_u_27: {
-                    break :blk_u_27 @ptrCast(fd);
+                    if ((uv.uv_poll_init_socket(bun.uws.Loop.get().uv_loop, (&poll.poll), (blk_u_31: {
+                    break :blk_u_31 @ptrCast(fd);
 
 })) < 0)) {
                         _ = poll.destroy();
@@ -2649,8 +2664,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 const uv_events = ((if (readable) uv.UV_READABLE else 0) | (if (writable) uv.UV_WRITABLE else 0));
                 if ((uv.uv_poll_start((&poll.poll), uv_events, onDNSPollUv) < 0)) {
                     _ = self.polls.swapRemove(fd);
-                    _ = uv.uv_close((blk_u_28: {
-                    break :blk_u_28 @ptrCast((&poll.poll));
+                    _ = uv.uv_close((blk_u_32: {
+                    break :blk_u_32 @ptrCast((&poll.poll));
 
 }), onCloseUv);
                 }
@@ -3141,7 +3156,7 @@ pub fn c_aresLookupWithNormalizedName(self: *Resolver, query: GetAddrInfo, globa
             var channel: *c_ares.Channel = (switch (self.getChannel()) {
 .result => |res| res,
 .err => |err| {
-const syscall = bun.String.createAtomASCII((if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
+const syscall = bun.String.createAtomASCII((if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name));
             var _syscall_guard = DerefGuard(@TypeOf(syscall)){ .val = syscall };
             _ = &_syscall_guard;
             var ___syscall_guard_moved = false; _ = &___syscall_guard_moved;
@@ -3168,7 +3183,7 @@ const syscall = bun.String.createAtomASCII((if (comptime @typeInfo(@TypeOf(query
             if ((!is_pending_cache)) {
                 self.untracked_requests = (self.untracked_requests + 1);
             }
-            _ = channel.getAddrInfo((if (comptime @typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (comptime @typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), query.port, (&hints_buf), GetAddrInfoRequest, request, GetAddrInfoRequest.onCaresComplete);
+            _ = channel.getAddrInfo((if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), query.port, (&hints_buf), GetAddrInfoRequest, request, GetAddrInfoRequest.onCaresComplete);
             _ = self.requestSent(globalThis.bunVM());
             return promise;
     }
@@ -3197,11 +3212,11 @@ pub fn getChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObje
                 var buf: [128]u8 = undefined;
                 _ = &buf;
                 const family = current.family;
-                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_29: {
-                break :blk_u_29 @ptrCast((&current.addr.addr6));
+                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_33: {
+                break :blk_u_33 @ptrCast((&current.addr.addr6));
 
-}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_30: {
-                break :blk_u_30 @ptrCast((&current.addr.addr4));
+}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_34: {
+                break :blk_u_34 @ptrCast((&current.addr.addr4));
 
 }), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)));
                 if ((ip == null)) {
@@ -3315,12 +3330,14 @@ pub fn setChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObje
                 return jsc.JSValue.js_undefined;
             }
             const allocator = bun.default_allocator;
-            var entries = bun.handleOom(allocator.alloc(c_ares.struct_ares_addr_port_node, triplesIterator.len));
+            var entries_list = bun.handleOom(std.array_list.Managed(c_ares.struct_ares_addr_port_node).initCapacity(allocator, triplesIterator.len));
+            _ = &entries_list;
+            defer {
+            _ = entries_list.deinit();
+            }
+            _ = entries_list.expandToCapacity();
+            var entries = entries_list.items;
             _ = &entries;
-            var _entries_guard = FreeGuard(@TypeOf(entries), @TypeOf(allocator)){ .ptr = entries, .alloc = allocator };
-            _ = &_entries_guard;
-            var ___entries_guard_moved = false; _ = &___entries_guard_moved;
-            defer if (!___entries_guard_moved) { ___entries_guard_moved = true; const __T = @TypeOf(_entries_guard); if (@typeInfo(__T) == .optional) { if (_entries_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _entries_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _entries_guard; _drop_val.__cp_deinit(); } };
             var i: u32 = 0;
             _ = &i;
             while (try triplesIterator.next()) |triple| {
@@ -3345,12 +3362,14 @@ pub fn setChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObje
                 _ = &_addr_slice_guard;
                 var ___addr_slice_guard_moved = false; _ = &___addr_slice_guard_moved;
                 defer if (!___addr_slice_guard_moved) { ___addr_slice_guard_moved = true; const __T = @TypeOf(_addr_slice_guard); if (@typeInfo(__T) == .optional) { if (_addr_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _addr_slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _addr_slice_guard; _drop_val.__cp_deinit(); } };
-                var addressBuffer = bun.handleOom(allocator.alloc(u8, (addressSlice.len + 1)));
+                var addressBuffer_list = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, (addressSlice.len + 1)));
+                _ = &addressBuffer_list;
+                defer {
+                _ = addressBuffer_list.deinit();
+                }
+                _ = addressBuffer_list.expandToCapacity();
+                var addressBuffer = addressBuffer_list.items;
                 _ = &addressBuffer;
-                var _addr_buf_guard = FreeGuard(@TypeOf(addressBuffer), @TypeOf(allocator)){ .ptr = addressBuffer, .alloc = allocator };
-                _ = &_addr_buf_guard;
-                var ___addr_buf_guard_moved = false; _ = &___addr_buf_guard_moved;
-                defer if (!___addr_buf_guard_moved) { ___addr_buf_guard_moved = true; const __T = @TypeOf(_addr_buf_guard); if (@typeInfo(__T) == .optional) { if (_addr_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _addr_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _addr_buf_guard; _drop_val.__cp_deinit(); } };
                 _ = strings.copy(addressBuffer[0..], addressSlice);
                 addressBuffer[cp_cast_int(usize, addressSlice.len)] = 0;
                 const af: c_int = (if ((family == 4)) std.posix.AF.INET else std.posix.AF.INET6);
@@ -3426,23 +3445,23 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             const port: u16 = try port_value.toPortNumber(globalThis);
             var sa: std.posix.sockaddr.storage = std.mem.zeroes(std.posix.sockaddr.storage);
             _ = &sa;
-            if ((c_ares.getSockaddr(addr_s, port, (blk_u_31: {
-            break :blk_u_31 @ptrCast((&sa));
+            if ((c_ares.getSockaddr(addr_s, port, (blk_u_35: {
+            break :blk_u_35 @ptrCast((&sa));
 
 })) != 0)) {
                 return globalThis.throwInvalidArgumentValue("address", addr_value);
             }
             if ((sa.family == std.posix.AF.INET6)) {
-                const in6: *const std.posix.sockaddr.in6 = (blk_u_32: {
-                break :blk_u_32 @ptrCast(@alignCast((&sa)));
+                const in6: *const std.posix.sockaddr.in6 = (blk_u_36: {
+                break :blk_u_36 @ptrCast(@alignCast((&sa)));
 
 });
                 const v4_mapped_prefix: [12]u8 = [12]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255 };
                 if (std.mem.eql(u8, in6.addr[0..12], (&v4_mapped_prefix))) {
                     const v4_bytes: [4]u8 = (in6.addr[12..16]).*;
                     sa = std.mem.zeroes(std.posix.sockaddr.storage);
-                    var in4: *std.posix.sockaddr.in = (blk_u_33: {
-                    break :blk_u_33 @ptrCast(@alignCast((&sa)));
+                    var in4: *std.posix.sockaddr.in = (blk_u_37: {
+                    break :blk_u_37 @ptrCast(@alignCast((&sa)));
 
 });
                     _ = &in4;
@@ -3473,8 +3492,8 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             if ((!request.cache.pending_cache)) {
                 resolver.untracked_requests = (resolver.untracked_requests + 1);
             }
-            _ = name_chan.getNameInfo((blk_u_34: {
-            break :blk_u_34 @ptrCast((&sa));
+            _ = name_chan.getNameInfo((blk_u_38: {
+            break :blk_u_38 @ptrCast((&sa));
 
 }), GetNameInfoRequest, request, GetNameInfoRequest.onCaresComplete);
             _ = resolver.requestSent(globalThis.bunVM());
@@ -3649,14 +3668,14 @@ pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                 infos[@as(usize, @intCast(idx))].family = addrs[@as(usize, @intCast(idx))].family;
                 infos[@as(usize, @intCast(idx))].socktype = std.c.SOCK.STREAM;
                 infos[@as(usize, @intCast(idx))].addrlen = (if ((addrs[@as(usize, @intCast(idx))].family == std.c.AF.INET6)) @sizeOf(std.c.sockaddr.in6) else @sizeOf(std.c.sockaddr.in));
-                infos[@as(usize, @intCast(idx))].addr = (blk_u_35: {
-                break :blk_u_35 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
+                infos[@as(usize, @intCast(idx))].addr = (blk_u_39: {
+                break :blk_u_39 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
 
 });
                 infos[@as(usize, @intCast(idx))].next = (if (((idx + 1) < count)) (&infos[@as(usize, @intCast((idx + 1)))]) else null);
             }
             const results = internal.processResults((&infos[0]));
-            const host_z = bun.handleOom(bun.default_allocator.dupeZ(u8, host_slice.slice()));
+            const host_z = bun.handleOom(dupeBytesZ(bun.default_allocator, host_slice.slice()));
             var req = InternalRequest.new(.{ .key = InternalKey.init(host_z, 0), .refcount = 0, .created_at = InternalGlobalCache.getCacheTimestamp(), .valid = true, .result = .{ .info = results.ptr, .err = 0 } });
             _ = &req;
             _ = global_cache.lock.lock();
@@ -3718,6 +3737,30 @@ pub const InternalDNSRequest = internal.Request;
 
 extern "c" fn Bun__validatePort(globalObject: *jsc.JSGlobalObject, value: jsc.JSValue, out: *u16) callconv(.c) bool;
 
+pub fn freeBytes(alloc: Allocator, slice: []const u8) void {
+        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_40: {
+        break :blk_u_40 @constCast(slice);
+
+})).deinit();
+}
+
+pub fn freeBytesZ(alloc: Allocator, slice: [:0]const u8) void {
+        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_42: {
+        break :blk_u_42 @constCast(slice.ptr[0..(slice.len + 1)]);
+
+})).deinit();
+}
+
+pub fn dupeBytesZ(alloc: Allocator, bytes: []const u8) ![:0]u8 {
+        var list = try std.array_list.Managed(u8).initCapacity(alloc, (bytes.len + 1));
+        _ = &list;
+        errdefer {
+        _ = list.deinit();
+        }
+        _ = list.appendSliceAssumeCapacity(bytes);
+        return try list.toOwnedSliceSentinel(0);
+}
+
 pub fn normalizeDNSName(name: []const u8, backend: *GetAddrInfo.Backend) []const u8 {
         if ((backend.* == .c_ares)) {
             if (strings.endsWithComptime(name, ".localhost")) {
@@ -3771,7 +3814,7 @@ pub fn ResolveInfoRequest(comptime cares_type: type, comptime type_name: []const
     tail: *CAresLookup(cares_type, type_name) = undefined,
 
 pub fn init(cache: Resolver.LookupCacheHit(@This()), resolver: ?*Resolver, name: []const u8, globalThis: *jsc.JSGlobalObject, comptime cache_field: []const u8) !*@This() {
-            var request = try globalThis.allocator().create(@This());
+            var request = bun.new(@This(), undefined);
             _ = &request;
             var hasher = std.hash.Wyhash.init(0);
             _ = &hasher;
@@ -3818,7 +3861,7 @@ pub fn onCaresComplete(self: *@This(), err_: ?c_ares.Error, timeout: i32, result
             }
             var head = self.head;
             _ = &head;
-            _ = bun.default_allocator.destroy(self);
+            _ = bun.destroy(self);
             _ = head.processResolve(err_, timeout, result);
             if (untracked_resolver) |res| {
                 _ = &res;
@@ -3897,7 +3940,7 @@ pub fn onComplete(self: *@This(), result: jsc.JSValue) void {
 
 pub fn releaseInternal(self: *@This()) void {
             _ = self.poll_ref.unref(self.globalThis.bunVM());
-            _ = bun.default_allocator.free(self.name);
+            _ = freeBytes(bun.default_allocator, self.name);
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.deref();

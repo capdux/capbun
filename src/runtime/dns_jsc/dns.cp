@@ -1,5 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/dns_jsc/dns.rs | Eco: bun-only
 // Bun DNS JSC implementation in CP language
-// Converted from src/runtime/dns_jsc/dns.zig
 
 import std from "std";
 const Allocator = std.mem.Allocator;
@@ -48,16 +48,38 @@ pub struct DerefGuard<T> {
     ~init() { _.val.deref(); }
 }
 
+fn freeBytes(alloc: Allocator, slice: []const u8) {
+    std.array_list.Managed(u8).fromOwnedSlice(alloc, unsafe { @constCast(slice) }).deinit();
+}
+
+fn freeBytesZ(alloc: Allocator, slice: [:0]const u8) {
+    std.array_list.Managed(u8).fromOwnedSlice(alloc, unsafe { @constCast(slice.ptr[0 .. slice.len + 1]) }).deinit();
+}
+
+fn dupeBytesZ(alloc: Allocator, bytes: []const u8): ([:0]u8)! {
+    let list = std.array_list.Managed(u8).initCapacity(alloc, bytes.len + 1)?;
+    errdefer list.deinit();
+    list.appendSliceAssumeCapacity(bytes);
+    return list.toOwnedSliceSentinel(0)?;
+}
+
 pub struct FreeGuard<T, A> {
     ptr: T,
     alloc: A,
-    ~init() { _.alloc.free(_.ptr); }
+    ~init() {
+        const Elem = std.@"meta".Elem(T);
+        if (comptime @typeInfo(T).pointer.sentinel_ptr != null) {
+            std.array_list.Managed(Elem).fromOwnedSlice(_.alloc, unsafe { @constCast(_.ptr.ptr[0 .. _.ptr.len + 1]) }).deinit();
+        } else {
+            std.array_list.Managed(Elem).fromOwnedSlice(_.alloc, unsafe { @constCast(_.ptr) }).deinit();
+        }
+    }
 }
 
 pub struct DestroyGuard<T, A> {
     ptr: T,
     alloc: A,
-    ~init() { _.alloc.destroy(_.ptr); }
+    ~init() { bun.destroy(_.ptr); }
 }
 
 pub struct UnlockGuard<T> {
@@ -142,7 +164,7 @@ pub struct LibInfo {
 
         let stack_fallback = std.heap.stackFallback(1024, bun.default_allocator);
         const name_allocator = stack_fallback.get();
-        const name_z = bun.handleOom(name_allocator.dupeZ(u8, query.name));
+        const name_z = bun.handleOom(dupeBytesZ(name_allocator, query.name));
         const _name_z_guard = FreeGuard<@TypeOf(name_z), @TypeOf(name_allocator)>{ ptr: name_z, alloc: name_allocator };
 
         let request = GetAddrInfoRequest.init(
@@ -174,7 +196,7 @@ pub struct LibInfo {
                 dns_res.pending_host_cache_native.used.unset(pos);
             }
             request.head.releaseInternal();
-            dns_res.vm.allocator.destroy(request);
+            bun.destroy(request);
             return promise_value;
         }
 
@@ -273,11 +295,10 @@ pub struct LibUVBackend {
     @c fn onRawLibUVComplete(uv_info: *libuv.uv_getaddrinfo_t, _: c_int, _: (*libuv.addrinfo)?)  {
         let req: *GetAddrInfoRequest = unsafe { @ptrCast(@alignCast(uv_info.data)) };
 
-        let holder = bun.handleOom(bun.default_allocator.create(Holder));
-        holder.* = .{
+        let holder = bun.new(Holder, .{
             .uv_info = uv_info,
             .task = undefined,
-        };
+        });
         holder.task = jsc.AnyTask.New(Holder, Holder.run).init(holder);
         req.head.globalThis.bunVM().enqueueTask(jsc.Task.init(&holder.task));
     }
@@ -334,7 +355,7 @@ pub struct LibUVBackend {
             }
             let head = request.head;
             head.processGetAddrInfoNative(rc.int(), null);
-            head.globalThis.allocator().destroy(request);
+            bun.destroy(request);
             return promise;
         }
         return promise;
@@ -407,7 +428,7 @@ pub fn ResolveInfoRequest(comptime cares_type: type, comptime type_name: []const
             globalThis: *jsc.JSGlobalObject,
             comptime cache_field: []const u8,
         ): !*@This() {
-            let request = globalThis.allocator().create(@This())?;
+            let request = bun.new(@This(), undefined);
             let hasher = std.hash.Wyhash.init(0);
             hasher.update(name);
             const hash = hasher.final();
@@ -466,7 +487,7 @@ pub fn ResolveInfoRequest(comptime cares_type: type, comptime type_name: []const
                 if (res.untracked_requests > 0) res.untracked_requests -= 1;
             }
             let head = _.head;
-            bun.default_allocator.destroy(_);
+            bun.destroy(_);
             head.processResolve(err_, timeout, result);
             if (res := untracked_resolver) {
                 res.requestCompleted();
@@ -515,7 +536,7 @@ pub struct GetHostByAddrInfoRequest {
         globalThis: *jsc.JSGlobalObject,
         comptime cache_field: []const u8,
     ): !*@This() {
-        let request = globalThis.allocator().create(@This())?;
+        let request = bun.new(@This(), undefined);
         let hasher = std.hash.Wyhash.init(0);
         hasher.update(name);
         const hash = hasher.final();
@@ -569,7 +590,7 @@ pub struct GetHostByAddrInfoRequest {
             if (res.untracked_requests > 0) res.untracked_requests -= 1;
         }
         let head = _.head;
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
         head.processResolve(err_, timeout, result);
         if (res := untracked_resolver) {
             res.requestCompleted();
@@ -588,7 +609,8 @@ pub struct CAresNameInfo {
     name: string,
 
     pub static fn init(globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator, name: string): !*@This() {
-        let obj = allocator.create(@This())?;
+        * = allocator;
+        let obj = bun.new(@This(), undefined);
         let poll_ref = bun.Async.KeepAlive.init();
         poll_ref.ref(globalThis.bunVM());
         obj.* = .{
@@ -627,9 +649,9 @@ pub struct CAresNameInfo {
 
     pub fn releaseInternal(_: *@This()) {
         _.poll_ref.unref(_.globalThis.bunVM());
-        bun.default_allocator.free(_.name);
+        freeBytes(bun.default_allocator, _.name);
         if (_.allocated) {
-            _.globalThis.allocator().destroy(_);
+            bun.destroy(_);
         }
     }
 
@@ -678,7 +700,7 @@ pub struct GetNameInfoRequest {
         globalThis: *jsc.JSGlobalObject,
         comptime cache_field: []const u8,
     ): !*@This() {
-        let request = globalThis.allocator().create(@This())?;
+        let request = bun.new(@This(), undefined);
         let hasher = std.hash.Wyhash.init(0);
         hasher.update(name);
         const hash = hasher.final();
@@ -725,7 +747,7 @@ pub struct GetNameInfoRequest {
             if (res.untracked_requests > 0) res.untracked_requests -= 1;
         }
         let head = _.head;
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
         head.processResolve(err_, timeout, result);
         if (res := untracked_resolver) {
             res.requestCompleted();
@@ -851,7 +873,7 @@ pub struct GetAddrInfoRequest {
         comptime cache_field: []const u8,
     ): !*GetAddrInfoRequest {
         log("init", .{});
-        let request = globalThis.allocator().create(GetAddrInfoRequest)?;
+        let request = bun.new(GetAddrInfoRequest, undefined);
         let poll_ref = Async.KeepAlive.init();
         poll_ref.ref(globalThis.bunVM());
         if (resolver_ := resolver) resolver_.ref();
@@ -906,7 +928,7 @@ pub struct GetAddrInfoRequest {
         }
 
         let head = req.head;
-        bun.default_allocator.destroy(req);
+        bun.destroy(req);
         head.processGetAddrInfoNative(status, addr_info);
     }
 
@@ -928,7 +950,7 @@ pub struct GetAddrInfoRequest {
                     }
                 }
                 let head = _.head;
-                bun.default_allocator.destroy(_);
+                bun.destroy(_);
                 head.onCompleteNative(any_res);
             },
             .err => |err| {
@@ -957,7 +979,7 @@ pub struct GetAddrInfoRequest {
             if (res.untracked_requests > 0) res.untracked_requests -= 1;
         }
         let head = _.head;
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
         head.processGetAddrInfo(err_, timeout, result);
         if (res := untracked_resolver) {
             res.requestCompleted();
@@ -981,7 +1003,7 @@ pub struct GetAddrInfoRequest {
 
         let head = req.head;
         head.processGetAddrInfoNative(uv_info.retcode.int(), uv_info.addrinfo);
-        head.globalThis.allocator().destroy(req);
+        bun.destroy(req);
     }
 }
 
@@ -997,7 +1019,8 @@ pub struct CAresReverse {
     name: string,
 
     pub static fn init(resolver: (*Resolver)?, globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator, name: string): !*@This() {
-        let obj = allocator.create(@This())?;
+        * = allocator;
+        let obj = bun.new(@This(), undefined);
         if (resolver_ := resolver) {
             resolver_.ref();
         }
@@ -1043,12 +1066,12 @@ pub struct CAresReverse {
 
     pub fn releaseInternal(_: *@This()) {
         _.poll_ref.unref(_.globalThis.bunVM());
-        bun.default_allocator.free(_.name);
+        freeBytes(bun.default_allocator, _.name);
         if (resolver := _.resolver) {
             resolver.deref();
         }
         if (_.allocated) {
-            _.globalThis.allocator().destroy(_);
+            bun.destroy(_);
         }
     }
 
@@ -1126,7 +1149,7 @@ pub fn CAresLookup(comptime cares_type: type, comptime type_name: []const u8): t
 
         pub fn releaseInternal(*_) {
             _.poll_ref.unref(_.globalThis.bunVM());
-            bun.default_allocator.free(_.name);
+            freeBytes(bun.default_allocator, _.name);
             if (resolver := _.resolver) {
                 resolver.deref();
             }
@@ -1151,7 +1174,8 @@ pub struct DNSLookup {
 
     pub static fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator): !*DNSLookup {
         log("init", .{});
-        let obj = allocator.create(DNSLookup)?;
+        * = allocator;
+        let obj = bun.new(DNSLookup, undefined);
         resolver.ref();
         let poll_ref = Async.KeepAlive.init();
         poll_ref.ref(globalThis.bunVM());
@@ -1225,7 +1249,7 @@ pub struct DNSLookup {
             resolver.deref();
         }
         if (_.allocated) {
-            _.globalThis.allocator().destroy(_);
+            bun.destroy(_);
         }
     }
 
@@ -1238,11 +1262,9 @@ pub struct GlobalData {
     resolver: Resolver,
 
     pub fn init(allocator: std.mem.Allocator, vm: *jsc.VirtualMachine): *GlobalData {
-        let global = bun.handleOom(allocator.create(GlobalData));
-        global.* = .{
+        return bun.new(GlobalData, .{
             .resolver = Resolver.setup(allocator, vm),
-        };
-        return global;
+        });
     }
 }
 
@@ -1290,7 +1312,7 @@ pub struct InternalKey {
 
     pub fn toOwned(_: @This()): @This() {
         if (host := _.host) {
-            const host_copy = bun.handleOom(bun.default_allocator.dupeZ(u8, host));
+            const host_copy = bun.handleOom(dupeBytesZ(bun.default_allocator, host));
             return .{
                 .host = host_copy,
                 .hash = _.hash,
@@ -1356,7 +1378,7 @@ pub struct InternalRequest {
 
     key: Key,
     result: Result? = null,
-    notify: std.ArrayListUnmanaged(InternalDNSRequestOwner) = .{},
+    notify: std.array_list.Managed(InternalDNSRequestOwner) = std.array_list.Managed(InternalDNSRequestOwner).init(bun.default_allocator),
     refcount: u32 = 0,
     created_at: u32 = std.math.maxInt(u32),
     valid: bool = true,
@@ -1380,11 +1402,11 @@ pub struct InternalRequest {
         bun.assert(_.notify.items.len == 0);
         if (res := _.result) {
             if (info := res.info) {
-                bun.default_allocator.destroy(&info[0]);
+                std.array_list.Managed(InternalResultEntry).fromOwnedSlice(bun.default_allocator, info).deinit();
             }
         }
         if (host := _.key.host) {
-            bun.default_allocator.free(host);
+            freeBytesZ(bun.default_allocator, host);
         }
         bun.destroy(_);
     }
@@ -1535,7 +1557,7 @@ pub struct internal {
             owner.notify(request);
             return;
         }
-        bun.handleOom(request.notify.append(bun.default_allocator, owner));
+        bun.handleOom(request.notify.append(owner));
         global_cache.lock.unlock();
     }
 
@@ -1547,7 +1569,9 @@ pub struct internal {
             info_ = ai.next;
         }
 
-        let results = bun.handleOom(bun.default_allocator.alloc(InternalResultEntry, count));
+        let results_list = bun.handleOom(std.array_list.Managed(InternalResultEntry).initCapacity(bun.default_allocator, count));
+        results_list.expandToCapacity();
+        let results = bun.handleOom(results_list.toOwnedSlice());
 
         let i: usize = 0;
         info_ = info;
@@ -1621,8 +1645,8 @@ pub struct internal {
             .err = err,
         };
         let notify = req.notify;
-        const _notify_guard = DeinitWithAllocGuard<@TypeOf(&notify), @TypeOf(bun.default_allocator)>{ val: &notify, alloc: bun.default_allocator };
-        req.notify = .{};
+        defer notify.deinit();
+        req.notify = std.array_list.Managed(InternalDNSRequestOwner).init(bun.default_allocator);
         req.refcount -= 1;
 
         global_cache.lock.unlock();
@@ -1833,7 +1857,9 @@ pub struct internal {
         const count: usize = @as(usize, @intFromBool(include_v6)) + @as(usize, @intFromBool(include_v4));
         if (count == 0) return null;
 
-        let results = bun.handleOom(bun.default_allocator.alloc(InternalResultEntry, count));
+        let results_list = bun.handleOom(std.array_list.Managed(InternalResultEntry).initCapacity(bun.default_allocator, count));
+        results_list.expandToCapacity();
+        let results = bun.handleOom(results_list.toOwnedSlice());
         let idx: usize = 0;
 
         if (include_v6) {
@@ -1974,7 +2000,7 @@ pub struct internal {
             return globalThis.ERR(.INVALID_ARG_TYPE, "hostname must be a string", .{}).throw();
         }
 
-        const hostname_z = bun.default_allocator.dupeZ(u8, hostname_slice.slice())?;
+        const hostname_z = dupeBytesZ(bun.default_allocator, hostname_slice.slice())?;
         const _hostname_z_guard = FreeGuard<@TypeOf(hostname_z), @TypeOf(bun.default_allocator)>{ ptr: hostname_z, alloc: bun.default_allocator };
 
         let port: u16 = 443;
@@ -2014,7 +2040,7 @@ pub struct internal {
             return;
         }
 
-        bun.handleOom(request.notify.append(bun.default_allocator, .{ .socket = socket }));
+        bun.handleOom(request.notify.append(.{ .socket = socket }));
     }
 
     @c static fn us_getaddrinfo_cancel(
@@ -2401,7 +2427,7 @@ pub struct Resolver {
         if (result == null) {
             let pending: (*CAresLookup(cares_type, lookup_name))? = key.lookup.head.next;
             key.lookup.head.processResolve(err, timeout, null);
-            bun.default_allocator.destroy(key.lookup);
+            bun.destroy(key.lookup);
 
             while (value := pending) {
                 pending = value.next;
@@ -2417,7 +2443,7 @@ pub struct Resolver {
         const _addr_guard = DeinitGuard<@TypeOf(addr)>{ val: addr };
         array.ensureStillAlive();
         key.lookup.head.onComplete(array);
-        bun.default_allocator.destroy(key.lookup);
+        bun.destroy(key.lookup);
 
         array.ensureStillAlive();
 
@@ -2444,7 +2470,7 @@ pub struct Resolver {
         if (result == null) {
             let pending: (*DNSLookup)? = key.lookup.head.next;
             key.lookup.head.processGetAddrInfo(err, timeout, null);
-            bun.default_allocator.destroy(key.lookup);
+            bun.destroy(key.lookup);
 
             while (value := pending) {
                 pending = value.next;
@@ -2460,7 +2486,7 @@ pub struct Resolver {
         const _addr_guard = DeinitGuard<@TypeOf(addr)>{ val: addr };
         array.ensureStillAlive();
         key.lookup.head.onCompleteWithArray(array);
-        bun.default_allocator.destroy(key.lookup);
+        bun.destroy(key.lookup);
 
         array.ensureStillAlive();
 
@@ -2490,7 +2516,7 @@ pub struct Resolver {
             let pending: (*DNSLookup)? = key.lookup.head.next;
             let head = key.lookup.head;
             head.processGetAddrInfoNative(err, null);
-            bun.default_allocator.destroy(key.lookup);
+            bun.destroy(key.lookup);
 
             while (value := pending) {
                 pending = value.next;
@@ -2504,7 +2530,7 @@ pub struct Resolver {
 
         array.ensureStillAlive();
         key.lookup.head.onCompleteWithArray(array);
-        bun.default_allocator.destroy(key.lookup);
+        bun.destroy(key.lookup);
         array.ensureStillAlive();
 
         while (value := pending) {
@@ -2530,7 +2556,7 @@ pub struct Resolver {
         if (result == null) {
             let pending: (*CAresReverse)? = key.lookup.head.next;
             key.lookup.head.processResolve(err, timeout, null);
-            bun.default_allocator.destroy(key.lookup);
+            bun.destroy(key.lookup);
 
             while (value := pending) {
                 pending = value.next;
@@ -2545,7 +2571,7 @@ pub struct Resolver {
         let array = addr.toJSResponse(_.vm.allocator, prev_global, "") catch .zero;
         array.ensureStillAlive();
         key.lookup.head.onComplete(array);
-        bun.default_allocator.destroy(key.lookup);
+        bun.destroy(key.lookup);
 
         array.ensureStillAlive();
 
@@ -2572,7 +2598,7 @@ pub struct Resolver {
         if (result == null) {
             let pending: (*CAresNameInfo)? = key.lookup.head.next;
             key.lookup.head.processResolve(err, timeout, null);
-            bun.default_allocator.destroy(key.lookup);
+            bun.destroy(key.lookup);
 
             while (value := pending) {
                 pending = value.next;
@@ -2588,7 +2614,7 @@ pub struct Resolver {
         let array = name_info.toJSResponse(_.vm.allocator, prev_global) catch .zero;
         array.ensureStillAlive();
         key.lookup.head.onComplete(array);
-        bun.default_allocator.destroy(key.lookup);
+        bun.destroy(key.lookup);
 
         array.ensureStillAlive();
 
@@ -3491,8 +3517,10 @@ pub struct Resolver {
         }
 
         const allocator = bun.default_allocator;
-        let entries = bun.handleOom(allocator.alloc(c_ares.struct_ares_addr_port_node, triplesIterator.len));
-        const _entries_guard = FreeGuard<@TypeOf(entries), @TypeOf(allocator)>{ ptr: entries, alloc: allocator };
+        let entries_list = bun.handleOom(std.array_list.Managed(c_ares.struct_ares_addr_port_node).initCapacity(allocator, triplesIterator.len));
+        defer entries_list.deinit();
+        entries_list.expandToCapacity();
+        let entries = entries_list.items;
 
         let i: u32 = 0;
 
@@ -3517,8 +3545,10 @@ pub struct Resolver {
             const addressSlice = addressString.toOwnedSlice(allocator)?;
             const _addr_slice_guard = FreeGuard<@TypeOf(addressSlice), @TypeOf(allocator)>{ ptr: addressSlice, alloc: allocator };
 
-            let addressBuffer = bun.handleOom(allocator.alloc(u8, addressSlice.len + 1));
-            const _addr_buf_guard = FreeGuard<@TypeOf(addressBuffer), @TypeOf(allocator)>{ ptr: addressBuffer, alloc: allocator };
+            let addressBuffer_list = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, addressSlice.len + 1));
+            defer addressBuffer_list.deinit();
+            addressBuffer_list.expandToCapacity();
+            let addressBuffer = addressBuffer_list.items;
 
             * = strings.copy(addressBuffer[0..], addressSlice);
             addressBuffer[addressSlice.len] = 0;
@@ -3802,7 +3832,7 @@ pub struct TestingAPIs {
         }
 
         const results = internal.processResults(&infos[0]);
-        const host_z = bun.handleOom(bun.default_allocator.dupeZ(u8, host_slice.slice()));
+        const host_z = bun.handleOom(dupeBytesZ(bun.default_allocator, host_slice.slice()));
         let req = InternalRequest.new(.{
             .key = InternalKey.init(host_z, 0),
             .refcount = 0,

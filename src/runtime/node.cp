@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node.rs | Eco: bun-only
 //! Node.js APIs in Bun. Access this namespace with `bun.api.node`
 import parse_args_mod from "./node/util/parse_args.zig";
 import uv_signal_windows_mod from "./node/uv_signal_handle_windows.zig";
@@ -25,7 +26,13 @@ pub import node_quic_binding from "./node/node_quic_binding.zig";
 pub import os from "./node/node_os.zig";
 /// node:process
 pub import process from "./node/node_process.zig";
+pub const node_process = process;
 pub import memory_pressure from "./node/memory_pressure.zig";
+pub import histogram from "./node/histogram.zig";
+pub import node_http_parser from "./node/node_http_parser.zig";
+pub import mime_type from "./node/MIMEType.zig";
+pub import node_url_binding from "./node/node_url_binding.zig";
+pub import node_zip_binding from "./node/node_zip_binding.zig";
 pub import validators from "./node/util/validators.zig";
 import nodejs_error_code from "./node/nodejs_error_code.zig";
 pub const ErrorCode = nodejs_error_code.Code;

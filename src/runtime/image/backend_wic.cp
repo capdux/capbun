@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/backend_wic.rs | Eco: bun-only
 //! Windows system codec backend for `Bun.Image`, via the Windows Imaging
 //! Component (WIC).
 //!
@@ -37,13 +38,6 @@ struct ComGuard<T> {
     ptr: T?,
     ~init() {
         release(_.ptr);
-    }
-}
-
-struct FreeSliceGuard<T> {
-    slice: ([]T)?,
-    ~init() {
-        if (s := _.slice) bun.default_allocator.free(s);
     }
 }
 
@@ -110,13 +104,13 @@ pub fn decode(bytes: []const u8, max_pixels: u64): BackendError!codecs.Decoded {
     const out_len: u64 = stride * h;
     // CopyPixels takes UINT byte-count + UINT stride — same DWORD ceiling.
     if (out_len > std.math.maxInt(u32)) return error.TooManyPixels;
-    const out = bun.default_allocator.alloc(u8, @intCast(out_len))?;
-    let _guard_out = FreeSliceGuard<u8>{ slice: out };
-    if (conv.?.vt.CopyPixels(conv.?, null, @intCast(stride), @intCast(out_len), out.ptr) < 0)
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @intCast(out_len))?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    if (conv.?.vt.CopyPixels(conv.?, null, @intCast(stride), @intCast(out_len), out_list.items.ptr) < 0)
         return error.DecodeFailed;
-    _guard_out.slice = null;
 
-    return { rgba: out, width: w, height: h };
+    return { rgba: out_list.toOwnedSlice()?, width: w, height: h };
 }
 
 pub fn encode(rgba: []const u8, width: u32, height: u32, opts: codecs.EncodeOptions): BackendError![]u8 {
@@ -131,6 +125,7 @@ pub fn encode(rgba: []const u8, width: u32, height: u32, opts: codecs.EncodeOpti
     // WritePixels/WriteSource take a UINT byte count — same DWORD ceiling
     // as CopyPixels (maxPixels-raised edge).
     if (rgba.len > std.math.maxInt(u32)) return error.BackendUnavailable;
+    if (@as(u64, width) * @as(u64, height) > rgba.len / 4) return error.EncodeFailed;
 
     const f = factory()?;
 
@@ -214,7 +209,11 @@ pub fn encode(rgba: []const u8, width: u32, height: u32, opts: codecs.EncodeOpti
     if (lk == null) return error.EncodeFailed;
     const ptr: [*]const u8 = unsafe { @ptrCast(lk.?) };
     const _guard_hg = GlobalUnlockGuard{ h: hg.? };
-    return bun.default_allocator.dupe(u8, unsafe { ptr[0..@intCast(pos)] })?;
+    const n: usize = @intCast(pos);
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, n)?;
+    errdefer out_list.deinit();
+    out_list.appendSliceAssumeCapacity(unsafe { ptr[0..n] });
+    return out_list.toOwnedSlice()?;
 }
 
 // ───────────────────────────── COM scaffolding ──────────────────────────────
@@ -550,19 +549,15 @@ pub fn clipboard(): WicError!(([]u8)?) {
         if (h := GetClipboardData(cf)) {
             if (*buf := (dupGlobal(h, 14)?)) {
                 if (buf.len < 14 + 40 || buf.len > std.math.maxInt(u32)) {
-                    bun.default_allocator.free(buf);
+                    std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, buf).deinit();
                     continue;
                 }
-                // BITMAPFILEHEADER: 'BM' · u32 file-size · 2×u16 reserved ·
-                // u32 bfOffBits. bfOffBits = 14 + biSize + colour-table; for the
-                // 24/32-bit DIBs clipboards emit there's no colour table, but a
-                // 40-byte header with BI_BITFIELDS appends 12 bytes of masks.
                 const ih_size: u64 = std.mem.readInt(u32, buf[14..18], .little);
                 const compression = std.mem.readInt(u32, buf[14 + 16 ..][0..4], .little);
                 const masks: u64 = if (ih_size == 40 && compression == 3) @as(u64, 12) else @as(u64, 0);
                 const off = 14 + ih_size + masks;
                 if (ih_size < 40 || off > buf.len) {
-                    bun.default_allocator.free(buf);
+                    std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, buf).deinit();
                     continue;
                 }
                 buf[0] = 'B';
@@ -586,9 +581,11 @@ fn dupGlobal(h: *!, comptime prefix: usize): WicError!(([]u8)?) {
     if (lk == null) return null;
     const ptr: [*]const u8 = unsafe { @ptrCast(lk.?) };
     const _guard_h = GlobalUnlockGuard{ h: h };
-    const out = bun.default_allocator.alloc(u8, prefix + size)?;
-    @memcpy(out[prefix..], unsafe { ptr[0..size] });
-    return out;
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, prefix + size)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    @memcpy(out_list.items[prefix..], unsafe { ptr[0..size] });
+    return out_list.toOwnedSlice()?;
 }
 
 import bun from "bun";

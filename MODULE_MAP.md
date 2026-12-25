@@ -2640,3 +2640,13 @@
 | `src/runtime/valkey_jsc/js_valkey_functions.cp` | `src/runtime/valkey_jsc/js_valkey_functions.rs` | 1.5.0-B132 | 修改 | 1.218x | bun-only (Valkey 命令函数绑定) |
 | `src/runtime/valkey_jsc/protocol_jsc.cp` | `src/runtime/valkey_jsc/protocol_jsc.rs` | 1.5.0-B132 | 修改 | 0.951x | bun-only (Valkey 协议 JSC 桥接) |
 | `src/runtime/valkey_jsc/valkey.cp` | `src/runtime/valkey_jsc/valkey.rs` | 1.5.0-B132 | 修改 | 9.290x | bun-only (Valkey 客户端连接核心) |
+| `src/runtime/api.cp` | `src/runtime/api.rs` | 1.5.0-B133 | 修改 | 0.416x | bun-only (Runtime API 导出入口) |
+| `src/runtime/node.cp` | `src/runtime/node.rs` | 1.5.0-B133 | 修改 | 2.438x | bun-only (Node 兼容层导出入口) |
+| `src/runtime/dns_jsc/dns.cp` | `src/runtime/dns_jsc/dns.rs` | 1.5.0-B133 | 修改 | 1.498x | bun-only (node:dns JSC 绑定) |
+| `src/runtime/dns_jsc/options_jsc.cp` | `src/runtime/dns_jsc/options_jsc.rs` | 1.5.0-B133 | 修改 | 1.688x | bun-only (DNS 选项 JSC 桥接) |
+| `src/runtime/image/Image.cp` | `src/runtime/image/Image.rs` | 1.5.0-B133 | 修改 | 0.714x | bun-only (Bun.Image 核心) |
+| `src/runtime/image/backend_coregraphics.cp` | `src/runtime/image/backend_coregraphics.rs` | 1.5.0-B133 | 修改 | 0.497x | bun-only (macOS CoreGraphics 后端) |
+| `src/runtime/image/backend_wic.cp` | `src/runtime/image/backend_wic.rs` | 1.5.0-B133 | 修改 | 0.633x | bun-only (Windows WIC 后端) |
+| `src/runtime/image/codec_bmp.cp` | `src/runtime/image/codec_bmp.rs` | 1.5.0-B133 | 修改 | 0.840x | decouple (BMP 编解码) |
+| `src/runtime/image/codec_jpeg.cp` | `src/runtime/image/codec_jpeg.rs` | 1.5.0-B133 | 修改 | 1.925x | bun-only (JPEG TurboJPEG 编解码) |
+| `src/runtime/image/codec_png.cp` | `src/runtime/image/codec_png.rs` | 1.5.0-B133 | 修改 | 3.040x | bun-only (PNG libspng 编解码) |

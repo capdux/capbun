@@ -3541,3 +3541,6 @@
 ## [2026-12-26] Phase 2 Batch 132（`timer`/`ffi`/`webview`/`valkey_jsc` 四目录闭合，1.211x，`--strict-raii` 全绿，累计 **1,322 文件**！）
 - 增量同步 `src/runtime/{timer/{TimeoutObject,Timer,WTFTimer},ffi/FFIObject,webview/{ChromeProcess,HostProcess},valkey_jsc/{js_valkey,js_valkey_functions,protocol_jsc,valkey}}.{cp,zig}`（`bun-only` ×10），RS 6,266 → CP 7,590。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,322/1,322**（Phase 2 **561/683 = 82.1%**）！
+## [2026-12-26] Phase 2 Batch 133（`dns_jsc` 2/2 闭合 + `api`/`node` 入口 + `image` 6 项，1.100x，`--strict-raii` 全绿，累计 **1,332 文件**！）
+- 增量同步 `src/runtime/{api,node,dns_jsc/{dns,options_jsc},image/{Image,backend_coregraphics,backend_wic,codec_bmp,codec_jpeg,codec_png}}.{cp,zig}`（`decouple` ×1 + `bun-only` ×9），RS 6,683 → CP 7,353。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,332/1,332**（Phase 2 **571/683 = 83.6%**）！

@@ -1,4 +1,4 @@
-// src/runtime/dns_jsc/options_jsc.cp
+// Source: bun-v1.5.0 src/runtime/dns_jsc/options_jsc.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 const JSError = bun.JSError;
@@ -161,6 +161,33 @@ pub fn backendFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !Ba
     return error.InvalidBackend;
 }
 
+pub fn resultsToJS(list: []const Result, globalThis: *jsc.JSGlobalObject): !JSValue {
+    const array = jsc.JSValue.createEmptyArray(globalThis, @as(u32, @truncate(list.len))) catch e => return e;
+    let i: u32 = 0;
+    while (i < list.len) : (i += 1) array.putIndex(globalThis, i, resultToJS(&list[i], globalThis) catch e => return e) catch e => return e;
+    return array;
+}
+
+pub fn addressesToJS(list: []const Result, order: anytype, globalThis: *jsc.JSGlobalObject): !JSValue {
+    const array = jsc.JSValue.createEmptyArray(globalThis, @as(u32, @truncate(list.len))) catch e => return e;
+    let idx: u32 = 0;
+    const passes: [2]bool = [true, false];
+    for (want of passes) {
+        for (item of list) {
+            const first = switch (order) {
+                .verbatim => true,
+                .ipv4first => item.address.any.family == std.posix.AF.INET,
+                .ipv6first => item.address.any.family == std.posix.AF.INET6,
+            };
+            if (first == want) {
+                array.putIndex(globalThis, idx, addressToJS(&item.address, globalThis) catch e => return e) catch e => return e;
+                idx += 1;
+            }
+        }
+    }
+    return array;
+}
+
 pub fn resultAnyToJS(res: *const Result.Any, globalThis: *jsc.JSGlobalObject): !jsc.JSValue? {
     if (res.* == .addrinfo) {
         if (res.addrinfo == null) return null;
@@ -200,11 +227,7 @@ pub fn addressToJS(address: *const std.net.Address, globalThis: *jsc.JSGlobalObj
 }
 
 pub fn addrInfoToJSArray(addr_info: *std.c.addrinfo, globalThis: *jsc.JSGlobalObject): !jsc.JSValue {
-    const array = jsc.JSValue.createEmptyArray(
-        globalThis,
-        addrInfoCount(addr_info),
-    ) catch e => return e;
-
+    const array = jsc.JSValue.createEmptyArray(globalThis, addrInfoCount(addr_info)) catch e => return e;
     let j: u32 = 0;
     let current: *std.c.addrinfo? = addr_info;
     while (current != null) {
@@ -213,14 +236,8 @@ pub fn addrInfoToJSArray(addr_info: *std.c.addrinfo, globalThis: *jsc.JSGlobalOb
         const res_opt = GetAddrInfo.Result.fromAddrInfo(this_node);
         if (res_opt == null) continue;
         const res = res_opt.?;
-        const js_res = GetAddrInfo.Result.toJS(&res, globalThis) catch e => return e;
-        array.putIndex(
-            globalThis,
-            j,
-            js_res,
-        ) catch e => return e;
+        array.putIndex(globalThis, j, GetAddrInfo.Result.toJS(&res, globalThis) catch e => return e) catch e => return e;
         j += 1;
     }
-
     return array;
 }

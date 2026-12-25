@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/codec_bmp.rs | Eco: decouple
 //! Windows DIB / BMP decode-only.
 //!
 //! Exists so the WSL2 clipboard path (`CF_DIB` surfaced via xclip on the
@@ -7,14 +8,6 @@
 //! BITMAPV4/V5HEADER (108/124), uncompressed (BI_RGB) or BI_BITFIELDS, 24/32-
 //! bit. Anything else → DecodeFailed (caller has already exhausted the system
 //! backend by then).
-
-struct ErrFreeGuard<T> {
-    alloc: std.mem.Allocator,
-    slice: []const T,
-    ~errinit() {
-        _.alloc.free(_.slice);
-    }
-}
 
 pub struct Header {
     width: u32,
@@ -139,8 +132,10 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     const b_sw = shiftWidth(h.b_mask);
     const a_sw = shiftWidth(h.a_mask);
 
-    const out = bun.default_allocator.alloc(u8, @as(usize, h.width) * h.height * 4)?;
-    const _out_guard = ErrFreeGuard<u8>{ alloc: bun.default_allocator, slice: out };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, h.width) * h.height * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    const out = out_list.items;
 
     let y: u32 = 0;
     while (y < h.height) : (y += 1) {
@@ -161,7 +156,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
             dst[x * 4 + 3] = if (h.a_mask == 0) 0xFF else to8((pix >> a_sw.shift) & ((@as(u32, 1) << a_sw.width) -% 1), a_sw.width);
         }
     }
-    return { rgba: out, width: h.width, height: h.height };
+    return { rgba: out_list.toOwnedSlice()?, width: h.width, height: h.height };
 }
 
 import bun from "bun";
