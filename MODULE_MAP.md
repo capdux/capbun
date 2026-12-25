@@ -3085,3 +3085,17 @@
 | `src/aot/lower/pattern/array.cp` | `src/aot/lower/pattern/array.rs` | 新增 | `decouple` | 75 | 77 | 1.027x |
 | `src/aot/lower/function/body.cp` | `src/aot/lower/function/body.rs` | 新增 | `decouple` | 77 | 87 | 1.130x |
 | `src/aot/lower/expression/chain.cp` | `src/aot/lower/expression/chain.rs` | 新增 | `decouple` | 78 | 73 | 0.936x |
+
+### Phase 3 · Batch 173（`src/aot/lower/` 10 个中型子模块，累计 1,729 / 1,729，AOT 300 / 479 = 62.6%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/context/private_names.cp` | `src/aot/lower/context/private_names.rs` | 新增 | `decouple` | 242 | 287 | 1.186x |
+| `src/aot/lower/convert/members.cp` | `src/aot/lower/convert/members.rs` | 新增 | `decouple` | 243 | 253 | 1.041x |
+| `src/aot/lower/call/intrinsic_operation.cp` | `src/aot/lower/call/intrinsic_operation.rs` | 新增 | `decouple` | 245 | 273 | 1.114x |
+| `src/aot/lower/call/assignment_of_literals.cp` | `src/aot/lower/call/assignment_of_literals.rs` | 新增 | `decouple` | 257 | 307 | 1.195x |
+| `src/aot/lower/types/mapping.cp` | `src/aot/lower/types/mapping.rs` | 新增 | `decouple` | 258 | 236 | 0.915x |
+| `src/aot/lower/class/definition.cp` | `src/aot/lower/class/definition.rs` | 新增 | `decouple` | 259 | 278 | 1.073x |
+| `src/aot/lower/pattern/view.cp` | `src/aot/lower/pattern/view.rs` | 新增 | `decouple` | 260 | 287 | 1.104x |
+| `src/aot/lower/typescript/enums.cp` | `src/aot/lower/typescript/enums.rs` | 新增 | `decouple` | 265 | 315 | 1.189x |
+| `src/aot/lower/commonjs/path_comparisons.cp` | `src/aot/lower/commonjs/path_comparisons.rs` | 新增 | `decouple` | 266 | 294 | 1.105x |
+| `src/aot/lower/class/members.cp` | `src/aot/lower/class/members.rs` | 新增 | `decouple` | 271 | 293 | 1.081x |

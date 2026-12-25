@@ -3649,3 +3649,5 @@
 - **Phase 3 Batch 171** (`src/aot/modules/plan.cp` + `src/aot/lower/` 9 模块，累计 1,709): 新增 `modules/plan` 与 `lower/call/copied_factory`, `lower/scope/dead_zone`, `lower/pattern/object`, `lower/scope/state`, `lower/layouts/dictionaries`, `lower/types/contents`, `lower/module/library_functions`, `lower/expression/builtin_path`, `lower/convert/family_facts` 的 `.cp`/`.zig`（RS 3,104L -> CP 3,559L，1.147x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 172** (`src/aot/lower/` 10 叶子模块，累计 1,719，AOT 突破 60%): 新增 `parameters/arguments`, `operator/type_of`, `scope/called_initializers`, `expression/unused`, `private_names/resolve`, `decorators/plan`, `scope/registries`, `pattern/array`, `function/body`, `expression/chain` 的 `.cp`/`.zig`（RS 616L -> CP 636L，1.032x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 173** (`src/aot/lower/` 10 中型模块，累计 1,729，AOT 突破 300): 新增 `context/private_names`, `convert/members`, `call/intrinsic_operation`, `call/assignment_of_literals`, `types/mapping`, `class/definition`, `pattern/view`, `typescript/enums`, `commonjs/path_comparisons`, `class/members` 的 `.cp`/`.zig`（RS 2,566L -> CP 2,823L，1.100x，10/10 0 违例 + `ast-check` PASS）。
