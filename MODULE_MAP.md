@@ -2931,3 +2931,17 @@
 | `src/aot/load/contents.cp` | `src/aot/load/contents.rs` | 新增 | `decouple` | 771 | 875 | 1.135x |
 | `src/aot/load/runtime_roots.cp` | `src/aot/load/runtime_roots.rs` | 新增 | `decouple` | 881 | 1,041 | 1.182x |
 | `src/aot/load/copied_factories.cp` | `src/aot/load/copied_factories.rs` | 新增 | `decouple` | 986 | 1,142 | 1.158x |
+
+### Phase 3 · Batch 162（7 个 `src/aot/load/` 大模块 + 3 个 `src/aot/link/` 起步，累计 1,619 / 1,619，AOT 190 / 479 = 39.7%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/load/module_paths.cp` | `src/aot/load/module_paths.rs` | 新增 | `decouple` | 1,015 | 1,023 | 1.008x |
+| `src/aot/load/runtime_modules.cp` | `src/aot/load/runtime_modules.rs` | 新增 | `decouple` | 1,041 | 890 | 0.855x |
+| `src/aot/load/hoisted_mocks.cp` | `src/aot/load/hoisted_mocks.rs` | 新增 | `decouple` | 1,056 | 1,264 | 1.197x |
+| `src/aot/load/fold_inputs.cp` | `src/aot/load/fold_inputs.rs` | 新增 | `decouple` | 1,065 | 870 | 0.817x |
+| `src/aot/load/contents/load_names.cp` | `src/aot/load/contents/load_names.rs` | 新增 | `decouple` | 1,478 | 1,730 | 1.171x |
+| `src/aot/load/known_evaluations/settled.cp` | `src/aot/load/known_evaluations/settled.rs` | 新增 | `decouple` | 1,714 | 2,000 | 1.167x |
+| `src/aot/load/contents/worker_entries.cp` | `src/aot/load/contents/worker_entries.rs` | 新增 | `decouple` | 1,965 | 2,117 | 1.077x |
+| `src/aot/link/rings_of_bases.cp` | `src/aot/link/rings_of_bases.rs` | 新增 | `decouple` | 44 | 48 | 1.091x |
+| `src/aot/link/grouped.cp` | `src/aot/link/grouped.rs` | 新增 | `standalone` | 52 | 62 | 1.192x |
+| `src/aot/link/entries.cp` | `src/aot/link/entries.rs` | 新增 | `decouple` | 91 | 109 | 1.198x |
