@@ -2290,3 +2290,13 @@
 | `src/css/css_modules.cp` | `src/css/css_modules.rs` | 1.5.0-B97 | 修改 | 1.188x | standalone (零JSC) |
 | `src/css/declaration.cp` | `src/css/declaration.rs` | 1.5.0-B97 | 修改 | 1.002x | standalone (零JSC) |
 | `src/css/error.cp` | `src/css/error.rs` | 1.5.0-B97 | 修改 | 1.070x | standalone (零JSC) |
+| `src/css/generics.cp` | `src/css/generics.rs` | 1.5.0-B98 | 修改 | 0.494x | standalone (零JSC) |
+| `src/css/media_query.cp` | `src/css/media_query.rs` | 1.5.0-B98 | 修改 | 1.003x | standalone (零JSC) |
+| `src/css/printer.cp` | `src/css/printer.rs` | 1.5.0-B98 | 修改 | 0.845x | standalone (零JSC) |
+| `src/css/properties/animation.cp` | `src/css/properties/animation.rs` | 1.5.0-B98 | 修改 | 1.252x | standalone (零JSC) |
+| `src/css/properties/border_radius.cp` | `src/css/properties/border_radius.rs` | 1.5.0-B98 | 修改 | 0.603x | standalone (零JSC) |
+| `src/css/properties/box_shadow.cp` | `src/css/properties/box_shadow.rs` | 1.5.0-B98 | 修改 | 0.957x | standalone (零JSC) |
+| `src/css/properties/size.cp` | `src/css/properties/size.rs` | 1.5.0-B98 | 修改 | 0.758x | standalone (零JSC) |
+| `src/css/properties/transform.cp` | `src/css/properties/transform.rs` | 1.5.0-B98 | 修改 | 1.284x | standalone (零JSC) |
+| `src/css/properties/transition.cp` | `src/css/properties/transition.rs` | 1.5.0-B98 | 修改 | 0.693x | standalone (零JSC) |
+| `src/css/properties/ui.cp` | `src/css/properties/ui.rs` | 1.5.0-B98 | 修改 | 1.419x | standalone (零JSC) |

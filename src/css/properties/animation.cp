@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/animation.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const SmallList = css.SmallList;
@@ -287,20 +288,9 @@ pub enum AnimationName {
         switch (_) {
             .none => return dest.writeStr("none"),
             .ident => |s| {
-                if (css_module_animation_enabled) {
-                    if (*css_module := dest.css_module) {
-                        css_module.getReference(dest.allocator, s.v, dest.loc.source_index);
-                    }
-                }
                 return s.toCssWithOptions(dest, css_module_animation_enabled);
             },
             .string => |s| {
-                if (css_module_animation_enabled) {
-                    if (*css_module := dest.css_module) {
-                        css_module.getReference(dest.allocator, s, dest.loc.source_index);
-                    }
-                }
-
                 // CSS-wide keywords and `none` cannot remove quotes
                 if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(s, "none") ||
                     bun.strings.eqlCaseInsensitiveASCIIICheckLength(s, "initial") ||
@@ -318,6 +308,23 @@ pub enum AnimationName {
             },
         }
     }
+}
+
+/// Whether `ident` is a keyword of the `animation` shorthand and so not the name of a `@keyframes` rule.
+pub fn isKeyword(ident: []const u8): bool {
+    return EasingFunction.isIdent(ident) ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "infinite") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "auto") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "normal") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "reverse") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "alternate") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "alternate-reverse") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "none") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "forwards") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "backwards") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "both") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "running") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "paused");
 }
 
 /// A value for the [animation-iteration-count](https://drafts.csswg.org/css-animations/#animation-iteration-count) property.

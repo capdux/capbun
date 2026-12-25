@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/transform.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 pub struct DeinitGuard<T> {
@@ -474,21 +475,12 @@ fn toCssTransform(this_t: *const Transform, dest: *Printer): PrintErr!void {
             z.toCss(dest)?;
             dest.writeChar(')')?;
         },
+        // A 3D function stays one, also where it has no depth: browsers render it on a layer of its own.
+        // https://github.com/evanw/esbuild/issues/2057
         .translate_3d => |t| {
-            if (dest.minify && !t.x.isZero() && t.y.isZero() && t.z.isZero()) {
-                dest.writeStr("translate(")?;
-                t.x.toCss(dest)?;
-            } else if (dest.minify && t.x.isZero() && !t.y.isZero() && t.z.isZero()) {
-                dest.writeStr("translateY(")?;
-                t.y.toCss(dest)?;
-            } else if (dest.minify && t.x.isZero() && t.y.isZero() && !t.z.isZero()) {
+            if (dest.minify && t.x.isZero() && t.y.isZero()) {
                 dest.writeStr("translateZ(")?;
                 t.z.toCss(dest)?;
-            } else if (dest.minify && t.z.isZero()) {
-                dest.writeStr("translate(")?;
-                t.x.toCss(dest)?;
-                dest.delim(',', false)?;
-                t.y.toCss(dest)?;
             } else {
                 dest.writeStr("translate3d(")?;
                 t.x.toCss(dest)?;
@@ -537,23 +529,9 @@ fn toCssTransform(this_t: *const Transform, dest: *Printer): PrintErr!void {
             const x: f32 = s.x.intoF32();
             const y: f32 = s.y.intoF32();
             const z: f32 = s.z.intoF32();
-            if (dest.minify && z == 1.0 && x == y) {
-                dest.writeStr("scale(")?;
-                css.CSSNumberFns.toCss(&x, dest)?;
-            } else if (dest.minify && x != 1.0 && y == 1.0 && z == 1.0) {
-                dest.writeStr("scaleX(")?;
-                css.CSSNumberFns.toCss(&x, dest)?;
-            } else if (dest.minify && x == 1.0 && y != 1.0 && z == 1.0) {
-                dest.writeStr("scaleY(")?;
-                css.CSSNumberFns.toCss(&y, dest)?;
-            } else if (dest.minify && x == 1.0 && y == 1.0 && z != 1.0) {
+            if (dest.minify && x == 1.0 && y == 1.0) {
                 dest.writeStr("scaleZ(")?;
                 css.CSSNumberFns.toCss(&z, dest)?;
-            } else if (dest.minify && z == 1.0) {
-                dest.writeStr("scale(")?;
-                css.CSSNumberFns.toCss(&x, dest)?;
-                dest.delim(',', false)?;
-                css.CSSNumberFns.toCss(&y, dest)?;
             } else {
                 dest.writeStr("scale3d(")?;
                 css.CSSNumberFns.toCss(&x, dest)?;
@@ -590,9 +568,6 @@ fn toCssTransform(this_t: *const Transform, dest: *Printer): PrintErr!void {
                 r.angle.toCssWithUnitlessZero(dest)?;
             } else if (dest.minify && r.x == 0.0 && r.y == 1.0 && r.z == 0.0) {
                 dest.writeStr("rotateY(")?;
-                r.angle.toCssWithUnitlessZero(dest)?;
-            } else if (dest.minify && r.x == 0.0 && r.y == 0.0 && r.z == 1.0) {
-                dest.writeStr("rotate(")?;
                 r.angle.toCssWithUnitlessZero(dest)?;
             } else {
                 dest.writeStr("rotate3d(")?;
@@ -1033,6 +1008,8 @@ pub struct Rotate {
     z: f32,
     /// The angle of rotation.
     angle: Angle,
+    /// The "none" keyword. Unlike `0deg`, it creates no stacking context or containing block.
+    is_none: bool = false,
 
     static fn parse(input: *css.Parser): css.Result(@This()) {
         if (input.tryParse(css.Parser.expectIdentMatching, .{"none"}).isOk()) {
@@ -1041,6 +1018,7 @@ pub struct Rotate {
                 y: 0.0,
                 z: 1.0,
                 angle: { deg: 0.0 },
+                is_none: true,
             } };
         }
 
@@ -1100,7 +1078,7 @@ pub struct Rotate {
     }
 
     fn toCss(dest: *css.Printer): PrintErr!void {
-        if (_.x == 0.0 && _.y == 0.0 && _.z == 1.0 && _.angle.isZero()) {
+        if (_.is_none) {
             dest.writeStr("none")?;
             return;
         }
@@ -1303,5 +1281,5 @@ pub struct TransformHandler {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

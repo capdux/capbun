@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/media_query.rs | Eco: standalone
 import css from "./css_parser.zig";
 pub const Error = css.Error;
 
@@ -25,7 +26,7 @@ struct SliceFreeGuard {
 
     ~init() {
         if (_.active) {
-            _.alloc.free(_.slice);
+            unsafe { _.alloc.free(_.slice); }
         }
     }
 }
@@ -127,7 +128,7 @@ pub struct MediaList {
         src: *const bun.BabyList(bun.ImportRecord),
         dst: *bun.BabyList(bun.ImportRecord),
     ): @This() {
-        let queries = bun.handleOom(std.ArrayListUnmanaged(MediaQuery).initCapacity(allocator, _.media_queries.items.len));
+        let queries = bun.handleOom(ArrayList(MediaQuery).initCapacity(allocator, _.media_queries.items.len));
         for (q of _.media_queries.items) {
             queries.appendAssumeCapacity(q.cloneWithSrcAndDstImportRecords(allocator, src, dst));
         }
@@ -326,7 +327,9 @@ static fn _tryParseQualifierAndMediaType(i: *css.Parser): Result(struct { OptQua
     allow_or: bool = false,
     /// Whether to allow style container queries.
     allow_style: bool = false,
-    __unused: u6 = 0,
+    /// Whether we are inside a parenthesized media condition.
+    in_parens: bool = false,
+    __unused: u5 = 0,
 }
 
 pub fn toCssWithParensIfNeeded(
@@ -520,7 +523,7 @@ pub enum MediaCondition {
             .feature => |*f| MediaCondition{ .feature = f.cloneWithSrcAndDstImportRecords(allocator, src, dst) },
             .not => |c| MediaCondition{ .not = bun.create(allocator, MediaCondition, c.cloneWithSrcAndDstImportRecords(allocator, src, dst)) },
             .operation => |op| brk: {
-                let conds = bun.handleOom(std.ArrayListUnmanaged(MediaCondition).initCapacity(allocator, op.conditions.items.len));
+                let conds = bun.handleOom(ArrayList(MediaCondition).initCapacity(allocator, op.conditions.items.len));
                 for (c of op.conditions.items) {
                     conds.appendAssumeCapacity(c.cloneWithSrcAndDstImportRecords(allocator, src, dst));
                 }
@@ -693,8 +696,12 @@ fn parseParenBlock(
     input: *css.Parser,
     flags: QueryConditionFlags,
 ): Result(QueryCondition) {
+    // `( <media-condition> )` allows `or` even after a media type: `screen and ((a) or (b))`.
+    let inner_flags = flags;
+    inner_flags.allow_or = true;
+    inner_flags.in_parens = true;
     let closure: ParenBlockClosure<QueryCondition> = {
-        flags: flags,
+        flags: inner_flags,
     };
     return input.parseNestedBlock(QueryCondition, &closure, @TypeOf(closure).parseNestedBlockFn);
 }
@@ -1225,23 +1232,20 @@ pub fn QueryFeature(comptime FeatureId: type): type {
     };
 }
 
-/// Consumes an operation or a colon, or returns an error.
-fn consumeOperationOrColon(input: *css.Parser, allow_colon: bool): Result(MediaFeatureComparison?) {
+/// Consumes `<`, `<=`, `>`, `>=` or `=`, or returns an error.
+fn consumeOperation(input: *css.Parser): Result(MediaFeatureComparison) {
     const location = input.currentSourceLocation();
-    const first_delim = first_delim: {
-        const loc = input.currentSourceLocation();
-        const next_token = switch (input.next()) {
-            .err => |e| return { err: e },
-            .result => |v| v,
-        };
-        switch (next_token.*) {
-            .colon => {
-                if (allow_colon) return { result: null };
-            },
-            .delim => |oper| break :first_delim oper,
-            else => {},
-        }
-        return { err: loc.newUnexpectedTokenError(next_token.*) };
+    const token = switch (input.next()) {
+        .err => |e| return { err: e },
+        .result => |v| v.*,
+    };
+    return finishOperation(input, location, token);
+}
+
+fn finishOperation(input: *css.Parser, location: css.SourceLocation, token: css.Token): Result(MediaFeatureComparison) {
+    const first_delim = switch (token) {
+        .delim => |oper| oper,
+        else => return { err: location.newUnexpectedTokenError(token) },
     };
 
     switch (first_delim) {
@@ -1260,6 +1264,23 @@ fn consumeOperationOrColon(input: *css.Parser, allow_colon: bool): Result(MediaF
         },
         else => return { err: location.newUnexpectedTokenError({ delim: first_delim }) },
     }
+}
+
+/// Consumes an operation or a colon, or returns an error.
+fn consumeOperationOrColon(input: *css.Parser, allow_colon: bool): Result(MediaFeatureComparison?) {
+    const location = input.currentSourceLocation();
+    const token = switch (input.next()) {
+        .err => |e| return { err: e },
+        .result => |v| v.*,
+    };
+    if (allow_colon && token == .colon) {
+        return { result: null };
+    }
+    const Res = Result(MediaFeatureComparison?);
+    return switch (finishOperation(input, location, token)) {
+        .err => |e| Res{ err: e },
+        .result => |v| Res{ result: v },
+    };
 }
 
 pub enum MediaFeatureComparison: u8 {
@@ -1711,5 +1732,5 @@ fn writeMinMax(
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

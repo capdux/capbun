@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/transition.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const SmallList = css.SmallList;
@@ -116,6 +117,8 @@ pub struct TransitionHandler {
     delays: TransitionDelays? = null,
     timing_functions: TransitionTimingFunctions? = null,
     has_any: bool = false,
+    /// `flush` writes `transition` only if the rule did: it also resets `transition-behavior`.
+    has_shorthand: bool = false,
 
     fn handleProperty(*_, prop: *const Property, dest: *css.DeclarationList, context: *css.PropertyHandlerContext): bool {
         switch (prop.*) {
@@ -164,6 +167,7 @@ pub struct TransitionHandler {
                 _.property(dest, context, Feature.transition_duration, "durations", &durs_list, vp);
                 _.property(dest, context, Feature.transition_delay, "delays", &delays_list, vp);
                 _.property(dest, context, Feature.transition_timing_function, "timing_functions", &tf_list, vp);
+                _.has_shorthand = true;
             },
             .unparsed => |*x| {
                 if (isTransitionProperty(&x.property_id)) {
@@ -175,6 +179,13 @@ pub struct TransitionHandler {
                 } else {
                     return false;
                 }
+            },
+            .custom => |*x| {
+                // `transition` resets it, so it stays behind a buffered `transition`.
+                if (x.name == .unknown && bun.strings.eqlCaseInsensitiveASCII(x.name.unknown, "transition-behavior", true)) {
+                    _.flush(dest, context);
+                }
+                return false;
             },
             else => return false,
         }
@@ -220,7 +231,9 @@ pub struct TransitionHandler {
 
     fn flush(*_, dest: *css.DeclarationList, context: *css.PropertyHandlerContext) {
         if (!_.has_any) return;
+        const has_shorthand = _.has_shorthand;
         _.has_any = false;
+        _.has_shorthand = false;
 
         let _properties: TransitionProperties? = bun.take(&_.properties);
         let _durations: TransitionDurations? = bun.take(&_.durations);
@@ -253,7 +266,15 @@ pub struct TransitionHandler {
                 ),
                 timing_prefixes.*,
             );
-            if (!intersection.isEmpty()) {
+            // Only `transition` gives the prefixed copy the targets add its own times.
+            let adds_copy = false;
+            for (p of properties.slice()) {
+                if (@popCount(p.prefix().asBits()) > 1) {
+                    adds_copy = true;
+                    break;
+                }
+            }
+            if ((has_shorthand || adds_copy) && !intersection.isEmpty()) {
                 const transitions = getTransitions(context, properties, durations, delays, timing_functions);
 
                 if (rtl_properties != null) {
@@ -384,6 +405,7 @@ pub struct TransitionHandler {
         _.delays = null;
         _.timing_functions = null;
         _.has_any = false;
+        _.has_shorthand = false;
     }
 }
 
@@ -553,8 +575,8 @@ pub union(enum) ViewTransitionName {
         return switch (_) { .none => dest.writeStr("none"), .auto => dest.writeStr("auto"), .@"match-element" => dest.writeStr("match-element"), .custom => |c| c.toCss(dest) };
     }
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool { return css.implementEql(@This(), lhs, rhs); }
-    fn deepClone(allocator: Allocator): @This() { return css.implementDeepClone(@This(), &_, allocator); }
-    fn hash(hasher: *std.hash.Wyhash) { return css.implementHash(@This(), &_, hasher); }
+    fn deepClone(allocator: Allocator): @This() { const s = _; return css.implementDeepClone(@This(), &s, allocator); }
+    fn hash(hasher: *std.hash.Wyhash) { const s = _; return css.implementHash(@This(), &s, hasher); }
 }
 
 pub union(enum) ViewTransitionGroup {
@@ -569,8 +591,8 @@ pub union(enum) ViewTransitionGroup {
         return switch (_) { .normal => dest.writeStr("normal"), .contain => dest.writeStr("contain"), .nearest => dest.writeStr("nearest"), .custom => |c| c.toCss(dest) };
     }
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool { return css.implementEql(@This(), lhs, rhs); }
-    fn deepClone(allocator: Allocator): @This() { return css.implementDeepClone(@This(), &_, allocator); }
-    fn hash(hasher: *std.hash.Wyhash) { return css.implementHash(@This(), &_, hasher); }
+    fn deepClone(allocator: Allocator): @This() { const s = _; return css.implementDeepClone(@This(), &s, allocator); }
+    fn hash(hasher: *std.hash.Wyhash) { const s = _; return css.implementHash(@This(), &s, hasher); }
 }
 
 import bun from "bun";

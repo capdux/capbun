@@ -3433,6 +3433,9 @@
 ## [2026-12-26] Phase 2 Batch 97（10 个 Layer 2 修改文件 `M`，1.604x，**100% 闭合整个 `sql_jsc`（21/21）** + `css` 4 项，`--strict-raii` 全绿，累计 **972 文件**！）
 - 增量同步 `src/sql_jsc/postgres/{PostgresRequest,PostgresSQLConnection,PostgresSQLContext,PostgresSQLQuery,PostgresSQLStatement,types/date}.{cp,zig}` 与 `src/css/{context,css_modules,declaration,error}.{cp,zig}`（4 `standalone` + 6 `bun-only`，RS 4,341 → CP 6,961）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 98（10 个 Layer 2 `css` 核心与属性修改文件 `M`，0.866x，`--strict-raii` 10/10 全绿，累计 **982 文件**！）
+- 增量同步 `src/css/{generics,media_query,printer}.{cp,zig}` 与 `src/css/properties/{animation,border_radius,box_shadow,size,transform,transition,ui}.{cp,zig}`（10 文件全 `standalone`，RS 8,245 → CP 7,140）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

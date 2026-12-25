@@ -2107,7 +2107,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `2,331 RS -> 2,954 CP (1.267x)`；累计 **962/962 文件**全绿（已推送 `deaa375d1fc`）！
 - **[2026-12-26 04:35] Phase 2 Batch 97（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/sql_jsc/`（21/21）** + `src/css/` 前 4 项，累计 **972 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/sql_jsc/postgres/{PostgresRequest,PostgresSQLConnection,PostgresSQLContext,PostgresSQLQuery,PostgresSQLStatement,types/date}.cp`（6）与 `src/css/{context,css_modules,declaration,error}.cp`（4）共 10 个修改文件（4 `standalone` + 6 `bun-only`），吸收 `PostgresSQLConnection` `freeSensitive` SCRAM 清零（清零 35 处 `raw_alloc`）、`CopyStream`/`MAX_STATEMENTS`、`StagedDeclarations`/`is_global_by_default`/`input_too_large` 并清零全部历史违例。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,341 RS -> 6,961 CP (1.604x)`；累计 **972/972 文件**全绿（Phase 2 已推进 211/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,341 RS -> 6,961 CP (1.604x)`；累计 **972/972 文件**全绿（已推送 `381a2692627`）！
+- **[2026-12-26 04:40] Phase 2 Batch 98（10 个 Layer 2 `src/css/` 修改文件 `M`，累计 **982 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/css/{generics,media_query,printer}.cp`（3）与 `src/css/properties/{animation,border_radius,box_shadow,size,transform,transition,ui}.cp`（7）共 10 个纯零 JSC `standalone` 修改文件，吸收 `media_query` `in_parens`、`printer` `line_limit`/`printNewlinePast`、`border_radius` 前缀合并修复、`transform` 3D 保层修复、`transition` `has_shorthand` 与 `ColorScheme.dark_first`，并清零全部历史违例。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `8,245 RS -> 7,140 CP (0.866x)`；累计 **982/982 文件**全绿（Phase 2 已推进 221/683）！
 
 
 

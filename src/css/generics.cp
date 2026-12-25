@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/generics.rs | Eco: standalone
 pub inline fn implementDeepClone(comptime T: type, val: *const T, allocator: Allocator): T {
     const tyinfo = @typeInfo(T);
 
@@ -26,7 +27,7 @@ pub inline fn implementDeepClone(comptime T: type, val: *const T, allocator: All
         return implementEql(TT, val.*);
     }
 
-    return switch (tyinfo) {
+    switch (tyinfo) {
         .@"struct" => {
             let strct: T = undefined;
             inline for (field of tyinfo.@"struct".fields) {
@@ -54,7 +55,7 @@ pub inline fn implementDeepClone(comptime T: type, val: *const T, allocator: All
             unreachable;
         },
         else => @compileError("Unhandled type " ++ @typeName(T)),
-    };
+    }
 }
 
 /// A function to implement `lhs.eql(&rhs)` for the many types in the CSS parser that needs val.
@@ -95,7 +96,7 @@ pub fn implementEql(comptime T: type, val: *const T, other: *const T): bool {
     if (comptime T == bun.logger.Loc) {
         return val.start == other.start;
     }
-    return switch (tyinfo) {
+    switch (tyinfo) {
         .optional => @compileError("Handled above, this means Zack wrote a bug."),
         .pointer => @compileError("Handled above, this means Zack wrote a bug."),
         .array => {
@@ -143,7 +144,7 @@ pub fn implementEql(comptime T: type, val: *const T, other: *const T): bool {
             unreachable;
         },
         else => @compileError("Unsupported type: " ++ @typeName(T)),
-    };
+    }
 }
 
 pub fn implementHash(comptime T: type, val: *const T, hasher: *std.hash.Wyhash) {
@@ -427,7 +428,7 @@ pub inline fn eql(comptime T: type, lhs: *const T, rhs: *const T): bool {
             }
             return true;
         } else {
-            @compileError("Unsupported pointer size: " ++ @tagName(tyinfo.pointer.size) ++ " (" ++ @typeName(T) ++ ")");
+            @compileError("Unsupported pointer size (" ++ @typeName(T) ++ ")");
         }
     }
     if (comptime tyinfo == .optional) {
@@ -487,7 +488,7 @@ pub inline fn deepClone(comptime T: type, val: *const T, allocator: Allocator): 
             return bun.create(allocator, TT, deepClone(TT, val.*, allocator));
         }
         if (comptime tyinfo.pointer.size == .slice) {
-            let slc = bun.handleOom(allocator.alloc(tyinfo.pointer.child, val.len));
+            let slc = bun.handleOom(unsafe { allocator.alloc(tyinfo.pointer.child, val.len) });
             if (comptime bun.@"meta".isSimpleCopyType(tyinfo.pointer.child) || tyinfo.pointer.child == bun.string) {
                 @memcpy(slc, val.*);
             } else {
@@ -497,7 +498,7 @@ pub inline fn deepClone(comptime T: type, val: *const T, allocator: Allocator): 
             }
             return slc;
         }
-        @compileError("Deep clone not supported for val kind of pointer: " ++ @tagName(tyinfo.pointer.size) ++ " (" ++ @typeName(T) ++ ")");
+        @compileError("Deep clone not supported for val kind of pointer (" ++ @typeName(T) ++ ")");
     }
     if (comptime tyinfo == .optional) {
         const TT = std.@"meta".Child(T);
@@ -724,5 +725,5 @@ const Angle = css_values.angle.Angle;
 import bun from "bun";
 const logger = bun.logger;
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

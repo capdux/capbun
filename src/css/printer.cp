@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/printer.rs | Eco: standalone
 import css from "./css_parser.zig";
 import css_values from "./values/values.zig";
 const DashedIdent = css_values.ident.DashedIdent;
@@ -12,7 +13,7 @@ struct SliceFreeGuard {
 
     ~init() {
         if (_.active) {
-            _.alloc.free(_.slice);
+            unsafe { _.alloc.free(_.slice); }
         }
     }
 }
@@ -73,6 +74,12 @@ pub struct PrinterOptions {
     /// from JavaScript. Useful for polyfills, for example.
     pseudo_classes: PseudoClasses? = null,
     public_path: []const u8 = "",
+    /// The indent of the output, for text that goes inside a block.
+    indent: u32 = 0,
+    /// Minified lines are broken after this many bytes. 0 for no limit.
+    line_limit: u32 = 0,
+    /// Fill in `ToCssResult.mappings`.
+    add_source_mappings: bool = false,
 
     static fn default(): PrinterOptions {
         return {
@@ -111,6 +118,15 @@ struct PseudoClasses {
 pub const Targets = css.targets.Targets;
 
 pub const Features = css.targets.Features;
+
+/// Where a rule came from. Declarations do not keep their location.
+pub struct Mapping {
+    generated_offset: usize,
+    /// 0-based
+    original_line: u32,
+    /// 0-based count of UTF-16 code units
+    original_column: u32,
+}
 
 pub struct ImportInfo {
     import_records: *const bun.BabyList(bun.ImportRecord),
@@ -152,11 +168,17 @@ pub struct Printer {
     indent_amt: u32 = 0,
     line: u32 = 0,
     col: u32 = 0,
+    line_limit: u32 = 0,
     minify: bool,
     targets: Targets,
     vendor_prefix: css.VendorPrefix = {},
     in_non_final_prefix_pass: bool = false,
+    skip_prefixed_nested_rules: bool = false,
+    /// The last thing printed is a nested declaration with no `;` yet.
+    pending_semicolon: bool = false,
     in_calc: bool = false,
+    /// In the `<scope-end>` or the block of an `@scope` rule.
+    in_scope_rule: bool = false,
     css_module: css.CssModule? = null,
     dependencies: ArrayList(css.Dependency)? = null,
     remove_imports: bool,
@@ -305,6 +327,8 @@ pub struct Printer {
         return {
             sources: null,
             dest: dest,
+            indent_amt: options.indent,
+            line_limit: options.line_limit,
             minify: options.minify,
             targets: options.targets,
             dependencies: if (options.analyze_dependencies != null) .empty else null,
@@ -439,7 +463,7 @@ pub struct Printer {
     }
 
     static fn replaceDots(allocator: Allocator, s: []const u8): []const u8 {
-        let str = bun.handleOom(allocator.dupe(u8, s));
+        let str = bun.handleOom(unsafe { allocator.dupe(u8, s) });
         std.mem.replaceScalar(u8, str[0..], '.', '-');
         return str;
     }
@@ -533,14 +557,20 @@ pub struct Printer {
     }
 
     /// Writes a newline character followed by indentation.
-    /// If the `minify` option is enabled, then nothing is printed.
+    /// If the `minify` option is enabled, breaks lines past `line_limit` if set.
     fn newline(*_): PrintErr!void {
         if (_.minify) {
-            return;
+            return _.printNewlinePast(_.line_limit);
         }
 
         _.writeChar('\n')?;
         return _.writeIndent();
+    }
+
+    fn printNewlinePast(*_, limit: u32): PrintErr!void {
+        if (_.minify && _.line_limit > 0 && _.col >= limit) {
+            _.writeChar('\n')?;
+        }
     }
 
     fn writeScratchbuf(*_, start: usize, end: usize): PrintErr!void {
@@ -555,6 +585,9 @@ pub struct Printer {
             _.whitespace()?;
         }
         _.writeChar(delim_)?;
+        if (delim_ == ',') {
+            _.printNewlinePast(_.line_limit)?;
+        }
         return _.whitespace();
     }
 
@@ -648,5 +681,5 @@ const INDENTS: []const []const u8 = indents: {
 import bun from "bun";
 import sourcemap from "./sourcemap.zig";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

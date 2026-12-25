@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/ui.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const SmallList = css.SmallList;
@@ -17,41 +18,50 @@ const Url = css.css_values.url.Url;
     dark: bool = false,
     /// Forbids the user agent from overriding the color scheme for the element.
     only: bool = false,
-    __unused: u5 = 0,
+    /// `dark light`: the order is the author's preference.
+    dark_first: bool = false,
+    __unused: u4 = 0,
 
     static fn eql(a: ColorScheme, b: ColorScheme): bool {
         return a == b;
     }
 
-    const Map = bun.ComptimeEnumMap(enum { normal, only, light, dark });
+    static fn eatIdent(input: *css.Parser, keyword: []const u8): bool {
+        return input.tryParse(css.Parser.expectIdentMatching, .{keyword}).isOk();
+    }
 
     static fn parse(input: *css.Parser): css.Result(ColorScheme) {
         let res = ColorScheme{};
-        const ident_res = input.expectIdent();
-        if (ident_res == .err) return { err: ident_res.err };
-        const ident = ident_res.result;
 
-        if (value := Map.get(ident)) switch (value) {
-            .normal => return { result: res },
-            .only => res.only = true,
-            .light => res.light = true,
-            .dark => res.dark = true,
-        };
+        if (eatIdent(input, "normal")) {
+            return { result: res };
+        }
 
-        while (i := input.tryParse(css.Parser.expectIdent, {}).asValue()) {
-            if (value := Map.get(i)) switch (value) {
-                .normal => return { err: input.newCustomError(css.ParserError.invalid_value) },
-                .only => {
-                    // Only must be at the start or the end, not in the middle
-                    if (res.only) {
-                        return { err: input.newCustomError(css.ParserError.invalid_value) };
-                    }
-                    res.only = true;
-                    return { result: res };
-                },
-                .light => res.light = true,
-                .dark => res.dark = true,
-            };
+        if (eatIdent(input, "only")) {
+            res.only = true;
+        }
+
+        while (true) {
+            if (eatIdent(input, "light")) {
+                if (res.dark && !res.light) {
+                    res.dark_first = true;
+                }
+                res.light = true;
+            } else if (eatIdent(input, "dark")) {
+                res.dark = true;
+            } else {
+                // Any other ident stays in the input, so the value is kept as written.
+                break;
+            }
+        }
+
+        // Only is allowed at the start or the end.
+        if (!res.only && eatIdent(input, "only")) {
+            res.only = true;
+        }
+
+        if (!res.light && !res.dark) {
+            return { err: input.newCustomError(css.ParserError.invalid_value) };
         }
 
         return { result: res };
@@ -63,14 +73,19 @@ const Url = css.css_values.url.Url;
             return dest.writeStr("normal");
         }
 
+        const dark_first = _.dark_first;
+        if (dark_first) {
+            dest.writeStr("dark ")?;
+        }
+
         if (_.light) {
             dest.writeStr("light")?;
-            if (_.dark) {
+            if (_.dark && !dark_first) {
                 dest.writeChar(' ')?;
             }
         }
 
-        if (_.dark) {
+        if (_.dark && !dark_first) {
             dest.writeStr("dark")?;
         }
 
@@ -155,7 +170,7 @@ pub struct ColorSchemeHandler {
         switch (property.*) {
             .@"color-scheme" *color_scheme_ => {
                 const color_scheme: *const ColorScheme = color_scheme_;
-                if (!context.targets.isCompatible(css.compat.Feature.light_dark)) {
+                if (context.targets.shouldCompileSame(css.compat.Feature.light_dark)) {
                     if (color_scheme.light) {
                         dest.append(
                             context.allocator,
@@ -208,5 +223,5 @@ fn defineVar(allocator: Allocator, name: []const u8, value: css.Token): css.Prop
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

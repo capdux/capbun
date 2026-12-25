@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/box_shadow.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const SmallList = css.SmallList;
@@ -119,7 +120,8 @@ pub struct BoxShadow {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -146,8 +148,12 @@ pub struct BoxShadowHandler {
             .@"box-shadow" => |*b| {
                 const box_shadows: *const SmallList(BoxShadow, 1) = &b.*[0];
                 const prefix: VendorPrefix = b.*[1];
-                if (_.box_shadows != null && context.targets.browsers != null && !box_shadows.isCompatible(context.targets.browsers.?)) {
-                    _.flush(dest, context);
+                if (_.box_shadows != null) {
+                    if (browsers := context.targets.browsers) {
+                        if (!box_shadows.isCompatible(browsers)) {
+                            _.flush(dest, context);
+                        }
+                    }
                 }
 
                 if (_.box_shadows != null) {
@@ -176,7 +182,7 @@ pub struct BoxShadowHandler {
                     _.flush(dest, context);
 
                     let unparsed = unp.deepClone(context.allocator);
-                    context.addUnparsedFallbacks(&unparsed);
+                    context.addUnparsedFallbacksAt(&unparsed, dest.items.len);
                     bun.handleOom(dest.append(context.allocator, { unparsed: unparsed }));
                     _.flushed = true;
                 } else return false;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/border_radius.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -265,8 +266,12 @@ pub struct BorderRadiusHandler {
             }
         }
 
-        if (@field(_, prop) != null && ctx.targets.browsers != null && !css.generic.isCompatible(Size2D(LengthPercentage), val, ctx.targets.browsers.?)) {
-            _.flush(d, ctx);
+        if (@field(_, prop) != null) {
+            if (browsers := ctx.targets.browsers) {
+                if (!css.generic.isCompatible(Size2D(LengthPercentage), val, browsers)) {
+                    _.flush(d, ctx);
+                }
+            }
         }
     }
 
@@ -279,7 +284,8 @@ pub struct BorderRadiusHandler {
 
         // Otherwise, update the value and add the prefix.
         if (*existing := @field(_, prop)) {
-            existing = .{ val.deepClone(ctx.allocator), vp };
+            existing[0] = val.deepClone(ctx.allocator);
+            bun.bits.insert(VendorPrefix, &existing[1], vp);
         } else {
             @field(_, prop) = .{ val.deepClone(ctx.allocator), vp };
             _.has_any = true;

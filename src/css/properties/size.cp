@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/size.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -163,8 +164,16 @@ pub union(enum) Size {
 
     pub const isCompatible = isCompatibleSize;
 
+    fn hasVendorPrefix(): bool {
+        return switch (_) {
+            .stretch, .min_content, .max_content, .fit_content => |vp| vp != css.VendorPrefix{ .none = true },
+            else => false,
+        };
+    }
+
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -325,8 +334,16 @@ pub union(enum) MaxSize {
         };
     }
 
+    fn hasVendorPrefix(): bool {
+        return switch (_) {
+            .stretch, .min_content, .max_content, .fit_content => |vp| vp != css.VendorPrefix{ .none = true },
+            else => false,
+        };
+    }
+
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -454,6 +471,7 @@ pub struct SizeHandler {
             .unparsed => |*unparsed| {
                 switch (unparsed.property_id) {
                     .width, .height, .@"min-width", .@"max-width", .@"min-height", .@"max-height" => {
+                        _.flush(dest, context);
                         bun.bits.insert(SizeProperty, &_.flushed_properties, SizeProperty.tryFromPropertyIdTag(std.meta.activeTag(unparsed.property_id)).?);
                         dest.append(context.allocator, property.deepClone(context.allocator)) catch unreachable;
                     },
@@ -473,6 +491,7 @@ pub struct SizeHandler {
     }
 
     inline fn logicalUnparsedHelper(*_, property: *const Property, unparsed: *const UnparsedProperty, comptime physical: PropertyIdTag, logical_supported: bool, dest: *css.DeclarationList, context: *css.PropertyHandlerContext) {
+        _.flush(dest, context);
         if (logical_supported) {
             bun.bits.insert(SizeProperty, &_.flushed_properties, SizeProperty.tryFromPropertyIdTag(std.meta.activeTag(unparsed.property_id)).?);
             bun.handleOom(dest.append(context.allocator, property.deepClone(context.allocator)));
@@ -500,7 +519,18 @@ pub struct SizeHandler {
         // or if the value contains syntax that isn't supported across all targets,
         // preserve the previous value as a fallback.
 
-        if (@field(PropertyCategory, @tagName(category)) != _.category || (@field(_, property) != null && context.targets.browsers != null && !value.isCompatible(context.targets.browsers.?))) {
+        let needs_flush = @field(PropertyCategory, @tagName(category)) != _.category;
+        if (!needs_flush) {
+            if (held := @field(_, property)) {
+                if (browsers := context.targets.browsers) {
+                    needs_flush = !value.isCompatible(browsers);
+                } else {
+                    // Only targets can tell which prefixed keyword is not needed.
+                    needs_flush = held.hasVendorPrefix() || value.hasVendorPrefix();
+                }
+            }
+        }
+        if (needs_flush) {
             _.flush(dest, context);
         }
 
@@ -571,17 +601,25 @@ pub struct SizeHandler {
     ) {
         if (val := bun.take(&@field(_, field))) {
             switch (val) {
-                .stretch => |vp| if (vp == css.VendorPrefix{ .none = true }) {
-                    _.flushPrefixHelper(property, SizeType, .stretch, dest, context);
+                .stretch => |vp| {
+                    if (vp == css.VendorPrefix{ .none = true }) {
+                        _.flushPrefixHelper(property, SizeType, .stretch, dest, context);
+                    }
                 },
-                .min_content => |vp| if (vp == css.VendorPrefix{ .none = true }) {
-                    _.flushPrefixHelper(property, SizeType, .min_content, dest, context);
+                .min_content => |vp| {
+                    if (vp == css.VendorPrefix{ .none = true }) {
+                        _.flushPrefixHelper(property, SizeType, .min_content, dest, context);
+                    }
                 },
-                .max_content => |vp| if (vp == css.VendorPrefix{ .none = true }) {
-                    _.flushPrefixHelper(property, SizeType, .max_content, dest, context);
+                .max_content => |vp| {
+                    if (vp == css.VendorPrefix{ .none = true }) {
+                        _.flushPrefixHelper(property, SizeType, .max_content, dest, context);
+                    }
                 },
-                .fit_content => |vp| if (vp == css.VendorPrefix{ .none = true }) {
-                    _.flushPrefixHelper(property, SizeType, .fit_content, dest, context);
+                .fit_content => |vp| {
+                    if (vp == css.VendorPrefix{ .none = true }) {
+                        _.flushPrefixHelper(property, SizeType, .fit_content, dest, context);
+                    }
                 },
                 else => {},
             }
