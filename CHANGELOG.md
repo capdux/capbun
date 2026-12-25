@@ -3675,3 +3675,5 @@
 - **Phase 3 Batch 184** (`src/aot/lower/` 10 根文件，累计 1,839): 新增 `captures`, `parameters`, `exception`, `decorators`, `known_function`, `said_types`, `yield_star`, `object`, `template`, `function_types` 的 `.cp`/`.zig`（RS 834L -> CP 956L，1.146x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 185** (`src/aot/lower/` 10 根文件，累计 1,849): 新增 `generator`, `module`, `types`, `data`, `scope`, `switch`, `expected_result`, `iteration`, `convert`, `pattern` 的 `.cp`/`.zig`（RS 2,037L -> CP 2,201L，1.081x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 186** (`src/aot/lower/` 子目录 142/142 闭环 + 8 根文件，累计 1,859): 新增 `layouts/object_types`, `module/loads`, `operator`, `mod`, `dispose`, `class`, `statement`, `layouts`, `private_names`, `self_tail_calls` 的 `.cp`/`.zig`（RS 8,571L -> CP 9,685L，1.130x，10/10 0 违例 + `ast-check` PASS）。

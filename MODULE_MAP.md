@@ -3267,3 +3267,17 @@
 | `src/aot/lower/iteration.cp` | `src/aot/lower/iteration.rs` | 新增 | `decouple` | 241 | 257 | 1.066x |
 | `src/aot/lower/convert.cp` | `src/aot/lower/convert.rs` | 新增 | `decouple` | 246 | 277 | 1.126x |
 | `src/aot/lower/pattern.cp` | `src/aot/lower/pattern.rs` | 新增 | `decouple` | 255 | 220 | 0.863x |
+
+### Phase 3 · Batch 186（`src/aot/lower/` 子目录 142/142 全部闭环 + 8 个 `lower` 中型根文件，累计 1,859 / 1,859，AOT 430 / 479 = 89.8%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/layouts/object_types.cp` | `src/aot/lower/layouts/object_types.rs` | 新增 | `decouple` | 2,312 | 2,759 | 1.193x |
+| `src/aot/lower/module/loads.cp` | `src/aot/lower/module/loads.rs` | 新增 | `decouple` | 3,548 | 3,904 | 1.100x |
+| `src/aot/lower/operator.cp` | `src/aot/lower/operator.rs` | 新增 | `decouple` | 258 | 275 | 1.066x |
+| `src/aot/lower/mod.cp` | `src/aot/lower/mod.rs` | 新增 | `decouple` | 275 | 318 | 1.156x |
+| `src/aot/lower/dispose.cp` | `src/aot/lower/dispose.rs` | 新增 | `decouple` | 316 | 373 | 1.180x |
+| `src/aot/lower/class.cp` | `src/aot/lower/class.rs` | 新增 | `decouple` | 327 | 374 | 1.144x |
+| `src/aot/lower/statement.cp` | `src/aot/lower/statement.rs` | 新增 | `decouple` | 369 | 433 | 1.173x |
+| `src/aot/lower/layouts.cp` | `src/aot/lower/layouts.rs` | 新增 | `decouple` | 382 | 447 | 1.170x |
+| `src/aot/lower/private_names.cp` | `src/aot/lower/private_names.rs` | 新增 | `decouple` | 384 | 339 | 0.883x |
+| `src/aot/lower/self_tail_calls.cp` | `src/aot/lower/self_tail_calls.rs` | 新增 | `decouple` | 400 | 463 | 1.157x |

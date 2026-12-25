@@ -2306,3 +2306,5 @@
 - **[Phase 3 · Batch 184]** 验收并提交 `src/aot/lower/` 10 个轻量根文件（RS 834L -> CP 956L，1.146x，10/10 全部在 `[1.000x, 1.200x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,839 / 1,839 PASS**（Phase 3 AOT **410 / 479 = 85.6%**）。
 
 - **[Phase 3 · Batch 185]** 验收并提交 `src/aot/lower/` 10 个中小型根文件（RS 2,037L -> CP 2,201L，1.081x，10/10 全部在 `[0.863x, 1.189x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,849 / 1,849 PASS**（Phase 3 AOT **420 / 479 = 87.7%**）。
+
+- **[Phase 3 · Batch 186]** 验收并提交 `src/aot/lower/` 子目录最后 2 个超大模块（**`aot/lower` 子目录 142/142 全部闭环**）+ 8 个 `lower` 根文件（RS 8,571L -> CP 9,685L，1.130x，10/10 全部在 `[0.883x, 1.193x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_LowerRoot4Big Migrator` 收官 `aot/lower` 最后 3 个大文件；累计 **1,859 / 1,859 PASS**（Phase 3 AOT **430 / 479 = 89.8%**）。
