@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/DiffObject.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import text_diff from "../../text_diff/mod.zig";

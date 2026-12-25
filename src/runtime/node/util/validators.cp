@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/util/validators.rs | Eco: bun-only
 pub struct DeinitGuard<T> {
     val: T,
     ~init() {
@@ -127,11 +128,11 @@ pub fn validateInt32(globalThis: *JSGlobalObject, value: JSValue, comptime name_
     if (!value.isNumber()) {
         return throwErrInvalidArgType(globalThis, name_fmt, name_args, "number", value);
     }
-    if (!value.isAnyInt()) {
+    const num = value.asNumber();
+    if (!std.math.isFinite(num) || @trunc(num) != num) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: .{ globalThis: globalThis } };
         return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be an integer. Received {f}", name_args ++ .{value.toFmt(&formatter.val)});
     }
-    const num = value.asNumber();
     const min_f: f64 = @floatFromInt(min);
     const max_f: f64 = @floatFromInt(max);
     // Use floating point comparison here to ensure values out of i32 range get caught instead of clamp/truncated.
@@ -146,18 +147,20 @@ pub fn validateUint32(globalThis: *JSGlobalObject, value: JSValue, comptime name
     if (!value.isNumber()) {
         return throwErrInvalidArgType(globalThis, name_fmt, name_args, "number", value);
     }
-    if (!value.isAnyInt()) {
+    const num = value.asNumber();
+    if (!std.math.isFinite(num) || @trunc(num) != num) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: .{ globalThis: globalThis } };
         return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be an integer. Received {f}", name_args ++ .{value.toFmt(&formatter.val)});
     }
-    const num: i64 = value.asInt52();
     const min: i64 = if (greater_than_zero) 1 else 0;
     const max: i64 = @intCast(std.math.maxInt(u32));
-    if (num < min || num > max) {
+    const min_f: f64 = @floatFromInt(min);
+    const max_f: f64 = @floatFromInt(max);
+    if (num < min_f || num > max_f) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: .{ globalThis: globalThis } };
         return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be >= {d} && <= {d}. Received {f}", name_args ++ .{ min, max, value.toFmt(&formatter.val) });
     }
-    return @truncate(@as(u63, @intCast(num)));
+    return @intFromFloat(num);
 }
 
 pub fn validateString(globalThis: *JSGlobalObject, value: JSValue, comptime name_fmt: string, name_args: anytype): bun.JSError!void {
@@ -299,7 +302,6 @@ pub fn validateStringEnum(comptime T: type, globalThis: *JSGlobalObject, value: 
     return throwErrInvalidArgTypeWithMessage(globalThis, name_fmt ++ " must be one of: {s}", name_args ++ .{values_info});
 }
 
-import std from "std";
 import bun from "bun";
 
 const JSError = bun.JSError;

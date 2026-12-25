@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/JSONCObject.rs | Eco: bun-only
 struct DeinitGuard<T> { val: T, ~init() { _.val.deinit(); } }
 struct ExitGuard<T> { val: T, ~init() { _.val.exit(); } }
 
@@ -11,7 +12,7 @@ pub fn parse(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JS
     let arena_guard = DeinitGuard<bun.ArenaAllocator>{ val: bun.ArenaAllocator.init(globalThis.allocator()) };
     const allocator = arena_guard.val.allocator();
 
-    let ast_memory_allocator = bun.handleOom(allocator.create(ast.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(ast.ASTMemoryAllocator)) };
     let ast_scope_guard = ExitGuard<ast.ASTMemoryAllocator.Scope>{ val: ast_memory_allocator.enter(allocator) };
     * = &ast_scope_guard;
 

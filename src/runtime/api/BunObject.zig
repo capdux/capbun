@@ -178,7 +178,9 @@ pub fn FreeGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.alloc.free(self.ptr);
+                {
+                    _ = self.alloc.free(self.ptr);
+                }
         }
     };
 }
@@ -538,8 +540,14 @@ pub export fn Bun__setEnvValue(globalObject: *jsc.JSGlobalObject, name: *bun.Str
             _ = &_val_g;
             var ___val_g_moved = false; _ = &___val_g_moved;
             defer if (!___val_g_moved) { ___val_g_moved = true; const __T = @TypeOf(_val_g); if (@typeInfo(__T) == .optional) { if (_val_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _val_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _val_g; _drop_val.__cp_deinit(); } };
-            const new_val = bun.handleOom(bun.default_allocator.create(jsc.RareData.RefCountedEnvValue));
-            new_val.* = jsc.RareData.RefCountedEnvValue{ .ref_count = 1, .bytes = bun.handleOom(bun.default_allocator.dupe(u8, value_slice.slice())) };
+            const new_val = (blk_u_2: {
+            break :blk_u_2 bun.handleOom(bun.default_allocator.create(jsc.RareData.RefCountedEnvValue));
+
+});
+            new_val.* = jsc.RareData.RefCountedEnvValue{ .ref_count = 1, .bytes = (blk_u_3: {
+            break :blk_u_3 bun.handleOom(bun.default_allocator.dupe(u8, value_slice.slice()));
+
+}) };
             slot.ptr.* = new_val;
             _ = bun.handleOom(vm.transpiler.env.map.put(slot.key, new_val.bytes));
     }
@@ -552,8 +560,8 @@ pub fn getEnvNames(globalObject: *jsc.JSGlobalObject, names: []ZigString) usize 
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_2 = len;
-                while (i < __end_2) : (i += 1) {
+                const __end_4 = len;
+                while (i < __end_4) : (i += 1) {
                     names[cp_cast_int(usize, i)] = ZigString.initUTF8(keys[@as(usize, @intCast(i))]);
                 }
             }
@@ -687,15 +695,17 @@ pub fn gunzipOrInflateSync(globalThis: *JSGlobalObject, buffer_value: JSValue, o
             if ((is_gzip and (compressed.len > 64))) {
                 const estimated_size: u32 = @bitCast((compressed[(compressed.len - 4)..][0..4]).*);
                 if (((estimated_size > 0) and (estimated_size < ((256 * 1024) * 1024)))) {
-                    break :brk try std.ArrayListUnmanaged(u8).initCapacity(allocator, @max(estimated_size, 64));
+                    break :brk try std.array_list.Managed(u8).initCapacity(allocator, @max(estimated_size, 64));
                 }
             }
-            break :brk try std.ArrayListUnmanaged(u8).initCapacity(allocator, (if ((compressed.len > 512)) compressed.len else 32));
+            break :brk try std.array_list.Managed(u8).initCapacity(allocator, (if ((compressed.len > 512)) compressed.len else 32));
 };
             _ = &list;
             switch (library) {
 .zlib => {
-var reader = (blk_catch_0: { break :blk_catch_0 ((zlib.ZlibReaderArrayList.initWithOptions(compressed, (&list), allocator, .{ .windowBits = opts.windowBits, .level = opts.level })) catch |e| { _ = &e; _ = list.deinit(allocator);
+var ulist = list.moveToUnmanaged();
+            _ = &ulist;
+            var reader = (blk_catch_0: { break :blk_catch_0 ((zlib.ZlibReaderArrayList.initWithOptions(compressed, (&ulist), allocator, .{ .windowBits = opts.windowBits, .level = opts.level })) catch |e| { _ = &e; _ = ulist.deinit(allocator);
             if ((e == error.InvalidArgument)) {
                 return globalThis.throw("Zlib error: Invalid argument", .{});
             }
@@ -721,19 +731,26 @@ else => false,
             var shared_snapshot: ?[]u8 = null;
             _ = &shared_snapshot;
             if ((is_shared and (compressed.len > 0))) {
-                shared_snapshot = (blk_catch_2: { break :blk_catch_2 ((allocator.dupe(u8, compressed)) catch |__ce_2| { _ = &__ce_2; _ = list.deinit(allocator);
+                shared_snapshot = (blk_u_5: {
+                break :blk_u_5 (blk_catch_2: { break :blk_catch_2 ((allocator.dupe(u8, compressed)) catch |__ce_2| { _ = &__ce_2; _ = list.deinit();
                 return globalThis.throwOutOfMemory(); }); });
+
+});
             }
             defer {
-            if (shared_snapshot) |snap| {
-                _ = &snap;
-                _ = allocator.free(snap);
+            {
+                if (shared_snapshot) |snap| {
+                    _ = &snap;
+                    {
+                        _ = allocator.free(snap);
+                    }
+                }
             }
             }
             const input = ((shared_snapshot) orelse (compressed));
             const decompressor_opt = bun.libdeflate.Decompressor.alloc();
             if ((decompressor_opt == null)) {
-                _ = list.deinit(allocator);
+                _ = list.deinit();
                 return globalThis.throwOutOfMemory();
             }
             var decompressor: *bun.libdeflate.Decompressor = decompressor_opt.?;
@@ -748,23 +765,23 @@ else => false,
                 list.items.len = result.written;
                 if ((result.status == .insufficient_space)) {
                     if ((list.capacity >= max_output)) {
-                        _ = list.deinit(allocator);
+                        _ = list.deinit();
                         return globalThis.throwOutOfMemory();
                     }
                     const new_cap = @min((list.capacity *| 2), max_output);
-                    if (list.ensureTotalCapacityPrecise(allocator, new_cap)) |_| {} else |__ce_3| { _ = &__ce_3; _ = list.deinit(allocator);
+                    if (list.ensureTotalCapacityPrecise(new_cap)) |_| {} else |__ce_3| { _ = &__ce_3; _ = list.deinit();
                     return globalThis.throwOutOfMemory(); }
                     continue;
                 }
                 if ((result.status == .success)) {
                     if ((list.items.len > max_output)) {
-                        _ = list.deinit(allocator);
+                        _ = list.deinit();
                         return globalThis.throwOutOfMemory();
                     }
                     list.items.len = result.written;
                     break;
                 }
-                _ = list.deinit(allocator);
+                _ = list.deinit();
                 return globalThis.throw("libdeflate returned an error: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(result.status)) == .pointer) result.status.* else result.status) });
             }
             var array_buffer = jsc.ArrayBuffer.fromBytes(list.items, .Uint8Array);
@@ -850,12 +867,11 @@ pub fn gzipOrDeflateSync(globalThis: *JSGlobalObject, buffer_value: JSValue, opt
             const allocator = bun.default_allocator;
             switch (library) {
 .zlib => {
-var list = try std.ArrayListUnmanaged(u8).initCapacity(allocator, (if ((compressed.len > 512)) compressed.len else 32));
+var mlist = try std.array_list.Managed(u8).initCapacity(allocator, (if ((compressed.len > 512)) compressed.len else 32));
+            _ = &mlist;
+            var list = mlist.moveToUnmanaged();
             _ = &list;
-            var reader = (blk_catch_4: { break :blk_catch_4 ((zlib.ZlibCompressorArrayList.init(compressed, (&list), allocator, .{ .windowBits = (if ((windowBits != 0)) windowBits else 15), .gzip = is_gzip, .level = ((level) orelse (6)), .memLevel = memLevel, .strategy = strategy })) catch |e| { _ = &e; var _list_g = DeinitWithAllocGuard(std.ArrayListUnmanaged(u8)){ .val = list, .alloc = allocator };
-            _ = &_list_g;
-            var ___list_g_moved = false; _ = &___list_g_moved;
-            defer if (!___list_g_moved) { ___list_g_moved = true; const __T = @TypeOf(_list_g); if (@typeInfo(__T) == .optional) { if (_list_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _list_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _list_g; _drop_val.__cp_deinit(); } };
+            var reader = (blk_catch_4: { break :blk_catch_4 ((zlib.ZlibCompressorArrayList.init(compressed, (&list), allocator, .{ .windowBits = (if ((windowBits != 0)) windowBits else 15), .gzip = is_gzip, .level = ((level) orelse (6)), .memLevel = memLevel, .strategy = strategy })) catch |e| { _ = &e; _ = list.deinit(allocator);
             if ((e == error.InvalidArgument)) {
                 return globalThis.throw("Zlib error: Invalid argument", .{});
             }
@@ -896,16 +912,23 @@ else => false,
             var shared_snapshot: ?[]u8 = null;
             _ = &shared_snapshot;
             if ((is_buffer and (compressed.len > 0))) {
-                shared_snapshot = try allocator.dupe(u8, compressed);
+                shared_snapshot = (blk_u_6: {
+                break :blk_u_6 try allocator.dupe(u8, compressed);
+
+});
             }
             defer {
-            if (shared_snapshot) |snap| {
-                _ = &snap;
-                _ = allocator.free(snap);
+            {
+                if (shared_snapshot) |snap| {
+                    _ = &snap;
+                    {
+                        _ = allocator.free(snap);
+                    }
+                }
             }
             }
             const input = ((shared_snapshot) orelse (compressed));
-            var list = try std.ArrayListUnmanaged(u8).initCapacity(allocator, compressor.maxBytesNeeded(input, encoding));
+            var list = try std.array_list.Managed(u8).initCapacity(allocator, compressor.maxBytesNeeded(input, encoding));
             _ = &list;
             while (true) {
                 const result = compressor.compress(input, list.allocatedSlice(), encoding);
@@ -914,7 +937,7 @@ else => false,
                     list.items.len = result.written;
                     break;
                 }
-                _ = list.deinit(allocator);
+                _ = list.deinit();
                 return globalThis.throw("libdeflate error: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(result.status)) == .pointer) result.status.* else result.status) });
             }
             var array_buffer = jsc.ArrayBuffer.fromBytes(list.items, .Uint8Array);
@@ -949,18 +972,26 @@ pub fn runTask(task: *jsc.WorkPoolTask) void {
             const allocator = bun.default_allocator;
             if (job.is_compress) {
                 const max_size = bun.zstd.compressBound(input.len);
-                job.output = (blk_catch_6: { break :blk_catch_6 ((allocator.alloc(u8, max_size)) catch |__ce_6| { _ = &__ce_6; job.error_message = "Out of memory";
+                job.output = (blk_u_7: {
+                break :blk_u_7 (blk_catch_6: { break :blk_catch_6 ((allocator.alloc(u8, max_size)) catch |__ce_6| { _ = &__ce_6; job.error_message = "Out of memory";
                 return; }); });
+
+});
                 job.output = (switch (bun.zstd.compress(job.output, input, job.level)) {
 .success => |size| blk: {
                 if ((size < job.output.len)) {
-                    break :blk (blk_catch_7: { break :blk_catch_7 ((allocator.realloc(job.output, size)) catch |__ce_7| { _ = &__ce_7; job.error_message = "Out of memory";
+                    break :blk (blk_u_8: {
+                    break :blk_u_8 (blk_catch_7: { break :blk_catch_7 ((allocator.realloc(job.output, size)) catch |__ce_7| { _ = &__ce_7; job.error_message = "Out of memory";
                     return; }); });
+
+});
                 }
                 break :blk job.output;
 },
 .err => |e| {
-_ = allocator.free(job.output);
+{
+                    _ = allocator.free(job.output);
+                }
                 job.output = &.{};
                 job.error_message = e;
                 return;
@@ -996,11 +1027,13 @@ pub fn runFromJS(self: *JSZstdJob) bun.JSTerminated!void {
 pub fn deinit(self: *JSZstdJob) void {
             _ = self.poll.unref(self.vm);
             _ = self.buffer.deinitAndUnprotect();
-            if ((self.copied_input.len > 0)) {
-                _ = bun.default_allocator.free(self.copied_input);
+            {
+                if ((self.copied_input.len > 0)) {
+                    _ = bun.default_allocator.free(self.copied_input);
+                }
+                _ = self.promise.deinit();
+                _ = bun.default_allocator.free(self.output);
             }
-            _ = self.promise.deinit();
-            _ = bun.default_allocator.free(self.output);
             _ = bun.destroy(self);
     }
 
@@ -1014,8 +1047,11 @@ pub fn create(vm: *jsc.VirtualMachine, globalThis: *jsc.JSGlobalObject, buffer: 
 if ((b.buffer.resizable and (!b.buffer.shared))) {
                 const src = b.slice();
                 if ((src.len > 0)) {
-                    copied_input = (blk_catch_9: { break :blk_catch_9 ((bun.default_allocator.dupe(u8, src)) catch |__ce_9| { _ = &__ce_9; _ = actual_buffer.deinitAndUnprotect();
+                    copied_input = (blk_u_9: {
+                    break :blk_u_9 (blk_catch_9: { break :blk_catch_9 ((bun.default_allocator.dupe(u8, src)) catch |__ce_9| { _ = &__ce_9; _ = actual_buffer.deinitAndUnprotect();
                     return globalThis.throwOutOfMemory(); }); });
+
+});
                 }
                 _ = actual_buffer.deinitAndUnprotect();
                 actual_buffer = jsc.Node.StringOrBuffer.empty;
@@ -1105,17 +1141,25 @@ pub fn compressSync(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) bun.
             const input = buffer.slice();
             const allocator = bun.default_allocator;
             const max_size = bun.zstd.compressBound(input.len);
-            var output = try allocator.alloc(u8, max_size);
+            var output = (blk_u_10: {
+            break :blk_u_10 try allocator.alloc(u8, max_size);
+
+});
             _ = &output;
             const compressed_size = (switch (bun.zstd.compress(output, input, level)) {
 .success => |size| size,
 .err => |e| {
-_ = allocator.free(output);
+{
+                _ = allocator.free(output);
+            }
             return globalThis.ERR(.ZSTD, "{s}", .{ e }).throw();
 },
 });
             if ((compressed_size < output.len)) {
-                output = try allocator.realloc(output, compressed_size);
+                output = (blk_u_11: {
+                break :blk_u_11 try allocator.realloc(output, compressed_size);
+
+});
             }
             return jsc.JSValue.createBuffer(globalThis, output);
     }
@@ -1316,13 +1360,16 @@ pub fn braces(global: *jsc.JSGlobalObject, brace_str: bun.String, opts: gen.Brac
         if ((expansion_count == 0)) {
             return bun.String.toJSArray(global, (&.{ brace_str }));
         }
-        var expanded_strings = try arena_g.val.allocator().alloc(std.array_list.Managed(u8), expansion_count);
+        var expanded_strings = (blk_u_12: {
+        break :blk_u_12 try arena_g.val.allocator().alloc(std.array_list.Managed(u8), expansion_count);
+
+});
         _ = &expanded_strings;
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_3 = expansion_count;
-            while (i < __end_3) : (i += 1) {
+            const __end_13 = expansion_count;
+            while (i < __end_13) : (i += 1) {
                 expanded_strings[cp_cast_int(usize, i)] = std.array_list.Managed(u8).init(arena_g.val.allocator());
             }
         }
@@ -1333,13 +1380,16 @@ pub fn braces(global: *jsc.JSGlobalObject, brace_str: bun.String, opts: gen.Brac
             return global.throwPretty("Too many braces in brace expansion", .{});
         }
         return global.throwPretty("Unexpected token while expanding braces", .{}); }
-        var out_strings = try arena_g.val.allocator().alloc(bun.String, expansion_count);
+        var out_strings = (blk_u_14: {
+        break :blk_u_14 try arena_g.val.allocator().alloc(bun.String, expansion_count);
+
+});
         _ = &out_strings;
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_4 = expansion_count;
-            while (i < __end_4) : (i += 1) {
+            const __end_15 = expansion_count;
+            while (i < __end_15) : (i += 1) {
                 out_strings[cp_cast_int(usize, i)] = bun.String.fromBytes(expanded_strings[@as(usize, @intCast(i))].items[0..]);
             }
         }
@@ -1648,23 +1698,28 @@ pub fn openInEditor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                     if ((!editor_val.isUndefinedOrNull())) {
                         var sliced = try editor_val.toSlice(globalThis, arguments_g.val.@"arena".allocator());
                         _ = &sliced;
-                        const prev_name = (if (comptime @typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (comptime @typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name);
+                        const prev_name = (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name);
                         if ((!strings.eqlLong(prev_name, sliced.slice(), true))) {
                             const prev = edit.*;
-                            (if (comptime @typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (comptime @typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name) = sliced.slice();
+                            (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name) = sliced.slice();
                             _ = edit.detectEditor(VirtualMachine.get().transpiler.env);
                             editor_choice = edit.found();
                             if ((editor_choice == null)) {
                                 edit.* = prev;
                                 return globalThis.throw("Could not find editor \"{s}\"", .{ sliced.slice() });
                             } else {
-                                const same_path = ((if (comptime @typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (comptime @typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name).ptr == edit.path.ptr);
-                                (if (comptime @typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (comptime @typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name) = bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice()));
+                                const same_path = ((if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name).ptr == edit.path.ptr);
+                                (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name) = (blk_u_18: {
+                                break :blk_u_18 bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice()));
+
+});
                                 if (same_path) {
-                                    edit.path = (if (comptime @typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (comptime @typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name);
+                                    edit.path = (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name);
                                 }
-                                if (((if (comptime @typeInfo(@TypeOf(prev)) == .@"enum" or @typeInfo(@TypeOf(prev)) == .@"union") @tagName(prev) else if (comptime @typeInfo(@TypeOf(prev)) == .pointer and @typeInfo(@TypeOf(prev)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"union")) @tagName(prev.*) else prev.name).len > 0)) {
-                                    _ = bun.default_allocator.free((if (comptime @typeInfo(@TypeOf(prev)) == .@"enum" or @typeInfo(@TypeOf(prev)) == .@"union") @tagName(prev) else if (comptime @typeInfo(@TypeOf(prev)) == .pointer and @typeInfo(@TypeOf(prev)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"union")) @tagName(prev.*) else prev.name));
+                                if (((if (@typeInfo(@TypeOf(prev)) == .@"enum" or @typeInfo(@TypeOf(prev)) == .@"union") @tagName(prev) else if (@typeInfo(@TypeOf(prev)) == .pointer and @typeInfo(@TypeOf(prev)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"union")) @tagName(prev.*) else prev.name).len > 0)) {
+                                    {
+                                        _ = bun.default_allocator.free((if (@typeInfo(@TypeOf(prev)) == .@"enum" or @typeInfo(@TypeOf(prev)) == .@"union") @tagName(prev) else if (@typeInfo(@TypeOf(prev)) == .pointer and @typeInfo(@TypeOf(prev)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(prev)).pointer.child) == .@"union")) @tagName(prev.*) else prev.name));
+                                    }
                                 }
                             }
                         }
@@ -1878,8 +1933,8 @@ pub export fn Bun__resolveSync(global: *JSGlobalObject, specifier: JSValue, sour
 }
 
 pub export fn Bun__resolveSyncWithPaths(global: *JSGlobalObject, specifier: JSValue, source: JSValue, is_esm: bool, is_user_require_resolve: bool, paths_ptr: ?[*]const bun.String, paths_len: usize) callconv(.c) jsc.JSValue {
-        const paths: []const bun.String = (if ((paths_len == 0)) &.{} else (blk_u_7: {
-        break :blk_u_7 paths_ptr.?[0..paths_len];
+        const paths: []const bun.String = (if ((paths_len == 0)) &.{} else (blk_u_19: {
+        break :blk_u_19 paths_ptr.?[0..paths_len];
 
 }));
         const specifier_str = (blk_catch_41: { break :blk_catch_41 ((specifier.toBunString(global)) catch |__ce_41| { _ = &__ce_41; return jsc.JSValue.zero; }); });
@@ -2176,8 +2231,8 @@ const ServerType = (comptime (if (development) (if (has_ssl_config) jsc.API.Debu
 
 pub export fn Bun__escapeHTML16(globalObject: *jsc.JSGlobalObject, input_value: JSValue, ptr: [*]const u16, len: usize) callconv(.c) JSValue {
         _ = assert((len > 0));
-        const input_slice = (blk_u_8: {
-        break :blk_u_8 ptr[0..len];
+        const input_slice = (blk_u_20: {
+        break :blk_u_20 ptr[0..len];
 
 });
         const escaped = (blk_catch_46: { break :blk_catch_46 ((strings.escapeHTMLForUTF16Input(globalObject.bunVM().allocator, input_slice)) catch |__ce_46| { _ = &__ce_46; if ((globalObject.throwValue(ZigString.init("Out of memory").toErrorInstance(globalObject)) == error.JSError)) {
@@ -2198,8 +2253,8 @@ return ZigString.from16(escaped_html.ptr, escaped_html.len).toExternalValue(glob
 
 pub export fn Bun__escapeHTML8(globalObject: *jsc.JSGlobalObject, input_value: JSValue, ptr: [*]const u8, len: usize) callconv(.c) JSValue {
         _ = assert((len > 0));
-        const input_slice = (blk_u_9: {
-        break :blk_u_9 ptr[0..len];
+        const input_slice = (blk_u_21: {
+        break :blk_u_21 ptr[0..len];
 
 });
         var stack_allocator = std.heap.stackFallback(256, globalObject.bunVM().allocator);
@@ -2395,11 +2450,11 @@ return globalThis.throwValue(try e.toJS(globalThis));
         errdefer {
         _ = bun.sys.munmap(map);
         }
-        return bun.jsc.array_buffer.makeTypedArrayWithBytesNoCopy(globalThis, .TypeUint8, (blk_u_10: {
-        break :blk_u_10 (map.ptr + delta);
+        return bun.jsc.array_buffer.makeTypedArrayWithBytesNoCopy(globalThis, .TypeUint8, (blk_u_22: {
+        break :blk_u_22 (map.ptr + delta);
 
-}), (map.len - delta), mmapDeallocator, (blk_u_11: {
-        break :blk_u_11 @ptrFromInt(map.len);
+}), (map.len - delta), mmapDeallocator, (blk_u_23: {
+        break :blk_u_23 @ptrFromInt(map.len);
 
 }));
 }
@@ -2519,8 +2574,8 @@ pub fn getEmbeddedFiles(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) bun.J
         {
             var index: usize = 0;
             _ = &index;
-            const __end_12 = unsorted_files.len;
-            while (index < __end_12) : (index += 1) {
+            const __end_24 = unsorted_files.len;
+            while (index < __end_24) : (index += 1) {
                 if ((!unsorted_files[@as(usize, @intCast(index))].appearsInEmbeddedFilesArray())) {
                     continue;
                 }

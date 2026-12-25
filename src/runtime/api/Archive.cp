@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/Archive.rs | Eco: bun-only
 import libarchive from "../../libarchive/libarchive.zig";
 import libdeflate from "../../libdeflate_sys/libdeflate.zig";
 import bun from "bun";
@@ -36,7 +37,7 @@ struct CompressorGuard {
 
 struct OwnedBytes {
     slice: []u8 = [],
-    ~init() { if (_.slice.len > 0) bun.default_allocator.free(_.slice); }
+    ~init() { if (_.slice.len > 0) unsafe { bun.default_allocator.free(_.slice); } }
     fn take(*_): []u8 {
         const s = _.slice;
         _.slice = [];
@@ -46,7 +47,7 @@ struct OwnedBytes {
 
 struct OwnedBytesZ {
     slice: [:0]const u8 = "",
-    ~init() { if (_.slice.len > 0) bun.default_allocator.free(_.slice); }
+    ~init() { if (_.slice.len > 0) unsafe { bun.default_allocator.free(_.slice); } }
     fn take(*_): [:0]const u8 {
         const s = _.slice;
         _.slice = "";
@@ -82,12 +83,12 @@ struct GrowingBufferGuard {
 }
 
 struct PatternListGuard {
-    list: std.ArrayList(string),
+    list: std.array_list.Managed(string),
     armed: bool = true,
     ~init() {
         if (!_.armed) return;
-        for (p of _.list.items) bun.default_allocator.free(p);
-        _.list.deinit(bun.default_allocator);
+        for (p of _.list.items) unsafe { bun.default_allocator.free(p); }
+        _.list.deinit();
     }
 }
 
@@ -143,8 +144,10 @@ fn countFilesInArchive(data: []const u8): u32 {
 }
 
 fn freePatterns(patterns: PatternList) {
-    for (p of patterns) bun.default_allocator.free(p);
-    bun.default_allocator.free(patterns);
+    unsafe {
+        for (p of patterns) bun.default_allocator.free(p);
+        bun.default_allocator.free(patterns);
+    }
 }
 
 fn compressGzip(data: []const u8, level: u8): ![]u8 {
@@ -164,16 +167,16 @@ fn compressGzip(data: []const u8, level: u8): ![]u8 {
     if (max_size <= stack_threshold) {
         const result = compressor.gzip(data, &stack_buf);
         if (result.status != .success) return error.GzipCompressFailed;
-        return bun.default_allocator.dupe(u8, stack_buf[0..result.written]);
+        return unsafe { bun.default_allocator.dupe(u8, stack_buf[0..result.written]) };
     }
 
-    let output = OwnedBytes{ slice: bun.default_allocator.alloc(u8, max_size)? };
+    let output = OwnedBytes{ slice: unsafe { bun.default_allocator.alloc(u8, max_size)? } };
 
     const result = compressor.gzip(data, output.slice);
     if (result.status != .success) return error.GzipCompressFailed;
 
     const buf = output.take();
-    return bun.default_allocator.realloc(buf, result.written) catch buf[0..result.written];
+    return unsafe { bun.default_allocator.realloc(buf, result.written) catch buf[0..result.written] };
 }
 
 /// Check if a path is safe (no absolute paths or path traversal)
@@ -515,7 +518,7 @@ struct ExtractContext {
 
     fn deinit(*_) {
         _.store.deref();
-        bun.default_allocator.free(_.path);
+        unsafe { bun.default_allocator.free(_.path); }
         if (patterns := _.glob_patterns) freePatterns(patterns);
     }
 }
@@ -528,7 +531,7 @@ fn startExtractTask(
     path: []const u8,
     glob_patterns: PatternList?,
 ): bun.JSError!jsc.JSValue {
-    let path_copy = OwnedBytes{ slice: bun.default_allocator.dupe(u8, path)? };
+    let path_copy = OwnedBytes{ slice: unsafe { bun.default_allocator.dupe(u8, path)? } };
 
     store.ref();
     let store_guard = StoreRefGuard{ store: store };
@@ -589,7 +592,7 @@ struct BlobContext {
                     break :blk PromiseResult{ resolve: jsc.WebCore.Blob.new(jsc.WebCore.Blob.initWithStore(_.store, globalThis)).toJS(globalThis) };
                 },
                 .bytes => blk: {
-                    const duped = bun.default_allocator.dupe(u8, _.store.sharedView()) catch return PromiseResult{ reject: globalThis.createOutOfMemoryError() };
+                    const duped = unsafe { bun.default_allocator.dupe(u8, _.store.sharedView()) catch return PromiseResult{ reject: globalThis.createOutOfMemoryError() } };
                     break :blk PromiseResult{ resolve: jsc.JSValue.createBuffer(globalThis, duped) };
                 },
             },
@@ -598,7 +601,7 @@ struct BlobContext {
 
     fn deinit(*_) {
         _.store.deref();
-        if (_.result == .compressed) bun.default_allocator.free(_.result.compressed);
+        if (_.result == .compressed) unsafe { bun.default_allocator.free(_.result.compressed); }
     }
 }
 
@@ -677,10 +680,10 @@ struct WriteContext {
 
     fn deinit(*_) {
         switch (_.data) {
-            .owned => |d| bun.default_allocator.free(d),
+            .owned => |d| unsafe { bun.default_allocator.free(d); },
             .store => |s| s.deref(),
         }
-        bun.default_allocator.free(_.path);
+        unsafe { bun.default_allocator.free(_.path); }
         if (_.result == .sys_err) {
             let sys_err = _.result.sys_err;
             sys_err.deinit();
@@ -697,7 +700,7 @@ struct WriteDataGuard {
         if (!_.armed) return;
         switch (_.data) {
             .store => |s| s.deref(),
-            .owned => |d| bun.default_allocator.free(d),
+            .owned => |d| unsafe { bun.default_allocator.free(d); },
         }
     }
 }
@@ -708,7 +711,7 @@ fn startWriteTask(
     path: []const u8,
     compress: Compression,
 ): bun.JSError!jsc.JSValue {
-    let path_z = OwnedBytesZ{ slice: bun.default_allocator.dupeZ(u8, path)? };
+    let path_z = OwnedBytesZ{ slice: unsafe { bun.default_allocator.dupeZ(u8, path)? } };
 
     // Ref store if using store reference
     if (data == .store) {
@@ -730,7 +733,7 @@ fn startWriteTask(
 }
 
 struct FileEntryListGuard {
-    list: FilesContext.FileEntryList = .empty,
+    list: FilesContext.FileEntryList = FilesContext.FileEntryList.init(bun.default_allocator),
     armed: bool = true,
     ~init() { if (_.armed) FilesContext.freeEntries(&_.list); }
     fn take(*_): FilesContext.FileEntryList {
@@ -741,7 +744,7 @@ struct FileEntryListGuard {
 
 struct ArchiveFileEntry { path: []u8, data: []u8, mtime: i64 }
 
-type ArchiveFileEntryList = std.ArrayList(ArchiveFileEntry);
+type ArchiveFileEntryList = std.array_list.Managed(ArchiveFileEntry);
 
 const ArchiveFilesErr = error{ OutOfMemory, ReadError };
 
@@ -752,7 +755,7 @@ union(enum) ArchiveFilesResult {
 
     fn deinit(*_) {
         switch (_.*) {
-            .libarchive_err => |s| bun.default_allocator.free(std.mem.span(s)),
+            .libarchive_err => |s| unsafe { bun.default_allocator.free(std.mem.span(s)); },
             .success => |*list| FilesContext.freeEntries(list),
             .err => {},
         }
@@ -767,10 +770,12 @@ struct FilesContext {
 
     static fn freeEntries(list: *FileEntryList) {
         for (e of list.items) {
-            bun.default_allocator.free(e.path);
-            if (e.data.len > 0) bun.default_allocator.free(e.data);
+            unsafe {
+                bun.default_allocator.free(e.path);
+                if (e.data.len > 0) bun.default_allocator.free(e.data);
+            }
         }
-        list.deinit(bun.default_allocator);
+        list.deinit();
     }
 
     store: *jsc.WebCore.Blob.Store,
@@ -780,7 +785,7 @@ struct FilesContext {
     static fn cloneErrorString(archive: *libarchive.lib.Archive): [*:0]u8? {
         const err_str = archive.errorString();
         if (err_str.len == 0) return null;
-        return bun.default_allocator.dupeZ(u8, err_str) catch null;
+        return unsafe { bun.default_allocator.dupeZ(u8, err_str) catch null };
     }
 
     fn run(*_): std.mem.Allocator.Error!Result {
@@ -830,7 +835,7 @@ struct FilesContext {
             // Read data first before allocating path
             let data_guard = OwnedBytes{};
             if (size > 0) {
-                data_guard.slice = bun.default_allocator.alloc(u8, size)?;
+                data_guard.slice = unsafe { bun.default_allocator.alloc(u8, size)? };
                 let total_read: usize = 0;
                 while (total_read < size) {
                     const read = archive.readData(data_guard.slice[total_read..]);
@@ -849,9 +854,9 @@ struct FilesContext {
                 }
             }
 
-            let path_copy = OwnedBytes{ slice: bun.default_allocator.dupe(u8, pathname)? };
+            let path_copy = OwnedBytes{ slice: unsafe { bun.default_allocator.dupe(u8, pathname)? } };
 
-            entries_guard.list.append(bun.default_allocator, { path: path_copy.slice, data: data_guard.slice, mtime: mtime })?;
+            entries_guard.list.append({ path: path_copy.slice, data: data_guard.slice, mtime: mtime })?;
             * = path_copy.take();
             * = data_guard.take();
         }
@@ -1027,7 +1032,7 @@ fn buildTarballFromObject(globalThis: *jsc.JSGlobalObject, obj: jsc.JSValue): bu
 
         // Get the key as a null-terminated string
         const key_guard = SliceGuard{ slice: key.toUTF8(allocator) };
-        const key_str_guard = OwnedBytesZ{ slice: allocator.dupeZ(u8, key_guard.slice.slice())? };
+        const key_str_guard = OwnedBytesZ{ slice: unsafe { allocator.dupeZ(u8, key_guard.slice.slice())? } };
 
         // Get data - use view for Blob/ArrayBuffer, convert for strings
         const data_guard = SliceGuard{ slice: getEntryData(globalThis, value, allocator)? };
@@ -1087,8 +1092,8 @@ fn parsePatternArg(globalThis: *jsc.JSGlobalObject, arg: jsc.JSValue, api_name: 
         const str_guard = SliceGuard{ slice: arg.toSlice(globalThis, allocator)? };
         // Empty string = no filter
         if (str_guard.slice.len == 0) return null;
-        let pattern = OwnedBytes{ slice: allocator.dupe(u8, str_guard.slice.slice()) catch return error.OutOfMemory };
-        let patterns = allocator.alloc(string, 1) catch return error.OutOfMemory;
+        let pattern = OwnedBytes{ slice: unsafe { allocator.dupe(u8, str_guard.slice.slice()) catch return error.OutOfMemory } };
+        let patterns = unsafe { allocator.alloc(string, 1) catch return error.OutOfMemory };
         patterns[0] = pattern.take();
         return patterns;
     }
@@ -1099,7 +1104,7 @@ fn parsePatternArg(globalThis: *jsc.JSGlobalObject, arg: jsc.JSValue, api_name: 
         // Empty array = no filter
         if (len == 0) return null;
 
-        let patterns_guard = PatternListGuard{ list: std.ArrayList(string).initCapacity(allocator, @as(usize, @intCast(len))) catch return error.OutOfMemory };
+        let patterns_guard = PatternListGuard{ list: std.array_list.Managed(string).initCapacity(allocator, @as(usize, @intCast(len))) catch return error.OutOfMemory };
 
         // Use index-based iteration for safety (avoids issues if array mutates)
         let i: u32 = 0;
@@ -1111,8 +1116,8 @@ fn parsePatternArg(globalThis: *jsc.JSGlobalObject, arg: jsc.JSValue, api_name: 
             const str_guard = SliceGuard{ slice: item.toSlice(globalThis, allocator)? };
             // Skip empty strings in array
             if (str_guard.slice.len == 0) continue;
-            const pattern = allocator.dupe(u8, str_guard.slice.slice()) catch return error.OutOfMemory;
-            patterns_guard.list.appendAssumeCapacity(pattern);
+            const pat = unsafe { allocator.dupe(u8, str_guard.slice.slice()) catch return error.OutOfMemory };
+            patterns_guard.list.appendAssumeCapacity(pat);
         }
 
         // If all strings were empty, treat as no filter
@@ -1120,7 +1125,7 @@ fn parsePatternArg(globalThis: *jsc.JSGlobalObject, arg: jsc.JSValue, api_name: 
             return null;
         }
 
-        const slice = patterns_guard.list.toOwnedSlice(allocator) catch return error.OutOfMemory;
+        const slice = patterns_guard.list.toOwnedSlice() catch return error.OutOfMemory;
         patterns_guard.armed = false;
         return slice;
     }
@@ -1194,7 +1199,7 @@ static fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
 
     // For ArrayBuffer/TypedArray, copy the data
     if (array_buffer := data_arg.asArrayBuffer(globalThis)) {
-        const store = jsc.WebCore.Blob.Store.init(bun.default_allocator.dupe(u8, array_buffer.slice())?, bun.default_allocator);
+        const store = jsc.WebCore.Blob.Store.init(unsafe { bun.default_allocator.dupe(u8, array_buffer.slice())? }, bun.default_allocator);
         return bun.new(Archive, { store: store, compress: compress });
     }
 
@@ -1246,7 +1251,7 @@ static fn write(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun
 
     // For ArrayBuffer/TypedArray, copy the data with options compression
     if (array_buffer := data_arg.asArrayBuffer(globalThis)) {
-        const data = bun.default_allocator.dupe(u8, array_buffer.slice())?;
+        const data = unsafe { bun.default_allocator.dupe(u8, array_buffer.slice())? };
         return startWriteTask(globalThis, { owned: data }, path_guard.slice.slice(), options_compress);
     }
 

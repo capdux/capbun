@@ -2700,3 +2700,13 @@
 | `src/runtime/node/node_process.cp` | `src/runtime/node/node_process.rs` | 1.5.0-B138 | 修改 | 0.673x | bun-only (node:process 绑定) |
 | `src/runtime/node/node_quic_binding.cp` | `src/runtime/node/node_quic_binding.rs` | 1.5.0-B138 | 修改 | 0.687x | bun-only (node:quic 绑定) |
 | `src/runtime/node/node_util_binding.cp` | `src/runtime/node/node_util_binding.rs` | 1.5.0-B138 | 修改 | 0.898x | bun-only (node:util 绑定) |
+| `src/runtime/node/node_zlib_binding.cp` | `src/runtime/node/node_zlib_binding.rs` | 1.5.0-B139 | 修改 | 0.342x | bun-only (node:zlib 绑定) |
+| `src/runtime/node/util/validators.cp` | `src/runtime/node/util/validators.rs` | 1.5.0-B139 | 修改 | 0.755x | bun-only (node:util 参数校验) |
+| `src/runtime/node/win_watcher.cp` | `src/runtime/node/win_watcher.rs` | 1.5.0-B139 | 修改 | 1.245x | bun-only (Windows 文件监听) |
+| `src/runtime/node/node_fs.cp` | `src/runtime/node/node_fs.rs` | 1.5.0-B139 | 修改 | 0.918x | bun-only (node:fs 核心实现) |
+| `src/runtime/api/Archive.cp` | `src/runtime/api/Archive.rs` | 1.5.0-B139 | 修改 | 0.534x | bun-only (Bun.Archive) |
+| `src/runtime/api/BunObject.cp` | `src/runtime/api/BunObject.rs` | 1.5.0-B139 | 修改 | 1.284x | bun-only (Bun 全局对象) |
+| `src/runtime/api/DiffObject.cp` | `src/runtime/api/DiffObject.rs` | 1.5.0-B139 | 修改 | 1.611x | bun-only (Bun.diff) |
+| `src/runtime/api/JSON5Object.cp` | `src/runtime/api/JSON5Object.rs` | 1.5.0-B139 | 修改 | 1.200x | bun-only (Bun.JSON5) |
+| `src/runtime/api/JSONCObject.cp` | `src/runtime/api/JSONCObject.rs` | 1.5.0-B139 | 修改 | 1.032x | bun-only (Bun.JSONC) |
+| `src/runtime/api/JSTranspiler.cp` | `src/runtime/api/JSTranspiler.rs` | 1.5.0-B139 | 修改 | 1.024x | bun-only (Bun.Transpiler) |

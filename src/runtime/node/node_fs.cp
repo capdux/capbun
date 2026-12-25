@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_fs.rs | Eco: bun-only
 extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 
@@ -178,17 +179,17 @@ struct JSValueUnprotectGuard {
 
 struct DefaultAllocDirentSliceGuard {
     slice: []bun.jsc.Node.Dirent,
-    ~init() { bun.default_allocator.free(_.slice); }
+    ~init() { unsafe { bun.default_allocator.free(_.slice); } }
 }
 
 struct DefaultAllocBufferSliceGuard {
     slice: []Buffer,
-    ~init() { bun.default_allocator.free(_.slice); }
+    ~init() { unsafe { bun.default_allocator.free(_.slice); } }
 }
 
 struct DefaultAllocSliceU8Guard {
     slice: []u8 = [],
-    ~init() { if (_.slice.len > 0) bun.default_allocator.free(_.slice); }
+    ~init() { if (_.slice.len > 0) unsafe { bun.default_allocator.free(_.slice); } }
 }
 
 struct OSPathBufferPoolGuard {
@@ -226,7 +227,7 @@ struct ConditionalAllocZSliceGuard {
     slice: [:0]const u8,
     allocator: std.mem.Allocator,
     armed: bool,
-    ~init() { if (_.armed) _.allocator.free(_.slice); }
+    ~init() { if (_.armed) unsafe { _.allocator.free(_.slice); } }
 }
 
 struct ByteArrayListGuard {
@@ -235,9 +236,18 @@ struct ByteArrayListGuard {
     ~init() { if (_.armed) unsafe { _.list.clearAndFree(); } }
 }
 
-struct DeleteTreeStackGuard {
-    stack: *std.ArrayListUnmanaged(ZigDeleteTreeStackItem)!,
-    ~init() { unsafe { ZigDeleteTreeStackItem.closeAll(_.stack.items); } }
+struct DeleteTreeStack {
+    buf: [16]ZigDeleteTreeStackItem = undefined,
+    len: usize = 0,
+
+    fn unusedCapacity(): usize { return _.buf.len - _.len; }
+
+    fn appendAssumeCapacity(*_, item: ZigDeleteTreeStackItem) {
+        _.buf[_.len] = item;
+        _.len += 1;
+    }
+
+    ~init() { ZigDeleteTreeStackItem.closeAll(_.buf[0.._.len]); }
 }
 
 struct StdDirOptGuard {
@@ -274,7 +284,7 @@ pub struct _AsyncAsyncMkdirp {
         );
         switch (result) {
             .err e => {
-                t.completion(t.completion_ctx, { err: e.withPath(bun.handleOom(bun.default_allocator.dupe(u8, e.path))) });
+                t.completion(t.completion_ctx, { err: e.withPath(bun.handleOom(unsafe { bun.default_allocator.dupe(u8, e.path) })) });
             },
             .result => {
                 t.completion(t.completion_ctx, .success);
@@ -773,7 +783,7 @@ pub fn NewAsyncCpSingleTask(comptime ThisAsyncCpTask: type): type {
 
         pub fn deinit(*_) {
             // There is only one path buffer for both paths. 2 extra bytes are the nulls at the end of each
-            bun.default_allocator.free(_.src.ptr[0 .. _.src.len + _.dest.len + 2]);
+            unsafe { bun.default_allocator.free(_.src.ptr[0 .. _.src.len + _.dest.len + 2]); }
 
             bun.destroy(_);
         }
@@ -1103,7 +1113,7 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
             // Store full paths on a flat arena-backed stack so recursion depth is O(1) on the call stack.
             let path_stack = std.array_list.Managed([]const bun.OSPathChar).init(bun.default_allocator);
             defer {
-                for (p of path_stack.items) bun.default_allocator.free(p);
+                for (p of path_stack.items) unsafe { bun.default_allocator.free(p); }
                 path_stack.deinit();
             }
             // Note: initial src_buf/dest_buf already hold the root paths; pop uses stack.
@@ -1114,7 +1124,7 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
                 const dest_dir_len = pair.dest_len;
                 if (!is_root) {
                     const packed_paths = path_stack.pop().?;
-                    defer bun.default_allocator.free(packed_paths);
+                    defer unsafe { bun.default_allocator.free(packed_paths); }
                     @memcpy(src_buf[0..src_dir_len], packed_paths[0..src_dir_len]);
                     src_buf[src_dir_len] = 0;
                     @memcpy(dest_buf[0..dest_dir_len], packed_paths[src_dir_len .. src_dir_len + dest_dir_len]);
@@ -1207,7 +1217,7 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
                         .directory => {
                             const sub_src_len: PathString.PathInt = @truncate(src_dir_len + 1 + cname.len);
                             const sub_dest_len: PathString.PathInt = @truncate(dest_dir_len + 1 + cname.len);
-                            let packed_paths = bun.handleOom(bun.default_allocator.alloc(bun.OSPathChar, @as(usize, sub_src_len) + @as(usize, sub_dest_len)));
+                            let packed_paths = bun.handleOom(unsafe { bun.default_allocator.alloc(bun.OSPathChar, @as(usize, sub_src_len) + @as(usize, sub_dest_len)) });
                             @memcpy(packed_paths[0..src_dir_len], src_buf[0..src_dir_len]);
                             packed_paths[src_dir_len] = std.fs.path.sep;
                             @memcpy(packed_paths[src_dir_len + 1 .. sub_src_len], cname);
@@ -1220,10 +1230,12 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
                         else => {
                             * = this_.subtask_count.fetchAdd(1, .monotonic);
 
-                            let path_buf = bun.default_allocator.alloc(
-                                bun.OSPathChar,
-                                src_dir_len + 1 + cname.len + 1 + dest_dir_len + 1 + cname.len + 1,
-                            ) catch e => bun.handleOom(e);
+                            let path_buf = (unsafe {
+                                bun.default_allocator.alloc(
+                                    bun.OSPathChar,
+                                    src_dir_len + 1 + cname.len + 1 + dest_dir_len + 1 + cname.len + 1,
+                                )
+                            }) catch e => bun.handleOom(e);
 
                             @memcpy(path_buf[0..src_dir_len], src_buf[0..src_dir_len]);
                             path_buf[src_dir_len] = std.fs.path.sep;
@@ -1270,7 +1282,7 @@ pub union(Return.Readdir.Tag) _AsyncReaddirResultListEntryValue {
             },
             .buffers => |*res| {
                 for (item of res.items) {
-                    bun.default_allocator.free(item.buffer.byteSlice());
+                    unsafe { bun.default_allocator.free(item.buffer.byteSlice()); }
                 }
                 res.clearAndFree();
             },
@@ -1302,7 +1314,7 @@ pub struct _AsyncReaddirSubtask {
 
     static fn destroyOpaque(ptr: *!) {
         let t: *_AsyncReaddirSubtask = unsafe { @ptrCast(@alignCast(ptr)) };
-        bun.default_allocator.free(t.basename.sliceAssumeZ());
+        unsafe { bun.default_allocator.free(t.basename.sliceAssumeZ()); }
         bun.destroy(t);
     }
 
@@ -1363,7 +1375,7 @@ pub struct AsyncReaddirRecursiveTask {
         let task = Subtask.new(
             {
                 readdir_task: readdir_task,
-                basename: bun.PathString.init(bun.handleOom(bun.default_allocator.dupeZ(u8, basename))),
+                basename: bun.PathString.init(bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, basename) })),
             },
         );
         bun.assert(readdir_task.subtask_count.fetchAdd(1, .monotonic) > 0);
@@ -1382,7 +1394,7 @@ pub struct AsyncReaddirRecursiveTask {
             globalObject: globalObject,
             tracker: jsc.Debugger.AsyncTaskTracker.init(vm),
             subtask_count: { raw: 1 },
-            root_path: PathString.init(bun.handleOom(bun.default_allocator.dupeZ(u8, args.path.slice()))),
+            root_path: PathString.init(bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, args.path.slice()) })),
             result_list: switch (args.tag()) {
                 .files => .{ files: std.array_list.Managed(bun.String).init(bun.default_allocator) },
                 .with_file_types => .{ with_file_types: .init(bun.default_allocator) },
@@ -1437,7 +1449,7 @@ pub struct AsyncReaddirRecursiveTask {
                             } else if (ResultType == bun.jsc.Node.Dirent) {
                                 item.deref();
                             } else if (ResultType == Buffer) {
-                                bun.default_allocator.free(item.buffer.byteSlice());
+                                unsafe { bun.default_allocator.free(item.buffer.byteSlice()); }
                             } else {
                                 @compileError("unreachable");
                             }
@@ -1448,7 +1460,7 @@ pub struct AsyncReaddirRecursiveTask {
                             const _mutex_guard = MutexUnlockGuard{ mutex: unsafe { &_.pending_err_mutex } };
                             if (_.pending_err == null) {
                                 const err_path = if (e.path.len > 0) e.path else _.args.path.slice();
-                                _.pending_err = e.withPath(bun.default_allocator.dupe(u8, err_path) catch "");
+                                _.pending_err = e.withPath((unsafe { bun.default_allocator.dupe(u8, err_path) }) catch "");
                                 _.has_result.store(true, .release);
                             }
                         }
@@ -1479,7 +1491,7 @@ pub struct AsyncReaddirRecursiveTask {
                 .buffers
             else
                 @compileError("unreachable");
-            const list = bun.handleOom(bun.default_allocator.create(ResultListEntry));
+            const list = bun.handleOom(unsafe { bun.default_allocator.create(ResultListEntry) });
             let _list_guard = ResultListEntryDestroyGuard{ list: list };
             let clone = bun.handleOom(std.array_list.Managed(ResultType).initCapacity(bun.default_allocator, result.items.len));
             clone.appendSliceAssumeCapacity(result.items);
@@ -1508,7 +1520,7 @@ pub struct AsyncReaddirRecursiveTask {
         if (root_fd != bun.invalid_fd) {
             _.root_fd = bun.invalid_fd;
             root_fd.close();
-            bun.default_allocator.free(_.root_path.slice());
+            unsafe { bun.default_allocator.free(_.root_path.slice()); }
             _.root_path = PathString.empty;
         }
 
@@ -1530,7 +1542,7 @@ pub struct AsyncReaddirRecursiveTask {
                     bun.handleOom(results.ensureTotalCapacityPrecise(_.result_list_count.swap(0, .monotonic)));
                     while (val := iter.next()) {
                         if (dest := to_destroy) {
-                            bun.default_allocator.destroy(dest);
+                            unsafe { bun.default_allocator.destroy(dest); }
                         }
                         to_destroy = val;
 
@@ -1540,7 +1552,7 @@ pub struct AsyncReaddirRecursiveTask {
                     }
 
                     if (dest := to_destroy) {
-                        bun.default_allocator.destroy(dest);
+                        unsafe { bun.default_allocator.destroy(dest); }
                     }
                 },
             }
@@ -1558,12 +1570,12 @@ pub struct AsyncReaddirRecursiveTask {
         while (val := iter.next()) {
             val.value.deinit();
             if (dest := to_destroy) {
-                bun.default_allocator.destroy(dest);
+                unsafe { bun.default_allocator.destroy(dest); }
             }
             to_destroy = val;
         }
         if (dest := to_destroy) {
-            bun.default_allocator.destroy(dest);
+            unsafe { bun.default_allocator.destroy(dest); }
         }
         _.result_list_count.store(0, .monotonic);
     }
@@ -1608,7 +1620,7 @@ pub struct AsyncReaddirRecursiveTask {
 
         _.ref.unref(_.globalObject.bunVM());
         _.args.deinit();
-        bun.default_allocator.free(_.root_path.slice());
+        unsafe { bun.default_allocator.free(_.root_path.slice()); }
         _.clearResultList();
         _.promise.deinit();
         bun.destroy(_);
@@ -1704,13 +1716,13 @@ pub struct _ArgumentsWritev {
     fn toThreadSafe(*_) {
         _.buffers.value.protect();
 
-        const clone = bun.handleOom(bun.default_allocator.dupe(bun.PlatformIOVec, _.buffers.buffers.items));
+        const clone = bun.handleOom(unsafe { bun.default_allocator.dupe(bun.PlatformIOVec, _.buffers.buffers.items) });
         _.buffers.buffers.deinit();
         _.buffers.buffers.items = clone;
         _.buffers.buffers.capacity = clone.len;
         _.buffers.buffers.allocator = bun.default_allocator;
 
-        const views_clone = bun.handleOom(bun.default_allocator.dupe(jsc.JSValue, _.buffers.views.items));
+        const views_clone = bun.handleOom(unsafe { bun.default_allocator.dupe(jsc.JSValue, _.buffers.views.items) });
         _.buffers.views.deinit();
         _.buffers.views.items = views_clone;
         _.buffers.views.capacity = views_clone.len;
@@ -1768,13 +1780,13 @@ pub struct _ArgumentsReadv {
     fn toThreadSafe(*_) {
         _.buffers.value.protect();
 
-        const clone = bun.handleOom(bun.default_allocator.dupe(bun.PlatformIOVec, _.buffers.buffers.items));
+        const clone = bun.handleOom(unsafe { bun.default_allocator.dupe(bun.PlatformIOVec, _.buffers.buffers.items) });
         _.buffers.buffers.deinit();
         _.buffers.buffers.items = clone;
         _.buffers.buffers.capacity = clone.len;
         _.buffers.buffers.allocator = bun.default_allocator;
 
-        const views_clone = bun.handleOom(bun.default_allocator.dupe(jsc.JSValue, _.buffers.views.items));
+        const views_clone = bun.handleOom(unsafe { bun.default_allocator.dupe(jsc.JSValue, _.buffers.views.items) });
         _.buffers.views.deinit();
         _.buffers.views.items = views_clone;
         _.buffers.views.capacity = views_clone.len;
@@ -2927,7 +2939,7 @@ pub struct _ArgumentsWrite {
                 const full = args.buffer.slice();
                 const start = @min(args.offset, full.len);
                 const count = @min(full.len - start, args.length);
-                const duped = bun.handleOom(bun.default_allocator.dupe(u8, full[start..][0..count]));
+                const duped = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, full[start..][0..count]) });
                 args.buffer = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
                 args.offset = 0;
                 args.length = duped.len;
@@ -2976,7 +2988,7 @@ pub struct _ArgumentsRead {
 
     fn deinitAndUnprotect(*_) {
         if (s := _.scratch) {
-            bun.default_allocator.free(s);
+            unsafe { bun.default_allocator.free(s); }
             _.scratch = null;
         }
         if (_.pinned) {
@@ -3098,7 +3110,7 @@ pub struct _ArgumentsRead {
         let scratch: ([]u8)? = null;
         if (arguments.will_be_async) {
             if (buffer.buffer.canBeFreedWhilePinned()) {
-                scratch = bun.handleOom(bun.default_allocator.alloc(u8, @intCast(length)));
+                scratch = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, @intCast(length)) });
             } else {
                 pinned = unsafe { JSC__JSValue__pinArrayBuffer(buffer_value) } == 1;
                 if (pinned) {
@@ -3330,7 +3342,7 @@ pub struct _ArgumentsWriteFile {
         let pinned = false;
         if (arguments.will_be_async && data == .buffer) {
             if (data.buffer.buffer.canBeFreedWhilePinned()) {
-                const duped = bun.handleOom(bun.default_allocator.dupe(u8, data.slice()));
+                const duped = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, data.slice()) });
                 data = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
             } else if (unsafe { JSC__JSValue__pinArrayBuffer(data_value) } == 1) {
                 pinned = true;
@@ -3952,7 +3964,7 @@ pub struct _ReturnMkdtemp {
 
     fn toJS(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         const bytes = _.bytes;
-        defer bun.default_allocator.free(bytes);
+        defer unsafe { bun.default_allocator.free(bytes); }
         return Encoding.encodeWithMaxSize(_.encoding, globalObject, bun.MAX_PATH_BYTES, bytes);
     }
 }
@@ -4107,7 +4119,7 @@ pub struct NodeFS {
                 // Don't allocate more than 8 MB at a time
                 const clamped_size: usize = @min(stat_size, 8 * 1024 * 1024);
 
-                const buf_ = bun.default_allocator.alloc(u8, clamped_size) catch break :maybe_allocate_large_temp_buf;
+                const buf_ = (unsafe { bun.default_allocator.alloc(u8, clamped_size) }) catch break :maybe_allocate_large_temp_buf;
                 buf = buf_;
                 _buf_guard.slice = buf_;
             }
@@ -4905,7 +4917,7 @@ pub struct NodeFS {
         };
     }
 
-    fn mkdtemp(*_, args: Arguments.MkdirTemp, _: Flavor): Maybe(Return.Mkdtemp) {
+    fn mkdtemp(*_, args: Arguments.MkdirTemp, flavor: Flavor): Maybe(Return.Mkdtemp) {
         let prefix_buf = &_.sync_error_buf;
         const prefix_slice = args.prefix.slice();
         if (prefix_slice.len == 0) {
@@ -4917,10 +4929,17 @@ pub struct NodeFS {
                 },
             };
         }
-        const len = @min(prefix_slice.len, prefix_buf.len -| 7);
-        if (len > 0) {
-            @memcpy(prefix_buf[0..len], prefix_slice[0..len]);
+        if (prefix_slice.len + 7 > prefix_buf.len) {
+            return {
+                err: Syscall.Error{
+                    errno: @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.NAMETOOLONG))),
+                    syscall: .mkdtemp,
+                    path: prefix_slice,
+                },
+            };
         }
+        const len = prefix_slice.len;
+        @memcpy(prefix_buf[0..len], prefix_slice[0..len]);
         @memcpy(prefix_buf[len..][0..6], "XXXXXX");
         prefix_buf[len..][6] = 0;
 
@@ -4940,7 +4959,7 @@ pub struct NodeFS {
                 } };
             }
             return .initResult({
-                bytes: bun.handleOom(bun.default_allocator.dupe(u8, bun.sliceTo(req.path, 0))),
+                bytes: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun.sliceTo(req.path, 0)) }),
                 encoding: args.encoding,
             });
         }
@@ -4948,13 +4967,16 @@ pub struct NodeFS {
         const rc = c.mkdtemp(prefix_buf);
         if (ptr := rc) {
             return .initResult({
-                bytes: bun.handleOom(bun.default_allocator.dupe(u8, bun.sliceTo(ptr, 0))),
+                bytes: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun.sliceTo(ptr, 0)) }),
                 encoding: args.encoding,
             });
         }
 
         // c.getErrno(rc) returns SUCCESS if rc is -1 so we call std.c._errno() directly
         const errno = @as(std.c.E, @enumFromInt(std.c._errno().*));
+        if (flavor == .sync) {
+            @memcpy(prefix_buf[len..][0..6], "XXXXXX");
+        }
         return {
             err: Syscall.Error{
                 errno: @as(Syscall.Error.Int, @truncate(@intFromEnum(errno))),
@@ -5635,7 +5657,7 @@ pub struct NodeFS {
                         .directory
                         => {
                             if (current.name.len + 1 + name_to_copy.len > bun.MAX_PATH_BYTES) break :enqueue;
-                            stack.writeItem(basename_allocator.dupeZ(u8, name_to_copy) catch break :enqueue) catch break :enqueue;
+                            stack.writeItem((unsafe { basename_allocator.dupeZ(u8, name_to_copy) }) catch break :enqueue) catch break :enqueue;
                         },
                         // Some filesystems (e.g., Docker bind mounts, FUSE, NFS) return
                         // DT_UNKNOWN for d_type. Use lstatat to determine the actual type.
@@ -5649,7 +5671,7 @@ pub struct NodeFS {
                                     const real_kind = bun.sys.kindFromMode(@intCast(st.mode));
                                     effective_kind = real_kind;
                                     if (real_kind == .directory || real_kind == .sym_link) {
-                                        stack.writeItem(basename_allocator.dupeZ(u8, name_to_copy) catch break :enqueue) catch break :enqueue;
+                                        stack.writeItem((unsafe { basename_allocator.dupeZ(u8, name_to_copy) }) catch break :enqueue) catch break :enqueue;
                                     }
                                 },
                                 .err => {}, // Skip entries we can't stat
@@ -5729,7 +5751,7 @@ pub struct NodeFS {
         if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(path)) {
             if (graph := bun.StandaloneModuleGraph.get()) {
                 if (v_entries := graph.readdir(bun.default_allocator, path, recursive) catch null) {
-                    defer bun.default_allocator.free(v_entries);
+                    defer unsafe { bun.default_allocator.free(v_entries); }
                     let entries = std.array_list.Managed(ExpectedType).init(bun.default_allocator);
                     let dirent_path: bun.String = if (ExpectedType == jsc.Node.Dirent) jsc.WebCore.encoding.toBunString(path, args.encoding) else bun.String.dead;
                     defer if (ExpectedType == jsc.Node.Dirent) dirent_path.deref();
@@ -5848,18 +5870,18 @@ pub struct NodeFS {
                     if (file := graph.find(path)) {
                         const bytes_out: []const u8 = if (file.encoding == .utf16 && file.contents.len >= 2) brk_utf8: {
                             const u16_len = file.contents.len / 2;
-                            const u16_buf = bun.handleOom(bun.default_allocator.alloc(u16, u16_len));
-                            defer bun.default_allocator.free(u16_buf);
+                            const u16_buf = bun.handleOom(unsafe { bun.default_allocator.alloc(u16, u16_len) });
+                            defer unsafe { bun.default_allocator.free(u16_buf); }
                             @memcpy(std.mem.sliceAsBytes(u16_buf), file.contents[0 .. u16_len * 2]);
                             break :brk_utf8 bun.handleOom(bun.strings.toUTF8Alloc(bun.default_allocator, u16_buf));
                         } else file.contents;
-                        defer if (file.encoding == .utf16 && file.contents.len >= 2) bun.default_allocator.free(bytes_out);
+                        defer if (file.encoding == .utf16 && file.contents.len >= 2) unsafe { bun.default_allocator.free(bytes_out); }
 
                         if (args.encoding == .buffer) {
                             return {
                                 result: {
                                     buffer: Buffer.fromBytes(
-                                        bun.handleOom(bun.default_allocator.dupe(u8, bytes_out)),
+                                        bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bytes_out) }),
                                         bun.default_allocator,
                                         .Uint8Array,
                                     ),
@@ -5868,13 +5890,13 @@ pub struct NodeFS {
                         } else if (comptime string_type == .default)
                             return {
                                 result: {
-                                    string: bun.handleOom(bun.default_allocator.dupe(u8, bytes_out)),
+                                    string: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bytes_out) }),
                                 },
                             }
                         else
                             return {
                                 result: {
-                                    null_terminated: bun.handleOom(bun.default_allocator.dupeZ(u8, bytes_out)),
+                                    null_terminated: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, bytes_out) }),
                                 },
                             };
                     }
@@ -5976,7 +5998,7 @@ pub struct NodeFS {
                         return {
                             result: {
                                 buffer: Buffer.fromBytes(
-                                    bun.default_allocator.dupe(u8, temporary_read_buffer) catch return {
+                                    (unsafe { bun.default_allocator.dupe(u8, temporary_read_buffer) }) catch return {
                                         err: Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path),
                                     },
                                     bun.default_allocator,
@@ -5995,7 +6017,7 @@ pub struct NodeFS {
                         } else {
                             return {
                                 result: {
-                                    null_terminated: bun.default_allocator.dupeZ(u8, temporary_read_buffer) catch return {
+                                    null_terminated: (unsafe { bun.default_allocator.dupeZ(u8, temporary_read_buffer) }) catch return {
                                         err: Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path),
                                     },
                                 },
@@ -7844,11 +7866,7 @@ struct ZigDeleteTreeStackItem {
 pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs.File.Kind)! {
     let initial_iterable_dir = (zigDeleteTreeOpenInitialSubpath(client, sub_path, kind_hint)?) ?? return;
 
-    const StackItem = ZigDeleteTreeStackItem;
-
-    let stack_buffer: [16]StackItem = undefined;
-    let stack = std.ArrayListUnmanaged(StackItem).initBuffer(&stack_buffer);
-    const _stack_guard = DeleteTreeStackGuard{ stack: unsafe { &stack } };
+    let stack = DeleteTreeStack{};
 
     stack.appendAssumeCapacity({
         name: sub_path,
@@ -7856,13 +7874,13 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
         iter: initial_iterable_dir.iterateAssumeFirstIteration(),
     });
 
-    process_stack: while (stack.items.len != 0) {
-        let top = &stack.items[stack.items.len - 1];
+    process_stack: while (stack.len != 0) {
+        let top = &stack.buf[stack.len - 1];
         while (entry := top.iter.next()?) {
             let treat_as_dir = entry.kind == .directory;
             handle_entry: while (true) {
                 if (treat_as_dir) {
-                    if (stack.unusedCapacitySlice().len >= 1) {
+                    if (stack.unusedCapacity() >= 1) {
                         let iterable_dir = top.iter.dir.openDir(entry.name, {
                             no_follow: true,
                             iterate: true,
@@ -7905,7 +7923,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
         // pop the value from the stack.
         const parent_dir = top.parent_dir;
         const name = top.name;
-        stack.items.len -= 1;
+        stack.len -= 1;
 
         let need_to_retry: bool = false;
         parent_dir.deleteDir(name) catch e => {

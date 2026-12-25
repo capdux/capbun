@@ -32,20 +32,24 @@ pub const Err = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub fn DeinitGuard(comptime T: type) type {
@@ -122,6 +126,7 @@ pub fn isError(self: Error) bool {
 };
 
 const CStr = [*:0]const u8;
+pub const Z_BUF_ERROR: c_int = -5;
 const debug = bun.Output.scoped(.zlib, .hidden);
 pub const NativeZlib = jsc.Codegen.JSNativeZlib.getConstructor;
 pub const NativeBrotli = jsc.Codegen.JSNativeBrotli.getConstructor;
@@ -181,8 +186,8 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
         break :data_blk ZigString.Slice.fromUTF8NeverFree(buffer.slice());
 };
         _ = &data;
-        var _data_guard = DeinitGuard(ZigString.Slice){ .ptr = (blk: {
-        break :blk (&data);
+        var _data_guard = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_0: {
+        break :blk_u_0 (&data);
 
 }) };
         _ = &_data_guard;
@@ -227,8 +232,8 @@ pub fn throwUnlessIdle(stream: *T, globalThis: *jsc.JSGlobalObject) bun.JSError!
     }
 
 pub fn checkNotResizable(buf: jsc.ArrayBuffer, val: jsc.JSValue, globalThis: *jsc.JSGlobalObject, comptime is_out: bool) bun.JSError!void {
-            if (((buf.resizable and (!buf.shared)) or (is_out and (blk: {
-            break :blk JSC__JSValue__isWasmMemory(val);
+            if (((buf.resizable and (!buf.shared)) or (is_out and (blk_u_0: {
+            break :blk_u_0 JSC__JSValue__isWasmMemory(val);
 
 })))) {
                 const msg = (if (is_out) "The \"out\" argument must not be backed by a resizable ArrayBuffer or a WebAssembly.Memory" else "The \"in\" argument must not be backed by a resizable ArrayBuffer");
@@ -306,8 +311,8 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                 _ = try checkNotResizable(in_buf, arguments[1], globalThis, false);
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
-                if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else cp_cast_int(usize, in_len))))) {
-                    return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else cp_cast_int(usize, in_len))), in_buf.byte_len }).throw();
+                if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))))) {
+                    return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))), in_buf.byte_len }).throw();
                 }
             }
             const out_buf = ((arguments[4].asArrayBuffer(globalThis)) orelse {
@@ -316,31 +321,34 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
             _ = try checkNotResizable(out_buf, arguments[4], globalThis, true);
             out_off = arguments[5].toU32();
             out_len = arguments[6].toU32();
-            if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))))) {
-                return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
+            if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))))) {
+                return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
             _ = try throwUnlessIdle(stream, globalThis);
-            if (((blk: {
-            break :blk JSC__JSValue__pinArrayBuffer(arguments[4]);
+            if (((blk_u_1: {
+            break :blk_u_1 JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }) == 0)) {
                 return globalThis.throwOutOfMemory();
             }
             if ((!arguments[1].isNull())) {
-                if ((blk: {
-                break :blk JSC__JSValue__isWasmMemory(arguments[1]);
+                if ((blk_u_2: {
+                break :blk_u_2 JSC__JSValue__isWasmMemory(arguments[1]);
 
 })) {
                     const in_buf = (arguments[1].asArrayBuffer(globalThis)).?;
-                    const wasm_copy = (blk_catch_2: { break :blk_catch_2 ((bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len])) catch |__ce_2| { _ = &__ce_2; {
+                    const wasm_copy = (blk_catch_2: { break :blk_catch_2 (((blk_u_3: {
+                    break :blk_u_3 bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]);
+
+})) catch |__ce_2| { _ = &__ce_2; {
                         _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
                     }
                     return globalThis.throwOutOfMemory(); }); });
                     stream.wasm_in_buf = wasm_copy;
                     in_slice = wasm_copy;
                 } else {
-                    if (((blk: {
-                    break :blk JSC__JSValue__pinArrayBuffer(arguments[1]);
+                    if (((blk_u_4: {
+                    break :blk_u_4 JSC__JSValue__pinArrayBuffer(arguments[1]);
 
 }) == 0)) {
                         {
@@ -357,7 +365,7 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
             _ = stream.ref();
             _ = T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
             _ = stream.stream.setBuffers(in_slice, out);
-            _ = stream.stream.setFlush((if (comptime @typeInfo(@TypeOf(flush)) == .@"enum") cp_cast_int(i32, @intFromEnum(flush)) else cp_cast_int(i32, flush)));
+            _ = stream.stream.setFlush((if (comptime @typeInfo(@TypeOf(flush)) == .@"enum") cp_cast_int(i32, @intFromEnum(flush)) else if (comptime @typeInfo(@TypeOf(flush)) == .pointer and @typeInfo(@TypeOf(flush)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(flush)) else cp_cast_int(i32, flush)));
             _ = stream.this_value.set(globalThis, this_value);
             const vm = globalThis.bunVM();
             stream.task = .{ .callback = (&AsyncJob.runTask) };
@@ -372,11 +380,11 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
 pub fn runFromJSThread(stream: *T) void {
             const global: *jsc.JSGlobalObject = stream.globalThis;
             const vm = global.bunVM();
-            var _run_guard = StreamRunGuard(T){ .stream = (blk: {
-            break :blk stream;
+            var _run_guard = StreamRunGuard(T){ .stream = (blk_u_5: {
+            break :blk_u_5 stream;
 
-}), .vm = (blk: {
-            break :blk vm;
+}), .vm = (blk_u_6: {
+            break :blk_u_6 vm;
 
 }) };
             _ = &_run_guard;
@@ -411,7 +419,9 @@ pub fn runFromJSThread(stream: *T) void {
             }
             if (stream.wasm_in_buf) |wasm_buf| {
                 _ = &wasm_buf;
-                _ = bun.default_allocator.free(wasm_buf);
+                {
+                    _ = bun.default_allocator.free(wasm_buf);
+                }
                 stream.wasm_in_buf = null;
             }
             if (T.js.pendingOutputGetCached(this_value)) |pinned_out| {
@@ -476,8 +486,8 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 _ = try checkNotResizable(in_buf, arguments[1], globalThis, false);
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
-                if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else cp_cast_int(usize, in_len))))) {
-                    return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else cp_cast_int(usize, in_len))), in_buf.byte_len }).throw();
+                if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))))) {
+                    return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))), in_buf.byte_len }).throw();
                 }
                 in_slice = in_buf.byteSlice()[in_off..][0..in_len];
             }
@@ -487,12 +497,12 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             _ = try checkNotResizable(out_buf, arguments[4], globalThis, true);
             out_off = arguments[5].toU32();
             out_len = arguments[6].toU32();
-            if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))))) {
-                return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
+            if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))))) {
+                return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
             out = out_buf.byteSlice()[out_off..][0..out_len];
-            if (((blk: {
-            break :blk JSC__JSValue__pinArrayBuffer(arguments[4]);
+            if (((blk_u_7: {
+            break :blk_u_7 JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }) == 0)) {
                 return globalThis.throwOutOfMemory();
@@ -503,8 +513,8 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             }
             }
             if ((!arguments[1].isNull())) {
-                if (((blk: {
-                break :blk JSC__JSValue__pinArrayBuffer(arguments[1]);
+                if (((blk_u_8: {
+                break :blk_u_8 JSC__JSValue__pinArrayBuffer(arguments[1]);
 
 }) == 0)) {
                     return globalThis.throwOutOfMemory();
@@ -523,7 +533,7 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             stream.write_in_progress = true;
             _ = stream.ref();
             _ = stream.stream.setBuffers(in_slice, out);
-            _ = stream.stream.setFlush((if (comptime @typeInfo(@TypeOf(flush)) == .@"enum") cp_cast_int(i32, @intFromEnum(flush)) else cp_cast_int(i32, flush)));
+            _ = stream.stream.setFlush((if (comptime @typeInfo(@TypeOf(flush)) == .@"enum") cp_cast_int(i32, @intFromEnum(flush)) else if (comptime @typeInfo(@TypeOf(flush)) == .pointer and @typeInfo(@TypeOf(flush)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(flush)) else cp_cast_int(i32, flush)));
             const this_value = callframe.this();
             _ = stream.stream.doWork();
             if (checkError(stream, globalThis, this_value)) {
@@ -597,11 +607,11 @@ pub fn checkError(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.J
 
 pub fn emitError(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.JSValue, err_: Error) void {
             stream.write_in_progress = false;
-            var msg_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.msg, 0)) orelse ("")) }));
+            var msg_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.msg, 0)) orelse (@as([]const u8, ""))) }));
             _ = &msg_str;
             const msg_value = (blk_catch_3: { break :blk_catch_3 ((msg_str.transferToJS(globalThis)) catch |__ce_3| { _ = &__ce_3; return; }); });
             const err_value: jsc.JSValue = .jsNumber(err_.e);
-            var code_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.code, 0)) orelse ("")) }));
+            var code_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.code, 0)) orelse (@as([]const u8, ""))) }));
             _ = &code_str;
             const code_value = (blk_catch_4: { break :blk_catch_4 ((code_str.transferToJS(globalThis)) catch |__ce_4| { _ = &__ce_4; return; }); });
             if (T.js.errorCallbackGetCached(this_value)) |callback| {

@@ -1,12 +1,13 @@
+// Source: bun-v1.5.0 src/runtime/node/node_zlib_binding.rs | Eco: bun-only
 extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 extern fn JSC__JSValue__isWasmMemory(v: jsc.JSValue): bool;
 
+pub const Z_BUF_ERROR: c_int = -5;
+
 struct DeinitGuard<T> {
     ptr: (*T!)? = null,
-    ~init() {
-        if (p := _.ptr) unsafe { p.deinit(); }
-    }
+    ~init() { if (p := _.ptr) unsafe { p.deinit(); } }
 }
 
 fn _AsyncJob(comptime T: type): type {
@@ -167,7 +168,7 @@ pub fn CompressionStream(comptime T: type): type {
             if (!arguments[1].isNull()) {
                 if (unsafe { JSC__JSValue__isWasmMemory(arguments[1]) }) {
                     const in_buf = arguments[1].asArrayBuffer(globalThis).?;
-                    const wasm_copy = bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]) catch {
+                    const wasm_copy = unsafe { bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]) } catch {
                         unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
                         return globalThis.throwOutOfMemory();
                     };
@@ -230,7 +231,7 @@ pub fn CompressionStream(comptime T: type): type {
                 }
             }
             if (wasm_buf := stream.wasm_in_buf) {
-                bun.default_allocator.free(wasm_buf);
+                unsafe { bun.default_allocator.free(wasm_buf); }
                 stream.wasm_in_buf = null;
             }
             if (pinned_out := T.js.pendingOutputGetCached(this_value)) {
@@ -391,22 +392,13 @@ pub fn CompressionStream(comptime T: type): type {
         }
 
         pub static fn emitError(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.JSValue, err_: Error) {
-            // Clear write_in_progress *before* invoking the onerror callback.
-            // The callback may re-enter write(), which sets write_in_progress=true
-            // and schedules a WorkPool task. If we cleared the flag after the
-            // callback, we would clobber that state and closeInternal()/resetInternal()
-            // below could free the native zlib/brotli/zstd state while a task is
-            // still queued, leading to a use-after-free when the worker thread
-            // runs doWork().
+            // Clear write_in_progress before invoking onerror so re-entrant write() isn't clobbered.
             stream.write_in_progress = false;
             let msg_str = bun.handleOom(bun.String.createFormat("{s}", .{ std.mem.sliceTo(err_.msg, 0) ?? "" }));
             const msg_value = msg_str.transferToJS(globalThis) catch return;
             const err_value: jsc.JSValue = .jsNumber(err_.e);
             let code_str = bun.handleOom(bun.String.createFormat("{s}", .{ std.mem.sliceTo(err_.code, 0) ?? "" }));
             const code_value = code_str.transferToJS(globalThis) catch return;
-            // The `zlib.ts` wrapper installs `onerror` right after construction,
-            // but a handle driven directly has none; there is nobody to notify.
-            // The pending reset/close handling below still runs either way.
             if (callback := T.js.errorCallbackGetCached(this_value)) {
                 const vm = globalThis.bunVM();
                 vm.eventLoop().runCallback(callback, globalThis, this_value, &[msg_value, err_value, code_value]);
@@ -415,16 +407,12 @@ pub fn CompressionStream(comptime T: type): type {
             if (stream.pending_close) closeInternal(stream);
         }
 
-        pub static fn finalize(stream: *T) {
-            stream.deref();
-        }
+        pub static fn finalize(stream: *T) { stream.deref(); }
     };
 }
 
 pub const NativeZlib = jsc.Codegen.JSNativeZlib.getConstructor;
-
 pub const NativeBrotli = jsc.Codegen.JSNativeBrotli.getConstructor;
-
 pub const NativeZstd = jsc.Codegen.JSNativeZstd.getConstructor;
 
 pub struct CountedKeepAlive {

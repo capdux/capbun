@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/JSON5Object.rs | Eco: bun-only
 struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
@@ -67,7 +68,7 @@ pub fn parse(
     const arena_guard = DeinitGuard<bun.ArenaAllocator>{ ptr: &arena_alloc };
     const allocator = arena_alloc.allocator();
 
-    let ast_memory_allocator = bun.handleOom(allocator.create(ast.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(ast.ASTMemoryAllocator)) };
     let ast_scope = ast_memory_allocator.enter(allocator);
     defer ast_scope.exit();
 
@@ -162,7 +163,7 @@ struct Stringifier {
     builder: wtf.StringBuilder.StringBuilder,
     indent: usize,
     space: Space,
-    visiting: std.AutoHashMapUnmanaged(JSValue, void),
+    visiting: std.AutoHashMap(JSValue, void),
     allocator: std.mem.Allocator,
 
     static fn init(global: *jsc.JSGlobalObject, space_value: JSValue): bun.JSError!Stringifier {
@@ -171,7 +172,7 @@ struct Stringifier {
             builder: .init(),
             indent: 0,
             space: Space.init(global, space_value)?,
-            visiting: .empty,
+            visiting: std.AutoHashMap(JSValue, void).init(bun.default_allocator),
             allocator: bun.default_allocator,
         };
     }
@@ -179,7 +180,7 @@ struct Stringifier {
     fn deinit(*_) {
         _.builder.deinit();
         _.space.deinit();
-        _.visiting.deinit(_.allocator);
+        _.visiting.deinit();
     }
 
     fn stringifyValue(*_, global: *jsc.JSGlobalObject, value: JSValue): StringifyError!void {
@@ -229,7 +230,7 @@ struct Stringifier {
         }
 
         // Object or array — check for circular references
-        const gop = _.visiting.getOrPut(_.allocator, unwrapped)?;
+        const gop = _.visiting.getOrPut(unwrapped)?;
         if (gop.found_existing) {
             return global.throw("Converting circular structure to JSON5", {});
         }

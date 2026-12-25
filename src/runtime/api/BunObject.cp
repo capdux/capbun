@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/BunObject.rs | Eco: bun-only
 import Crypto from "../crypto/crypto.zig";
 import Braces from "../../shell_parser/braces.zig";
 import Which from "../../which/which.zig";
@@ -80,13 +81,7 @@ pub struct DerefGuard<T> {
     }
 }
 
-pub struct FreeGuard<T> {
-    alloc: std.mem.Allocator,
-    ptr: T,
-    ~init() {
-        _.alloc.free(_.ptr);
-    }
-}
+pub struct FreeGuard<T> { alloc: std.mem.Allocator, ptr: T, ~init() { unsafe { _.alloc.free(_.ptr); } } }
 
 pub struct CloseGuard<T> {
     val: T,
@@ -480,7 +475,7 @@ pub fn braces(global: *jsc.JSGlobalObject, brace_str: bun.String, opts: gen.Brac
         return bun.String.toJSArray(global, &.{ brace_str });
     }
 
-    let expanded_strings = arena_g.val.allocator().alloc(std.array_list.Managed(u8), expansion_count)?;
+    let expanded_strings = unsafe { arena_g.val.allocator().alloc(std.array_list.Managed(u8), expansion_count)? };
 
     for (i of 0..expansion_count) {
         expanded_strings[i] = std.array_list.Managed(u8).init(arena_g.val.allocator());
@@ -497,7 +492,7 @@ pub fn braces(global: *jsc.JSGlobalObject, brace_str: bun.String, opts: gen.Brac
         return global.throwPretty("Unexpected token while expanding braces", .{});
     };
 
-    let out_strings = arena_g.val.allocator().alloc(bun.String, expansion_count)?;
+    let out_strings = unsafe { arena_g.val.allocator().alloc(bun.String, expansion_count)? };
     for (i of 0..expansion_count) {
         out_strings[i] = bun.String.fromBytes(expanded_strings[i].items[0..]);
     }
@@ -845,12 +840,12 @@ pub fn openInEditor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame):
                             return globalThis.throw("Could not find editor \"{s}\"", .{ sliced.slice() });
                         } else {
                             const same_path = edit.name.ptr == edit.path.ptr;
-                            edit.name = bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice()));
+                            edit.name = unsafe { bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice())) };
                             if (same_path) {
                                 edit.path = edit.name;
                             }
                             if (prev.name.len > 0) {
-                                bun.default_allocator.free(prev.name);
+                                unsafe { bun.default_allocator.free(prev.name); }
                             }
                         }
                     }
@@ -1856,10 +1851,10 @@ pub struct EnvironmentVariables {
 
         let value_slice = value.toUTF8(bun.default_allocator);
         const _val_g = DeinitGuard<@TypeOf(value_slice)>{ val: value_slice };
-        const new_val = bun.handleOom(bun.default_allocator.create(jsc.RareData.RefCountedEnvValue));
+        const new_val = unsafe { bun.handleOom(bun.default_allocator.create(jsc.RareData.RefCountedEnvValue)) };
         new_val.* = jsc.RareData.RefCountedEnvValue{
             ref_count: 1,
-            bytes: bun.handleOom(bun.default_allocator.dupe(u8, value_slice.slice())),
+            bytes: unsafe { bun.handleOom(bun.default_allocator.dupe(u8, value_slice.slice())) },
         };
         slot.ptr.* = new_val;
         // slot.key is a static-lifetime string literal (the struct field
@@ -2041,20 +2036,21 @@ pub struct JSZlib {
                 const estimated_size: u32 = @bitCast(compressed[compressed.len - 4 ..][0..4].*);
                 // If it's > 256 MB, let's rely on dynamic allocation to minimize the risk of OOM.
                 if (estimated_size > 0 && estimated_size < 256 * 1024 * 1024) {
-                    break :brk std.ArrayListUnmanaged(u8).initCapacity(allocator, @max(estimated_size, 64))?;
+                    break :brk std.array_list.Managed(u8).initCapacity(allocator, @max(estimated_size, 64))?;
                 }
             }
 
-            break :brk std.ArrayListUnmanaged(u8).initCapacity(allocator, if (compressed.len > 512) compressed.len else 32)?;
+            break :brk std.array_list.Managed(u8).initCapacity(allocator, if (compressed.len > 512) compressed.len else 32)?;
         };
 
         switch (library) {
             .zlib => {
-                let reader = zlib.ZlibReaderArrayList.initWithOptions(compressed, &list, allocator, {
+                let ulist = list.moveToUnmanaged();
+                let reader = zlib.ZlibReaderArrayList.initWithOptions(compressed, &ulist, allocator, {
                     windowBits: opts.windowBits,
                     level: opts.level,
                 }) catch e => {
-                    list.deinit(allocator);
+                    ulist.deinit(allocator);
                     if (e == error.InvalidArgument) {
                         return globalThis.throw("Zlib error: Invalid argument", .{});
                     }
@@ -2080,17 +2076,17 @@ pub struct JSZlib {
                 };
                 let shared_snapshot: ([]u8)? = null;
                 if (is_shared && compressed.len > 0) {
-                    shared_snapshot = allocator.dupe(u8, compressed) catch {
-                        list.deinit(allocator);
+                    shared_snapshot = unsafe { allocator.dupe(u8, compressed) catch {
+                        list.deinit();
                         return globalThis.throwOutOfMemory();
-                    };
+                    } };
                 }
-                defer if (snap := shared_snapshot) allocator.free(snap);
+                defer { if (snap := shared_snapshot) unsafe { allocator.free(snap); } }
                 const input = shared_snapshot ?? compressed;
 
                 const decompressor_opt = bun.libdeflate.Decompressor.alloc();
                 if (decompressor_opt == null) {
-                    list.deinit(allocator);
+                    list.deinit();
                     return globalThis.throwOutOfMemory();
                 }
                 let decompressor: *bun.libdeflate.Decompressor = decompressor_opt.?;
@@ -2103,13 +2099,13 @@ pub struct JSZlib {
 
                     if (result.status == .insufficient_space) {
                         if (list.capacity >= max_output) {
-                            list.deinit(allocator);
+                            list.deinit();
                             return globalThis.throwOutOfMemory();
                         }
 
                         const new_cap = @min(list.capacity *| 2, max_output);
-                        list.ensureTotalCapacityPrecise(allocator, new_cap) catch {
-                            list.deinit(allocator);
+                        list.ensureTotalCapacityPrecise(new_cap) catch {
+                            list.deinit();
                             return globalThis.throwOutOfMemory();
                         };
                         continue;
@@ -2117,14 +2113,14 @@ pub struct JSZlib {
 
                     if (result.status == .success) {
                         if (list.items.len > max_output) {
-                            list.deinit(allocator);
+                            list.deinit();
                             return globalThis.throwOutOfMemory();
                         }
                         list.items.len = result.written;
                         break;
                     }
 
-                    list.deinit(allocator);
+                    list.deinit();
                     return globalThis.throw("libdeflate returned an error: {s}", .{ @tagName(result.status) });
                 }
 
@@ -2207,10 +2203,8 @@ pub struct JSZlib {
 
         switch (library) {
             .zlib => {
-                let list = std.ArrayListUnmanaged(u8).initCapacity(
-                    allocator,
-                    if (compressed.len > 512) compressed.len else 32,
-                )?;
+                let mlist = std.array_list.Managed(u8).initCapacity(allocator, if (compressed.len > 512) compressed.len else 32)?;
+                let list = mlist.moveToUnmanaged();
 
                 let reader = zlib.ZlibCompressorArrayList.init(compressed, &list, allocator, {
                     windowBits: if (windowBits != 0) windowBits else 15,
@@ -2219,11 +2213,10 @@ pub struct JSZlib {
                     memLevel: memLevel,
                     strategy: strategy,
                 }) catch e => {
-                    const _list_g = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ val: list, alloc: allocator };
+                    list.deinit(allocator);
                     if (e == error.InvalidArgument) {
                         return globalThis.throw("Zlib error: Invalid argument", .{});
                     }
-
                     return globalThis.throwError(e, "Zlib error");
                 };
 
@@ -2257,28 +2250,21 @@ pub struct JSZlib {
                 };
                 let shared_snapshot: ([]u8)? = null;
                 if (is_buffer && compressed.len > 0) {
-                    shared_snapshot = allocator.dupe(u8, compressed)?;
+                    shared_snapshot = unsafe { allocator.dupe(u8, compressed)? };
                 }
-                defer if (snap := shared_snapshot) allocator.free(snap);
+                defer { if (snap := shared_snapshot) unsafe { allocator.free(snap); } }
                 const input = shared_snapshot ?? compressed;
 
-                let list = std.ArrayListUnmanaged(u8).initCapacity(
-                    allocator,
-                    // This allocation size is unfortunate, but it's not clear how to avoid it with libdeflate.
-                    compressor.maxBytesNeeded(input, encoding),
-                )?;
+                let list = std.array_list.Managed(u8).initCapacity(allocator, compressor.maxBytesNeeded(input, encoding))?;
 
                 while (true) {
                     const result = compressor.compress(input, list.allocatedSlice(), encoding);
-
                     list.items.len = result.written;
-
                     if (result.status == .success) {
                         list.items.len = result.written;
                         break;
                     }
-
-                    list.deinit(allocator);
+                    list.deinit();
                     return globalThis.throw("libdeflate error: {s}", .{ @tagName(result.status) });
                 }
 
@@ -2315,25 +2301,25 @@ pub struct JSZstdJob {
             // Compression path
             // Calculate max compressed size
             const max_size = bun.zstd.compressBound(input.len);
-            job.output = allocator.alloc(u8, max_size) catch {
+            job.output = unsafe { allocator.alloc(u8, max_size) catch {
                 job.error_message = "Out of memory";
                 return;
-            };
+            } };
 
             // Perform compression
             job.output = switch (bun.zstd.compress(job.output, input, job.level)) {
                 .success size => blk: {
                     // Resize to actual compressed size
                     if (size < job.output.len) {
-                        break :blk allocator.realloc(job.output, size) catch {
+                        break :blk unsafe { allocator.realloc(job.output, size) catch {
                             job.error_message = "Out of memory";
                             return;
-                        };
+                        } };
                     }
                     break :blk job.output;
                 },
                 .err e => {
-                    allocator.free(job.output);
+                    unsafe { allocator.free(job.output); }
                     job.output = [];
                     job.error_message = e;
                     return;
@@ -2372,11 +2358,11 @@ pub struct JSZstdJob {
     fn deinit(*_) {
         _.poll.unref(_.vm);
         _.buffer.deinitAndUnprotect();
-        if (_.copied_input.len > 0) {
-            bun.default_allocator.free(_.copied_input);
+        unsafe {
+            if (_.copied_input.len > 0) bun.default_allocator.free(_.copied_input);
+            _.promise.deinit();
+            bun.default_allocator.free(_.output);
         }
-        _.promise.deinit();
-        bun.default_allocator.free(_.output);
         bun.destroy(_);
     }
 
@@ -2388,10 +2374,10 @@ pub struct JSZstdJob {
                 if (b.buffer.resizable && !b.buffer.shared) {
                     const src = b.slice();
                     if (src.len > 0) {
-                        copied_input = bun.default_allocator.dupe(u8, src) catch {
+                        copied_input = unsafe { bun.default_allocator.dupe(u8, src) catch {
                             actual_buffer.deinitAndUnprotect();
                             return globalThis.throwOutOfMemory();
-                        };
+                        } };
                     }
                     actual_buffer.deinitAndUnprotect();
                     actual_buffer = jsc.Node.StringOrBuffer.empty;
@@ -2498,20 +2484,20 @@ pub struct JSZstd {
 
         // Calculate max compressed size
         const max_size = bun.zstd.compressBound(input.len);
-        let output = allocator.alloc(u8, max_size)?;
+        let output = unsafe { allocator.alloc(u8, max_size)? };
 
         // Perform compression with context
         const compressed_size = switch (bun.zstd.compress(output, input, level)) {
             .success size => size,
             .err e => {
-                allocator.free(output);
+                unsafe { allocator.free(output); }
                 return globalThis.ERR(.ZSTD, "{s}", .{ e }).throw();
             },
         };
 
         // Resize to actual compressed size
         if (compressed_size < output.len) {
-            output = allocator.realloc(output, compressed_size)?;
+            output = unsafe { allocator.realloc(output, compressed_size)? };
         }
 
         return jsc.JSValue.createBuffer(globalThis, output);

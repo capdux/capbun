@@ -33,22 +33,25 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const options = @import("../../bundler/options.zig");
 pub const bun = @import("bun");
@@ -104,7 +107,9 @@ pub fn FreeGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.allocator.free(self.slice);
+                {
+                    _ = self.allocator.free(self.slice);
+                }
         }
     };
 }
@@ -262,8 +267,8 @@ pub const EnsureAliveValGuard = struct {
 pub fn __cp_deinit(self: *EnsureAliveValGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            if (((blk: {
-            break :blk self.val.*;
+            if (((blk_u_1: {
+            break :blk_u_1 self.val.*;
 
 }) != .zero)) {
                 _ = self.val.ensureStillAlive();
@@ -342,12 +347,12 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                 _ = &define_iter_guard;
                 var __define_iter_guard_moved = false; _ = &__define_iter_guard_moved;
                 defer if (!__define_iter_guard_moved) { __define_iter_guard_moved = true; const __T = @TypeOf(define_iter_guard); if (@typeInfo(__T) == .optional) { if (define_iter_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { define_iter_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = define_iter_guard; _drop_val.__cp_deinit(); } };
-                var names: std.ArrayListUnmanaged(string) = .{};
+                var names = std.array_list.Managed(string).init(allocator);
                 _ = &names;
-                var values: std.ArrayListUnmanaged(string) = .{};
+                var values = std.array_list.Managed(string).init(allocator);
                 _ = &values;
-                _ = ((names.ensureTotalCapacityPrecise(allocator, define_iter.len)) catch unreachable);
-                _ = ((values.ensureTotalCapacityPrecise(allocator, define_iter.len)) catch unreachable);
+                _ = (names.ensureTotalCapacityPrecise(define_iter.len)) catch unreachable;
+                _ = (values.ensureTotalCapacityPrecise(define_iter.len)) catch unreachable;
                 while (try define_iter.next()) |prop| {
                     const property_value = (if (@typeInfo(@TypeOf(define_iter)) == .@"enum") @intFromEnum(define_iter) else define_iter.value);
                     const value_type = property_value.jsType();
@@ -381,7 +386,10 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                     if ((zig_str.len == 0)) {
                         break :external;
                     }
-                    var single_external = ((allocator.alloc(string, 1)) catch unreachable);
+                    var single_external = (blk_u_2: {
+                    break :blk_u_2 ((allocator.alloc(string, 1)) catch unreachable);
+
+});
                     _ = &single_external;
                     single_external[cp_cast_int(usize, 0)] = ((std.fmt.allocPrint(allocator, "{f}", .{ zig_str })) catch unreachable);
                     self.transform.external = single_external;
@@ -391,7 +399,10 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                         if ((count == 0)) {
                             break :external;
                         }
-                        var externals = ((allocator.alloc(string, count)) catch unreachable);
+                        var externals = (blk_u_3: {
+                        break :blk_u_3 ((allocator.alloc(string, count)) catch unreachable);
+
+});
                         _ = &externals;
                         var iter = try external.arrayIterator(globalThis);
                         _ = &iter;
@@ -460,7 +471,7 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                     break :tsconfig;
                 }
                 self.tsconfig_buf = bun.handleOom(out.toOwnedSlice(allocator));
-                if ((blk_catch_8: { break :blk_catch_8 ((TSConfigJSON.parse(allocator, (&self.log), (&logger.Source.initPathString("tsconfig.json", self.tsconfig_buf)), (&jsc.VirtualMachine.get().transpiler.resolver.caches.json))) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 null; }); })) |parsed_tsconfig| {
+                if (((TSConfigJSON.parse(allocator, (&self.log), (&logger.Source.initPathString("tsconfig.json", self.tsconfig_buf)), (&jsc.VirtualMachine.get().transpiler.resolver.caches.json))) catch null)) |parsed_tsconfig| {
                     _ = &parsed_tsconfig;
                     self.tsconfig = parsed_tsconfig;
                 }
@@ -499,7 +510,7 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                 }
                 self.macros_buf = bun.handleOom(out.toOwnedSlice(allocator));
                 const source = (&logger.Source.initPathString("macros.json", self.macros_buf));
-                const json_opt = (blk_catch_9: { break :blk_catch_9 ((jsc.VirtualMachine.get().transpiler.resolver.caches.json.parseJSON((&self.log), source, allocator, .json, false)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 null; }); });
+                const json_opt = ((jsc.VirtualMachine.get().transpiler.resolver.caches.json.parseJSON((&self.log), source, allocator, .json, false)) catch null);
                 if ((json_opt == null)) {
                     break :macros;
                 }
@@ -623,12 +634,15 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                         }
                     }
                     if ((total_name_buf_len > 0)) {
-                        var buf = try std.ArrayListUnmanaged(u8).initCapacity(allocator, total_name_buf_len);
+                        var buf = try std.array_list.Managed(u8).initCapacity(allocator, total_name_buf_len);
                         _ = &buf;
-                        var buf_guard = ErrDeinitWithAllocPtrGuard(std.ArrayListUnmanaged(u8)){ .ptr = (&buf), .allocator = allocator };
-                        _ = &buf_guard;
-                        var __buf_guard_moved = false; _ = &__buf_guard_moved;
-                        defer if (!__buf_guard_moved) { __buf_guard_moved = true; const __T = @TypeOf(buf_guard); if (@typeInfo(__T) == .optional) { if (buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buf_guard; _drop_val.__cp_deinit(); } };
+                        var buf_armed = true;
+                        _ = &buf_armed;
+                        defer {
+                        if (buf_armed) {
+                            _ = buf.deinit();
+                        }
+                        }
                         _ = try replacements.ensureUnusedCapacity(allocator, string_count);
                         {
                             var length_iter = iter;
@@ -649,7 +663,7 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                                 }
                             }
                         }
-                        buf_guard.armed = false;
+                        buf_armed = false;
                     }
                 }
                 if (try exports.getTruthy(globalThis, "replace")) |replace| {
@@ -678,7 +692,9 @@ pub fn fromJS(self: *Config, globalThis: *jsc.JSGlobalObject, object: jsc.JSValu
                             }
                             const key = try key_.toOwnedSlice(allocator);
                             if ((!JSLexer.isIdentifier(key))) {
-                                _ = allocator.free(key);
+                                {
+                                    _ = allocator.free(key);
+                                }
                                 return globalThis.throwInvalidArguments("\"{s}\" is not a valid ECMAScript identifier", .{ key });
                             }
                             const entry = replacements.getOrPutAssumeCapacity(key);
@@ -766,7 +782,10 @@ pub fn run(self: *TransformTask) void {
             var __arena_guard_moved = false; _ = &__arena_guard_moved;
             defer if (!__arena_guard_moved) { __arena_guard_moved = true; const __T = @TypeOf(arena_guard); if (@typeInfo(__T) == .optional) { if (arena_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { arena_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = arena_guard; _drop_val.__cp_deinit(); } };
             const allocator = arena_.allocator();
-            var ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+            var ast_memory_allocator = (blk_u_4: {
+            break :blk_u_4 bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+
+});
             _ = &ast_memory_allocator;
             var ast_scope = ast_memory_allocator.enter(allocator);
             _ = &ast_scope;
@@ -778,8 +797,8 @@ pub fn run(self: *TransformTask) void {
             _ = self.transpiler.setLog((&self.log));
             self.log.msgs.allocator = bun.default_allocator;
             const jsx = (if ((self.tsconfig != null)) self.tsconfig.?.mergeJSX(self.transpiler.options.jsx) else self.transpiler.options.jsx);
-            const parse_options = Transpiler.Transpiler.ParseOptions{ .allocator = allocator, .macro_remappings = self.macro_map, .dirname_fd = .invalid, .file_descriptor = null, .loader = self.loader, .jsx = jsx, .path = source.path, .virtual_source = (blk: {
-            break :blk (&source);
+            const parse_options = Transpiler.Transpiler.ParseOptions{ .allocator = allocator, .macro_remappings = self.macro_map, .dirname_fd = .invalid, .file_descriptor = null, .loader = self.loader, .jsx = jsx, .path = source.path, .virtual_source = (blk_u_5: {
+            break :blk_u_5 (&source);
 
 }), .replace_exports = self.replace_exports, .experimental_decorators = (if ((self.tsconfig != null)) self.tsconfig.?.experimental_decorators else false), .emit_decorator_metadata = (if ((self.tsconfig != null)) self.tsconfig.?.emit_decorator_metadata else false), .use_define_for_class_fields = (if ((self.tsconfig != null)) ((self.tsconfig.?.use_define_for_class_fields) orelse (true)) else true) };
             const parse_result_opt = self.transpiler.parse(parse_options, null);
@@ -794,7 +813,7 @@ pub fn run(self: *TransformTask) void {
             }
             var buffer_writer = JSPrinter.BufferWriter.init(allocator);
             _ = &buffer_writer;
-            _ = ((buffer_writer.buffer.list.ensureTotalCapacity(allocator, 512)) catch unreachable);
+            _ = (buffer_writer.buffer.list.ensureTotalCapacity(allocator, 512)) catch unreachable;
             _ = buffer_writer.reset();
             var printer = JSPrinter.BufferPrinter.init(buffer_writer);
             _ = &printer;
@@ -885,10 +904,10 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
         transpiler.options.no_macros = config.no_macros;
         _ = transpiler.configureLinkerWithAutoJSX(false);
         transpiler.options.env.behavior = .disable;
-        _ = (blk_catch_15: { break :blk_catch_15 ((transpiler.configureDefines()) catch |e| { _ = &e; if (((log.warnings + log.errors) > 0)) {
+        if (transpiler.configureDefines()) |_| {} else |e| { _ = &e; if (((log.warnings + log.errors) > 0)) {
             return globalThis.throwValue(try log.toJS(globalThis, bun.default_allocator, "Failed to load define"));
         }
-        return globalThis.throwError(e, "Failed to load define"); }); });
+        return globalThis.throwError(e, "Failed to load define"); }
         if ((config.macro_map.count() > 0)) {
             transpiler.options.macro_remap = config.macro_map;
         }
@@ -986,7 +1005,10 @@ pub fn scan(client: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callframe: *
         _ = &scope_guard;
         var __scope_guard_moved = false; _ = &__scope_guard_moved;
         defer if (!__scope_guard_moved) { __scope_guard_moved = true; const __T = @TypeOf(scope_guard); if (@typeInfo(__T) == .optional) { if (scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = scope_guard; _drop_val.__cp_deinit(); } };
-        var ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+        var ast_memory_allocator = (blk_u_6: {
+        break :blk_u_6 bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+
+});
         _ = &ast_memory_allocator;
         var ast_scope = ast_memory_allocator.enter(allocator);
         _ = &ast_scope;
@@ -1085,14 +1107,14 @@ pub fn transformSync(self: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         var __code_holder_guard_moved = false; _ = &__code_holder_guard_moved;
         defer if (!__code_holder_guard_moved) { __code_holder_guard_moved = true; const __T = @TypeOf(code_holder_guard); if (@typeInfo(__T) == .optional) { if (code_holder_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { code_holder_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = code_holder_guard; _drop_val.__cp_deinit(); } };
         const code = code_holder.slice();
-        var arg0 = (blk: {
-        break :blk arguments.ptr[0];
+        var arg0 = (blk_u_7: {
+        break :blk_u_7 arguments.ptr[0];
 
 });
         _ = &arg0;
         _ = arg0.ensureStillAlive();
-        var arg0_alive_guard = EnsureAliveValGuard{ .val = (blk: {
-        break :blk (&arg0);
+        var arg0_alive_guard = EnsureAliveValGuard{ .val = (blk_u_8: {
+        break :blk_u_8 (&arg0);
 
 }) };
         _ = &arg0_alive_guard;
@@ -1131,7 +1153,10 @@ pub fn transformSync(self: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         var __ctx_alive_guard_moved = false; _ = &__ctx_alive_guard_moved;
         defer if (!__ctx_alive_guard_moved) { __ctx_alive_guard_moved = true; const __T = @TypeOf(ctx_alive_guard); if (@typeInfo(__T) == .optional) { if (ctx_alive_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ctx_alive_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ctx_alive_guard; _drop_val.__cp_deinit(); } };
         const allocator = arena_.allocator();
-        var ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+        var ast_memory_allocator = (blk_u_9: {
+        break :blk_u_9 bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+
+});
         _ = &ast_memory_allocator;
         var ast_scope = ast_memory_allocator.enter(allocator);
         _ = &ast_scope;
@@ -1145,8 +1170,8 @@ pub fn transformSync(self: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         var log = logger.Log.init(arena_.backingAllocator());
         _ = &log;
         log.level = self.config.log.level;
-        _ = self.transpiler.setLog((blk: {
-        break :blk (&log);
+        _ = self.transpiler.setLog((blk_u_10: {
+        break :blk_u_10 (&log);
 
 }));
         var restore_transpiler_guard = RestoreTranspilerGuard{ .target = (&self.transpiler), .prev = prev_bundler };
@@ -1172,7 +1197,7 @@ pub fn transformSync(self: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         } else {
             var writer = JSPrinter.BufferWriter.init(arena_.backingAllocator());
             _ = &writer;
-            _ = ((writer.buffer.growIfNeeded(code.len)) catch unreachable);
+            _ = (writer.buffer.growIfNeeded(code.len)) catch unreachable;
             _ = writer.buffer.list.expandToCapacity();
             buffer_writer = writer;
         }
@@ -1183,7 +1208,7 @@ pub fn transformSync(self: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         _ = buffer_writer.reset();
         var printer = JSPrinter.BufferPrinter.init(buffer_writer);
         _ = &printer;
-        _ = (blk_catch_17: { break :blk_catch_17 ((self.transpiler.print(parse_result, @TypeOf((&printer)), (&printer), .esm_ascii)) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to print code"); }); });
+        if (self.transpiler.print(parse_result, @TypeOf((&printer)), (&printer), .esm_ascii)) |_| {} else |e| { _ = &e; return globalThis.throwError(e, "Failed to print code"); }
         buffer_writer = printer.ctx;
         var out = jsc.ZigString.init(buffer_writer.written);
         _ = &out;
@@ -1236,7 +1261,10 @@ pub fn scanImports(client: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         _ = &arena_;
         const prev_allocator = client.transpiler.allocator;
         const allocator = arena_.allocator();
-        var ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+        var ast_memory_allocator = (blk_u_11: {
+        break :blk_u_11 bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+
+});
         _ = &ast_memory_allocator;
         var ast_scope = ast_memory_allocator.enter(allocator);
         _ = &ast_scope;
@@ -1270,10 +1298,10 @@ pub fn scanImports(client: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callf
         _ = &scan_reset_guard;
         var __scan_reset_guard_moved = false; _ = &__scan_reset_guard_moved;
         defer if (!__scan_reset_guard_moved) { __scan_reset_guard_moved = true; const __T = @TypeOf(scan_reset_guard); if (@typeInfo(__T) == .optional) { if (scan_reset_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { scan_reset_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = scan_reset_guard; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_18: { break :blk_catch_18 ((transpiler.resolver.caches.js.scan(transpiler.allocator, (&client.scan_pass_result), opts, transpiler.options.define, (&log), (&source))) catch |e| { _ = &e; if (((log.warnings + log.errors) > 0)) {
+        if (transpiler.resolver.caches.js.scan(transpiler.allocator, (&client.scan_pass_result), opts, transpiler.options.define, (&log), (&source))) |_| {} else |e| { _ = &e; if (((log.warnings + log.errors) > 0)) {
             return globalThis.throwValue(try log.toJS(globalThis, globalThis.allocator(), "Failed to scan imports"));
         }
-        return globalThis.throwError(e, "Failed to scan imports"); }); });
+        return globalThis.throwError(e, "Failed to scan imports"); }
         if (((log.warnings + log.errors) > 0)) {
             return globalThis.throwValue(try log.toJS(globalThis, globalThis.allocator(), "Failed to scan imports"));
         }
@@ -1334,7 +1362,10 @@ pub fn exportReplacementValue(value: JSValue, globalThis: *JSGlobalObject, alloc
         if (value.isString()) {
             const zig_str = try value.getZigString(globalThis);
             const str = JSAst.E.String{ .data = try std.fmt.allocPrint(allocator, "{f}", .{ zig_str }) };
-            const out = try allocator.create(JSAst.E.String);
+            const out = (blk_u_12: {
+            break :blk_u_12 try allocator.create(JSAst.E.String);
+
+});
             out.* = str;
             return Expr{ .data = .{ .e_string = out }, .loc = logger.Loc.Empty };
         }
@@ -1380,7 +1411,10 @@ pub fn namedExportsToJS(global: *JSGlobalObject, named_exports: *JSAst.Ast.Named
         _ = &stack_fallback;
         var allocator = stack_fallback.get();
         _ = &allocator;
-        var names = ((allocator.alloc(bun.String, named_exports.count())) catch unreachable);
+        var names = (blk_u_13: {
+        break :blk_u_13 ((allocator.alloc(bun.String, named_exports.count())) catch unreachable);
+
+});
         _ = &names;
         var names_guard = FreeGuard(bun.String){ .slice = names, .allocator = allocator };
         _ = &names_guard;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/win_watcher.rs | Eco: bun-only
 import bun from "bun";
 const Output = bun.Output;
 const Watcher = bun.Watcher;
@@ -59,7 +60,7 @@ pub struct PathWatcherManager {
                     bun.assert(bun.strings.eql(_.watchers.keys()[index], path));
             }
 
-            bun.default_allocator.free(_.watchers.keys()[index]);
+            unsafe { bun.default_allocator.free(_.watchers.keys()[index]); }
             * = _.watchers.swapRemoveAt(index);
         }
     }
@@ -81,7 +82,7 @@ pub struct PathWatcherManager {
         }
 
         for (path of _.watchers.keys()) {
-            bun.default_allocator.free(path);
+            unsafe { bun.default_allocator.free(path); }
         }
 
         _.watchers.deinit(bun.default_allocator);
@@ -187,7 +188,7 @@ pub struct PathWatcher {
                 const ctx: *FSWatcher = unsafe { @ptrCast(@alignCast(keys[i])) };
                 onPathUpdateFn(ctx, event_type.toEvent(switch (ctx.encoding) {
                     .utf8 => .{ string: bun.String.cloneUTF8(path) },
-                    else => .{ bytes_to_free: bun.handleOom(bun.default_allocator.dupeZ(u8, path)) },
+                    else => .{ bytes_to_free: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, path) }) },
                 }), is_file);
                 if (comptime bun.Environment.isDebug)
                     debug_count += 1;
@@ -257,7 +258,7 @@ pub struct PathWatcher {
         uv.uv_unref(unsafe { @ptrCast(&watcher.handle) });
 
         watchers_entry.value_ptr.* = watcher;
-        watchers_entry.key_ptr.* = bun.handleOom(bun.default_allocator.dupeZ(u8, event_path));
+        watchers_entry.key_ptr.* = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, event_path) });
 
         return .{ result: watcher };
     }

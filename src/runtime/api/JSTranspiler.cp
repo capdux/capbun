@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/JSTranspiler.rs | Eco: bun-only
 import options from "../../bundler/options.zig";
 import bun from "bun";
 import import_record from "../../options_types/import_record.zig";
@@ -65,7 +66,7 @@ pub struct FreeGuard<T> {
     slice: []T,
     allocator: std.mem.Allocator,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -240,10 +241,10 @@ pub struct Config {
                 // writing at `define_iter.i` would leave earlier slots uninitialized.
                 // Use ArrayLists so the stored slice is always exactly what was appended.
                 // `allocator` is an arena, so ownership transfers via `.items`.
-                let names: std.ArrayListUnmanaged(string) = .{};
-                let values: std.ArrayListUnmanaged(string) = .{};
-                names.ensureTotalCapacityPrecise(allocator, define_iter.len) catch unreachable;
-                values.ensureTotalCapacityPrecise(allocator, define_iter.len) catch unreachable;
+                let names = std.array_list.Managed(string).init(allocator);
+                let values = std.array_list.Managed(string).init(allocator);
+                names.ensureTotalCapacityPrecise(define_iter.len) catch unreachable;
+                values.ensureTotalCapacityPrecise(define_iter.len) catch unreachable;
 
                 while (prop := define_iter.next()?) {
                     const property_value = define_iter.value;
@@ -279,14 +280,14 @@ pub struct Config {
                     let zig_str = jsc.ZigString.init("");
                     external.toZigString(&zig_str, globalThis)?;
                     if (zig_str.len == 0) break :external;
-                    let single_external = allocator.alloc(string, 1) catch unreachable;
+                    let single_external = unsafe { allocator.alloc(string, 1) catch unreachable };
                     single_external[0] = std.fmt.allocPrint(allocator, "{f}", .{zig_str}) catch unreachable;
                     _.transform.external = single_external;
                 } else if (toplevel_type.isArray()) {
                     const count = external.getLength(globalThis)?;
                     if (count == 0) break :external;
 
-                    let externals = allocator.alloc(string, count) catch unreachable;
+                    let externals = unsafe { allocator.alloc(string, count) catch unreachable };
                     let iter = external.arrayIterator(globalThis)?;
                     let i: usize = 0;
                     while (entry := iter.next()?) {
@@ -503,8 +504,9 @@ pub struct Config {
                 }
 
                 if (total_name_buf_len > 0) {
-                    let buf = std.ArrayListUnmanaged(u8).initCapacity(allocator, total_name_buf_len)?;
-                    let buf_guard = ErrDeinitWithAllocPtrGuard<std.ArrayListUnmanaged(u8)>{ ptr: &buf, allocator: allocator };
+                    let buf = std.array_list.Managed(u8).initCapacity(allocator, total_name_buf_len)?;
+                    let buf_armed = true;
+                    defer if (buf_armed) buf.deinit();
                     replacements.ensureUnusedCapacity(allocator, string_count)?;
                     {
                         let length_iter = iter;
@@ -522,7 +524,7 @@ pub struct Config {
                             }
                         }
                     }
-                    buf_guard.armed = false;
+                    buf_armed = false;
                 }
             }
 
@@ -555,7 +557,7 @@ pub struct Config {
                         const key = key_.toOwnedSlice(allocator)?;
 
                         if (!JSLexer.isIdentifier(key)) {
-                            allocator.free(key);
+                            unsafe { allocator.free(key); }
                             return globalThis.throwInvalidArguments("\"{s}\" is not a valid ECMAScript identifier", .{key});
                         }
 
@@ -665,7 +667,7 @@ pub struct TransformTask {
         const arena_guard = DeinitPtrGuard<MimallocArena>{ ptr: &arena_ };
 
         const allocator = arena_.allocator();
-        let ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+        let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator)) };
         let ast_scope = ast_memory_allocator.enter(allocator);
         const ast_scope_guard = ExitPtrGuard<@TypeOf(ast_scope)>{ ptr: &ast_scope };
 
@@ -812,7 +814,7 @@ fn exportReplacementValue(value: JSValue, globalThis: *JSGlobalObject, allocator
         const str = JSAst.E.String{
             data: std.fmt.allocPrint(allocator, "{f}", .{zig_str})?,
         };
-        const out = allocator.create(JSAst.E.String)?;
+        const out = unsafe { allocator.create(JSAst.E.String)? };
         out.* = str;
         return Expr{
             data: .{
@@ -901,10 +903,10 @@ fn namedExportsToJS(global: *JSGlobalObject, named_exports: *JSAst.Ast.NamedExpo
     let named_exports_iter = named_exports.iterator();
     let stack_fallback = std.heap.stackFallback(@sizeOf(bun.String) * 32, bun.default_allocator);
     let allocator = stack_fallback.get();
-    let names = allocator.alloc(
+    let names = unsafe { allocator.alloc(
         bun.String,
         named_exports.count(),
-    ) catch unreachable;
+    ) catch unreachable };
     const names_guard = FreeGuard<bun.String>{ slice: names, allocator: allocator };
     named_exports.sort(strings.StringArrayByIndexSorter{
         keys: named_exports.keys(),
@@ -1116,7 +1118,7 @@ static fn scan(client: *JSTranspiler, globalThis: *jsc.JSGlobalObject, callframe
         prev_allocator: prev_allocator,
         @"arena": &arena_,
     };
-    let ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator)) };
     let ast_scope = ast_memory_allocator.enter(allocator);
     const ast_scope_guard = ExitPtrGuard<@TypeOf(ast_scope)>{ ptr: &ast_scope };
 
@@ -1253,7 +1255,7 @@ pub fn transformSync(
 
     const allocator = arena_.allocator();
 
-    let ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator)) };
     let ast_scope = ast_memory_allocator.enter(allocator);
     const ast_scope_guard = ExitPtrGuard<@TypeOf(ast_scope)>{ ptr: &ast_scope };
 
@@ -1351,7 +1353,7 @@ static fn scanImports(client: *JSTranspiler, globalThis: *jsc.JSGlobalObject, ca
     let arena_ = MimallocArena.init();
     const prev_allocator = client.transpiler.allocator;
     const allocator = arena_.allocator();
-    let ast_memory_allocator = bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(JSAst.ASTMemoryAllocator)) };
     let ast_scope = ast_memory_allocator.enter(allocator);
     const ast_scope_guard = ExitPtrGuard<@TypeOf(ast_scope)>{ ptr: &ast_scope };
 
