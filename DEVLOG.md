@@ -2548,6 +2548,8 @@
 - 完成 `bind/runtime/merged_declarations`、`fold/{evaluate,mod,folder_names}`、`check/aot/{object_members,member_types}`、`check/flow/dominators`（Lengauer-Tarjan 支配树 `1.014x`）、`resolve/code/config`、`import_sites/named_paths` 与 `program/retire`，10/10 全数控制在 `0.831x ~ 1.198x`（总计 6,477 RS → 6,960 CP），累计达 **660/660** 文件全绿（1.5.0 新增 `src/sema/` 仅剩 37 个）！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 67（10 文件，`src/sema/`，**连续第 3 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.130x`，累计 670 文件）纪要
 - 完成 `program/{code_barrels,code_file}`、`driver/{compile/{threads,load,effects},incremental}`、`check/aot/query_writer`、`fold/{known_to_bun_run,known_sets}` 与 `resolve/code/memory_host`，10/10 全数控制在 `1.016x ~ 1.191x`（总计 8,003 RS → 9,040 CP），累计达 **670/670** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 8 个外仅剩 21 个）！
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 68（10 文件，`src/sema/`，**连续第 4 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.111x`，累计 680 文件）纪要
+- 完成 `program/{code_walk/imported_constants,code_test_host}`、`check/{aot/{class_shape,written_type},errors_declaration_emit/publish}`、`bind/runtime/queries`、`resolve/code/{computed,search}`、`hir/stretch` 与 `erasure/type_ranges`，10/10 全数控制在 `0.965x ~ 1.192x`（总计 9,453 RS → 10,500 CP），累计达 **680/680** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 6 个外仅剩最后 15 个）！
 
 
 

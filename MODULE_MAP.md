@@ -1988,3 +1988,13 @@
 | `src/sema/driver/incremental.cp` | `src/sema/driver/incremental.rs` | 1.5.0-B67 | 新增 | 1.074x | standalone (零JSC) |
 | `src/sema/driver/compile/effects.cp` | `src/sema/driver/compile/effects.rs` | 1.5.0-B67 | 新增 | 1.183x | standalone (零JSC) |
 | `src/sema/resolve/code/memory_host.cp` | `src/sema/resolve/code/memory_host.rs` | 1.5.0-B67 | 新增 | 1.164x | standalone (零JSC) |
+| `src/sema/program/code_walk/imported_constants.cp` | `src/sema/program/code_walk/imported_constants.rs` | 1.5.0-B68 | 新增 | 1.179x | standalone (零JSC) |
+| `src/sema/check/aot/class_shape.cp` | `src/sema/check/aot/class_shape.rs` | 1.5.0-B68 | 新增 | 1.140x | standalone (零JSC) |
+| `src/sema/bind/runtime/queries.cp` | `src/sema/bind/runtime/queries.rs` | 1.5.0-B68 | 新增 | 1.046x | standalone (零JSC) |
+| `src/sema/resolve/code/computed.cp` | `src/sema/resolve/code/computed.rs` | 1.5.0-B68 | 新增 | 1.175x | standalone (零JSC) |
+| `src/sema/hir/stretch.cp` | `src/sema/hir/stretch.rs` | 1.5.0-B68 | 新增 | 0.965x | standalone (零JSC) |
+| `src/sema/check/aot/written_type.cp` | `src/sema/check/aot/written_type.rs` | 1.5.0-B68 | 新增 | 1.071x | standalone (零JSC) |
+| `src/sema/erasure/type_ranges.cp` | `src/sema/erasure/type_ranges.rs` | 1.5.0-B68 | 新增 | 1.070x | standalone (零JSC) |
+| `src/sema/check/errors_declaration_emit/publish.cp` | `src/sema/check/errors_declaration_emit/publish.rs` | 1.5.0-B68 | 新增 | 1.192x | standalone (零JSC) |
+| `src/sema/resolve/code/search.cp` | `src/sema/resolve/code/search.rs` | 1.5.0-B68 | 新增 | 1.123x | standalone (零JSC) |
+| `src/sema/program/code_test_host.cp` | `src/sema/program/code_test_host.rs` | 1.5.0-B68 | 新增 | 1.144x | standalone (零JSC) |
