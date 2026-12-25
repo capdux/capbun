@@ -2526,6 +2526,8 @@
 - 完成 `check/aot/{super_calls,declared_signatures,type_shape,type_shape/{objects,recursive_conditionals},early_errors/classes,diagnostic_class}`、`bind/runtime/implicit_references`、`sema/lib` 与 `module_format/this_of_file`（含 `PositionSet`/`OwnedVec`/`RecursiveCondCache` RAII `~init()`），整批 `1.105x`，累计达 **550/550** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 56（10 文件，`src/sema/`，9/10 落入 `[0.80x, 1.20x]`，整批 `1.145x`，累计 560 文件）纪要
 - 完成 `check/{aot/{diagnostic_effect,type_shape/{intersections,walk}},explain,errors_implicit}`、`fold/{feature_flags,folder_members}`、`import_sites/macro_calls`、`components`（迭代 Tarjan SCC + 拓扑层级 + RAII `~init()`）与 `program/late_parse`，整批 `1.145x`，累计达 **560/560** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 57（10 文件，`src/sema/`，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.134x`，累计 570 文件）纪要
+- 完成 `import_sites/jsx`、`bind/{static_referent,runtime/duplicate_names}`、`program/{earlier_outputs,trim}`、`hir/expr_flags`、`check/aot/{left_out_bodies,compiled_file}`、`resolve/code/options` 与 `parser/parser/pattern`，10/10 全数控制在 `1.047x ~ 1.193x`，累计达 **570/570** 文件全绿！
 
 
 

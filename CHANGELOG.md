@@ -3310,6 +3310,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 56（10 文件，1.145x，9/10 落入 ±20%，`--strict-raii` 全绿，`src/sema/`，累计 560 文件）
 - 新增 `src/sema/{check/{aot/{diagnostic_effect,type_shape/{intersections,walk}},explain,errors_implicit},fold/{feature_flags,folder_members},import_sites/macro_calls,components,program/late_parse}.{cp,zig}`（10 文件全 `standalone`，RS 1,903 → CP 2,179）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 57（10 文件，1.134x，**10/10 全部落入 ±20%**，`--strict-raii` 全绿，`src/sema/`，累计 570 文件）
+- 新增 `src/sema/{import_sites/jsx,bind/{static_referent,runtime/duplicate_names},program/{earlier_outputs,trim},hir/expr_flags,check/aot/{left_out_bodies,compiled_file},resolve/code/options,parser/parser/pattern}.{cp,zig}`（10 文件全 `standalone`，RS 2,046 → CP 2,321）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

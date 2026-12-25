@@ -1878,3 +1878,13 @@
 | `src/sema/check/aot/type_shape/walk.cp` | `src/sema/check/aot/type_shape/walk.rs` | 1.5.0-B56 | 新增 | 1.186x | standalone (零JSC) |
 | `src/sema/components.cp` | `src/sema/components.rs` | 1.5.0-B56 | 新增 | 1.342x | standalone (零JSC) |
 | `src/sema/program/late_parse.cp` | `src/sema/program/late_parse.rs` | 1.5.0-B56 | 新增 | 1.189x | standalone (零JSC) |
+| `src/sema/import_sites/jsx.cp` | `src/sema/import_sites/jsx.rs` | 1.5.0-B57 | 新增 | 1.177x | standalone (零JSC) |
+| `src/sema/bind/static_referent.cp` | `src/sema/bind/static_referent.rs` | 1.5.0-B57 | 新增 | 1.155x | standalone (零JSC) |
+| `src/sema/program/earlier_outputs.cp` | `src/sema/program/earlier_outputs.rs` | 1.5.0-B57 | 新增 | 1.193x | standalone (零JSC) |
+| `src/sema/hir/expr_flags.cp` | `src/sema/hir/expr_flags.rs` | 1.5.0-B57 | 新增 | 1.074x | standalone (零JSC) |
+| `src/sema/bind/runtime/duplicate_names.cp` | `src/sema/bind/runtime/duplicate_names.rs` | 1.5.0-B57 | 新增 | 1.137x | standalone (零JSC) |
+| `src/sema/check/aot/left_out_bodies.cp` | `src/sema/check/aot/left_out_bodies.rs` | 1.5.0-B57 | 新增 | 1.187x | standalone (零JSC) |
+| `src/sema/resolve/code/options.cp` | `src/sema/resolve/code/options.rs` | 1.5.0-B57 | 新增 | 1.085x | standalone (零JSC) |
+| `src/sema/check/aot/compiled_file.cp` | `src/sema/check/aot/compiled_file.rs` | 1.5.0-B57 | 新增 | 1.192x | standalone (零JSC) |
+| `src/sema/parser/parser/pattern.cp` | `src/sema/parser/parser/pattern.rs` | 1.5.0-B57 | 新增 | 1.047x | standalone (零JSC) |
+| `src/sema/program/trim.cp` | `src/sema/program/trim.rs` | 1.5.0-B57 | 新增 | 1.107x | standalone (零JSC) |
