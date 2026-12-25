@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/ffi/FFIObject.rs | Eco: bun-only
 const FFIObject = @This();
 
 pub fn newCString(globalThis: *JSGlobalObject, value: JSValue, byteOffset: JSValue?, lengthValue: JSValue?): bun.JSError!jsc.JSValue {

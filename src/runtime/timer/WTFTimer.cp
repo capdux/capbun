@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/timer/WTFTimer.rs | Eco: bun-only
 import bun from "bun";
 const EventLoopTimer = bun.api.Timer.EventLoopTimer;
 
@@ -29,10 +30,6 @@ pub struct RunLoopTimer {
 
     pub fn run(*_: *WTFTimer, vm: *VirtualMachine) {
         vm.timer.wtfDisarm(unsafe { &_.event_loop_timer });
-        _.runWithoutRemoving();
-    }
-
-    inline fn runWithoutRemoving(_: *const WTFTimer) {
         _.run_loop_timer.fire();
     }
 
@@ -71,7 +68,7 @@ pub struct RunLoopTimer {
         * = vm;
         _.event_loop_timer.state = .FIRED;
         * = _.imminent.cmpxchgStrong(_, null, .seq_cst, .seq_cst);
-        _.runWithoutRemoving();
+        _.run_loop_timer.fire();
     }
 
     pub fn deinit(*_: *WTFTimer) {

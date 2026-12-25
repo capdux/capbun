@@ -2630,3 +2630,13 @@
 | `src/runtime/crypto/boringssl_jsc.cp` | `src/runtime/crypto/boringssl_jsc.rs` | 1.5.0-B131 | 修改 | 0.236x | bun-only (BoringSSL 错误桥接) |
 | `src/runtime/timer/DateHeaderTimer.cp` | `src/runtime/timer/DateHeaderTimer.rs` | 1.5.0-B131 | 修改 | 1.622x | bun-only (HTTP Date 头定时器) |
 | `src/runtime/timer/ImmediateObject.cp` | `src/runtime/timer/ImmediateObject.rs` | 1.5.0-B131 | 修改 | 0.573x | bun-only (setImmediate 对象) |
+| `src/runtime/timer/TimeoutObject.cp` | `src/runtime/timer/TimeoutObject.rs` | 1.5.0-B132 | 修改 | 0.444x | bun-only (setTimeout/setInterval 对象) |
+| `src/runtime/timer/Timer.cp` | `src/runtime/timer/Timer.rs` | 1.5.0-B132 | 修改 | 1.481x | bun-only (定时器调度核心) |
+| `src/runtime/timer/WTFTimer.cp` | `src/runtime/timer/WTFTimer.rs` | 1.5.0-B132 | 修改 | 0.662x | bun-only (WTF 定时器桥接) |
+| `src/runtime/ffi/FFIObject.cp` | `src/runtime/ffi/FFIObject.rs` | 1.5.0-B132 | 修改 | 1.051x | bun-only (bun:ffi FFIObject) |
+| `src/runtime/webview/ChromeProcess.cp` | `src/runtime/webview/ChromeProcess.rs` | 1.5.0-B132 | 修改 | 0.580x | bun-only (WebView Chrome 进程) |
+| `src/runtime/webview/HostProcess.cp` | `src/runtime/webview/HostProcess.rs` | 1.5.0-B132 | 修改 | 0.806x | bun-only (WebView 宿主进程) |
+| `src/runtime/valkey_jsc/js_valkey.cp` | `src/runtime/valkey_jsc/js_valkey.rs` | 1.5.0-B132 | 修改 | 1.152x | bun-only (Bun.redis JS 客户端) |
+| `src/runtime/valkey_jsc/js_valkey_functions.cp` | `src/runtime/valkey_jsc/js_valkey_functions.rs` | 1.5.0-B132 | 修改 | 1.218x | bun-only (Valkey 命令函数绑定) |
+| `src/runtime/valkey_jsc/protocol_jsc.cp` | `src/runtime/valkey_jsc/protocol_jsc.rs` | 1.5.0-B132 | 修改 | 0.951x | bun-only (Valkey 协议 JSC 桥接) |
+| `src/runtime/valkey_jsc/valkey.cp` | `src/runtime/valkey_jsc/valkey.rs` | 1.5.0-B132 | 修改 | 9.290x | bun-only (Valkey 客户端连接核心) |

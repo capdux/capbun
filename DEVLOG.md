@@ -2679,3 +2679,5 @@
 - 完成 `ReadableStream`/`Request`/`Response`/`S3Client`/`S3File`/`Sink`/`FetchSession`/`s3/{client,download_stream,multipart}` 10 项（清零 42+ 处 `raw_alloc`），整批 `1.014x`，总累计突破 **1,302/1,302**（Phase 2 **541/683 = 79.2%**，`src/runtime/webcore/` 39/39 全部验收闭合）！
 ## [2026-12-26] Phase 2 Batch 131（`webcore` 39/39 + `crypto` 6/6 闭合 + `timer` 2 项，累计 **1,312 文件**！）纪要
 - 收尾 `webcore` 39/39（`parseUploadId`）与 `crypto` 6/6（blake2b/2s、`hashArgon2`、`ERR_clear_error`，清零 29 处 `raw_alloc`），整批 `1.165x`，Phase 2 正式突破 **80.7% (551/683)**！
+## [2026-12-26] Phase 2 Batch 132（`timer`/`ffi`/`webview`/`valkey_jsc` 四目录闭合，累计 **1,322 文件**！）纪要
+- 闭合 `timer`（5/5）、`ffi`（1/1）、`webview`（2/2）、`valkey_jsc`（4/4，吸收 `binaryKeyError` + 清零 19 处 `raw_alloc` + 6 处 `zig_unmanaged`），10/10 全绿，累计 **1,322/1,322**（Phase 2 **561/683 = 82.1%**）！

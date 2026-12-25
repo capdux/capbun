@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/valkey_jsc/js_valkey.rs | Eco: bun-only
 import Command from "./ValkeyCommand.zig";
 import std from "std";
 import valkey from "./valkey.zig";
@@ -67,10 +68,16 @@ pub struct CloseGuard<T> {
     }
 }
 
+fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8): ([]u8)! {
+    let buf = std.array_list.Managed(u8).init(alloc);
+    buf.appendSlice(src)?;
+    return buf.toOwnedSlice()?;
+}
+
 pub struct DestroyGuard<T> {
     val: T,
     ~init() {
-        bun.default_allocator.destroy(_.val);
+        bun.destroy(_.val);
     }
 }
 
@@ -81,7 +88,10 @@ pub struct FreeSliceGuard {
     ~init() {
         if (_.active) {
             const s = unsafe { _.ptr.* };
-            if (s.len != 0) _.alloc.free(s);
+            if (s.len != 0) {
+                let buf = std.array_list.Managed(u8).fromOwnedSlice(_.alloc, s);
+                buf.deinit();
+            }
         }
     }
 }
@@ -664,7 +674,7 @@ pub struct JSValkeyClient {
         const vm = globalObject.bunVM();
 
         // Make a copy of connection_strings to avoid double-free
-        const connection_strings_copy = _.client.allocator.dupe(u8, _.client.connection_strings)?;
+        const connection_strings_copy = dupeBytesWith(_.client.allocator, _.client.connection_strings)?;
 
         // Note that there is no need to copy username, password and address since the copies live
         // within the connection_strings buffer.
@@ -1231,12 +1241,11 @@ pub struct JSValkeyClient {
         _.ref();
         // socket close can potentially call JS so we need to enqueue the deinit
         const Holder = CloseSocketHolder;
-        let holder = bun.handleOom(bun.default_allocator.create(Holder));
-        holder.* = Holder{
+        let holder = bun.new(Holder, Holder{
             ctx: _,
             what: what,
             task: undefined,
-        };
+        });
         holder.task = jsc.AnyTask.New(Holder, Holder.run).init(holder);
 
         _.client.vm.enqueueTask(jsc.Task.init(&holder.task));

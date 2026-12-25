@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webview/ChromeProcess.rs | Eco: bun-only
 //! Spawns Chrome/Chromium with --remote-debugging-pipe. The child reads CDP
 //! JSON from fd 3 and writes replies to fd 4 (NUL-delimited). No separate
 //! host process — Chrome IS the IPC peer. One fewer hop than WKWebView.
@@ -47,6 +48,12 @@ struct CloseGuard<T> {
     }
 }
 
+fn dupeZBytes(alloc: std.mem.Allocator, src: []const u8): ([:0]u8)! {
+    let buf = std.array_list.Managed(u8).init(alloc);
+    buf.appendSlice(src)?;
+    return buf.toOwnedSliceSentinel(0)?;
+}
+
 struct FreeGuard<T> {
     slice: T? = null,
     alloc: std.mem.Allocator,
@@ -54,7 +61,10 @@ struct FreeGuard<T> {
     ~init() {
         if (s := _.slice) {
             _.slice = null;
-            _.alloc.free(s);
+            if (s.len > 0) {
+                let buf = std.array_list.Managed(u8).fromOwnedSlice(_.alloc, unsafe { @constCast(s) });
+                buf.deinit();
+            }
         }
     }
 }
@@ -160,10 +170,10 @@ fn findChrome(alloc: std.mem.Allocator, explicitPath: ([*:0]const u8)?): !([:0]c
     // backend.path is per-Bun.WebView call (first wins — later views reuse
     // the already-spawned Chrome); env var is per-process.
     if (p := explicitPath) {
-        return alloc.dupeZ(u8, std.mem.span(p))?;
+        return dupeZBytes(alloc, std.mem.span(p))?;
     }
     if (p := (std.process.getEnvVarOwned(alloc, "BUN_CHROME_PATH") catch null)) {
-        return alloc.dupeZ(u8, p)?;
+        return dupeZBytes(alloc, p)?;
     }
 
     const buf = bun.path_buffer_pool.get();
@@ -183,7 +193,7 @@ fn findChrome(alloc: std.mem.Allocator, explicitPath: ([*:0]const u8)?): !([:0]c
     ];
     for (n of names) {
         if (found := bun.which(buf, path, "", n)) {
-            return alloc.dupeZ(u8, found)?;
+            return dupeZBytes(alloc, found)?;
         }
     }
 
@@ -207,11 +217,11 @@ fn findChrome(alloc: std.mem.Allocator, explicitPath: ([*:0]const u8)?): !([:0]c
         for (b of bundles) {
             const sys_parts: [2][]const u8 = ["/Applications", b];
             const sys = bun.path.joinStringBufZ(buf, &sys_parts, .auto);
-            if (bun.sys.isExecutableFilePath(sys)) return alloc.dupeZ(u8, sys)?;
+            if (bun.sys.isExecutableFilePath(sys)) return dupeZBytes(alloc, sys)?;
             if (home.len > 0) {
                 const user_parts: [3][]const u8 = [home, "Applications", b];
                 const user = bun.path.joinStringBufZ(buf, &user_parts, .auto);
-                if (bun.sys.isExecutableFilePath(user)) return alloc.dupeZ(u8, user)?;
+                if (bun.sys.isExecutableFilePath(user)) return dupeZBytes(alloc, user)?;
             }
         }
     } else if (comptime bun.Environment.isLinux) {
@@ -226,7 +236,7 @@ fn findChrome(alloc: std.mem.Allocator, explicitPath: ([*:0]const u8)?): !([:0]c
             "/usr/bin/microsoft-edge",
         ];
         for (c of absolute) {
-            if (bun.sys.isExecutableFilePath(c)) return alloc.dupeZ(u8, c)?;
+            if (bun.sys.isExecutableFilePath(c)) return dupeZBytes(alloc, c)?;
         }
     }
 
@@ -292,13 +302,13 @@ fn findPlaywrightShell(alloc: std.mem.Allocator): ([:0]const u8)? {
     let bin_buf_guard = PoolPutGuard<@TypeOf(bin_buf)>{ buf: bin_buf };
     const bin_parts = [cache_dir, best_name[0..best_len], subdir_cft];
     const bin = bun.path.joinStringBufZ(bin_buf, &bin_parts, .auto);
-    if (bun.sys.isExecutableFilePath(bin)) return alloc.dupeZ(u8, bin) catch return null;
+    if (bun.sys.isExecutableFilePath(bin)) return dupeZBytes(alloc, bin) catch return null;
 
     // Fall back to the non-cft linux arm64 layout.
     if (comptime bun.Environment.isLinux && bun.Environment.isAarch64) {
         const bin_parts2 = [cache_dir, best_name[0..best_len], "chrome-linux/headless_shell"];
         const bin2 = bun.path.joinStringBufZ(bin_buf, &bin_parts2, .auto);
-        if (bun.sys.isExecutableFilePath(bin2)) return alloc.dupeZ(u8, bin2) catch return null;
+        if (bun.sys.isExecutableFilePath(bin2)) return dupeZBytes(alloc, bin2) catch return null;
     }
     return null;
 }
@@ -360,25 +370,25 @@ fn @"spawn"(
         dataDir = std.fmt.allocPrintSentinel(alloc, "--user-data-dir=/tmp/bun-chrome-{d}", .{pid}, 0)?;
     }
 
-    let argv: std.ArrayListUnmanaged(([*:0]u8)?) = {};
+    let argv = std.array_list.Managed(([*:0]u8)?).init(alloc);
     unsafe {
-        argv.append(alloc, @constCast(chrome.ptr))?;
-        argv.append(alloc, @constCast(dataDir.ptr))?;
-        argv.append(alloc, @constCast("--remote-debugging-pipe"))?;
-        argv.append(alloc, @constCast("--headless"))?;
-        argv.append(alloc, @constCast("--no-first-run"))?;
-        argv.append(alloc, @constCast("--no-default-browser-check"))?;
-        argv.append(alloc, @constCast("--disable-gpu"))?;
-        argv.append(alloc, @constCast("--disable-extensions"))?;
-        argv.append(alloc, @constCast("--disable-background-networking"))?;
-        argv.append(alloc, @constCast("--disable-background-timer-throttling"))?;
-        argv.append(alloc, @constCast("--disable-backgrounding-occluded-windows"))?;
-        argv.append(alloc, @constCast("--disable-renderer-backgrounding"))?;
-        argv.append(alloc, @constCast("--disable-ipc-flooding-protection"))?;
-        argv.append(alloc, @constCast("--no-startup-window"))?;
-        for (a of extraArgv) argv.append(alloc, @constCast(a))?;
+        argv.append(@constCast(chrome.ptr))?;
+        argv.append(@constCast(dataDir.ptr))?;
+        argv.append(@constCast("--remote-debugging-pipe"))?;
+        argv.append(@constCast("--headless"))?;
+        argv.append(@constCast("--no-first-run"))?;
+        argv.append(@constCast("--no-default-browser-check"))?;
+        argv.append(@constCast("--disable-gpu"))?;
+        argv.append(@constCast("--disable-extensions"))?;
+        argv.append(@constCast("--disable-background-networking"))?;
+        argv.append(@constCast("--disable-background-timer-throttling"))?;
+        argv.append(@constCast("--disable-backgrounding-occluded-windows"))?;
+        argv.append(@constCast("--disable-renderer-backgrounding"))?;
+        argv.append(@constCast("--disable-ipc-flooding-protection"))?;
+        argv.append(@constCast("--no-startup-window"))?;
+        for (a of extraArgv) argv.append(@constCast(a))?;
     }
-    argv.append(alloc, null)?;
+    argv.append(null)?;
 
     const env = vm.transpiler.env.map.createNullDelimitedEnvMap(alloc)?;
 
@@ -452,7 +462,7 @@ extern fn Bun__Chrome__died(signo: i32);
 /// full ws:// URL in out_buf, or null if the file doesn't exist /
 /// is malformed / the profile dir is non-standard.
 ///
-fn readDevToolsActivePort(out_buf: *std.ArrayListUnmanaged(u8)): bool {
+fn readDevToolsActivePort(out_buf: *std.array_list.Managed(u8)): bool {
     // Default profile locations. Multiple Chrome channels (stable/beta/
     // canary) have distinct dirs; try each. Chromium and Edge also
     // respond to the same debugging protocol.
@@ -514,7 +524,7 @@ fn readDevToolsActivePort(out_buf: *std.ArrayListUnmanaged(u8)): bool {
         if (port == 0 || ws_path.len == 0 || ws_path[0] != '/') continue;
 
         out_buf.clearRetainingCapacity();
-        out_buf.writer(bun.default_allocator).print("ws://127.0.0.1:{d}{s}", .{ port, ws_path }) catch return false;
+        out_buf.writer().print("ws://127.0.0.1:{d}{s}", .{ port, ws_path }) catch return false;
         return true;
     }
     return false;
@@ -535,8 +545,8 @@ fn readDevToolsActivePort(out_buf: *std.ArrayListUnmanaged(u8)): bool {
 /// (m_wasAutoDetected gate in wsOnClose). We don't pre-validate here
 /// because that'd need a network round-trip which defeats the file.
 @export @c fn Bun__Chrome__autoDetect(out_buf: [*]u8, out_cap: usize): usize {
-    let buf: std.ArrayListUnmanaged(u8) = .empty;
-    let buf_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ ptr: &buf, alloc: bun.default_allocator };
+    let buf = std.array_list.Managed(u8).init(bun.default_allocator);
+    let buf_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: &buf };
     if (readDevToolsActivePort(&buf)) {
         if (buf.items.len > out_cap) return 0;
         unsafe {

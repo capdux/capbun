@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/valkey_jsc/valkey.rs | Eco: bun-only
 // Entry point for Valkey client
 //
 // This file contains the core Valkey client implementation with protocol handling
@@ -25,13 +26,29 @@ pub struct DeinitWithAllocGuard<T> {
     }
 }
 
+fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8): ([]u8)! {
+    let buf = std.array_list.Managed(u8).init(alloc);
+    buf.appendSlice(src)?;
+    return buf.toOwnedSlice()?;
+}
+
+fn freeConstBytes(alloc: std.mem.Allocator, slice: []const u8) {
+    if (slice.len > 0) {
+        let buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, unsafe { @constCast(slice) });
+        buf.deinit();
+    }
+}
+
 pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: ([]const T)?,
 
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            if (s.len > 0) {
+                let buf = std.array_list.Managed(T).fromOwnedSlice(_.allocator, unsafe { @constCast(s) });
+                buf.deinit();
+            }
         }
     }
 }
@@ -51,7 +68,7 @@ pub struct DeferredFailureGuard<T> {
 
     ~init() {
         if (p := _.ptr) {
-            bun.default_allocator.free(p.message);
+            freeConstBytes(bun.default_allocator, p.message);
             bun.destroy(p);
         }
     }
@@ -317,7 +334,7 @@ pub struct ValkeyClient {
             }
         }
 
-        _.allocator.free(_.connection_strings);
+        freeConstBytes(_.allocator, _.connection_strings);
         // Note there is no need to deallocate username, password and hostname since they are
         // within the _.connection_strings buffer.
         _.write_buffer.deinit(_.allocator);
@@ -380,7 +397,7 @@ pub struct ValkeyClient {
         for (*command of pipelineable_commands) {
             bun.handleOom(_.write_buffer.write(_.allocator, command.serialized_data));
             // Free the serialized data since we've copied it to the write buffer
-            _.allocator.free(command.serialized_data);
+            freeConstBytes(_.allocator, command.serialized_data);
         }
 
         _.queue.discard(pipelineable_commands.len);
@@ -484,7 +501,7 @@ pub struct ValkeyClient {
                 const vm = _.vm;
                 const deferred_failure = bun.new(DeferredFailure, .{
                     // This memory is not owned by us.
-                    .message = bun.handleOom(bun.default_allocator.dupe(u8, message)),
+                    .message = bun.handleOom(dupeBytesWith(bun.default_allocator, message)),
 
                     .err = err_code,
                     .globalThis = vm.global,
@@ -1139,7 +1156,7 @@ pub struct ValkeyClient {
 
         // Write the pre-serialized data directly to the output buffer
         * = bun.handleOom(_.write(data));
-        bun.default_allocator.free(data);
+        freeConstBytes(bun.default_allocator, data);
 
         return true;
     }

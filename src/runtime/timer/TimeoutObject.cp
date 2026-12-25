@@ -1,5 +1,8 @@
+// Source: bun-v1.5.0 src/runtime/timer/TimeoutObject.rs | Eco: bun-only
 import bun from "bun";
 import Debugger from "../../jsc/Debugger.zig";
+
+pub enum TimeoutPhase: u8 { live, idle, cleared }
 
 const EventLoopTimer = bun.api.Timer.EventLoopTimer;
 const ID = bun.api.Timer.ID;

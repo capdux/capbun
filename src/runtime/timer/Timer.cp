@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/timer/Timer.rs | Eco: bun-only
 import bun from "bun";
 import _EventLoopTimer from "../../event_loop/EventLoopTimer.zig";
 import _TimeoutObject from "./TimeoutObject.zig";
@@ -13,7 +14,6 @@ const timespec = bun.timespec;
 const uws = bun.uws;
 const heap = bun.io.heap;
 const uv = bun.windows.libuv;
-
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
@@ -28,21 +28,8 @@ pub const WTFTimer = _WTFTimer;
 pub const DateHeaderTimer = _DateHeaderTimer;
 pub const EventLoopDelayMonitor = _EventLoopDelayMonitor;
 
-pub struct LockGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe {
-            _.ptr.unlock();
-        }
-    }
-}
-
-pub struct DerefGuard<T> {
-    val: T,
-    ~init() {
-        _.val.deref();
-    }
-}
+pub struct LockGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.unlock(); } } }
+pub struct DerefGuard<T> { val: T, ~init() { _.val.deref(); } }
 
 struct EventLoopTimerPtrHolder { p: *EventLoopTimer }
 pub const TimeoutMap = std.AutoArrayHashMapUnmanaged(u64, @TypeOf(@as(EventLoopTimerPtrHolder, undefined).p));
@@ -772,32 +759,16 @@ export class All {
 
     pub fn cancelAllForTestIsolation(*_, vm: *VirtualMachine) {
         _.assertJSThread();
-
-        let to_keep: std.ArrayListUnmanaged(@TypeOf(@as(EventLoopTimerPtrHolder, undefined).p)) = .{};
-        defer to_keep.deinit(bun.default_allocator);
-
+        let to_keep = std.array_list.Managed(@TypeOf(@as(EventLoopTimerPtrHolder, undefined).p)).init(bun.default_allocator);
+        defer to_keep.deinit();
         while (timer := _.timers.deleteMin()) {
-            if (!All.cancelTimerForTestIsolation(vm, timer)) {
-                bun.handleOom(to_keep.append(bun.default_allocator, timer));
-            }
+            if (!All.cancelTimerForTestIsolation(vm, timer)) bun.handleOom(to_keep.append(timer));
         }
-
-        for (kept of to_keep.items) {
-            _.timers.insert(kept);
-        }
-
-        for (task of vm.event_loop.immediate_tasks.items) {
-            task.internals.cancel(vm);
-            task.deref();
-        }
+        for (kept of to_keep.items) _.timers.insert(kept);
+        for (task of vm.event_loop.immediate_tasks.items) { task.internals.cancel(vm); task.deref(); }
         vm.event_loop.immediate_tasks.clearRetainingCapacity();
-
-        for (task of vm.event_loop.next_immediate_tasks.items) {
-            task.internals.cancel(vm);
-            task.deref();
-        }
+        for (task of vm.event_loop.next_immediate_tasks.items) { task.internals.cancel(vm); task.deref(); }
         vm.event_loop.next_immediate_tasks.clearRetainingCapacity();
-
         while (entry := _.maps.setTimeout.pop()) {
             const t: *TimeoutObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", entry.value)) };
             t.internals.cancel(vm);

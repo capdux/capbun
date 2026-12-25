@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/valkey_jsc/protocol_jsc.rs | Eco: bun-only
 //! `toJS` bridges for the RESP protocol types in `valkey/valkey_protocol.zig`.
 //! The protocol parser, `RESPValue` union, and `ValkeyReader` stay in
 //! `valkey/`; only the `JSGlobalObject`/`JSValue`-touching conversions live
@@ -33,6 +34,16 @@ pub fn valkeyErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?
         return error_code.fmt(globalObject, "{s}", .{msg});
     }
     return error_code.fmt(globalObject, "Valkey error: {s}", .{@errorName(e)});
+}
+
+pub fn binaryKeyError(globalObject: *jsc.JSGlobalObject, reply: jsc.JSValue): jsc.JSValue {
+    const err_val = jsc.Error.ENCODING_INVALID_ENCODED_DATA.fmt(
+        globalObject,
+        "The reply has a key that is not UTF-8 text, which an object cannot hold. error.reply has it as [key, value] pairs",
+        .{},
+    );
+    err_val.put(globalObject, "reply", reply);
+    return err_val;
 }
 
 pub fn respValueToJS(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {

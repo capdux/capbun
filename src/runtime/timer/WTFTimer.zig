@@ -5,7 +5,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
 pub const RunLoopTimer = opaque {
 
@@ -24,14 +25,10 @@ repeat: bool,
 script_execution_context_id: bun.webcore.ScriptExecutionContext.Identifier,
 
 pub fn run(self: *WTFTimer, vm: *VirtualMachine) void {
-        _ = vm.timer.wtfDisarm((blk: {
-        break :blk (&self.event_loop_timer);
+        _ = vm.timer.wtfDisarm((blk_u_0: {
+        break :blk_u_0 (&self.event_loop_timer);
 
 }));
-        _ = self.runWithoutRemoving();
-}
-
-pub inline fn runWithoutRemoving(self: *const WTFTimer) void {
         _ = self.run_loop_timer.fire();
 }
 
@@ -41,7 +38,7 @@ pub fn update(self: *WTFTimer, seconds: f64, repeat: bool) void {
             return;
         }
         _ = self.imminent.cmpxchgStrong(self, null, .seq_cst, .seq_cst);
-        const clamped = @min(seconds, @as(f64, @floatCast(std.math.maxInt(i32))));
+        const clamped = @min(seconds, cp_cast_float(f64, std.math.maxInt(i32)));
         const modf = std.math.modf(clamped);
         var interval = bun.timespec.now(.force_real_time);
         _ = &interval;
@@ -51,11 +48,11 @@ pub fn update(self: *WTFTimer, seconds: f64, repeat: bool) void {
             interval.sec = (interval.sec + 1);
             interval.nsec = (interval.nsec - std.time.ns_per_s);
         }
-        _ = self.vm.timer.wtfArm((blk: {
-        break :blk (&self.event_loop_timer);
+        _ = self.vm.timer.wtfArm((blk_u_1: {
+        break :blk_u_1 (&self.event_loop_timer);
 
-}), (blk: {
-        break :blk (&interval);
+}), (blk_u_2: {
+        break :blk_u_2 (&interval);
 
 }));
         self.repeat = repeat;
@@ -64,8 +61,8 @@ pub fn update(self: *WTFTimer, seconds: f64, repeat: bool) void {
 pub fn cancel(self: *WTFTimer) void {
         if (self.script_execution_context_id.valid()) {
             _ = self.imminent.cmpxchgStrong(self, null, .seq_cst, .seq_cst);
-            _ = self.vm.timer.wtfDisarm((blk: {
-            break :blk (&self.event_loop_timer);
+            _ = self.vm.timer.wtfDisarm((blk_u_3: {
+            break :blk_u_3 (&self.event_loop_timer);
 
 }));
         }
@@ -76,7 +73,7 @@ pub fn fire(self: *WTFTimer, now: *const bun.timespec, vm: *VirtualMachine) void
         _ = &vm;
         self.event_loop_timer.state = .FIRED;
         _ = self.imminent.cmpxchgStrong(self, null, .seq_cst, .seq_cst);
-        _ = self.runWithoutRemoving();
+        _ = self.run_loop_timer.fire();
 }
 
 pub fn deinit(self: *WTFTimer) void {
@@ -99,8 +96,8 @@ pub export fn WTFTimer__create(run_loop_timer: *RunLoopTimer) callconv(.c) ?*any
             return null;
         }
         const vm = VirtualMachine.get();
-        const timer = WTFTimer.new(.{ .vm = vm, .imminent = (blk: {
-        break :blk (&vm.eventLoop().imminent_gc_timer);
+        const timer = WTFTimer.new(.{ .vm = vm, .imminent = (blk_u_4: {
+        break :blk_u_4 (&vm.eventLoop().imminent_gc_timer);
 
 }), .event_loop_timer = .{ .next = .{ .sec = std.math.maxInt(i64), .nsec = 0 }, .tag = .WTFTimer, .state = .CANCELLED }, .run_loop_timer = run_loop_timer, .repeat = false, .script_execution_context_id = @enumFromInt(vm.initial_script_execution_context_identifier) });
         return timer;
@@ -131,8 +128,8 @@ pub export fn WTFTimer__cancel(timer: *WTFTimer) callconv(.c) void {
 
 pub export fn WTFTimer__secondsUntilTimer(timer: *WTFTimer) callconv(.c) f64 {
         if ((timer.event_loop_timer.state == .ACTIVE)) {
-            const until = timer.event_loop_timer.next.duration((blk: {
-            break :blk (&bun.timespec.now(.force_real_time));
+            const until = timer.event_loop_timer.next.duration((blk_u_5: {
+            break :blk_u_5 (&bun.timespec.now(.force_real_time));
 
 }));
             const sec: f64 = @floatFromInt(until.sec);
