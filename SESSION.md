@@ -1923,6 +1923,12 @@
 - **[2026-12-25 21:11] Bun 1.5.0 自底向上 Layer 3 Batch 41（10 文件，`src/runtime/` websocket/pm_diff/url_pattern/server/api/test_runner 10 模块，累计 410 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/runtime/{webcore/{websocket/{for_ws,options},url_pattern/constructor_string},cli/pm_diff_unseen,server/node_http_headers,api/{compile_ahead_of_time,JSSourceMap,trim_testing},test_runner/{expect/matcher,environment}}.cp` 共 10 个新增文件（1 `standalone` + 9 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,652 RS -> 6,040 CP (2.278x)`；累计 **410/410 文件**全绿。
+- **[2026-12-25 21:00] 用户提问（迁移进度统计） <-> 主智能体回应**：
+  - **用户提问**：`"已经迁移了多少个文件? 还剩多少个文件?"`
+  - **主智能体回应**：基于 `/data/dev/bun-ref` (`bun-v1.4.5..bun-v1.5.0`) 精确统计回报：已提交推送 **410 个 `.cp` 文件**（+ 5 个已复核待并入 Batch 42 + 11 个在途并行 = 426）；Plan A 新增非测试 `.rs` 剩余 **396 个**（核心为 `src/sema/` 267、`src/runtime/` 50（含在途 10）、`src/bundler/` 20（含 `aot/` 16）、其余 crate 入口/辅助 ~59）；另跳过 `vendor/` C 策略 565 个、Plan B `aot/codegen` 606 个、延后 `dns` 16 个；以及 `M` 修改类 `.rs` 2,539 个（待新增收敛后按需增量同步）。
+- **[2026-12-25 21:05] Bun 1.5.0 自底向上 Layer 3 Batch 42（10 文件，`src/runtime/` napi/ws/h2/fetch/url_pattern/expect/formdata/socket/dns_jsc，累计 420 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{napi/uv_stubs,webcore/{websocket/request,fetch/FetchTrace,url_pattern/canonicalize,DOMFormData},api/bun/h2/outbound_fields,test_runner/expect/{mock_calls,collections},socket/node_http_socket,dns_jsc/answer_jsc}.cp` 共 10 个新增文件（2 `standalone` + 8 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,235 RS -> 6,555 CP (2.026x)`（`uv_stubs.cp` `1.084x` 落入 `[0.80x, 1.20x]`，`node_http_socket.cp` `1.221x`）；累计 **420/420 文件**全绿。
 
 
 

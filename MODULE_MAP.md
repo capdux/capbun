@@ -1728,3 +1728,13 @@
 | `src/runtime/test_runner/expect/matcher.cp` | `src/runtime/test_runner/expect/matcher.rs` | 1.5.0-B41 | 新增 | 1.577x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/api/trim_testing.cp` | `src/runtime/api/trim_testing.rs` | 1.5.0-B41 | 新增 | 1.700x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/environment.cp` | `src/runtime/test_runner/environment.rs` | 1.5.0-B41 | 新增 | 1.877x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/napi/uv_stubs.cp` | `src/runtime/napi/uv_stubs.rs` | 1.5.0-B42 | 新增 | 1.084x | standalone (零JSC) |
+| `src/runtime/webcore/websocket/request.cp` | `src/runtime/webcore/websocket/request.rs` | 1.5.0-B42 | 新增 | 2.878x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/bun/h2/outbound_fields.cp` | `src/runtime/api/bun/h2/outbound_fields.rs` | 1.5.0-B42 | 新增 | 2.469x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/fetch/FetchTrace.cp` | `src/runtime/webcore/fetch/FetchTrace.rs` | 1.5.0-B42 | 新增 | 2.852x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/url_pattern/canonicalize.cp` | `src/runtime/webcore/url_pattern/canonicalize.rs` | 1.5.0-B42 | 新增 | 2.603x | standalone (零JSC) |
+| `src/runtime/test_runner/expect/mock_calls.cp` | `src/runtime/test_runner/expect/mock_calls.rs` | 1.5.0-B42 | 新增 | 1.870x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/DOMFormData.cp` | `src/runtime/webcore/DOMFormData.rs` | 1.5.0-B42 | 新增 | 2.090x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/socket/node_http_socket.cp` | `src/runtime/socket/node_http_socket.rs` | 1.5.0-B42 | 新增 | 1.221x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/dns_jsc/answer_jsc.cp` | `src/runtime/dns_jsc/answer_jsc.rs` | 1.5.0-B42 | 新增 | 1.427x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/collections.cp` | `src/runtime/test_runner/expect/collections.rs` | 1.5.0-B42 | 新增 | 2.106x | bun-only (紧耦合JSC/VM) |
