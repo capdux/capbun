@@ -3323,3 +3323,17 @@
 | `src/aot/compile/summary.cp` | `src/aot/compile/summary.rs` | 新增 | `decouple` | 548 | 571 | 1.042x |
 | `src/aot/compile/module_list.cp` | `src/aot/compile/module_list.rs` | 新增 | `decouple` | 667 | 754 | 1.130x |
 | `src/aot/lib.cp` | `src/aot/lib.rs` | 新增 | `decouple` | 40 | 47 | 1.175x |
+
+### Phase 3 · Batch 190（`src/aot/` 10 个核心根模块，累计 1,899 / 1,899，**AOT 达 470 / 479 = 98.1%**）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/build.cp` | `src/aot/build.rs` | 新增 | `standalone` | 42 | 48 | 1.143x |
+| `src/aot/module_list.cp` | `src/aot/module_list.rs` | 新增 | `standalone` | 61 | 71 | 1.164x |
+| `src/aot/linked.cp` | `src/aot/linked.rs` | 新增 | `decouple` | 172 | 166 | 0.965x |
+| `src/aot/diagnostic_codes.cp` | `src/aot/diagnostic_codes.rs` | 新增 | `decouple` | 264 | 271 | 1.027x |
+| `src/aot/diagnostics.cp` | `src/aot/diagnostics.rs` | 新增 | `decouple` | 334 | 333 | 0.997x |
+| `src/aot/known_helpers.cp` | `src/aot/known_helpers.rs` | 新增 | `decouple` | 408 | 455 | 1.115x |
+| `src/aot/options.cp` | `src/aot/options.rs` | 新增 | `decouple` | 466 | 385 | 0.826x |
+| `src/aot/engine.cp` | `src/aot/engine.rs` | 新增 | `decouple` | 510 | 440 | 0.863x |
+| `src/aot/module_keys.cp` | `src/aot/module_keys.rs` | 新增 | `standalone` | 522 | 480 | 0.920x |
+| `src/aot/statistics.cp` | `src/aot/statistics.rs` | 新增 | `decouple` | 538 | 446 | 0.829x |

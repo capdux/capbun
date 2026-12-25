@@ -2795,3 +2795,5 @@
 - **Phase 3 Batch 188 (Layer A4 `aot/lower` 191/191 全面闭环 + Layer A5 `aot/compile`)**: 完成 `expression`/`quoted_source`/`known_call`/`fragment`/`parts`/`counted_places` 收官，**AOT 最大子系统 `src/aot/lower/**`（191 文件、75.6kL Rust）100% 闭合**；同步启动 Layer A5 `aot/compile`（`paths.cp` 标注 `standalone`），Phase 3 AOT 达 **450 / 479（93.9%）**，仅余最后 3 个未派发文件！
 
 - **Phase 3 Batch 189 (Layer A5 `aot/compile` + `aot/lib`)**: 完成 `compile/removable/*` 3/3、`compile/runtime_reach/*` 2/2 闭环及 `link_stage`/`summary`/`module_list`/`lib` 共 10 个模块 1:1 迁移，10/10 严格在 `[0.941x, 1.183x]`，Phase 3 AOT 达 **460 / 479（96.0%）**。
+
+- **Phase 3 Batch 190 (`src/aot/` 根模块)**: 完成 `build`/`module_list`/`linked`/`diagnostic_codes`/`diagnostics`/`known_helpers`/`options`/`engine`/`module_keys`/`statistics` 10 个顶层根模块 1:1 迁移（其中 `build`/`module_list`/`module_keys` 标注 `standalone`），10/10 严格在 `[0.826x, 1.164x]`，Phase 3 AOT 达 **470 / 479（98.1%）**。
