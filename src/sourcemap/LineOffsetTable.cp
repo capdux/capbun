@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sourcemap/LineOffsetTable.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 
@@ -34,6 +35,25 @@ export @root struct LineOffsetTable {
         }
 
         return (original_line as i32) - 1;
+    }
+
+    pub static fn findLineWithHint(offsets: []const u32, loc: Logger.Loc, hint: u32): i32 {
+        assert(loc.start > -1);
+        const loc_start = loc.start as u32;
+        const len = offsets.len;
+        const h = hint as usize;
+        if (h < len && offsets[h] <= loc_start) {
+            if (h + 1 == len || loc_start < offsets[h + 1]) {
+                return hint as i32;
+            }
+            if (h + 2 == len || loc_start < offsets[h + 2]) {
+                return (hint as i32) + 1;
+            }
+            if (h + 3 == len || loc_start < offsets[h + 3]) {
+                return (hint as i32) + 2;
+            }
+        }
+        return findLine(offsets, loc);
     }
 
     pub static fn findIndex(byte_offsets_to_start_of_line: []const u32, loc: Logger.Loc): usize? {
@@ -116,9 +136,26 @@ export @root struct LineOffsetTable {
                 while (column_byte_offset <= line_bytes_so_far) : (column_byte_offset += 1) {
                     columns_for_non_ascii.appendAssumeCapacity(column);
                 }
+                if (remaining.len >= 2 && remaining[0] >= 14 && remaining[0] <= 127 && remaining[1] >= 32 && remaining[1] <= 127) {
+                    let run: u32 = remaining.len as u32;
+                    if (j := strings.indexOfNewlineOrNonASCIICheckStart(remaining, 1, false)) {
+                        run = j;
+                    }
+                    if (run > 1) {
+                        columns_for_non_ascii.ensureUnusedCapacity((run - 1) as usize) catch unreachable;
+                        let k: u32 = 1;
+                        while (k < run) : (k += 1) {
+                            columns_for_non_ascii.appendAssumeCapacity(column + (k as i32));
+                        }
+                    }
+                    column += run as i32;
+                    column_byte_offset = line_bytes_so_far + run;
+                    remaining = remaining[run as usize..];
+                    continue;
+                }
             } else {
                 switch (c) {
-                    14...127 => {
+                    14..=127 => {
                         if (j := strings.indexOfNewlineOrNonASCIICheckStart(remaining, cp_len as u32, false)) {
                             column += j as i32;
                             remaining = remaining[j..];
@@ -142,7 +179,7 @@ export @root struct LineOffsetTable {
 
                     let owned = columns_for_non_ascii.items;
                     if (stack_fallback.fixed_buffer_allocator.ownsSlice(std.mem.sliceAsBytes(owned))) {
-                        owned = allocator.dupe(i32, owned) catch unreachable;
+                        owned = unsafe { allocator.dupe(i32, owned) } catch unreachable;
                     }
 
                     list.append(allocator, {
@@ -183,7 +220,7 @@ export @root struct LineOffsetTable {
         {
             let owned = columns_for_non_ascii.toOwnedSlice() catch unreachable;
             if (stack_fallback.fixed_buffer_allocator.ownsSlice(std.mem.sliceAsBytes(owned))) {
-                owned = allocator.dupe(i32, owned) catch unreachable;
+                owned = unsafe { allocator.dupe(i32, owned) } catch unreachable;
             }
             list.append(allocator, {
                 byte_offset_to_start_of_line: line_byte_offset,
@@ -192,7 +229,7 @@ export @root struct LineOffsetTable {
             }) catch unreachable;
         }
 
-        if (list.capacity > list.len) {
+        if (list.capacity > list.len + (list.len >> 1)) {
             list.shrinkAndFree(allocator, list.len);
         }
         return list;

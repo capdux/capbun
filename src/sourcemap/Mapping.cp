@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sourcemap/Mapping.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 import SourceMap from "./sourcemap.zig";
@@ -229,7 +230,9 @@ pub struct List {
         }
 
         _.names_buffer.deinit(allocator);
-        allocator.free(_.names);
+        unsafe {
+            allocator.free(_.names);
+        }
     }
 
     pub fn getName(*_, index: i32): ([]const u8)? {
@@ -265,16 +268,19 @@ pub struct Lookup {
         const source_map = source_map_opt.?;
         if (source_map.external_source_names.len == 0)
             return null;
-        if (_.mapping.source_index >= source_map.external_source_names.len)
+        if (_.mapping.source_index < 0)
+            return null;
+        const source_idx = _.mapping.source_index as usize;
+        if (source_idx >= source_map.external_source_names.len)
             return null;
 
-        const src_name = source_map.external_source_names[_.mapping.source_index as usize];
+        const src_name = source_map.external_source_names[source_idx];
 
         if (source_map.is_standalone_module_graph) {
             return bun.String.cloneUTF8(src_name);
         }
 
-        if (std.fs.path.isAbsolute(base_filename)) {
+        if (std.fs.path.isAbsolute(base_filename) && !strings.contains(src_name, "://")) {
             const dir = bun.path.dirname(base_filename, .auto);
             const needed = dir.len + 1 + src_name.len + 2;
             const pool_buf = bun.path_buffer_pool.get();
@@ -284,14 +290,14 @@ pub struct Lookup {
                 const joined = bun.path.joinAbsStringBuf(dir, pool_buf, unsafe { &paths }, .auto);
                 return bun.String.cloneUTF8(joined);
             }
-            const alloc_buf = bun.default_allocator.alloc(u8, needed) catch return bun.String.cloneUTF8(src_name);
-            defer bun.default_allocator.free(alloc_buf);
+            const alloc_buf = unsafe { bun.default_allocator.alloc(u8, needed) } catch return bun.String.cloneUTF8(src_name);
+            defer unsafe { bun.default_allocator.free(alloc_buf); }
             const paths: [1]string = [src_name];
             const joined = bun.path.joinAbsStringBuf(dir, alloc_buf, unsafe { &paths }, .auto);
             return bun.String.cloneUTF8(joined);
         }
 
-        return bun.String.init(src_name);
+        return bun.String.cloneUTF8(src_name);
     }
 
     pub fn getSourceCode(base_filename: []const u8): bun.jsc.ZigString.Slice? {
@@ -310,13 +316,15 @@ pub struct Lookup {
             const provider = provider_opt.?;
 
             const index = _.mapping.source_index;
+            if (index < 0) return null;
+            const idx = index as usize;
 
             if (source_map.is_standalone_module_graph) {
                 const serialized = source_map.standaloneModuleGraphData();
-                if (index >= source_map.external_source_names.len)
+                if (idx >= source_map.external_source_names.len)
                     return null;
 
-                const code_opt = serialized.sourceFileContents(index as usize);
+                const code_opt = serialized.sourceFileContents(idx);
                 if (code_opt == null) return null;
                 const code = code_opt.?;
                 return bun.jsc.ZigString.Slice.fromUTF8NeverFree(code);
@@ -332,19 +340,23 @@ pub struct Lookup {
                 }
             }
 
-            if (index >= source_map.external_source_names.len)
+            if (idx >= source_map.external_source_names.len)
                 return null;
 
-            const src_name = source_map.external_source_names[index as usize];
+            const src_name = source_map.external_source_names[idx];
             const base_dir = bun.path.dirname(base_filename, .auto);
             const needed = base_dir.len + 1 + src_name.len + 2;
 
             const pool_buf = bun.path_buffer_pool.get();
             defer bun.path_buffer_pool.put(pool_buf);
             let heap_buf: ([]u8)? = null;
-            defer if (hb := heap_buf) bun.default_allocator.free(hb);
+            defer {
+                if (hb := heap_buf) {
+                    unsafe { bun.default_allocator.free(hb); }
+                }
+            }
             const buf: []u8 = if (needed > pool_buf.len) blk: {
-                const alloc_buf = bun.default_allocator.alloc(u8, needed) catch return null;
+                const alloc_buf = unsafe { bun.default_allocator.alloc(u8, needed) } catch return null;
                 heap_buf = alloc_buf;
                 break :blk alloc_buf;
             } else pool_buf;

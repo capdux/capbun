@@ -2053,7 +2053,10 @@
   - 子智能体并行同步 `src/http_types/{ETag,Method,MimeType,URLPath}.cp`、`src/io/{MaxBuf,heap,openForWriting,pipes}.cp`、`src/errno/windows_errno.cp` 与 `src/dotenv/env_loader.cp` 共 10 个纯零 JSC `standalone` 修改文件，根除历史 `raw_alloc`/`ArrayListUnmanaged` 违例；独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,609 RS -> 6,239 CP (1.112x)`；累计 **791/791 文件**全绿（已推送 `f384c3de014`）！
 - **[2026-12-26 03:25] Phase 2 Batch 80（10 个 Layer 0-1 修改文件 `M`，**100% 闭合 `src/io/`、`src/glob/` 与 `src/paths/` 全部修改文件**，累计 **801 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/io/{PipeReader,PipeWriter}.cp`、`src/glob/{GlobWalker,matcher}.cp`、`src/paths/{EnvPath,Path,path_buffer_pool}.cp` 与 `src/ptr/{parent_ref,ref_count,tagged_pointer}.cp` 共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `TurnBudget`/`discardLast`/`Globstar.stops_at_symlinks`/`PathStyle`/`GenericResetScope`/`PoolGuard`/`CellRefCount`/`Attached` 并根除全部历史 `raw_alloc`/`zig_unmanaged` 违例。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `12,616 RS -> 8,139 CP (0.645x)`；累计突破 **801/801 文件**全绿（Phase 2 已推进 40/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `12,616 RS -> 8,139 CP (0.645x)`；累计突破 **801/801 文件**全绿（已推送 `f36e59d2589`）！
+- **[2026-12-26 03:28] Phase 2 Batch 81（10 个 Layer 1 修改文件 `M`，**一次性 100% 闭合 `src/ptr/`、`src/sourcemap/`、`src/s3_signing/`、`src/semver/` 4 个目录**，累计 **811 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/ptr/weak_ptr.cp`、`src/sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}.cp`、`src/s3_signing/{credentials,error}.cp` 与 `src/semver/{SemverQuery,Version}.cp` 共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `WeakPtrData` 饱和计数防溢出、`printableAsciiAtEnd`/`findLineWithHint`、`EndpointHasNoHost`/`containsNewlineOrNul` 安全校验与 `VersionValidity.overflow`/`GroupFlags.skipped`，并清零全部历史 `raw_alloc`/`ArrayListUnmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `7,163 RS -> 5,633 CP (0.786x)`；累计 **811/811 文件**全绿（Phase 2 已推进 50/683）！
 
 
 

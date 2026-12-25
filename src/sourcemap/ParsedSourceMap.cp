@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sourcemap/ParsedSourceMap.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 import SourceMap from "./sourcemap.zig";
@@ -63,15 +64,15 @@ pub @packed(u64) struct SourceContentPtr {
     }
 
     pub static fn fromProvider(p: *SourceProviderMap): SourceContentPtr {
-        return SourceContentPtr{ load_hint: .none, data: @intCast(@intFromPtr(p)), kind: .@"zig" };
+        return SourceContentPtr{ load_hint: .none, data: unsafe { @intCast(@intFromPtr(p)) }, kind: .@"zig" };
     }
 
     pub static fn fromBakeProvider(p: *BakeSourceProvider): SourceContentPtr {
-        return SourceContentPtr{ load_hint: .none, data: @intCast(@intFromPtr(p)), kind: .bake };
+        return SourceContentPtr{ load_hint: .none, data: unsafe { @intCast(@intFromPtr(p)) }, kind: .bake };
     }
 
     pub static fn fromDevServerProvider(p: *DevServerSourceProvider): SourceContentPtr {
-        return SourceContentPtr{ load_hint: .none, data: @intCast(@intFromPtr(p)), kind: .dev_server };
+        return SourceContentPtr{ load_hint: .none, data: unsafe { @intCast(@intFromPtr(p)) }, kind: .dev_server };
     }
 
     pub fn provider(): AnySourceProvider? {
@@ -100,7 +101,14 @@ export @root struct ParsedSourceMap {
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
 
-    pub fn isExternal(*_): bool {
+    pub static fn fromInternal(internal: InternalSourceMap): ParsedSourceMap {
+        return ParsedSourceMap{
+            ref_count: .init(),
+            internal: internal,
+        };
+    }
+
+    pub fn isExternal(): bool {
         return _.external_source_names.len != 0;
     }
 
@@ -123,10 +131,12 @@ export @root struct ParsedSourceMap {
         _.mappings.deinit(allocator);
 
         if (_.external_source_names.len > 0) {
-            for (name of _.external_source_names) {
-                allocator.free(name);
+            unsafe {
+                for (name of _.external_source_names) {
+                    allocator.free(name);
+                }
+                allocator.free(_.external_source_names);
             }
-            allocator.free(_.external_source_names);
         }
 
         bun.destroy(_);

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sourcemap/Chunk.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 import SourceMap from "./sourcemap.zig";
@@ -231,6 +232,7 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
     return struct {
         source_map: SourceMapper,
         line_offset_tables: LineOffsetTable.List = {},
+        line_hint: u32 = 0,
         prev_state: SourceMapState = SourceMapState{},
         last_generated_update: u32 = 0,
         generated_column: i32 = 0,
@@ -269,7 +271,18 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
             }
         }
 
-        pub fn updateGeneratedLineAndColumn(*_, output: []const u8) {
+        @inline pub fn updateGeneratedLineAndColumn(*_, output: []const u8) {
+            const slice = output[_.last_generated_update..];
+            if (slice.len <= printableAsciiAtEnd(output)) {
+                _.generated_column += slice.len as i32;
+                _.last_generated_update = output.len as u32;
+                return;
+            }
+            _.updateGeneratedLineAndColumnSlow(output);
+        }
+
+        @noinline fn updateGeneratedLineAndColumnSlow(*_, output: []const u8) {
+            @branchHint(.cold);
             const slice = output[_.last_generated_update..];
             let needs_mapping = _.cover_lines_without_mappings && !_.line_starts_with_mapping && _.has_prev_state;
 
@@ -277,13 +290,27 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
             const n = slice.len as usize;
             let c: i32 = 0;
             while (i < n) {
-                const len = strings.wtf8ByteSequenceLengthWithInvalid(slice[i]);
-                c = unsafe { strings.decodeWTF8RuneT(slice[i..].ptr[0..4], len, i32, strings.unicode_replacement) };
-                i += len as usize;
+                if (slice[i] < 0x80) {
+                    c = slice[i] as i32;
+                    i += 1;
+                } else {
+                    const len = strings.wtf8ByteSequenceLengthWithInvalid(slice[i]);
+                    let cp_bytes: [4]u8 = [0, 0, 0, 0];
+                    const take = @min(len as usize, n - i);
+                    @memcpy(cp_bytes[0..take], slice[i..i + take]);
+                    const decoded = strings.decodeWTF8RuneT(cp_bytes[0..4], len, i32, 0);
+                    if (decoded == 0) {
+                        c = strings.unicode_replacement as i32;
+                        i += 1;
+                    } else {
+                        c = decoded;
+                        i += len as usize;
+                    }
+                }
 
                 switch (c) {
                     14..=127 => {
-                        if (j := strings.indexOfNewlineOrNonASCII(slice, i as u32)) {
+                        if (j := indexOfNewlineOrNonASCII(slice, i)) {
                             _.generated_column += (((j as usize) - i) + 1) as i32;
                             i = j;
                             continue;
@@ -295,7 +322,7 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
                     },
                     '\r' | '\n' | 0x2028 | 0x2029 => {
                         if (c == '\r') {
-                            const newline_check = _.last_generated_update + i + 1;
+                            const newline_check = _.last_generated_update + i;
                             if (newline_check < output.len && output[newline_check] == '\n') {
                                 continue;
                             }
@@ -350,7 +377,8 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
                 return;
             }
 
-            const original_line = LineOffsetTable.findLine(_.line_offset_table_byte_offset_list, loc);
+            const original_line = LineOffsetTable.findLineWithHint(_.line_offset_table_byte_offset_list, loc, _.line_hint);
+            _.line_hint = @max(original_line, 0) as u32;
             const line: LineOffsetTable = list.get(@max(original_line, 0) as usize);
 
             let original_column = loc.start - (line.byte_offset_to_start_of_line as i32);
@@ -358,6 +386,10 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
                 original_column = line.columns_for_non_ascii.slice()[(original_column as u32) - line.byte_offset_to_first_non_ascii];
             }
 
+            _.addMappingToPosition(original_line, original_column, output);
+        }
+
+        @inline pub fn addMappingToPosition(*_, original_line: i32, original_column: i32, output: []const u8) {
             _.updateGeneratedLineAndColumn(output);
 
             if (_.cover_lines_without_mappings && !_.line_starts_with_mapping && _.generated_column > 0 && _.has_prev_state) {
@@ -381,4 +413,25 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
             _.line_starts_with_mapping = true;
         }
     };
+}
+
+@inline fn printableAsciiAtEnd(output: []const u8): usize {
+    if (output.len < 16) return 0;
+    const each: u128 = std.math.maxInt(u128) / 0xFF;
+    const tail = output[output.len - 16 .. output.len];
+    const bytes = std.mem.readInt(u128, tail[0..16], .little);
+    const from_space_up = (bytes & (each * 0x7F)) +% (each * 0x60);
+    return (@clz((bytes | ~from_space_up) & (each * 0x80)) as usize) / 8;
+}
+
+@inline fn indexOfNewlineOrNonASCII(slice: []const u8, offset: usize): u32? {
+    if (slice.len - offset < 16) {
+        let k: usize = offset;
+        while (k < slice.len) : (k += 1) {
+            const b = slice[k];
+            if (b > 127 || b < 0x20) return k as u32;
+        }
+        return null;
+    }
+    return strings.indexOfNewlineOrNonASCII(slice, offset as u32);
 }

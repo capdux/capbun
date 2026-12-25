@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/semver/Version.rs | Eco: standalone
 import * as bun from "bun";
 
 const Environment = bun.Environment;
@@ -64,8 +65,8 @@ pub struct VersionTag<IntType> {
             // if left is null, left is less than.
             if (lhs_part == null) return .lt;
 
-            const lhs_uint: IntType? = std.fmt.parseUnsigned(IntType, lhs_part.?, 10) catch null;
-            const rhs_uint: IntType? = std.fmt.parseUnsigned(IntType, rhs_part.?, 10) catch null;
+            const lhs_uint: u64? = std.fmt.parseUnsigned(u64, lhs_part.?, 10) catch null;
+            const rhs_uint: u64? = std.fmt.parseUnsigned(u64, rhs_part.?, 10) catch null;
 
             // a part that doesn't parse as an integer is greater than a part that does
             // https://github.com/npm/node-semver/blob/816c7b2cbfcb1986958a290f941eddfd0441139e/internal/identifiers.js#L12
@@ -432,11 +433,33 @@ pub struct VersionPartial<IntType> {
     }
 }
 
+pub enum VersionValidity {
+    valid,
+    invalid,
+    /// A number before any wildcard is above `IntType::MAX`. Only the range parser tells it from `invalid`.
+    overflow,
+}
+
 pub struct VersionParseResult<IntType> {
     wildcard: Query.Token.Wildcard = .none,
     valid: bool = true,
+    validity: VersionValidity = .valid,
     version: VersionPartial<IntType> = .{},
     len: u32 = 0,
+
+    inline fn isValid(): bool {
+        return _.validity == .valid && _.valid;
+    }
+
+    inline fn setInvalid(*_) {
+        _.validity = .invalid;
+        _.valid = false;
+    }
+
+    inline fn setOverflow(*_) {
+        _.validity = .overflow;
+        _.valid = false;
+    }
 }
 
 pub fn VersionType(comptime IntType: type): type {
@@ -455,7 +478,17 @@ pub fn VersionType(comptime IntType: type): type {
         pub const Partial = VersionPartial(IntType);
         pub const PinnedVersion = _PinnedVersion;
         pub const Tag = VersionTag(IntType);
+        pub const Validity = VersionValidity;
         pub const ParseResult = VersionParseResult(IntType);
+
+        static fn parseExact(sliced_string: SlicedString): This? {
+            const trimmed = strings.trim(sliced_string.slice, strings.whitespace_chars);
+            const parsed = parse(sliced_string.sub(trimmed));
+            if (parsed.isValid() && parsed.wildcard == .none && parsed.len == trimmed.len) {
+                return parsed.version.min();
+            }
+            return null;
+        }
 
         pub fn migrate(): VersionType(u64) {
             if (comptime IntType != u32) {
@@ -648,7 +681,7 @@ pub fn VersionType(comptime IntType: type): type {
                                     return .major;
                                 },
 
-                                '0'...'9' => break :pinned .patch,
+                                '0'..='9' => break :pinned .patch,
 
                                 // could be invalid, could also be valid range syntax (>=, ...)
                                 // either way, pin major
@@ -790,7 +823,7 @@ pub fn VersionType(comptime IntType: type): type {
             let last_char_i: usize = 0;
 
             if (input.len == 0) {
-                result.valid = false;
+                result.setInvalid();
                 return result;
             }
             let is_done = false;
@@ -820,7 +853,9 @@ pub fn VersionType(comptime IntType: type): type {
             }
 
             if (i == input.len) {
-                result.valid = false;
+                result.setInvalid();
+                result.wildcard = Query.Token.Wildcard.major;
+                result.len = @as(u32, @intCast(i));
                 return result;
             }
 
@@ -855,20 +890,32 @@ pub fn VersionType(comptime IntType: type): type {
 
                         last_char_i = i;
 
-                        switch (part_i) {
-                            0 => {
-                                result.version.major = parseVersionNumber(input[part_start_i..last_char_i]);
-                                part_i = 1;
-                            },
-                            1 => {
-                                result.version.minor = parseVersionNumber(input[part_start_i..last_char_i]);
-                                part_i = 2;
-                            },
-                            2 => {
-                                result.version.patch = parseVersionNumber(input[part_start_i..last_char_i]);
-                                part_i = 3;
-                            },
-                            else => {},
+                        if (part_i < 3) {
+                            const number = parseVersionNumber(input[part_start_i..last_char_i]);
+                            if (number == null) {
+                                if (result.wildcard == .none) {
+                                    result.setOverflow();
+                                    is_done = true;
+                                    break;
+                                }
+                                // A range ignores a number after a wildcard, so keep reading the token.
+                                result.setInvalid();
+                            }
+                            switch (part_i) {
+                                0 => {
+                                    result.version.major = number;
+                                    part_i = 1;
+                                },
+                                1 => {
+                                    result.version.minor = number;
+                                    part_i = 2;
+                                },
+                                2 => {
+                                    result.version.patch = number;
+                                    part_i = 3;
+                                },
+                                else => {},
+                            }
                         }
 
                         if (i < input.len && switch (input[i]) {
@@ -880,14 +927,16 @@ pub fn VersionType(comptime IntType: type): type {
                         }
                     },
                     '.' => {
-                        result.valid = false;
+                        result.setInvalid();
                         is_done = true;
                         break;
                     },
                     '-', '+' => {
-                        // Just a plain tag with no version is invalid.
-                        if (part_i < 2 && result.wildcard == .none) {
-                            result.valid = false;
+                        // A bare `+build` needs at least major; `-pre` needs major.minor so
+                        // `1-2` is left to the range parser (`1 - 2`).
+                        const fewest_parts: u8 = if (input[i] == '+') 1 else 2;
+                        if (part_i < fewest_parts && result.wildcard == .none) {
+                            result.setInvalid();
                             is_done = true;
                             break;
                         }
@@ -905,6 +954,10 @@ pub fn VersionType(comptime IntType: type): type {
                         break;
                     },
                     'x', '*', 'X' => {
+                        // `2x` and `1.2x` are not `2.x` and `1.2.x`.
+                        if (i > 0 && std.ascii.isDigit(input[i - 1])) {
+                            result.setInvalid();
+                        }
                         part_start_i = i;
                         i += 1;
 
@@ -960,7 +1013,7 @@ pub fn VersionType(comptime IntType: type): type {
                         }
 
                         last_char_i = 0;
-                        result.valid = false;
+                        result.setInvalid();
                         is_done = true;
                         break;
                     },
@@ -970,6 +1023,9 @@ pub fn VersionType(comptime IntType: type): type {
             if (result.wildcard == .none) {
                 switch (part_i) {
                     0 => {
+                        if (result.validity != .overflow) {
+                            result.setInvalid();
+                        }
                         result.wildcard = Query.Token.Wildcard.major;
                     },
                     1 => {
@@ -988,42 +1044,18 @@ pub fn VersionType(comptime IntType: type): type {
         }
 
         static fn parseVersionNumber(input: string): IntType? {
-            // max decimal u64 is 18446744073709551615
-            let bytes: [20]u8 = undefined;
-            let byte_i: u8 = 0;
-
-            assert(input[0] != '.');
-
+            if (input.len == 0) return null;
+            let number: u64 = 0;
             for (char of input) {
-                switch (char) {
-                    'X', 'x', '*' => return null,
-                    '0'..='9' => {
-                        // out of bounds
-                        if (byte_i + 1 > bytes.len) return null;
-                        bytes[byte_i] = char;
-                        byte_i += 1;
-                    },
-                    ' ', '.' => break,
-                    // ignore invalid characters
-                    else => {},
-                }
+                if (char < '0' || char > '9') return null;
+                const mul = @mulWithOverflow(number, 10);
+                if (mul[1] != 0) return null;
+                const add = @addWithOverflow(mul[0], @as(u64, char - '0'));
+                if (add[1] != 0) return null;
+                number = add[0];
             }
-
-            // If there are no numbers
-            if (byte_i == 0) return null;
-
-            if (comptime Environment.isDebug) {
-                return std.fmt.parseInt(IntType, bytes[0..byte_i], 10) catch e => {
-                    Output.prettyErrorln("ERROR {s} parsing version: \"{s}\", bytes: {s}", .{
-                        @errorName(e),
-                        input,
-                        bytes[0..byte_i],
-                    });
-                    return 0;
-                };
-            }
-
-        return std.fmt.parseInt(IntType, bytes[0..byte_i], 10) catch 0;
-    }
+            if (number > std.math.maxInt(IntType)) return null;
+            return @as(IntType, @intCast(number));
+        }
     };
 }

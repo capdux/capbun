@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/s3_signing/credentials.rs | Eco: decouple
 import { ACL } from "./acl.cp";
 import { StorageClass } from "./storage_class.cp";
 import * as bun from "bun";
@@ -23,7 +24,7 @@ struct SliceFreeGuard {
     allocator: std.mem.Allocator,
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 }
@@ -115,7 +116,7 @@ pub struct S3SignResult {
         }
 
         if (_.content_md5.len > 0) {
-            bun.default_allocator.free(_.content_md5);
+            unsafe { bun.default_allocator.free(_.content_md5); }
         }
     }
 }
@@ -149,6 +150,8 @@ pub struct S3Credentials {
     storage_class: StorageClass? = null,
     insecure_http: bool = false,
     virtual_hosted_style: bool = false,
+    /// The environment gave an endpoint without a host. Read it through `endpointIsRefused`.
+    endpoint_has_no_host: bool = false,
 
     const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
     pub const ref = RefCount.ref;
@@ -159,6 +162,11 @@ pub struct S3Credentials {
     pub const SignResult = S3SignResult;
     pub const SignQueryOptions = S3SignQueryOptions;
     pub const SignOptions = S3SignOptions;
+
+    /// The environment gave an endpoint without a host and no `endpoint` option replaced it, so nothing can be signed.
+    fn endpointIsRefused(): bool {
+        return _.endpoint.len == 0 && _.endpoint_has_no_host;
+    }
 
     fn estimatedSize(): usize {
         return @sizeOf(S3Credentials) + _.accessKeyId.len + _.region.len + _.secretAccessKey.len + _.endpoint.len + _.bucket.len;
@@ -184,58 +192,59 @@ pub struct S3Credentials {
         return bun.new(S3Credentials, .{
             .ref_count = .init(),
             .accessKeyId = if (_.accessKeyId.len > 0)
-                bun.handleOom(bun.default_allocator.dupe(u8, _.accessKeyId))
+                bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.accessKeyId) })
             else
                 "",
 
             .secretAccessKey = if (_.secretAccessKey.len > 0)
-                bun.handleOom(bun.default_allocator.dupe(u8, _.secretAccessKey))
+                bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.secretAccessKey) })
             else
                 "",
 
             .region = if (_.region.len > 0)
-                bun.handleOom(bun.default_allocator.dupe(u8, _.region))
+                bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.region) })
             else
                 "",
 
             .endpoint = if (_.endpoint.len > 0)
-                bun.handleOom(bun.default_allocator.dupe(u8, _.endpoint))
+                bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.endpoint) })
             else
                 "",
 
             .bucket = if (_.bucket.len > 0)
-                bun.handleOom(bun.default_allocator.dupe(u8, _.bucket))
+                bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.bucket) })
             else
                 "",
 
             .sessionToken = if (_.sessionToken.len > 0)
-                bun.handleOom(bun.default_allocator.dupe(u8, _.sessionToken))
+                bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.sessionToken) })
             else
                 "",
 
             .insecure_http = _.insecure_http,
             .virtual_hosted_style = _.virtual_hosted_style,
+            .endpoint_has_no_host = _.endpoint_has_no_host,
         });
     }
 
     fn deinit(*_) {
         if (_.accessKeyId.len > 0) {
-            bun.default_allocator.free(_.accessKeyId);
+            unsafe { bun.default_allocator.free(_.accessKeyId); }
         }
         if (_.secretAccessKey.len > 0) {
-            bun.default_allocator.free(_.secretAccessKey);
+            unsafe { bun.default_allocator.free(_.secretAccessKey); }
         }
         if (_.region.len > 0) {
-            bun.default_allocator.free(_.region);
+            unsafe { bun.default_allocator.free(_.region); }
         }
         if (_.endpoint.len > 0) {
-            bun.default_allocator.free(_.endpoint);
+            unsafe { bun.default_allocator.free(_.endpoint); }
         }
         if (_.bucket.len > 0) {
-            bun.default_allocator.free(_.bucket);
+            unsafe { bun.default_allocator.free(_.bucket); }
         }
         if (_.sessionToken.len > 0) {
-            bun.default_allocator.free(_.sessionToken);
+            unsafe { bun.default_allocator.free(_.sessionToken); }
         }
         bun.destroy(_);
     }
@@ -279,10 +288,10 @@ pub struct S3Credentials {
             // check if is .s3. virtual host style
             if (end := strings.indexOf(endpoint, ".s3.")) {
                 // its https://bucket-name.s3.region-code.amazonaws.com/key-name
-                const start = strings.indexOf(endpoint, "/") ?? {
-                    return endpoint[0..end];
-                };
-                return endpoint[start + 1 .. end];
+                if (start := strings.indexOf(endpoint, "/")) {
+                    return endpoint[start + 1 .. end];
+                }
+                return endpoint[0..end];
             }
         } else if (r2_start := strings.indexOf(endpoint, ".r2.cloudflarestorage.com")) {
             // check if is <BUCKET>.<ACCOUNT_ID>.r2.cloudflarestorage.com
@@ -292,10 +301,10 @@ pub struct S3Credentials {
                 return null;
             }
             // ok its virtual host style
-            const start = strings.indexOf(endpoint, "/") ?? {
-                return endpoint[0..end];
-            };
-            return endpoint[start + 1 .. end];
+            if (start := strings.indexOf(endpoint, "/")) {
+                return endpoint[start + 1 .. end];
+            }
+            return endpoint[0..end];
         }
         return null;
     }
@@ -322,7 +331,7 @@ pub struct S3Credentials {
     pub static fn parseEndpoint(allocator: std.mem.Allocator, raw_endpoint: []const u8): !ParsedS3Endpoint {
         if (raw_endpoint.len == 0) return error.InvalidEndpoint;
         let allocated_input: ([]u8)? = null;
-        defer if (s := allocated_input) allocator.free(s);
+        defer if (s := allocated_input) { unsafe { allocator.free(s); } };
         const input = if (strings.indexOf(raw_endpoint, "://") != null)
             raw_endpoint
         else brk: {
@@ -333,7 +342,7 @@ pub struct S3Credentials {
         const url = bun.URL.fromUTF8(allocator, input) catch return error.InvalidEndpoint;
         const hwp = url.hostWithPath();
         if (hwp.len == 0) {
-            allocator.free(url.href);
+            unsafe { allocator.free(url.href); }
             return error.InvalidEndpoint;
         }
         return ParsedS3Endpoint{
@@ -404,7 +413,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
     let content_md5_as_base64_guard = SliceFreeGuard{ slice: null, allocator: bun.default_allocator };
     if (content_md5_val := content_md5) {
         const len = bun.base64.encodeLen(content_md5_val);
-        const content_md5_as_base64 = bun.handleOom(bun.default_allocator.alloc(u8, len));
+        const content_md5_as_base64 = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, len) });
         content_md5_as_base64_guard.slice = content_md5_as_base64;
         content_md5 = content_md5_as_base64[0..bun.base64.encode(content_md5_as_base64, content_md5_val)];
     }
@@ -486,7 +495,8 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
         }
     }
 
-    path = S3Credentials.normalizeName(path);
+    // A trailing `/` is part of the key: `dir/` is a folder marker. Other outer separators are not.
+    path = std.mem.trimRight(u8, std.mem.trimLeft(u8, path, "/\\"), "\\");
     bucket = S3Credentials.normalizeName(bucket);
 
     if (!allow_empty_path && path.len == 0) return error.InvalidPath;
@@ -508,7 +518,9 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
             h = creds.endpoint[0..index];
             extra_path = creds.endpoint[index..];
         }
-        host = bun.default_allocator.dupe(u8, h)?;
+        host = unsafe { bun.default_allocator.dupe(u8, h) }?;
+    } else if (creds.endpointIsRefused()) {
+        return error.EndpointHasNoHost;
     } else if (creds.virtual_hosted_style) {
         if (bucket.len == 0) {
             return error.InvalidEndpoint;
@@ -636,7 +648,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
             for (part of query_parts.slice()) {
                 if (qi > 0) query_string.append('&')?;
                 query_string.appendSlice(part)?;
-                allocator.free(part);
+                unsafe { allocator.free(part); }
                 qi += 1;
             }
 
@@ -644,7 +656,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
         }
 
         let sha_digest = std.mem.zeroes(bun.sha.SHA256.Digest);
-        bun.sha.SHA256.hash(canonical, &sha_digest, jsc.VirtualMachine.get().rareData().boringEngine());
+        bun.sha.SHA256.hash(canonical, &sha_digest, null);
 
         const signValue = std.fmt.bufPrint(&tmp_buffer, "AWS4-HMAC-SHA256\n{s}\n{s}/{s}/{s}/aws4_request\n{s}", .{ amz_date, amz_day, region, service_name, std.fmt.bytesToHex(sha_digest[0..bun.sha.SHA256.digest], .lower) })?;
         const signature = bun.hmac.generate(sigDateRegionServiceReq, signValue, .sha256, &hmac_sig_service) ?? return error.FailedToGenerateSignature;
@@ -687,7 +699,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
         for (part of url_query_parts.slice()) {
             if (uqi > 0) url_query_string.append('&')?;
             url_query_string.appendSlice(part)?;
-            url_allocator.free(part);
+            unsafe { url_allocator.free(part); }
             uqi += 1;
         }
 
@@ -711,7 +723,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
             signed_headers,
         )?;
         let sha_digest = std.mem.zeroes(bun.sha.SHA256.Digest);
-        bun.sha.SHA256.hash(canonical, &sha_digest, jsc.VirtualMachine.get().rareData().boringEngine());
+        bun.sha.SHA256.hash(canonical, &sha_digest, null);
 
         const signValue = std.fmt.bufPrint(&tmp_buffer, "AWS4-HMAC-SHA256\n{s}\n{s}/{s}/{s}/aws4_request\n{s}", .{ amz_date, amz_day, region, service_name, std.fmt.bytesToHex(sha_digest[0..bun.sha.SHA256.digest], .lower) })?;
         const signature = bun.hmac.generate(sigDateRegionServiceReq, signValue, .sha256, &hmac_sig_service) ?? return error.FailedToGenerateSignature;
@@ -735,6 +747,21 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
             url: authorization,
             storage_class: signOptions.storage_class,
         };
+    }
+
+    if (containsNewlineOrNul(aws_content_hash) ||
+        (if (v := search_params) containsNewlineOrNul(v) else false) ||
+        (if (v := acl) containsNewlineOrNul(v) else false) ||
+        (if (v := storage_class) containsNewlineOrNul(v) else false) ||
+        (if (v := content_md5) containsNewlineOrNul(v) else false) ||
+        (if (v := content_disposition) containsNewlineOrNul(v) else false) ||
+        (if (v := content_encoding) containsNewlineOrNul(v) else false) ||
+        (if (v := session_token) containsNewlineOrNul(v) else false) ||
+        containsNewlineOrNul(region) ||
+        containsNewlineOrNul(creds.accessKeyId) ||
+        containsNewlineOrNul(host))
+    {
+        return error.InvalidHeaderValue;
     }
 
     let result = S3Credentials.SignResult{
@@ -769,7 +796,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
         result._headers_len += 1;
     }
     if (token := session_token) {
-        const session_token_value = bun.handleOom(bun.default_allocator.dupe(u8, token));
+        const session_token_value = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, token) });
         result.session_token = session_token_value;
         result._headers[result._headers_len] = picohttp.Header{ name: "x-amz-security-token", value: session_token_value };
         result._headers_len += 1;
@@ -779,19 +806,19 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
         result._headers_len += 1;
     }
     if (cd := content_disposition) {
-        const content_disposition_value = bun.handleOom(bun.default_allocator.dupe(u8, cd));
+        const content_disposition_value = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, cd) });
         result.content_disposition = content_disposition_value;
         result._headers[result._headers_len] = picohttp.Header{ name: "content-disposition", value: content_disposition_value };
         result._headers_len += 1;
     }
     if (ce := content_encoding) {
-        const content_encoding_value = bun.handleOom(bun.default_allocator.dupe(u8, ce));
+        const content_encoding_value = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, ce) });
         result.content_encoding = content_encoding_value;
         result._headers[result._headers_len] = picohttp.Header{ name: "content-encoding", value: content_encoding_value };
         result._headers_len += 1;
     }
     if (c_md5 := content_md5) {
-        const content_md5_value = bun.handleOom(bun.default_allocator.dupe(u8, c_md5));
+        const content_md5_value = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, c_md5) });
         result.content_md5 = content_md5_value;
         result._headers[result._headers_len] = picohttp.Header{ name: "content-md5", value: content_md5_value };
         result._headers_len += 1;
@@ -1013,8 +1040,7 @@ struct CanonicalRequest {
     }
 }
 
-/// Returns true if the given slice contains any CR (\r) or LF (\n) characters,
-/// which would allow HTTP header injection if used in a header value.
-fn containsNewlineOrCR(value: []const u8): bool {
-    return strings.indexOfAny(value, "\r\n") != null;
+/// Returns true if the given slice contains CR, LF or NUL, which a header value cannot hold.
+fn containsNewlineOrNul(value: []const u8): bool {
+    return strings.indexOfAny(value, "\r\n\x00") != null;
 }

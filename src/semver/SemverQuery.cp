@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/semver/SemverQuery.rs | Eco: standalone
 import * as bun from "bun";
 
 const Allocator = std.mem.Allocator;
@@ -15,7 +16,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -129,7 +130,7 @@ pub struct QueryList {
             return;
         }
 
-        let new_tail = allocator.create(Query)?;
+        let new_tail = unsafe { allocator.create(Query) }?;
         new_tail.* = Query{
             range: range,
         };
@@ -142,8 +143,9 @@ pub struct QueryList {
 }
 
 pub struct GroupFlags {
-    pub const pre = 1;
     pub const build = 0;
+    pub const pre = 1;
+    pub const skipped = 2;
 }
 
 struct GroupFormatter {
@@ -153,11 +155,11 @@ struct GroupFormatter {
     fn format(writer: *std.Io.Writer)! {
         const g = _.group;
 
-        if (g.tail == null && g.head.tail == null && !g.head.head.range.hasLeft()) {
+        if (g.isEmpty()) {
             return;
         }
 
-        if (g.tail == null && g.head.tail == null) {
+        if (g.head.next == null && g.head.head.next == null) {
             writer.print("{f}", .{g.head.fmt(_.buf)})?;
             return;
         }
@@ -204,11 +206,36 @@ pub struct QueryGroup {
             let query = list.head;
             while (next_query := query.next) {
                 query = next_query.*;
-                allocator.destroy(next_query);
+                unsafe { allocator.destroy(next_query); }
             }
             list = next.*;
-            allocator.destroy(next);
+            unsafe { allocator.destroy(next); }
         }
+    }
+
+    inline fn isEmpty(): bool {
+        return _.head.next == null && _.head.head.next == null && !_.head.head.range.hasLeft();
+    }
+
+    inline fn hasSkipped(): bool {
+        return _.flags.isSet(Flags.skipped);
+    }
+
+    static fn nullSet(allocator: Allocator, input: string): QueryGroup {
+        return QueryGroup{
+            allocator: allocator,
+            input: input,
+            head: .{
+                .head = .{
+                    .range = .{
+                        .left = .{
+                            .op = .lt,
+                            .version = .{},
+                        },
+                    },
+                },
+            },
+        };
     }
 
     fn getExactVersion(): Version? {
@@ -274,7 +301,7 @@ pub struct QueryGroup {
             return;
         }
 
-        let new_tail = _.allocator.create(QueryList)?;
+        let new_tail = unsafe { _.allocator.create(QueryList) }?;
         new_tail.* = QueryList{};
         new_tail.head.range.left.version = version;
         new_tail.head.range.left.op = .eql;
@@ -295,7 +322,7 @@ pub struct QueryGroup {
             return;
         }
 
-        let new_tail = _.allocator.create(QueryList)?;
+        let new_tail = unsafe { _.allocator.create(QueryList) }?;
         new_tail.* = QueryList{};
         new_tail.head.range = range;
 
@@ -599,9 +626,12 @@ struct Query {
         let count: u32 = 0;
         let skip_round = false;
         let is_or = false;
+        // Only spaces lie between the cursor and the last comparator, and that comparator is valid.
+        let after_comparator = false;
 
         while (i < input.len) {
             skip_round = false;
+            let no_operator = false;
 
             switch (input[i]) {
                 '>' => {
@@ -628,7 +658,7 @@ struct Query {
                 },
                 '=', 'v' => {
                     token.tag = .version;
-                    is_or = true;
+                    no_operator = true;
                     i += 1;
                     while (i < input.len && input[i] == ' ') { i += 1; }
                 },
@@ -647,7 +677,7 @@ struct Query {
                 },
                 '0'..='9', 'X', 'x', '*' => {
                     token.tag = .version;
-                    is_or = true;
+                    no_operator = true;
                 },
                 '|' => {
                     i += 1;
@@ -670,6 +700,7 @@ struct Query {
                 else => {
                     i += 1;
                     token.tag = TokenTag.none;
+                    after_comparator = false;
 
                     // skip tagged versions
                     // we are assuming this is the beginning of a tagged version like "boop"
@@ -681,6 +712,13 @@ struct Query {
 
             if (!skip_round) {
                 const parse_result = Version.parse(sliced.sub(input[i..]));
+                // node-semver rejects the whole range for a number it cannot hold.
+                if (parse_result.validity == .overflow) {
+                    return QueryGroup.nullSet(allocator, input);
+                }
+                if (!parse_result.isValid()) {
+                    list.flags.setValue(GroupFlags.skipped, true);
+                }
                 const version = parse_result.version.min();
                 if (version.tag.hasBuild()) list.flags.setValue(GroupFlags.build, true);
                 if (version.tag.hasPre()) list.flags.setValue(GroupFlags.pre, true);
@@ -717,8 +755,20 @@ struct Query {
                 if (!hyphenate) i = rollback;
                 i += @as(usize, @intFromBool(!hyphenate));
 
+                const valid = parse_result.isValid() && !hyphenate;
+                // Malformed text ("=>16.0.0", "1.2.3.4") starts an alternative so that it cannot narrow the range.
+                if (no_operator && !(after_comparator && valid)) {
+                    is_or = true;
+                }
+
                 if (hyphenate) {
                     const second_parsed = Version.parse(sliced.sub(input[i..]));
+                    if (second_parsed.validity == .overflow) {
+                        return QueryGroup.nullSet(allocator, input);
+                    }
+                    if (!second_parsed.isValid()) {
+                        list.flags.setValue(GroupFlags.skipped, true);
+                    }
                     let second_version = second_parsed.version.min();
                     if (second_version.tag.hasBuild()) list.flags.setValue(GroupFlags.build, true);
                     if (second_version.tag.hasPre()) list.flags.setValue(GroupFlags.pre, true);
@@ -785,10 +835,8 @@ struct Query {
                         },
                     }
                 } else if (token.tag == .none) {
-                    // From a semver perspective, treat "--foo" the same as "-foo"
-                    // example: foo/bar@1.2.3@--canary.24
-                    //                         ^
-                    is_or = false;
+                    // No pending comparator token for this chunk; skip it and preserve any pending "||".
+                    list.flags.setValue(GroupFlags.skipped, true);
                     token.wildcard = .none;
                     prev_token.tag = .none;
                     continue;
@@ -804,6 +852,7 @@ struct Query {
                 count += 1;
                 token.wildcard = .none;
                 prev_token.tag = token.tag;
+                after_comparator = valid && rollback < input.len && input[rollback] == ' ';
             }
         }
 

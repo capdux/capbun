@@ -2119,3 +2119,13 @@
 | `src/ptr/parent_ref.cp` | `src/ptr/parent_ref.rs` | 1.5.0-B80 | 修改 | 1.067x | standalone (零JSC) |
 | `src/ptr/ref_count.cp` | `src/ptr/ref_count.rs` | 1.5.0-B80 | 修改 | 0.627x | standalone (零JSC) |
 | `src/ptr/tagged_pointer.cp` | `src/ptr/tagged_pointer.rs` | 1.5.0-B80 | 修改 | 1.833x | standalone (零JSC) |
+| `src/ptr/weak_ptr.cp` | `src/ptr/weak_ptr.rs` | 1.5.0-B81 | 修改 | 0.373x | standalone (零JSC) |
+| `src/sourcemap/Chunk.cp` | `src/sourcemap/Chunk.rs` | 1.5.0-B81 | 修改 | 0.536x | standalone (零JSC) |
+| `src/sourcemap/InternalSourceMap.cp` | `src/sourcemap/InternalSourceMap.rs` | 1.5.0-B81 | 修改 | 1.014x | standalone (零JSC) |
+| `src/sourcemap/LineOffsetTable.cp` | `src/sourcemap/LineOffsetTable.rs` | 1.5.0-B81 | 修改 | 0.835x | standalone (零JSC) |
+| `src/sourcemap/Mapping.cp` | `src/sourcemap/Mapping.rs` | 1.5.0-B81 | 修改 | 0.801x | standalone (零JSC) |
+| `src/sourcemap/ParsedSourceMap.cp` | `src/sourcemap/ParsedSourceMap.rs` | 1.5.0-B81 | 修改 | 0.707x | standalone (零JSC) |
+| `src/s3_signing/credentials.cp` | `src/s3_signing/credentials.rs` | 1.5.0-B81 | 修改 | 0.818x | decouple (去Bun桥接后可进生态) |
+| `src/s3_signing/error.cp` | `src/s3_signing/error.rs` | 1.5.0-B81 | 修改 | 0.635x | decouple (去Bun桥接后可进生态) |
+| `src/semver/SemverQuery.cp` | `src/semver/SemverQuery.rs` | 1.5.0-B81 | 修改 | 0.910x | standalone (零JSC) |
+| `src/semver/Version.cp` | `src/semver/Version.rs` | 1.5.0-B81 | 修改 | 0.787x | standalone (零JSC) |

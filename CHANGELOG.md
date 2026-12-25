@@ -3382,6 +3382,9 @@
 ## [2026-12-26] Phase 2 Batch 80（10 个 Layer 0-1 修改文件 `M`，0.645x，**100% 闭合 `io`/`glob`/`paths` 修改同步**，`--strict-raii` 全绿，累计 **801 文件**！）
 - 增量同步 `src/io/{PipeReader,PipeWriter}.{cp,zig}`、`src/glob/{GlobWalker,matcher}.{cp,zig}`、`src/paths/{EnvPath,Path,path_buffer_pool}.{cp,zig}` 与 `src/ptr/{parent_ref,ref_count,tagged_pointer}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 12,616 → CP 8,139）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 81（10 个 Layer 1 修改文件 `M`，0.786x，**100% 闭合 `ptr`/`sourcemap`/`s3_signing`/`semver` 4 目录**，`--strict-raii` 全绿，累计 **811 文件**！）
+- 增量同步 `src/ptr/weak_ptr.{cp,zig}`、`src/sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}.{cp,zig}`、`src/s3_signing/{credentials,error}.{cp,zig}` 与 `src/semver/{SemverQuery,Version}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 7,163 → CP 5,633）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sourcemap/InternalSourceMap.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 import SourceMap from "./sourcemap.zig";
@@ -421,29 +422,34 @@ struct Delta {
 
 pub struct Builder {
     allocator: std.mem.Allocator,
-    sync_entries: std.ArrayListUnmanaged(SyncEntry) = {},
-    win_stream: std.ArrayListUnmanaged(u8) = {},
+    sync_entries: std.array_list.Managed(SyncEntry),
+    win_stream: std.array_list.Managed(u8),
     pending: [64]State = undefined,
     pending_n: u8 = 0,
     pending_generated_line_delta: i32 = 0,
     state: State = {},
     count: u32 = 0,
     finalized: MutableString? = null,
-    object_braces: std.ArrayListUnmanaged(ObjectBrace) = {},
+    object_braces: std.array_list.Managed(ObjectBrace),
 
     pub static fn init(allocator: std.mem.Allocator): Builder {
-        return Builder{ allocator: allocator };
+        return Builder{
+            allocator: allocator,
+            sync_entries: std.array_list.Managed(SyncEntry).init(allocator),
+            win_stream: std.array_list.Managed(u8).init(allocator),
+            object_braces: std.array_list.Managed(ObjectBrace).init(allocator),
+        };
     }
 
     pub fn deinit(*_) {
-        _.sync_entries.deinit(_.allocator);
-        _.win_stream.deinit(_.allocator);
-        _.object_braces.deinit(_.allocator);
+        _.sync_entries.deinit();
+        _.win_stream.deinit();
+        _.object_braces.deinit();
         if (*m := _.finalized) m.deinit();
     }
 
     pub fn markObjectBrace(*_, last: SourceMapState) {
-        _.object_braces.append(_.allocator, ObjectBrace{
+        _.object_braces.append(ObjectBrace{
             generated: {
                 lines: bun.Ordinal.fromZeroBased(_.state.generated_line),
                 columns: bun.Ordinal.fromZeroBased(last.generated_column),
@@ -481,7 +487,7 @@ pub struct Builder {
         if (n == 0) return;
         const seed = _.pending[0];
         const start_off = _.win_stream.items.len as u32;
-        _.sync_entries.append(_.allocator, SyncEntry{
+        _.sync_entries.append(SyncEntry{
             generated_line: seed.generated_line,
             generated_column: seed.generated_column,
             byte_offset: start_off,
@@ -511,7 +517,7 @@ pub struct Builder {
         if ((flags & flag_has_gen_line_exceptions) != 0) cap += n_deltas * (1 + max_varint_len) + 1;
         if ((flags & flag_has_src_idx) != 0) cap += 8 + n_deltas * max_varint_len;
 
-        _.win_stream.ensureUnusedCapacity(_.allocator, cap) catch e => bun.handleOom(e);
+        _.win_stream.ensureUnusedCapacity(cap) catch e => bun.handleOom(e);
         const base = _.win_stream.items.len;
         _.win_stream.items.len += cap;
         let buf = _.win_stream.items[base..][0..cap];
@@ -594,8 +600,12 @@ pub struct Builder {
         out.list.resize(_.allocator, total) catch e => bun.handleOom(e);
         let blob = out.list.items;
 
+        const total_len: u64 = total as u64;
+        const mapping_count: u64 = _.count as u64;
         @memset(blob[0..20], 0);
         unsafe {
+            blob[0..8].* = @bitCast(total_len);
+            blob[8..16].* = @bitCast(mapping_count);
             blob[20..24].* = @bitCast(_.object_braces.items.len as u32);
             blob[24..28].* = @bitCast(_.sync_entries.items.len as u32);
             blob[28..32].* = @bitCast(stream_offset);
@@ -609,9 +619,9 @@ pub struct Builder {
         }
         @memset(blob[total - stream_tail_pad ..][0..stream_tail_pad], 0);
 
-        _.win_stream.clearAndFree(_.allocator);
-        _.sync_entries.clearAndFree(_.allocator);
-        _.object_braces.clearAndFree(_.allocator);
+        _.win_stream.clearAndFree();
+        _.sync_entries.clearAndFree();
+        _.object_braces.clearAndFree();
 
         _.finalized = out;
         return unsafe { &_.finalized.? as *MutableString! };
@@ -639,11 +649,19 @@ export @root struct InternalSourceMap {
         return unsafe { @as(u32, @bitCast(_.data[20..24].*)) };
     }
 
+    pub static fn fromBlob(blob: []const u8): InternalSourceMap? {
+        if (!isValidBlob(blob)) return null;
+        return InternalSourceMap{ data: blob.ptr };
+    }
+
     pub fn objectBraces(): []const ObjectBrace {
         const count = _.objectBraceCount() as usize;
         if (count == 0) return [];
         const bytes = count * @sizeOf(ObjectBrace);
-        const end = _.totalLen() - stream_tail_pad;
+        const total = _.totalLen();
+        if (total < stream_tail_pad) return [];
+        const end = total - stream_tail_pad;
+        if (bytes > end || end - bytes < (_.streamOffset() as usize)) return [];
         const start = end - bytes;
         return unsafe { std.mem.bytesAsSlice(ObjectBrace, @as([]align(@alignOf(ObjectBrace)) const u8, @alignCast(_.data[start..end]))) };
     }

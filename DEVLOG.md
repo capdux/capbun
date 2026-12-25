@@ -2574,6 +2574,8 @@
 - 完成 `http_types/{ETag,Method,MimeType,URLPath}`（全套 RFC/WHATWG 映射与 `MimeType` 去 `raw_alloc`）、`io/{MaxBuf,heap,openForWriting,pipes}`、`errno/windows_errno`（Win32 错误码表补齐）与 `dotenv/env_loader`（去除历史 `ArrayListUnmanaged`），10/10 全绿，累计 **791/791**（Phase 2 30/683）！
 ## [2026-12-26] Phase 2 Batch 80（10 个 Layer 0-1 修改文件 `M`，**闭合 `io`/`glob`/`paths` 全部项**，累计 **801 文件**！）纪要
 - 完成 `io/{PipeReader,PipeWriter}`（`TurnBudget` 事件循环防饥饿与 `discardLast` 错误回滚）、`glob/{GlobWalker,matcher}`（`Globstar.stops_at_symlinks`/`PathStyle` 与去 `ArrayListUnmanaged`）、`paths/{EnvPath,Path,path_buffer_pool}`（接入 Phase 1 `path_backend` 与 `GenericResetScope`/`PoolGuard` RAII）与 `ptr/{parent_ref,ref_count,tagged_pointer}`（原子 `DebugData` 去 `AutoHashMapUnmanaged`、`CellRefCount`/`Attached` RAII），10/10 全绿，累计突破 **801/801**（Phase 2 40/683）！
+## [2026-12-26] Phase 2 Batch 81（10 个 Layer 1 修改文件 `M`，**闭合 `ptr`/`sourcemap`/`s3_signing`/`semver` 4 目录**，累计 **811 文件**！）纪要
+- 完成 `ptr/weak_ptr`（饱和计数防 UAF）、`sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}`（SWAR 尾扫描、`findLineWithHint`、`fromBlob`/`fromInternal` 与去 `ArrayListUnmanaged`）、`s3_signing/{credentials,error}`（`EndpointHasNoHost`/`containsNewlineOrNul` 与清零 24 处 `raw_alloc`）与 `semver/{SemverQuery,Version}`（`VersionValidity.overflow`/`GroupFlags.skipped`），10/10 全绿，累计 **811/811**（Phase 2 50/683）！
 
 
 
