@@ -2779,3 +2779,5 @@
 - **Phase 3 Batch 180 (`src/aot/lower/`)**: 完成 `types` 6/6 闭环及 `positions`/`call`/`object`/`class`/`scope` 共 10 个中型核心模块 1:1 迁移（均值 1.106x），Phase 3 AOT 达 **370 / 479（77.2%）**。
 
 - **Phase 3 Batch 181 (`src/aot/lower/`)**: 完成 `positions` 3/3、`scope/plan` 5/5、`scope/eval` 1/1、`convert` 7/7 闭环及 `function`/`statement`/`class`/`scope` 共 10 个中大型核心模块 1:1 迁移，10/10 严格在 `[1.063x, 1.190x]`，Phase 3 AOT 达 **380 / 479（79.3%）**。
+
+- **Phase 3 Batch 182 (`src/aot/lower/`)**: 完成 `object` 3/3、`scope/walk` 6/6、`function` 10/10、`class` 7/7 闭环及 `layouts`/`commonjs`/`call`/`module` 共 10 个大型核心降级模块 1:1 迁移（RS 9.27kL -> CP 10.66kL，1.150x），**Phase 3 AOT 正式突破 80%（390 / 479 = 81.4%）**。

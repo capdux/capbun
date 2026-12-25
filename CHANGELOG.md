@@ -3667,3 +3667,5 @@
 - **Phase 3 Batch 180** (`src/aot/lower/` 10 中型模块，累计 1,799): 新增 `positions/functions`, `call/callee`, `object/emitted_enum`, `class/fields`, `scope/bindings`, `scope/environments`, `types/memo`, `scope/eval`, `positions/written`, `scope/analysis` 的 `.cp`/`.zig`（RS 4,826L -> CP 5,337L，1.106x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 181** (`src/aot/lower/` 10 中大型模块，累计 1,809): 新增 `positions/bindings`, `function/text`, `function/text_of_heads`, `scope/plan/sharing`, `convert/int32_flows`, `statement/declarations`, `scope/enter`, `class/plan`, `scope/eval/bindings`, `scope/walk/walker` 的 `.cp`/`.zig`（RS 5,960L -> CP 6,833L，1.146x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 182** (`src/aot/lower/` 10 大型核心模块，累计 1,819，AOT 突破 80%): 新增 `object/literal`, `layouts/containers`, `scope/walk/expressions`, `function/text_replaced_by_bundling`, `function/original_asked_for`, `class/constructor`, `function/text_read_back`, `commonjs/exports`, `call/written_operands`, `module/imports` 的 `.cp`/`.zig`（RS 9,270L -> CP 10,658L，1.150x，10/10 0 违例 + `ast-check` PASS）。

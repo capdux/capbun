@@ -3211,3 +3211,17 @@
 | `src/aot/lower/class/plan.cp` | `src/aot/lower/class/plan.rs` | 新增 | `decouple` | 661 | 750 | 1.135x |
 | `src/aot/lower/scope/eval/bindings.cp` | `src/aot/lower/scope/eval/bindings.rs` | 新增 | `decouple` | 662 | 761 | 1.150x |
 | `src/aot/lower/scope/walk/walker.cp` | `src/aot/lower/scope/walk/walker.rs` | 新增 | `decouple` | 754 | 839 | 1.113x |
+
+### Phase 3 · Batch 182（`src/aot/lower/` 10 个大型核心子模块，累计 1,819 / 1,819，**AOT 突破 80%：390 / 479 = 81.4%**）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/object/literal.cp` | `src/aot/lower/object/literal.rs` | 新增 | `decouple` | 824 | 898 | 1.090x |
+| `src/aot/lower/layouts/containers.cp` | `src/aot/lower/layouts/containers.rs` | 新增 | `decouple` | 832 | 960 | 1.154x |
+| `src/aot/lower/scope/walk/expressions.cp` | `src/aot/lower/scope/walk/expressions.rs` | 新增 | `decouple` | 843 | 983 | 1.166x |
+| `src/aot/lower/function/text_replaced_by_bundling.cp` | `src/aot/lower/function/text_replaced_by_bundling.rs` | 新增 | `decouple` | 850 | 1,015 | 1.194x |
+| `src/aot/lower/function/original_asked_for.cp` | `src/aot/lower/function/original_asked_for.rs` | 新增 | `decouple` | 907 | 1,060 | 1.169x |
+| `src/aot/lower/class/constructor.cp` | `src/aot/lower/class/constructor.rs` | 新增 | `decouple` | 942 | 1,028 | 1.091x |
+| `src/aot/lower/function/text_read_back.cp` | `src/aot/lower/function/text_read_back.rs` | 新增 | `decouple` | 986 | 1,145 | 1.161x |
+| `src/aot/lower/commonjs/exports.cp` | `src/aot/lower/commonjs/exports.rs` | 新增 | `decouple` | 1,020 | 1,183 | 1.160x |
+| `src/aot/lower/call/written_operands.cp` | `src/aot/lower/call/written_operands.rs` | 新增 | `decouple` | 1,022 | 1,187 | 1.161x |
+| `src/aot/lower/module/imports.cp` | `src/aot/lower/module/imports.rs` | 新增 | `decouple` | 1,044 | 1,199 | 1.148x |
