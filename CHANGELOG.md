@@ -3574,3 +3574,6 @@
 ## [2026-12-26] Phase 2 Batch 143（Phase 2 收官 7 文件，**Phase 2 100.0% 竣工！**，0.832x，`--strict-raii` 全绿，累计 **1,429 文件**！）
 - 增量同步 `src/runtime/node/{quic/{stream,tls},types,util/parse_args,zlib/{NativeBrotli,NativeZlib,NativeZstd}}.{cp,zig}`（`bun-only` ×7，**`src/runtime/node/` 35/35、`src/runtime/` 164/164 及 Phase 2 全仓 100.0% 闭合！**），RS 6,263 → CP 5,210。
 - 7/7 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,429/1,429**；3 路子智能体已全面切入 **Phase 3（AOT 479 非测试模块 1:1 迁移）**！
+## [2026-12-26] Phase 3 Batch 144（10 个 AOT Layer A0 新增模块 `A`，1.114x，`--strict-raii` 全绿，累计 **1,439 文件**！）
+- 1:1 迁移 `src/aot/{prelude/mod,statistics/limit_values,standalone/engine_stubs,interface/{build,builtins,compile,diagnostics,engine,generated,ir}}.{cp,zig}`（`standalone` ×8 + `decouple` ×1 + `bun-only` ×1），RS 255 → CP 284。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 3（AOT）正式首战告捷！

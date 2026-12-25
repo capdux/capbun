@@ -2747,3 +2747,13 @@
 | `src/runtime/node/zlib/NativeBrotli.cp` | `src/runtime/node/zlib/NativeBrotli.rs` | 1.5.0-B143 | 修改 | 0.761x | bun-only (node:zlib Brotli 绑定) |
 | `src/runtime/node/zlib/NativeZlib.cp` | `src/runtime/node/zlib/NativeZlib.rs` | 1.5.0-B143 | 修改 | 0.731x | bun-only (node:zlib Zlib 绑定) |
 | `src/runtime/node/zlib/NativeZstd.cp` | `src/runtime/node/zlib/NativeZstd.rs` | 1.5.0-B143 | 修改 | 0.619x | bun-only (node:zlib Zstd 绑定) |
+| `src/aot/prelude/mod.cp` | `src/aot/prelude/mod.rs` | 1.5.0-B144 | 新增 | 1.000x | standalone (AOT 公共 Prelude) |
+| `src/aot/statistics/limit_values.cp` | `src/aot/statistics/limit_values.rs` | 1.5.0-B144 | 新增 | 1.082x | standalone (AOT 统计限值) |
+| `src/aot/standalone/engine_stubs.cp` | `src/aot/standalone/engine_stubs.rs` | 1.5.0-B144 | 新增 | 1.017x | bun-only (AOT 独立运行引擎桩) |
+| `src/aot/interface/build.cp` | `src/aot/interface/build.rs` | 1.5.0-B144 | 新增 | 1.088x | standalone (AOT 构建接口) |
+| `src/aot/interface/builtins.cp` | `src/aot/interface/builtins.rs` | 1.5.0-B144 | 新增 | 2.000x | standalone (AOT 内置表接口) |
+| `src/aot/interface/compile.cp` | `src/aot/interface/compile.rs` | 1.5.0-B144 | 新增 | 1.125x | standalone (AOT 编译接口) |
+| `src/aot/interface/diagnostics.cp` | `src/aot/interface/diagnostics.rs` | 1.5.0-B144 | 新增 | 1.400x | standalone (AOT 诊断接口) |
+| `src/aot/interface/engine.cp` | `src/aot/interface/engine.rs` | 1.5.0-B144 | 新增 | 1.103x | decouple (AOT 引擎接口) |
+| `src/aot/interface/generated.cp` | `src/aot/interface/generated.rs` | 1.5.0-B144 | 新增 | 1.750x | standalone (AOT 生成表接口) |
+| `src/aot/interface/ir.cp` | `src/aot/interface/ir.rs` | 1.5.0-B144 | 新增 | 1.200x | standalone (AOT IR 接口) |
