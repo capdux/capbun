@@ -3149,6 +3149,11 @@
 - 修改 `src/exe_format/elf.{cp,zig}`（RS 553 → CP 619, 1.119x，保留 `elf_.zig` 原始备份）。
 - 新增 `src/exe_format/{elf_ranges,elf_relocations,section,macho_types,pe_unwind,executable_memory_filter,cut_choice,builtins,mod}.{cp,zig}`（9 文件，RS 4,119 → CP 4,161, 1.010x）。
 - 10/10 全部 `Eco: standalone` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`（`elf_ranges.cp` `1.519x` 因内置未迁移的 `elf_program_headers`/`image` 前置辅助）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 11（10 文件，0.914x，`--strict-raii` 全绿，`exe_format` 全部新增闭合，累计 110 文件）
+- 新增 `src/exe_format/{elf_program_headers,elf_symbols,image,mapped_file}.{cp,zig}`（4 文件，RS 3,725 → CP 3,694, 0.992x）。
+- 新增 `src/exe_format/{macho_fixups,macho_symbols,macho_ranges,pe_ranges}.{cp,zig}`（4 文件，RS 3,290 → CP 3,620, 1.100x）。
+- 新增 `src/exe_format/{identity,elf_payload}.{cp,zig}`（2 文件，RS 2,598 → CP 1,474, 0.567x；原 `.rs` 含 1,399 行 `#[cfg(test)]`，生产代码 100% 完整迁移）。
+- 10/10 全部 `Eco: standalone` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`，`src/exe_format/` 23 个新增模块 100% 闭合。
 
 
 

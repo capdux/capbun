@@ -1418,3 +1418,13 @@
 | `src/exe_format/cut_choice.cp` | `src/exe_format/cut_choice.rs` | 1.5.0-B10 | 新增 | 0.823x | standalone (零JSC) |
 | `src/exe_format/builtins.cp` | `src/exe_format/builtins.rs` | 1.5.0-B10 | 新增 | 0.824x | standalone (零JSC) |
 | `src/exe_format/mod.cp` | `src/exe_format/lib.rs` | 1.5.0-B10 | 新增 | 0.873x | standalone (零JSC) |
+| `src/exe_format/elf_program_headers.cp` | `src/exe_format/elf_program_headers.rs` | 1.5.0-B11 | 新增 | 1.062x | standalone (零JSC) |
+| `src/exe_format/elf_symbols.cp` | `src/exe_format/elf_symbols.rs` | 1.5.0-B11 | 新增 | 0.937x | standalone (零JSC) |
+| `src/exe_format/image.cp` | `src/exe_format/image.rs` | 1.5.0-B11 | 新增 | 0.954x | standalone (零JSC) |
+| `src/exe_format/mapped_file.cp` | `src/exe_format/mapped_file.rs` | 1.5.0-B11 | 新增 | 1.050x | standalone (零JSC) |
+| `src/exe_format/macho_fixups.cp` | `src/exe_format/macho_fixups.rs` | 1.5.0-B11 | 新增 | 0.988x | standalone (零JSC) |
+| `src/exe_format/macho_symbols.cp` | `src/exe_format/macho_symbols.rs` | 1.5.0-B11 | 新增 | 1.029x | standalone (零JSC) |
+| `src/exe_format/macho_ranges.cp` | `src/exe_format/macho_ranges.rs` | 1.5.0-B11 | 新增 | 1.170x | standalone (零JSC) |
+| `src/exe_format/pe_ranges.cp` | `src/exe_format/pe_ranges.rs` | 1.5.0-B11 | 新增 | 1.162x | standalone (零JSC) |
+| `src/exe_format/identity.cp` | `src/exe_format/identity.rs` | 1.5.0-B11 | 新增 | 0.381x | standalone (零JSC) |
+| `src/exe_format/elf_payload.cp` | `src/exe_format/elf_payload.rs` | 1.5.0-B11 | 新增 | 0.691x | standalone (零JSC) |

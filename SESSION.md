@@ -1823,6 +1823,9 @@
 - **[2026-12-25 17:32] Bun 1.5.0 自底向上 Layer 1 Batch 10（10 文件，突破 100 文件大关！）里程碑完成与提交**：
   - 三线并行完成 `src/exe_format/{elf,elf_ranges,elf_relocations,section,macho_types,pe_unwind,executable_memory_filter,cut_choice,builtins,mod}.cp` 共 10 个 `Eco: standalone` 文件（1 修改 + 9 新增）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,672 RS -> 4,780 CP (1.023x)`；9/10 严格落入 `[0.80x, 1.20x]`，`elf_ranges.cp` (`1.519x`) 因内置尚未迁移的 `elf_program_headers`/`image` 前置辅助（核心业务 362 行）；累计 **100/100 文件**全绿。
+- **[2026-12-25 17:45] Bun 1.5.0 自底向上 Layer 1 Batch 11（10 文件，闭合 `src/exe_format/` 全部 23 个新增模块，累计 110 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/exe_format/{elf_program_headers,elf_symbols,image,mapped_file,macho_fixups,macho_symbols,macho_ranges,pe_ranges,identity,elf_payload}.cp` 共 10 个 `Eco: standalone` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `9,613 RS -> 8,788 CP (0.914x)`；8/10 严格落入 `[0.80x, 1.20x]`（`0.937x~1.170x`），`identity.cp` (`0.381x`, 生产比 `0.857x`) 与 `elf_payload.cp` (`0.691x`, 生产比 `1.462x`) 系原 `.rs` 含 575L/824L `#[cfg(test)]` 单元测试桩（已详述）；累计 **110/110 文件**全绿。
 
 
 

@@ -2410,6 +2410,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 10（10 文件，突破 100 文件里程碑）`exe_format` 攻坚纪要
 - **ELF/Section（`elf`, `elf_ranges`, `elf_relocations`, `section`, `builtins`, `mod`）**：完成 ELF64-LE 校验、`PT_INTERP`/`.interp` 缩容重写、`PT_NOTE` 扩容、RELA+RELR 位图打包与跨平台已知节/builtins 视图解析。
 - **Mach-O/PE/Filter/CutChoice（`macho_types`, `pe_unwind`, `executable_memory_filter`, `cut_choice`）**：完成 Mach-O 64-bit POD 类型、PE `.pdata` unwind 行编码、Linux seccomp-BPF 汇编器与解释器以及 `u128` 交叉乘法无溢出裁剪规划算法。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 11（10 文件，`exe_format` 新增模块全量闭合）纪要
+- **ELF 深度编排（`elf_program_headers`, `elf_symbols`, `elf_payload`, `identity`）**：完成 `PT_BUN_RESERVED`/`PT_BUN_PAYLOAD` 程序头表扩容与 4 段 `splitAtCode` 拆分、`ElfPayloadFile`/`PieceList`/`ReadOnce` 零拷贝流式负载拼接、ELF 符号表重建及跨平台构建身份（ELF/Mach-O/PE）抽取与校验。
+- **映射与统一镜像（`mapped_file`, `image`）**：完成跨平台 `MmapRegion`/`OwnedFd`/`MappedFile`/`ReadOnce`（`~init()` 自动释放映射页）与统一 `Image` 抽象层（`ImageBytesHandle` vtable + `ImageBytesBuf` RAII）。
+- **Mach-O & PE 裁剪/重定位（`macho_fixups`, `macho_symbols`, `macho_ranges`, `pe_ranges`）**：完成 Mach-O chained fixups 重建、符号表追加、段裁剪重排（嵌套 `RaiiList<T>` 级联 `~init()`）与 PE 节表/重定位表/异常表压缩及 `joinPiecesOverHoles` `move` 转移。
 
 
 
