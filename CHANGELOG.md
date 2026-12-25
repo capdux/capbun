@@ -3629,3 +3629,5 @@
 - **Phase 3 Batch 161** (`src/aot/load/` 10 文件，累计 1,609): 新增 `known_evaluations/values`, `contents/held_requires`, `copied_factories/copier`, `known_evaluations`, `data_modules`, `contents/worker_entries/texts`, `plugin_modules`, `contents`, `runtime_roots`, `copied_factories` 的 `.cp`/`.zig`（RS 6,784L -> CP 7,500L，1.106x，全量 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 162** (`src/aot/load/` 7 大模块 + `src/aot/link/` 3 模块，累计 1,619): 新增 `module_paths`, `runtime_modules`, `hoisted_mocks`, `fold_inputs`, `contents/load_names`, `known_evaluations/settled`, `contents/worker_entries`, `link/rings_of_bases`, `link/grouped`, `link/entries` 的 `.cp`/`.zig`（RS 9,521L -> CP 10,113L，1.062x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 163** (`src/aot/link/` 10 模块，累计 1,629): 新增 `state`, `parents_by_names`, `fields_of_base_functions`, `beside`, `unit`, `literal_slots`, `linked_functions`, `merge_property_keys`, `tables`, `module_table` 的 `.cp`/`.zig`（RS 2,142L -> CP 2,225L，1.039x，10/10 0 违例 + `ast-check` PASS）。

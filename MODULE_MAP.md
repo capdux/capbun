@@ -2945,3 +2945,17 @@
 | `src/aot/link/rings_of_bases.cp` | `src/aot/link/rings_of_bases.rs` | 新增 | `decouple` | 44 | 48 | 1.091x |
 | `src/aot/link/grouped.cp` | `src/aot/link/grouped.rs` | 新增 | `standalone` | 52 | 62 | 1.192x |
 | `src/aot/link/entries.cp` | `src/aot/link/entries.rs` | 新增 | `decouple` | 91 | 109 | 1.198x |
+
+### Phase 3 · Batch 163（`src/aot/link/` 10 个核心模块，累计 1,629 / 1,629，AOT 200 / 479 = 41.8%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/link/state.cp` | `src/aot/link/state.rs` | 新增 | `decouple` | 110 | 129 | 1.173x |
+| `src/aot/link/parents_by_names.cp` | `src/aot/link/parents_by_names.rs` | 新增 | `decouple` | 123 | 146 | 1.187x |
+| `src/aot/link/fields_of_base_functions.cp` | `src/aot/link/fields_of_base_functions.rs` | 新增 | `decouple` | 145 | 151 | 1.041x |
+| `src/aot/link/beside.cp` | `src/aot/link/beside.rs` | 新增 | `standalone` | 167 | 194 | 1.162x |
+| `src/aot/link/unit.cp` | `src/aot/link/unit.rs` | 新增 | `decouple` | 180 | 209 | 1.161x |
+| `src/aot/link/literal_slots.cp` | `src/aot/link/literal_slots.rs` | 新增 | `decouple` | 226 | 247 | 1.093x |
+| `src/aot/link/linked_functions.cp` | `src/aot/link/linked_functions.rs` | 新增 | `decouple` | 262 | 282 | 1.076x |
+| `src/aot/link/merge_property_keys.cp` | `src/aot/link/merge_property_keys.rs` | 新增 | `decouple` | 296 | 305 | 1.030x |
+| `src/aot/link/tables.cp` | `src/aot/link/tables.rs` | 新增 | `decouple` | 316 | 296 | 0.937x |
+| `src/aot/link/module_table.cp` | `src/aot/link/module_table.rs` | 新增 | `decouple` | 317 | 266 | 0.839x |

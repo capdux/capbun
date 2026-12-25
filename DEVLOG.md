@@ -2741,3 +2741,5 @@
 - **Phase 3 Batch 161 (`src/aot/load/`)**: 完成 `contents`/`runtime_roots`/`copied_factories`/`known_evaluations`/`plugin_modules`/`data_modules` 等 10 个 AOT 加载核心模块 1:1 纯安全 CP 迁移，保留 `~init()` RAII 析构与 `unsafe {}` 分配器收窄；`held_requires.cp` 因显式状态机与错误处理展开略高于 1.20x（1.340x），其余 9/10 均在 `[0.807x, 1.185x]`。同时已启动 Layer A3 (`src/aot/link/` 15 文件) 流水线接力。
 
 - **Phase 3 Batch 162 (`aot/load` + `aot/link`)**: 完成 7 个千行级 `aot/load` 大模块（含 `worker_entries` 1,965L、`settled` 1,714L、`load_names` 1,478L）及 Layer A3 `aot/link` 前 3 个模块 1:1 迁移，10/10 严格落入 `[0.817x, 1.198x]`，其中 `link/grouped.cp` 零外部依赖标注 `standalone`。
+
+- **Phase 3 Batch 163 (`src/aot/link/`)**: 推进 Layer A3 链接器 10 个核心表与状态模块（`state`/`unit`/`literal_slots`/`linked_functions`/`merge_property_keys`/`tables`/`module_table` 等），10/10 严格在 `[0.839x, 1.187x]`，其中 `beside.cp` 标注 `standalone`。Phase 3 AOT 突破 200/479 里程碑。

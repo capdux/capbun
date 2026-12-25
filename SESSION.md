@@ -2260,3 +2260,5 @@
 - **[Phase 3 · Batch 161]** 验收并提交 `src/aot/load/` 10 个核心模块（RS 6,784L -> CP 7,500L，1.106x；0 静态违例 + `ast-check` 0 报错；仅 `held_requires.cp` 为 1.340x，因显式 RAII 容器管理与逐分支错误展开），同时补派 `Phase3 AotA3_Link1 Migrator` 切入 Layer A3 (`src/aot/link/` 15 文件)；累计 **1,609 / 1,609 PASS**（Phase 3 AOT **180 / 479 = 37.6%**）。
 
 - **[Phase 3 · Batch 162]** 验收并提交 7 个 `src/aot/load/` 大模块 + 3 个 `src/aot/link/` 起步模块（RS 9,521L -> CP 10,113L，1.062x，10/10 全部在 `[0.817x, 1.198x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA3_Link3Mod0 Migrator` 收尾 `aot/link` 剩余 2 大模块并启动 `aot/modules`；累计 **1,619 / 1,619 PASS**（Phase 3 AOT **190 / 479 = 39.7%**）。
+
+- **[Phase 3 · Batch 163]** 验收并提交 `src/aot/link/` 10 个模块（RS 2,142L -> CP 2,225L，1.039x，10/10 全部在 `[0.839x, 1.187x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,629 / 1,629 PASS**，**Phase 3 AOT 突破 200 / 479（41.8%）**！
