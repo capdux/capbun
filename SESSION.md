@@ -1896,6 +1896,9 @@
 - **[2026-12-25 20:19] Bun 1.5.0 自底向上 Layer 2 Batch 32（10 文件，`src/jsc/bindgen/` + `webcore/` 通信/结构化克隆/性能观测，累计 320 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/jsc/{bindgen/{native,reg_exp},webcore/{envelope,MessageEvent,message_pipe,PerformanceObserver,PerformanceEntry,structured_clone/{value,crypto_key,names}}}.cp` 共 10 个 `Eco: bun-only` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,266 RS -> 4,735 CP (2.090x)`（自包含 `@c` JSC FFI 声明、原子引用计数 `NativeRc`/`SharedSides` 与多级 `~init()` RAII 容器导致比例偏高，已详述）；累计 **320/320 文件**全绿。
+- **[2026-12-25 20:25] Bun 1.5.0 自底向上 Layer 2 Batch 33（10 文件，`src/jsc/` + `webcore/` 10 大核心模块，累计 330 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/jsc/{JSArrayBuffer,bindgen/cells,webcore/{BroadcastChannel,structured_clone,structured_clone/{message,table},worker_mailbox,Performance,URLSearchParams,DomContext}}.cp` 共 10 个 `Eco: bun-only` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,516 RS -> 7,783 CP (1.723x)`（`JSArrayBuffer.cp` 1.096x 落入 `[0.80x, 1.20x]`，其余因显式 `@c` JSC FFI 声明与多级 `~init()` RAII 容器/哈希表略高，已详述）；累计 **330/330 文件**全绿。
 
 
 

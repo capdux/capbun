@@ -1638,3 +1638,13 @@
 | `src/jsc/webcore/message_pipe.cp` | `src/jsc/webcore/message_pipe.rs` | 1.5.0-B32 | 新增 | 2.033x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/PerformanceObserver.cp` | `src/jsc/webcore/PerformanceObserver.rs` | 1.5.0-B32 | 新增 | 1.719x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/PerformanceEntry.cp` | `src/jsc/webcore/PerformanceEntry.rs` | 1.5.0-B32 | 新增 | 1.955x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/BroadcastChannel.cp` | `src/jsc/webcore/BroadcastChannel.rs` | 1.5.0-B33 | 新增 | 1.454x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/message.cp` | `src/jsc/webcore/structured_clone/message.rs` | 1.5.0-B33 | 新增 | 1.904x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone.cp` | `src/jsc/webcore/structured_clone.rs` | 1.5.0-B33 | 新增 | 2.032x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/JSArrayBuffer.cp` | `src/jsc/JSArrayBuffer.rs` | 1.5.0-B33 | 新增 | 1.096x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/table.cp` | `src/jsc/webcore/structured_clone/table.rs` | 1.5.0-B33 | 新增 | 1.510x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/worker_mailbox.cp` | `src/jsc/webcore/worker_mailbox.rs` | 1.5.0-B33 | 新增 | 1.906x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/Performance.cp` | `src/jsc/webcore/Performance.rs` | 1.5.0-B33 | 新增 | 2.089x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/bindgen/cells.cp` | `src/jsc/bindgen/cells.rs` | 1.5.0-B33 | 新增 | 1.427x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/URLSearchParams.cp` | `src/jsc/webcore/URLSearchParams.rs` | 1.5.0-B33 | 新增 | 2.044x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/DomContext.cp` | `src/jsc/webcore/DomContext.rs` | 1.5.0-B33 | 新增 | 1.729x | bun-only (紧耦合JSC/VM) |
