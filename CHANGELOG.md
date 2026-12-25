@@ -3270,6 +3270,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 43（10 文件，1.776x，`--strict-raii` 全绿，`src/runtime/` 10 大模块，累计 430 文件）
 - 新增 `src/runtime/{test_runner/test_context_around,cli/{check_command/typed_files,test/ShardsByReach,compile_command/entry_points},node/{histogram,MIMEType},webcore/{websocket/{diagnostics,WebSocketProxyTunnel},blob/windows/copy_file},api/bundle_thread}.{cp,zig}`（10 文件：2 `standalone` + 1 `decouple` + 7 `bun-only`，RS 4,609 → CP 8,184）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 44（10 文件，1.585x，`--strict-raii` 全绿，`src/runtime/` 10 大模块，累计 440 文件）
+- 新增 `src/runtime/{test_runner/{expect/mock_results,vi_wait,test_context},webcore/{URLPattern,WebSocket,url_pattern/parser},api/cron_os,node/node_http_parser,read_ahead,cli/content_mapper_process}.{cp,zig}`（10 文件：1 `standalone` + 1 `decouple` + 8 `bun-only`，RS 5,908 → CP 9,362）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -1748,3 +1748,13 @@
 | `src/runtime/node/MIMEType.cp` | `src/runtime/node/MIMEType.rs` | 1.5.0-B43 | 新增 | 1.561x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/api/bundle_thread.cp` | `src/runtime/api/bundle_thread.rs` | 1.5.0-B43 | 新增 | 1.774x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/webcore/blob/windows/copy_file.cp` | `src/runtime/webcore/blob/windows/copy_file.rs` | 1.5.0-B43 | 新增 | 2.133x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/mock_results.cp` | `src/runtime/test_runner/expect/mock_results.rs` | 1.5.0-B44 | 新增 | 1.996x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/URLPattern.cp` | `src/runtime/webcore/URLPattern.rs` | 1.5.0-B44 | 新增 | 1.511x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/vi_wait.cp` | `src/runtime/test_runner/vi_wait.rs` | 1.5.0-B44 | 新增 | 1.365x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/cron_os.cp` | `src/runtime/api/cron_os.rs` | 1.5.0-B44 | 新增 | 1.949x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/node_http_parser.cp` | `src/runtime/node/node_http_parser.rs` | 1.5.0-B44 | 新增 | 1.401x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/read_ahead.cp` | `src/runtime/read_ahead.rs` | 1.5.0-B44 | 新增 | 1.166x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/WebSocket.cp` | `src/runtime/webcore/WebSocket.rs` | 1.5.0-B44 | 新增 | 1.411x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/content_mapper_process.cp` | `src/runtime/cli/content_mapper_process.rs` | 1.5.0-B44 | 新增 | 1.753x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/webcore/url_pattern/parser.cp` | `src/runtime/webcore/url_pattern/parser.rs` | 1.5.0-B44 | 新增 | 1.810x | standalone (零JSC) |
+| `src/runtime/test_runner/test_context.cp` | `src/runtime/test_runner/test_context.rs` | 1.5.0-B44 | 新增 | 1.625x | bun-only (紧耦合JSC/VM) |

@@ -2499,6 +2499,8 @@
 - 完成 `napi/uv_stubs`（253 个 `uv_*` 导出，`1.084x` `standalone`）、`url_pattern/canonicalize`（`standalone`）、`websocket/request`、`h2/outbound_fields`、`fetch/FetchTrace`、`webcore/DOMFormData`、`socket/node_http_socket`（12 个 `Bun__NodeHTTPSocket__*` + `@assertLayout(SocketHandleRef, 16, 8)`）、`dns_jsc/answer_jsc` 与 `expect/{mock_calls,collections}`。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 43（10 文件，`src/runtime/` cli/node/ws/api/blob_win/test_runner，累计 430 文件）纪要
 - 完成 `cli/test/ShardsByReach`（`standalone` 分片调度器）、`cli/compile_command/entry_points`（`standalone`）、`cli/check_command/typed_files`（`decouple`）、`node/{histogram,MIMEType}`、`websocket/{diagnostics,WebSocketProxyTunnel}`、`api/bundle_thread`、`test_context_around` 与 `blob/windows/copy_file`（复用 `job_file.cp`）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 44（10 文件，`src/runtime/` URLPattern/WebSocket/node_http_parser/cron_os/read_ahead/test_runner，累计 440 文件）纪要
+- 完成 `URLPattern`（复用 `url_pattern/*` 全家桶）、`url_pattern/parser`（`standalone`）、`WebSocket`、`node_http_parser`、`api/cron_os`、`read_ahead`（`1.166x`）、`cli/content_mapper_process`（`decouple`，规避 `cpc` prelude `Child` 遮蔽命名为 `MapperChild`）与 `test_runner/{expect/mock_results,vi_wait,test_context}`。
 
 
 
