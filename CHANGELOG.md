@@ -3216,6 +3216,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 26（10 文件，0.996x，`--strict-raii` 全绿，`sys/windows_format` 10 核心模块，累计 260 文件）
 - 新增 `src/sys/windows_format/{product_name,file_time,version_info,open_flags,ipc_frame,path_syntax,key_input,reparse,command_line,adapter_addresses}.{cp,zig}`（10 文件 `standalone`，RS 2,714 → CP 2,703, 0.996x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 27（10 文件，1.939x，`--strict-raii` 全绿，闭合 `sys/windows_format` 19/19 + `sys/windows` 首批 9 模块，累计 270 文件）
+- 新增 `src/sys/windows_format/mod.{cp,zig}`（`standalone`，闭合全部 19/19 `windows_format/`）。
+- 新增 `src/sys/windows/{user,console_title,pseudo_console,pipe_readers,cpu,network_interfaces,startup,system,nt}.{cp,zig}`（9 文件 `decouple`，RS 888 → CP 1,726）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

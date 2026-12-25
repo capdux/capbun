@@ -1878,6 +1878,9 @@
 - **[2026-12-25 19:45] Bun 1.5.0 自底向上 Layer 2 Batch 26（10 文件，`src/sys/windows_format/` 10 个核心纯编解码器，累计 260 文件）里程碑完成与提交**：
   - 4 路并行完成 `src/sys/windows_format/{product_name,file_time,version_info,open_flags,ipc_frame,path_syntax,key_input,reparse,command_line,adapter_addresses}.cp` 共 10 个 `Eco: standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,714 RS -> 2,703 CP (0.996x)`；7/10 严格落入 `[0.80x, 1.20x]`（`0.841x~1.127x`），其余 3 文件因独立 RAII 缓冲或剔除 `#[cfg(test)]` 偏离（已详述）；累计 **260/260 文件**全绿。
+- **[2026-12-25 19:50] Bun 1.5.0 自底向上 Layer 2 Batch 27（10 文件，闭合全部 19/19 `src/sys/windows_format/` + `src/sys/windows/` 首批 9 模块，累计 270 文件）里程碑完成与提交**：
+  - 4 路并行完成 `src/sys/windows_format/mod.cp`（闭合 `windows_format/` 19/19）与 `src/sys/windows/{user,console_title,pseudo_console,pipe_readers,cpu,network_interfaces,startup,system,nt}.cp`（9 文件 `decouple`）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `913 RS -> 1,770 CP (1.939x)`（小体量 FFI 包装模块因显式内联 `@c` Win32/NT 声明、布局断言与 `~init()` 句柄/缓冲 RAII 比例高于 1.20x，均已详述）；累计 **270/270 文件**全绿。
 
 
 

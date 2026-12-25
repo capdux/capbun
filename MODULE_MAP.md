@@ -1578,3 +1578,13 @@
 | `src/sys/windows_format/reparse.cp` | `src/sys/windows_format/reparse.rs` | 1.5.0-B26 | 新增 | 1.125x | standalone (零JSC) |
 | `src/sys/windows_format/command_line.cp` | `src/sys/windows_format/command_line.rs` | 1.5.0-B26 | 新增 | 1.011x | standalone (零JSC) |
 | `src/sys/windows_format/adapter_addresses.cp` | `src/sys/windows_format/adapter_addresses.rs` | 1.5.0-B26 | 新增 | 0.697x | standalone (零JSC) |
+| `src/sys/windows_format/mod.cp` | `src/sys/windows_format/mod.rs` | 1.5.0-B27 | 新增 | 1.760x | standalone (零JSC) |
+| `src/sys/windows/user.cp` | `src/sys/windows/user.rs` | 1.5.0-B27 | 新增 | 4.512x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/console_title.cp` | `src/sys/windows/console_title.rs` | 1.5.0-B27 | 新增 | 2.565x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/pseudo_console.cp` | `src/sys/windows/pseudo_console.rs` | 1.5.0-B27 | 新增 | 2.133x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/pipe_readers.cp` | `src/sys/windows/pipe_readers.rs` | 1.5.0-B27 | 新增 | 2.590x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/cpu.cp` | `src/sys/windows/cpu.rs` | 1.5.0-B27 | 新增 | 3.229x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/network_interfaces.cp` | `src/sys/windows/network_interfaces.rs` | 1.5.0-B27 | 新增 | 2.042x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/startup.cp` | `src/sys/windows/startup.rs` | 1.5.0-B27 | 新增 | 1.732x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/system.cp` | `src/sys/windows/system.rs` | 1.5.0-B27 | 新增 | 1.674x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/nt.cp` | `src/sys/windows/nt.rs` | 1.5.0-B27 | 新增 | 1.270x | decouple (去Bun桥接后可进生态) |
