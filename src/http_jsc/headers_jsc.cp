@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_jsc/headers_jsc.rs | Eco: bun-only
 import H2Client from "../http/H2Client.zig";
 import H3Client from "../http/H3Client.zig";
 import bun from "bun";

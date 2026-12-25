@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_jsc/fetch_enums_jsc.rs | Eco: bun-only
 import bun from "bun";
 const jsc = bun.jsc;
 

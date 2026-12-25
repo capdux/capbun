@@ -2182,3 +2182,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 `lockfile/Package`、`bun.lock`、`npm`、`pnpm`、`isolated_install`、`prune` 六大核心模块及 `folder_resolver.isRootAboveProject` 防护，清零 135+ 处 `raw_alloc` 与 35+ 处 `zig_unmanaged`），总行数 `20,558 RS -> 16,611 CP (0.808x)`；累计 **1,222/1,222 文件**全绿（Phase 2 **461/683 = 67.5%**，`src/install/` 剩余最后 4 项已验收入库待入 B123！）。
 - **[2026-12-26] Phase 2 Batch 123（`src/install/` 78/78 100% 闭合 + 6 个独立 crate 修改文件 `M`）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（收尾 `src/install/` 78/78 全部闭合，吸收 `BinLinkingShim.BinPathKind`、`clap/args.lastIsFromBunOptions`、`clap/streaming` 短选项 `=val`，清零 `bun.js.cp`/`yarn.cp`/`update_transitive.cp` 45+ 处 `raw_alloc`），总行数 `6,481 RS -> 6,435 CP (0.993x)`；累计 **1,232/1,232 文件**全绿（Phase 2 **471/683 = 69.0%**！）。
+- **[2026-12-26] Phase 2 Batch 124（10 个独立 crate / JSC 桥接修改文件 `M`，Phase 2 突破 70%！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 `method_jsc.isForbidden`、`ini_jsc` 栈存储零堆分配、`Macro` 全面切换 `Managed` + `DeinitGuard` 清零 8 处 `raw_alloc` 与 1 处 `E0231`），总行数 `2,003 RS -> 1,632 CP (0.815x)`；累计 **1,242/1,242 文件**全绿（Phase 2 **481/683 = 70.4%**！）。

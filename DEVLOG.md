@@ -2663,3 +2663,5 @@
 - 完成 `lockfile/Package`（2,477L）+ `bun.lock`（2,541L，9 处局部容器升级 Managed）+ `npm`（3,020L，清零 20 处 `raw_alloc`）+ `pnpm` + `isolated_install`（清零 23 处 `zig_unmanaged`）+ `prune`（清零 84 处 `raw_alloc`）+ `folder_resolver`（`isRootAboveProject`）等 10 项，整批 `0.808x`，10/10 全绿，累计 **1,222/1,222**（Phase 2 **461/683 = 67.5%**）！
 ## [2026-12-26] Phase 2 Batch 123（`src/install/` 78/78 闭合 + `clap`/`bun.js`/`css_jsc`，累计 **1,232 文件**！）纪要
 - 完成 `src/install/` 收官 4 项（`update_transitive`/`BinLinkingShim`/`bun_shim_impl`/`yarn`，**78/78 100% 闭合**）+ `bun.js`（去 `FreeGuard` 改 `Managed`）+ `clap/{args,comptime,streaming}` + `bundler_jsc/analyze_jsc` + `css_jsc/color_js`，整批 `0.993x`，累计 **1,232/1,232**（Phase 2 **471/683 = 69.0%**）！
+## [2026-12-26] Phase 2 Batch 124（10 个独立 crate / JSC 桥接修改文件 `M`，累计 **1,242 文件**！）纪要
+- 完成 `css_jsc`/`http_jsc`（`isForbidden`）/`install_jsc`（`ini_jsc` 栈存储化、`install_binding` 改 `Managed`）/`install_types/NodeLinker`/`js_parser_jsc/Macro`（清零 8 处 `raw_alloc` + `AutoHashMap`）10 项，10/10 全绿，Phase 2 突破 **70.4% (481/683)**，`src/runtime/webcore/` 已正式开跑！

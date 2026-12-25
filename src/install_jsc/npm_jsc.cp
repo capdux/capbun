@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install_jsc/npm_jsc.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 

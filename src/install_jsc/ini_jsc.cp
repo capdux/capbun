@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install_jsc/ini_jsc.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 
@@ -42,6 +43,8 @@ pub struct IniTestingAPIs {
         const arena_guard = DeinitGuard<@TypeOf(arena_alloc)>{ ptr: &arena_alloc };
         const allocator = arena_alloc.allocator();
 
+        let env_map_storage: bun.DotEnv.Map = undefined;
+        let env_loader_storage: bun.DotEnv.Loader = undefined;
         const envjs = callframe.argument(1);
         const env = if (envjs.isEmptyOrUndefinedOrNull()) globalThis.bunVM().transpiler.env else brk: {
             let envmap = bun.DotEnv.Map.HashTable.init(allocator);
@@ -70,28 +73,17 @@ pub struct IniTestingAPIs {
                 }) catch return globalThis.throwOutOfMemoryValue();
             }
 
-            let map = allocator.create(bun.DotEnv.Map)?;
-            unsafe {
-                map.* = {
-                    map: envmap,
-                };
-            }
-
-            const env_val = bun.DotEnv.Loader.init(map, allocator);
-            let envstable = allocator.create(bun.DotEnv.Loader)?;
-            unsafe {
-                envstable.* = env_val;
-            }
-            break :brk envstable;
+            env_map_storage = {
+                map: envmap,
+            };
+            env_loader_storage = bun.DotEnv.Loader.init(&env_map_storage, allocator);
+            break :brk &env_loader_storage;
         };
 
-        let install = allocator.create(bun.schema.api.BunInstall)?;
-        unsafe {
-            install.* = std.mem.zeroes(bun.schema.api.BunInstall);
-        }
+        let install = std.mem.zeroes(bun.schema.api.BunInstall);
         let configs = std.array_list.Managed(ConfigIterator.Item).init(allocator);
         const configs_guard = DeinitGuard<@TypeOf(configs)>{ ptr: &configs };
-        loadNpmrc(allocator, install, env, ".npmrc", &log, source, &configs) catch {
+        loadNpmrc(allocator, &install, env, ".npmrc", &log, source, &configs) catch {
             return log.toJS(globalThis, bun.default_allocator, "error");
         };
 

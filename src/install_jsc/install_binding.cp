@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install_jsc/install_binding.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 
@@ -11,7 +12,6 @@ const JSGlobalObject = jsc.JSGlobalObject;
 
 pub struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
 pub struct CloseGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.close(); } } }
-pub struct FreeGuard { allocator: std.mem.Allocator, slice: []const u8, ~init() { _.allocator.free(_.slice); } }
 pub struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
 
 pub struct bun_install_js_bindings {
@@ -63,10 +63,11 @@ pub struct bun_install_js_bindings {
             emit_null_optional_fields: true,
             emit_nonportable_numbers_as_strings: true,
         });
-        const stringified = bun.handleOom(std.fmt.allocPrint(allocator, "{f}", [fmt_val]));
-        const _str_free_guard = FreeGuard{ allocator: allocator, slice: stringified };
+        let json_buf = std.array_list.Managed(u8).init(allocator);
+        const _json_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: unsafe { &json_buf } };
+        bun.handleOom(std.fmt.format(json_buf.writer(), "{f}", [fmt_val]));
 
-        let str = bun.String.cloneUTF8(stringified);
+        let str = bun.String.cloneUTF8(json_buf.items);
         const _str_guard = DerefGuard<bun.String>{ ptr: unsafe { &str } };
 
         return str.toJSByParseJSON(globalObject);

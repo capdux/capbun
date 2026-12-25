@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css_jsc/css_internals.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 

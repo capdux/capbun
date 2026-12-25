@@ -3514,3 +3514,6 @@
 ## [2026-12-26] Phase 2 Batch 123（4 个 `install` 闭合 + 6 个独立 crate 修改文件 `M`，0.993x，`--strict-raii` 全绿，累计 **1,232 文件**！）
 - 增量同步 `src/install/{update_transitive,windows-shim/{BinLinkingShim,bun_shim_impl},yarn}.{cp,zig}`（**`src/install/` 78/78 100% 闭合！**）与 `src/{bun.js,bundler_jsc/analyze_jsc,clap/{args,comptime,streaming},css_jsc/color_js}.{cp,zig}`，RS 6,481 → CP 6,435。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,232/1,232**（Phase 2 **471/683 = 69.0%**）！
+## [2026-12-26] Phase 2 Batch 124（10 个独立 crate / JSC 桥接修改文件 `M`，0.815x，`--strict-raii` 全绿，累计 **1,242 文件**！）
+- 增量同步 `src/{css_jsc/css_internals,http_jsc/{fetch_enums_jsc,headers_jsc,method_jsc},install_jsc/{hosted_git_info_jsc,ini_jsc,install_binding,npm_jsc},install_types/NodeLinker,js_parser_jsc/Macro}.{cp,zig}`（`bun-only` ×9 + `decouple` ×1），RS 2,003 → CP 1,632。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 正式突破 **70.4% (481/683)**！

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/js_parser_jsc/Macro.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import DotEnv from "../dotenv/env_loader.zig";
@@ -32,21 +33,23 @@ const S = js_ast.S;
 const SImport = S.Import;
 const Stmt = js_ast.Stmt;
 const ToJSError = js_ast.ToJSError;
-const VisitMapImpl = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+const VisitMapImpl = std.AutoHashMap(jsc.JSValue, Expr);
 
 struct VisitMap {
-    exprs: VisitMapImpl = VisitMapImpl{},
+    exprs: VisitMapImpl,
     roots: *jsc.MarkedArgumentBuffer,
-    pub static fn init(r: *jsc.MarkedArgumentBuffer): VisitMap { return VisitMap{ exprs: VisitMapImpl{}, roots: r }; }
-    pub fn deinit(*_, allocator: std.mem.Allocator) { _.exprs.deinit(allocator); }
+    pub static fn init(allocator: std.mem.Allocator, r: *jsc.MarkedArgumentBuffer): VisitMap { return VisitMap{ exprs: VisitMapImpl.init(allocator), roots: r }; }
+    pub fn deinit(*_, allocator: std.mem.Allocator) { * = allocator; _.exprs.deinit(); }
     pub fn get(value: jsc.JSValue): Expr? { return _.exprs.get(value); }
     pub fn getOrPut(*_, allocator: std.mem.Allocator, value: jsc.JSValue): VisitMapImpl.GetOrPutResult! {
-        const entry = _.exprs.getOrPut(allocator, value)?;
+        * = allocator;
+        const entry = _.exprs.getOrPut(value)?;
         if (!entry.found_existing) _.roots.append(value);
         return entry;
     }
     pub fn put(*_, allocator: std.mem.Allocator, value: jsc.JSValue, expr: Expr)! {
-        const prev = _.exprs.fetchPut(allocator, value, expr)?;
+        * = allocator;
+        const prev = _.exprs.fetchPut(value, expr)?;
         if (prev == null) _.roots.append(value);
     }
 }
@@ -71,11 +74,6 @@ struct ClearAndFreeGuard<T> {
     ptr: *T!? = null,
     allocator: std.mem.Allocator,
     ~init() { if (p := _.ptr) unsafe { p.clearAndFree(_.allocator); } }
-}
-struct FreeGuard<T> {
-    slice: T? = null,
-    allocator: std.mem.Allocator,
-    ~init() { if (s := _.slice) _.allocator.free(s); }
 }
 struct DerefGuard<T> {
     ptr: *T!? = null,
@@ -251,7 +249,7 @@ struct RunAsyncCtx {
             id: _.id,
             log: _.log,
             source: _.source,
-            visited: VisitMap.init(roots),
+            visited: VisitMap.init(_.allocator, roots),
             stack_check: bun.StackCheck.init(),
         };
         const _g_visited = DeinitAllocGuard<VisitMap>{ ptr: &runner.visited, allocator: _.allocator };
@@ -415,8 +413,8 @@ export struct RunnerRun {
 
                 let iter = jsc.JSArrayIterator.init(value, _.global)?;
 
-                let array = _.allocator.alloc(Expr, iter.len) catch unreachable;
-                let _g_array = FreeGuard<@TypeOf(array)>{ slice: array, allocator: _.allocator };
+                let array_list = std.array_list.Managed(Expr).initCapacity(_.allocator, iter.len) catch unreachable;
+                let _g_array = DeinitGuard<@TypeOf(array_list)>{ ptr: &array_list };
                 const expr = Expr.init(
                     E.Array,
                     E.Array{ items: ExprNodeList.empty, was_originally_macro: true },
@@ -425,17 +423,16 @@ export struct RunnerRun {
                 unsafe {
                     _entry.value_ptr.* = expr;
                 }
-                let i: usize = 0;
                 while (item := iter.next()?) {
-                    array[i] = _.run(item)?;
-                    if (array[i].isMissing())
+                    const elem = _.run(item)?;
+                    if (elem.isMissing())
                         continue;
-                    i += 1;
+                    array_list.appendAssumeCapacity(elem);
                 }
 
-                expr.data.e_array.items = ExprNodeList.fromOwnedSlice(array);
-                _g_array.slice = null;
-                expr.data.e_array.items.len = @truncate(i);
+                const owned = array_list.toOwnedSlice() catch unreachable;
+                _g_array.ptr = null;
+                expr.data.e_array.items = ExprNodeList.fromOwnedSlice(owned);
                 return expr;
             },
             .Object => {
@@ -501,9 +498,11 @@ export struct RunnerRun {
                 let bun_str = value.toBunString(_.global)?;
                 const _g_bun_str = DerefGuard<@TypeOf(bun_str)>{ ptr: &bun_str };
 
-                let utf16_bytes = _.allocator.alloc(u16, bun_str.length()) catch unreachable;
-                const encoded_len = (bun_str.encodeInto(std.mem.sliceAsBytes(utf16_bytes), .utf16le) catch 0) / 2;
-                const out_slice = utf16_bytes[0..encoded_len];
+                let utf16_list = std.array_list.Managed(u16).initCapacity(_.allocator, bun_str.length()) catch unreachable;
+                utf16_list.expandToCapacity();
+                const encoded_len = (bun_str.encodeInto(std.mem.sliceAsBytes(utf16_list.items), .utf16le) catch 0) / 2;
+                utf16_list.shrinkRetainingCapacity(encoded_len);
+                const out_slice = utf16_list.toOwnedSlice() catch unreachable;
                 return Expr.init(E.String, E.String.init(out_slice), _.caller.loc);
             },
             .Promise => {
@@ -593,15 +592,13 @@ export struct Runner {
         if (comptime Environment.isDebug) Output.prettyln("<r><d>[macro]<r> call <d><b>{s}<r>", .{function_name});
 
         exception_holder = jsc.ZigException.Holder.init();
-        let empty_js_args: [0]jsc.JSValue = undefined;
-        let js_args: []jsc.JSValue = empty_js_args[0..0];
+        let js_args_list = std.array_list.Managed(jsc.JSValue).init(allocator);
         let js_processed_args_len: usize = 0;
         defer {
-            for (arg of js_args[0 .. js_processed_args_len -| @as(usize, @intFromBool(javascript_object != .zero))]) {
+            for (arg of js_args_list.items[0 .. js_processed_args_len -| @as(usize, @intFromBool(javascript_object != .zero))]) {
                 arg.unprotect();
             }
-
-            allocator.free(js_args);
+            js_args_list.deinit();
         }
 
         const vm_instance: *jsc.VirtualMachine = jsc.VirtualMachine.get();
@@ -610,8 +607,8 @@ export struct Runner {
         switch (caller.data) {
             .e_call => |call| {
                 const call_args: []Expr = call.args.slice();
-                js_args = allocator.alloc(jsc.JSValue, call_args.len + @as(usize, @intFromBool(javascript_object != .zero)))?;
-                js_processed_args_len = js_args.len;
+                const extra: usize = @intFromBool(javascript_object != .zero);
+                js_args_list.ensureTotalCapacityPrecise(call_args.len + extra)?;
 
                 let i: usize = 0;
                 for (in_arg of call_args) {
@@ -623,9 +620,10 @@ export struct Runner {
                         return e;
                     };
                     value.protect();
-                    js_args[i] = value;
+                    js_args_list.appendAssumeCapacity(value);
                     i += 1;
                 }
+                js_processed_args_len = call_args.len + extra;
             },
             .e_template => {
                 log.addError(source, caller.loc, "template literal macro invocations are not supported") catch {};
@@ -637,11 +635,7 @@ export struct Runner {
         }
 
         if (javascript_object != .zero) {
-            if (js_args.len == 0) {
-                js_args = allocator.alloc(jsc.JSValue, 1)?;
-            }
-
-            js_args[js_args.len - 1] = javascript_object;
+            js_args_list.append(javascript_object)?;
         }
 
         return RunnerCallData.callWrapper(.{
@@ -650,7 +644,7 @@ export struct Runner {
             allocator,
             function_name,
             caller,
-            js_args,
+            js_args_list.items,
             source,
             id,
         });
@@ -688,10 +682,8 @@ export struct Runner {
 
             jsc.initialize(false);
 
-            const macro_env_map = bun.handleOom(default_allocator.create(DotEnv.Map));
-            macro_env_map.* = DotEnv.Map.init(default_allocator);
-            const macro_env = bun.handleOom(default_allocator.create(DotEnv.Loader));
-            macro_env.* = DotEnv.Loader.init(macro_env_map, default_allocator);
+            const macro_env_map = bun.new(DotEnv.Map, DotEnv.Map.init(default_allocator));
+            const macro_env = bun.new(DotEnv.Loader, DotEnv.Loader.init(macro_env_map, default_allocator));
             macro_env.quiet = env.quiet;
 
             let _vm = JavaScript.VirtualMachine.init({

@@ -2550,3 +2550,13 @@
 | `src/clap/comptime.cp` | `src/clap/comptime.rs` | 1.5.0-B123 | 修改 | 0.313x | decouple (CLI 编译期解析) |
 | `src/clap/streaming.cp` | `src/clap/streaming.rs` | 1.5.0-B123 | 修改 | 0.192x | decouple (CLI 流式解析) |
 | `src/css_jsc/color_js.cp` | `src/css_jsc/color_js.rs` | 1.5.0-B123 | 修改 | 0.965x | bun-only (Bun.color JSC 桥接) |
+| `src/css_jsc/css_internals.cp` | `src/css_jsc/css_internals.rs` | 1.5.0-B124 | 修改 | 1.218x | bun-only (CSS 内部测试桥接) |
+| `src/http_jsc/fetch_enums_jsc.cp` | `src/http_jsc/fetch_enums_jsc.rs` | 1.5.0-B124 | 修改 | 0.581x | bun-only (Fetch 枚举桥接) |
+| `src/http_jsc/headers_jsc.cp` | `src/http_jsc/headers_jsc.rs` | 1.5.0-B124 | 修改 | 0.612x | bun-only (Headers JSC 桥接) |
+| `src/http_jsc/method_jsc.cp` | `src/http_jsc/method_jsc.rs` | 1.5.0-B124 | 修改 | 0.188x | bun-only (HTTP Method 桥接) |
+| `src/install_jsc/hosted_git_info_jsc.cp` | `src/install_jsc/hosted_git_info_jsc.rs` | 1.5.0-B124 | 修改 | 1.943x | bun-only (Git 托管信息桥接) |
+| `src/install_jsc/ini_jsc.cp` | `src/install_jsc/ini_jsc.rs` | 1.5.0-B124 | 修改 | 0.642x | bun-only (INI 解析桥接) |
+| `src/install_jsc/install_binding.cp` | `src/install_jsc/install_binding.rs` | 1.5.0-B124 | 修改 | 0.974x | bun-only (Install 绑定) |
+| `src/install_jsc/npm_jsc.cp` | `src/install_jsc/npm_jsc.rs` | 1.5.0-B124 | 修改 | 1.619x | bun-only (npm JSC 桥接) |
+| `src/install_types/NodeLinker.cp` | `src/install_types/NodeLinker.rs` | 1.5.0-B124 | 修改 | 0.065x | decouple (NodeLinker 枚举) |
+| `src/js_parser_jsc/Macro.cp` | `src/js_parser_jsc/Macro.rs` | 1.5.0-B124 | 修改 | 0.901x | bun-only (JS 编译期 Macro) |

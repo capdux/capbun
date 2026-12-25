@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install_types/NodeLinker.rs | Eco: decouple
 import bun from "bun";
 
 const strings = bun.strings;

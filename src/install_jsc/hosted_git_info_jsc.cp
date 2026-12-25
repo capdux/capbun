@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install_jsc/hosted_git_info_jsc.rs | Eco: bun-only
 import bun from "bun";
 import hgi from "../install/hosted_git_info.zig";
 
