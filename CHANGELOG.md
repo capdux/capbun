@@ -3681,3 +3681,5 @@
 - **Phase 3 Batch 187** (`src/aot/lower/` 10 根文件，累计 1,869，AOT 突破 90%): 新增 `control`, `positions`, `tables`, `member`, `super_calls`, `appended_pieces`, `condition`, `context`, `definitions_of_getters`, `call` 的 `.cp`/`.zig`（RS 5,696L -> CP 6,046L，1.061x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 188** (`src/aot/lower/**` 191/191 闭环 + `src/aot/compile/` 4 模块，累计 1,879): 新增 `lower/counted_places`, `lower/parts`, `lower/fragment`, `lower/expression`, `lower/quoted_source`, `lower/known_call` 与 `compile/paths`, `compile/order_names`, `compile/removable/heritage`, `compile/runtime_reach/module_reads` 的 `.cp`/`.zig`（RS 8,661L -> CP 9,869L，1.139x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 189** (`src/aot/compile/` 9 模块 + `src/aot/lib.cp`，累计 1,889): 新增 `compile/program_reach/elements`, `compile/guessed_workers`, `compile/runtime_reach/while_loading`, `compile/removable/dead_zone`, `compile/link_stage`, `compile/removable/unused`, `compile/program_reach/functions`, `compile/summary`, `compile/module_list`, `lib` 的 `.cp`/`.zig`（RS 3,296L -> CP 3,571L，1.083x，10/10 0 违例 + `ast-check` PASS）。

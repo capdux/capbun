@@ -3309,3 +3309,17 @@
 | `src/aot/compile/order_names.cp` | `src/aot/compile/order_names.rs` | 新增 | `decouple` | 94 | 109 | 1.160x |
 | `src/aot/compile/removable/heritage.cp` | `src/aot/compile/removable/heritage.rs` | 新增 | `decouple` | 127 | 139 | 1.094x |
 | `src/aot/compile/runtime_reach/module_reads.cp` | `src/aot/compile/runtime_reach/module_reads.rs` | 新增 | `decouple` | 189 | 212 | 1.122x |
+
+### Phase 3 · Batch 189（9 个 `src/aot/compile/` 模块 + `src/aot/lib.cp`，累计 1,889 / 1,889，AOT 460 / 479 = 96.0%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/compile/program_reach/elements.cp` | `src/aot/compile/program_reach/elements.rs` | 新增 | `decouple` | 197 | 233 | 1.183x |
+| `src/aot/compile/guessed_workers.cp` | `src/aot/compile/guessed_workers.rs` | 新增 | `decouple` | 235 | 263 | 1.119x |
+| `src/aot/compile/runtime_reach/while_loading.cp` | `src/aot/compile/runtime_reach/while_loading.rs` | 新增 | `decouple` | 239 | 258 | 1.079x |
+| `src/aot/compile/removable/dead_zone.cp` | `src/aot/compile/removable/dead_zone.rs` | 新增 | `decouple` | 251 | 291 | 1.159x |
+| `src/aot/compile/link_stage.cp` | `src/aot/compile/link_stage.rs` | 新增 | `decouple` | 355 | 334 | 0.941x |
+| `src/aot/compile/removable/unused.cp` | `src/aot/compile/removable/unused.rs` | 新增 | `decouple` | 368 | 385 | 1.046x |
+| `src/aot/compile/program_reach/functions.cp` | `src/aot/compile/program_reach/functions.rs` | 新增 | `decouple` | 396 | 435 | 1.098x |
+| `src/aot/compile/summary.cp` | `src/aot/compile/summary.rs` | 新增 | `decouple` | 548 | 571 | 1.042x |
+| `src/aot/compile/module_list.cp` | `src/aot/compile/module_list.rs` | 新增 | `decouple` | 667 | 754 | 1.130x |
+| `src/aot/lib.cp` | `src/aot/lib.rs` | 新增 | `decouple` | 40 | 47 | 1.175x |
