@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/MySQLContext.rs | Eco: bun-only
 import bun from "bun";
 
 const JSC = bun.jsc;

@@ -3424,6 +3424,9 @@
 ## [2026-12-26] Phase 2 Batch 94（10 个 Layer 2 `sql` 修改文件 `M`，0.987x，**100% 闭合 `sql/mysql`（18/18）** + `sql/postgres` 8 项，`--strict-raii` 10/10 全绿，累计 **942 文件**！）
 - 增量同步 `src/sql/mysql/protocol/{PreparedStatement,StmtPrepareOKPacket}.{cp,zig}` 与 `src/sql/postgres/{AnyPostgresError,PostgresProtocol,protocol/{CommandComplete,DataRow,ErrorResponse,NewReader,NotificationResponse,ParameterDescription}}.{cp,zig}`（10 文件全 `standalone`，RS 606 → CP 598）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 95（10 个 Layer 2 修改文件 `M`，1.084x，**100% 闭合整个 `sql`（31/31）** + `sql_jsc/mysql` 5 项，`--strict-raii` 10/10 全绿，累计 **952 文件**！）
+- 增量同步 `src/sql/postgres/{protocol/ParameterStatus,types/Tag,types/int_types}.{cp,zig}`、`src/sql/shared/{ColumnIdentifier,StackReader}.{cp,zig}` 与 `src/sql_jsc/{mysql,mysql/{JSMySQLConnection,JSMySQLQuery,MySQLContext,MySQLRequestQueue}}.{cp,zig}`（5 `standalone` + 5 `bun-only`，RS 1,944 → CP 2,108）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

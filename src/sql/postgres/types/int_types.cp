@@ -1,4 +1,6 @@
+// Source: bun-v1.5.0 src/sql/postgres/types/int_types.rs | Eco: standalone
 pub const int4 = u32;
+pub const Int4 = int4;
 pub const PostgresInt32 = int4;
 pub const int8 = i64;
 pub const PostgresInt64 = int8;

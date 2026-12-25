@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/JSMySQLConnection.rs | Eco: bun-only
 import AnyMySQLError from "../../sql/mysql/protocol/AnyMySQLError.zig";
 import CachedStructure from "../../sql_jsc/shared/CachedStructure.zig";
 import ErrorPacket from "../../sql/mysql/protocol/ErrorPacket.zig";
@@ -28,69 +29,18 @@ error RowError {
 fn hasNullByte(s: []const u8): bool {
     return s.len > 0 && std.mem.indexOfScalar(u8, s, 0) != null;
 }
-
-struct DeinitGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deinit(); }
-    }
+fn timeoutMs(v: i32): u32 {
+    return if (v > 0) @intCast(v) else 0;
 }
 
-struct DeinitWithAllocGuard<T> {
-    ptr: *T!,
-    alloc: std.mem.Allocator,
-    ~init() {
-        unsafe { _.ptr.deinit(_.alloc); }
-    }
-}
-
-struct DerefGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deref(); }
-    }
-}
-
-struct ValDerefGuard<T> {
-    val: T,
-    ~init() {
-        _.val.deref();
-    }
-}
-
-struct FreeGuard<T> {
-    alloc: std.mem.Allocator,
-    slice: T,
-    ~init() {
-        _.alloc.free(_.slice);
-    }
-}
-
-struct EventLoopExitGuard {
-    loop: *jsc.EventLoop!,
-    ~init() {
-        unsafe { _.loop.exit(); }
-    }
-}
-
-struct ConnectionCloseGuard {
-    conn: *JSMySQLConnection!,
-    ~init() {
-        unsafe {
-            _.conn.updateReferenceType();
-            _.conn.deref();
-        }
-    }
-}
-
-struct FailCloseGuard {
-    conn: *JSMySQLConnection!,
-    value: JSValue,
-    ~init() {
-        unsafe { _.conn.finishFailClose(_.value); }
-    }
-}
-
+struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
+struct DeinitWithAllocGuard<T> { ptr: *T!, alloc: std.mem.Allocator, ~init() { unsafe { _.ptr.deinit(_.alloc); } } }
+struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
+struct ValDerefGuard<T> { val: T, ~init() { _.val.deref(); } }
+struct FreeGuard<T> { alloc: std.mem.Allocator, slice: T, ~init() { unsafe { _.alloc.free(_.slice); } } }
+struct EventLoopExitGuard { loop: *jsc.EventLoop!, ~init() { unsafe { _.loop.exit(); } } }
+struct ConnectionCloseGuard { conn: *JSMySQLConnection!, ~init() { unsafe { _.conn.updateReferenceType(); _.conn.deref(); } } }
+struct FailCloseGuard { conn: *JSMySQLConnection!, value: JSValue, ~init() { unsafe { _.conn.finishFailClose(_.value); } } }
 struct TlsSetupGuard {
     secure: *(*uws.SslCtx)?!,
     tls_config: *jsc.API.ServerConfig.SSLConfig!,
@@ -630,52 +580,29 @@ struct TlsSetupGuard {
         const options_buf: []u8 = brk: {
             let b = bun.StringBuilder{};
             b.cap += username_str.utf8ByteLength() + 1 + password_str.utf8ByteLength() + 1 + database_str.utf8ByteLength() + 1 + options_str.utf8ByteLength() + 1 + path_str.utf8ByteLength() + 1;
-
             b.allocate(bun.default_allocator) catch {};
             let u = username_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_u = DeinitGuard<@TypeOf(u)>{ ptr: unsafe { &u } };
-            * = &_guard_u;
             username = b.append(u.slice());
-
             let p = password_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_p = DeinitGuard<@TypeOf(p)>{ ptr: unsafe { &p } };
-            * = &_guard_p;
             password = b.append(p.slice());
-
             let d = database_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_d = DeinitGuard<@TypeOf(d)>{ ptr: unsafe { &d } };
-            * = &_guard_d;
             database = b.append(d.slice());
-
             let o = options_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_o = DeinitGuard<@TypeOf(o)>{ ptr: unsafe { &o } };
-            * = &_guard_o;
             options = b.append(o.slice());
-
             let _path = path_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_path = DeinitGuard<@TypeOf(_path)>{ ptr: unsafe { &_path } };
-            * = &_guard_path;
             path = b.append(_path.slice());
-
             break :brk b.allocatedSlice();
         };
 
-        if (hasNullByte(username)) {
-            bun.default_allocator.free(options_buf);
-            return globalObject.throwInvalidArguments("username must not contain null bytes", .{});
-        }
-        if (hasNullByte(password)) {
-            bun.default_allocator.free(options_buf);
-            return globalObject.throwInvalidArguments("password must not contain null bytes", .{});
-        }
-        if (hasNullByte(database)) {
-            bun.default_allocator.free(options_buf);
-            return globalObject.throwInvalidArguments("database must not contain null bytes", .{});
-        }
-        if (hasNullByte(path)) {
-            bun.default_allocator.free(options_buf);
-            return globalObject.throwInvalidArguments("path must not contain null bytes", .{});
-        }
+        if (hasNullByte(username)) { unsafe { bun.default_allocator.free(options_buf); } return globalObject.throwInvalidArguments("username must not contain null bytes", .{}); }
+        if (hasNullByte(password)) { unsafe { bun.default_allocator.free(options_buf); } return globalObject.throwInvalidArguments("password must not contain null bytes", .{}); }
+        if (hasNullByte(database)) { unsafe { bun.default_allocator.free(options_buf); } return globalObject.throwInvalidArguments("database must not contain null bytes", .{}); }
+        if (hasNullByte(path)) { unsafe { bun.default_allocator.free(options_buf); } return globalObject.throwInvalidArguments("path must not contain null bytes", .{}); }
 
         const on_connect = arguments[9];
         const on_close = arguments[10];
@@ -688,19 +615,10 @@ struct TlsSetupGuard {
             #globalObject: globalObject,
             #vm: vm,
             check_server_identity: check_server_identity,
-            idle_timeout_interval_ms: @intCast(idle_timeout),
-            connection_timeout_ms: @intCast(connection_timeout),
-            max_lifetime_interval_ms: @intCast(max_lifetime),
-            #connection: MySQLConnection.init(
-                database,
-                username,
-                password,
-                options,
-                options_buf,
-                tls_config,
-                secure,
-                ssl_mode,
-            ),
+            idle_timeout_interval_ms: timeoutMs(idle_timeout),
+            connection_timeout_ms: timeoutMs(connection_timeout),
+            max_lifetime_interval_ms: timeoutMs(max_lifetime),
+            #connection: MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode),
         });
         check_server_identity = .empty;
         _guard_tls.committed = true;
@@ -737,79 +655,28 @@ struct TlsSetupGuard {
 
     pub fn getQueries(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         * = _;
-        if (value := js.queriesGetCached(thisValue)) {
-            return value;
-        }
-
+        if (value := js.queriesGetCached(thisValue)) return value;
         const array = jsc.JSValue.createEmptyArray(globalObject, 0)?;
         js.queriesSetCached(thisValue, globalObject, array);
         return array;
     }
-
-    pub fn getConnected(*_, globalObject: *jsc.JSGlobalObject): JSValue {
-        * = globalObject;
-        return JSValue.jsBoolean(_.#connection.status == .connected);
-    }
-
-    pub fn getOnConnect(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject): jsc.JSValue {
-        * = _;
-        * = globalObject;
-        if (value := js.onconnectGetCached(thisValue)) {
-            return value;
-        }
-        return JSValue.js_undefined;
-    }
-
-    pub fn setOnConnect(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject, value: jsc.JSValue) {
-        * = _;
-        js.onconnectSetCached(thisValue, globalObject, value);
-    }
-
-    pub fn getOnClose(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject): jsc.JSValue {
-        * = _;
-        * = globalObject;
-        if (value := js.oncloseGetCached(thisValue)) {
-            return value;
-        }
-        return JSValue.js_undefined;
-    }
-
-    pub fn setOnClose(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject, value: jsc.JSValue) {
-        * = _;
-        js.oncloseSetCached(thisValue, globalObject, value);
-    }
-
-    pub fn doRef(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-        * = globalObject;
-        * = callframe;
-        _.#poll_ref.ref(_.#vm);
-        return JSValue.js_undefined;
-    }
-
-    pub fn doUnref(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-        * = globalObject;
-        * = callframe;
-        _.#poll_ref.unref(_.#vm);
-        return JSValue.js_undefined;
-    }
-
-    pub fn doFlush(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-        * = globalObject;
-        * = callframe;
-        _.registerAutoFlusher();
-        return JSValue.js_undefined;
-    }
+    pub fn getConnected(*_, globalObject: *jsc.JSGlobalObject): JSValue { * = globalObject; return JSValue.jsBoolean(_.#connection.status == .connected); }
+    pub fn getOnConnect(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject): jsc.JSValue { * = _; * = globalObject; return js.onconnectGetCached(thisValue) ?? JSValue.js_undefined; }
+    pub fn setOnConnect(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject, value: jsc.JSValue) { * = _; js.onconnectSetCached(thisValue, globalObject, value); }
+    pub fn getOnClose(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject): jsc.JSValue { * = _; * = globalObject; return js.oncloseGetCached(thisValue) ?? JSValue.js_undefined; }
+    pub fn setOnClose(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject, value: jsc.JSValue) { * = _; js.oncloseSetCached(thisValue, globalObject, value); }
+    pub fn doRef(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue { * = globalObject; * = callframe; _.#poll_ref.ref(_.#vm); return JSValue.js_undefined; }
+    pub fn doUnref(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue { * = globalObject; * = callframe; _.#poll_ref.unref(_.#vm); return JSValue.js_undefined; }
+    pub fn doFlush(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue { * = globalObject; * = callframe; _.registerAutoFlusher(); return JSValue.js_undefined; }
 
     pub fn doClose(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         * = globalObject;
         * = callframe;
         _.stopTimers();
-
         if (_.#connection.status != .connected && _.#connection.status != .disconnected && _.#connection.status != .failed) {
             _.fail("Connection closed", err.ConnectionClosed);
             return JSValue.js_undefined;
         }
-
         defer _.updateReferenceType();
         _.#connection.cleanQueueAndClose(null, _.getQueriesArray());
         return JSValue.js_undefined;
@@ -818,9 +685,7 @@ struct TlsSetupGuard {
     fn consumeOnConnectCallback(globalObject: *jsc.JSGlobalObject): jsc.JSValue? {
         if (_.#vm.isShuttingDown()) return null;
         if (value := _.#js_value.tryGet()) {
-            const on_connect_opt = js.onconnectGetCached(value);
-            if (on_connect_opt == null) return null;
-            const on_connect = on_connect_opt.?;
+            const on_connect = js.onconnectGetCached(value) ?? return null;
             js.onconnectSetCached(value, globalObject, .zero);
             return on_connect;
         }
@@ -830,9 +695,7 @@ struct TlsSetupGuard {
     fn consumeOnCloseCallback(globalObject: *jsc.JSGlobalObject): jsc.JSValue? {
         if (_.#vm.isShuttingDown()) return null;
         if (value := _.#js_value.tryGet()) {
-            const on_close_opt = js.oncloseGetCached(value);
-            if (on_close_opt == null) return null;
-            const on_close = on_close_opt.?;
+            const on_close = js.oncloseGetCached(value) ?? return null;
             js.oncloseSetCached(value, globalObject, .zero);
             return on_close;
         }
@@ -841,30 +704,16 @@ struct TlsSetupGuard {
 
     pub fn getQueriesArray(*_): JSValue {
         if (_.#vm.isShuttingDown()) return .js_undefined;
-        if (value := _.#js_value.tryGet()) {
-            return js.queriesGetCached(value) ?? .js_undefined;
-        }
+        if (value := _.#js_value.tryGet()) return js.queriesGetCached(value) ?? .js_undefined;
         return JSValue.js_undefined;
     }
 
-    pub inline fn isAbleToWrite(): bool {
-        return _.#connection.isAbleToWrite();
-    }
-    pub inline fn isConnected(): bool {
-        return _.#connection.status == .connected;
-    }
-    pub inline fn canPipeline(*_): bool {
-        return _.#connection.canPipeline();
-    }
-    pub inline fn canPrepareQuery(*_): bool {
-        return _.#connection.canPrepareQuery();
-    }
-    pub inline fn canExecuteQuery(*_): bool {
-        return _.#connection.canExecuteQuery();
-    }
-    pub inline fn getWriter(*_): NewWriter(MySQLConnection.Writer) {
-        return _.#connection.writer();
-    }
+    pub inline fn isAbleToWrite(): bool { return _.#connection.isAbleToWrite(); }
+    pub inline fn isConnected(): bool { return _.#connection.status == .connected; }
+    pub inline fn canPipeline(*_): bool { return _.#connection.canPipeline(); }
+    pub inline fn canPrepareQuery(*_): bool { return _.#connection.canPrepareQuery(); }
+    pub inline fn canExecuteQuery(*_): bool { return _.#connection.canExecuteQuery(); }
+    pub inline fn getWriter(*_): NewWriter(MySQLConnection.Writer) { return _.#connection.writer(); }
 
     pub fn failFmt(*_, error_code: AnyMySQLError.Error, comptime fmt: [:0]const u8, args: anytype) {
         const message = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, fmt, args));

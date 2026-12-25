@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/postgres/types/Tag.rs | Eco: standalone
 import std from "std";
 import int_types from "./int_types.zig";
 import tag_jsc from "../../../sql_jsc/postgres/types/tag_jsc.zig";
@@ -147,6 +148,24 @@ pub enum Tag: short {
 
     fn tagName(): ([]const u8)? {
         return std.enums.tagName(Tag, _);
+    }
+
+    fn arrayElement(): Tag? {
+        return switch (_) {
+            .bool_array => .@"bool", .bytea_array => .bytea, .char_array => .char, .name_array => .name,
+            .int8_array => .int8, .int2_array => .int2, .int2vector_array => .int2vector, .int4_array => .int4,
+            .text_array => .text, .oid_array => .oid, .xid_array => .xid, .cid_array => .cid,
+            .json_array => .json, .xml_array => .xml, .point_array => .point, .lseg_array => .lseg,
+            .path_array => .path, .box_array => .box, .polygon_array => .polygon, .line_array => .line,
+            .cidr_array => .cidr, .float4_array => .float4, .float8_array => .float8, .circle_array => .circle,
+            .macaddr8_array => .macaddr8, .money_array => .money, .macaddr_array => .macaddr, .inet_array => .inet,
+            .aclitem_array => .aclitem, .bpchar_array => .bpchar, .varchar_array => .varchar, .date_array => .date,
+            .time_array => .time, .timestamp_array => .timestamp, .timestamptz_array => .timestamptz,
+            .interval_array => .interval, .pg_database_array, .pg_database_array2 => .pg_database,
+            .timetz_array => .timetz, .bit_array => .bit, .varbit_array => .varbit, .numeric_array => .numeric,
+            .jsonb_array => .jsonb, .jsonpath_array => .jsonpath,
+            else => null,
+        };
     }
 
     fn isBinaryFormatSupported(): bool {

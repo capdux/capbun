@@ -2260,3 +2260,13 @@
 | `src/sql/postgres/protocol/NewReader.cp` | `src/sql/postgres/protocol/NewReader.rs` | 1.5.0-B94 | 修改 | 0.708x | standalone (零JSC) |
 | `src/sql/postgres/protocol/NotificationResponse.cp` | `src/sql/postgres/protocol/NotificationResponse.rs` | 1.5.0-B94 | 修改 | 1.478x | standalone (零JSC) |
 | `src/sql/postgres/protocol/ParameterDescription.cp` | `src/sql/postgres/protocol/ParameterDescription.rs` | 1.5.0-B94 | 修改 | 1.143x | standalone (零JSC) |
+| `src/sql/postgres/protocol/ParameterStatus.cp` | `src/sql/postgres/protocol/ParameterStatus.rs` | 1.5.0-B95 | 修改 | 1.474x | standalone (零JSC) |
+| `src/sql/postgres/types/Tag.cp` | `src/sql/postgres/types/Tag.rs` | 1.5.0-B95 | 修改 | 1.773x | standalone (零JSC) |
+| `src/sql/postgres/types/int_types.cp` | `src/sql/postgres/types/int_types.rs` | 1.5.0-B95 | 修改 | 1.714x | standalone (零JSC) |
+| `src/sql/shared/ColumnIdentifier.cp` | `src/sql/shared/ColumnIdentifier.rs` | 1.5.0-B95 | 修改 | 1.333x | standalone (零JSC) |
+| `src/sql/shared/StackReader.cp` | `src/sql/shared/StackReader.rs` | 1.5.0-B95 | 修改 | 0.918x | standalone (零JSC) |
+| `src/sql_jsc/mysql.cp` | `src/sql_jsc/mysql.rs` | 1.5.0-B95 | 修改 | 0.838x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/JSMySQLConnection.cp` | `src/sql_jsc/mysql/JSMySQLConnection.rs` | 1.5.0-B95 | 修改 | 0.986x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/JSMySQLQuery.cp` | `src/sql_jsc/mysql/JSMySQLQuery.rs` | 1.5.0-B95 | 修改 | 0.830x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/MySQLContext.cp` | `src/sql_jsc/mysql/MySQLContext.rs` | 1.5.0-B95 | 修改 | 1.000x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/MySQLRequestQueue.cp` | `src/sql_jsc/mysql/MySQLRequestQueue.rs` | 1.5.0-B95 | 修改 | 2.211x | bun-only (强绑JSC) |

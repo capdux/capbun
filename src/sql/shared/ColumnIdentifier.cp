@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/shared/ColumnIdentifier.rs | Eco: standalone
 import std from "std";
 import { Data } from "./Data.zig";
 
@@ -8,7 +9,7 @@ pub union(enum) ColumnIdentifier {
 
     pub static fn init(name: Data): @This()! {
         if (switch (name.slice().len) {
-            1...10 => true,
+            1..=10 => true,
             0 => return { name: Data.Empty },
             else => false,
         }) {
@@ -16,7 +17,7 @@ pub union(enum) ColumnIdentifier {
             let int_val: u64 = 0;
             for (byte of name.slice()) {
                 switch (byte) {
-                    '0'...'9' => {
+                    '0'..='9' => {
                         int_val = int_val * 10 + @as(u64, byte - '0');
                     },
                     else => {

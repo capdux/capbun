@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/shared/StackReader.rs | Eco: standalone
 import bun from "bun";
 import Data from "./Data.zig";
 
@@ -58,7 +59,7 @@ import Data from "./Data.zig";
     pub fn readZ(): !Data {
         const remaining = _.peek();
         if (zero := bun.strings.indexOfChar(remaining, 0)) {
-            _.skip(@as(isize, @intCast(zero + 1)));
+            _.offset.* = _.offset.* + zero + 1;
             return Data{ .temporary = remaining[0..zero] };
         }
         return error.ShortRead;

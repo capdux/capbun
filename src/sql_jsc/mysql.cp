@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql.rs | Eco: bun-only
 import bun from "bun";
 import MySQLConnectionMod from "./mysql/JSMySQLConnection.zig";
 import MySQLContextMod from "./mysql/MySQLContext.zig";

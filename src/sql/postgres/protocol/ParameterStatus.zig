@@ -66,27 +66,23 @@ pub fn deinit(self: *ParameterStatus) void {
 }
 
 pub fn decodeInternal(self: *ParameterStatus, comptime Container: type, reader: NewReader(Container)) !void {
-        const length = try reader.length();
-        if ((length < 4)) {
-            return error.InvalidMessageLength;
-        }
-        const remaining_bytes: usize = (length - 4);
-        if ((remaining_bytes < 2)) {
+        var remaining = try reader.bodyLength();
+        _ = &remaining;
+        const name_res = try reader.stringWithin(remaining);
+        var name_data = DeinitGuard(Data){ .val = name_res.data };
+        _ = &name_data;
+        remaining = (remaining - name_res.consumed);
+        const val_res = try reader.stringWithin(remaining);
+        var val_data = DeinitGuard(Data){ .val = val_res.data };
+        _ = &val_data;
+        if ((val_res.consumed != remaining)) {
             return error.InvalidMessage;
         }
-        var body = DeinitGuard(Data){ .val = try reader.read(remaining_bytes) };
-        _ = &body;
-        const slice = body.val.slice();
-        const first_nul = ((std.mem.indexOfScalar(u8, slice, 0)) orelse { return error.InvalidMessage; });
-        const second_nul = ((std.mem.indexOfScalarPos(u8, slice, (first_nul + 1), 0)) orelse { return error.InvalidMessage; });
-        if (((second_nul + 1) != remaining_bytes)) {
-            return error.InvalidMessage;
-        }
-        var n = try Data.create(slice[0..first_nul], bun.default_allocator);
+        var n = try Data.create(name_data.val.slice(), bun.default_allocator);
         _ = &n;
         var n_guard = DeinitGuard(Data){ .val = n };
         _ = &n_guard;
-        const v = try Data.create(slice[(first_nul + 1)..second_nul], bun.default_allocator);
+        const v = try Data.create(val_data.val.slice(), bun.default_allocator);
         n_guard.val = .empty;
         {
             self.* = .{ .name = n, .value = v };

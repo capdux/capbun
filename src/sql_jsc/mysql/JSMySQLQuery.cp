@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/JSMySQLQuery.rs | Eco: bun-only
 import AnyMySQLError from "../../sql/mysql/protocol/AnyMySQLError.zig";
 import MySQLConnection from "./JSMySQLConnection.zig";
 import MySQLQuery from "./MySQLQuery.zig";

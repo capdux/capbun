@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/MySQLRequestQueue.rs | Eco: bun-only
 import JSMySQLQuery from "./JSMySQLQuery.zig";
 import MySQLConnection from "./JSMySQLConnection.zig";
 import bun from "bun";
