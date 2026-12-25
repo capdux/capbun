@@ -2310,3 +2310,13 @@
 | `src/css/rules/keyframes.cp` | `src/css/rules/keyframes.rs` | 1.5.0-B99 | 修改 | 0.934x | standalone (零JSC) |
 | `src/css/rules/layer.cp` | `src/css/rules/layer.rs` | 1.5.0-B99 | 修改 | 1.191x | standalone (零JSC) |
 | `src/css/rules/media.cp` | `src/css/rules/media.rs` | 1.5.0-B99 | 修改 | 0.911x | standalone (零JSC) |
+| `src/css/rules/namespace.cp` | `src/css/rules/namespace.rs` | 1.5.0-B100 | 修改 | 1.086x | standalone (零JSC) |
+| `src/css/rules/nesting.cp` | `src/css/rules/nesting.rs` | 1.5.0-B100 | 修改 | 0.217x | standalone (零JSC) |
+| `src/css/rules/page.cp` | `src/css/rules/page.rs` | 1.5.0-B100 | 修改 | 1.063x | standalone (零JSC) |
+| `src/css/rules/property.cp` | `src/css/rules/property.rs` | 1.5.0-B100 | 修改 | 1.240x | standalone (零JSC) |
+| `src/css/rules/scope.cp` | `src/css/rules/scope.rs` | 1.5.0-B100 | 修改 | 0.779x | standalone (零JSC) |
+| `src/css/rules/starting_style.cp` | `src/css/rules/starting_style.rs` | 1.5.0-B100 | 修改 | 1.083x | standalone (零JSC) |
+| `src/css/rules/style.cp` | `src/css/rules/style.rs` | 1.5.0-B100 | 修改 | 0.687x | standalone (零JSC) |
+| `src/css/rules/supports.cp` | `src/css/rules/supports.rs` | 1.5.0-B100 | 修改 | 1.030x | standalone (零JSC) |
+| `src/css/rules/unknown.cp` | `src/css/rules/unknown.rs` | 1.5.0-B100 | 修改 | 1.083x | standalone (零JSC) |
+| `src/css/rules/viewport.cp` | `src/css/rules/viewport.rs` | 1.5.0-B100 | 修改 | 1.000x | standalone (零JSC) |

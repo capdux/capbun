@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/style.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
@@ -42,7 +43,16 @@ pub fn StyleRule(comptime R: type): type {
             };
         }
 
+        /// Not with nested rules: the `:is(list)` that their `&` compiles to forgives the unknown prefix.
+        pub fn printsSelectorsAsWritten(): bool {
+            return _.rules.v.items.len == 0 && css.selector.isListWithVendorPrefix(_.selectors.v.slice());
+        }
+
         pub fn updatePrefix(*_, context: *css.MinifyContext) {
+            if (_.printsSelectorsAsWritten()) {
+                _.vendor_prefix = css.VendorPrefix{};
+                return;
+            }
             _.vendor_prefix = css.selector.getPrefix(&_.selectors);
             if (_.vendor_prefix.none &&
                 context.targets.shouldCompileSelectors())
@@ -53,6 +63,22 @@ pub fn StyleRule(comptime R: type): type {
 
         pub fn isCompatible(*_, targets: css.targets.Targets): bool {
             return css.selector.isCompatible(_.selectors.v.slice(), targets);
+        }
+
+        /// How many rules this rule prints as: a selector that a target cannot parse gets its own copy.
+        pub fn splitRuleCount(targets: css.targets.Targets): u32 {
+            const selectors = _.selectors.v.slice();
+            if (selectors.len <= 1 || !targets.shouldCompileSelectors() || _.printsSelectorsAsWritten()) {
+                return 1;
+            }
+            let moved: usize = 0;
+            let idx: usize = 0;
+            while (idx < selectors.len) : (idx += 1) {
+                if (!css.selector.isCompatible(selectors[idx .. idx + 1], targets)) {
+                    moved += 1;
+                }
+            }
+            return u32(moved + @intFromBool(moved < selectors.len));
         }
 
         pub fn toCss(*_, dest: *Printer): PrintErr!void {
@@ -167,6 +193,7 @@ pub fn StyleRule(comptime R: type): type {
                 dest.in_non_final_prefix_pass = false;
                 defer dest.in_non_final_prefix_pass = saved_in_non_final;
                 _.rules.toCss(dest)?;
+                dest.pending_semicolon = false;
                 if (has_declarations) { dest.dedent(); dest.newline()?; dest.writeChar('}')?; }
             } else {
                 if (has_declarations) { dest.dedent(); dest.newline()?; dest.writeChar('}')?; }
@@ -248,17 +275,11 @@ pub fn StyleRule(comptime R: type): type {
 
         pub fn minifyNestedRules(*_, context: *css.MinifyContext, parent_is_unused: bool): css.MinifyErr!void {
             const saved_expansion_multiplier = context.selector_expansion_multiplier;
-            const selectors_incompatible = _.selectors.v.len() > 1 &&
-                context.targets.shouldCompileSelectors() &&
-                !_.isCompatible(context.targets.*);
-            const splits_selectors = selectors_incompatible &&
-                !(context.targets.isCompatible(css.compat.Feature.is_selector) &&
-                    !_.selectors.anyHasPseudoElement() &&
-                    _.selectors.specifitiesAllEqual());
-            if (context.targets.shouldCompileSame(css.compat.Feature.nesting) || splits_selectors) {
-                const selector_count: u32 = u32(@min(@max(_.selectors.v.len(), 1), css.css_rules.MAX_SELECTOR_EXPANSION + 1));
-                context.selector_expansion_multiplier *|= selector_count;
-            }
+            const copies: u32 = if (context.targets.shouldCompileSame(css.compat.Feature.nesting))
+                u32(@min(@max(_.selectors.v.len(), 1), css.css_rules.MAX_SELECTOR_EXPANSION + 1))
+            else
+                _.splitRuleCount(context.targets.*);
+            context.selector_expansion_multiplier *|= copies;
 
             let handler_context = context.handler_context.child(.style_rule);
             std.mem.swap(css.PropertyHandlerContext, &context.handler_context, &handler_context);
@@ -269,22 +290,19 @@ pub fn StyleRule(comptime R: type): type {
         }
 
         /// Returns whether this rule is a duplicate of another rule.
-        /// This means it has the same selectors and properties.
+        /// This means it has the same selectors, properties, and importance.
         pub inline fn isDuplicate(*_, other: *const This): bool {
-            return _.declarations.len() == other.declarations.len() &&
+            return _.declarations.declarations.items.len == other.declarations.declarations.items.len &&
+                _.declarations.important_declarations.items.len == other.declarations.important_declarations.items.len &&
                 _.selectors.eql(&other.selectors) &&
                 brk: {
-                    let len = @min(_.declarations.declarations.items.len, other.declarations.declarations.items.len);
                     let i: usize = 0;
-                    while (i < len) {
+                    while (i < _.declarations.declarations.items.len) : (i += 1) {
                         if (!_.declarations.declarations.items[i].propertyId().eql(&other.declarations.declarations.items[i].propertyId())) break :brk false;
-                        i += 1;
                     }
-                    len = @min(_.declarations.important_declarations.items.len, other.declarations.important_declarations.items.len);
                     i = 0;
-                    while (i < len) {
+                    while (i < _.declarations.important_declarations.items.len) : (i += 1) {
                         if (!_.declarations.important_declarations.items[i].propertyId().eql(&other.declarations.important_declarations.items[i].propertyId())) break :brk false;
-                        i += 1;
                     }
                     break :brk true;
                 };
@@ -292,5 +310,5 @@ pub fn StyleRule(comptime R: type): type {
     };
 }
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const MAX_PREFIX_EXPANSION_BYTES: usize = 64 << 20;

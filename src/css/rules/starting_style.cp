@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/starting_style.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;

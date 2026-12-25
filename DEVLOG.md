@@ -2612,6 +2612,8 @@
 - 完成 `css/{generics,media_query,printer}` 与 `css/properties/{animation,border_radius,box_shadow,size,transform,transition,ui}`（`in_parens`/`printNewlinePast`/3D 变换保层/`has_shorthand`/`ColorScheme.dark_first`），10/10 全绿且 `ratio_ok=True`，累计 **982/982**（Phase 2 221/683）！
 ## [2026-12-26] Phase 2 Batch 99（10 个 Layer 2 `css/rules` 修改文件 `M`，累计 **992 文件**！）纪要
 - 完成 `css/rules` 前 10 项（`TimelineRangeName`/`KeyframesRule.is_local`/`UnicodeRange`/`FontFormat` 与去 `ArrayListUnmanaged`/`ArrayHashMapUnmanaged`），10/10 全绿且 `ratio_ok=True`，累计 **992/992**（Phase 2 231/683）！
+## [2026-12-26] 🎉 Phase 2 Batch 100（10 个 Layer 2 `css/rules` 修改文件 `M`，**闭合 `css/rules`（20/20）**，**突破 1,002 文件大关！**）纪要
+- 完成 `css/rules` 收尾 10 项（`NestedDeclarationsRule`/`@property` `initial-value`/`@scope`/`splitRuleCount`/`testedColorFeatures`），10/10 全绿，**累计突破 1,002 / 1,002 纯 Safe CP 模块全绿**（Phase 2 241/683）！
 
 
 

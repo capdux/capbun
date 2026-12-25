@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/supports.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -137,7 +138,7 @@ pub union(enum) SupportsCondition {
         switch (_.*) {
             .not => |not| {
                 not.deinit(allocator);
-                allocator.destroy(not);
+                unsafe { allocator.destroy(not); }
             },
             inline .@"and", .@"or" => |*list| {
                 css.deepDeinit(SupportsCondition, allocator, list);
@@ -166,6 +167,50 @@ pub union(enum) SupportsCondition {
 
     pub static fn deepClone(this_ptr: *const SupportsCondition, allocator: std.mem.Allocator): SupportsCondition {
         return css.implementDeepClone(SupportsCondition, this_ptr, allocator);
+    }
+
+    /// The color features that every browser in which the condition holds has.
+    pub fn testedColorFeatures(allocator: std.mem.Allocator): css.targets.Features {
+        const CssColor = css.css_values.color.CssColor;
+        const color_res: Result(CssColor) = switch (_) {
+            .@"and" => |conditions| {
+                let features = css.targets.Features{};
+                for (cond of conditions.items) {
+                    bun.bits.insert(css.targets.Features, &features, cond.testedColorFeatures(allocator));
+                }
+                return features;
+            },
+            .declaration => |decl| brk: {
+                // Any value is valid for a custom property, so that tests nothing.
+                if (decl.property_id == .custom) return css.targets.Features{};
+                break :brk css.parse_utility.parseString(allocator, CssColor, decl.value, CssColor.parse);
+            },
+            // `parseInParens` keeps `(property: value)` as raw text.
+            .unknown => |group| css.parse_utility.parseString(allocator, CssColor, group, parseSupportsUnknownColorParen),
+            .not, .@"or", .selector => return css.targets.Features{},
+        };
+        if (c := color_res.asValue()) {
+            switch (c) {
+                .lab => |lab_ptr| {
+                    const lab = unsafe { lab_ptr.* };
+                    return switch (lab) {
+                        // No browser has `lab()` without P3.
+                        .lab, .lch => css.targets.Features{ .lab_colors = true, .p3_colors = true },
+                        .oklab, .oklch => css.targets.Features{ .oklab_colors = true },
+                    };
+                },
+                .predefined => |pre_ptr| {
+                    const pre = unsafe { pre_ptr.* };
+                    return switch (pre) {
+                        // Safari 10.1 to 14 has `color(display-p3 ..)` and no other space.
+                        .display_p3 => css.targets.Features{ .p3_colors = true },
+                        else => css.targets.Features{ .color_function = true },
+                    };
+                },
+                else => return css.targets.Features{},
+            }
+        }
+        return css.targets.Features{};
     }
 
     fn needsParens(parent: *const SupportsCondition): bool {
@@ -324,7 +369,7 @@ pub union(enum) SupportsCondition {
     pub static fn toCss(s: *const @This(), dest: *css.Printer): css.PrintErr!void {
         switch (s.*) {
             .not => |condition| {
-                dest.writeStr(" not ")?;
+                dest.writeStr("not ")?;
                 condition.toCssWithParensIfNeeded(dest, condition.needsParens(s))?;
             },
             .@"and" => |conditions| {
@@ -372,6 +417,7 @@ pub union(enum) SupportsCondition {
 
                         let p = css.VendorPrefix{};
                         @field(p, field) = true;
+                        p.toCss(dest)?;
                         css.serializer.serializeName(name, dest) catch return dest.addFmtError();
                         dest.delim(':', false)?;
                         dest.writeStrWithNewlines(value)?;
@@ -434,6 +480,10 @@ pub fn SupportsRule(comptime R: type): type {
         }
 
         pub fn minify(*_, context: *css.MinifyContext, parent_is_unused: bool): css.MinifyErr!void {
+            const saved_exclude = context.handler_context.targets.exclude;
+            defer context.handler_context.targets.exclude = saved_exclude;
+            const tested = _.condition.testedColorFeatures(context.allocator);
+            bun.bits.insert(css.targets.Features, &context.handler_context.targets.exclude, tested);
             return _.rules.minify(context, parent_is_unused);
         }
 
@@ -443,6 +493,24 @@ pub fn SupportsRule(comptime R: type): type {
     };
 }
 
+fn parseSupportsUnknownColorBody(_: void, input: *css.Parser): Result(css.css_values.color.CssColor) {
+    const ident = switch (input.expectIdent()) {
+        .result => |vv| vv,
+        .err => |e| return { err: e },
+    };
+    if (bun.strings.startsWith(ident, "--")) {
+        return { err: input.newCustomError(css.ParserError.invalid_value) };
+    }
+    if (e := input.expectColon().asErr()) return { err: e };
+    return css.css_values.color.CssColor.parse(input);
+}
+
+fn parseSupportsUnknownColorParen(input: *css.Parser): Result(css.css_values.color.CssColor) {
+    if (e := input.expectParenthesisBlock().asErr()) return { err: e };
+    const void_val: void = undefined;
+    return input.parseNestedBlock(css.css_values.color.CssColor, void_val, parseSupportsUnknownColorBody);
+}
+
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };

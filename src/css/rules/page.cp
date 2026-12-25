@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/page.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -387,4 +388,4 @@ pub struct PageRuleParser {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };

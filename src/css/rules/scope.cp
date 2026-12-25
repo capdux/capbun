@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/scope.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
@@ -24,34 +25,24 @@ pub fn ScopeRule(comptime R: type): type {
         const This = @This();
 
         pub fn toCss(dest: *Printer): PrintErr!void {
-            // #[cfg(feature = "sourcemap")]
-            // dest.add_mapping(self.loc);
-
             dest.writeStr("@scope")?;
             dest.whitespace()?;
             if (*scope_start := _.scope_start) {
                 dest.writeChar('(')?;
-                // try scope_start.toCss(dest);
                 css.selector.serialize.serializeSelectorList(scope_start.v.slice(), dest, dest.context(), false)?;
                 dest.writeChar(')')?;
                 dest.whitespace()?;
             }
+            const was_in_scope_rule = dest.in_scope_rule;
+            dest.in_scope_rule = true;
+            defer dest.in_scope_rule = was_in_scope_rule;
             if (*scope_end := _.scope_end) {
                 if (dest.minify) {
                     dest.writeChar(' ')?;
                 }
                 dest.writeStr("to (")?;
-                // <scope-start> is treated as an ancestor of scope end.
-                // https://drafts.csswg.org/css-nesting/#nesting-at-scope
-                if (*scope_start := _.scope_start) {
-                    dest.withContext(&_.scope_start.?, &_.scope_end.?, struct {
-                        pub fn toCssFn(scope_end_: *const css.selector.parser.SelectorList, d: *Printer): PrintErr!void {
-                            return css.selector.serialize.serializeSelectorList(scope_end_.v.slice(), d, d.context(), false);
-                        }
-                    }.toCssFn)?;
-                } else {
-                    return css.selector.serialize.serializeSelectorList(scope_end.v.slice(), dest, dest.context(), false);
-                }
+                // `&` in <scope-end> is the scoping root, not <scope-start>.
+                css.selector.serialize.serializeSelectorList(scope_end.v.slice(), dest, null, false)?;
                 dest.writeChar(')')?;
                 dest.whitespace()?;
             }
@@ -62,6 +53,7 @@ pub fn ScopeRule(comptime R: type): type {
             // so clear our style context while printing them to avoid replacing & ourselves.
             // https://drafts.csswg.org/css-cascade-6/#scoped-rules
             dest.withClearedContext(&_.rules, CssRuleList(R).toCss)?;
+            dest.pending_semicolon = false;
             dest.dedent();
             dest.newline()?;
             dest.writeChar('}')?;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/property.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -47,40 +48,21 @@ pub struct PropertyRule {
 
         // `initial-value` is required unless the syntax is a universal definition.
         let initial_value: ParsedComponent? = null;
-        switch (syntax) {
-            .universal => {
-                if (val := parser.initial_value) {
-                    let i = css.ParserInput.new(input.allocator(), val);
-                    let p2 = css.Parser.new(&i, null, {}, null);
-
-                    if (p2.isExhausted()) {
-                        initial_value = ParsedComponent{
-                            .token_list = css.TokenList{
-                                .v = {},
-                            },
-                        };
-                    } else {
-                        initial_value = switch (syntax.parseValue(&p2)) {
-                            .result => |vv| vv,
-                            .err => |e| return { err: e },
-                        };
-                    }
-                }
-            },
-            else => {
-                let val: []const u8 = undefined;
-                if (v := parser.initial_value) {
-                    val = v;
-                } else {
-                    return { err: input.newCustomError(css.ParserError.at_rule_body_invalid) };
-                }
-                let i = css.ParserInput.new(input.allocator(), val);
-                let p2 = css.Parser.new(&i, null, {}, null);
-                initial_value = switch (syntax.parseValue(&p2)) {
-                    .result => |vv| vv,
-                    .err => |e| return { err: e },
-                };
-            },
+        if (start := parser.initial_value) {
+            input.reset(&start);
+            const val_res = input.parseUntilBefore(
+                css.Delimiters{ .semicolon = true },
+                ParsedComponent,
+                &syntax,
+                parsePropertyInitialValue,
+            );
+            initial_value = switch (val_res) {
+                .result => |vv| vv,
+                .err => |e| return { err: e },
+            };
+            while (input.next().isOk()) {}
+        } else if (syntax != .universal) {
+            return { err: input.newCustomError(css.ParserError.at_rule_body_invalid) };
         }
 
         return {
@@ -127,6 +109,10 @@ pub struct PropertyRule {
 
             dest.writeStr("initial-value:")?;
             dest.whitespace()?;
+            // Printed without the targets: they lower `light-dark()` to `var()`, not valid here.
+            const saved_targets = dest.targets;
+            dest.targets = css.targets.Targets{};
+            defer dest.targets = saved_targets;
             initial_value.toCss(dest)?;
 
             if (!dest.minify) {
@@ -182,11 +168,8 @@ pub struct PropertyDeclarationParser {
             }
             p.inherits = inherits;
         } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("initial-value", name)) {
-            // Buffer the value into a string. We will parse it later.
-            const start = input.position();
+            p.initial_value = input.state();
             while (input.next().isOk()) {}
-            const initial_value = input.sliceFrom(start);
-            p.initial_value = initial_value;
         } else {
             return { err: input.newCustomError(css.ParserError.invalid_declaration) };
         }
@@ -238,7 +221,8 @@ pub struct PropertyQualifiedRuleParser {
 pub struct PropertyRuleDeclarationParser {
     syntax: SyntaxString?,
     inherits: bool?,
-    initial_value: ([]const u8)?,
+    /// Where the value starts. It is read once the whole body has given the `syntax`.
+    initial_value: css.ParserState?,
 
     const This = @This();
 
@@ -246,6 +230,19 @@ pub struct PropertyRuleDeclarationParser {
     pub const RuleBodyItemParser = PropertyRuleBodyItemParser;
     pub const AtRuleParser = PropertyAtRuleParser;
     pub const QualifiedRuleParser = PropertyQualifiedRuleParser;
+}
+
+fn parsePropertyInitialValue(syn: *const SyntaxString, i: *css.Parser): Result(ParsedComponent) {
+    if (syn.* == .universal && i.isExhausted()) {
+        return {
+            result: ParsedComponent{
+                .token_list = css.TokenList{
+                    .v = {},
+                },
+            },
+        };
+    }
+    return syn.parseValue(i);
 }
 
 import bun from "bun";
