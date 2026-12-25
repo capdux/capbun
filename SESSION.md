@@ -2240,3 +2240,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 `ir/{builder,finish,ssa,types}` 四大核心与 `builtins/table` 全套），总行数 `6,113 RS -> 7,044 CP (1.152x)`；累计 **1,509/1,509 文件**全绿（Phase 3: **80/479 = 16.7%**！）。
 - **[2026-12-26] Phase 3 Batch 152（8 个 `builtins/resolve` + 2 个 `known_helpers` 新增模块 `A`，整批 1.090x！）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,578 RS -> 3,900 CP (1.090x)`；累计 **1,519/1,519 文件**全绿（Phase 3: **90/479 = 18.8%**，已切入 Layer A2 `report`！）。
+- **[2026-12-26] Phase 3 Batch 153（`src/aot/builtins/**` 30/30 闭合 + 5 个 `known_helpers`，Phase 3 突破 100 文件大关！10/10 全部落入 ±20%！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 2,366L `written_members.cp`、1,564L `resolver.cp`、1,519L `find.cp` 等），总行数 `10,367 RS -> 11,960 CP (1.154x)`；累计 **1,529/1,529 文件**全绿（Phase 3: **100/479 = 20.9%**！）。

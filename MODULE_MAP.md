@@ -2837,3 +2837,13 @@
 | `src/aot/builtins/resolve/runtime_dialect.cp` | `src/aot/builtins/resolve/runtime_dialect.rs` | 1.5.0-B152 | 新增 | 1.153x | decouple (AOT 运行时方言) |
 | `src/aot/known_helpers/canonical.cp` | `src/aot/known_helpers/canonical.rs` | 1.5.0-B152 | 新增 | 0.884x | decouple (AOT 已知辅助规范化) |
 | `src/aot/known_helpers/held_early.cp` | `src/aot/known_helpers/held_early.rs` | 1.5.0-B152 | 新增 | 1.202x | decouple (AOT 早期持有检查) |
+| `src/aot/builtins/runtime_uses.cp` | `src/aot/builtins/runtime_uses.rs` | 1.5.0-B153 | 新增 | 1.198x | decouple (AOT 运行时使用分析) |
+| `src/aot/builtins/resolve/mentions.cp` | `src/aot/builtins/resolve/mentions.rs` | 1.5.0-B153 | 新增 | 1.107x | decouple (AOT 符号提及分析) |
+| `src/aot/builtins/resolve/resolver.cp` | `src/aot/builtins/resolve/resolver.rs` | 1.5.0-B153 | 新增 | 1.198x | decouple (AOT 内置解析器核心) |
+| `src/aot/builtins/resolve/unnamed_uses.cp` | `src/aot/builtins/resolve/unnamed_uses.rs` | 1.5.0-B153 | 新增 | 1.186x | decouple (AOT 匿名引用分析) |
+| `src/aot/builtins/resolve/written_members.cp` | `src/aot/builtins/resolve/written_members.rs` | 1.5.0-B153 | 新增 | 1.157x | decouple (AOT 写入成员追踪) |
+| `src/aot/known_helpers/quiet.cp` | `src/aot/known_helpers/quiet.rs` | 1.5.0-B153 | 新增 | 1.182x | decouple (AOT 静默调用检查) |
+| `src/aot/known_helpers/table.cp` | `src/aot/known_helpers/table.rs` | 1.5.0-B153 | 新增 | 1.119x | decouple (AOT 已知辅助表) |
+| `src/aot/known_helpers/wrappers.cp` | `src/aot/known_helpers/wrappers.rs` | 1.5.0-B153 | 新增 | 0.976x | decouple (AOT 辅助包装识别) |
+| `src/aot/known_helpers/find.cp` | `src/aot/known_helpers/find.rs` | 1.5.0-B153 | 新增 | 1.190x | decouple (AOT 辅助查找器) |
+| `src/aot/known_helpers/private_state.cp` | `src/aot/known_helpers/private_state.rs` | 1.5.0-B153 | 新增 | 1.152x | decouple (AOT 私有状态分析) |

@@ -3601,3 +3601,6 @@
 ## [2026-12-26] Phase 3 Batch 152（8 个 `builtins/resolve` + 2 个 `known_helpers` 新增模块 `A`，1.090x，`--strict-raii` 全绿，累计 **1,519 文件**！）
 - 1:1 迁移 `src/aot/{builtins/resolve/{evaluated_text,imports,mention_use,module_cache,module_objects,module_values,paths,runtime_dialect},known_helpers/{canonical,held_early}}.{cp,zig}`（`decouple` ×10），RS 3,578 → CP 3,900。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 3 达 **90/479 (18.8%)**！
+## [2026-12-26] Phase 3 Batch 153（`src/aot/builtins/**` 30/30 闭合 + 5 个 `known_helpers`，1.154x，`--strict-raii` 全绿，累计 **1,529 文件**！）
+- 1:1 迁移 `src/aot/{builtins/{runtime_uses,resolve/{mentions,resolver,unnamed_uses,written_members}},known_helpers/{quiet,table,wrappers,find,private_state}}.{cp,zig}`（`decouple` ×10），RS 10,367 → CP 11,960。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，10/10 全部落入 `[0.976x, 1.198x]`，Phase 3 突破 **100/479 (20.9%)**！
