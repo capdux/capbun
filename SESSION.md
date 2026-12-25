@@ -2332,3 +2332,5 @@
 - **[Phase 4 · Batch 197]** 验收并提交 Phase 4 AOT 测试文件第 6 批 10 个模块（RS 1,726L -> CP 1,845L，1.069x，10/10 全部在 `[0.901x, 1.191x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase4 AotTest6 Migrator`；累计 **1,968 / 1,968 PASS**（Phase 4 AOT 测试 **60 / 201 = 29.9%**）。
 
 - **[Phase 4 · Batch 198]** 验收并提交 Phase 4 AOT 测试文件第 7 批 10 个模块（RS 2,294L -> CP 2,170L，0.946x，10/10 全部在 `[0.836x, 1.137x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,978 / 1,978 PASS**（Phase 4 AOT 测试 **70 / 201 = 34.8%**）。
+
+- **[Phase 4 · Batch 199]** 验收并提交 Phase 4 AOT 测试文件第 8 批 10 个模块（RS 2,401L -> CP 2,348L，0.978x，10/10 全部在 `[0.829x, 1.185x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase4 AotTest7 Migrator`；累计 **1,988 / 1,988 PASS**（Phase 4 AOT 测试 **80 / 201 = 39.8%**）。
