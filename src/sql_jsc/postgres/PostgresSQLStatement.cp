@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/postgres/PostgresSQLStatement.rs | Eco: bun-only
 import PostgresCachedStructure from "../../sql_jsc/shared/CachedStructure.zig";
 import Signature from "../../sql_jsc/postgres/Signature.zig";
 import protocol from "../../sql/postgres/PostgresProtocol.zig";
@@ -69,6 +70,13 @@ pub enum StatementStatus {
 }
 
 pub const Error = StatementError;
+pub const MAX_STATEMENTS: usize = 1024;
+
+pub struct Columns {
+    fields: []protocol.FieldDescription = [],
+    structure: PostgresCachedStructure = .{},
+    flags: DataCell.Flags = .{},
+}
 
 @root struct PostgresSQLStatement {
     const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
@@ -87,18 +95,30 @@ pub const Error = StatementError;
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
 
+    fn parameterTypes(): []const int4 {
+        return if (_.parameters.len > 0) _.parameters else _.signature.fields;
+    }
+
+    fn isNamed(): bool {
+        return _.signature.prepared_statement_name.len > 0;
+    }
+
+    fn isUnparsed(): bool {
+        return _.status == .pending;
+    }
+
     fn checkForDuplicateFields(*_) {
         if (!_.needs_duplicate_check) return;
         _.needs_duplicate_check = false;
 
         let seen_numbers = std.array_list.Managed(u32).init(bun.default_allocator);
         let _seen_numbers_guard = DeinitGuard<std.array_list.Managed(u32)>{ ptr: unsafe { &seen_numbers } };
-        let owned_slices: std.ArrayList([]const u8) = .empty;
+        let owned_slices = std.array_list.Managed([]const u8).init(bun.default_allocator);
         defer {
             for (s of owned_slices.items) {
-                bun.default_allocator.free(s);
+                bun.free(s);
             }
-            owned_slices.deinit(bun.default_allocator);
+            owned_slices.deinit();
         }
         let seen_fields = bun.StringHashMap(void).init(bun.default_allocator);
         let _seen_fields_guard = DeinitGuard<bun.StringHashMap(void)>{ ptr: unsafe { &seen_fields } };
@@ -117,8 +137,10 @@ pub const Error = StatementError;
                         defer str.deref();
                         const utf8 = str.toUTF8(bun.default_allocator);
                         defer utf8.deinit();
-                        const duped = bun.handleOom(bun.default_allocator.dupe(u8, utf8.slice()));
-                        bun.handleOom(owned_slices.append(bun.default_allocator, duped));
+                        let copy_buf = std.array_list.Managed(u8).init(bun.default_allocator);
+                        bun.handleOom(copy_buf.appendSlice(utf8.slice()));
+                        const duped = bun.handleOom(copy_buf.toOwnedSlice());
+                        bun.handleOom(owned_slices.append(duped));
                         key = duped;
                     }
                     const seen = seen_fields.getOrPut(key) catch unreachable;
@@ -154,8 +176,8 @@ pub const Error = StatementError;
         for (i of 0.._.fields.len) {
             _.fields[i].deinit();
         }
-        bun.default_allocator.free(_.fields);
-        bun.default_allocator.free(_.parameters);
+        bun.free(_.fields);
+        bun.free(_.parameters);
         _.cached_structure.deinit();
         if (e := _.error_response) {
             _.error_response = null;
@@ -163,7 +185,7 @@ pub const Error = StatementError;
             _error.deinit();
         }
         _.signature.deinit();
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
     }
 
     fn structure(*_, owner: JSValue, globalObject: *jsc.JSGlobalObject): PostgresCachedStructure {
@@ -179,7 +201,14 @@ pub const Error = StatementError;
                 nonDuplicatedCount -= 1;
             }
         }
-        const ids = if (nonDuplicatedCount <= jsc.JSObject.maxInlineCapacity()) stack_ids[0..nonDuplicatedCount] else bun.handleOom(bun.default_allocator.alloc(jsc.JSObject.ExternColumnIdentifier, nonDuplicatedCount));
+        let dyn_ids = std.array_list.Managed(jsc.JSObject.ExternColumnIdentifier).init(bun.default_allocator);
+        let ids: []jsc.JSObject.ExternColumnIdentifier = stack_ids[0..0];
+        if (nonDuplicatedCount <= jsc.JSObject.maxInlineCapacity()) {
+            ids = stack_ids[0..nonDuplicatedCount];
+        } else {
+            bun.handleOom(dyn_ids.resize(nonDuplicatedCount));
+            ids = bun.handleOom(dyn_ids.toOwnedSlice());
+        }
 
         let i: usize = 0;
         for (idx of 0.._.fields.len) {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/context.rs | Eco: standalone
 import css from "./css_parser.zig";
 
 const MediaRule = css.css_rules.media.MediaRule;
@@ -8,6 +9,25 @@ const MediaFeature = css.media_query.MediaFeature;
 const MediaFeatureId = css.media_query.MediaFeatureId;
 
 const UnparsedProperty = css.css_properties.custom.UnparsedProperty;
+
+/// The declarations of a rule that is generated next to the style rule in hand.
+pub struct StagedDeclarations {
+    declarations: ArrayList(css.Property) = {},
+    important_declarations: ArrayList(css.Property) = {},
+
+    fn list(*_, important: bool): *ArrayList(css.Property) { return if (important) &_.important_declarations else &_.declarations; }
+    fn isEmpty(): bool { return _.declarations.items.len == 0 && _.important_declarations.items.len == 0; }
+    fn clear(*_) { _.declarations.clearRetainingCapacity(); _.important_declarations.clearRetainingCapacity(); }
+    fn append(*_, allocator: Allocator, other: *StagedDeclarations) {
+        bun.handleOom(_.declarations.appendSlice(allocator, other.declarations.items));
+        bun.handleOom(_.important_declarations.appendSlice(allocator, other.important_declarations.items));
+        other.clear();
+    }
+    fn deinit(*_, allocator: Allocator) {
+        css.deepDeinit(css.Property, allocator, &_.declarations);
+        css.deepDeinit(css.Property, allocator, &_.important_declarations);
+    }
+}
 
 pub struct SupportsEntry {
     condition: css.SupportsCondition,
@@ -78,6 +98,19 @@ pub struct PropertyHandlerContext {
     fn addLogicalRule(*_, allocator: Allocator, ltr: css.Property, rtl: css.Property) {
         _.ltr.append(allocator, ltr) catch unreachable;
         _.rtl.append(allocator, rtl) catch unreachable;
+    }
+
+    /// Whether `getSupportsRules` or `getAdditionalRules` would build a rule.
+    fn hasStagedRules(): bool {
+        return _.supports.items.len > 0 || _.ltr.items.len > 0 || _.rtl.items.len > 0 || _.dark.items.len > 0;
+    }
+
+    /// The `:dir()` rules print after the rule, so they would beat the `all` that resets them.
+    fn removeLogicalRules(*_) {
+        if (_.context == DeclarationContext.style_rule) {
+            _.ltr.clearRetainingCapacity();
+            _.rtl.clearRetainingCapacity();
+        }
     }
 
     fn shouldCompileLogical(feature: css.compat.Feature): bool {
@@ -298,6 +331,12 @@ pub struct PropertyHandlerContext {
     }
 
     fn addUnparsedFallbacks(*_, unparsed: *UnparsedProperty) {
+        _.addUnparsedFallbacksAt(unparsed, 0);
+    }
+
+    /// `index` is where `unparsed` goes in the list of declarations.
+    fn addUnparsedFallbacksAt(*_, unparsed: *UnparsedProperty, index: usize) {
+        * = index;
         if (_.context != DeclarationContext.style_rule && _.context != DeclarationContext.style_attribute) {
             return;
         }
@@ -317,5 +356,5 @@ pub struct PropertyHandlerContext {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

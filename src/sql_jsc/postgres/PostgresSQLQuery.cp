@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/postgres/PostgresSQLQuery.rs | Eco: bun-only
 import PostgresRequest from "./PostgresRequest.zig";
 import PostgresSQLConnection from "./PostgresSQLConnection.zig";
 import PostgresSQLStatement from "./PostgresSQLStatement.zig";
@@ -43,6 +44,13 @@ pub struct DowngradeGuard<T> {
     }
 }
 
+pub enum CopyStream: u8 {
+    none,
+    readable,
+    writable,
+    writable_open,
+}
+
 @packed(u16) pub struct QueryFlags {
     is_done: bool = false,
     binary: bool = false,
@@ -86,7 +94,9 @@ pub struct ResultDescription {
     status: Status = Status.pending,
     ref_count: RefCount = RefCount.init(),
     flags: QueryFlags = .{},
-    undescribed: std.ArrayList(ResultDescription?) = .empty,
+    copy: CopyStream = .none,
+    staged: bool = false,
+    undescribed: std.array_list.Managed(ResultDescription?) = std.array_list.Managed(ResultDescription?).init(bun.default_allocator),
     pending_error: PostgresSQLStatement.Error? = null,
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
@@ -121,12 +131,23 @@ pub struct ResultDescription {
                 for (i of 0..item.fields.len) {
                     item.fields[i].deinit();
                 }
-                bun.default_allocator.free(item.fields);
-                bun.default_allocator.free(item.parameters);
+                bun.free(item.fields);
+                bun.free(item.parameters);
             }
         }
-        _.undescribed.deinit(bun.default_allocator);
-        bun.default_allocator.destroy(_);
+        _.undescribed.deinit();
+        bun.destroy(_);
+    }
+    pub fn keepError(*_, err_val: JSValue, globalObject: *jsc.JSGlobalObject) {
+        if (thisValue := _.thisValue.tryGet()) {
+            js.pendingValueSetCached(thisValue, globalObject, err_val);
+        }
+    }
+    pub fn keptError(*_): JSValue? {
+        if (thisValue := _.thisValue.tryGet()) {
+            return js.pendingValueGetCached(thisValue);
+        }
+        return null;
     }
     pub fn finalize(*_) {
         debug("PostgresSQLQuery finalize", .{});
@@ -147,7 +168,7 @@ pub struct ResultDescription {
         if (targetValue_opt == null) return;
         const targetValue = targetValue_opt.?;
         const vm = jsc.VirtualMachine.get();
-        const function = vm.rareData().postgresql_context.onQueryRejectFn.get().?;
+        const function = vm.rareData().postgresql_context.onQueryRejectFn.get() ?? return;
         const event_loop = vm.eventLoop();
         const js_err = postgresErrorToJS(globalObject, null, pg_err);
         const cb_args: [3]JSValue = [
@@ -171,7 +192,7 @@ pub struct ResultDescription {
         if (targetValue_opt == null) return;
         const targetValue = targetValue_opt.?;
         let vm = jsc.VirtualMachine.get();
-        const function = vm.rareData().postgresql_context.onQueryRejectFn.get().?;
+        const function = vm.rareData().postgresql_context.onQueryRejectFn.get() ?? return;
         const event_loop = vm.eventLoop();
         const cb_args: [2]JSValue = [
             targetValue,
@@ -225,7 +246,7 @@ pub struct ResultDescription {
                     stmt.fields_flags = .{};
                     const taken_params = stmt.parameters;
                     stmt.parameters = [];
-                    bun.handleOom(_.undescribed.append(bun.default_allocator, ResultDescription{
+                    bun.handleOom(_.undescribed.append(ResultDescription{
                         parameters: taken_params,
                         fields: taken_fields,
                     }));
@@ -247,7 +268,7 @@ pub struct ResultDescription {
         if (targetValue_opt == null) return;
         const targetValue = targetValue_opt.?;
         const vm = jsc.VirtualMachine.get();
-        const function = vm.rareData().postgresql_context.onQueryResolveFn.get().?;
+        const function = vm.rareData().postgresql_context.onQueryResolveFn.get() ?? return;
         const event_loop = vm.eventLoop();
         const cb_args: [7]JSValue = [
             targetValue,
@@ -277,8 +298,8 @@ pub struct ResultDescription {
             for (i of 0..item.fields.len) {
                 item.fields[i].deinit();
             }
-            bun.default_allocator.free(item.fields);
-            bun.default_allocator.free(item.parameters);
+            bun.free(item.fields);
+            bun.free(item.parameters);
         }
         return PostgresSQLStatement.describe(globalObject, &_.query, item.parameters, item.fields);
     }
@@ -329,19 +350,16 @@ pub struct ResultDescription {
         }
         const query_str = query.toBunString(globalThis)?;
         errdefer query_str.deref();
-        let ptr = bun.default_allocator.create(PostgresSQLQuery)?;
+        let ptr = bun.new(PostgresSQLQuery, {
+            query: query_str,
+            flags: QueryFlags{
+                bigint: bigint,
+                simple: simple,
+            },
+        });
         const this_value = ptr.toJS(globalThis);
         this_value.ensureStillAlive();
-        unsafe {
-            ptr.* = PostgresSQLQuery{
-                query: query_str,
-                thisValue: JSRef.initWeak(this_value),
-                flags: QueryFlags{
-                    bigint: bigint,
-                    simple: simple,
-                },
-            };
-        }
+        ptr.thisValue = JSRef.initWeak(this_value);
         js.bindingSetCached(this_value, globalThis, values);
         js.pendingValueSetCached(this_value, globalThis, pending_value);
         if (!columns.isUndefined()) {
@@ -381,6 +399,14 @@ pub struct ResultDescription {
             return globalObject.throwInvalidArgumentType("run", "query", "Query");
         }
         const this_value = callframe.this();
+        if (_.status != .pending) {
+            return globalObject.throwValue(createPostgresError(globalObject, "Query cancelled", .{
+                code: "ERR_POSTGRES_QUERY_CANCELLED",
+            }) catch e => globalObject.takeError(e));
+        }
+        if (connection.status == .failed || connection.status == .disconnected) {
+            return globalObject.throwValue(postgresErrorToJS(globalObject, "Connection closed", error.ConnectionClosed));
+        }
         const binding_value = js.bindingGetCached(this_value) ?? .zero;
         let query_str = _.query.toUTF8(bun.default_allocator);
         const _qs_guard = DeinitGuard<@TypeOf(query_str)>{ ptr: &query_str };
@@ -389,22 +415,16 @@ pub struct ResultDescription {
         _.ref();
         if (_.flags.simple) {
             debug("executeQuery", .{});
-            let stmt = bun.default_allocator.create(PostgresSQLStatement) catch {
-                _.deref();
-                return globalObject.throwOutOfMemory();
-            };
-            unsafe {
-                stmt.* = PostgresSQLStatement{
-                    signature: Signature.empty(),
-                    status: .parsing,
-                };
-            }
+            let stmt = bun.new(PostgresSQLStatement, {
+                signature: Signature.empty(),
+                status: .parsing,
+            });
             _.statement = stmt;
             const can_execute = !connection.hasQueryRunning();
             if (can_execute) {
                 PostgresRequest.executeQuery(query_str.slice(), PostgresSQLConnection.Writer, writer) catch e => {
                     _.statement = null;
-                    bun.default_allocator.destroy(stmt);
+                    bun.destroy(stmt);
                     _.deref();
                     if (!globalObject.hasException()) {
                         return globalObject.throwValue(postgresErrorToJS(globalObject, "failed to execute query", e));
@@ -419,7 +439,7 @@ pub struct ResultDescription {
             }
             connection.requests.writeItem(_) catch {
                 _.statement = null;
-                bun.default_allocator.destroy(stmt);
+                bun.destroy(stmt);
                 _.deref();
                 return globalObject.throwOutOfMemory();
             };
@@ -543,32 +563,22 @@ pub struct ResultDescription {
                 }
             }
             {
-                let stmt = bun.default_allocator.create(PostgresSQLStatement) catch {
-                    if (connection_entry_value != null) {
-                        * = connection.statements.remove(signature_hash);
-                    }
-                    signature.deinit();
-                    _.deref();
-                    return globalObject.throwOutOfMemory();
-                };
                 if (entry_value := connection_entry_value) {
                     connection.prepared_statement_id += 1;
+                    let stmt = bun.new(PostgresSQLStatement, {
+                        signature: signature,
+                        ref_count: .initExactRefs(2),
+                        status: .pending,
+                    });
                     unsafe {
-                        stmt.* = PostgresSQLStatement{
-                            signature: signature,
-                            ref_count: .initExactRefs(2),
-                            status: .pending,
-                        };
                         entry_value.* = stmt;
                     }
                     _.statement = stmt;
                 } else {
-                    unsafe {
-                        stmt.* = PostgresSQLStatement{
-                            signature: signature,
-                            status: .pending,
-                        };
-                    }
+                    let stmt = bun.new(PostgresSQLStatement, {
+                        signature: signature,
+                        status: .pending,
+                    });
                     _.statement = stmt;
                 }
             }
@@ -719,6 +729,9 @@ pub struct ResultDescription {
         }
         const conn_opt = _.connection;
         if (conn_opt == null) {
+            if (_.status == .pending) {
+                _.status = .fail;
+            }
             return JSValue.js_undefined;
         }
         let conn = conn_opt.?;

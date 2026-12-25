@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/postgres/PostgresSQLContext.rs | Eco: bun-only
 import bun from "bun";
 
 const jsc = bun.jsc;
@@ -5,11 +6,13 @@ const jsc = bun.jsc;
 @root struct PostgresSQLContext {
     onQueryResolveFn: jsc.Strong.Optional = .empty,
     onQueryRejectFn: jsc.Strong.Optional = .empty,
+    arrayLiteralFn: jsc.Strong.Optional = .empty,
 
     pub static fn init(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         let ctx = &globalObject.bunVM().rareData().postgresql_context;
         ctx.onQueryResolveFn.set(globalObject, callframe.argument(0));
         ctx.onQueryRejectFn.set(globalObject, callframe.argument(1));
+        ctx.arrayLiteralFn.set(globalObject, callframe.argument(2));
 
         return jsc.JSValue.js_undefined;
     }

@@ -2606,6 +2606,8 @@
 - 收尾 `sql/postgres/{ParameterStatus,Tag,int_types}` + `sql/shared/{ColumnIdentifier,StackReader}` 并同步 `sql_jsc/mysql` 前 5 项（`JSMySQLConnection` 压行与清零 5 处 `raw_alloc`），10/10 全绿且 `ratio_ok=True`，累计 **952/952**（Phase 2 191/683）！
 ## [2026-12-26] Phase 2 Batch 96（10 个 Layer 2 `sql_jsc` 修改文件 `M`，**闭合 `sql_jsc/mysql` 与 `sql_jsc/shared`**，累计 **962 文件**！）纪要
 - 完成 `sql_jsc/mysql` 收尾 4 项（`YEAR`/`INT24`/`NEWDECIMAL`/`ValueDateTime.fromText` UTC 修复）、`sql_jsc/shared` 4 项（`CachedStructure.description`/`SQLDataCell` 强类型工厂）与 `sql_jsc/postgres/{postgres,DataCell}`（`parseBytea` 校验与短行补 `null`），10/10 全绿且 `ratio_ok=True`，累计 **962/962**（Phase 2 突破 **201/683**）！
+## [2026-12-26] Phase 2 Batch 97（10 个 Layer 2 修改文件 `M`，**闭合整个 `sql_jsc`（21/21）** + `css` 4 项，累计 **972 文件**！）纪要
+- 收尾 `sql_jsc/postgres` 6 项（`freeSensitive` SCRAM 清零、`CopyStream`/`MAX_STATEMENTS`、清零 35 处 `raw_alloc`）并正式切入 `css/{context,css_modules,declaration,error}`（`StagedDeclarations`/`is_global_by_default`/`input_too_large`），10/10 全绿，累计 **972/972**（Phase 2 211/683）！
 
 
 

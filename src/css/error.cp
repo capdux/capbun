@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/error.rs | Eco: standalone
 import css from "./css_parser.zig";
 import css_values from "./values/values.zig";
 import error_jsc from "../css_jsc/error_jsc.zig";
@@ -171,7 +172,8 @@ pub struct ErrorLocation {
     fn toLocation(source: *const logger.Source, allocator: Allocator): logger.Location! {
         let line_text: ([]const u8)? = null;
         if (lines := bun.strings.getLinesInText(source.contents, _.line, 1)) {
-            line_text = allocator.dupe(u8, lines.buffer[0])?;
+            const trimmed = bun.strings.trim(lines.buffer[0], "\r\n");
+            line_text = unsafe { allocator.dupe(u8, trimmed)? };
         }
         return logger.Location{
             file: source.path.text,
@@ -256,6 +258,7 @@ pub enum ParserError {
         expected: []const u8,
         received: []const u8,
     },
+    input_too_large,
 
     pub fn format(_: @This(), writer: *std.Io.Writer)! {
         return switch (_) {
@@ -276,6 +279,7 @@ pub enum ParserError {
             .unexpected_token => |token| writer.print("Unexpected token: {f}", .{token}),
             .maximum_nesting_depth => writer.writeAll("Maximum CSS nesting depth exceeded"),
             .unexpected_value => |v| writer.print("Expected {s}, received {s}", .{ v.expected, v.received }),
+            .input_too_large => writer.writeAll("CSS file is too large to parse (2 GiB maximum)"),
         };
     }
 }

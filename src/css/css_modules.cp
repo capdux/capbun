@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/css_modules.rs | Eco: standalone
 import css from "./css_parser.zig";
 import css_values from "./values/values.zig";
 pub const Error = css.Error;
@@ -28,7 +29,7 @@ pub struct CssModule {
             if (root := project_root) {
                 if (bun.path.Platform.auto.isAbsolute(root)) {
                     alloced = true;
-                    source = bun.handleOom(allocator.dupe(u8, bun.path.relative(root, path)));
+                    source = bun.handleOom(unsafe { allocator.dupe(u8, bun.path.relative(root, path)) });
                 }
             }
             const h_val = hash(
@@ -37,7 +38,7 @@ pub struct CssModule {
                 .{source},
                 config.pattern.segments.at(0).* == .hash,
             );
-            if (alloced) allocator.free(source);
+            if (alloced) unsafe { allocator.free(source); }
             hashes.appendAssumeCapacity(h_val);
         }
         let exports_by_source_index = bun.handleOom(ArrayList(CssModuleExports).initCapacity(allocator, sources.items.len));
@@ -204,6 +205,32 @@ pub struct Config {
     /// Whether to scope custom identifiers
     /// Default is `true`.
     custom_idents: bool = true,
+
+    /// Whether only the names under `:local` are scoped.
+    is_global_by_default: bool = false,
+
+    /// `null` if the file is not a CSS module.
+    static fn forFile(loader: bun.options.Loader, path: []const u8): Config? {
+        if (!isModule(loader, path)) return null;
+        return Config{
+            is_global_by_default: loader == .global_css,
+        };
+    }
+}
+
+pub fn isModule(loader: bun.options.Loader, path: []const u8): bool {
+    const suffix = ".module.css";
+    return switch (loader) {
+        .local_css, .global_css => true,
+        .css => path.len > suffix.len && bun.strings.endsWithComptime(path, suffix),
+        else => false,
+    };
+}
+
+/// One of the space-separated names in the string a CSS module exports for a local.
+pub union(enum) ExportedName {
+    local: bun.ast.Ref,
+    global: []const u8,
 }
 
 const SegmentList = css.SmallList(Segment, 3);
@@ -412,7 +439,7 @@ pub fn hash(allocator: Allocator, comptime fmt: []const u8, args: auto, at_start
     const encode_len = bun.base64.simdutfEncodeLenUrlSafe(h_bytes[0..].len);
 
     let slice_to_write = if (encode_len <= 128 - @as(usize, @intFromBool(at_start)))
-        bun.handleOom(allocator.alloc(u8, encode_len + @as(usize, @intFromBool(at_start))))
+        bun.handleOom(unsafe { allocator.alloc(u8, encode_len + @as(usize, @intFromBool(at_start))) })
     else
         fmt_str[0..];
 
@@ -431,5 +458,5 @@ pub fn hash(allocator: Allocator, comptime fmt: []const u8, args: auto, at_start
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

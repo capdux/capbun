@@ -84,6 +84,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const bun = @import("bun");
 pub const DataMod = @import("../../../sql/shared/Data.zig");
 pub const int_types = @import("../../../sql/postgres/types/int_types.zig");
+pub const pg_types = @import("../../../sql/postgres/PostgresTypes.zig");
 pub const datetime_text = @import("../../shared/datetime_text.zig");
 pub fn DerefGuard(comptime T: type) type {
     return struct {
@@ -117,21 +118,74 @@ pub fn __cp_deinit(self: *@This()) void {
 
 const Data = DataMod.Data;
 const short = int_types.short;
+const Tag = pg_types.Tag;
 const jsc = bun.jsc;
 const JSValue = jsc.JSValue;
 pub const to = 1184;
 pub const from: [3]short = .{ (if (@typeInfo(short) == .@"enum" and (@typeInfo(@TypeOf(1082)) == .int or @typeInfo(@TypeOf(1082)) == .comptime_int)) @as(short, @enumFromInt(1082)) else @as(short, 1082)), (if (@typeInfo(short) == .@"enum" and (@typeInfo(@TypeOf(1114)) == .int or @typeInfo(@TypeOf(1114)) == .comptime_int)) @as(short, @enumFromInt(1114)) else @as(short, 1114)), (if (@typeInfo(short) == .@"enum" and (@typeInfo(@TypeOf(1184)) == .int or @typeInfo(@TypeOf(1184)) == .comptime_int)) @as(short, @enumFromInt(1184)) else @as(short, 1184)) };
-const POSTGRES_EPOCH_DATE = 946684800000;
+const POSTGRES_EPOCH_DATE: i64 = 946684800000;
+const US_PER_MS: i64 = 1000;
 
-pub fn fromBinary(bytes: []const u8) f64 {
-        const microseconds = std.mem.readInt(i64, bytes[0..8], .big);
+pub fn fromBinaryFixed(bytes: [8]u8) f64 {
+        const microseconds = std.mem.readInt(i64, (&bytes), .big);
         if ((microseconds == std.math.maxInt(i64))) {
             return std.math.inf(f64);
         }
         if ((microseconds == std.math.minInt(i64))) {
             return (0.0 - std.math.inf(f64));
         }
-        return @floatFromInt((@divFloor(microseconds, std.time.us_per_ms) + POSTGRES_EPOCH_DATE));
+        return @floatFromInt((@divFloor(microseconds, US_PER_MS) + POSTGRES_EPOCH_DATE));
+}
+
+pub fn fromBinary(bytes: []const u8) f64 {
+        return fromBinaryFixed((bytes[0..8]).*);
+}
+
+pub fn toBinary(date: JSValue) ?i64 {
+        const unix_ms = date.getUnixTimestamp();
+        if ((std.math.isNan(unix_ms) or std.math.isInf(unix_ms))) {
+            return null;
+        }
+        const min_ms: f64 = (-9223372036854776.0 + cp_cast_float(f64, POSTGRES_EPOCH_DATE));
+        const max_ms: f64 = (9223372036854776.0 + cp_cast_float(f64, POSTGRES_EPOCH_DATE));
+        if (((unix_ms < min_ms) or (unix_ms > max_ms))) {
+            return null;
+        }
+        const unix_i64: i64 = @intFromFloat(unix_ms);
+        const us: i128 = (((if (comptime @typeInfo(@TypeOf(unix_i64)) == .@"enum") cp_cast_int(i128, @intFromEnum(unix_i64)) else if (comptime @typeInfo(@TypeOf(unix_i64)) == .pointer and @typeInfo(@TypeOf(unix_i64)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(unix_i64)) else cp_cast_int(i128, unix_i64)) - (if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .@"enum") cp_cast_int(i128, @intFromEnum(POSTGRES_EPOCH_DATE)) else if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .pointer and @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(POSTGRES_EPOCH_DATE)) else cp_cast_int(i128, POSTGRES_EPOCH_DATE))) * (if (comptime @typeInfo(@TypeOf(US_PER_MS)) == .@"enum") cp_cast_int(i128, @intFromEnum(US_PER_MS)) else if (comptime @typeInfo(@TypeOf(US_PER_MS)) == .pointer and @typeInfo(@TypeOf(US_PER_MS)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(US_PER_MS)) else cp_cast_int(i128, US_PER_MS)));
+        if (((us < std.math.minInt(i64)) or (us > std.math.maxInt(i64)))) {
+            return null;
+        }
+        return @intCast(us);
+}
+
+pub fn writeText(out: *std.array_list.Managed(u8), globalObject: *jsc.JSGlobalObject, date: JSValue, tag: Tag) !void {
+        var buf: [64]u8 = undefined;
+        _ = &buf;
+        const unix_ms = date.getUnixTimestamp();
+        if ((std.math.isNan(unix_ms) or std.math.isInf(unix_ms))) {
+            _ = try out.appendSlice("Invalid Date");
+            return;
+        }
+        const iso_ro = date.toISOString(globalObject, (&buf));
+        const len = iso_ro.len;
+        if ((len == 0)) {
+            _ = try out.appendSlice("Invalid Date");
+            return;
+        }
+        if (((tag == .json) or (tag == .jsonb))) {
+            _ = try out.append(34);
+            _ = try out.appendSlice(buf[0..len]);
+            _ = try out.append(34);
+            return;
+        }
+        if (((tag == .time) or (tag == .timetz))) {
+            if (std.mem.indexOfScalar(u8, buf[0..len], 84)) |t| {
+                _ = &t;
+                buf[cp_cast_int(usize, t)] = 32;
+            }
+        }
+        _ = try out.appendSlice(buf[0..len]);
 }
 
 pub fn timestamptzTextToMsUTC(globalObject: *jsc.JSGlobalObject, bytes: []const u8) ?f64 {
@@ -153,8 +207,8 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) bun.JSError!i64
                 if (value.isString()) {
                     var str = (blk_catch_1: { break :blk_catch_1 ((value.toBunString(globalObject)) catch |__ce_1| { _ = &__ce_1; @panic("unreachable"); }); });
                     _ = &str;
-                    var _str_guard = (blk: {
-                    break :blk DerefGuard(@TypeOf(str)){ .ptr = (&str) };
+                    var _str_guard = (blk_u_0: {
+                    break :blk_u_0 DerefGuard(@TypeOf(str)){ .ptr = (&str) };
 
 });
                     _ = &_str_guard;
@@ -175,7 +229,7 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) bun.JSError!i64
             return globalObject.throwInvalidArguments("Date out of range", .{});
         }
         const unix_timestamp: i64 = @intFromFloat(double_value);
-        const us: i128 = (((if (comptime @typeInfo(@TypeOf(unix_timestamp)) == .@"enum") cp_cast_int(i128, @intFromEnum(unix_timestamp)) else if (comptime @typeInfo(@TypeOf(unix_timestamp)) == .pointer and @typeInfo(@TypeOf(unix_timestamp)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(unix_timestamp)) else cp_cast_int(i128, unix_timestamp)) - (if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .@"enum") cp_cast_int(i128, @intFromEnum(POSTGRES_EPOCH_DATE)) else if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .pointer and @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(POSTGRES_EPOCH_DATE)) else cp_cast_int(i128, POSTGRES_EPOCH_DATE))) * (if (comptime @typeInfo(@TypeOf(std.time.us_per_ms)) == .@"enum") cp_cast_int(i128, @intFromEnum(std.time.us_per_ms)) else if (comptime @typeInfo(@TypeOf(std.time.us_per_ms)) == .pointer and @typeInfo(@TypeOf(std.time.us_per_ms)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(std.time.us_per_ms)) else cp_cast_int(i128, std.time.us_per_ms)));
+        const us: i128 = (((if (comptime @typeInfo(@TypeOf(unix_timestamp)) == .@"enum") cp_cast_int(i128, @intFromEnum(unix_timestamp)) else if (comptime @typeInfo(@TypeOf(unix_timestamp)) == .pointer and @typeInfo(@TypeOf(unix_timestamp)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(unix_timestamp)) else cp_cast_int(i128, unix_timestamp)) - (if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .@"enum") cp_cast_int(i128, @intFromEnum(POSTGRES_EPOCH_DATE)) else if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .pointer and @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(POSTGRES_EPOCH_DATE)) else cp_cast_int(i128, POSTGRES_EPOCH_DATE))) * (if (comptime @typeInfo(@TypeOf(US_PER_MS)) == .@"enum") cp_cast_int(i128, @intFromEnum(US_PER_MS)) else if (comptime @typeInfo(@TypeOf(US_PER_MS)) == .pointer and @typeInfo(@TypeOf(US_PER_MS)).pointer.size != .slice) cp_cast_int(i128, @intFromPtr(US_PER_MS)) else cp_cast_int(i128, US_PER_MS)));
         if (((us < std.math.minInt(i64)) or (us > std.math.maxInt(i64)))) {
             return globalObject.throwInvalidArguments("Date out of range", .{});
         }
@@ -184,11 +238,11 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) bun.JSError!i64
 
 pub fn toJS(globalObject: *jsc.JSGlobalObject, value: anytype) JSValue {
         if (@TypeOf(value) == i64) {
-const ms = (@divFloor(value, std.time.us_per_ms) + POSTGRES_EPOCH_DATE);
+const ms = (@divFloor(value, US_PER_MS) + POSTGRES_EPOCH_DATE);
         return JSValue.fromDateNumber(globalObject, @floatFromInt(ms));
 } else if (@TypeOf(value) == *Data) {
-var _val_guard = (blk: {
-        break :blk DeinitGuard(Data){ .ptr = value };
+var _val_guard = (blk_u_1: {
+        break :blk_u_1 DeinitGuard(Data){ .ptr = value };
 
 });
         _ = &_val_guard;

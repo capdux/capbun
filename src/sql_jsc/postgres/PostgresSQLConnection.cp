@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/postgres/PostgresSQLConnection.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import DataCell from "./DataCell.zig";
@@ -347,7 +348,7 @@ pub struct ConditionalDeinitGuard<T> {
 pub struct FreeGuard<T> {
     slice: T,
     ~init() {
-        bun.default_allocator.free(_.slice);
+        bun.free(_.slice);
     }
 }
 
@@ -356,7 +357,7 @@ pub struct ConditionalFreeGuard<T> {
     active: bool = true,
     ~init() {
         if (_.active) {
-            bun.default_allocator.free(_.slice);
+            bun.free(_.slice);
         }
     }
 }
@@ -364,7 +365,7 @@ pub struct ConditionalFreeGuard<T> {
 pub struct ZFreeGuard<T> {
     slice: T,
     ~init() {
-        bun.z_allocator.free(_.slice);
+        bun.freeSensitive(bun.z_allocator, _.slice);
     }
 }
 
@@ -474,7 +475,7 @@ pub struct DataCellsGuard<P, C> {
             for (cell_idx of 0.._.putter.count) {
                 _.cells[cell_idx].deinit();
             }
-            if (_.free_cells) bun.default_allocator.free(_.cells);
+            if (_.free_cells) bun.free(_.cells);
         }
     }
 }
@@ -1400,19 +1401,19 @@ pub enum ChannelBinding: u8 {
         const options_buf: []u8 = b.allocatedSlice();
 
         if (username.len > 0 && std.mem.indexOfScalar(u8, username, 0) != null) {
-            bun.default_allocator.free(options_buf);
+            bun.free(options_buf);
             return globalObject.throwInvalidArguments("username must not contain null bytes", .{});
         }
         if (password.len > 0 && std.mem.indexOfScalar(u8, password, 0) != null) {
-            bun.default_allocator.free(options_buf);
+            bun.free(options_buf);
             return globalObject.throwInvalidArguments("password must not contain null bytes", .{});
         }
         if (database.len > 0 && std.mem.indexOfScalar(u8, database, 0) != null) {
-            bun.default_allocator.free(options_buf);
+            bun.free(options_buf);
             return globalObject.throwInvalidArguments("database must not contain null bytes", .{});
         }
         if (path.len > 0 && std.mem.indexOfScalar(u8, path, 0) != null) {
-            bun.default_allocator.free(options_buf);
+            bun.free(options_buf);
             return globalObject.throwInvalidArguments("path must not contain null bytes", .{});
         }
 
@@ -1428,39 +1429,35 @@ pub enum ChannelBinding: u8 {
         else
             jsc.Strong.Optional.empty;
 
-        let ptr: *PostgresSQLConnection = bun.default_allocator.create(PostgresSQLConnection)?;
-
-        unsafe {
-            ptr.* = PostgresSQLConnection{
-                globalObject: globalObject,
-                vm: vm,
-                database: database,
-                user: username,
-                password: password,
-                scram_password: scram_password,
-                path: path,
-                options: options,
-                options_buf: options_buf,
-                socket: Socket{ SocketTCP: { socket: .detached } },
-                requests: PostgresRequest.Queue.init(bun.default_allocator),
-                statements: PreparedStatementsMap{},
-                tls_config: tls_config,
-                secure: secure,
-                ssl_mode: ssl_mode,
-                channel_binding: channel_binding,
-                tls_status: if (ssl_mode != .disable) .pending else .none,
-                idle_timeout_interval_ms: @intCast(idle_timeout),
-                connection_timeout_ms: @intCast(connection_timeout),
-                max_lifetime_interval_ms: @intCast(max_lifetime),
-                flags: {
-                    use_unnamed_prepared_statements: use_unnamed_prepared_statements,
-                },
-                column_transform: column_transform,
-                check_server_identity: check_server_identity,
-                hostname: saved_hostname,
-                port: @intCast(port),
-            };
-        }
+        let ptr = bun.new(PostgresSQLConnection, {
+            globalObject: globalObject,
+            vm: vm,
+            database: database,
+            user: username,
+            password: password,
+            scram_password: scram_password,
+            path: path,
+            options: options,
+            options_buf: options_buf,
+            socket: Socket{ SocketTCP: { socket: .detached } },
+            requests: PostgresRequest.Queue.init(bun.default_allocator),
+            statements: PreparedStatementsMap{},
+            tls_config: tls_config,
+            secure: secure,
+            ssl_mode: ssl_mode,
+            channel_binding: channel_binding,
+            tls_status: if (ssl_mode != .disable) .pending else .none,
+            idle_timeout_interval_ms: @intCast(idle_timeout),
+            connection_timeout_ms: @intCast(connection_timeout),
+            max_lifetime_interval_ms: @intCast(max_lifetime),
+            flags: {
+                use_unnamed_prepared_statements: use_unnamed_prepared_statements,
+            },
+            column_transform: column_transform,
+            check_server_identity: check_server_identity,
+            hostname: saved_hostname,
+            port: @intCast(port),
+        });
         check_server_identity = .empty;
         _tls_guard.active = false;
         secure = null;
@@ -1479,7 +1476,7 @@ pub enum ChannelBinding: u8 {
             ptr.socket = { SocketTCP: result catch e => {
                 if (path.len > 0) {
                     const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{path}));
-                    defer bun.default_allocator.free(msg);
+                    defer bun.free(msg);
                     ptr.deinit();
                     const pg_err = createPostgresError(globalObject, msg, .{ code: "ERR_POSTGRES_CONNECTION_REFUSED" }) catch err_val => globalObject.takeError(err_val);
                     return globalObject.throwValue(pg_err);
@@ -1548,6 +1545,18 @@ pub enum ChannelBinding: u8 {
         }
     }
 
+    pub fn isClosed(): bool {
+        return _.status == .failed || _.status == .disconnected;
+    }
+
+    pub fn namesStatements(): bool {
+        return !_.flags.use_unnamed_prepared_statements;
+    }
+
+    pub fn isReady(): bool {
+        return _.status == .connected && _.flags.is_ready_for_query;
+    }
+
     pub fn deinit(*_)  {
         _.disconnect();
         _.stopTimers();
@@ -1571,7 +1580,7 @@ pub enum ChannelBinding: u8 {
             _.cancel_group.deinit();
         }
         if (s := _.secure) bun.BoringSSL.c.SSL_CTX_free(s);
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
     }
 
     fn cleanUpRequests(*_, js_reason: jsc.JSValue?)  {
@@ -2148,7 +2157,9 @@ pub enum ChannelBinding: u8 {
                 let free_cells = false;
 
                 if (statement.fields.len >= jsc.JSObject.maxInlineCapacity()) {
-                    cells = bun.default_allocator.alloc(DataCell.SQLDataCell, statement.fields.len)?;
+                    let dyn_cells = std.array_list.Managed(DataCell.SQLDataCell).init(bun.default_allocator);
+                    dyn_cells.resize(statement.fields.len)?;
+                    cells = dyn_cells.toOwnedSlice()?;
                     free_cells = true;
                 }
                 const _putter_ptr = unsafe { &putter };
@@ -2287,33 +2298,27 @@ pub enum ChannelBinding: u8 {
                                     let query_str = request.query.toUTF8(bun.default_allocator);
                                     defer query_str.deinit();
                                     if (new_sig := Signature.generate(_.globalObject, query_str.slice(), binding_value, columns_value, _.prepared_statement_id, false) catch brk: { * = _.globalObject.tryTakeException(); break :brk null; }) {
-                                        if (new_stmt := bun.default_allocator.create(PostgresSQLStatement) catch null) {
-                                            const sig_hash = bun.hash(new_sig.name);
-                                            if (entry := _.statements.getOrPut(bun.default_allocator, sig_hash) catch null) {
-                                                _.prepared_statement_id += 1;
-                                                unsafe {
-                                                    new_stmt.* = PostgresSQLStatement{
-                                                        signature: new_sig,
-                                                        ref_count: .initExactRefs(2),
-                                                        status: .pending,
-                                                    };
-                                                    entry.value_ptr.* = new_stmt;
-                                                }
-                                                if (old_stmt := request.statement) old_stmt.deref();
-                                                request.statement = new_stmt;
-                                                if (*pe := request.pending_error) {
-                                                    pe.deinit();
-                                                    request.pending_error = null;
-                                                }
-                                                request.status = .pending;
-                                                request.flags.retried = true;
-                                                request.flags.pipelined = false;
-                                                request.flags.can_retry_stale = false;
-                                            } else {
-                                                bun.default_allocator.destroy(new_stmt);
-                                                let sig_mut = new_sig;
-                                                sig_mut.deinit();
+                                        const sig_hash = bun.hash(new_sig.name);
+                                        if (entry := _.statements.getOrPut(bun.default_allocator, sig_hash) catch null) {
+                                            _.prepared_statement_id += 1;
+                                            let new_stmt = bun.new(PostgresSQLStatement, {
+                                                signature: new_sig,
+                                                ref_count: .initExactRefs(2),
+                                                status: .pending,
+                                            });
+                                            unsafe {
+                                                entry.value_ptr.* = new_stmt;
                                             }
+                                            if (old_stmt := request.statement) old_stmt.deref();
+                                            request.statement = new_stmt;
+                                            if (*pe := request.pending_error) {
+                                                pe.deinit();
+                                                request.pending_error = null;
+                                            }
+                                            request.status = .pending;
+                                            request.flags.retried = true;
+                                            request.flags.pipelined = false;
+                                            request.flags.can_retry_stale = false;
                                         } else {
                                             let sig_mut = new_sig;
                                             sig_mut.deinit();
@@ -2430,7 +2435,7 @@ pub enum ChannelBinding: u8 {
                 if (statement_opt == null) return error.ExpectedStatement;
                 let statement = statement_opt.?;
                 if (statement.parameters.len > 0) {
-                    bun.default_allocator.free(statement.parameters);
+                    bun.free(statement.parameters);
                 }
                 statement.parameters = description.parameters;
                 _params_guard.active = false;
@@ -2483,7 +2488,7 @@ pub enum ChannelBinding: u8 {
                     for (field_idx of 0..statement.fields.len) {
                         statement.fields[field_idx].deinit();
                     }
-                    bun.default_allocator.free(statement.fields);
+                    bun.free(statement.fields);
                 }
                 statement.cached_structure.deinit();
                 statement.cached_structure = .{};
@@ -3133,14 +3138,11 @@ pub struct PostgresCancelConnection {
             conn.cancel_group.vtable = uws.vtable.make(CancelSocketHandler);
         }
 
-        const cancel_ptr = bun.default_allocator.create(PostgresCancelConnection) catch return;
-        unsafe {
-            cancel_ptr.* = PostgresCancelConnection{
-                connection: conn,
-                pid: conn.backend_key_data.process_id,
-                secret: conn.backend_key_data.secret_key,
-            };
-        }
+        const cancel_ptr = bun.new(PostgresCancelConnection, {
+            connection: conn,
+            pid: conn.backend_key_data.process_id,
+            secret: conn.backend_key_data.secret_key,
+        });
         conn.ref();
         conn.cancel_in_flight = true;
 
@@ -3373,7 +3375,7 @@ pub struct PostgresCancelConnection {
         }
         if (conn.pending_cancels > 0 && !conn.vm.isShuttingDown() && conn.status == .connected && conn.hasAwaitingCancelledQuery()) {
             conn.pending_cancels -= 1;
-            bun.default_allocator.destroy(_);
+            bun.destroy(_);
             PostgresCancelConnection.start(conn);
             conn.deref();
             return;
@@ -3392,7 +3394,7 @@ pub struct PostgresCancelConnection {
                     }
                     if (!has_later) {
                         head.flags.needs_cancel_when_head = false;
-                        bun.default_allocator.destroy(_);
+                        bun.destroy(_);
                         PostgresCancelConnection.start(conn);
                         conn.deref();
                         return;
@@ -3406,7 +3408,7 @@ pub struct PostgresCancelConnection {
             conn.updateRef();
         }
         conn.deref();
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
     }
 }
 

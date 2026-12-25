@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/declaration.rs | Eco: standalone
 import css from "./css_parser.zig";
 pub const Error = css.Error;
 const Printer = css.Printer;
@@ -77,6 +78,12 @@ fn _minifyHandle(
         const handled = hndlr.handleProperty(prop, ctx);
 
         if (!handled) {
+            if (prop.* == .all) {
+                hndlr.finalize(ctx);
+                if (prop.all != .@"revert-layer") {
+                    ctx.removeLogicalRules();
+                }
+            }
             bun.handleOom(hndlr.decls.append(ctx.allocator, prop.*));
             // replacing with a property which does not require allocation
             // to "delete"
@@ -134,6 +141,13 @@ pub struct DeclarationBlock {
 
     fn len(): usize {
         return _.declarations.items.len + _.important_declarations.items.len;
+    }
+
+    fn append(*_, allocator: Allocator, other: *DeclarationBlock) {
+        bun.handleOom(_.declarations.appendSlice(allocator, other.declarations.items));
+        bun.handleOom(_.important_declarations.appendSlice(allocator, other.important_declarations.items));
+        other.declarations.clearRetainingCapacity();
+        other.important_declarations.clearRetainingCapacity();
     }
 
     fn toCss(dest: *Printer)!PrintErr {
@@ -198,6 +212,8 @@ pub struct DeclarationBlock {
         _minifyHandle(_, context, handler, "declarations", false);
 
         handler.finalize(context);
+        // A flush stages rules too.
+        context.is_important = true;
         important_handler.finalize(context);
         let _guard_old_import = DeinitWithAllocGuard<DeclarationList>{ val: _.important_declarations, allocator: context.allocator };
         * = &_guard_old_import;
@@ -224,7 +240,8 @@ pub struct DeclarationBlock {
     }
 
     fn deepClone(allocator: std.mem.Allocator): This {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -337,7 +354,7 @@ pub fn parse_declaration_impl(
         .err => |e| return { err: e },
         .result => |v| v,
     };
-    const important = input.tryParse(struct {
+    const important = !input.isExhausted() && input.tryParse(struct {
         pub static fn parsefn(i: *css.Parser): Result(void) {
             if (e := i.expectDelim('!').asErr()) return { err: e };
             return i.expectIdentMatching("important");
@@ -364,7 +381,7 @@ pub fn parse_declaration_impl(
                 .disallow_not_single_class => |info| {
                     const err_data: [1]bun.logger.Data = [
                         bun.logger.Data{
-                            text: bun.handleOom(options.allocator.dupe(u8, "The parent selector is not a single class selector because of the syntax here:")),
+                            text: bun.handleOom(unsafe { options.allocator.dupe(u8, "The parent selector is not a single class selector because of the syntax here:") }),
                             location: info.toLoggerLocation(options.filename),
                         },
                     ];
@@ -373,10 +390,12 @@ pub fn parse_declaration_impl(
                         {},
                         source_location.line,
                         source_location.column,
-                        options.allocator.dupe(
-                            bun.logger.Data,
-                            &err_data,
-                        ) catch e => bun.handleOom(e),
+                        unsafe {
+                            options.allocator.dupe(
+                                bun.logger.Data,
+                                &err_data,
+                            )
+                        } catch e => bun.handleOom(e),
                     );
                 },
             }
@@ -467,5 +486,5 @@ pub struct DeclarationHandler {
 import bun from "bun";
 const logger = bun.logger;
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

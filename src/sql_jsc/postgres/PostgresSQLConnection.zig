@@ -33,7 +33,8 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 comptime {
     _ = @export((&jscall), .{ .name = "PostgresSQLConnection__createInstance" });
 
@@ -43,29 +44,44 @@ fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
@@ -75,7 +91,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const DataCell = @import("./DataCell.zig");
@@ -124,8 +140,8 @@ pub const DataRowDecodeContext = struct {
     cell_failed: bool = false,
 
 pub fn put(self: *DataRowDecodeContext, index: u32, bytes: ?*Data) AnyPostgresError!bool {
-            return (blk_catch_0: { break :blk_catch_0 (((blk: {
-            break :blk self.putter.put(index, bytes);
+            return (blk_catch_0: { break :blk_catch_0 (((blk_u_0: {
+            break :blk_u_0 self.putter.put(index, bytes);
 
 })) catch |e| { _ = &e; self.cell_failed = true;
             return e; }); });
@@ -191,12 +207,12 @@ pub fn skip(self: Reader, count: usize) void {
     }
 
 pub fn ensureCapacity(self: Reader, count: usize) bool {
-            return (((if (comptime @typeInfo(@TypeOf(self.connection.read_buffer.head)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.connection.read_buffer.head)) else cp_cast_int(usize, self.connection.read_buffer.head)) + count) <= (if (comptime @typeInfo(@TypeOf(self.connection.read_buffer.byte_list.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.connection.read_buffer.byte_list.len)) else cp_cast_int(usize, self.connection.read_buffer.byte_list.len)));
+            return (((if (comptime @typeInfo(@TypeOf(self.connection.read_buffer.head)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.connection.read_buffer.head)) else if (comptime @typeInfo(@TypeOf(self.connection.read_buffer.head)) == .pointer and @typeInfo(@TypeOf(self.connection.read_buffer.head)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.connection.read_buffer.head)) else cp_cast_int(usize, self.connection.read_buffer.head)) + count) <= (if (comptime @typeInfo(@TypeOf(self.connection.read_buffer.byte_list.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.connection.read_buffer.byte_list.len)) else if (comptime @typeInfo(@TypeOf(self.connection.read_buffer.byte_list.len)) == .pointer and @typeInfo(@TypeOf(self.connection.read_buffer.byte_list.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.connection.read_buffer.byte_list.len)) else cp_cast_int(usize, self.connection.read_buffer.byte_list.len)));
     }
 
 pub fn read(self: Reader, count: usize) AnyPostgresError!Data {
             const remaining = self.connection.read_buffer.remaining();
-            if (((if (comptime @typeInfo(@TypeOf(remaining.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(remaining.len)) else cp_cast_int(usize, remaining.len)) < count)) {
+            if (((if (comptime @typeInfo(@TypeOf(remaining.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(remaining.len)) else if (comptime @typeInfo(@TypeOf(remaining.len)) == .pointer and @typeInfo(@TypeOf(remaining.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(remaining.len)) else cp_cast_int(usize, remaining.len)) < count)) {
                 return error.ShortRead;
             }
             _ = self.skip(count);
@@ -310,7 +326,7 @@ pub fn onHandshake_(conn: *PostgresSQLConnection, _: anytype, success: i32, ssl_
     }
 
 pub fn onSSLError(conn: *PostgresSQLConnection, _: [*:0]const u8, message: [*:0]const u8) void {
-            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .pointer and @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
             _ = conn.failWithJSValue(sys_err.toErrorInstance(conn.globalObject));
     }
 
@@ -419,7 +435,7 @@ pub fn FreeGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = bun.default_allocator.free(self.slice);
+                _ = bun.free(self.slice);
         }
     };
 }
@@ -434,7 +450,7 @@ pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
                 if (self.active) {
-                    _ = bun.default_allocator.free(self.slice);
+                    _ = bun.free(self.slice);
                 }
         }
     };
@@ -448,7 +464,7 @@ pub fn ZFreeGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = bun.z_allocator.free(self.slice);
+                _ = bun.freeSensitive(bun.z_allocator, self.slice);
         }
     };
 }
@@ -610,13 +626,13 @@ pub fn __cp_deinit(self: *@This()) void {
                     {
                         var cell_idx: i32 = 0;
                         _ = &cell_idx;
-                        const __end_0 = self.putter.count;
-                        while (cell_idx < __end_0) : (cell_idx += 1) {
+                        const __end_1 = self.putter.count;
+                        while (cell_idx < __end_1) : (cell_idx += 1) {
                             _ = self.cells[@as(usize, @intCast(cell_idx))].deinit();
                         }
                     }
                     if (self.free_cells) {
-                        _ = bun.default_allocator.free(self.cells);
+                        _ = bun.free(self.cells);
                     }
                 }
         }
@@ -836,8 +852,8 @@ pub fn setupTLS(self: *PostgresSQLConnection) void {
             (new_socket.ext(*PostgresSQLConnection)).* = self;
         }
         if ((((self.ssl_mode == .verify_ca) or (self.ssl_mode == .verify_full)) and (self.tls_config.reject_unauthorized != 0))) {
-            const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-            break :blk @ptrCast(new_socket.getNativeHandle());
+            const ssl_ptr: *BoringSSL.c.SSL = (blk_u_2: {
+            break :blk_u_2 @ptrCast(new_socket.getNativeHandle());
 
 });
             _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
@@ -881,13 +897,13 @@ pub fn onConnectionTimeout(self: *PostgresSQLConnection) void {
         }
         switch (self.status) {
 .connected => {
-_ = self.failFmt("ERR_POSTGRES_IDLE_TIMEOUT", "Idle timeout reached after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.idle_timeout_interval_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.idle_timeout_interval_ms)) else cp_cast_int(u64, self.idle_timeout_interval_ms)) * std.time.ns_per_ms)) });
+_ = self.failFmt("ERR_POSTGRES_IDLE_TIMEOUT", "Idle timeout reached after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.idle_timeout_interval_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.idle_timeout_interval_ms)) else if (comptime @typeInfo(@TypeOf(self.idle_timeout_interval_ms)) == .pointer and @typeInfo(@TypeOf(self.idle_timeout_interval_ms)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.idle_timeout_interval_ms)) else cp_cast_int(u64, self.idle_timeout_interval_ms)) * std.time.ns_per_ms)) });
 },
 .sent_startup_message => {
-_ = self.failFmt("ERR_POSTGRES_CONNECTION_TIMEOUT", "Connection timeout after {f} (sent startup message, but never received response)", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.connection_timeout_ms)) else cp_cast_int(u64, self.connection_timeout_ms)) * std.time.ns_per_ms)) });
+_ = self.failFmt("ERR_POSTGRES_CONNECTION_TIMEOUT", "Connection timeout after {f} (sent startup message, but never received response)", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.connection_timeout_ms)) else if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .pointer and @typeInfo(@TypeOf(self.connection_timeout_ms)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.connection_timeout_ms)) else cp_cast_int(u64, self.connection_timeout_ms)) * std.time.ns_per_ms)) });
 },
 else => {
-_ = self.failFmt("ERR_POSTGRES_CONNECTION_TIMEOUT", "Connection timeout after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.connection_timeout_ms)) else cp_cast_int(u64, self.connection_timeout_ms)) * std.time.ns_per_ms)) });
+_ = self.failFmt("ERR_POSTGRES_CONNECTION_TIMEOUT", "Connection timeout after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.connection_timeout_ms)) else if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .pointer and @typeInfo(@TypeOf(self.connection_timeout_ms)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.connection_timeout_ms)) else cp_cast_int(u64, self.connection_timeout_ms)) * std.time.ns_per_ms)) });
 },
 }
 }
@@ -898,7 +914,7 @@ pub fn onMaxLifetimeTimeout(self: *PostgresSQLConnection) void {
         if ((self.status == .failed)) {
             return;
         }
-        _ = self.failFmt("ERR_POSTGRES_LIFETIME_TIMEOUT", "Max lifetime timeout reached after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.max_lifetime_interval_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.max_lifetime_interval_ms)) else cp_cast_int(u64, self.max_lifetime_interval_ms)) * std.time.ns_per_ms)) });
+        _ = self.failFmt("ERR_POSTGRES_LIFETIME_TIMEOUT", "Max lifetime timeout reached after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.max_lifetime_interval_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.max_lifetime_interval_ms)) else if (comptime @typeInfo(@TypeOf(self.max_lifetime_interval_ms)) == .pointer and @typeInfo(@TypeOf(self.max_lifetime_interval_ms)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.max_lifetime_interval_ms)) else cp_cast_int(u64, self.max_lifetime_interval_ms)) * std.time.ns_per_ms)) });
 }
 
 pub fn start(self: *PostgresSQLConnection) void {
@@ -913,10 +929,10 @@ pub fn hasPendingActivity(self: *PostgresSQLConnection) bool {
 }
 
 pub fn updateHasPendingActivity(self: *PostgresSQLConnection) void {
-        const a = (if (comptime @typeInfo(@TypeOf(@intFromBool((self.requests.readableLength() > 0)))) == .@"enum") cp_cast_int(u32, @intFromEnum(@intFromBool((self.requests.readableLength() > 0)))) else cp_cast_int(u32, @intFromBool((self.requests.readableLength() > 0))));
+        const a = (if (comptime @typeInfo(@TypeOf(@intFromBool((self.requests.readableLength() > 0)))) == .@"enum") cp_cast_int(u32, @intFromEnum(@intFromBool((self.requests.readableLength() > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((self.requests.readableLength() > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((self.requests.readableLength() > 0)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@intFromBool((self.requests.readableLength() > 0)))) else cp_cast_int(u32, @intFromBool((self.requests.readableLength() > 0))));
         const b = (switch (self.status) {
-.disconnected, .failed => (if (comptime @typeInfo(@TypeOf(@intFromBool((!self.socket.isClosed())))) == .@"enum") cp_cast_int(u32, @intFromEnum(@intFromBool((!self.socket.isClosed())))) else cp_cast_int(u32, @intFromBool((!self.socket.isClosed())))),
-else => (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else cp_cast_int(u32, 1)),
+.disconnected, .failed => (if (comptime @typeInfo(@TypeOf(@intFromBool((!self.socket.isClosed())))) == .@"enum") cp_cast_int(u32, @intFromEnum(@intFromBool((!self.socket.isClosed())))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!self.socket.isClosed())))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!self.socket.isClosed())))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@intFromBool((!self.socket.isClosed())))) else cp_cast_int(u32, @intFromBool((!self.socket.isClosed())))),
+else => (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)),
 });
         _ = self.pending_activity_count.store((a + b), .release);
 }
@@ -1108,9 +1124,9 @@ pub fn startTLS(self: *PostgresSQLConnection, socket: uws.AnySocket) void {
         _ = debug("startTLS", .{});
         const offset = (switch (self.tls_status) {
 .message_sent => |count| count,
-else => (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else cp_cast_int(u8, 0)),
+else => (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)),
 });
-        const ssl_request: [8]u8 = .{ 0, 0, 0, 8, 4, 210, 22, 47 };
+        const ssl_request: [8]u8 = [8]u8{ 0, 0, 0, 8, 4, 210, 22, 47 };
         const written = socket.write(ssl_request[offset..]);
         if ((written > 0)) {
             self.tls_status = .{ .message_sent = (offset + @as(u8, @intCast(written))) };
@@ -1269,16 +1285,16 @@ if ((ssl_error.error_no != 0)) {
                     }
                     return;
                 }
-                const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-                break :blk @ptrCast(self.socket.getNativeHandle());
+                const ssl_ptr: *BoringSSL.c.SSL = (blk_u_3: {
+                break :blk_u_3 @ptrCast(self.socket.getNativeHandle());
 
 });
                 var verify_host: ?[]const u8 = null;
                 _ = &verify_host;
                 if (BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) |servername| {
                     _ = &servername;
-                    verify_host = (blk: {
-                    break :blk servername[0..bun.len(servername)];
+                    verify_host = (blk_u_4: {
+                    break :blk_u_4 servername[0..bun.len(servername)];
 
 });
                 } else {
@@ -1288,7 +1304,7 @@ if ((ssl_error.error_no != 0)) {
                     }
                 }
                 if (self.check_server_identity.has()) {
-                    const hostname = ((verify_host) orelse (""));
+                    const hostname = ((verify_host) orelse (@as([]const u8, "")));
                     if ((!self.verifyCheckServerIdentity(ssl_ptr, hostname))) {
                         return;
                     }
@@ -1497,12 +1513,12 @@ else => .disable,
                 return globalObject.throwValue(sock_err.toJS(globalObject));
             }
         }
-        const _secure_ptr = (blk: {
-        break :blk (&secure);
+        const _secure_ptr = (blk_u_5: {
+        break :blk_u_5 (&secure);
 
 });
-        const _tls_cfg_ptr = (blk: {
-        break :blk (&tls_config);
+        const _tls_cfg_ptr = (blk_u_6: {
+        break :blk_u_6 (&tls_config);
 
 });
         var _tls_guard = TLSConnectGuard(@TypeOf(_secure_ptr), @TypeOf(_tls_cfg_ptr)){ .secure = _secure_ptr, .tls_config = _tls_cfg_ptr };
@@ -1601,19 +1617,19 @@ else => .disable,
         }
         const options_buf: []u8 = b.allocatedSlice();
         if (((username.len > 0) and (std.mem.indexOfScalar(u8, username, 0) != null))) {
-            _ = bun.default_allocator.free(options_buf);
+            _ = bun.free(options_buf);
             return globalObject.throwInvalidArguments("username must not contain null bytes", .{});
         }
         if (((password.len > 0) and (std.mem.indexOfScalar(u8, password, 0) != null))) {
-            _ = bun.default_allocator.free(options_buf);
+            _ = bun.free(options_buf);
             return globalObject.throwInvalidArguments("password must not contain null bytes", .{});
         }
         if (((database.len > 0) and (std.mem.indexOfScalar(u8, database, 0) != null))) {
-            _ = bun.default_allocator.free(options_buf);
+            _ = bun.free(options_buf);
             return globalObject.throwInvalidArguments("database must not contain null bytes", .{});
         }
         if (((path.len > 0) and (std.mem.indexOfScalar(u8, path, 0) != null))) {
-            _ = bun.default_allocator.free(options_buf);
+            _ = bun.free(options_buf);
             return globalObject.throwInvalidArguments("path must not contain null bytes", .{});
         }
         const on_connect = arguments[9];
@@ -1624,11 +1640,8 @@ else => .disable,
         const use_unnamed_prepared_statements = arguments[14].asBoolean();
         const column_transform_val = (if ((arguments.len > 15)) arguments[15] else .js_undefined);
         const column_transform = (if (column_transform_val.isCallable()) jsc.Strong.Optional.create(column_transform_val, globalObject) else jsc.Strong.Optional.empty);
-        var ptr: *PostgresSQLConnection = try bun.default_allocator.create(PostgresSQLConnection);
+        var ptr = bun.new(PostgresSQLConnection, .{ .globalObject = globalObject, .vm = vm, .database = database, .user = username, .password = password, .scram_password = scram_password, .path = path, .options = options, .options_buf = options_buf, .socket = Socket{ .SocketTCP = .{ .socket = .detached } }, .requests = PostgresRequest.Queue.init(bun.default_allocator), .statements = PreparedStatementsMap{  }, .tls_config = tls_config, .secure = secure, .ssl_mode = ssl_mode, .channel_binding = channel_binding, .tls_status = (if ((ssl_mode != .disable)) .pending else .none), .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .flags = .{ .use_unnamed_prepared_statements = use_unnamed_prepared_statements }, .column_transform = column_transform, .check_server_identity = check_server_identity, .hostname = saved_hostname, .port = @intCast(port) });
         _ = &ptr;
-        {
-            ptr.* = PostgresSQLConnection{ .globalObject = globalObject, .vm = vm, .database = database, .user = username, .password = password, .scram_password = scram_password, .path = path, .options = options, .options_buf = options_buf, .socket = Socket{ .SocketTCP = .{ .socket = .detached } }, .requests = PostgresRequest.Queue.init(bun.default_allocator), .statements = PreparedStatementsMap{  }, .tls_config = tls_config, .secure = secure, .ssl_mode = ssl_mode, .channel_binding = channel_binding, .tls_status = (if ((ssl_mode != .disable)) .pending else .none), .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .flags = .{ .use_unnamed_prepared_statements = use_unnamed_prepared_statements }, .column_transform = column_transform, .check_server_identity = check_server_identity, .hostname = saved_hostname, .port = @intCast(port) };
-        }
         check_server_identity = .empty;
         _tls_guard.active = false;
         secure = null;
@@ -1644,7 +1657,7 @@ else => .disable,
             ptr.socket = .{ .SocketTCP = (blk_catch_21: { break :blk_catch_21 ((result) catch |e| { _ = &e; if ((path.len > 0)) {
                 const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
                 defer {
-                _ = bun.default_allocator.free(msg);
+                _ = bun.free(msg);
                 }
                 _ = ptr.deinit();
                 const pg_err = (blk_catch_22: { break :blk_catch_22 ((createPostgresError(globalObject, msg, .{ .code = "ERR_POSTGRES_CONNECTION_REFUSED" })) catch |err_val| { _ = &err_val; break :blk_catch_22 globalObject.takeError(err_val); }); });
@@ -1712,14 +1725,26 @@ pub fn stopTimers(self: *PostgresSQLConnection) void {
         }
 }
 
+pub fn isClosed(self: PostgresSQLConnection) bool {
+        return ((self.status == .failed) or (self.status == .disconnected));
+}
+
+pub fn namesStatements(self: PostgresSQLConnection) bool {
+        return (!self.flags.use_unnamed_prepared_statements);
+}
+
+pub fn isReady(self: PostgresSQLConnection) bool {
+        return ((self.status == .connected) and self.flags.is_ready_for_query);
+}
+
 pub fn deinit(self: *PostgresSQLConnection) void {
         _ = self.disconnect();
         _ = self.stopTimers();
         var iter = self.statements.valueIterator();
         _ = &iter;
         while (iter.next()) |stmt_ptr| {
-            var stmt = (blk: {
-            break :blk stmt_ptr.*;
+            var stmt = (blk_u_7: {
+            break :blk_u_7 stmt_ptr.*;
 
 });
             _ = &stmt;
@@ -1741,7 +1766,7 @@ pub fn deinit(self: *PostgresSQLConnection) void {
             _ = &s;
             _ = bun.BoringSSL.c.SSL_CTX_free(s);
         }
-        _ = bun.default_allocator.destroy(self);
+        _ = bun.destroy(self);
 }
 
 pub fn cleanUpRequests(self: *PostgresSQLConnection, js_reason: ?jsc.JSValue) void {
@@ -2280,7 +2305,7 @@ pub fn rejectInFlightDecodeError(self: *PostgresSQLConnection, request: *Postgre
 }
 
 pub fn on(self: *PostgresSQLConnection, comptime MessageType: anytype, comptime Context: type, reader: protocol.NewReader(Context)) AnyPostgresError!void {
-        _ = debug("on({s})", .{ @tagName(MessageType) });
+        _ = debug("on({s})", .{ @tagName(if (comptime @typeInfo(@TypeOf(MessageType)) == .pointer) MessageType.* else MessageType) });
         switch ((comptime MessageType)) {
 .DataRow => {
 const request_opt = self.current();
@@ -2337,11 +2362,14 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
         var free_cells = false;
         _ = &free_cells;
         if ((statement.fields.len >= jsc.JSObject.maxInlineCapacity())) {
-            cells = try bun.default_allocator.alloc(DataCell.SQLDataCell, statement.fields.len);
+            var dyn_cells = std.array_list.Managed(DataCell.SQLDataCell).init(bun.default_allocator);
+            _ = &dyn_cells;
+            _ = try dyn_cells.resize(statement.fields.len);
+            cells = try dyn_cells.toOwnedSlice();
             free_cells = true;
         }
-        const _putter_ptr = (blk: {
-        break :blk (&putter);
+        const _putter_ptr = (blk_u_8: {
+        break :blk_u_8 (&putter);
 
 });
         var _cells_guard = DataCellsGuard(@TypeOf(_putter_ptr), @TypeOf(cells)){ .putter = _putter_ptr, .cells = cells, .free_cells = free_cells };
@@ -2349,10 +2377,10 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
         var ___cells_guard_moved = false; _ = &___cells_guard_moved;
         defer if (!___cells_guard_moved) { ___cells_guard_moved = true; const __T = @TypeOf(_cells_guard); if (@typeInfo(__T) == .optional) { if (_cells_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cells_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cells_guard; _drop_val.__cp_deinit(); } };
         {
-            var i: i32 = 0;
+            var i: usize = 0;
             _ = &i;
-            const __end_1 = cells.len;
-            while (i < __end_1) : (i += 1) {
+            const __end_9 = cells.len;
+            while (i < __end_9) : (i += 1) {
                 cells[cp_cast_int(usize, i)] = DataCell.SQLDataCell.nullForColumn(@intCast(i), statement.fields[@as(usize, @intCast(i))].name_or_index);
             }
         }
@@ -2404,7 +2432,7 @@ var parameter_status: protocol.ParameterStatus = undefined;
         _ = &_parameter_status_deinit_guard;
         var ___parameter_status_deinit_guard_moved = false; _ = &___parameter_status_deinit_guard_moved;
         defer if (!___parameter_status_deinit_guard_moved) { ___parameter_status_deinit_guard_moved = true; const __T = @TypeOf(_parameter_status_deinit_guard); if (@typeInfo(__T) == .optional) { if (_parameter_status_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parameter_status_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parameter_status_deinit_guard; _drop_val.__cp_deinit(); } };
-        _ = try self.backend_parameters.insert((if (@typeInfo(@TypeOf(parameter_status)) == .@"enum" or @typeInfo(@TypeOf(parameter_status)) == .@"union") @tagName(parameter_status) else parameter_status.name).slice(), (if (@typeInfo(@TypeOf(parameter_status)) == .@"enum") @intFromEnum(parameter_status) else parameter_status.value).slice());
+        _ = try self.backend_parameters.insert((if (@typeInfo(@TypeOf(parameter_status)) == .@"enum" or @typeInfo(@TypeOf(parameter_status)) == .@"union") @tagName(parameter_status) else if (@typeInfo(@TypeOf(parameter_status)) == .pointer and @typeInfo(@TypeOf(parameter_status)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parameter_status)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parameter_status)).pointer.child) == .@"union")) @tagName(parameter_status.*) else parameter_status.name).slice(), (if (@typeInfo(@TypeOf(parameter_status)) == .@"enum") @intFromEnum(parameter_status) else parameter_status.value).slice());
 },
 .ReadyForQuery => {
 var ready_for_query: protocol.ReadyForQuery = undefined;
@@ -2445,10 +2473,10 @@ else => null,
                         var err_routine = bun.String.dead;
                         _ = &err_routine;
                         {
-                            var i: i32 = 0;
+                            var i: usize = 0;
                             _ = &i;
-                            const __end_2 = er.messages.items.len;
-                            while (i < __end_2) : (i += 1) {
+                            const __end_10 = er.messages.items.len;
+                            while (i < __end_10) : (i += 1) {
                                 switch (er.messages.items[@as(usize, @intCast(i))]) {
 .code => |s| {
 err_code = s;
@@ -2470,7 +2498,7 @@ else => {
                 if (is_stale_stmt) {
                     if (request.statement) |stmt| {
                         _ = &stmt;
-                        if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else stmt.signature.name)))) {
+                        if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else if (@typeInfo(@TypeOf(stmt.signature)) == .pointer and @typeInfo(@TypeOf(stmt.signature)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"union")) @tagName(stmt.signature.*) else stmt.signature.name)))) {
                             var close_msg = ProtocolClose{ .p = .{ .prepared_statement = stmt.signature.prepared_statement_name } };
                             _ = &close_msg;
                             if (close_msg.writeInternal(Writer, self.writer())) |_| {} else |__ce_35| { _ = &__ce_35;  }
@@ -2492,36 +2520,29 @@ else => {
                             break :brk null;
 }; }); })) |new_sig| {
                                 _ = &new_sig;
-                                if (((bun.default_allocator.create(PostgresSQLStatement)) catch null)) |new_stmt| {
+                                const sig_hash = bun.hash((if (@typeInfo(@TypeOf(new_sig)) == .@"enum" or @typeInfo(@TypeOf(new_sig)) == .@"union") @tagName(new_sig) else if (@typeInfo(@TypeOf(new_sig)) == .pointer and @typeInfo(@TypeOf(new_sig)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(new_sig)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(new_sig)).pointer.child) == .@"union")) @tagName(new_sig.*) else new_sig.name));
+                                if (((self.statements.getOrPut(bun.default_allocator, sig_hash)) catch null)) |entry| {
+                                    _ = &entry;
+                                    self.prepared_statement_id = (self.prepared_statement_id + 1);
+                                    var new_stmt = bun.new(PostgresSQLStatement, .{ .signature = new_sig, .ref_count = .initExactRefs(2), .status = .pending });
                                     _ = &new_stmt;
-                                    const sig_hash = bun.hash((if (@typeInfo(@TypeOf(new_sig)) == .@"enum" or @typeInfo(@TypeOf(new_sig)) == .@"union") @tagName(new_sig) else new_sig.name));
-                                    if (((self.statements.getOrPut(bun.default_allocator, sig_hash)) catch null)) |entry| {
-                                        _ = &entry;
-                                        self.prepared_statement_id = (self.prepared_statement_id + 1);
-                                        {
-                                            new_stmt.* = PostgresSQLStatement{ .signature = new_sig, .ref_count = .initExactRefs(2), .status = .pending };
-                                            entry.value_ptr.* = new_stmt;
-                                        }
-                                        if (request.statement) |old_stmt| {
-                                            _ = &old_stmt;
-                                            _ = old_stmt.deref();
-                                        }
-                                        request.statement = new_stmt;
-                                        if (request.pending_error) |*pe| {
-                                            _ = &pe;
-                                            _ = (pe.*).deinit();
-                                            request.pending_error = null;
-                                        }
-                                        request.status = .pending;
-                                        request.flags.retried = true;
-                                        request.flags.pipelined = false;
-                                        request.flags.can_retry_stale = false;
-                                    } else {
-                                        _ = bun.default_allocator.destroy(new_stmt);
-                                        var sig_mut = new_sig;
-                                        _ = &sig_mut;
-                                        _ = sig_mut.deinit();
+                                    {
+                                        entry.value_ptr.* = new_stmt;
                                     }
+                                    if (request.statement) |old_stmt| {
+                                        _ = &old_stmt;
+                                        _ = old_stmt.deref();
+                                    }
+                                    request.statement = new_stmt;
+                                    if (request.pending_error) |*pe| {
+                                        _ = &pe;
+                                        _ = (pe.*).deinit();
+                                        request.pending_error = null;
+                                    }
+                                    request.status = .pending;
+                                    request.flags.retried = true;
+                                    request.flags.pipelined = false;
+                                    request.flags.can_retry_stale = false;
                                 } else {
                                     var sig_mut = new_sig;
                                     _ = &sig_mut;
@@ -2679,7 +2700,7 @@ var description: protocol.ParameterDescription = undefined;
         var statement = statement_opt.?;
         _ = &statement;
         if ((statement.parameters.len > 0)) {
-            _ = bun.default_allocator.free(statement.parameters);
+            _ = bun.free(statement.parameters);
         }
         statement.parameters = description.parameters;
         _params_guard.active = false;
@@ -2710,21 +2731,21 @@ var description: protocol.RowDescription = undefined;
         if (self.column_transform.get()) |transform_fn| {
             _ = &transform_fn;
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_3 = description.fields.len;
-                while (i < __end_3) : (i += 1) {
+                const __end_11 = description.fields.len;
+                while (i < __end_11) : (i += 1) {
                     var idx_buf: [20]u8 = undefined;
                     _ = &idx_buf;
                     const name_slice: []const u8 = (switch (description.fields[@as(usize, @intCast(i))].name_or_index) {
 .name => |n| n.slice(),
-.index => |idx| (blk_catch_39: { break :blk_catch_39 ((std.fmt.bufPrint((&idx_buf), "{d}", .{ idx })) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 ""; }); }),
+.index => |idx| (blk_catch_38: { break :blk_catch_38 ((std.fmt.bufPrint((&idx_buf), "{d}", .{ idx })) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 ""; }); }),
 .duplicate => continue,
 });
-                    const js_name = (blk_catch_40: { break :blk_catch_40 ((bun.String.createUTF8ForJS(self.globalObject, name_slice)) catch |__ce_40| { _ = &__ce_40; return error.JSError; }); });
-                    const call_args: [1]JSValue = .{ js_name };
-                    const transformed_js = (blk_catch_41: { break :blk_catch_41 ((transform_fn.call(self.globalObject, .js_undefined, (&call_args))) catch |__ce_41| { _ = &__ce_41; return error.JSError; }); });
-                    const transformed_str = (blk_catch_42: { break :blk_catch_42 ((transformed_js.toBunString(self.globalObject)) catch |__ce_42| { _ = &__ce_42; return error.JSError; }); });
+                    const js_name = (blk_catch_39: { break :blk_catch_39 ((bun.String.createUTF8ForJS(self.globalObject, name_slice)) catch |__ce_39| { _ = &__ce_39; return error.JSError; }); });
+                    const call_args: [1]JSValue = [1]JSValue{ js_name };
+                    const transformed_js = (blk_catch_40: { break :blk_catch_40 ((transform_fn.call(self.globalObject, .js_undefined, (&call_args))) catch |__ce_40| { _ = &__ce_40; return error.JSError; }); });
+                    const transformed_str = (blk_catch_41: { break :blk_catch_41 ((transformed_js.toBunString(self.globalObject)) catch |__ce_41| { _ = &__ce_41; return error.JSError; }); });
                     var _t_guard = DerefGuard(@TypeOf(transformed_str)){ .val = transformed_str };
                     _ = &_t_guard;
                     var ___t_guard_moved = false; _ = &___t_guard_moved;
@@ -2736,7 +2757,7 @@ var description: protocol.RowDescription = undefined;
                     defer if (!___u_guard_moved) { ___u_guard_moved = true; const __T = @TypeOf(_u_guard); if (@typeInfo(__T) == .optional) { if (_u_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _u_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _u_guard; _drop_val.__cp_deinit(); } };
                     var new_data = try Data.create(utf8.slice(), bun.default_allocator);
                     _ = &new_data;
-                    const new_col_id = (blk_catch_43: { break :blk_catch_43 ((ColumnIdentifier.init(new_data)) catch |e| { _ = &e; _ = new_data.deinit();
+                    const new_col_id = (blk_catch_42: { break :blk_catch_42 ((ColumnIdentifier.init(new_data)) catch |e| { _ = &e; _ = new_data.deinit();
                     return e; }); });
                     _ = description.fields[@as(usize, @intCast(i))].name_or_index.deinit();
                     description.fields[@as(usize, @intCast(i))].name_or_index = new_col_id;
@@ -2745,14 +2766,14 @@ var description: protocol.RowDescription = undefined;
         }
         if ((statement.fields.len > 0)) {
             {
-                var field_idx: i32 = 0;
+                var field_idx: usize = 0;
                 _ = &field_idx;
-                const __end_4 = statement.fields.len;
-                while (field_idx < __end_4) : (field_idx += 1) {
+                const __end_12 = statement.fields.len;
+                while (field_idx < __end_12) : (field_idx += 1) {
                     _ = statement.fields[@as(usize, @intCast(field_idx))].deinit();
                 }
             }
-            _ = bun.default_allocator.free(statement.fields);
+            _ = bun.free(statement.fields);
         }
         _ = statement.cached_structure.deinit();
         statement.cached_structure = .{};
@@ -2807,8 +2828,8 @@ if ((!is_tls)) {
             _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_REQUIRED", "channel binding is required, but server did not offer an authentication method that supports channel binding", .{});
             return;
         }
-        const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-        break :blk @ptrCast(self.socket.getNativeHandle());
+        const ssl_ptr: *BoringSSL.c.SSL = (blk_u_13: {
+        break :blk_u_13 @ptrCast(self.socket.getNativeHandle());
 
 });
         if (PostgresSQLConnection.getTlsServerEndPointHash(ssl_ptr, (&cert_hash_buf))) |hash| {
@@ -2836,8 +2857,8 @@ if ((!is_tls)) {
             gs2_header = "n,,";
         } else {
             if (sasl_mechs.scram_sha_256_plus) {
-                const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-                break :blk @ptrCast(self.socket.getNativeHandle());
+                const ssl_ptr: *BoringSSL.c.SSL = (blk_u_14: {
+                break :blk_u_14 @ptrCast(self.socket.getNativeHandle());
 
 });
                 if (PostgresSQLConnection.getTlsServerEndPointHash(ssl_ptr, (&cert_hash_buf))) |hash| {
@@ -2883,11 +2904,11 @@ var sasl_cont = auth.SASLContinue;
         var cont = (&sasl_cont);
         _ = &cont;
         if ((self.authentication_state != .SASL)) {
-            _ = debug("Unexpected SASLContinue for authentiation state: {s}", .{ @tagName(std.meta.activeTag(self.authentication_state)) });
+            _ = debug("Unexpected SASLContinue for authentiation state: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(std.meta.activeTag(self.authentication_state))) == .pointer) std.meta.activeTag(self.authentication_state).* else std.meta.activeTag(self.authentication_state)) });
             return error.UnexpectedMessage;
         }
         if ((self.authentication_state.SASL.status != .init)) {
-            _ = debug("Unexpected SASLContinue for SASL state: {s}", .{ @tagName(self.authentication_state.SASL.status) });
+            _ = debug("Unexpected SASLContinue for SASL state: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(self.authentication_state.SASL.status)) == .pointer) self.authentication_state.SASL.status.* else self.authentication_state.SASL.status) });
             return error.UnexpectedMessage;
         }
         _ = debug("SASLContinue", .{});
@@ -2899,7 +2920,7 @@ var sasl_cont = auth.SASLContinue;
         if ((!std.mem.startsWith(u8, cont.r, self.authentication_state.SASL.nonce()))) {
             return error.InvalidMessage;
         }
-        const server_salt_decoded_base64 = (blk_catch_45: { break :blk_catch_45 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
+        const server_salt_decoded_base64 = (blk_catch_44: { break :blk_catch_44 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
             return error.SASL_SIGNATURE_INVALID_BASE64;
         } else {
             return error.OutOfMemory;
@@ -2923,8 +2944,8 @@ var sasl_cont = auth.SASLContinue;
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_5 = 32;
-            while (idx < __end_5) : (idx += 1) {
+            const __end_15 = 32;
+            while (idx < __end_15) : (idx += 1) {
                 client_key_xor_buffer[cp_cast_int(usize, idx)] = (client_key[@as(usize, @intCast(idx))] ^ client_key_signature[@as(usize, @intCast(idx))]);
             }
         }
@@ -2944,11 +2965,11 @@ var sasl_cont = auth.SASLContinue;
 },
 .SASLFinal => |final| {
 if ((self.authentication_state != .SASL)) {
-            _ = debug("SASLFinal - Unexpected SASLContinue for authentiation state: {s}", .{ @tagName(std.meta.activeTag(self.authentication_state)) });
+            _ = debug("SASLFinal - Unexpected SASLContinue for authentiation state: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(std.meta.activeTag(self.authentication_state))) == .pointer) std.meta.activeTag(self.authentication_state).* else std.meta.activeTag(self.authentication_state)) });
             return error.UnexpectedMessage;
         }
         if ((self.authentication_state.SASL.status != .@"continue")) {
-            _ = debug("SASLFinal - Unexpected SASLContinue for SASL state: {s}", .{ @tagName(self.authentication_state.SASL.status) });
+            _ = debug("SASLFinal - Unexpected SASLContinue for SASL state: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(self.authentication_state.SASL.status)) == .pointer) self.authentication_state.SASL.status.* else self.authentication_state.SASL.status) });
             return error.UnexpectedMessage;
         }
         if ((self.authentication_state.SASL.server_signature_len == 0)) {
@@ -3097,7 +3118,7 @@ var err_resp = protocol.ErrorResponse{  };
             if (request.statement) |stmt| {
                 _ = &stmt;
                 if ((stmt.status == PostgresSQLStatement.Status.parsing)) {
-                    if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else stmt.signature.name)))) {
+                    if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else if (@typeInfo(@TypeOf(stmt.signature)) == .pointer and @typeInfo(@TypeOf(stmt.signature)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"union")) @tagName(stmt.signature.*) else stmt.signature.name)))) {
                         _ = stmt.deref();
                     }
                     if (request.flags.cancel_requested) {
@@ -3115,10 +3136,10 @@ var err_resp = protocol.ErrorResponse{  };
         var localized_severity_msg: bun.String = bun.String.dead;
         _ = &localized_severity_msg;
         {
-            var i: i32 = 0;
+            var i: usize = 0;
             _ = &i;
-            const __end_6 = err_resp.messages.items.len;
-            while (i < __end_6) : (i += 1) {
+            const __end_16 = err_resp.messages.items.len;
+            while (i < __end_16) : (i += 1) {
                 switch (err_resp.messages.items[@as(usize, @intCast(i))]) {
 .severity => |s| {
 severity_msg = s;
@@ -3192,8 +3213,8 @@ var resp = protocol.NotificationResponse{  };
             if (js.onnotifyGetCached(self.js_value)) |on_notify| {
                 _ = &on_notify;
                 if (((!on_notify.isEmptyOrUndefinedOrNull()) and on_notify.isCallable())) {
-                    const js_channel = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalObject, resp.channel.slice())) catch |__ce_49| { _ = &__ce_49; return error.JSError; }); });
-                    const js_payload = (blk_catch_50: { break :blk_catch_50 ((bun.String.createUTF8ForJS(self.globalObject, resp.payload.slice())) catch |__ce_50| { _ = &__ce_50; return error.JSError; }); });
+                    const js_channel = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalObject, resp.channel.slice())) catch |__ce_48| { _ = &__ce_48; return error.JSError; }); });
+                    const js_payload = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalObject, resp.payload.slice())) catch |__ce_49| { _ = &__ce_49; return error.JSError; }); });
                     _ = self.js_value.ensureStillAlive();
                     _ = self.globalObject.queueMicrotask(on_notify, (&.{ js_channel, js_payload }));
                 }
@@ -3288,8 +3309,8 @@ pub fn getTlsServerEndPointHash(ssl_ptr: *BoringSSL.c.SSL, out_buf: *[BoringSSL.
                 _ = &pval;
                 _ = X509_ALGOR_get0(null, (&ptype), (&pval), alg);
                 if ((ptype == BoringSSL.c.V_ASN1_SEQUENCE)) {
-                    const astr: *const BoringSSL.c.ASN1_STRING = (blk: {
-                    break :blk @ptrCast(@alignCast(pval));
+                    const astr: *const BoringSSL.c.ASN1_STRING = (blk_u_17: {
+                    break :blk_u_17 @ptrCast(@alignCast(pval));
 
 });
                     var p: [*c]const u8 = BoringSSL.c.ASN1_STRING_get0_data(astr);
@@ -3300,8 +3321,8 @@ pub fn getTlsServerEndPointHash(ssl_ptr: *BoringSSL.c.SSL, out_buf: *[BoringSSL.
                         defer {
                         _ = BoringSSL.c.RSA_PSS_PARAMS_free(pss);
                         }
-                        if ((blk: {
-                        break :blk pss.*.hashAlgorithm;
+                        if ((blk_u_18: {
+                        break :blk_u_18 pss.*.hashAlgorithm;
 
 })) |hash_alg| {
                             _ = &hash_alg;
@@ -3464,14 +3485,11 @@ pub fn start(conn: *PostgresSQLConnection) void {
                 _ = conn.cancel_group.init(conn.vm.uwsLoop(), null, null);
                 conn.cancel_group.vtable = uws.vtable.make(CancelSocketHandler);
             }
-            const cancel_ptr = (blk_catch_51: { break :blk_catch_51 ((bun.default_allocator.create(PostgresCancelConnection)) catch |__ce_51| { _ = &__ce_51; return; }); });
-            {
-                cancel_ptr.* = PostgresCancelConnection{ .connection = conn, .pid = conn.backend_key_data.process_id, .secret = conn.backend_key_data.secret_key };
-            }
+            const cancel_ptr = bun.new(PostgresCancelConnection, .{ .connection = conn, .pid = conn.backend_key_data.process_id, .secret = conn.backend_key_data.secret_key });
             _ = conn.ref();
             conn.cancel_in_flight = true;
             const result = (if ((conn.path.len > 0)) uws.SocketTCP.connectUnixGroup((&conn.cancel_group), .dynamic, null, conn.path, cancel_ptr, false) else uws.SocketTCP.connectGroup((&conn.cancel_group), .dynamic, null, conn.hostname, conn.port, cancel_ptr, false));
-            const sock = (blk_catch_52: { break :blk_catch_52 ((result) catch |__ce_52| { _ = &__ce_52; _ = cancel_ptr.finish();
+            const sock = (blk_catch_50: { break :blk_catch_50 ((result) catch |__ce_50| { _ = &__ce_50; _ = cancel_ptr.finish();
             return; }); });
             if ((sock.socket == .connected)) {
                 cancel_ptr.socket = sock.socket.connected;
@@ -3496,7 +3514,7 @@ pub fn onOpen(self: *PostgresCancelConnection, s: *uws.us_socket_t) void {
     }
 
 pub fn writeSSLRequest(self: *PostgresCancelConnection, s: *uws.us_socket_t) void {
-            const ssl_request: [8]u8 = .{ 0, 0, 0, 8, 4, 210, 22, 47 };
+            const ssl_request: [8]u8 = [8]u8{ 0, 0, 0, 8, 4, 210, 22, 47 };
             const off: usize = @intCast(self.ssl_req_sent);
             if ((off >= 8)) {
                 return;
@@ -3572,8 +3590,8 @@ pub fn onData(self: *PostgresCancelConnection, s: *uws.us_socket_t, data: []cons
                         (new_socket.ext(OptPtr)).* = self;
                     }
                     if ((((conn.ssl_mode == .verify_ca) or (conn.ssl_mode == .verify_full)) and (conn.tls_config.reject_unauthorized != 0))) {
-                        const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-                        break :blk @ptrCast(new_socket.getNativeHandle());
+                        const ssl_ptr: *BoringSSL.c.SSL = (blk_u_19: {
+                        break :blk_u_19 @ptrCast(new_socket.getNativeHandle());
 
 });
                         _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
@@ -3627,16 +3645,16 @@ if ((ssl_error.error_no != 0)) {
                     _ = s.close(.failure);
                     return;
                 }
-                const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-                break :blk @ptrCast(s.getNativeHandle());
+                const ssl_ptr: *BoringSSL.c.SSL = (blk_u_20: {
+                break :blk_u_20 @ptrCast(s.getNativeHandle());
 
 });
                 var verify_host: ?[]const u8 = null;
                 _ = &verify_host;
                 if (BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) |servername| {
                     _ = &servername;
-                    verify_host = (blk: {
-                    break :blk servername[0..bun.len(servername)];
+                    verify_host = (blk_u_21: {
+                    break :blk_u_21 servername[0..bun.len(servername)];
 
 });
                 } else {
@@ -3646,7 +3664,7 @@ if ((ssl_error.error_no != 0)) {
                     }
                 }
                 if (conn.check_server_identity.has()) {
-                    if ((!conn.verifyCheckServerIdentityWithoutFailing(ssl_ptr, ((verify_host) orelse (""))))) {
+                    if ((!conn.verifyCheckServerIdentityWithoutFailing(ssl_ptr, ((verify_host) orelse (@as([]const u8, "")))))) {
                         _ = s.close(.failure);
                         return;
                     }
@@ -3711,14 +3729,14 @@ pub fn finish(self: *PostgresCancelConnection) void {
                         head.flags.cancel_requested = false;
                         _ = conn.finishRequest(head);
                         head.flags.awaiting_ready_for_query = true;
-                        const js_err = (blk_catch_54: { break :blk_catch_54 ((createPostgresError(conn.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED", .hint = "The server has received the query and may still run it. Its result is discarded." })) catch |e| { _ = &e; break :blk_catch_54 conn.globalObject.takeError(e); }); });
+                        const js_err = (blk_catch_52: { break :blk_catch_52 ((createPostgresError(conn.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED", .hint = "The server has received the query and may still run it. Its result is discarded." })) catch |e| { _ = &e; break :blk_catch_52 conn.globalObject.takeError(e); }); });
                         _ = head.onJSError(js_err, conn.globalObject);
                     }
                 }
             }
             if (((((conn.pending_cancels > 0) and (!conn.vm.isShuttingDown())) and (conn.status == .connected)) and conn.hasAwaitingCancelledQuery())) {
                 conn.pending_cancels = (conn.pending_cancels - 1);
-                _ = bun.default_allocator.destroy(self);
+                _ = bun.destroy(self);
                 _ = PostgresCancelConnection.start(conn);
                 _ = conn.deref();
                 return;
@@ -3740,7 +3758,7 @@ pub fn finish(self: *PostgresCancelConnection) void {
                         }
                         if ((!has_later)) {
                             head.flags.needs_cancel_when_head = false;
-                            _ = bun.default_allocator.destroy(self);
+                            _ = bun.destroy(self);
                             _ = PostgresCancelConnection.start(conn);
                             _ = conn.deref();
                             return;
@@ -3754,7 +3772,7 @@ pub fn finish(self: *PostgresCancelConnection) void {
                 _ = conn.updateRef();
             }
             _ = conn.deref();
-            _ = bun.default_allocator.destroy(self);
+            _ = bun.destroy(self);
     }
 };
 

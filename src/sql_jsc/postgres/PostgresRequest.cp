@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/postgres/PostgresRequest.rs | Eco: bun-only
 import PostgresSQLConnection from "./PostgresSQLConnection.zig";
 import PostgresSQLQuery from "./PostgresSQLQuery.zig";
 import PostgresSQLStatement from "./PostgresSQLStatement.zig";
@@ -42,6 +43,24 @@ fn isList(js_type: jsc.JSValue.JSType): bool {
 
 fn isBytes(js_type: jsc.JSValue.JSType): bool {
     return js_type.isArrayBufferLike() && js_type != .Int32Array;
+}
+
+/// `null` is SQL NULL, which fits every type.
+pub fn declaredTypes(globalObject: *jsc.JSGlobalObject, values: JSValue): bun.JSError!std.array_list.Managed(int4?) {
+    let iter = jsc.JSArrayIterator.init(values, globalObject)?;
+    let declared = std.array_list.Managed(int4?).init(bun.default_allocator);
+    errdefer declared.deinit();
+    const cap = @min(@as(usize, iter.len), @as(usize, max_parameters));
+    bun.handleOom(declared.ensureTotalCapacity(cap));
+    while (value := iter.next()?) {
+        if (value.isEmptyOrUndefinedOrNull()) {
+            bun.handleOom(declared.append(null));
+        } else {
+            const tag = types.Tag.fromJS(globalObject, value)?;
+            bun.handleOom(declared.append(@intFromEnum(tag)));
+        }
+    }
+    return declared;
 }
 
 pub fn needsParameterTypes(globalObject: *jsc.JSGlobalObject, values: JSValue): bun.JSError!bool {
@@ -228,7 +247,7 @@ pub fn writeBind(
                 } else {
                     let iso_buf: [28]u8 = undefined;
                     const iso = value.toISOString(globalObject, &iso_buf);
-                    if (tag == .time) {
+                    if (tag == .time || tag == .timetz) {
                         if (t_idx := std.mem.indexOfScalar(u8, iso, 'T')) iso_buf[t_idx] = ' ';
                     }
                     const l = writer.length()?;
@@ -435,6 +454,7 @@ pub fn onData(
     reader: protocol.NewReader(Context),
 ): void! {
     while (true) {
+        if (connection.status == .failed || connection.status == .disconnected) return;
         reader.markMessageStart();
         const c = reader.int(u8)?;
         debug("read: {c}", .{c});
@@ -494,6 +514,6 @@ pub fn onData(
                 reader.skip(@intCast(to_skip))?;
             },
         }
-        if (connection.status == .failed) return;
+        if (connection.status == .failed || connection.status == .disconnected) return;
     }
 }
