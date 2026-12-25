@@ -2711,3 +2711,5 @@
 - 完成 `src/aot/ir/` 10 项底层 IR 结构（`ids`/`type_union`/`references`/`body_walk`/`print_body` 等），整批 `0.926x`，全 `standalone`，累计 **1,459/1,459**（Phase 3: **30/479**）！
 ## [2026-12-26] Phase 3 Batch 147（`diagnostics` 7/7 闭合 + `ir/print` + `emit` 2 项，累计 **1,469 文件**！）纪要
 - 闭合 `src/aot/diagnostics/` 7/7 并完成 `ir/print` + `emit/{external_bodies,functions}`，整批 `0.972x`，累计 **1,469/1,469**（Phase 3: **40/479 = 8.4%**）！
+## [2026-12-26] Phase 3 Batch 148（AOT Layer A0 33/33 闭合 + `ir/{mod,body}`，累计 **1,479 文件**！）纪要
+- 闭合 `src/aot/emit/`（7/7）与 `src/aot/engine/`（3/3），**AOT Layer A0（33/33）100% 闭合**，同步入库 `ir/{mod,body}`，Phase 3 达 **50/479 (10.4%)**！

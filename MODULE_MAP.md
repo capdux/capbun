@@ -2787,3 +2787,13 @@
 | `src/aot/diagnostics/spans.cp` | `src/aot/diagnostics/spans.rs` | 1.5.0-B147 | 新增 | 3.000x | decouple (AOT 诊断源码跨度) |
 | `src/aot/emit/external_bodies.cp` | `src/aot/emit/external_bodies.rs` | 1.5.0-B147 | 新增 | 0.805x | decouple (AOT 外部函数体发射) |
 | `src/aot/emit/functions.cp` | `src/aot/emit/functions.rs` | 1.5.0-B147 | 新增 | 1.133x | decouple (AOT 函数发射) |
+| `src/aot/emit/layout.cp` | `src/aot/emit/layout.rs` | 1.5.0-B148 | 新增 | 1.110x | decouple (AOT 产物布局计算) |
+| `src/aot/emit/mod.cp` | `src/aot/emit/mod.rs` | 1.5.0-B148 | 新增 | 0.913x | decouple (AOT 发射主控) |
+| `src/aot/emit/output.cp` | `src/aot/emit/output.rs` | 1.5.0-B148 | 新增 | 1.162x | standalone (AOT 输出缓冲) |
+| `src/aot/emit/positions.cp` | `src/aot/emit/positions.rs` | 1.5.0-B148 | 新增 | 1.784x | standalone (AOT 源码位置映射) |
+| `src/aot/emit/tables.cp` | `src/aot/emit/tables.rs` | 1.5.0-B148 | 新增 | 1.278x | decouple (AOT 发射数据表) |
+| `src/aot/engine/records.cp` | `src/aot/engine/records.rs` | 1.5.0-B148 | 新增 | 1.086x | standalone (AOT 引擎记录) |
+| `src/aot/engine/shared.cp` | `src/aot/engine/shared.rs` | 1.5.0-B148 | 新增 | 1.347x | bun-only (AOT 引擎共享状态) |
+| `src/aot/engine/used_features.cp` | `src/aot/engine/used_features.rs` | 1.5.0-B148 | 新增 | 1.534x | decouple (AOT 特性使用追踪) |
+| `src/aot/ir/mod.cp` | `src/aot/ir/mod.rs` | 1.5.0-B148 | 新增 | 0.925x | standalone (AOT IR 根入口) |
+| `src/aot/ir/body.cp` | `src/aot/ir/body.rs` | 1.5.0-B148 | 新增 | 1.184x | standalone (AOT IR 函数体编码) |

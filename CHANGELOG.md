@@ -3586,3 +3586,6 @@
 ## [2026-12-26] Phase 3 Batch 147（`src/aot/diagnostics/` 7/7 闭合 + `ir/print` + `emit` 2 项，0.972x，`--strict-raii` 全绿，累计 **1,469 文件**！）
 - 1:1 迁移 `src/aot/{ir/print,diagnostics/{engine_records,front_end,ignore_comments,int32_flows,shared,sink,spans},emit/{external_bodies,functions}}.{cp,zig}`（`standalone` ×2 + `decouple` ×8），RS 2,203 → CP 2,141。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，`src/aot/diagnostics/` 7/7 100% 闭合！
+## [2026-12-26] Phase 3 Batch 148（AOT Layer A0 33/33 闭合 + `ir/{mod,body}`，1.222x，`--strict-raii` 全绿，累计 **1,479 文件**！）
+- 1:1 迁移 `src/aot/{emit/{layout,mod,output,positions,tables},engine/{records,shared,used_features},ir/{mod,body}}.{cp,zig}`（`standalone` ×5 + `decouple` ×4 + `bun-only` ×1），RS 1,352 → CP 1,652。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，AOT Layer A0（33/33）全部闭合，Phase 3 突破 **50/479 (10.4%)**！

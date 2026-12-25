@@ -2230,3 +2230,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（`ids`/`name_class`/`entry_parameters`/`program`/`sections`/`references`/`declared`/`type_union`/`body_walk`/`print_body`），总行数 `1,286 RS -> 1,191 CP (0.926x)`；累计 **1,459/1,459 文件**全绿（Phase 3: **30/479**）。
 - **[2026-12-26] Phase 3 Batch 147（`src/aot/diagnostics/` 7/7 闭合 + `ir/print` + `emit` 2 项，整批 0.972x！）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,203 RS -> 2,141 CP (0.972x)`；累计 **1,469/1,469 文件**全绿（Phase 3: **40/479 = 8.4%**）。
+- **[2026-12-26] Phase 3 Batch 148（AOT Layer A0 33/33 100% 闭合 + `ir/{mod,body}`，Phase 3 突破 50 文件！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（闭合 `emit` 7/7 + `engine` 3/3 = Layer A0 33/33 全闭合），总行数 `1,352 RS -> 1,652 CP (1.222x)`；累计 **1,479/1,479 文件**全绿（Phase 3: **50/479 = 10.4%**）。
