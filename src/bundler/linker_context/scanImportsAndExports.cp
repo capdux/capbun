@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/scanImportsAndExports.rs | Eco: decouple
 pub struct DeinitGuard<T> {
     ptr: *T!?,
     ~init() {
@@ -1199,7 +1200,7 @@ struct Visitor {
                     [ property_name, local_original_name ],
                 ) catch e => bun.handleOom(e),
             ).cloneLineText(_.log.clone_line_text, _.log.msgs.allocator) catch e => bun.handleOom(e),
-            notes: _.allocator.dupe(
+            notes: unsafe { _.allocator.dupe(
                 Logger.Data,
                 &[
                     bun.logger.rangeData(
@@ -1217,7 +1218,7 @@ struct Visitor {
                         ) catch e => bun.handleOom(e),
                     },
                 ],
-            ) catch e => bun.handleOom(e),
+            ) } catch e => bun.handleOom(e),
         }) catch e => bun.handleOom(e);
 
         // Don't warn more than once

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/generateCompileResultForCssChunk.rs | Eco: decouple
 struct UngetGuard<T> {
     ptr: *T!,
     ~init() {
@@ -25,7 +26,7 @@ pub fn generateCompileResultForCssChunk(task: *ThreadPoolLib.Task) {
     let worker = ThreadPool.Worker.get(@fieldParentPtr("linker", ctx.c));
     const _worker_guard = UngetGuard<ThreadPool.Worker>{ ptr: unsafe { &worker.* } };
 
-    const prev_action = if (Environment.show_crash_trace) bun.crash_handler.current_action;
+    const prev_action = if (Environment.show_crash_trace) bun.crash_handler.current_action else @as(void, undefined);
     defer {
         if (Environment.show_crash_trace) {
             bun.crash_handler.current_action = prev_action;

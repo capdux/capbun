@@ -2370,3 +2370,13 @@
 | `src/bundler/linker_context/findImportedFilesInCSSOrder.cp` | `src/bundler/linker_context/findImportedFilesInCSSOrder.rs` | 1.5.0-B105 | 修改 | 0.768x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/linker_context/generateChunksInParallel.cp` | `src/bundler/linker_context/generateChunksInParallel.rs` | 1.5.0-B105 | 修改 | 0.507x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/linker_context/generateCodeForFileInChunkJS.cp` | `src/bundler/linker_context/generateCodeForFileInChunkJS.rs` | 1.5.0-B105 | 修改 | 0.682x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/generateCodeForLazyExport.cp` | `src/bundler/linker_context/generateCodeForLazyExport.rs` | 1.5.0-B106 | 修改 | 1.302x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/generateCompileResultForCssChunk.cp` | `src/bundler/linker_context/generateCompileResultForCssChunk.rs` | 1.5.0-B106 | 修改 | 0.471x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/generateCompileResultForHtmlChunk.cp` | `src/bundler/linker_context/generateCompileResultForHtmlChunk.rs` | 1.5.0-B106 | 修改 | 0.949x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/generateCompileResultForJSChunk.cp` | `src/bundler/linker_context/generateCompileResultForJSChunk.rs` | 1.5.0-B106 | 修改 | 1.333x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/postProcessCSSChunk.cp` | `src/bundler/linker_context/postProcessCSSChunk.rs` | 1.5.0-B106 | 修改 | 1.007x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/postProcessHTMLChunk.cp` | `src/bundler/linker_context/postProcessHTMLChunk.rs` | 1.5.0-B106 | 修改 | 1.241x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/postProcessJSChunk.cp` | `src/bundler/linker_context/postProcessJSChunk.rs` | 1.5.0-B106 | 修改 | 0.848x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/renameSymbolsInChunk.cp` | `src/bundler/linker_context/renameSymbolsInChunk.rs` | 1.5.0-B106 | 修改 | 0.655x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/scanImportsAndExports.cp` | `src/bundler/linker_context/scanImportsAndExports.rs` | 1.5.0-B106 | 修改 | 0.594x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/writeOutputFilesToDisk.cp` | `src/bundler/linker_context/writeOutputFilesToDisk.rs` | 1.5.0-B106 | 修改 | 1.007x | decouple (去Bun桥接后可进生态) |

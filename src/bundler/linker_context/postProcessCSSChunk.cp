@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/postProcessCSSChunk.rs | Eco: decouple
 /// This runs after we've already populated the compile results
 pub fn postProcessCSSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chunk: *Chunk)! {
     const c = ctx.c;
@@ -51,8 +52,22 @@ pub fn postProcessCSSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, ch
             j.pushStatic("/* ");
             line_offset.advance("/* ");
 
-            j.pushStatic(pretty);
-            line_offset.advance(pretty);
+            // A `*/` in the path would terminate the comment early and let the
+            // rest of the path be parsed as CSS in the bundled output (Bun 1.5.0 #50396).
+            if (bun.strings.indexOf(pretty, "*/") != null) {
+                let escaped = std.array_list.Managed(u8).initCapacity(worker.allocator, pretty.len + 1) catch e => bun.handleOom(e);
+                for (byte of pretty) {
+                    if (byte == '/' && escaped.items.len > 0 && escaped.items[escaped.items.len - 1] == '*') {
+                        escaped.append('\\') catch e => bun.handleOom(e);
+                    }
+                    escaped.append(byte) catch e => bun.handleOom(e);
+                }
+                line_offset.advance(escaped.items);
+                j.push(escaped.items, worker.allocator);
+            } else {
+                j.pushStatic(pretty);
+                line_offset.advance(pretty);
+            }
 
             j.pushStatic(" */\n");
             line_offset.advance(" */\n");

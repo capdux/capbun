@@ -2624,6 +2624,8 @@
 - 完成 8,013 行 `css/css_parser`（裸 `:global {}`/`ErrorRecovery`/`layers_pre_import`/`asciiNameLen` LUT/`writeShortDecimal`）并正式切入 `bundler` 前 9 项（`AstBuilder.hmrNamespace`/`Chunk.id_key`/`DeferredBatch`/`LinkerGraph` 非递归工作队列/`NamespaceTable`），10/10 全绿，累计 **1,042/1,042**（Phase 2 281/683，突破 41%）！
 ## [2026-12-26] Phase 2 Batch 105（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/css/`（68/68）** + `bundler` 7 项，累计 **1,052 文件**！）纪要
 - 完成 `css/values/{calc,color,gradient}`（8,958 行收官：`Calc.quotient`/色彩空间数学/`LinearGradient.getPrefixed`）及 `bundler` 7 项（`@tls` `getWorker`/`star_source`/`generateChunksInParallel` 去 `zig_unmanaged`），**`src/css/` 68/68 闭合**，累计 **1,052/1,052**（Phase 2 291/683）！
+## [2026-12-26] Phase 2 Batch 106（10 个 Layer 2 `bundler/linker_context` 修改文件 `M`，累计 **1,062 文件**！）纪要
+- 完成 `bundler/linker_context` 后 10 项（`ArenaResetGuard` 8MiB 限制、CSS 注释 `*/` 转义、`rel_parent` 跳过 `"."` 与清零 11 处 `raw_alloc`），10/10 全绿且 `ratio_ok=True`，累计 **1,062/1,062**（Phase 2 突破 **301/683**）！
 
 
 

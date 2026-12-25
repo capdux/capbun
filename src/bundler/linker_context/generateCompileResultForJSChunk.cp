@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/generateCompileResultForJSChunk.rs | Eco: decouple
 pub struct WorkerUngetGuard {
     worker: *ThreadPool.Worker,
     ~init() { _.worker.unget(); }
@@ -10,7 +11,8 @@ pub struct EndGuard<T> {
 
 pub struct ArenaResetGuard {
     arena: *std.heap.ArenaAllocator,
-    ~init() { * = _.arena.reset(.retain_capacity); }
+    // Keep the heap warm across part ranges up to 8 MiB (Bun 1.5.0 #50885).
+    ~init() { * = _.arena.reset(.{ retain_with_limit: 8 * 1024 * 1024 }); }
 }
 
 pub fn generateCompileResultForJSChunk(task: *ThreadPoolLib.Task) {
@@ -19,7 +21,7 @@ pub fn generateCompileResultForJSChunk(task: *ThreadPoolLib.Task) {
     let worker = ThreadPool.Worker.get(@fieldParentPtr("linker", ctx.c));
     const worker_guard = WorkerUngetGuard{ worker: worker };
 
-    const prev_action = if (Environment.show_crash_trace) bun.crash_handler.current_action;
+    const prev_action = if (Environment.show_crash_trace) bun.crash_handler.current_action else @as(void, undefined);
     defer {
         if (Environment.show_crash_trace) {
             bun.crash_handler.current_action = prev_action;

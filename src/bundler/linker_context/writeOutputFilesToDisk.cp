@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/writeOutputFilesToDisk.rs | Eco: decouple
 import bun from "bun";
 const Loader = bun.Loader;
 const Output = bun.Output;
@@ -50,7 +51,7 @@ pub struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        if (_.slice.len > 0) { _.alloc.free(_.slice); }
+        if (_.slice.len > 0) { unsafe { _.alloc.free(_.slice); } }
     }
 }
 
@@ -140,7 +141,7 @@ pub fn writeOutputFilesToDisk(
             return error.NameTooLong;
         }
         if (rel_parent := std.fs.path.dirnamePosix(rel_path)) {
-            if (rel_parent.len > 0) {
+            if (rel_parent.len > 0 && !bun.strings.eqlComptime(rel_parent, ".")) {
                 root_dir.makePath(rel_parent) catch e => {
                     c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s} creating outdir {f} while saving chunk {f}", [
                         @errorName(e),
@@ -187,13 +188,15 @@ pub fn writeOutputFilesToDisk(
 
         let source_map_output_file: options.OutputFile? = null;
 
-        const input_path = bun.default_allocator.dupe(
-            u8,
-            if (chunk.entry_point.is_entry_point)
-                c.parse_graph.input_files.items(.source)[chunk.entry_point.source_index].path.text
-            else
-                chunk.final_rel_path,
-        )?;
+        const input_path = unsafe {
+            bun.default_allocator.dupe(
+                u8,
+                if (chunk.entry_point.is_entry_point)
+                    c.parse_graph.input_files.items(.source)[chunk.entry_point.source_index].path.text
+                else
+                    chunk.final_rel_path,
+            )
+        }?;
 
         const sm_mode = chunk.content.sourcemap(c.options.source_maps);
         switch (sm_mode) {
@@ -314,8 +317,8 @@ pub fn writeOutputFilesToDisk(
                     const bytecode = result[0];
                     const cached_bytecode = result[1];
                     const _cb_guard = DerefGuard<jsc.CachedBytecode>{ ptr: cached_bytecode };
-                    const signed_buf = bun.handleOom(bun.default_allocator.alloc(u8, bytecode.len + 24));
-                    defer bun.default_allocator.free(signed_buf);
+                    const signed_buf = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, bytecode.len + 24) });
+                    const _signed_buf_guard = FreeGuard<u8>{ alloc: bun.default_allocator, slice: signed_buf };
                     @memcpy(signed_buf[0..bytecode.len], bytecode);
                     signed_buf[bytecode.len..][0..8].* = "BUNJSC01".*;
                     std.mem.writeInt(u64, signed_buf[bytecode.len + 8 ..][0..8], u64(bytecode.len), .little);
@@ -357,7 +360,7 @@ pub fn writeOutputFilesToDisk(
                     }
 
                     bytecode_output_file = options.OutputFile.init({
-                        output_path: bun.default_allocator.dupe(u8, source_provider_url_str.slice()) catch unreachable,
+                        output_path: unsafe { bun.default_allocator.dupe(u8, source_provider_url_str.slice()) } catch unreachable,
                         input_path: std.fmt.allocPrint(bun.default_allocator, "{s}" ++ bun.bytecode_extension, [chunk.final_rel_path]) catch unreachable,
                         input_loader: .file,
                         hash: if (chunk.template.placeholder.hash != null) bun.hash(signed_buf) else null,
@@ -428,7 +431,7 @@ pub fn writeOutputFilesToDisk(
 
         chunk.final_output_size = code_result.buffer.len;
         const chunk_index = output_files.insertForChunk(options.OutputFile.init({
-            output_path: bun.default_allocator.dupe(u8, chunk.final_rel_path) catch unreachable,
+            output_path: unsafe { bun.default_allocator.dupe(u8, chunk.final_rel_path) } catch unreachable,
             input_path: input_path,
             input_loader: if (chunk.entry_point.is_entry_point)
                 c.parse_graph.input_files.items(.loader)[chunk.entry_point.source_index]

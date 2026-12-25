@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/generateCompileResultForHtmlChunk.rs | Eco: decouple
 /// Rrewrite the HTML with the following transforms:
 /// 1. Remove all <script> and <link> tags which were not marked as
 ///    external. This is defined by the source_index on the ImportRecord,
@@ -23,7 +24,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     ptr: T,
     ~init() {
-        _.allocator.free(_.ptr);
+        unsafe { _.allocator.free(_.ptr); }
     }
 }
 
@@ -31,7 +32,7 @@ pub struct SlicesFreeGuard {
     allocator: std.mem.Allocator,
     slices: std.array_list.Managed(string),
     ~init() {
-        for (slice of _.slices.items) _.allocator.free(slice);
+        for (slice of _.slices.items) unsafe { _.allocator.free(slice); }
         _.slices.deinit();
     }
 }
@@ -332,11 +333,12 @@ fn generateCompileResultForHTMLChunkImpl(worker: *ThreadPool.Worker, c: *LinkerC
             let html_appender = std.heap.stackFallback(256, bun.default_allocator);
             const allocator = html_appender.get();
             if (!html_loader.added_head_tags) {
-                let slices = html_loader.getHeadTags(allocator);
-                defer slices.deinit();
-                for (slice of slices.items) {
+                const slices_guard = SlicesFreeGuard{
+                    allocator: allocator,
+                    slices: html_loader.getHeadTags(allocator),
+                };
+                for (slice of slices_guard.slices.items) {
                     bun.handleOom(html_loader.output.appendSlice(slice));
-                    allocator.free(slice);
                 }
                 html_loader.added_head_tags = true;
             }

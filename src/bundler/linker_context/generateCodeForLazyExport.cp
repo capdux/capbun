@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/generateCodeForLazyExport.rs | Eco: decouple
 import bun from "bun";
 const BabyList = bun.BabyList;
 const ImportRecord = bun.ImportRecord;

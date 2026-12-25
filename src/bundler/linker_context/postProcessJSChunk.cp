@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/postProcessJSChunk.rs | Eco: decouple
 pub struct EndGuard<T> {
     ptr: *T!,
     ~init() {
@@ -948,7 +949,7 @@ pub fn generateEntryPointTailJS(
 
                         if (flags.needs_synthetic_default_export && !had_default_export) {
                             let properties = G.Property.List.initCapacity(allocator, items.items.len) catch unreachable;
-                            const getter_fn_body = allocator.alloc(Stmt, items.items.len) catch unreachable;
+                            const getter_fn_body = unsafe { allocator.alloc(Stmt, items.items.len) } catch unreachable;
                             let remain_getter_fn_body = getter_fn_body;
                             for (export_item of items.items) {
                                 let fn_body = remain_getter_fn_body[0..1];

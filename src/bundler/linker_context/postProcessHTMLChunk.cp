@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/postProcessHTMLChunk.rs | Eco: decouple
 pub fn postProcessHTMLChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chunk: *Chunk)! {
     // This is where we split output into pieces
     const c = ctx.c;
