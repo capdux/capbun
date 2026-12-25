@@ -2407,6 +2407,9 @@
 - **`src/http1` 17/17 全量闭合**：`response.cp` 完整迁移 RFC 9112 §4/§5 响应流式解析与 interim 1xx 循环，使用 `OwnedBuf<T>` RAII 封装与 `move` 所有权移交。
 - **`src/sort` 5/5 全量闭合**：完整迁移单态化 `SharedSort` / `SortByNumber`（`u64`/`u128` 3 档基数排，用 `std.math.shl/shr(u128)` 避开 64-bit 移位截断）/ `SortByText` / `index_sort`（Go 1.24 `slices.SortStableFunc` 精确同构），已通过 `zig test` 端到端自检。
 - **`src/exe_format` 基础 3 文件**：完成 `ExeFormatError`、4MiB 分块 SHA-256 `build_id`（含 ELF `PT_NOTE` / Mach-O `LC_UUID` 原位定位）与 `CutModel`/`CutPlan` RAII 模型。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 10（10 文件，突破 100 文件里程碑）`exe_format` 攻坚纪要
+- **ELF/Section（`elf`, `elf_ranges`, `elf_relocations`, `section`, `builtins`, `mod`）**：完成 ELF64-LE 校验、`PT_INTERP`/`.interp` 缩容重写、`PT_NOTE` 扩容、RELA+RELR 位图打包与跨平台已知节/builtins 视图解析。
+- **Mach-O/PE/Filter/CutChoice（`macho_types`, `pe_unwind`, `executable_memory_filter`, `cut_choice`）**：完成 Mach-O 64-bit POD 类型、PE `.pdata` unwind 行编码、Linux seccomp-BPF 汇编器与解释器以及 `u128` 交叉乘法无溢出裁剪规划算法。
 
 
 

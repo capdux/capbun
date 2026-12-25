@@ -1,418 +1,619 @@
+// Source: bun-v1.5.0 src/exe_format/elf.rs | Eco: standalone
+//! ELF file manipulation for `bun build --compile` on Linux.
+//!
+//! Finds the `.bun` ELF section and normalizes Nix/Guix `PT_INTERP` paths to
+//! portable FHS paths. Must work on any host platform (macOS, Windows, Linux)
+//! for cross-compilation.
+
 import bun from "bun";
-import std from "std";
+import builtin from "builtin";
 
-const Allocator = std.mem.Allocator;
-const elf = std.elf;
-const Elf64_Ehdr = elf.Elf64_Ehdr;
-const Elf64_Phdr = elf.Elf64_Phdr;
-const Elf64_Shdr = elf.Elf64_Shdr;
+// --- ELF64 constants (defined locally for cross-platform use) ---
 
-const log = bun.Output.scoped(.elf, .visible);
+pub const EI_CLASS: usize = 4;
+pub const EI_DATA: usize = 5;
+pub const ELFCLASS64: u8 = 2;
+pub const ELFDATA2LSB: u8 = 1;
 
-struct DeinitGuard<T> {
-    ptr: (*T!)? = null,
+pub const PT_NULL: u32 = 0;
+pub const PT_LOAD: u32 = 1;
+pub const PT_DYNAMIC: u32 = 2;
+pub const PT_INTERP: u32 = 3;
+pub const PT_NOTE: u32 = 4;
+pub const PT_PHDR: u32 = 6;
 
-    fn disarm(*_) {
-        _.ptr = null;
+pub const PF_X: u32 = 1;
+pub const PF_W: u32 = 2;
+pub const PF_R: u32 = 4;
+
+pub const SHT_NULL: u32 = 0;
+pub const SHT_PROGBITS: u32 = 1;
+pub const SHT_SYMTAB: u32 = 2;
+pub const SHT_STRTAB: u32 = 3;
+pub const SHT_RELA: u32 = 4;
+pub const SHT_DYNAMIC: u32 = 6;
+pub const SHT_NOTE: u32 = 7;
+pub const SHT_NOBITS: u32 = 8;
+pub const SHT_RELR: u32 = 19;
+
+pub const SHN_LORESERVE: usize = 0xff00;
+pub const STT_FUNC: u8 = 2;
+pub const SHF_WRITE: u64 = 0x1;
+pub const SHF_ALLOC: u64 = 0x2;
+pub const SHF_EXECINSTR: u64 = 0x4;
+pub const SHF_TLS: u64 = 0x400;
+
+pub const EM_PPC64: u16 = 21;
+pub const EM_X86_64: u16 = 62;
+pub const EM_AARCH64: u16 = 183;
+
+pub const ELF_MAGIC = "\x7fELF";
+pub const BUN_PAYLOAD_SECTION = ".bun";
+const INTERP_SECTION_NAME = ".interp";
+const NIX_STORE_PREFIX = "/nix/store/";
+const GNU_STORE_PREFIX = "/gnu/store/";
+
+// --- Error definitions ---
+
+pub err ElfErr {
+    InvalidElfFile,
+    Not64Bit,
+    NotLittleEndian,
+    BunSectionNotFound,
+    NoWritableLoadSegment,
+    NewVaddrCollides,
+    BunSectionAlreadyWritten,
+}
+
+pub enum ElfError: u8 {
+    InvalidElfFile = 0,
+    Not64Bit = 1,
+    NotLittleEndian = 2,
+    BunSectionNotFound = 3,
+    NoWritableLoadSegment = 4,
+    NewVaddrCollides = 5,
+    BunSectionAlreadyWritten = 6,
+
+    fn name(): []const u8 {
+        return switch (_) {
+            .InvalidElfFile => "InvalidElfFile",
+            .Not64Bit => "Not64Bit",
+            .NotLittleEndian => "NotLittleEndian",
+            .BunSectionNotFound => "BunSectionNotFound",
+            .NoWritableLoadSegment => "NoWritableLoadSegment",
+            .NewVaddrCollides => "NewVaddrCollides",
+            .BunSectionAlreadyWritten => "BunSectionAlreadyWritten",
+        };
     }
 
-    ~init() {
-        if (p := _.ptr) {
-            unsafe { p.deinit(); }
-        }
+    fn toErr(): ElfErr {
+        return switch (_) {
+            .InvalidElfFile => error.InvalidElfFile,
+            .Not64Bit => error.Not64Bit,
+            .NotLittleEndian => error.NotLittleEndian,
+            .BunSectionNotFound => error.BunSectionNotFound,
+            .NoWritableLoadSegment => error.NoWritableLoadSegment,
+            .NewVaddrCollides => error.NewVaddrCollides,
+            .BunSectionAlreadyWritten => error.BunSectionAlreadyWritten,
+        };
     }
 }
 
-struct DestroyGuard<T> {
-    allocator: Allocator,
-    ptr: (*T!)? = null,
+// --- ELF64 on-disk C-ABI structures ---
 
-    fn disarm(*_) {
-        _.ptr = null;
-    }
+@c pub struct Elf64_Ehdr {
+    e_ident: [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    e_type: u16 = 0,
+    e_machine: u16 = 0,
+    e_version: u32 = 0,
+    e_entry: u64 = 0,
+    e_phoff: u64 = 0,
+    e_shoff: u64 = 0,
+    e_flags: u32 = 0,
+    e_ehsize: u16 = 0,
+    e_phentsize: u16 = 0,
+    e_phnum: u16 = 0,
+    e_shentsize: u16 = 0,
+    e_shnum: u16 = 0,
+    e_shstrndx: u16 = 0,
 
-    ~init() {
-        if (p := _.ptr) {
-            _.allocator.destroy(p);
-        }
+    static fn zeroed(): Elf64_Ehdr {
+        return std.mem.zeroes(Elf64_Ehdr);
     }
 }
 
-struct CloseGuard<T> {
-    val: T,
+@c pub struct Elf64_Phdr {
+    p_type: u32 = 0,
+    p_flags: u32 = 0,
+    p_offset: u64 = 0,
+    p_vaddr: u64 = 0,
+    p_paddr: u64 = 0,
+    p_filesz: u64 = 0,
+    p_memsz: u64 = 0,
+    p_align: u64 = 0,
 
-    ~init() {
-        _.val.close();
+    static fn zeroed(): Elf64_Phdr {
+        return std.mem.zeroes(Elf64_Phdr);
     }
 }
 
+@c pub struct Elf64_Shdr {
+    sh_name: u32 = 0,
+    sh_type: u32 = 0,
+    sh_flags: u64 = 0,
+    sh_addr: u64 = 0,
+    sh_offset: u64 = 0,
+    sh_size: u64 = 0,
+    sh_link: u32 = 0,
+    sh_info: u32 = 0,
+    sh_addralign: u64 = 0,
+    sh_entsize: u64 = 0,
+
+    static fn zeroed(): Elf64_Shdr {
+        return std.mem.zeroes(Elf64_Shdr);
+    }
+}
+
+/// Information describing the `.bun` payload section inside an ELF binary.
 pub struct BunSectionInfo {
-    file_offset: u64,
-    section_index: u16,
+    /// File offset of the .bun section's data (sh_offset).
+    file_offset: u64 = 0,
+    /// Virtual address of the .bun section (sh_addr).
+    vaddr: u64 = 0,
+    /// Size of the .bun section (sh_size).
+    size: u64 = 0,
+    /// Index of the .bun section in the section header table.
+    section_index: u16 = 0,
 }
+
+/// Owned RAII byte buffer isolating raw allocator calls inside `unsafe {}` and `~init()`.
+pub struct ElfByteBuf {
+    ptr: [*]u8! = undefined,
+    len_val: usize = 0,
+    cap_val: usize = 0,
+
+    static fn init(): ElfByteBuf {
+        return ElfByteBuf{ ptr: undefined, len_val: 0, cap_val: 0 };
+    }
+
+    static fn fromSlice(src: []const u8): ElfByteBuf {
+        let buf = ElfByteBuf.init();
+        if (src.len > 0) {
+            buf.reserve(src.len);
+            unsafe { @memcpy(buf.ptr[0..src.len], src); }
+            buf.len_val = src.len;
+        }
+        return buf;
+    }
+
+    static fn initZeroed(count: usize): ElfByteBuf {
+        let buf = ElfByteBuf.init();
+        if (count > 0) {
+            buf.reserve(count);
+            unsafe { @memset(buf.ptr[0..count], 0); }
+            buf.len_val = count;
+        }
+        return buf;
+    }
+
+    fn len(): usize { return _.len_val; }
+
+    fn slice(): []const u8 {
+        if (_.len_val == 0) return "";
+        return unsafe { _.ptr[0.._.len_val] };
+    }
+
+    fn sliceMut(*_): []u8 {
+        if (_.len_val == 0) {
+            let empty: [0]u8 = undefined;
+            return empty[0..0];
+        }
+        return unsafe { _.ptr[0.._.len_val] };
+    }
+
+    fn reserve(*_, needed: usize) {
+        if (needed <= _.cap_val) return;
+        let new_cap: usize = if (_.cap_val == 0) 64 else _.cap_val;
+        while (new_cap < needed) {
+            new_cap = @max(new_cap * 2, needed);
+        }
+        unsafe {
+            const mem = if (_.cap_val == 0)
+                bun.handleOom(bun.default_allocator.alloc(u8, new_cap))
+            else
+                bun.handleOom(bun.default_allocator.realloc(_.ptr[0.._.cap_val], new_cap));
+            _.ptr = mem.ptr;
+            _.cap_val = mem.len;
+        }
+    }
+
+    fn appendSlice(*_, data: []const u8) {
+        if (data.len == 0) return;
+        _.reserve(_.len_val + data.len);
+        unsafe { @memcpy(_.ptr[_.len_val.._.len_val + data.len], data); }
+        _.len_val += data.len;
+    }
+
+    fn resizeZeroed(*_, new_len: usize) {
+        if (new_len > _.len_val) {
+            _.reserve(new_len);
+            unsafe { @memset(_.ptr[_.len_val..new_len], 0); }
+        }
+        _.len_val = new_len;
+    }
+
+    ~init() {
+        if (_.cap_val > 0) {
+            unsafe { bun.default_allocator.free(_.ptr[0.._.cap_val]); }
+            _.len_val = 0;
+            _.cap_val = 0;
+        }
+    }
+}
+
+// --- POD & byte helpers ---
+
+pub fn readStruct(comptime T: type, bytes: []const u8): T {
+    let out: T = undefined;
+    const dst = std.mem.asBytes(&out);
+    @memcpy(dst, bytes[0..@sizeOf(T)]);
+    return out;
+}
+
+pub fn writeStruct(comptime T: type, bytes: []u8, value: T) {
+    let tmp = value;
+    const src = std.mem.asBytes(&tmp);
+    @memcpy(bytes[0..@sizeOf(T)], src);
+}
+
+pub fn readEhdr(data: []const u8): Elf64_Ehdr {
+    return readStruct(Elf64_Ehdr, data[0..@sizeOf(Elf64_Ehdr)]);
+}
+
+pub fn writeU64Le(bytes: []u8, value: u64) {
+    std.mem.writeInt(u64, bytes[0..8], value, .little);
+}
+
+pub fn readU64Le(bytes: []const u8): u64 {
+    return std.mem.readInt(u64, bytes[0..8], .little);
+}
+
+pub fn sliceToNul(bytes: []const u8): []const u8 {
+    let i: usize = 0;
+    while (i < bytes.len) : (i += 1) {
+        if (bytes[i] == 0) return bytes[0..i];
+    }
+    return bytes;
+}
+
+pub fn alignUp(value: u64, alignment: u64): u64 {
+    if (alignment <= 1) return value;
+    const rem = value % alignment;
+    if (rem == 0) return value;
+    return value + (alignment - rem);
+}
+
+/// Full ELF64-LE header validation (magic + class + endian).
+/// Strict check used before parsing program/section headers — NOT a format sniff.
+pub fn validateElf64Le(data: []const u8): void!ElfErr {
+    if (data.len < @sizeOf(Elf64_Ehdr)) {
+        return error.InvalidElfFile;
+    }
+    if (!std.mem.eql(u8, data[0..4], ELF_MAGIC)) {
+        return error.InvalidElfFile;
+    }
+    if (data[EI_CLASS] != ELFCLASS64) {
+        return error.Not64Bit;
+    }
+    if (data[EI_DATA] != ELFDATA2LSB) {
+        return error.NotLittleEndian;
+    }
+}
+
+struct InterpEntry {
+    basename: []const u8,
+    fhs_path: []const u8,
+}
+
+const INTERP_MAP: [4]InterpEntry = [
+    InterpEntry{ basename: "ld-linux-x86-64.so.2", fhs_path: "/lib64/ld-linux-x86-64.so.2" },
+    InterpEntry{ basename: "ld-linux-aarch64.so.1", fhs_path: "/lib/ld-linux-aarch64.so.1" },
+    InterpEntry{ basename: "ld-musl-x86_64.so.1", fhs_path: "/lib/ld-musl-x86_64.so.1" },
+    InterpEntry{ basename: "ld-musl-aarch64.so.1", fhs_path: "/lib/ld-musl-aarch64.so.1" },
+];
+
+fn lookupFhsInterp(basename: []const u8): ([]const u8)? {
+    for (entry of INTERP_MAP) {
+        if (std.mem.eql(u8, basename, entry.basename)) {
+            return entry.fhs_path;
+        }
+    }
+    return null;
+}
+
+fn lastIndexOfByte(haystack: []const u8, needle: u8): usize? {
+    let i: usize = haystack.len;
+    while (i > 0) {
+        i -= 1;
+        if (haystack[i] == needle) return i;
+    }
+    return null;
+}
+
+fn hasNixOrGnuPrefix(path: []const u8): bool {
+    return std.mem.startsWith(u8, path, NIX_STORE_PREFIX) ||
+        std.mem.startsWith(u8, path, GNU_STORE_PREFIX);
+}
+
+// --- Nix/Guix host interpreter detection (cached atomic tristate) ---
+
+const TRISTATE_UNKNOWN: u8 = 0;
+const TRISTATE_NO: u8 = 1;
+const TRISTATE_YES: u8 = 2;
+
+let g_nix_host_tristate: std.atomic.Value(u8) = std.atomic.Value(u8).init(TRISTATE_UNKNOWN);
+
+fn selfInterpIsNixStore(): bool {
+    let buf: [4096]u8 = undefined;
+    const file = std.fs.openFileAbsolute("/proc/self/exe", .{}) catch return false;
+    defer file.close();
+    const n = file.read(&buf) catch return false;
+    const data = buf[0..n];
+    validateElf64Le(data) catch return false;
+
+    const ehdr = readEhdr(data);
+    const phdr_size: u64 = @sizeOf(Elf64_Phdr);
+    const phdr_bytes = @as(u64, ehdr.e_phnum) *| phdr_size;
+    const table_end = ehdr.e_phoff +| phdr_bytes;
+    if (table_end > @as(u64, data.len)) return false;
+
+    let i: usize = 0;
+    const phnum: usize = @as(usize, ehdr.e_phnum);
+    const phdr_sz: usize = @sizeOf(Elf64_Phdr);
+    while (i < phnum) : (i += 1) {
+        const off: usize = @as(usize, @intCast(ehdr.e_phoff)) + i * phdr_sz;
+        const phdr = readStruct(Elf64_Phdr, data[off..off + phdr_sz]);
+        if (phdr.p_type != PT_INTERP) continue;
+
+        if (phdr.p_offset > @as(u64, data.len) || phdr.p_filesz > @as(u64, data.len) - phdr.p_offset) {
+            return false;
+        }
+        const interp_off: usize = @intCast(phdr.p_offset);
+        const interp_sz: usize = @intCast(phdr.p_filesz);
+        const interp = sliceToNul(data[interp_off..interp_off + interp_sz]);
+        return hasNixOrGnuPrefix(interp);
+    }
+    return false;
+}
+
+fn checkPathExists(path: []const u8): bool {
+    std.fs.accessAbsolute(path, .{}) catch return false;
+    return true;
+}
+
+fn checkDirExists(path: []const u8): bool {
+    let dir = std.fs.openDirAbsolute(path, .{}) catch return false;
+    dir.close();
+    return true;
+}
+
+fn checkNixHost(): bool {
+    if (val := std.posix.getenv("BUN_DEBUG_FORCE_NIX_HOST")) {
+        if (val.len > 0 && !std.mem.eql(u8, val, "0") && !std.mem.eql(u8, val, "false")) {
+            return true;
+        }
+    }
+    if (selfInterpIsNixStore()) return true;
+    if (checkPathExists("/etc/NIXOS")) return true;
+    if (checkDirExists("/gnu/store")) return true;
+    return false;
+}
+
+/// True iff the host bun is running on is managed by Nix or Guix.
+/// Always `false` on non-Linux/Android hosts so cross-compilation normalizes for portability.
+pub fn hostUsesNixStoreInterpreter(): bool {
+    if (builtin.os.tag != .linux) {
+        return false;
+    }
+    const cached = g_nix_host_tristate.load(.acquire);
+    if (cached == TRISTATE_NO) return false;
+    if (cached == TRISTATE_YES) return true;
+
+    const result = checkNixHost();
+    g_nix_host_tristate.store(if (result) TRISTATE_YES else TRISTATE_NO, .release);
+    return result;
+}
+
+// --- ElfFile owner ---
 
 pub struct ElfFile {
-    data: std.array_list.Managed(u8),
-    allocator: Allocator,
+    data: ElfByteBuf,
 
-    pub static fn init(allocator: Allocator, elf_data: []const u8): (*ElfFile!)! {
-        if (elf_data.len < @sizeOf(Elf64_Ehdr)) return err.InvalidElfFile;
-
-        const ehdr = readEhdr(elf_data);
-
-        if (!bun.strings.eqlComptime(ehdr.e_ident[0..4], "\x7fELF")) return err.InvalidElfFile;
-        if (ehdr.e_ident[elf.EI_CLASS] != elf.ELFCLASS64) return err.Not64Bit;
-        if (ehdr.e_ident[elf.EI_DATA] != elf.ELFDATA2LSB) return err.NotLittleEndian;
-
-        let data = std.array_list.Managed(u8).initCapacity(allocator, elf_data.len)?;
-        let data_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: unsafe { &data } };
-        data.appendSlice(elf_data)?;
-
-        let res = allocator.create(ElfFile)?;
-        let res_guard = DestroyGuard<ElfFile>{ allocator: allocator, ptr: res };
-
-        unsafe {
-            res.* = ElfFile{
-                data: data,
-                allocator: allocator,
-            };
-        }
-
-        res_guard.disarm();
-        data_guard.disarm();
-        return res;
+    /// Validates `bytes` as ELF64-LE and clones them into an owned `ElfFile`.
+    static fn init(bytes: []const u8): ElfFile!ElfErr {
+        validateElf64Le(bytes)?;
+        return ElfFile{ data: ElfByteBuf.fromSlice(bytes) };
     }
 
-    pub fn deinit(*_) {
-        _.data.deinit();
-        _.allocator.destroy(_);
+    /// Validates and takes ownership of an existing `ElfByteBuf` without copying.
+    static fn initOwned(move buf: ElfByteBuf): ElfFile!ElfErr {
+        validateElf64Le(buf.slice())?;
+        return ElfFile{ data: move buf };
     }
 
-    pub fn normalizeInterpreter(*_) {
+    fn slice(): []const u8 { return _.data.slice(); }
+    fn len(): usize { return _.data.len(); }
+    fn dataMut(*_): []u8 { return _.data.sliceMut(); }
+
+    /// If `PT_INTERP` points into a Nix/Guix store path, rewrite it in-place to the
+    /// standard FHS path unless the host itself runs on Nix/Guix.
+    fn normalizeInterpreter(*_) {
         if (hostUsesNixStoreInterpreter()) return;
 
-        const ehdr = readEhdr(_.data.items);
+        const data_len = _.data.len();
+        if (data_len < @sizeOf(Elf64_Ehdr)) return;
+        const ehdr = readEhdr(_.data.slice());
         const phdr_size: usize = @sizeOf(Elf64_Phdr);
 
-        const phdr_table_end = (ehdr.e_phoff as u64) +| (ehdr.e_phnum as u64) * (phdr_size as u64);
-        if (phdr_table_end > _.data.items.len) return;
+        const phdr_table_end = ehdr.e_phoff +| (@as(u64, ehdr.e_phnum) *| @as(u64, phdr_size));
+        if (phdr_table_end > @as(u64, data_len)) return;
 
         let i: usize = 0;
-        while (i < ehdr.e_phnum) : (i += 1) {
-            const phdr_offset = (ehdr.e_phoff as usize) + i * phdr_size;
-            const phdr = unsafe { std.mem.bytesAsValue(Elf64_Phdr, _.data.items[phdr_offset..][0..phdr_size]).* };
-            if (phdr.p_type != elf.PT_INTERP) continue;
+        const phnum: usize = @as(usize, ehdr.e_phnum);
+        while (i < phnum) : (i += 1) {
+            const phdr_offset: usize = @as(usize, @intCast(ehdr.e_phoff)) + i * phdr_size;
+            const phdr = readStruct(Elf64_Phdr, _.data.slice()[phdr_offset..phdr_offset + phdr_size]);
+            if (phdr.p_type != PT_INTERP) continue;
 
-            const interp_offset = phdr.p_offset as usize;
-            const interp_filesz = phdr.p_filesz as usize;
-            if (interp_offset + interp_filesz > _.data.items.len) return;
-
-            const interp_region = _.data.items[interp_offset..][0..interp_filesz];
-            const current = std.mem.sliceTo(interp_region, 0);
-
-            if (!bun.strings.hasPrefixComptime(current, "/nix/store/") &&
-                !bun.strings.hasPrefixComptime(current, "/gnu/store/"))
-            {
+            if (phdr.p_offset > @as(u64, data_len) || phdr.p_filesz > @as(u64, data_len) - phdr.p_offset) {
                 return;
             }
+            const interp_offset: usize = @intCast(phdr.p_offset);
+            const interp_filesz: usize = @intCast(phdr.p_filesz);
 
-            const last_slash = std.mem.lastIndexOfScalar(u8, current, '/') ?? return;
-            const basename = current[last_slash + 1 ..];
+            const current = sliceToNul(_.data.slice()[interp_offset..interp_offset + interp_filesz]);
+            if (!hasNixOrGnuPrefix(current)) return;
 
-            const replacement = lookupInterpReplacement(basename) ?? return;
+            const last_slash = lastIndexOfByte(current, '/') ?? return;
+            const basename = current[last_slash + 1..];
+            const replacement = lookupFhsInterp(basename) ?? return;
 
             if (replacement.len + 1 > interp_filesz) return;
 
-            log("rewriting PT_INTERP {s} -> {s}", [current, replacement]);
-
+            const mut_data = _.data.sliceMut();
+            const interp_region = mut_data[interp_offset..interp_offset + interp_filesz];
             @memcpy(interp_region[0..replacement.len], replacement);
             @memset(interp_region[replacement.len..], 0);
 
-            const new_size: u64 = replacement.len + 1;
-            std.mem.writeInt(u64, _.data.items[phdr_offset + 32 ..][0..8], new_size, .little);
-            std.mem.writeInt(u64, _.data.items[phdr_offset + 40 ..][0..8], new_size, .little);
+            const new_size: u64 = @as(u64, replacement.len) + 1;
+            // p_filesz @ +32, p_memsz @ +40 in Elf64_Phdr
+            writeU64Le(mut_data[phdr_offset + 32..phdr_offset + 40], new_size);
+            writeU64Le(mut_data[phdr_offset + 40..phdr_offset + 48], new_size);
 
             _.updateInterpSectionSize(ehdr, new_size);
             return;
         }
     }
 
+    /// Best-effort: keep the `.interp` section header's `sh_size` consistent with
+    /// the rewritten `PT_INTERP` so `readelf -S` shows accurate metadata.
     fn updateInterpSectionSize(*_, ehdr: Elf64_Ehdr, new_size: u64) {
         const shdr_size: usize = @sizeOf(Elf64_Shdr);
         const shnum = ehdr.e_shnum;
+        const data_len = _.data.len();
         if (shnum == 0 || ehdr.e_shstrndx >= shnum) return;
 
-        const shdr_table_end = (ehdr.e_shoff as u64) +| (shnum as u64) * (shdr_size as u64);
-        if (shdr_table_end > _.data.items.len) return;
+        const shdr_table_end = ehdr.e_shoff +| (@as(u64, shnum) *| @as(u64, shdr_size));
+        if (shdr_table_end > @as(u64, data_len)) return;
 
         const strtab_shdr = _.readShdr(ehdr.e_shoff, ehdr.e_shstrndx);
         const strtab_end = strtab_shdr.sh_offset +| strtab_shdr.sh_size;
-        if (strtab_end > _.data.items.len) return;
-        const strtab = _.data.items[(strtab_shdr.sh_offset as usize)..][0..(strtab_shdr.sh_size as usize)];
+        if (strtab_end > @as(u64, data_len)) return;
 
-        let i: usize = 0;
+        const strtab_off: usize = @intCast(strtab_shdr.sh_offset);
+        const strtab_len: usize = @intCast(strtab_shdr.sh_size);
+
+        let i: u16 = 0;
         while (i < shnum) : (i += 1) {
-            const shdr = _.readShdr(ehdr.e_shoff, i as u16);
-            if (shdr.sh_name >= strtab.len) continue;
-            const name = std.mem.sliceTo(strtab[shdr.sh_name..], 0);
-            if (!bun.strings.eqlComptime(name, ".interp")) continue;
+            const shdr = _.readShdr(ehdr.e_shoff, i);
+            if (@as(usize, shdr.sh_name) >= strtab_len) continue;
+            const strtab = _.data.slice()[strtab_off..strtab_off + strtab_len];
+            const name = sliceToNul(strtab[@as(usize, shdr.sh_name)..]);
+            if (!std.mem.eql(u8, name, INTERP_SECTION_NAME)) continue;
 
-            const shdr_offset = (ehdr.e_shoff as usize) + i * shdr_size;
-            std.mem.writeInt(u64, _.data.items[shdr_offset + 32 ..][0..8], new_size, .little);
+            // sh_size @ +32 in Elf64_Shdr
+            const shdr_offset: usize = @as(usize, @intCast(ehdr.e_shoff)) + @as(usize, i) * shdr_size;
+            const mut_data = _.data.sliceMut();
+            writeU64Le(mut_data[shdr_offset + 32..shdr_offset + 40], new_size);
             return;
         }
     }
 
-    pub fn writeBunSection(*_, payload: []const u8): void! {
-        const ehdr = readEhdr(_.data.items);
-        const bun_section = _.findBunSection(ehdr)?;
-        const bun_section_offset = bun_section.file_offset;
-        const page_size = ElfFile.pageSize(ehdr);
-
-        const header_size: u64 = @sizeOf(u64);
-        const new_content_size: u64 = header_size + payload.len;
-        const aligned_new_size = alignUp(new_content_size, page_size);
-
-        const phdr_size: usize = @sizeOf(Elf64_Phdr);
-        let rw_phdr_index: usize? = null;
-        let rw_phdr: Elf64_Phdr = undefined;
-        let max_vaddr_end: u64 = 0;
-        let i: usize = 0;
-        while (i < ehdr.e_phnum) : (i += 1) {
-            const phdr_offset = (ehdr.e_phoff as usize) + i * phdr_size;
-            const phdr = unsafe { std.mem.bytesAsValue(Elf64_Phdr, _.data.items[phdr_offset..][0..phdr_size]).* };
-            if (phdr.p_type != elf.PT_LOAD) continue;
-
-            const vaddr_end = phdr.p_vaddr + phdr.p_memsz;
-            if (vaddr_end > max_vaddr_end) max_vaddr_end = vaddr_end;
-
-            if ((phdr.p_flags & elf.PF_W) != 0 && rw_phdr_index == null) {
-                rw_phdr_index = i;
-                rw_phdr = phdr;
-            }
-        }
-
-        const rw_index = rw_phdr_index ?? return err.NoWritableLoadSegment;
-
-        const new_vaddr = alignUp(max_vaddr_end, page_size);
-        const offset_in_segment = new_vaddr - rw_phdr.p_vaddr;
-        const new_file_offset = rw_phdr.p_offset + offset_in_segment;
-
-        if (new_vaddr < rw_phdr.p_vaddr + rw_phdr.p_memsz) return err.NewVaddrCollides;
-
-        const old_rw_file_end = rw_phdr.p_offset + rw_phdr.p_filesz;
-        const old_file_size: u64 = _.data.items.len;
-        if (old_rw_file_end > old_file_size) return err.InvalidElfFile;
-
-        const move_src_start: u64 = old_rw_file_end;
-        const move_src_end: u64 = old_file_size;
-        const moved_tail_size: u64 = move_src_end - move_src_start;
-        const move_dst_start: u64 = new_file_offset + aligned_new_size;
-        const move_dst_end: u64 = move_dst_start + moved_tail_size;
-
-        const total_new_size: u64 = move_dst_end;
-
-        _.data.ensureTotalCapacity(total_new_size as usize)?;
-        _.data.items.len = total_new_size as usize;
-
-        if (moved_tail_size != 0) {
-            bun.memmove(
-                _.data.items[(move_dst_start as usize)..(move_dst_end as usize)],
-                _.data.items[(move_src_start as usize)..(move_src_end as usize)],
-            );
-        }
-
-        @memset(_.data.items[(move_src_start as usize)..(new_file_offset as usize)], 0);
-
-        std.mem.writeInt(u64, _.data.items[(new_file_offset as usize)..][0..8], payload.len as u64, .little);
-        @memcpy(_.data.items[(new_file_offset + header_size) as usize ..][0..payload.len], payload);
-
-        const payload_end = new_file_offset + new_content_size;
-        if (move_dst_start > payload_end) {
-            @memset(_.data.items[(payload_end as usize)..(move_dst_start as usize)], 0);
-        }
-
-        std.mem.writeInt(u64, _.data.items[(bun_section_offset as usize)..][0..8], new_vaddr, .little);
-
-        const old_shdr_offset: u64 = ehdr.e_shoff;
-        const shdr_table_size = (ehdr.e_shnum as u64) * @sizeOf(Elf64_Shdr);
-        if (old_shdr_offset < move_src_start || old_shdr_offset + shdr_table_size > move_src_end) {
-            return err.InvalidElfFile;
-        }
-        const new_shdr_offset: u64 = old_shdr_offset + (move_dst_start - move_src_start);
-        _.writeEhdrShoff(new_shdr_offset);
-
-        const shnum = ehdr.e_shnum;
-        let sh_idx: usize = 0;
-        while (sh_idx < shnum) : (sh_idx += 1) {
-            const shdr_file_offset: u64 = new_shdr_offset + (sh_idx as u64) * @sizeOf(Elf64_Shdr);
-            const shdr_bytes = _.data.items[(shdr_file_offset as usize)..][0..@sizeOf(Elf64_Shdr)];
-            let shdr = unsafe { std.mem.bytesAsValue(Elf64_Shdr, shdr_bytes).* };
-
-            if (sh_idx == bun_section.section_index) {
-                shdr.sh_offset = new_file_offset;
-                shdr.sh_size = new_content_size;
-                shdr.sh_addr = new_vaddr;
-            } else if (shdr.sh_type != elf.SHT_NOBITS &&
-                shdr.sh_offset >= move_src_start &&
-                shdr.sh_offset < move_src_end)
-            {
-                shdr.sh_offset += move_dst_start - move_src_start;
-            }
-
-            const shdr_const: Elf64_Shdr = shdr;
-            @memcpy(shdr_bytes, std.mem.asBytes(&shdr_const));
-        }
-
-        const new_segment_size = offset_in_segment + aligned_new_size;
-        const extended = Elf64_Phdr{
-            p_type: rw_phdr.p_type,
-            p_flags: rw_phdr.p_flags,
-            p_offset: rw_phdr.p_offset,
-            p_vaddr: rw_phdr.p_vaddr,
-            p_paddr: rw_phdr.p_paddr,
-            p_filesz: new_segment_size,
-            p_memsz: new_segment_size,
-            p_align: rw_phdr.p_align,
-        };
-        const phdr_offset = (ehdr.e_phoff as usize) + rw_index * phdr_size;
-        @memcpy(_.data.items[phdr_offset..][0..phdr_size], std.mem.asBytes(&extended));
-    }
-
-    pub fn write(writer: auto): void! {
-        writer.writeAll(_.data.items)?;
-    }
-
-    fn findBunSection(ehdr: Elf64_Ehdr): BunSectionInfo! {
-        const shdr_size: u64 = @sizeOf(Elf64_Shdr);
+    /// Returns the file offset, vaddr, size, and section index of the `.bun` section.
+    fn findBunSection(ehdr: Elf64_Ehdr): BunSectionInfo!ElfErr {
+        const shdr_size: usize = @sizeOf(Elf64_Shdr);
         const shdr_table_offset = ehdr.e_shoff;
         const shnum = ehdr.e_shnum;
+        const data_len = _.data.len();
 
-        if (shnum == 0) return err.BunSectionNotFound;
-        if (shdr_table_offset + (shnum as u64) * shdr_size > _.data.items.len)
-            return err.InvalidElfFile;
+        if (shnum == 0) return error.BunSectionNotFound;
+
+        const table_size = @as(u64, shnum) * @as(u64, shdr_size);
+        if (shdr_table_offset > @as(u64, data_len) || table_size > @as(u64, data_len) - shdr_table_offset || ehdr.e_shstrndx >= shnum) {
+            return error.InvalidElfFile;
+        }
 
         const shstrtab_shdr = _.readShdr(shdr_table_offset, ehdr.e_shstrndx);
         const strtab_offset = shstrtab_shdr.sh_offset;
         const strtab_size = shstrtab_shdr.sh_size;
+        if (strtab_offset > @as(u64, data_len) || strtab_size > @as(u64, data_len) - strtab_offset) {
+            return error.InvalidElfFile;
+        }
 
-        if (strtab_offset + strtab_size > _.data.items.len) return err.InvalidElfFile;
-        const strtab = _.data.items[(strtab_offset as usize)..][0..(strtab_size as usize)];
+        const strtab_off: usize = @intCast(strtab_offset);
+        const strtab_len: usize = @intCast(strtab_size);
+        const strtab = _.data.slice()[strtab_off..strtab_off + strtab_len];
 
-        let i: usize = 0;
+        let i: u16 = 0;
         while (i < shnum) : (i += 1) {
-            const shdr = _.readShdr(shdr_table_offset, i as u16);
-            const name_offset = shdr.sh_name;
-
+            const shdr = _.readShdr(shdr_table_offset, i);
+            const name_offset: usize = @as(usize, shdr.sh_name);
             if (name_offset < strtab.len) {
-                const name = std.mem.sliceTo(strtab[name_offset..], 0);
-                if (bun.strings.eqlComptime(name, ".bun")) {
+                const name = sliceToNul(strtab[name_offset..]);
+                if (std.mem.eql(u8, name, BUN_PAYLOAD_SECTION)) {
                     return BunSectionInfo{
                         file_offset: shdr.sh_offset,
-                        section_index: i as u16,
+                        vaddr: shdr.sh_addr,
+                        size: shdr.sh_size,
+                        section_index: i,
                     };
                 }
             }
         }
-
-        return err.BunSectionNotFound;
+        return error.BunSectionNotFound;
     }
 
     fn readShdr(table_offset: u64, index: u16): Elf64_Shdr {
-        const offset = table_offset + (index as u64) * @sizeOf(Elf64_Shdr);
-        return unsafe { std.mem.bytesAsValue(Elf64_Shdr, _.data.items[(offset as usize)..][0..@sizeOf(Elf64_Shdr)]).* };
+        const shdr_size: usize = @sizeOf(Elf64_Shdr);
+        const offset: usize = @as(usize, @intCast(table_offset)) + @as(usize, index) * shdr_size;
+        return readStruct(Elf64_Shdr, _.data.slice()[offset..offset + shdr_size]);
     }
 
     fn writeEhdrShoff(*_, new_shoff: u64) {
-        std.mem.writeInt(u64, _.data.items[40..][0..8], new_shoff, .little);
+        // e_shoff is at offset 40 in Elf64_Ehdr
+        const mut_data = _.data.sliceMut();
+        writeU64Le(mut_data[40..48], new_shoff);
     }
 
     static fn pageSize(ehdr: Elf64_Ehdr): u64 {
         return switch (ehdr.e_machine) {
-            .AARCH64 | .PPC64 => 0x10000,
+            EM_AARCH64, EM_PPC64 => 0x10000,
             else => 0x1000,
         };
     }
 }
 
-fn lookupInterpReplacement(basename: []const u8): ([]const u8)? {
-    if (bun.strings.eqlComptime(basename, "ld-linux-x86-64.so.2")) return "/lib64/ld-linux-x86-64.so.2";
-    if (bun.strings.eqlComptime(basename, "ld-linux-aarch64.so.1")) return "/lib/ld-linux-aarch64.so.1";
-    if (bun.strings.eqlComptime(basename, "ld-musl-x86_64.so.1")) return "/lib/ld-musl-x86_64.so.1";
-    if (bun.strings.eqlComptime(basename, "ld-musl-aarch64.so.1")) return "/lib/ld-musl-aarch64.so.1";
-    return null;
-}
+/// Self-verification mirroring `elf.rs::tests::interpreter_range_overflow_is_ignored`.
+pub fn verifyInterpreterRangeOverflowIgnored(): bool {
+    const total = @sizeOf(Elf64_Ehdr) + @sizeOf(Elf64_Phdr);
+    let buf = ElfByteBuf.initZeroed(total);
+    let bytes = buf.sliceMut();
+    @memcpy(bytes[0..4], ELF_MAGIC);
+    bytes[EI_CLASS] = ELFCLASS64;
+    bytes[EI_DATA] = ELFDATA2LSB;
 
-fn readEhdr(data: []const u8): Elf64_Ehdr {
-    return unsafe { std.mem.bytesAsValue(Elf64_Ehdr, data[0..@sizeOf(Elf64_Ehdr)]).* };
-}
+    let ehdr = readEhdr(bytes);
+    ehdr.e_phoff = @sizeOf(Elf64_Ehdr);
+    ehdr.e_phnum = 1;
+    writeStruct(Elf64_Ehdr, bytes, ehdr);
 
-fn alignUp(value: u64, alignment: u64): u64 {
-    if (alignment == 0) return value;
-    const mask = alignment - 1;
-    return (value + mask) & ~mask;
-}
+    let interp = Elf64_Phdr.zeroed();
+    interp.p_type = PT_INTERP;
+    interp.p_offset = std.math.maxInt(u64) - 15;
+    interp.p_filesz = 32;
+    writeStruct(Elf64_Phdr, bytes[@sizeOf(Elf64_Ehdr)..], interp);
 
-let host_nix_computed: std.atomic.Value(u8) = std.atomic.Value(u8).init(0);
-
-fn checkNixHost(): bool {
-    if (bun.env_var.BUN_DEBUG_FORCE_NIX_HOST.get()) return true;
-    if (selfInterpIsNixStore()) return true;
-    if (bun.sys.exists("/etc/NIXOS")) return true;
-    if (bun.sys.directoryExistsAt(bun.FD.cwd(), "/gnu/store").unwrapOr(false)) return true;
-    return false;
-}
-
-fn selfInterpIsNixStore(): bool {
-    let buf: [4096]u8 = undefined;
-    const fd = switch (bun.sys.open("/proc/self/exe", bun.O.RDONLY, 0)) {
-        .result fd_val => fd_val,
-        .err => return false,
-    };
-    const fd_guard = CloseGuard<@TypeOf(fd)>{ val: fd };
-    const n = switch (bun.sys.read(fd, &buf)) {
-        .result n_val => n_val,
-        .err => return false,
-    };
-    if (n < @sizeOf(Elf64_Ehdr)) return false;
-    const data = buf[0..n];
-
-    if (!bun.strings.eqlComptime(data[0..4], "\x7fELF")) return false;
-    if (data[elf.EI_CLASS] != elf.ELFCLASS64) return false;
-    if (data[elf.EI_DATA] != elf.ELFDATA2LSB) return false;
-
-    const ehdr = readEhdr(data);
-    const phdr_size: usize = @sizeOf(Elf64_Phdr);
-    const table_end = (ehdr.e_phoff as u64) +| (ehdr.e_phnum as u64) * (phdr_size as u64);
-    if (table_end > data.len) return false;
-
-    let i: usize = 0;
-    while (i < ehdr.e_phnum) : (i += 1) {
-        const off = (ehdr.e_phoff as usize) + i * phdr_size;
-        const phdr = unsafe { std.mem.bytesAsValue(Elf64_Phdr, data[off..][0..phdr_size]).* };
-        if (phdr.p_type != elf.PT_INTERP) continue;
-
-        const interp_off = phdr.p_offset as usize;
-        const interp_sz = phdr.p_filesz as usize;
-        if (interp_off + interp_sz > data.len) return false;
-
-        const interp = std.mem.sliceTo(data[interp_off..][0..interp_sz], 0);
-        return bun.strings.hasPrefixComptime(interp, "/nix/store/") ||
-            bun.strings.hasPrefixComptime(interp, "/gnu/store/");
-    }
-    return false;
-}
-
-fn hostUsesNixStoreInterpreter(): bool {
-    if (!bun.Environment.isLinux) return false;
-
-    switch (host_nix_computed.load(.acquire)) {
-        1 => return false,
-        2 => return true,
-        else => {},
-    }
-    const result = checkNixHost();
-    const store_val: u8 = if (result) (2 as u8) else (1 as u8);
-    host_nix_computed.store(store_val, .release);
-    return result;
+    let file = ElfFile.init(bytes) catch return false;
+    file.normalizeInterpreter();
+    return std.mem.eql(u8, file.slice(), bytes);
 }

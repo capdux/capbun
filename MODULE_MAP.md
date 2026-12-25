@@ -1408,3 +1408,13 @@
 | `src/exe_format/error.cp` | `src/exe_format/error.rs` | 1.5.0-B9 | 新增 | 1.028x | standalone (零JSC) |
 | `src/exe_format/build_id.cp` | `src/exe_format/build_id.rs` | 1.5.0-B9 | 新增 | 1.151x | standalone (零JSC) |
 | `src/exe_format/cut_model.cp` | `src/exe_format/cut_model.rs` | 1.5.0-B9 | 新增 | 1.139x | standalone (零JSC) |
+| `src/exe_format/elf.cp` | `src/exe_format/elf.rs` | 1.5.0-B10 | 修改 | 1.119x | standalone (零JSC) |
+| `src/exe_format/elf_ranges.cp` | `src/exe_format/elf_ranges.rs` | 1.5.0-B10 | 新增 | 1.519x | standalone (零JSC) |
+| `src/exe_format/elf_relocations.cp` | `src/exe_format/elf_relocations.rs` | 1.5.0-B10 | 新增 | 0.825x | standalone (零JSC) |
+| `src/exe_format/section.cp` | `src/exe_format/section.rs` | 1.5.0-B10 | 新增 | 0.955x | standalone (零JSC) |
+| `src/exe_format/macho_types.cp` | `src/exe_format/macho_types.rs` | 1.5.0-B10 | 新增 | 1.150x | standalone (零JSC) |
+| `src/exe_format/pe_unwind.cp` | `src/exe_format/pe_unwind.rs` | 1.5.0-B10 | 新增 | 1.192x | standalone (零JSC) |
+| `src/exe_format/executable_memory_filter.cp` | `src/exe_format/executable_memory_filter.rs` | 1.5.0-B10 | 新增 | 0.974x | standalone (零JSC) |
+| `src/exe_format/cut_choice.cp` | `src/exe_format/cut_choice.rs` | 1.5.0-B10 | 新增 | 0.823x | standalone (零JSC) |
+| `src/exe_format/builtins.cp` | `src/exe_format/builtins.rs` | 1.5.0-B10 | 新增 | 0.824x | standalone (零JSC) |
+| `src/exe_format/mod.cp` | `src/exe_format/lib.rs` | 1.5.0-B10 | 新增 | 0.873x | standalone (零JSC) |

@@ -3145,6 +3145,10 @@
 - 新增 `src/sort/{shared,by_text,by_number,index_sort,mod}.{cp,zig}`（5 文件，RS 1,680 → CP 1,707, 1.016x，闭合 `src/sort` 5/5，已通过 `zig test` Go 1.24 精确稳定排序哈希自检）。
 - 新增 `src/exe_format/{error,build_id,cut_model}.{cp,zig}`（3 文件，RS 382 → CP 433, 1.134x）。
 - 10/10 全部 `Eco: standalone` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`（`http1/mod.cp` `0.696x` 系 Rust 原文多 7 行 clippy lint 属性）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 10（10 文件，1.023x，`--strict-raii` 全绿，累计 100 文件大关）
+- 修改 `src/exe_format/elf.{cp,zig}`（RS 553 → CP 619, 1.119x，保留 `elf_.zig` 原始备份）。
+- 新增 `src/exe_format/{elf_ranges,elf_relocations,section,macho_types,pe_unwind,executable_memory_filter,cut_choice,builtins,mod}.{cp,zig}`（9 文件，RS 4,119 → CP 4,161, 1.010x）。
+- 10/10 全部 `Eco: standalone` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`（`elf_ranges.cp` `1.519x` 因内置未迁移的 `elf_program_headers`/`image` 前置辅助）。
 
 
 
