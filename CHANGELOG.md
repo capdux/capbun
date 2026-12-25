@@ -3727,3 +3727,5 @@
 - **Phase 4 Batch 210** (AOT 测试第 19 批 10 文件，累计 2,098，Phase 4 达 94.5%): 新增 `modules/requests/tests`, `ir/finish/tests`, `lower/types/tests`, `compile/module_reach_tests`, `link/module_records/tests`, `lower/module/test_run_ways`, `tests/ir_tests`, `modules/exports/tests`, `ir/ssa/tests`, `builtins/resolve/tests/exposure` 的 `.cp`/`.zig`（RS 12,929L -> CP 13,782L，1.066x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 4 Batch 211 (GRAND CLOSURE — Phase 4 201/201 = 100%，全仓 AOT 680/680 = 100%，累计 2,109 PASS)**: 新增最后 11 个超大型 AOT 测试模块 `load/test_runner_names`, `modules/plan/tests`, `load/host/tests`, `known_helpers/tests`, `modules/imports/tests`, `test_runs/tests`, `lower/module/test_run_tests`, `compile/tests`, `modules/commonjs_exports/tests`, `report/causes/tests`, `load/contents/tests` 的 `.cp`/`.zig`（RS 20,646L -> CP 21,047L，1.019x，11/11 0 违例 + `ast-check` PASS）。
+
+- **DNS Batch 212** (`src/dns/` 解冻第 1 批 10 文件，累计 2,119 PASS): 新增 `dns/client/{error,name,sort,hosts,cache,system,config}` 与 `dns/os/{macos,windows}`, `dns/os` 的 `.cp`/`.zig`（RS 1,581L -> CP 1,783L，1.128x，全部 `standalone`，10/10 0 违例 + `ast-check` PASS）。

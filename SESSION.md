@@ -2358,3 +2358,9 @@
 - **[Phase 4 · Batch 210]** 验收并提交 Phase 4 AOT 测试文件第 19 批 10 个超千行大型模块（RS 12,929L -> CP 13,782L，1.066x，10/10 全部在 `[0.801x, 1.200x]` 且 0 静态违例 + `ast-check` 0 报错），并完成全仓最后 2 路派发（`Phase4 AotTest17A` + `Phase4 AotTest17B`）；累计 **2,098 / 2,098 PASS**，**Phase 4 AOT 测试达 190 / 201（94.5%）**，全仓未派发文件已清零（0 剩余）！
 
 - **[Phase 4 · Batch 211 · 100% 全面收官！]** 验收并提交 Phase 4 AOT 测试文件最后 11 个超大型收官模块（RS 20,646L -> CP 21,047L，1.019x，11/11 全部 0 静态违例 + `ast-check` 0 报错）；全仓审计确认 `/data/dev/bun-ref/src/aot/**/*.rs` 共 **680 / 680** 文件（Phase 3 非测试 479/479 + Phase 4 测试与 `test_run*` 201/201，RS 320,466L -> CP 341,958L，1.067x）**0 遗漏、0 缺失 `.cp`/`.zig`、0 残留 `.zig.map`**！四阶段总计 **2,109 / 2,109 PASS** 全部闭环并推送至 `origin/main`！
+
+### 2026-12-26 用户指令与主智能体回应
+- **用户指令**：`按需解冻暂缓的 src/dns/（16 文件）`
+- **主智能体回应**：立即盘点 `/data/dev/bun-ref/src/dns/`（16 个新增非测试核心文件共 4,232L Rust，另含 1 个修改文件 `src/dns/lib.rs` 与 13 个 `client/tests/client/` 测试文件），按依赖自底向上拆分为 3 路满载并发子智能体（`DnsCore1` 6 文件、`DnsOsProto2` 6 文件、`DnsClient3` 4 文件）即刻启动 1:1 纯安全 CP 迁移，并核查 `src/dns/lib.rs` 与现有 `src/dns/dns.cp` 的对应关系。
+
+- **[DNS Unfreeze · Batch 212]** 验收并提交 `src/dns/` 解冻第 1 批 10 个核心模块（RS 1,581L -> CP 1,783L，1.128x，全部 `standalone`，10/10 0 静态违例 + `ast-check` 0 报错）；累计 **2,119 / 2,119 PASS**，`src/dns/` 进度 **10 / 16（62.5%）**（另 2 个已验收暂存，`DnsClient3` 4 文件在途）。

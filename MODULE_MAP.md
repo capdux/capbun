@@ -3619,3 +3619,13 @@
 | `src/aot/modules/commonjs_exports/tests.cp` | `src/aot/modules/commonjs_exports/tests.rs` | 新增 | `decouple` | 2022 | 2200 | 1.088x |
 | `src/aot/report/causes/tests.cp` | `src/aot/report/causes/tests.rs` | 新增 | `decouple` | 2574 | 3057 | 1.188x |
 | `src/aot/load/contents/tests.cp` | `src/aot/load/contents/tests.rs` | 新增 | `decouple` | 2911 | 2415 | 0.830x |
+| `src/dns/client/error.cp` | `src/dns/client/error.rs` | 新增 | `standalone` | 56 | 53 | 0.946x |
+| `src/dns/client/name.cp` | `src/dns/client/name.rs` | 新增 | `standalone` | 172 | 176 | 1.023x |
+| `src/dns/client/sort.cp` | `src/dns/client/sort.rs` | 新增 | `standalone` | 104 | 121 | 1.163x |
+| `src/dns/client/hosts.cp` | `src/dns/client/hosts.rs` | 新增 | `standalone` | 92 | 113 | 1.228x |
+| `src/dns/client/cache.cp` | `src/dns/client/cache.rs` | 新增 | `standalone` | 107 | 119 | 1.112x |
+| `src/dns/client/system.cp` | `src/dns/client/system.rs` | 新增 | `standalone` | 114 | 135 | 1.184x |
+| `src/dns/os/macos.cp` | `src/dns/os/macos.rs` | 新增 | `standalone` | 104 | 116 | 1.115x |
+| `src/dns/os/windows.cp` | `src/dns/os/windows.rs` | 新增 | `standalone` | 269 | 317 | 1.178x |
+| `src/dns/os.cp` | `src/dns/os.rs` | 新增 | `standalone` | 335 | 364 | 1.087x |
+| `src/dns/client/config.cp` | `src/dns/client/config.rs` | 新增 | `standalone` | 228 | 269 | 1.180x |
