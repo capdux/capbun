@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/doStep5.rs | Eco: decouple
 import bun from "bun";
 
 pub const ThreadPool = bun.bundle_v2.ThreadPool;
@@ -87,42 +88,50 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) {
     // counting in here saves us an extra pass through the array
     let re_exports_count: usize = 0;
 
-    next_alias: while (entry := alias_iter.next()) {
-        let export_ = entry.value_ptr.*;
-        const alias = entry.key_ptr.*;
-        const this_id = export_.data.source_index.get();
-        let inner_count: usize = 0;
-        // Re-exporting multiple symbols with the same name causes an ambiguous
-        // export. These names cannot be used and should not end up in generated code.
-        if (export_.potentially_ambiguous_export_star_refs.len > 0) {
-            const main = imports_to_bind[this_id].get(export_.data.import_ref) ?? ImportData{ data: export_.data };
-            for (ambig of export_.potentially_ambiguous_export_star_refs.slice()) {
-                const _id = ambig.data.source_index.get();
-                let ambig_ref = ambig.data.import_ref;
-                if (bound := imports_to_bind[_id].get(ambig.data.import_ref)) {
-                    ambig_ref = bound.data.import_ref;
+    const is_lifted_commonjs = c.graph.ast.items(.flags)[id].commonjs_lifted_to_esm;
+    // A lifted CommonJS file that is wrapped again (`require()` reaches it)
+    // prints its `exports.x = ...` assignments as written. Its namespace is
+    // the real `module.exports`, so it gets no export getters.
+    const is_wrapped_commonjs = is_lifted_commonjs && c.graph.meta.items(.flags)[id].wrap == .cjs;
+
+    if (!is_wrapped_commonjs) {
+        next_alias: while (entry := alias_iter.next()) {
+            let export_ = entry.value_ptr.*;
+            const alias = entry.key_ptr.*;
+            const this_id = export_.data.source_index.get();
+            let inner_count: usize = 0;
+            // Re-exporting multiple symbols with the same name causes an ambiguous
+            // export. These names cannot be used and should not end up in generated code.
+            if (export_.potentially_ambiguous_export_star_refs.len > 0) {
+                const main = imports_to_bind[this_id].get(export_.data.import_ref) ?? ImportData{ data: export_.data };
+                for (ambig of export_.potentially_ambiguous_export_star_refs.slice()) {
+                    const _id = ambig.data.source_index.get();
+                    let ambig_ref = ambig.data.import_ref;
+                    if (bound := imports_to_bind[_id].get(ambig.data.import_ref)) {
+                        ambig_ref = bound.data.import_ref;
+                    }
+                    if (!main.data.import_ref.eql(ambig_ref)) {
+                        continue :next_alias;
+                    }
+                    inner_count += @as(usize, ambig.re_exports.len);
                 }
-                if (!main.data.import_ref.eql(ambig_ref)) {
-                    continue :next_alias;
-                }
-                inner_count += @as(usize, ambig.re_exports.len);
             }
-        }
 
-        // Ignore re-exported imports in TypeScript files that failed to be
-        // resolved. These are probably just type-only imports so the best thing to
-        // do is to silently omit them from the export list.
-        if (probably_typescript_type[this_id].contains(export_.data.import_ref)) {
-            continue;
-        }
-        re_exports_count += inner_count;
+            // Ignore re-exported imports in TypeScript files that failed to be
+            // resolved. These are probably just type-only imports so the best thing to
+            // do is to silently omit them from the export list.
+            if (probably_typescript_type[this_id].contains(export_.data.import_ref)) {
+                continue;
+            }
+            re_exports_count += inner_count;
 
-        aliases.appendAssumeCapacity(alias);
+            aliases.appendAssumeCapacity(alias);
+        }
     }
     // TODO: can this be u32 instead of a string?
     // if yes, we could just move all the hidden exports to the end of the array
     // and only store a count instead of an array
-    if (!c.graph.ast.items(.flags)[id].commonjs_lifted_to_esm) {
+    if (!is_lifted_commonjs) {
         strings.sortAsc(aliases.items);
     }
     const export_aliases = aliases.toOwnedSlice() catch unreachable;
@@ -211,7 +220,9 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) {
                 bun.assert(part.symbol_uses.values()[j].count_estimate > 0);
             }
 
-            const other_parts = c.topLevelSymbolsToParts(id, sym_ref);
+            // "var a; { var a }": the parts are listed under the merged symbol.
+            const declared = if (sym_ref.sourceIndex() == id) c.graph.symbols.follow(sym_ref) else sym_ref;
+            const other_parts = c.topLevelSymbolsToParts(id, declared);
 
             for (other_part_index of other_parts) {
                 let local = local_dependencies.getOrPut(other_part_index) catch unreachable;
@@ -371,7 +382,7 @@ pub fn createExportsForFile(
     // Prefix this part with exports declaration if this isn't a CommonJS entry point
     if (needs_exports_variable) {
         c.graph.ast.items(.flags)[id].has_esm_namespace = true;
-        let decls = allocator.alloc(js_ast.G.Decl, 1) catch unreachable;
+        let decls = unsafe { allocator.alloc(js_ast.G.Decl, 1) catch unreachable };
         decls[0] = .{
             binding: js_ast.Binding.alloc(
                 allocator,
@@ -398,7 +409,7 @@ pub fn createExportsForFile(
     let export_ref = Ref.None;
     if (properties.items.len > 0) {
         export_ref = c.runtimeFunction(c.exportRuntimeFunction());
-        let args = allocator.alloc(js_ast.Expr, 2) catch unreachable;
+        let args = unsafe { allocator.alloc(js_ast.Expr, 2) catch unreachable };
         args[0] = js_ast.Expr.initIdentifier(exports_ref, loc);
         args[1] = js_ast.Expr.allocate(
             allocator,
@@ -444,7 +455,7 @@ pub fn createExportsForFile(
     if (force_include_exports_for_entry_point) {
         const toCommonJSRef = c.runtimeFunction("__toCommonJS");
 
-        let call_args = allocator.alloc(js_ast.Expr, 1) catch unreachable;
+        let call_args = unsafe { allocator.alloc(js_ast.Expr, 1) catch unreachable };
         call_args[0] = Expr.initIdentifier(exports_ref, Loc.Empty);
         remaining_stmts[0] = js_ast.Stmt.assign(
             Expr.allocate(

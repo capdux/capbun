@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/options.rs | Eco: decouple
 type string = []const u8;
 type OptSource = logger.Source?;
 type OptBlob = jsc.WebCore.Blob?;
@@ -16,7 +17,7 @@ pub struct FreeGuard<T> {
     slice: T?,
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 }
@@ -74,6 +75,169 @@ pub enum WriteDestination {
     stdout,
     disk,
     // eventually: wasm
+}
+
+/// Why `--compile` refuses entry points that are all pages and stylesheets.
+pub const NO_SCRIPT_TO_START: []const u8 = "An executable needs a script that it starts with. To serve an HTML file, build a script that imports it and gives it to Bun.serve(). To bundle it into one HTML file instead, use --target=browser";
+
+/// Where the output files go. The CLI writes them itself, unless it is `output_dir`.
+pub union(enum) Destination {
+    output_dir,
+    file: []const u8,
+    stdout,
+}
+
+/// Vite's import path suffixes, as in `./icon.svg?raw`.
+pub union(enum) ImportSuffix {
+    raw,
+    url,
+    @"inline",
+    init,
+    worker: []const u8,
+
+    static fn find(query: []const u8, by_extension: Loader?): ImportSuffix? {
+        if (!strings.startsWith(query, "?")) return null;
+        let is_raw = false;
+        let is_url = false;
+        let is_inline = false;
+        let is_init = false;
+        let worker_ctor: ([]const u8)? = null;
+
+        let it = std.mem.splitScalar(u8, query[1..], '&');
+        while (param := it.next()) {
+            if (strings.eqlComptime(param, "raw")) {
+                is_raw = true;
+            } else if (strings.eqlComptime(param, "url")) {
+                is_url = true;
+            } else if (strings.eqlComptime(param, "init")) {
+                is_init = !is_inline;
+            } else if (strings.eqlComptime(param, "worker")) {
+                if (worker_ctor == null) worker_ctor = "Worker";
+            } else if (strings.eqlComptime(param, "sharedworker")) {
+                if (worker_ctor == null) worker_ctor = "SharedWorker";
+            } else if (strings.startsWith(param, "inline")) {
+                const rest = param["inline".len..];
+                if (rest.len == 0) {
+                    is_inline = true;
+                } else {
+                    const c = rest[0];
+                    const is_word = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+                    if (!is_word) is_inline = true;
+                }
+            }
+        }
+
+        let init_wasm = false;
+        let is_asset = true;
+        let is_css = false;
+        if (ext := by_extension) {
+            init_wasm = is_init && ext == .wasm;
+            is_asset = ext == .file || ext == .wasm || ext == .text;
+            is_css = ext == .css;
+        }
+        if (ctor := worker_ctor) {
+            if (is_url) return .url;
+            return .{ .worker = ctor };
+        }
+        if (is_raw) return .raw;
+        if (is_inline && is_asset && !init_wasm) return .@"inline";
+        if (is_url) return .url;
+        if (is_inline && is_css) return .raw;
+        if (init_wasm) return .init;
+        return null;
+    }
+
+    fn loader(): Loader {
+        return switch (_) {
+            .raw => .text,
+            .url => .file,
+            .@"inline", .init, .worker => .js,
+        };
+    }
+}
+
+/// The values that `import` gets from the declaration file of an entry point (`--library` / `--dts`).
+pub struct DeclaredExports {
+    entry_point: []const u8 = "",
+    names: []const []const u8 = [],
+    const_enums: []const []const u8 = [],
+    has_default_member: bool = false,
+}
+
+enum NineOrMore {
+    differ,
+    are_like_fewer,
+}
+
+/// The root of a build that names none. Outputs are named from it, so another answer moves them.
+pub fn defaultRootDir(entry_points: []const []const u8): []const u8 {
+    return findRootDir(entry_points, .differ);
+}
+
+/// A ninth entry point must not rename what a package exports.
+pub fn defaultRootDirOfLibrary(entry_points: []const []const u8): []const u8 {
+    return findRootDir(entry_points, .are_like_fewer);
+}
+
+fn findRootDir(entry_points: []const []const u8, nine_or_more: NineOrMore): []const u8 {
+    if (entry_points.len == 0) {
+        return if (Environment.isWindows) "." else "";
+    }
+    const root: ([]const u8)? = if (entry_points.len == 1)
+        std.fs.path.dirname(entry_points[0])
+    else
+        sharedRootDir(entry_points[0], entry_points[1..], nine_or_more);
+    if (r := root) {
+        if (Environment.isWindows && r.len == 1 && (r[0] == '/' || r[0] == '\\')) {
+            return ".";
+        }
+        return r;
+    }
+    return ".";
+}
+
+fn sharedRootDir(first: []const u8, rest: []const []const u8, nine_or_more: NineOrMore): ([]const u8)? {
+    let shortest = first.len;
+    for (it of rest) {
+        if (it.len < shortest) shortest = it.len;
+    }
+    let shared = shortest;
+    for (it of rest) {
+        let n: usize = 0;
+        while (n < shared && first[n] == it[n]) : (n += 1) {}
+        if (n < shared) shared = n;
+    }
+    const differs = rest.len >= 8 && nine_or_more == .differ;
+    if (shortest == 0 || (differs && shortest == 1 && shared == 1)) {
+        return std.fs.path.sep_str;
+    }
+    if (differs) {
+        const start = first[0..shortest];
+        let first_rest_shared: usize = 0;
+        while (first_rest_shared < shortest && first[first_rest_shared] == rest[0][first_rest_shared]) : (first_rest_shared += 1) {}
+        const has_trail = start.len > 0 && (start[start.len - 1] == '/' || (Environment.isWindows && start[start.len - 1] == '\\'));
+        return if (first_rest_shared == shortest && has_trail) start else null;
+    }
+    let sep_idx: usize? = null;
+    let i = shared;
+    while (i > 0) {
+        i -= 1;
+        const c = first[i];
+        if (c == '/' || (Environment.isWindows && c == '\\')) {
+            sep_idx = i;
+            break;
+        }
+    }
+    const sep = sep_idx ?? return null;
+    if (first.len > shared && (first[shared] == '/' || (Environment.isWindows && first[shared] == '\\'))) {
+        return first[0 .. shared + 1];
+    }
+    for (it of rest) {
+        if (it.len > shared && (it[shared] == '/' || (Environment.isWindows && it[shared] == '\\'))) {
+            return it[0 .. shared + 1];
+        }
+    }
+    return first[0 .. sep + 1];
 }
 
 pub fn validatePath(
@@ -1401,7 +1565,7 @@ pub struct JSXPragma {
             return original;
         }
 
-        let out = allocator.alloc(string, count)?;
+        let out = unsafe { allocator.alloc(string, count)? };
 
         splitter = std.mem.splitScalar(u8, new_val, '.');
         let i: usize = 0;
@@ -1752,7 +1916,7 @@ pub struct ResolveFileExtensions {
 
 pub fn loadersFromTransformOptions(allocator: std.mem.Allocator, _loaders: api.LoaderMap?, target: Target): std.mem.Allocator.Error!bun.StringArrayHashMap(Loader) {
     const input_loaders = _loaders ?? std.mem.zeroes(api.LoaderMap);
-    let loader_values = allocator.alloc(Loader, input_loaders.loaders.len)?;
+    let loader_values = unsafe { allocator.alloc(Loader, input_loaders.loaders.len)? };
     let _loader_values_guard = FreeGuard<@TypeOf(loader_values)>{ allocator: allocator, slice: loader_values };
 
     for (i of 0..loader_values.len) {
@@ -1860,10 +2024,12 @@ pub enum PackagesOption {
 /// BundleOptions is used when ResolveMode is not set to "disable".
 /// BundleOptions is effectively webpack + babel
 pub struct BundleOptions {
+    destination: Destination = .output_dir,
     footer: string = "",
     banner: string = "",
     define: *defines.Define,
     drop: []const []const u8 = [],
+    drop_labels: []const []const u8 = [],
     /// Set of enabled feature flags for dead-code elimination via `import { feature } from "bun:bundle"`.
     /// Initialized once from the CLI --feature flags.
     bundler_feature_flags: *const bun.StringSet = &Runtime.Features.empty_bundler_feature_flags,
@@ -1874,6 +2040,7 @@ pub struct BundleOptions {
     experimental_decorators: bool = false,
     use_define_for_class_fields: bool = true,
     auto_import_jsx: bool = true,
+    jsx_preserve: bool = false,
     allow_runtime: bool = true,
 
     trim_unused_imports: bool? = null,
@@ -1924,10 +2091,14 @@ pub struct BundleOptions {
     transform_options: api.TransformOptions,
     polyfill_node_globals: bool = false,
     transform_only: bool = false,
+    warn_about_weird_code: bool = false,
     load_tsconfig_json: bool = true,
     load_package_json: bool = true,
 
     rewrite_jest_for_tests: bool = false,
+    vitest_globals: bool = false,
+    test_file_imports_vitest: bool = false,
+    own_test_globals: u32 = 0,
 
     macro_remap: MacroRemap = MacroRemap{},
     no_macros: bool = false,
@@ -1949,6 +2120,8 @@ pub struct BundleOptions {
     inline_entrypoint_import_meta_main: bool = false,
     minify_whitespace: bool = false,
     minify_syntax: bool = false,
+    minify_restructure: bool = false,
+    is_library: bool = false,
     minify_identifiers: bool = false,
     keep_names: bool = false,
     dead_code_elimination: bool = true,
@@ -1957,6 +2130,8 @@ pub struct BundleOptions {
     /// captures the last expression in { value: expr } for result extraction.
     repl_mode: bool = false,
     css_chunking: bool,
+    defers_requires: bool = false,
+    has_dev_server: bool = false,
 
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = false,
@@ -2088,6 +2263,34 @@ pub struct BundleOptions {
 
     fn loader(ext: string): Loader {
         return _.loaders.get(ext) ?? .file;
+    }
+
+    fn isOnlyRun(): bool {
+        return _.has_dev_server;
+    }
+
+    fn fullSourceMaps(): bool {
+        return _.source_map != .none && !_.isOnlyRun() && (!_.is_library || _.minify_identifiers);
+    }
+
+    fn destinationDir(has_source_map_file: bool): ([]const u8)? {
+        const file: []const u8 = switch (_.destination) {
+            .output_dir => return if (_.output_dir.len > 0) _.output_dir else null,
+            .file f => f,
+            .stdout => if (has_source_map_file && _.entry_points.len > 0) _.entry_points[0] else return null,
+        };
+        return std.fs.path.dirname(file) ?? ".";
+    }
+
+    fn sourceMapThatFitsDestination(): SourceMapOption {
+        const is_stdout = switch (_.destination) {
+            .stdout => true,
+            else => false,
+        };
+        if (!_.fullSourceMaps() || (is_stdout && _.source_map.hasExternalFiles())) {
+            return .none;
+        }
+        return _.source_map;
     }
 
     pub const ImportPathFormat = _ImportPathFormat;
@@ -2290,6 +2493,7 @@ pub struct TransformResult {
     output_files: []OutputFile = [],
     outbase: string,
     root_dir: std.fs.Dir? = null,
+    metafile: ([]const u8)? = null,
     static fn init(
         outbase: string,
         output_files: []OutputFile,
@@ -2338,6 +2542,7 @@ pub struct Env {
 
     /// If true, disable loading of default .env files (from --no-env-file flag or bunfig)
     disable_default_env_files: bool = false,
+    node_env: _ForceNodeEnv = .unspecified,
 
     static fn init(
         allocator: std.mem.Allocator,
@@ -2473,7 +2678,7 @@ pub struct EntryPoint {
             // otherwise, we allocate a new string and copy the path into it with a leading "./"
 
         } else {
-            let out = allocator.alloc(u8, str.len + 2)?;
+            let out = unsafe { allocator.alloc(u8, str.len + 2)? };
             out[0] = '.';
             out[1] = '/';
             bun.copy(u8, out[2..], str);
@@ -2606,7 +2811,7 @@ pub struct RouteConfig {
                 count += 1;
             }
 
-            const extensions = allocator.alloc(string, count)?;
+            const extensions = unsafe { allocator.alloc(string, count)? };
             let remainder = extensions;
 
             for (_ext of router_.extensions) {

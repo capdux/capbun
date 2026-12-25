@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/convertStmtsForChunk.rs | Eco: decouple
 /// Code we ultimately include in the bundle is potentially wrapped
 ///
 /// In that case, we do a final pass over the statements list to figure out
@@ -139,6 +140,10 @@ pub fn convertStmtsForChunk(
                         break :process_stmt;
                     }
 
+                    const src_parts = c.graph.ast.items(.parts)[source_index];
+                    const has_namespace_object = src_parts.len > js_ast.namespace_export_part_index &&
+                        src_parts.at(js_ast.namespace_export_part_index).is_live;
+
                     // Is this export star evaluated at run time?
                     if (!record.source_index.isValid() && c.options.output_format.keepES6ImportExportSyntax()) {
                         if (record.flags.calls_runtime_re_export_fn) {
@@ -153,9 +158,20 @@ pub fn convertStmtsForChunk(
                                 stmt.loc,
                             );
 
+                            if (shouldExtractESMStmtsForWrap) {
+                                stmts.append(.outside_wrapper_prefix, stmt)?;
+                            } else if (bun.strings.eqlComptime(record.path.text, "bun")) {
+                                stmts.inside_wrapper_prefix.appendNonDependency(stmt)?;
+                            } else {
+                                stmts.append(.inside_wrapper_suffix, stmt)?;
+                            }
+                            if (!has_namespace_object) {
+                                continue;
+                            }
+
                             // Prefix this module with "__reExport(exports, ns, module.exports)"
                             const export_star_ref = c.runtimeFunction("__reExport");
-                            let args = allocator.alloc(Expr, 2 + @as(usize, @intFromBool(module_exports_for_export != null)))?;
+                            let args = unsafe { allocator.alloc(Expr, 2 + @as(usize, @intFromBool(module_exports_for_export != null)))? };
                             args[0] = Expr.init(
                                 E.Identifier,
                                 E.Identifier{
@@ -199,12 +215,13 @@ pub fn convertStmtsForChunk(
                                     stmt.loc,
                                 ),
                             )?;
+                            continue;
+                        }
 
-                            // Make sure these don't end up in the wrapper closure
-                            if (shouldExtractESMStmtsForWrap) {
-                                stmts.append(.outside_wrapper_prefix, stmt)?;
-                                continue;
-                            }
+                        // Make sure these don't end up in the wrapper closure
+                        if (shouldExtractESMStmtsForWrap) {
+                            stmts.append(.outside_wrapper_prefix, stmt)?;
+                            continue;
                         }
                     } else {
                         if (record.source_index.isValid()) {
@@ -227,7 +244,7 @@ pub fn convertStmtsForChunk(
                             }
                         }
 
-                        if (record.flags.calls_runtime_re_export_fn) {
+                        if (record.flags.calls_runtime_re_export_fn && has_namespace_object) {
                             const target: Expr = brk: {
                                 if (record.source_index.isValid() && c.graph.ast.items(.exports_kind)[record.source_index.get()].isESMWithDynamicFallback()) {
                                     // Prefix this module with "__reExport(exports, otherExports, module.exports)"
@@ -245,7 +262,7 @@ pub fn convertStmtsForChunk(
 
                             // Prefix this module with "__reExport(exports, require(path), module.exports)"
                             const export_star_ref = c.runtimeFunction("__reExport");
-                            let args = allocator.alloc(Expr, 2 + @as(usize, @intFromBool(module_exports_for_export != null)))?;
+                            let args = unsafe { allocator.alloc(Expr, 2 + @as(usize, @intFromBool(module_exports_for_export != null)))? };
                             args[0] = Expr.init(
                                 E.Identifier,
                                 E.Identifier{
@@ -304,7 +321,7 @@ pub fn convertStmtsForChunk(
                     if (shouldStripExports) {
                         // Turn this statement into "import {foo} from 'path'"
                         // TODO: is this allocation necessary?
-                        let items = allocator.alloc(js_ast.ClauseItem, s.items.len) catch unreachable;
+                        let items = unsafe { allocator.alloc(js_ast.ClauseItem, s.items.len) catch unreachable };
                         for (i of 0..s.items.len) {
                             const src = s.items[i];
                             items[i] = js_ast.ClauseItem{

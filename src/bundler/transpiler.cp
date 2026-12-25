@@ -1,6 +1,24 @@
+// Source: bun-v1.5.0 src/bundler/transpiler.rs | Eco: decouple
 import options from "./options.zig";
 import EntryPoints from "./entry_points.zig";
 import PluginRunnerModule from "../bundler_jsc/PluginRunner.zig";
+
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
+
+/// Number of files processed before resetting the `--no-bundle` arena (Bun 1.5.0 #50861).
+pub const FILES_PER_ARENA_RESET: usize = 64;
+
+pub struct EntryPointFailure {
+    @"err": anyerror,
+    entry_point: []const u8,
+}
+
+pub enum RequestedNodeEnv {
+    unspecified,
+    development,
+    production,
+    production_by_default,
+}
 
 /// Opaque carrier for the macro evaluation context. Aliases through
 /// `bundler_jsc/` so this file has no direct JSC type reference.
@@ -84,7 +102,7 @@ pub struct ParseResult {
         _resolver.PendingResolution.deinitListItems(_.pending_imports, bun.default_allocator);
         _.pending_imports.deinit(bun.default_allocator);
         _.ast.deinit();
-        bun.default_allocator.free(unsafe { @constCast(_.source.contents) });
+        unsafe { bun.default_allocator.free(@constCast(_.source.contents)); }
     }
 }
 
@@ -280,10 +298,10 @@ pub struct Transpiler {
         )?;
 
         let env_loader: *DotEnv.Loader = env_loader_ ?? DotEnv.instance ?? brk: {
-            const map = allocator.create(DotEnv.Map)?;
+            const map = unsafe { allocator.create(DotEnv.Map)? };
             map.* = DotEnv.Map.init(allocator);
 
-            const loader = allocator.create(DotEnv.Loader)?;
+            const loader = unsafe { allocator.create(DotEnv.Loader)? };
             loader.* = DotEnv.Loader.init(map, allocator);
             break :brk loader;
         };
@@ -295,7 +313,7 @@ pub struct Transpiler {
         // hide elapsed time when loglevel is warn or error
         env_loader.quiet = !log.level.atLeast(.info);
 
-        const resolve_results = allocator.create(ResolveResults)?;
+        const resolve_results = unsafe { allocator.create(ResolveResults)? };
         resolve_results.* = ResolveResults.init(allocator);
         return Transpiler{
             options: bundle_options,
@@ -674,7 +692,7 @@ pub struct Transpiler {
 
             .html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .napi => {
                 const hashed_name = transpiler.linker.getHashedFilename(file_path, null)?;
-                let pathname = transpiler.allocator.alloc(u8, hashed_name.len + file_path.name.ext.len)?;
+                let pathname = unsafe { transpiler.allocator.alloc(u8, hashed_name.len + file_path.name.ext.len)? };
                 bun.copy(u8, pathname, hashed_name);
                 bun.copy(u8, pathname[hashed_name.len..], file_path.name.ext);
 
@@ -1131,7 +1149,7 @@ pub struct Transpiler {
                                     const bytecode = (bun.sys.File.toSourceAt(dirname_fd.unwrapValid() ?? bun.FD.cwd(), path_buf2[0 .. path.text.len + bun.bytecode_extension.len], bun.default_allocator, .{}).asValue()) ?? break :brk default_value;
                                     if (bytecode.contents.len < 64) {
                                         if (bytecode.contents.len > 0) {
-                                            bun.default_allocator.free(bytecode.contents);
+                                            unsafe { bun.default_allocator.free(bytecode.contents); }
                                         }
                                         break :brk default_value;
                                     }
@@ -1178,9 +1196,9 @@ pub struct Transpiler {
 
                 const parts = brk: {
                     if (this_parse.keep_json_and_toml_as_one_statement) {
-                        let stmts = allocator.alloc(js_ast.Stmt, 1) catch unreachable;
+                        let stmts = unsafe { allocator.alloc(js_ast.Stmt, 1) catch unreachable };
                         stmts[0] = js_ast.Stmt.allocate(allocator, js_ast.S.SExpr, js_ast.S.SExpr{ value: expr }, logger.Loc{ start: 0 });
-                        let parts_ = allocator.alloc(js_ast.Part, 1) catch unreachable;
+                        let parts_ = unsafe { allocator.alloc(js_ast.Part, 1) catch unreachable };
                         parts_[0] = js_ast.Part{ stmts: stmts };
                         break :brk parts_;
                     }
@@ -1188,15 +1206,15 @@ pub struct Transpiler {
                     if (expr.data == .e_object) {
                         const properties: []js_ast.G.Property = expr.data.e_object.properties.slice();
                         if (properties.len > 0) {
-                            let stmts = allocator.alloc(js_ast.Stmt, 3) catch return null;
-                            let decls = std.ArrayListUnmanaged(js_ast.G.Decl).initCapacity(
+                            let stmts = unsafe { allocator.alloc(js_ast.Stmt, 3) catch return null };
+                            let decls = ArrayListUnmanaged(js_ast.G.Decl).initCapacity(
                                 allocator,
                                 properties.len,
                             ) catch e => bun.handleOom(e);
                             decls.expandToCapacity();
 
-                            symbols = allocator.alloc(js_ast.Symbol, properties.len) catch return null;
-                            let export_clauses = allocator.alloc(js_ast.ClauseItem, properties.len) catch return null;
+                            symbols = unsafe { allocator.alloc(js_ast.Symbol, properties.len) catch return null };
+                            let export_clauses = unsafe { allocator.alloc(js_ast.ClauseItem, properties.len) catch return null };
                             let duplicate_key_checker = bun.StringHashMap(u32).init(allocator);
                             const _dup_guard = DeinitGuard<@TypeOf(duplicate_key_checker)>{ ptr: unsafe { &duplicate_key_checker } };
                             * = _dup_guard;
@@ -1276,14 +1294,14 @@ pub struct Transpiler {
                                 },
                             );
 
-                            let parts_ = allocator.alloc(js_ast.Part, 1) catch unreachable;
+                            let parts_ = unsafe { allocator.alloc(js_ast.Part, 1) catch unreachable };
                             parts_[0] = js_ast.Part{ stmts: stmts };
                             break :brk parts_;
                         }
                     }
 
                     {
-                        let stmts = allocator.alloc(js_ast.Stmt, 1) catch unreachable;
+                        let stmts = unsafe { allocator.alloc(js_ast.Stmt, 1) catch unreachable };
                         stmts[0] = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{
                             value: js_ast.StmtOrExpr{ expr: expr },
                             default_name: js_ast.LocRef{
@@ -1292,7 +1310,7 @@ pub struct Transpiler {
                             },
                         }, logger.Loc{ start: 0 });
 
-                        let parts_ = allocator.alloc(js_ast.Part, 1) catch unreachable;
+                        let parts_ = unsafe { allocator.alloc(js_ast.Part, 1) catch unreachable };
                         parts_[0] = js_ast.Part{ stmts: stmts };
                         break :brk parts_;
                     }
@@ -1319,9 +1337,9 @@ pub struct Transpiler {
                         @"ref": Ref.None,
                     },
                 }, logger.Loc{ start: 0 });
-                let stmts = allocator.alloc(js_ast.Stmt, 1) catch unreachable;
+                let stmts = unsafe { allocator.alloc(js_ast.Stmt, 1) catch unreachable };
                 stmts[0] = stmt;
-                let parts = allocator.alloc(js_ast.Part, 1) catch unreachable;
+                let parts = unsafe { allocator.alloc(js_ast.Part, 1) catch unreachable };
                 parts[0] = js_ast.Part{ stmts: stmts };
 
                 return ParseResult{
@@ -1352,9 +1370,9 @@ pub struct Transpiler {
                         @"ref": Ref.None,
                     },
                 }, logger.Loc{ start: 0 });
-                let stmts = allocator.alloc(js_ast.Stmt, 1) catch unreachable;
+                let stmts = unsafe { allocator.alloc(js_ast.Stmt, 1) catch unreachable };
                 stmts[0] = stmt;
-                let parts = allocator.alloc(js_ast.Part, 1) catch unreachable;
+                let parts = unsafe { allocator.alloc(js_ast.Part, 1) catch unreachable };
                 parts[0] = js_ast.Part{ stmts: stmts };
 
                 return ParseResult{
@@ -1416,7 +1434,7 @@ pub struct Transpiler {
             // a leading "./" because the path may not be a file system path. For
             // example, it may be a URL. So only insert a leading "./" when the path
             // is an exact match for an existing file.
-            let __entry = transpiler.allocator.alloc(u8, "./".len + entry.len) catch unreachable;
+            let __entry = unsafe { transpiler.allocator.alloc(u8, "./".len + entry.len) catch unreachable };
             __entry[0] = '.';
             __entry[1] = '/';
             bun.copy(u8, __entry[2..__entry.len], entry);
@@ -1456,6 +1474,27 @@ pub struct Transpiler {
         return entry_point_i;
     }
 
+    fn setNodeEnv(*_, requested: RequestedNodeEnv) {
+        _.options.env.node_env = switch (requested) {
+            .unspecified => .unspecified,
+            .development => .development,
+            .production => .production,
+            .production_by_default => .production,
+        };
+    }
+
+    fn setNodeEnvOfProcess(*_, requested: RequestedNodeEnv) {
+        _.setNodeEnv(requested);
+        if (_.options.env.node_env == .production) {
+            _.options.production = true;
+        }
+    }
+
+    /// Whether this is a production build, as opposed to `NODE_ENV=production` in the process.
+    fn buildsForProduction(): bool {
+        return _.options.production && _.options.env.node_env != .unspecified;
+    }
+
     static fn transform(
         transpiler: *Transpiler,
         allocator: std.mem.Allocator,
@@ -1463,7 +1502,7 @@ pub struct Transpiler {
         opts: api.TransformOptions,
     ): !options.TransformResult {
         * = opts;
-        let entry_points = allocator.alloc(_resolver.Result, transpiler.options.entry_points.len)?;
+        let entry_points = unsafe { allocator.alloc(_resolver.Result, transpiler.options.entry_points.len)? };
         entry_points = entry_points[0..transpiler.enqueueEntryPoints(entry_points, true)];
 
         if (log.level.atLeast(.debug)) {
@@ -1477,11 +1516,11 @@ pub struct Transpiler {
 
             if (!did_start) {
                 switch (transpiler.options.import_path_format) {
-                    .relative => transpiler.processResolveQueue(.relative, false, @TypeOf(outstream), outstream),
-                    .absolute_url => transpiler.processResolveQueue(.absolute_url, false, @TypeOf(outstream), outstream),
-                    .absolute_path => transpiler.processResolveQueue(.absolute_path, false, @TypeOf(outstream), outstream),
-                    .package_path => transpiler.processResolveQueue(.package_path, false, @TypeOf(outstream), outstream),
-                }?;
+                    .relative => transpiler.processResolveQueue(.relative, false, @TypeOf(outstream), outstream)?,
+                    .absolute_url => transpiler.processResolveQueue(.absolute_url, false, @TypeOf(outstream), outstream)?,
+                    .absolute_path => transpiler.processResolveQueue(.absolute_path, false, @TypeOf(outstream), outstream)?,
+                    .package_path => transpiler.processResolveQueue(.package_path, false, @TypeOf(outstream), outstream)?,
+                }
             }
         } else {
             if (transpiler.options.output_dir_handle == null) {
@@ -1492,11 +1531,11 @@ pub struct Transpiler {
 
             if (!did_start) {
                 switch (transpiler.options.import_path_format) {
-                    .relative => transpiler.processResolveQueue(.relative, false, std.fs.Dir, output_dir),
-                    .absolute_url => transpiler.processResolveQueue(.absolute_url, false, std.fs.Dir, output_dir),
-                    .package_path => transpiler.processResolveQueue(.package_path, false, std.fs.Dir, output_dir),
-                    .absolute_path => transpiler.processResolveQueue(.absolute_path, false, std.fs.Dir, output_dir),
-                }?;
+                    .relative => transpiler.processResolveQueue(.relative, false, std.fs.Dir, output_dir)?,
+                    .absolute_url => transpiler.processResolveQueue(.absolute_url, false, std.fs.Dir, output_dir)?,
+                    .package_path => transpiler.processResolveQueue(.package_path, false, std.fs.Dir, output_dir)?,
+                    .absolute_path => transpiler.processResolveQueue(.absolute_path, false, std.fs.Dir, output_dir)?,
+                }
             }
         }
 
@@ -1548,7 +1587,7 @@ pub struct Transpiler {
             }
         }
 
-        let final_result = options.TransformResult.init(allocator.dupe(u8, transpiler.result.outbase)?, transpiler.output_files.toOwnedSlice()?, log, allocator)?;
+        let final_result = options.TransformResult.init(unsafe { allocator.dupe(u8, transpiler.result.outbase)? }, transpiler.output_files.toOwnedSlice()?, log, allocator)?;
         final_result.root_dir = transpiler.options.output_dir_handle;
         return final_result;
     }
@@ -1569,7 +1608,7 @@ pub struct Transpiler {
                 const loader = transpiler.options.loader(path.name.ext);
 
                 if (item.import_kind == .entry_point && loader.supportsClientEntryPoint()) {
-                    let client_entry_point = transpiler.allocator.create(EntryPoints.ClientEntryPoint)?;
+                    let client_entry_point = unsafe { transpiler.allocator.create(EntryPoints.ClientEntryPoint)? };
                     client_entry_point.* = EntryPoints.ClientEntryPoint{};
                     client_entry_point.generate(Transpiler, transpiler, path.name, transpiler.options.framework.?.client.path)?;
 

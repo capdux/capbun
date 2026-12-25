@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/AnyPromise.rs | Eco: bun-only
 import bun from "bun";
 import { JSInternalPromise } from "./JSInternalPromise.zig";
 import { JSPromise } from "./JSPromise.zig";

@@ -32,22 +32,26 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub fn EndGuard(comptime T: type) type {
@@ -137,8 +141,8 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
         const source_index = source_index_.get();
         var trace = bun.perf.trace("Bundler.CreateNamespaceExports");
         _ = &trace;
-        var trace_guard = EndGuard(@TypeOf(trace)){ .ptr = (blk: {
-        break :blk (&trace);
+        var trace_guard = EndGuard(@TypeOf(trace)){ .ptr = (blk_u_0: {
+        break :blk_u_0 (&trace);
 
 }) };
         _ = &trace_guard;
@@ -150,8 +154,8 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
             return;
         }
         const worker: *ThreadPool.Worker = ThreadPool.Worker.get(@fieldParentPtr("linker", c));
-        var worker_guard = UngetGuard(ThreadPool.Worker){ .ptr = (blk: {
-        break :blk @as(*ThreadPool.Worker, @ptrCast(@alignCast(worker)));
+        var worker_guard = UngetGuard(ThreadPool.Worker){ .ptr = (blk_u_1: {
+        break :blk_u_1 @as(*ThreadPool.Worker, @ptrCast(@alignCast(worker)));
 
 }) };
         _ = &worker_guard;
@@ -168,37 +172,41 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
         const probably_typescript_type = c.graph.meta.items(.probably_typescript_type);
         var re_exports_count: usize = 0;
         _ = &re_exports_count;
-        next_alias: while (alias_iter.next()) |entry| {
-            var export_ = entry.value_ptr.*;
-            _ = &export_;
-            const alias = entry.key_ptr.*;
-            const this_id = export_.data.source_index.get();
-            var inner_count: usize = 0;
-            _ = &inner_count;
-            if ((export_.potentially_ambiguous_export_star_refs.len > 0)) {
-                const main = ((imports_to_bind[@as(usize, @intCast(this_id))].get(export_.data.import_ref)) orelse (ImportData{ .data = export_.data }));
-                for (cp_iter_slice(export_.potentially_ambiguous_export_star_refs.slice())) |ambig| {
-                    _ = &ambig;
-                    const _id = ambig.data.source_index.get();
-                    var ambig_ref = ambig.data.import_ref;
-                    _ = &ambig_ref;
-                    if (imports_to_bind[@as(usize, @intCast(_id))].get(ambig.data.import_ref)) |bound| {
-                        _ = &bound;
-                        ambig_ref = bound.data.import_ref;
+        const is_lifted_commonjs = c.graph.ast.items(.flags)[@as(usize, @intCast(id))].commonjs_lifted_to_esm;
+        const is_wrapped_commonjs = (is_lifted_commonjs and (c.graph.meta.items(.flags)[@as(usize, @intCast(id))].wrap == .cjs));
+        if ((!is_wrapped_commonjs)) {
+            next_alias: while (alias_iter.next()) |entry| {
+                var export_ = entry.value_ptr.*;
+                _ = &export_;
+                const alias = entry.key_ptr.*;
+                const this_id = export_.data.source_index.get();
+                var inner_count: usize = 0;
+                _ = &inner_count;
+                if ((export_.potentially_ambiguous_export_star_refs.len > 0)) {
+                    const main = ((imports_to_bind[@as(usize, @intCast(this_id))].get(export_.data.import_ref)) orelse (ImportData{ .data = export_.data }));
+                    for (cp_iter_slice(export_.potentially_ambiguous_export_star_refs.slice())) |ambig| {
+                        _ = &ambig;
+                        const _id = ambig.data.source_index.get();
+                        var ambig_ref = ambig.data.import_ref;
+                        _ = &ambig_ref;
+                        if (imports_to_bind[@as(usize, @intCast(_id))].get(ambig.data.import_ref)) |bound| {
+                            _ = &bound;
+                            ambig_ref = bound.data.import_ref;
+                        }
+                        if ((!main.data.import_ref.eql(ambig_ref))) {
+                            continue :next_alias;
+                        }
+                        inner_count = (inner_count + (if (comptime @typeInfo(@TypeOf(ambig.re_exports.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(ambig.re_exports.len)) else if (comptime @typeInfo(@TypeOf(ambig.re_exports.len)) == .pointer and @typeInfo(@TypeOf(ambig.re_exports.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(ambig.re_exports.len)) else cp_cast_int(usize, ambig.re_exports.len)));
                     }
-                    if ((!main.data.import_ref.eql(ambig_ref))) {
-                        continue :next_alias;
-                    }
-                    inner_count = (inner_count + (if (comptime @typeInfo(@TypeOf(ambig.re_exports.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(ambig.re_exports.len)) else cp_cast_int(usize, ambig.re_exports.len)));
                 }
+                if (probably_typescript_type[@as(usize, @intCast(this_id))].contains(export_.data.import_ref)) {
+                    continue;
+                }
+                re_exports_count = (re_exports_count + inner_count);
+                _ = aliases.appendAssumeCapacity(alias);
             }
-            if (probably_typescript_type[@as(usize, @intCast(this_id))].contains(export_.data.import_ref)) {
-                continue;
-            }
-            re_exports_count = (re_exports_count + inner_count);
-            _ = aliases.appendAssumeCapacity(alias);
         }
-        if ((!c.graph.ast.items(.flags)[@as(usize, @intCast(id))].commonjs_lifted_to_esm)) {
+        if ((!is_lifted_commonjs)) {
             _ = strings.sortAsc(aliases.items);
         }
         const export_aliases = ((aliases.toOwnedSlice()) catch unreachable);
@@ -206,8 +214,8 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
         _ = createExportsForFile(c, allocator, id, resolved_exports, imports_to_bind, export_aliases, re_exports_count);
         var local_dependencies = std.AutoHashMap(u32, u32).init(allocator);
         _ = &local_dependencies;
-        var local_deps_guard = DeinitGuard(@TypeOf(local_dependencies)){ .ptr = (blk: {
-        break :blk (&local_dependencies);
+        var local_deps_guard = DeinitGuard(@TypeOf(local_dependencies)){ .ptr = (blk_u_3: {
+        break :blk_u_3 (&local_dependencies);
 
 }) };
         _ = &local_deps_guard;
@@ -218,23 +226,23 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
         const named_imports: *js_ast.Ast.NamedImports = (&c.graph.ast.items(.named_imports)[@as(usize, @intCast(id))]);
         const our_imports_to_bind = imports_to_bind[@as(usize, @intCast(id))];
         {
-            var part_index: i32 = 0;
+            var part_index: usize = 0;
             _ = &part_index;
-            const __end_1 = parts_slice.len;
-            while (part_index < __end_1) : (part_index += 1) {
+            const __end_4 = parts_slice.len;
+            while (part_index < __end_4) : (part_index += 1) {
                 var part = (&parts_slice[@as(usize, @intCast(part_index))]);
                 _ = &part;
                 _ = part.dependencies.transferOwnership((&worker.heap));
                 const prop_keys = part.import_symbol_property_uses.keys();
                 const prop_vals = part.import_symbol_property_uses.values();
                 {
-                    var k_idx: i32 = 0;
+                    var k_idx: usize = 0;
                     _ = &k_idx;
-                    const __end_2 = prop_keys.len;
-                    while (k_idx < __end_2) : (k_idx += 1) {
+                    const __end_5 = prop_keys.len;
+                    while (k_idx < __end_5) : (k_idx += 1) {
                         const sym_ref = prop_keys[@as(usize, @intCast(k_idx))];
                         const properties = prop_vals[@as(usize, @intCast(k_idx))];
-                        var use = (blk_catch_2: { break :blk_catch_2 ((part.symbol_uses.getOrPutValue(allocator, sym_ref, .{})) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); }).value_ptr;
+                        var use = ((blk_catch_2: { break :blk_catch_2 ((part.symbol_uses.getOrPutValue(allocator, sym_ref, .{})) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); })).value_ptr;
                         _ = &use;
                         if (our_imports_to_bind.get(sym_ref)) |import_data| {
                             _ = &import_data;
@@ -275,15 +283,16 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
                 }
                 const sym_keys = part.symbol_uses.keys();
                 {
-                    var j: i32 = 0;
+                    var j: usize = 0;
                     _ = &j;
-                    const __end_3 = sym_keys.len;
-                    while (j < __end_3) : (j += 1) {
+                    const __end_6 = sym_keys.len;
+                    while (j < __end_6) : (j += 1) {
                         const sym_ref = sym_keys[@as(usize, @intCast(j))];
                         if (comptime Environment.allow_assert) {
                             _ = bun.assert((part.symbol_uses.values()[@as(usize, @intCast(j))].count_estimate > 0));
                         }
-                        const other_parts = c.topLevelSymbolsToParts(id, sym_ref);
+                        const declared = (if ((sym_ref.sourceIndex() == id)) c.graph.symbols.follow(sym_ref) else sym_ref);
+                        const other_parts = c.topLevelSymbolsToParts(id, declared);
                         for (cp_iter_slice(other_parts)) |other_part_index| {
                             _ = &other_part_index;
                             var local = ((local_dependencies.getOrPut(other_part_index)) catch unreachable);
@@ -321,11 +330,11 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
         const initial_flags = c.graph.meta.items(.flags)[@as(usize, @intCast(id))];
         const needs_exports_variable = initial_flags.needs_exports_variable;
         const force_include_exports_for_entry_point = ((c.options.output_format == .cjs) and initial_flags.force_include_exports_for_entry_point);
-        const stmts_count = (((export_aliases.len + (if (comptime @typeInfo(@TypeOf(@intFromBool((export_aliases.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((export_aliases.len > 0)))) else cp_cast_int(usize, @intFromBool((export_aliases.len > 0))))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(needs_exports_variable))) else cp_cast_int(usize, @intFromBool(needs_exports_variable)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point))));
+        const stmts_count = (((export_aliases.len + (if (comptime @typeInfo(@TypeOf(@intFromBool((export_aliases.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((export_aliases.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((export_aliases.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((export_aliases.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((export_aliases.len > 0)))) else cp_cast_int(usize, @intFromBool((export_aliases.len > 0))))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(needs_exports_variable))) else if (comptime @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))) == .pointer and @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(needs_exports_variable))) else cp_cast_int(usize, @intFromBool(needs_exports_variable)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point))));
         var stmts = bun.handleOom(js_ast.Stmt.Batcher.init(allocator, stmts_count));
         _ = &stmts;
-        var stmts_guard = DoneGuard(js_ast.Stmt.Batcher){ .ptr = (blk: {
-        break :blk (&stmts);
+        var stmts_guard = DoneGuard(js_ast.Stmt.Batcher){ .ptr = (blk_u_8: {
+        break :blk_u_8 (&stmts);
 
 }) };
         _ = &stmts_guard;
@@ -362,10 +371,10 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
             var unused_deps = ns_export_dependencies.unusedCapacitySlice()[0..parts.len];
             _ = &unused_deps;
             {
-                var p_idx: i32 = 0;
+                var p_idx: usize = 0;
                 _ = &p_idx;
-                const __end_6 = parts.len;
-                while (p_idx < __end_6) : (p_idx += 1) {
+                const __end_10 = parts.len;
+                while (p_idx < __end_10) : (p_idx += 1) {
                     unused_deps[cp_cast_int(usize, p_idx)] = .{ .source_index = exp.data.source_index, .part_index = parts[@as(usize, @intCast(p_idx))] };
                 }
             }
@@ -374,7 +383,7 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
         var declared_symbols = js_ast.DeclaredSymbol.List{  };
         _ = &declared_symbols;
         const exports_ref = c.graph.ast.items(.exports_ref)[@as(usize, @intCast(id))];
-        const all_export_stmts: []js_ast.Stmt = stmts.head[0..((if (comptime @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(needs_exports_variable))) else cp_cast_int(usize, @intFromBool(needs_exports_variable))) + (if (comptime @typeInfo(@TypeOf((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))) == .@"enum") cp_cast_int(usize, @intFromEnum((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))) else cp_cast_int(usize, (@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))))];
+        const all_export_stmts: []js_ast.Stmt = stmts.head[0..((if (comptime @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(needs_exports_variable))) else if (comptime @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))) == .pointer and @typeInfo(@TypeOf(@intFromBool(needs_exports_variable))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(needs_exports_variable))) else cp_cast_int(usize, @intFromBool(needs_exports_variable))) + (if (comptime @typeInfo(@TypeOf((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))) == .@"enum") cp_cast_int(usize, @intFromEnum((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))) else if (comptime @typeInfo(@TypeOf((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))) == .pointer and @typeInfo(@TypeOf((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))) else cp_cast_int(usize, (@intFromBool((properties.items.len > 0)) + (if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(force_include_exports_for_entry_point))) else if (comptime @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))) == .pointer and @typeInfo(@TypeOf(@intFromBool(force_include_exports_for_entry_point))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(force_include_exports_for_entry_point))) else cp_cast_int(usize, @intFromBool(force_include_exports_for_entry_point)))))))];
         stmts.head = stmts.head[all_export_stmts.len..];
         var remaining_stmts = all_export_stmts;
         _ = &remaining_stmts;
@@ -383,7 +392,10 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
         }
         if (needs_exports_variable) {
             c.graph.ast.items(.flags)[@as(usize, @intCast(id))].has_esm_namespace = true;
-            var decls = ((allocator.alloc(js_ast.G.Decl, 1)) catch unreachable);
+            var decls = (blk_u_11: {
+            break :blk_u_11 ((allocator.alloc(js_ast.G.Decl, 1)) catch unreachable);
+
+});
             _ = &decls;
             decls[cp_cast_int(usize, 0)] = .{ .binding = js_ast.Binding.alloc(allocator, js_ast.B.Identifier{ .ref = exports_ref }, loc), .value = js_ast.Expr.allocate(allocator, js_ast.E.Object, .{}, loc) };
             remaining_stmts[cp_cast_int(usize, 0)] = js_ast.Stmt.allocate(allocator, js_ast.S.Local, .{ .decls = G.Decl.List.fromOwnedSlice(decls) }, loc);
@@ -394,7 +406,10 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
         _ = &export_ref;
         if ((properties.items.len > 0)) {
             export_ref = c.runtimeFunction(c.exportRuntimeFunction());
-            var args = ((allocator.alloc(js_ast.Expr, 2)) catch unreachable);
+            var args = (blk_u_12: {
+            break :blk_u_12 ((allocator.alloc(js_ast.Expr, 2)) catch unreachable);
+
+});
             _ = &args;
             args[cp_cast_int(usize, 0)] = js_ast.Expr.initIdentifier(exports_ref, loc);
             args[cp_cast_int(usize, 1)] = js_ast.Expr.allocate(allocator, js_ast.E.Object, .{ .properties = .moveFromList((&properties)) }, loc);
@@ -410,7 +425,10 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
         }
         if (force_include_exports_for_entry_point) {
             const toCommonJSRef = c.runtimeFunction("__toCommonJS");
-            var call_args = ((allocator.alloc(js_ast.Expr, 1)) catch unreachable);
+            var call_args = (blk_u_14: {
+            break :blk_u_14 ((allocator.alloc(js_ast.Expr, 1)) catch unreachable);
+
+});
             _ = &call_args;
             call_args[cp_cast_int(usize, 0)] = Expr.initIdentifier(exports_ref, Loc.Empty);
             remaining_stmts[cp_cast_int(usize, 0)] = js_ast.Stmt.assign(Expr.allocate(allocator, E.Dot, E.Dot{ .name = "exports", .name_loc = Loc.Empty, .target = Expr.initIdentifier(c.unbound_module_ref, Loc.Empty) }, Loc.Empty), Expr.allocate(allocator, E.Call, E.Call{ .target = Expr.initIdentifier(toCommonJSRef, Loc.Empty), .args = js_ast.ExprNodeList.fromOwnedSlice(call_args) }, Loc.Empty));

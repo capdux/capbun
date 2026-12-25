@@ -2390,3 +2390,13 @@
 | `src/bundler/linker_context/StaticRouteVisitor.cp` | `src/bundler/linker_context/StaticRouteVisitor.rs` | 1.5.0-B107 | 修改 | 0.591x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/linker_context/computeChunks.cp` | `src/bundler/linker_context/computeChunks.rs` | 1.5.0-B107 | 修改 | 0.801x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/linker_context/computeCrossChunkDependencies.cp` | `src/bundler/linker_context/computeCrossChunkDependencies.rs` | 1.5.0-B107 | 修改 | 0.746x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/convertStmtsForChunk.cp` | `src/bundler/linker_context/convertStmtsForChunk.rs` | 1.5.0-B108 | 修改 | 0.846x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/convertStmtsForChunkForDevServer.cp` | `src/bundler/linker_context/convertStmtsForChunkForDevServer.rs` | 1.5.0-B108 | 修改 | 0.374x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/crossChunkNames.cp` | `src/bundler/linker_context/crossChunkNames.rs` | 1.5.0-B108 | 修改 | 1.066x | standalone (零JSC) |
+| `src/bundler/linker_context/doStep5.cp` | `src/bundler/linker_context/doStep5.rs` | 1.5.0-B108 | 修改 | 0.663x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/ParseTask.cp` | `src/bundler/ParseTask.rs` | 1.5.0-B108 | 修改 | 0.630x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/options.cp` | `src/bundler/options.rs` | 1.5.0-B108 | 修改 | 1.169x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/transpiler.cp` | `src/bundler/transpiler.rs` | 1.5.0-B108 | 修改 | 0.596x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/LinkerContext.cp` | `src/bundler/LinkerContext.rs` | 1.5.0-B108 | 修改 | 0.613x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/bundle_v2.cp` | `src/bundler/bundle_v2.rs` | 1.5.0-B108 | 修改 | 0.611x | decouple (去Bun桥接后可进生态) |
+| `src/jsc/AnyPromise.cp` | `src/jsc/AnyPromise.rs` | 1.5.0-B108 | 修改 | 1.028x | bun-only (强绑JSC) |

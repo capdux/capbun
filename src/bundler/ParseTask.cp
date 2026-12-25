@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/ParseTask.rs | Eco: decouple
 import Fs from "../resolver/fs.zig";
 import HTMLScanner from "./HTMLScanner.zig";
 import NodeFallbackModules from "../resolver/node_fallbacks.zig";
@@ -146,6 +147,14 @@ pub struct ResultWatcherData {
     };
 }
 
+/// The options of one file that its tsconfig.json decides.
+pub struct TsconfigOptions {
+    jsx: options.JSX.Pragma = .{},
+    emit_decorator_metadata: bool = false,
+    experimental_decorators: bool = false,
+    use_define_for_class_fields: bool = true,
+}
+
 pub struct ResultSuccess {
     ast: JSAst,
     source: Logger.Source,
@@ -162,6 +171,9 @@ pub struct ResultSuccess {
 
     /// The package name from package.json, used for barrel optimization.
     package_name: string = "",
+
+    /// Set for a "use client" file, which is parsed once more for another graph.
+    client_copy_options: (*TsconfigOptions)? = null,
 }
 
 pub enum ResultErrorStep {
@@ -297,6 +309,29 @@ pub const Result = ParseTaskResult;
 struct RuntimeSource {
     parse_task: ParseTask,
     source: Logger.Source,
+}
+
+/// "foo/index.js" is named "foo", unless "foo" is the root directory or above it:
+/// the output must not depend on where the project is.
+pub fn identifierName(path: *const Fs.Path, root_dir: []const u8): []const u8 {
+    const dir = path.name.dir;
+    if (root_dir.len > 0 && strings.startsWith(root_dir, dir)) {
+        return path.name.base;
+    }
+    return path.name.nonUniqueNameStringBase();
+}
+
+pub fn getRuntimeSourceForFormat(target: options.Target, format: options.Format): RuntimeSource {
+    // An IIFE can use neither `import` nor `import.meta` to create a `require`.
+    if (target == .node && format == .iife) {
+        return getRuntimeSourceComptime(.browser);
+    }
+    return switch (target) {
+        .bun => getRuntimeSourceComptime(.bun),
+        .bun_macro => getRuntimeSourceComptime(.bun_macro),
+        .node => getRuntimeSourceComptime(.node),
+        else => getRuntimeSourceComptime(.browser),
+    };
 }
 
 fn getRuntimeSourceComptime(comptime target: options.Target): RuntimeSource {
@@ -527,7 +562,7 @@ fn getAST(
                     content_hash: ContentHasher.run(source.contents),
                 };
                 const import_path = Expr.init(E.String, E.String{ data: embedded_path }, Logger.Loc{ start: 0 });
-                let args_arr = allocator.alloc(Expr, 1) catch unreachable;
+                let args_arr = unsafe { allocator.alloc(Expr, 1) catch unreachable };
                 args_arr[0] = import_path;
                 const args = BabyList(Expr).fromOwnedSlice(args_arr);
                 if (transpiler.options.output_format == .cjs) {
@@ -619,9 +654,9 @@ fn getAST(
                 name_loc: Logger.Loc.Empty,
                 name: "require",
             }, Logger.Loc{ start: 0 });
-            let require_args = allocator.alloc(Expr, 2) catch unreachable;
+            let require_args = unsafe { allocator.alloc(Expr, 2) catch unreachable };
             require_args[0] = import_path;
-            let object_properties = allocator.alloc(G.Property, 1) catch unreachable;
+            let object_properties = unsafe { allocator.alloc(G.Property, 1) catch unreachable };
             object_properties[0] = G.Property{
                 key: Expr.init(E.String, E.String{
                     data: "type",
@@ -667,7 +702,7 @@ fn getAST(
                 data: unique_key,
             }, Logger.Loc{ start: 0 });
 
-            let require_args = allocator.alloc(Expr, 1) catch unreachable;
+            let require_args = unsafe { allocator.alloc(Expr, 1) catch unreachable };
             require_args[0] = import_path;
 
             const root = Expr.init(E.Call, E.Call{
@@ -892,7 +927,7 @@ fn getCodeForParseTaskWithoutPlugins(
                 false,
                 contents.file.unwrapValid(),
             ) catch e => {
-                const source = &Logger.Source.initEmptyFile(log.msgs.allocator.dupe(u8, file_path.text) catch unreachable);
+                const source = &Logger.Source.initEmptyFile(unsafe { log.msgs.allocator.dupe(u8, file_path.text) catch unreachable });
                 if (e == error.ENOENT || e == error.FileNotFound) {
                     log.addErrorFmt(
                         source,
@@ -1022,9 +1057,9 @@ const headers = bun.c;
             @max(_.line, -1),
             @max(_.column, -1),
             @max(_.column_end - _.column, 0),
-            if (source_line_text.len > 0) bun.handleOom(allocator.dupe(u8, source_line_text)) else null,
+            if (source_line_text.len > 0) bun.handleOom(unsafe { allocator.dupe(u8, source_line_text) }) else null,
         );
-        let msg = Logger.Msg{ data: { location: location, text: bun.handleOom(allocator.dupe(u8, _.message())) } };
+        let msg = Logger.Msg{ data: { location: location, text: bun.handleOom(unsafe { allocator.dupe(u8, _.message()) }) } };
         switch (_.level) {
             .err => msg.kind = .err,
             .warn => msg.kind = .warn,
@@ -1209,10 +1244,10 @@ struct OnBeforeParsePlugin {
             // If the plugin sets the `free_user_context` function pointer, it _must_ set the `user_context` pointer.
             // Otherwise this is just invalid behavior.
             if (wrapper.result.user_context == null && wrapper.result.free_user_context != null) {
-                let msg = Logger.Msg{ data: { location: null, text: bun.default_allocator.dupe(
+                let msg = Logger.Msg{ data: { location: null, text: unsafe { bun.default_allocator.dupe(
                     u8,
                     "Native plugin set the `free_plugin_source_code_context` field without setting the `plugin_source_code_context` field.",
-                ) catch e => bun.handleOom(e) } };
+                ) catch e => bun.handleOom(e) } } };
                 msg.kind = .err;
                 args.context.log.errors += 1;
                 bun.handleOom(args.context.log.addMsg(msg));
@@ -1553,7 +1588,7 @@ fn ParseTask_runFromThreadPool(client: *ParseTask) {
         }
     }
 
-    const result = bun.handleOom(bun.default_allocator.create(ParseTaskResult));
+    const result = bun.handleOom(unsafe { bun.default_allocator.create(ParseTaskResult) });
 
     result.* = {
         ctx: client.ctx,

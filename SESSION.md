@@ -2137,7 +2137,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `6,144 RS -> 4,748 CP (0.773x)`；累计 **1,062/1,062 文件**全绿（已推送 `c85a44857b2`）！
 - **[2026-12-26 05:24] Phase 2 Batch 107（10 个 Layer 2 `src/bundler/` 修改文件 `M`，累计 **1,072 文件**！）里程碑完成与提交**：
   - 子智能体同步 `src/bundler/{barrel_imports,cache,defines,entry_points,linker}.cp`（5）与 `src/bundler/linker_context/{MetafileBuilder,OutputFileListBuilder,StaticRouteVisitor,computeChunks,computeCrossChunkDependencies}.cp`（5）共 10 个 `decouple` 修改文件，吸收 `requestEveryExport`、`isNodeEnvKey` 零 JSON 快路径、`StaticRouteVisitor` 显式迭代栈防爆栈、`has_css` 预扫描并清零 37 处 `raw_alloc`/`ArrayListUnmanaged`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,268 RS -> 4,902 CP (0.931x)`；累计 **1,072/1,072 文件**全绿（Phase 2 已推进 311/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,268 RS -> 4,902 CP (0.931x)`；累计 **1,072/1,072 文件**全绿（已推送 `d065296d298`）！
+- **[2026-12-26 05:30] Phase 2 Batch 108（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/bundler/`（45/45）！** + `src/jsc/AnyPromise.cp`，单批 16,181 行 CP，累计 **1,082 文件**）里程碑完成与提交**：
+  - 子智能体并行同步 `src/bundler/linker_context/{convertStmtsForChunk,convertStmtsForChunkForDevServer,crossChunkNames,doStep5}.cp`（4）、`src/bundler/{ParseTask,options,transpiler,LinkerContext,bundle_v2}.cp`（5，含 3,120L `LinkerContext` 与 4,969L `bundle_v2`）及 `src/jsc/AnyPromise.cp`（1）共 10 个修改文件（1 `standalone` + 8 `decouple` + 1 `bun-only`），吸收 Source Phase Imports、`loaderFromHashbang`、`ImportSuffix`/`FILES_PER_ARENA_RESET`、`omit_css_sourcemaps`、异步循环依赖防自阻塞并清零 70+ 处 `raw_alloc`/`zig_unmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `23,682 RS -> 16,181 CP (0.683x)`；**整个 `src/bundler/`（45/45）100% 闭合**，累计 **1,082/1,082 文件**全绿（Phase 2 已推进 321/683）！
 
 
 

@@ -3463,6 +3463,9 @@
 ## [2026-12-26] Phase 2 Batch 107（10 个 Layer 2 `bundler` 修改文件 `M`，0.931x，`--strict-raii` 全绿，累计 **1,072 文件**！）
 - 增量同步 `src/bundler/{barrel_imports,cache,defines,entry_points,linker}.{cp,zig}` 与 `src/bundler/linker_context/{MetafileBuilder,OutputFileListBuilder,StaticRouteVisitor,computeChunks,computeCrossChunkDependencies}.{cp,zig}`（10 文件全 `decouple`，RS 5,268 → CP 4,902）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 108（10 个 Layer 2 修改文件 `M`，0.683x，**100% 闭合整个 `src/bundler/`（45/45）** + `jsc/AnyPromise`，`--strict-raii` 10/10 全绿，累计 **1,082 文件**！）
+- 增量同步 `src/bundler/linker_context/{convertStmtsForChunk,convertStmtsForChunkForDevServer,crossChunkNames,doStep5}.{cp,zig}`、`src/bundler/{ParseTask,options,transpiler,LinkerContext,bundle_v2}.{cp,zig}` 与 `src/jsc/AnyPromise.{cp,zig}`（1 `standalone` + 8 `decouple` + 1 `bun-only`，RS 23,682 → CP 16,181）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`，整个 `src/bundler/` 45/45 闭合！
 
 
 

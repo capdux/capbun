@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/crossChunkNames.rs | Eco: standalone
 //! One bundle-wide name for every binding that crosses a chunk boundary.
 
 import bun from "bun";
@@ -64,7 +65,15 @@ pub fn assignUnminified(c: *LinkerContext, chunks: []const Chunk)! {
     c.cross_chunk_names.ensureUnusedCapacity(allocator, @as(u32, @intCast(refs.items.len)))?;
 
     for (sym_ref of refs.items) {
-        const original = c.graph.symbols.get(sym_ref).?.original_name;
+        const sym = c.graph.symbols.get(sym_ref).?;
+        let original = sym.original_name;
+        let cap_buf = std.array_list.Managed(u8).init(allocator);
+        defer cap_buf.deinit();
+        if (sym.must_start_with_capital_letter_for_jsx && original.len > 0 && std.ascii.isLower(original[0])) {
+            cap_buf.appendSlice(original)?;
+            cap_buf.items[0] = std.ascii.toUpper(cap_buf.items[0]);
+            original = cap_buf.items;
+        }
         const base = bun.MutableString.ensureValidIdentifier(original, allocator) catch original;
         let name: []const u8 = base;
 

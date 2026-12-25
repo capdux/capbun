@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/LinkerContext.rs | Eco: decouple
 import OutputFileListBuilderModule from "./linker_context/OutputFileListBuilder.zig";
 import StaticRouteVisitorModule from "./linker_context/StaticRouteVisitor.zig";
 import MetafileBuilderModule from "./linker_context/MetafileBuilder.zig";
@@ -30,6 +31,8 @@ import Fs from "../resolver/fs.zig";
 
 const _debug = Output.scoped(.LinkerCtx, .visible);
 const debug = _debug;
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
+const AutoHashMapUnmanaged = unsafe { std.AutoHashMapUnmanaged };
 
 pub struct DeinitGuard<T> {
     ptr: *T!,
@@ -79,6 +82,7 @@ pub struct _LinkerOptions {
     css_chunking: bool = false,
     compile_to_standalone_html: bool = false,
     source_maps: options.SourceMapOption = .none,
+    omit_css_sourcemaps: bool = false,
     target: options.Target = .browser,
     compile: bool = false,
     metafile: bool = false,
@@ -230,7 +234,7 @@ pub struct _GenerateChunkCtx {
 }
 struct _InsideWrapperPrefix {
     allocator: std.mem.Allocator,
-    stmts: std.ArrayListUnmanaged(Stmt),
+    stmts: ArrayListUnmanaged(Stmt),
 
     sync_dependencies_end: usize,
 
@@ -267,6 +271,11 @@ struct _InsideWrapperPrefix {
     }
 
     pub fn appendAsyncDependency(*_, call_expr: Expr, promise_all_ref: Ref): OOM!void {
+        return _.appendAsyncDependencyEx(call_expr, promise_all_ref, false);
+    }
+
+    /// `starts_beside`: the dependency waits for this module. Behind an `await`, they would wait for each other.
+    pub fn appendAsyncDependencyEx(*_, call_expr: Expr, promise_all_ref: Ref, starts_beside: bool): OOM!void {
         if (!_.has_async_dependency) {
             _.has_async_dependency = true;
             _.stmts.insert(
@@ -274,6 +283,16 @@ struct _InsideWrapperPrefix {
                 _.sync_dependencies_end,
                 Stmt.alloc(S.SExpr, .{ .value = Expr.init(E.Await, .{ .value = call_expr }, .Empty) }, .Empty),
             )?;
+            return;
+        }
+
+        if (starts_beside) {
+            _.stmts.insert(
+                _.allocator,
+                _.sync_dependencies_end,
+                Stmt.alloc(S.SExpr, .{ .value = call_expr }, call_expr.loc),
+            )?;
+            _.sync_dependencies_end += 1;
             return;
         }
 
@@ -311,9 +330,9 @@ pub struct _StmtList {
 
     allocator: std.mem.Allocator,
     inside_wrapper_prefix: InsideWrapperPrefix,
-    outside_wrapper_prefix: std.ArrayListUnmanaged(Stmt),
-    inside_wrapper_suffix: std.ArrayListUnmanaged(Stmt),
-    all_stmts: std.ArrayListUnmanaged(Stmt),
+    outside_wrapper_prefix: ArrayListUnmanaged(Stmt),
+    inside_wrapper_suffix: ArrayListUnmanaged(Stmt),
+    all_stmts: ArrayListUnmanaged(Stmt),
 
     pub fn reset(*_)  {
         _.inside_wrapper_prefix.reset();
@@ -426,7 +445,9 @@ pub struct LinkerContext {
     framework: *const bake.Framework? = null,
 
     mangled_props: MangledProps = .{},
-    cross_chunk_names: std.AutoHashMapUnmanaged(Ref, string) = .{},
+    cross_chunk_names: AutoHashMapUnmanaged(Ref, string) = .{},
+    /// Per-chunk CSS module stub copies keyed by (chunk_index, source_index)
+    copied_css_stubs: AutoHashMapUnmanaged(u64, void) = .{},
 
     pub fn allocator(): std.mem.Allocator {
         return _.graph.allocator;
@@ -445,6 +466,32 @@ pub struct LinkerContext {
             (record.kind == .dynamic || (_.options.target.isBun() && record.kind == .require)) &&
             _.graph.files.items(.entry_point_kind)[record.source_index.get()].isEntryPoint() &&
             record.source_index.get() != source_index;
+    }
+
+    /// The file of a page's `record`, if that is a script that is bundled in a function.
+    pub fn wrappedScript(*_, record: *const ImportRecord): u32? {
+        if (record.kind != .stmt || !record.source_index.isValid()) {
+            return null;
+        }
+        if (comptime @hasField(@TypeOf(record.flags), "is_preloaded_worker")) {
+            if (record.flags.is_preloaded_worker) {
+                return null;
+            }
+        }
+        const script = record.source_index.get();
+        const is_wrapped = _.graph.meta.items(.flags)[script].wrap != .none &&
+            !_.graph.ast.items(.wrapper_ref)[script].isEmpty();
+        return if (is_wrapped) script else null;
+    }
+
+    /// Returns whether two refs bind the same source-phase import target file.
+    pub fn bindTheSameSource(*_, a: Ref, b: Ref): bool {
+        if (fa := _.parse_graph.files_of_source_bindings.get(a)) {
+            if (fb := _.parse_graph.files_of_source_bindings.get(b)) {
+                return fa == fb;
+            }
+        }
+        return false;
     }
 
     pub fn shouldIncludePart(*_, source_index: Index.Int, part: Part): bool {
@@ -532,13 +579,19 @@ pub struct LinkerContext {
         bun.assert(_.options.source_maps != .none);
         _.source_maps.line_offset_wait_group = .initWithCount(reachable.len);
         _.source_maps.quoted_contents_wait_group = .initWithCount(reachable.len);
-        _.source_maps.line_offset_tasks = _.allocator().alloc(SourceMapData.Task, reachable.len) catch unreachable;
-        _.source_maps.quoted_contents_tasks = _.allocator().alloc(SourceMapData.Task, reachable.len) catch unreachable;
+        _.source_maps.line_offset_tasks = unsafe { _.allocator().alloc(SourceMapData.Task, reachable.len) catch unreachable };
+        _.source_maps.quoted_contents_tasks = unsafe { _.allocator().alloc(SourceMapData.Task, reachable.len) catch unreachable };
 
         let batch: ThreadPoolLib.Batch = .{};
         let second_batch: ThreadPoolLib.Batch = .{};
+        const css_asts = _.graph.ast.items(.css);
         let _sm_i: usize = 0;
         for (source_index of reachable) {
+            if (_.options.omit_css_sourcemaps && css_asts[source_index] != null) {
+                _.source_maps.line_offset_wait_group.finish();
+                _.source_maps.quoted_contents_wait_group.finish();
+                continue;
+            }
             const line_offset = &_.source_maps.line_offset_tasks[_sm_i];
             const quoted = &_.source_maps.quoted_contents_tasks[_sm_i];
             _sm_i += 1;
@@ -1728,7 +1781,7 @@ pub struct LinkerContext {
             );
 
         if (css_reprs[source_index] != null || _.parse_graph.input_files.items(.loader)[source_index] == .html) {
-            let stack = std.ArrayListUnmanaged(Index.Int).empty;
+            let stack = ArrayListUnmanaged(Index.Int).empty;
             defer stack.deinit(bun.default_allocator);
             stack.append(bun.default_allocator, source_index) catch e => bun.handleOom(e);
             while (cur_idx := stack.pop()) {
@@ -1897,7 +1950,7 @@ pub struct LinkerContext {
         }
 
         if (css_reprs[source_index] != null) {
-            let stack = std.ArrayListUnmanaged(Index.Int).empty;
+            let stack = ArrayListUnmanaged(Index.Int).empty;
             defer stack.deinit(bun.default_allocator);
             stack.append(bun.default_allocator, source_index) catch e => bun.handleOom(e);
             while (cur_idx := stack.pop()) {
@@ -2319,7 +2372,9 @@ pub struct LinkerContext {
                     // statements, trace them all to see if they point to different things.
                     for (*ambiguous_tracker of potentially_ambiguous_export_star_refs) {
                         // If this is a re-export of another import, follow the import
-                        if (named_imports[ambiguous_tracker.data.source_index.get()].contains(ambiguous_tracker.data.import_ref)) {
+                        if (named_imports[ambiguous_tracker.data.source_index.get()].contains(ambiguous_tracker.data.import_ref) &&
+                            !_.parse_graph.files_of_source_bindings.contains(ambiguous_tracker.data.import_ref))
+                        {
                             const ambig = _.matchImportWithExport(ambiguous_tracker.data, re_exports);
                             ambiguous_results.append(ambig) catch unreachable;
                         } else {
@@ -2398,7 +2453,7 @@ pub struct LinkerContext {
 
         // If there is a potential ambiguity, all results must be the same
         for (ambig of ambiguous_results.items) {
-            if (!std.meta.eql(ambig, result)) {
+            if (!std.meta.eql(ambig, result) && !_.bindTheSameSource(ambig.ref, result.ref)) {
                 if (result.kind == ambig.kind &&
                     ambig.kind == .normal &&
                     ambig.name_loc.start != 0 &&

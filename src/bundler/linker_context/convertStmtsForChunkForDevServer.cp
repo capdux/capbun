@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/convertStmtsForChunkForDevServer.rs | Eco: decouple
 /// For CommonJS, all statements are copied `inside_wrapper_suffix` and this returns.
 /// The conversion logic is completely different for format .internal_bake_dev
 ///
@@ -37,12 +38,12 @@ pub fn convertStmtsForChunkForDevServer(
 )! {
     const hmr_api_ref = ast.wrapper_ref;
     const hmr_api_id = Expr.initIdentifier(hmr_api_ref, Logger.Loc.Empty);
-    let esm_decls: std.ArrayListUnmanaged(B.Array.Item) = .empty;
-    let esm_callbacks: std.ArrayListUnmanaged(Expr) = .empty;
+    let esm_decls = std.array_list.Managed(B.Array.Item).init(allocator);
+    let esm_callbacks = std.array_list.Managed(Expr).init(allocator);
 
     for (*record of ast.import_records.slice()) {
         if (record.path.is_disabled) continue;
-        if (record.source_index.isValid() && c.parse_graph.input_files.items(.loader)[record.source_index.get()] == .css) {
+        if (record.source_index.isValid() && c.parse_graph.input_files.items(.loader)[record.source_index.get()].isCSS()) {
             record.path.is_disabled = true;
             continue;
         }
@@ -87,9 +88,9 @@ pub fn convertStmtsForChunkForDevServer(
                                 name: if (record.tag == .runtime) "require" else "builtin",
                                 name_loc: stmt.loc,
                             }, stmt.loc),
-                            args: .fromOwnedSlice(allocator.dupe(Expr, &[ Expr.init(E.String, .{
+                            args: .fromOwnedSlice(unsafe { allocator.dupe(Expr, &[ Expr.init(E.String, .{
                                 data: if (record.tag == .runtime) "bun:wrap" else record.path.pretty,
-                            }, record.range.loc) ])?),
+                            }, record.range.loc) ])? }),
                         }, stmt.loc);
 
                         // var namespace = ...;
@@ -108,17 +109,17 @@ pub fn convertStmtsForChunkForDevServer(
                 } else {
                     const loc = st.star_name_loc ?? stmt.loc;
                     if (is_bare_import) {
-                        esm_decls.append(allocator, .{ binding: .{ data: .b_missing, loc: .Empty } })?;
-                        esm_callbacks.append(allocator, Expr.init(E.Arrow, .noop_return_undefined, .Empty))?;
+                        esm_decls.append(.{ binding: .{ data: .b_missing, loc: .Empty } })?;
+                        esm_callbacks.append(Expr.init(E.Arrow, .noop_return_undefined, .Empty))?;
                     } else {
                         const binding = Binding.alloc(allocator, B.Identifier{ ref: st.namespace_ref }, loc);
-                        esm_decls.append(allocator, .{ binding: binding })?;
-                        esm_callbacks.append(allocator, Expr.init(E.Arrow, .{
-                            args: allocator.dupe(G.Arg, &[ G.Arg{
+                        esm_decls.append(.{ binding: binding })?;
+                        esm_callbacks.append(Expr.init(E.Arrow, .{
+                            args: unsafe { allocator.dupe(G.Arg, &[ G.Arg{
                                 binding: Binding.alloc(allocator, B.Identifier{
                                     ref: ast.module_ref,
                                 }, .Empty),
-                            } ])?,
+                            } ])? },
                             prefer_expr: true,
                             body: G.FnBody.initReturnExpr(allocator, Expr.init(E.Binary, .{
                                 op: .bin_assign,
@@ -133,6 +134,11 @@ pub fn convertStmtsForChunkForDevServer(
             },
             else => stmts.append(.inside_wrapper_suffix, stmt)?,
         }
+    }
+
+    const callbacks_len = esm_callbacks.items.len;
+    while (esm_decls.items.len > 0 && esm_decls.items[esm_decls.items.len - 1].binding.data == .b_missing) {
+        * = esm_decls.pop();
     }
 
     if (esm_decls.items.len > 0) {
@@ -151,7 +157,7 @@ pub fn convertStmtsForChunkForDevServer(
                 }, .Empty),
             } ])?,
         }, .Empty))?;
-        // hmr.onUpdate = [ ... ];
+        // hmr.updateImport = [ ... ];
         stmts.inside_wrapper_prefix.appendNonDependency(Stmt.alloc(S.SExpr, .{
             value: Expr.init(E.Binary, .{
                 op: .bin_assign,
@@ -161,12 +167,18 @@ pub fn convertStmtsForChunkForDevServer(
                     name_loc: .Empty,
                 }, .Empty),
                 right: Expr.init(E.Array, .{
-                    items: .moveFromList(&esm_callbacks),
-                    is_single_line: esm_callbacks.items.len <= 2,
+                    items: .fromOwnedSlice(esm_callbacks.items),
+                    is_single_line: callbacks_len <= 2,
                 }, .Empty),
             }, .Empty),
         }, .Empty))?;
     }
+}
+
+/// What `ConvertESMExportsForHmr::finalize` made for the exports of a module.
+pub struct NamespaceStmts {
+    assign: js_ast.Stmt? = null,
+    reexports: js_ast.Stmt? = null,
 }
 
 pub const DeferredBatchTask = bun.bundle_v2.DeferredBatchTask;

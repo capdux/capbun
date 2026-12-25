@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/bundle_v2.rs | Eco: decouple
 // This is Bun's JavaScript/TypeScript bundler
 //
 // A lot of the implementation is based on the Go implementation of esbuild. Thank you Evan Wallace.
@@ -44,7 +45,11 @@
 
 pub const logPartDependencyTree = Output.scoped(.part_dep_tree, .visible);
 
-pub const MangledProps = std.AutoArrayHashMapUnmanaged(Ref, string);
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
+const AutoArrayHashMapUnmanaged = unsafe { std.AutoArrayHashMapUnmanaged };
+const ArrayHashMapUnmanaged = unsafe { std.ArrayHashMapUnmanaged };
+
+pub const MangledProps = AutoArrayHashMapUnmanaged(Ref, string);
 import PathToSourceIndexMap from "./PathToSourceIndexMap.zig";
 import barrel_imports from "./barrel_imports.zig";
 
@@ -101,7 +106,7 @@ struct DestroyGuard<T> {
     ptr: *T!,
     alloc: std.mem.Allocator,
     ~init() {
-        _.alloc.destroy(_.ptr);
+        unsafe { _.alloc.destroy(_.ptr); }
     }
 };
 
@@ -163,8 +168,8 @@ pub fn genericPathWithPrettyInitialized(path: Fs.Path, target: options.Target, t
         const buf2 = if (target == .bake_server_components_ssr) bun.path_buffer_pool.get() else buf;
         const _guard_buf2 = PathBufferGuard<@TypeOf(buf2)>{ buf: if (target == .bake_server_components_ssr) buf2 else null };
         const needed = top_level_dir.len + path.text.len + 16;
-        const heap_buf2: ([]u8)? = if (needed > buf2.len) bun.handleOom(bun.default_allocator.alloc(u8, needed)) else null;
-        defer if (hb := heap_buf2) bun.default_allocator.free(hb);
+        const heap_buf2: ([]u8)? = if (needed > buf2.len) bun.handleOom(unsafe { bun.default_allocator.alloc(u8, needed) }) else null;
+        defer if (hb := heap_buf2) unsafe { bun.default_allocator.free(hb); }
         const rel = bun.path.relativePlatformBuf(heap_buf2 ?? buf2, top_level_dir, path.text, .loose, false);
         let path_clone = path;
         // stack-allocated temporary is not leaked because dupeAlloc on the path will
@@ -305,7 +310,11 @@ struct ReachableFileVisitor {
                         v.additional_files_needed_outside_css.set(import_record.source_index.get());
                     }
 
-                    v.visit(import_record.source_index, check_dynamic_imports && (import_record.kind == .dynamic || (v.split_requires && import_record.kind == .require)), check_dynamic_imports);
+                    const not_source_phase = if (comptime @hasField(@TypeOf(import_record.*), "phase"))
+                        import_record.phase != .source
+                    else
+                        true;
+                    v.visit(import_record.source_index, check_dynamic_imports && not_source_phase && (import_record.kind == .dynamic || (v.split_requires && import_record.kind == .require)), check_dynamic_imports);
                 }
             }
 
@@ -358,12 +367,12 @@ pub struct BuildResult_ {
         _.output_files.clearAndFree();
 
         if (mf := _.metafile) {
-            bun.default_allocator.free(mf);
+            unsafe { bun.default_allocator.free(mf); }
             _.metafile = null;
         }
 
         if (md := _.metafile_markdown) {
-            bun.default_allocator.free(md);
+            unsafe { bun.default_allocator.free(md); }
             _.metafile_markdown = null;
         }
     }
@@ -430,7 +439,7 @@ pub struct BundleV2 {
     source_code_length: usize,
 
     /// There is a race condition where an onResolve plugin may schedule a task on the bundle thread before it's parsing task completes
-    resolve_tasks_waiting_for_import_source_index: std.AutoArrayHashMapUnmanaged(Index.Int, BabyList(WaitingResolveTask)) = {},
+    resolve_tasks_waiting_for_import_source_index: AutoArrayHashMapUnmanaged(Index.Int, BabyList(WaitingResolveTask)) = {},
 
     /// Allocations not tracked by a threadlocal heap
     free_list: std.array_list.Managed(string) = std.array_list.Managed(string).init(bun.default_allocator),
@@ -440,7 +449,7 @@ pub struct BundleV2 {
     dynamic_import_entry_points: std.AutoArrayHashMap(Index.Int, void) = undefined,
     has_on_parse_plugins: bool = false,
 
-    finalizers: std.ArrayListUnmanaged(CacheEntry.ExternalFreeFunction) = {},
+    finalizers: ArrayListUnmanaged(CacheEntry.ExternalFreeFunction) = {},
 
     drain_defer_task: DeferredBatchTask = {},
 
@@ -461,7 +470,7 @@ pub struct BundleV2 {
     /// track requested export names for deduplication and cycle detection.
     /// Persists across calls to scheduleBarrelDeferredImports so cross-file
     /// deduplication is free.
-    requested_exports: std.AutoArrayHashMapUnmanaged(u32, barrel_imports.RequestedExports) = {},
+    requested_exports: AutoArrayHashMapUnmanaged(u32, barrel_imports.RequestedExports) = {},
 
     pub const BakeOptions = BundleBakeOptions;
 
@@ -498,7 +507,7 @@ pub struct BundleV2 {
         const alloc = _.allocator();
 
         const this_transpiler = _.transpiler;
-        const ct = alloc.create(Transpiler)?;
+        const ct = unsafe { alloc.create(Transpiler)? };
         ct.* = this_transpiler.*;
         ct.options = this_transpiler.options;
 
@@ -804,7 +813,7 @@ pub struct BundleV2 {
                         break :brk Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
                     };
                     // For virtual files, use the path text as-is (no relative path computation needed).
-                    path_primary.pretty = bun.handleOom(_.allocator().dupe(u8, path_primary.text));
+                    path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
                     const idx = _.enqueueParseTask(
                         &file_map_result,
                         &{
@@ -956,7 +965,7 @@ pub struct BundleV2 {
         if (path.pretty.ptr == path.text.ptr) {
             // TODO: outbase
             const rel = bun.path.relativePlatform(transpiler.fs.top_level_dir, path.text, .loose, false);
-            path.pretty = bun.handleOom(_.allocator().dupe(u8, rel));
+            path.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, rel) });
         }
         path.assertPrettyIsValid();
 
@@ -1069,7 +1078,7 @@ pub struct BundleV2 {
             loader: loader,
             side_effects: result.primary_side_effects_data,
         })?;
-        let task = _.allocator().create(ParseTask)?;
+        let task = unsafe { _.allocator().create(ParseTask)? };
         task.* = ParseTask.init(&result, source_index, _);
         task.loader = loader;
         task.task.node.next = null;
@@ -1096,7 +1105,23 @@ pub struct BundleV2 {
 
     /// The dev server passes `.html` for the html file of a route: its extension need not be `.html`.
     fn requestedFileLoader(*_, path: *const Fs.Path, requested_loader: options.Loader?): options.Loader {
-        return requested_loader ?? path.loader(&_.transpiler.options.loaders) ?? .file;
+        if (rl := requested_loader) return rl;
+        if (pl := path.loader(&_.transpiler.options.loaders)) return pl;
+        // A command-line tool such as `node_modules/.bin/acorn` has no extension.
+        if (path.isFile() && path.name.ext.len == 0) {
+            if (hl := loaderFromHashbang(path.text)) return hl;
+        }
+        return .file;
+    }
+
+    /// Returns whether two refs bind the same source-phase import target file.
+    pub fn bindTheSameSource(*_, a: Ref, b: Ref): bool {
+        if (fa := _.graph.files_of_source_bindings.get(a)) {
+            if (fb := _.graph.files_of_source_bindings.get(b)) {
+                return fa == fb;
+            }
+        }
+        return false;
     }
 
     /// `loader`: see `requestedFileLoader`.
@@ -1136,7 +1161,7 @@ pub struct BundleV2 {
             loader: loader,
             side_effects: resolve.primary_side_effects_data,
         })?;
-        let task = _.allocator().create(ParseTask)?;
+        let task = unsafe { _.allocator().create(ParseTask)? };
         task.* = ParseTask.init(&result, source_index, _);
         task.loader = loader;
         task.task.node.next = null;
@@ -1181,7 +1206,7 @@ pub struct BundleV2 {
     ): !*BundleV2 {
         transpiler.env.loadTracy();
 
-        const bundle = alloc.create(BundleV2)?;
+        const bundle = unsafe { alloc.create(BundleV2)? };
         transpiler.options.mark_builtins_as_external = transpiler.options.target.isBun() || transpiler.options.target == .node;
         transpiler.resolver.opts.mark_builtins_as_external = transpiler.options.target.isBun() || transpiler.options.target == .node;
 
@@ -1277,7 +1302,7 @@ pub struct BundleV2 {
 
         bundle.linker.dev_server = transpiler.options.dev_server;
 
-        const pool = bundle.allocator().create(ThreadPool)?;
+        const pool = unsafe { bundle.allocator().create(ThreadPool)? };
         if (cli_watch_flag) {
             Watcher.enableHotModuleReloading(bundle, null);
         }
@@ -1335,7 +1360,7 @@ pub struct BundleV2 {
             // try this.graph.entry_points.append(allocator, Index.runtime);
             _.graph.ast.append(_.allocator(), JSAst.empty)?;
             _.pathToSourceIndexMap(_.transpiler.options.target).put(_.allocator(), "bun:wrap", Index.runtime.get())?;
-            let runtime_parse_task = _.allocator().create(ParseTask)?;
+            let runtime_parse_task = unsafe { _.allocator().create(ParseTask)? };
             runtime_parse_task.* = rt.parse_task;
             runtime_parse_task.ctx = _;
             runtime_parse_task.tree_shaking = true;
@@ -1537,8 +1562,8 @@ pub struct BundleV2 {
         let server = AstBuilder.init(_.allocator(), &bake.server_virtual_source, _.transpiler.options.hot_module_reloading)?;
         let client = AstBuilder.init(_.allocator(), &bake.client_virtual_source, _.transpiler.options.hot_module_reloading)?;
 
-        let server_manifest_props: std.ArrayListUnmanaged(G.Property) = {};
-        let client_manifest_props: std.ArrayListUnmanaged(G.Property) = {};
+        let server_manifest_props: ArrayListUnmanaged(G.Property) = {};
+        let client_manifest_props: ArrayListUnmanaged(G.Property) = {};
 
         const scbs = _.graph.server_component_boundaries.list.slice();
         const named_exports_array = _.graph.ast.items(.named_exports);
@@ -1568,7 +1593,7 @@ pub struct BundleV2 {
                 // "production build" part of Bake.
 
                 const keys = named_exports_array[source_id].keys();
-                const client_manifest_items = alloc.alloc(G.Property, keys.len)?;
+                const client_manifest_items = unsafe { alloc.alloc(G.Property, keys.len)? };
 
                 if (!sc.separate_ssr_graph) bun.todoPanic(@src(), "separate_ssr_graph=false", []);
 
@@ -1676,7 +1701,7 @@ pub struct BundleV2 {
             loader: loader,
             side_effects: loader.sideEffects(),
         }) catch oom_err => bun.handleOom(oom_err);
-        let task = bun.handleOom(_.allocator().create(ParseTask));
+        let task = bun.handleOom(unsafe { _.allocator().create(ParseTask) });
         task.* = ParseTask.init(resolve_result, source_index, _);
         task.loader = loader;
         task.jsx = _.transpilerForTarget(known_target).options.jsx;
@@ -1716,7 +1741,7 @@ pub struct BundleV2 {
             loader: loader,
             side_effects: loader.sideEffects(),
         }) catch oom_err => bun.handleOom(oom_err);
-        let task = bun.handleOom(_.allocator().create(ParseTask));
+        let task = bun.handleOom(unsafe { _.allocator().create(ParseTask) });
         task.* = {
             ctx: _,
             path: source.path,
@@ -2116,7 +2141,7 @@ pub struct BundleV2 {
                         } },
                         size: source.contents.len,
                         output_path: output_path,
-                        input_path: bun.handleOom(bun.default_allocator.dupe(u8, source.path.text)),
+                        input_path: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, source.path.text) }),
                         input_loader: if (loader == .text) .text else .file,
                         output_kind: .asset,
                         loader: loader,
@@ -2408,7 +2433,7 @@ pub struct BundleV2 {
                             loader: loader,
                             side_effects: .has_side_effects,
                         }) catch unreachable;
-                        let task = bun.default_allocator.create(ParseTask) catch unreachable;
+                        let task = unsafe { bun.default_allocator.create(ParseTask) catch unreachable };
                         task.* = ParseTask{
                             ctx: bundle,
                             path: path,
@@ -2555,7 +2580,7 @@ pub struct BundleV2 {
         _.graph.pool.deinit();
 
         for (free of _.free_list.items) {
-            bun.default_allocator.free(free);
+            unsafe { bun.default_allocator.free(free); }
         }
 
         _.free_list.clearAndFree();
@@ -2723,8 +2748,8 @@ pub struct BundleV2 {
         output_files.append(options.OutputFile.init({
             loader: if (is_json) .json else .file,
             input_loader: if (is_json) .json else .file,
-            input_path: bun.handleOom(bun.default_allocator.dupe(u8, if (is_json) "metafile.json" else "metafile.md")),
-            output_path: bun.handleOom(bun.default_allocator.dupe(u8, file_path)),
+            input_path: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, if (is_json) "metafile.json" else "metafile.md") }),
+            output_path: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, file_path) }),
             data: { saved: content.len },
             output_kind: output_kind,
             is_executable: false,
@@ -2776,13 +2801,13 @@ pub struct BundleV2 {
         _.graph.heap.helpCatchMemoryIssues();
 
         _.dynamic_import_entry_points = .init(_.allocator());
-        let html_files: std.AutoArrayHashMapUnmanaged(Index, void) = {};
+        let html_files: AutoArrayHashMapUnmanaged(Index, void) = {};
 
         // Separate non-failing files into two lists: JS and CSS
         const js_reachable_files = reachable_files: {
-            let css_total_files = std.ArrayListUnmanaged(Index).initCapacity(_.allocator(), _.graph.css_file_count)?;
+            let css_total_files = ArrayListUnmanaged(Index).initCapacity(_.allocator(), _.graph.css_file_count)?;
             start.css_entry_points.ensureUnusedCapacity(_.allocator(), _.graph.css_file_count)?;
-            let js_files = std.ArrayListUnmanaged(Index).initCapacity(_.allocator(), _.graph.ast.len - _.graph.css_file_count - 1)?;
+            let js_files = ArrayListUnmanaged(Index).initCapacity(_.allocator(), _.graph.ast.len - _.graph.css_file_count - 1)?;
 
             const asts = _.graph.ast.slice();
             const css_asts = asts.items(.css);
@@ -2925,7 +2950,7 @@ pub struct BundleV2 {
         _.graph.heap.helpCatchMemoryIssues();
 
         // Generate chunks
-        let js_part_ranges = _.allocator().alloc(PartRange, js_reachable_files.len)?;
+        let js_part_ranges = unsafe { _.allocator().alloc(PartRange, js_reachable_files.len)? };
         const parts = _.graph.ast.items(.parts);
         for (idx of 0..js_reachable_files.len) {
             const source_index = js_reachable_files[idx];
@@ -2936,10 +2961,10 @@ pub struct BundleV2 {
             };
         }
 
-        let chunks = _.allocator().alloc(
+        let chunks = unsafe { _.allocator().alloc(
             Chunk,
             1 + start.css_entry_points.count() + html_files.count(),
-        )?;
+        )? };
 
         // First is a chunk to contain all JavaScript modules.
         chunks[0] = {
@@ -2976,7 +3001,7 @@ pub struct BundleV2 {
                 content: {
                     css: {
                         imports_in_chunk_in_order: order,
-                        asts: _.allocator().alloc(bun.css.BundlerStyleSheet, order.len)?,
+                        asts: unsafe { _.allocator().alloc(bun.css.BundlerStyleSheet, order.len)? },
                     },
                 },
                 output_source_map: SourceMap.SourceMapPieces.init(_.allocator()),
@@ -3028,7 +3053,7 @@ pub struct BundleV2 {
         if (plugins := _.plugins) {
             if (plugins.hasAnyMatches(&import_record.path, false)) {
                 // This is where onResolve plugins are enqueued
-                let resolve: *jsc.API.JSBundler.Resolve = bun.default_allocator.create(jsc.API.JSBundler.Resolve) catch unreachable;
+                let resolve: *jsc.API.JSBundler.Resolve = unsafe { bun.default_allocator.create(jsc.API.JSBundler.Resolve) catch unreachable };
                 debug("enqueue onResolve: {s}:{s}", [ 
                     import_record.path.namespace,
                     import_record.path.text,
@@ -3067,7 +3092,7 @@ pub struct BundleV2 {
             if (plugins.hasAnyMatches(&temp_path, false)) {
                 debug("Entry point '{s}' plugin match", [ entry_point]);
 
-                let resolve: *jsc.API.JSBundler.Resolve = bun.default_allocator.create(jsc.API.JSBundler.Resolve) catch unreachable;
+                let resolve: *jsc.API.JSBundler.Resolve = unsafe { bun.default_allocator.create(jsc.API.JSBundler.Resolve) catch unreachable };
                 _.incrementScanCounter();
 
                 resolve.* = jsc.API.JSBundler.Resolve.init(_, {
@@ -3121,7 +3146,7 @@ pub struct BundleV2 {
                     parse.path.namespace,
                     parse.path.text,
                 ]);
-                const load = bun.handleOom(bun.default_allocator.create(jsc.API.JSBundler.Load));
+                const load = bun.handleOom(unsafe { bun.default_allocator.create(jsc.API.JSBundler.Load) });
                 load.* = jsc.API.JSBundler.Load.init(_, parse);
                 load.dispatch();
                 return true;
@@ -3410,11 +3435,11 @@ pub struct BundleV2 {
                     }
 
                     // For virtual files, use the path text as-is (no relative path computation needed).
-                    path_primary.pretty = bun.handleOom(_.allocator().dupe(u8, path_primary.text));
+                    path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
                     import_record.path = path_primary;
                     resolve_entry.key_ptr.* = path_primary.text;
                     debug("created ParseTask from FileMap: {s}", [ path_primary.text]);
-                    const resolve_task = bun.handleOom(bun.default_allocator.create(ParseTask));
+                    const resolve_task = bun.handleOom(unsafe { bun.default_allocator.create(ParseTask) });
                     file_map_result.path_pair.primary = path_primary;
                     resolve_task.* = ParseTask.init(&file_map_result, Index.invalid, _);
                     resolve_task.known_target = target;
@@ -3699,7 +3724,7 @@ pub struct BundleV2 {
             import_record.path = path.*;
             resolve_entry.key_ptr.* = path.text;
             debug("created ParseTask: {s}", [ path.text]);
-            const resolve_task = bun.handleOom(bun.default_allocator.create(ParseTask));
+            const resolve_task = bun.handleOom(unsafe { bun.default_allocator.create(ParseTask) });
             resolve_task.* = ParseTask.init(&resolve_result, Index.invalid, _);
 
             resolve_task.known_target = if (import_record.kind == .html_manifest)
@@ -3794,7 +3819,7 @@ pub struct BundleV2 {
                     graph.estimated_file_loader_count += 1;
                 }
 
-                bun.default_allocator.destroy(value);
+                unsafe { bun.default_allocator.destroy(value); }
             }
         }
         return diff;
@@ -3924,7 +3949,7 @@ pub struct BundleV2 {
             if (!loader.shouldCopyForBundling()) {
                 bun.handleOom(bundle.finalizers.append(bun.default_allocator, parse_result.external));
             } else {
-                graph.input_files.items(.allocator)[source] = ExternalFreeFunctionAllocator.create(parse_result.external.function.?, parse_result.external.ctx.?);
+                graph.input_files.items(.allocator)[source] = unsafe { ExternalFreeFunctionAllocator.create(parse_result.external.function.?, parse_result.external.ctx.?) };
             }
         }
 
@@ -4187,8 +4212,8 @@ pub const UseDirective = js_ast.UseDirective;
 pub const ServerComponentBoundary = js_ast.ServerComponentBoundary;
 pub const ServerComponentParseTask = server_component_parse_task_mod.ServerComponentParseTask;
 
-const RefVoidMap = std.ArrayHashMapUnmanaged(Ref, void, Ref.ArrayHashCtx, false);
-pub const RefImportData = std.ArrayHashMapUnmanaged(Ref, ImportData, Ref.ArrayHashCtx, false);
+const RefVoidMap = ArrayHashMapUnmanaged(Ref, void, Ref.ArrayHashCtx, false);
+pub const RefImportData = ArrayHashMapUnmanaged(Ref, ImportData, Ref.ArrayHashCtx, false);
 pub const ResolvedExports = bun.StringArrayHashMapUnmanaged(ExportData);
 pub const TopLevelSymbolToParts = js_ast.Ast.TopLevelSymbolToParts;
 
@@ -4740,14 +4765,14 @@ pub struct CssEntryPointMeta {
 
 /// The lifetime of this structure is tied to the bundler's arena
 pub struct DevServerInput {
-    css_entry_points: std.AutoArrayHashMapUnmanaged(Index, CssEntryPointMeta),
+    css_entry_points: AutoArrayHashMapUnmanaged(Index, CssEntryPointMeta),
 }
 
 /// The lifetime of this structure is tied to the bundler's arena
 pub struct DevServerOutput {
     chunks: []Chunk,
-    css_file_list: std.AutoArrayHashMapUnmanaged(Index, CssEntryPointMeta),
-    html_files: std.AutoArrayHashMapUnmanaged(Index, void),
+    css_file_list: AutoArrayHashMapUnmanaged(Index, CssEntryPointMeta),
+    html_files: AutoArrayHashMapUnmanaged(Index, void),
 
     static fn jsPseudoChunk(out: *const DevServerOutput): *Chunk {
         return &out.chunks[0];
@@ -4811,8 +4836,32 @@ pub struct ExternalFreeFunctionAllocator {
         const info: *ExternalFreeFunctionAllocator = unsafe { @ptrCast(@alignCast(ext_free_function)) };
         const cb = if (comptime @typeInfo(@typeInfo(@TypeOf(info.free_callback)).pointer.child) == .pointer) info.free_callback.* else info.free_callback;
         @call(.auto, cb, .{ info.context });
-        bun.default_allocator.destroy(info);
+        unsafe { bun.default_allocator.destroy(info); }
     }
+}
+
+/// The loader of a file that begins with `#!/usr/bin/env node` or `#!/usr/local/bin/bun run`.
+pub fn loaderFromHashbang(path: []const u8): options.Loader? {
+    let buffer: [256]u8 = undefined;
+    let file = std.fs.cwd().openFile(path, {}) catch return null;
+    defer file.close();
+    const n = file.read(&buffer) catch return null;
+    let start = strings.withoutUTF8BOM(buffer[0..n]);
+    if (!strings.hasPrefixComptime(start, "#!")) return null;
+    start = start[2..];
+    const line_len = strings.indexOfChar(start, '\n') ?? start.len;
+    const first_line = start[0..line_len];
+    let it = std.mem.tokenizeAny(u8, first_line, " \t\r");
+    while (word := it.next()) {
+        const base = std.fs.path.basename(word);
+        if (strings.eqlComptime(base, "node") || strings.eqlComptime(base, "nodejs")) {
+            return .js;
+        }
+        if (strings.eqlComptime(base, "bun")) {
+            return .tsx;
+        }
+    }
+    return null;
 }
 
 /// Returns true if `allocator` definitely has a valid `.ptr`.
