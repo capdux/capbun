@@ -2917,3 +2917,17 @@
 | `src/aot/load/known_evaluations/scripts.cp` | `src/aot/load/known_evaluations/scripts.rs` | 1.5.0-B160 | 新增 | 1.193x | decouple (AOT 已知脚本求值) |
 | `src/aot/load/known_evaluations/strings.cp` | `src/aot/load/known_evaluations/strings.rs` | 1.5.0-B160 | 新增 | 1.153x | decouple (AOT 已知字符串求值) |
 | `src/aot/load/contents/scan.cp` | `src/aot/load/contents/scan.rs` | 1.5.0-B160 | 新增 | 1.200x | decouple (AOT 模块内容扫描) |
+
+### Phase 3 · Batch 161（`src/aot/load/` 10 个核心模块，累计 1,609 / 1,609，AOT 180 / 479 = 37.6%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/load/known_evaluations/values.cp` | `src/aot/load/known_evaluations/values.rs` | 新增 | `decouple` | 367 | 435 | 1.185x |
+| `src/aot/load/contents/held_requires.cp` | `src/aot/load/contents/held_requires.rs` | 新增 | `decouple` | 535 | 717 | 1.340x |
+| `src/aot/load/copied_factories/copier.cp` | `src/aot/load/copied_factories/copier.rs` | 新增 | `decouple` | 608 | 609 | 1.002x |
+| `src/aot/load/known_evaluations.cp` | `src/aot/load/known_evaluations.rs` | 新增 | `decouple` | 634 | 723 | 1.140x |
+| `src/aot/load/data_modules.cp` | `src/aot/load/data_modules.rs` | 新增 | `decouple` | 636 | 513 | 0.807x |
+| `src/aot/load/contents/worker_entries/texts.cp` | `src/aot/load/contents/worker_entries/texts.rs` | 新增 | `decouple` | 670 | 791 | 1.181x |
+| `src/aot/load/plugin_modules.cp` | `src/aot/load/plugin_modules.rs` | 新增 | `decouple` | 696 | 654 | 0.940x |
+| `src/aot/load/contents.cp` | `src/aot/load/contents.rs` | 新增 | `decouple` | 771 | 875 | 1.135x |
+| `src/aot/load/runtime_roots.cp` | `src/aot/load/runtime_roots.rs` | 新增 | `decouple` | 881 | 1,041 | 1.182x |
+| `src/aot/load/copied_factories.cp` | `src/aot/load/copied_factories.rs` | 新增 | `decouple` | 986 | 1,142 | 1.158x |

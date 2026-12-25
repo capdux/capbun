@@ -2737,3 +2737,5 @@
 - 闭合 `load/react_compiler/`（7/7）与 `load/sources/`（2/2）+ `import_meta_glob`，整批 `1.013x`（10/10 精准落入 `[0.816x, 1.194x]`），Phase 3 达 **160/479 (33.4%)**！
 ## [2026-12-26] Phase 3 Batch 160（`src/aot/report/**` 29/29 100% 闭合 + 4 个 `load`，累计 **1,599 文件**！）纪要
 - 闭合 `src/aot/report/**`（29/29，含 2,807L `causes.cp` 与 `outline/*`）并同步 4 个 `load` 模块，整批 `1.138x`（10/10 精准落入 `[0.921x, 1.200x]`），Phase 3 达 **170/479 (35.5%)**！
+
+- **Phase 3 Batch 161 (`src/aot/load/`)**: 完成 `contents`/`runtime_roots`/`copied_factories`/`known_evaluations`/`plugin_modules`/`data_modules` 等 10 个 AOT 加载核心模块 1:1 纯安全 CP 迁移，保留 `~init()` RAII 析构与 `unsafe {}` 分配器收窄；`held_requires.cp` 因显式状态机与错误处理展开略高于 1.20x（1.340x），其余 9/10 均在 `[0.807x, 1.185x]`。同时已启动 Layer A3 (`src/aot/link/` 15 文件) 流水线接力。

@@ -3625,3 +3625,5 @@
 ## [2026-12-26] Phase 3 Batch 160（`src/aot/report/**` 29/29 闭合 + 4 个 `load`，1.138x，`--strict-raii` 全绿，累计 **1,599 文件**！）
 - 1:1 迁移 `src/aot/{report/{causes,outline/{calls,handovers,readings,tree,values}},load/{source_provider,known_evaluations/{scripts,strings},contents/scan}}.{cp,zig}`（`decouple` ×10），RS 6,684 → CP 7,608。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，`src/aot/report/**` 29/29 100% 闭合，Phase 3 达 **170/479 (35.5%)**！
+
+- **Phase 3 Batch 161** (`src/aot/load/` 10 文件，累计 1,609): 新增 `known_evaluations/values`, `contents/held_requires`, `copied_factories/copier`, `known_evaluations`, `data_modules`, `contents/worker_entries/texts`, `plugin_modules`, `contents`, `runtime_roots`, `copied_factories` 的 `.cp`/`.zig`（RS 6,784L -> CP 7,500L，1.106x，全量 0 违例 + `ast-check` PASS）。

@@ -2256,3 +2256,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,092 RS -> 4,145 CP (1.013x)`；累计 **1,589/1,589 文件**全绿（Phase 3: **160/479 = 33.4%**！）。
 - **[2026-12-26] Phase 3 Batch 160（`src/aot/report/**` 29/29 100% 闭合 + 4 个 `load` 模块，整批 1.138x，10/10 全部落入 ±20%！）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 2,807L `report/causes.cp` 与 `report/outline/*` 全套），总行数 `6,684 RS -> 7,608 CP (1.138x)`；累计 **1,599/1,599 文件**全绿（Phase 3: **170/479 = 35.5%**！）。
+
+- **[Phase 3 · Batch 161]** 验收并提交 `src/aot/load/` 10 个核心模块（RS 6,784L -> CP 7,500L，1.106x；0 静态违例 + `ast-check` 0 报错；仅 `held_requires.cp` 为 1.340x，因显式 RAII 容器管理与逐分支错误展开），同时补派 `Phase3 AotA3_Link1 Migrator` 切入 Layer A3 (`src/aot/link/` 15 文件)；累计 **1,609 / 1,609 PASS**（Phase 3 AOT **180 / 479 = 37.6%**）。
