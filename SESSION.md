@@ -2228,3 +2228,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `280 RS -> 322 CP (1.150x)`；累计 **1,449/1,449 文件**全绿（Phase 3: **20/479**）。
 - **[2026-12-26] Phase 3 Batch 146（10 个 `src/aot/ir/` 核心 IR 模块 `A`，整批 0.926x！）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（`ids`/`name_class`/`entry_parameters`/`program`/`sections`/`references`/`declared`/`type_union`/`body_walk`/`print_body`），总行数 `1,286 RS -> 1,191 CP (0.926x)`；累计 **1,459/1,459 文件**全绿（Phase 3: **30/479**）。
+- **[2026-12-26] Phase 3 Batch 147（`src/aot/diagnostics/` 7/7 闭合 + `ir/print` + `emit` 2 项，整批 0.972x！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,203 RS -> 2,141 CP (0.972x)`；累计 **1,469/1,469 文件**全绿（Phase 3: **40/479 = 8.4%**）。

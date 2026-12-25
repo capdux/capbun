@@ -2777,3 +2777,13 @@
 | `src/aot/ir/type_union.cp` | `src/aot/ir/type_union.rs` | 1.5.0-B146 | 新增 | 1.191x | standalone (AOT IR 联合类型) |
 | `src/aot/ir/body_walk.cp` | `src/aot/ir/body_walk.rs` | 1.5.0-B146 | 新增 | 0.910x | standalone (AOT IR 函数体遍历) |
 | `src/aot/ir/print_body.cp` | `src/aot/ir/print_body.rs` | 1.5.0-B146 | 新增 | 1.087x | standalone (AOT IR 函数体打印) |
+| `src/aot/ir/print.cp` | `src/aot/ir/print.rs` | 1.5.0-B147 | 新增 | 0.663x | standalone (AOT IR 程序打印) |
+| `src/aot/diagnostics/engine_records.cp` | `src/aot/diagnostics/engine_records.rs` | 1.5.0-B147 | 新增 | 1.353x | decouple (AOT 引擎诊断记录) |
+| `src/aot/diagnostics/front_end.cp` | `src/aot/diagnostics/front_end.rs` | 1.5.0-B147 | 新增 | 0.968x | decouple (AOT 前端诊断渲染) |
+| `src/aot/diagnostics/ignore_comments.cp` | `src/aot/diagnostics/ignore_comments.rs` | 1.5.0-B147 | 新增 | 1.018x | decouple (AOT 忽略注释解析) |
+| `src/aot/diagnostics/int32_flows.cp` | `src/aot/diagnostics/int32_flows.rs` | 1.5.0-B147 | 新增 | 0.662x | standalone (AOT Int32 流分析诊断) |
+| `src/aot/diagnostics/shared.cp` | `src/aot/diagnostics/shared.rs` | 1.5.0-B147 | 新增 | 1.080x | decouple (AOT 诊断公共类型) |
+| `src/aot/diagnostics/sink.cp` | `src/aot/diagnostics/sink.rs` | 1.5.0-B147 | 新增 | 1.333x | decouple (AOT 诊断收集器) |
+| `src/aot/diagnostics/spans.cp` | `src/aot/diagnostics/spans.rs` | 1.5.0-B147 | 新增 | 3.000x | decouple (AOT 诊断源码跨度) |
+| `src/aot/emit/external_bodies.cp` | `src/aot/emit/external_bodies.rs` | 1.5.0-B147 | 新增 | 0.805x | decouple (AOT 外部函数体发射) |
+| `src/aot/emit/functions.cp` | `src/aot/emit/functions.rs` | 1.5.0-B147 | 新增 | 1.133x | decouple (AOT 函数发射) |

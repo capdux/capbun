@@ -3583,3 +3583,6 @@
 ## [2026-12-26] Phase 3 Batch 146（10 个 `src/aot/ir/` 新增模块 `A`，0.926x，`--strict-raii` 全绿，累计 **1,459 文件**！）
 - 1:1 迁移 `src/aot/ir/{ids,name_class,entry_parameters,program,sections,references,declared,type_union,body_walk,print_body}.{cp,zig}`（`standalone` ×10），RS 1,286 → CP 1,191。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,459/1,459**（Phase 3: **30/479**）！
+## [2026-12-26] Phase 3 Batch 147（`src/aot/diagnostics/` 7/7 闭合 + `ir/print` + `emit` 2 项，0.972x，`--strict-raii` 全绿，累计 **1,469 文件**！）
+- 1:1 迁移 `src/aot/{ir/print,diagnostics/{engine_records,front_end,ignore_comments,int32_flows,shared,sink,spans},emit/{external_bodies,functions}}.{cp,zig}`（`standalone` ×2 + `decouple` ×8），RS 2,203 → CP 2,141。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，`src/aot/diagnostics/` 7/7 100% 闭合！
