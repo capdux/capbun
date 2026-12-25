@@ -2300,3 +2300,5 @@
 - **[Phase 3 · Batch 181]** 验收并提交 `src/aot/lower/` 10 个中大型子模块（RS 5,960L -> CP 6,833L，1.146x，10/10 全部在 `[1.063x, 1.190x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower9BigA Migrator`；累计 **1,809 / 1,809 PASS**（Phase 3 AOT **380 / 479 = 79.3%**）。
 
 - **[Phase 3 · Batch 182]** 验收并提交 `src/aot/lower/` 10 个大型核心子模块（RS 9,270L -> CP 10,658L，1.150x，10/10 全部在 `[1.090x, 1.194x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower9Mega Migrator` 收尾 `aot/lower` 子目录最后 2 个超大文件；累计 **1,819 / 1,819 PASS**，**Phase 3 AOT 正式突破 80%（390 / 479 = 81.4%）**！
+
+- **[Phase 3 · Batch 183]** 验收并提交 5 个 `src/aot/lower/` 千行级子模块（`statement`/`commonjs`/`call`/`quoted_source` 全面闭环）+ 5 个 `lower` 根文件（RS 6,585L -> CP 7,427L，1.128x；0 静态违例 + `ast-check` 0 报错；`typescript.cp`/`commonjs.cp` 为 4L/14L 极短门面重导出文件），同时补派 `Phase3 AotA4_LowerRoot2 Migrator`；累计 **1,829 / 1,829 PASS**，**Phase 3 AOT 突破 400 / 479（83.5%）**！
