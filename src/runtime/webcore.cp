@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore.rs | Eco: bun-only
 //! Web APIs implemented in Zig live here
 
 import promptMod from "./webcore/prompt.zig";
@@ -45,8 +46,12 @@ pub const S3Client = S3ClientMod.S3Client;
 pub import S3File from "./webcore/S3File.zig";
 pub import Request from "./webcore/Request.zig";
 pub import Body from "./webcore/Body.zig";
+pub import Cookie from "./webcore/Cookie.zig";
 import CookieMapMod from "./webcore/CookieMap.zig";
 pub const CookieMap = CookieMapMod.CookieMap;
+pub import DOMFormData from "./webcore/DOMFormData.zig";
+pub import URLPattern from "./webcore/URLPattern.zig";
+pub import WebSocket from "./webcore/WebSocket.zig";
 pub import ObjectURLRegistry from "./webcore/ObjectURLRegistry.zig";
 pub import Sink from "./webcore/Sink.zig";
 pub import FileSink from "./webcore/FileSink.zig";
@@ -137,12 +142,10 @@ pub enum Lifetime {
 }
 
 import std from "std";
-
 import websocket_http_client from "../http/websocket_http_client.zig";
 const WebSocketClient = websocket_http_client.WebSocketClient;
 const WebSocketClientTLS = websocket_http_client.WebSocketClientTLS;
 const WebSocketHTTPClient = websocket_http_client.WebSocketHTTPClient;
 const WebSocketHTTPSClient = websocket_http_client.WebSocketHTTPSClient;
-
 import bun from "bun";
 const jsc = bun.jsc;

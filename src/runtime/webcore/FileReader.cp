@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/FileReader.rs | Eco: bun-only
 let empty_u8_slice: [0]u8 = undefined;
 
 import bun from "bun";
@@ -162,7 +163,7 @@ pub union(enum) Lazy {
     waiting_for_onReaderDone: bool = false,
     event_loop: jsc.EventLoopHandle,
     lazy: Lazy = .{ .none = {} },
-    buffered: std.ArrayListUnmanaged(u8) = .{},
+    buffered: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     read_inside_on_pull: ReadDuringJSOnPullResult = .{ .none = {} },
     highwater_mark: usize = 16384,
     flowing: bool = true,
@@ -326,7 +327,7 @@ pub union(enum) Lazy {
     }
 
     pub fn deinit(*_) {
-        _.buffered.deinit(bun.default_allocator);
+        _.buffered.deinit();
         _.reader.updateRef(false);
         _.reader.deinit();
         _.pending_value.deinit();
@@ -382,12 +383,12 @@ pub union(enum) Lazy {
                 } else if (in_progress.len > 0 && !hasMore) {
                     _.read_inside_on_pull = .{ .temporary = buf };
                 } else if (hasMore && !bun.isSliceInBuffer(buf, _.buffered.allocatedSlice())) {
-                    bun.handleOom(_.buffered.appendSlice(bun.default_allocator, buf));
+                    bun.handleOom(_.buffered.appendSlice(buf));
                     _.read_inside_on_pull = .{ .use_buffered = buf.len };
                 }
             } else if (_.read_inside_on_pull == .use_buffered) {
                 const original = _.read_inside_on_pull.use_buffered;
-                bun.handleOom(_.buffered.appendSlice(bun.default_allocator, buf));
+                bun.handleOom(_.buffered.appendSlice(buf));
                 _.read_inside_on_pull = .{ .use_buffered = buf.len + original };
             } else if (_.read_inside_on_pull == .none) {
                 unreachable;
@@ -407,12 +408,13 @@ pub union(enum) Lazy {
 
             if (buf.len == 0) {
                 if (_.buffered.items.len == 0) {
-                    _.buffered.clearAndFree(bun.default_allocator);
-                    _.buffered = reader_buffer.moveToUnmanaged();
+                    _.buffered.clearAndFree();
+                    _.buffered = reader_buffer.*;
+                    reader_buffer.* = std.array_list.Managed(u8).init(bun.default_allocator);
                 }
 
                 let buffer = &_.buffered;
-                defer buffer.clearAndFree(bun.default_allocator);
+                defer buffer.clearAndFree();
                 if (buffer.items.len > 0) {
                     if (_.pending_view.len >= buffer.items.len) {
                         @memcpy(_.pending_view[0..buffer.items.len], buffer.items);
@@ -449,7 +451,8 @@ pub union(enum) Lazy {
             if (bun.isSliceInBuffer(buf, reader_buffer.allocatedSlice())) {
                 if (was_done) {
                     bun.assert_eql(buf.ptr, reader_buffer.items.ptr);
-                    let buffer = reader_buffer.moveToUnmanaged();
+                    let buffer = reader_buffer.*;
+                    reader_buffer.* = std.array_list.Managed(u8).init(bun.default_allocator);
                     buffer.shrinkRetainingCapacity(buf.len);
                     _.pending.result = .{ .owned_and_done = .moveFromList(unsafe { &buffer }) };
                 } else {
@@ -470,7 +473,7 @@ pub union(enum) Lazy {
 
             bun.assert_eql(buf.ptr, _.buffered.items.ptr);
             let buffered = _.buffered;
-            _.buffered = .{};
+            _.buffered = std.array_list.Managed(u8).init(bun.default_allocator);
             buffered.shrinkRetainingCapacity(buf.len);
 
             if (was_done) {
@@ -480,7 +483,7 @@ pub union(enum) Lazy {
             }
             return !was_done;
         } else if (!bun.isSliceInBuffer(buf, _.buffered.allocatedSlice())) {
-            bun.handleOom(_.buffered.appendSlice(bun.default_allocator, buf));
+            bun.handleOom(_.buffered.appendSlice(buf));
             if (bun.isSliceInBuffer(buf, reader_buffer.allocatedSlice())) {
                 reader_buffer.clearRetainingCapacity();
             }
@@ -636,7 +639,9 @@ pub union(enum) Lazy {
 
     fn consumeReaderBuffer(*_) {
         if (_.buffered.capacity == 0) {
-            _.buffered = _.reader.buffer().moveToUnmanaged();
+            const rb = _.reader.buffer();
+            _.buffered = rb.*;
+            rb.* = std.array_list.Managed(u8).init(bun.default_allocator);
         }
     }
 
@@ -652,7 +657,7 @@ pub union(enum) Lazy {
                 } else {
                     _.pending.result = .done;
                 }
-                _.buffered = .{};
+                _.buffered = std.array_list.Managed(u8).init(bun.default_allocator);
                 _.pending.run();
             }
         }
@@ -669,8 +674,8 @@ pub union(enum) Lazy {
     pub fn onReaderError(*_, e: bun.sys.Error) {
         _.consumeReaderBuffer();
         if (_.buffered.capacity > 0 && _.buffered.items.len == 0) {
-            _.buffered.deinit(bun.default_allocator);
-            _.buffered = .{};
+            _.buffered.deinit();
+            _.buffered = std.array_list.Managed(u8).init(bun.default_allocator);
         }
 
         if (_.pending.state == .pending && _.buffered.items.len == 0 && !_.isPulling()) {

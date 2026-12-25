@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/FileSink.rs | Eco: bun-only
 import bun from "bun";
 const Output = bun.Output;
 const Environment = bun.Environment;

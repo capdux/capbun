@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/streams.rs | Eco: bun-only
 import bun from "bun";
 const FeatureFlags = bun.FeatureFlags;
 const Output = bun.Output;
@@ -1390,7 +1391,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             }
             _.buffer.deinit(_.allocator);
             _.unregisterAutoFlusher();
-            _.allocator.destroy(_);
+            unsafe { _.allocator.destroy(_); }
         }
 
         fn finalize(*_) {

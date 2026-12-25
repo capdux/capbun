@@ -43,7 +43,11 @@ pub const S3ClientMod = @import("./webcore/S3Client.zig");
 pub const S3File = @import("./webcore/S3File.zig");
 pub const Request = @import("./webcore/Request.zig");
 pub const Body = @import("./webcore/Body.zig");
+pub const Cookie = @import("./webcore/Cookie.zig");
 pub const CookieMapMod = @import("./webcore/CookieMap.zig");
+pub const DOMFormData = @import("./webcore/DOMFormData.zig");
+pub const URLPattern = @import("./webcore/URLPattern.zig");
+pub const WebSocket = @import("./webcore/WebSocket.zig");
 pub const ObjectURLRegistry = @import("./webcore/ObjectURLRegistry.zig");
 pub const Sink = @import("./webcore/Sink.zig");
 pub const FileSink = @import("./webcore/FileSink.zig");
@@ -95,18 +99,14 @@ pub fn pipe(ptr: *void, stream: streams.Result, allocator: std.mem.Allocator) vo
     }
 
 pub fn init(ptr: *Type) Pipe {
-            return Pipe{ .ctx = (blk: {
-            break :blk @ptrCast(ptr);
+            return Pipe{ .ctx = (blk_u_0: {
+            break :blk_u_0 @ptrCast(ptr);
 
 }), .onPipe = pipe };
     }
 };
     }
-    const Function = *const fn(
-            ctx: *void,
-            stream: streams.Result,
-            allocator: std.mem.Allocator,
-        ) void;
+    const Function = *const fn (*void, streams.Result, std.mem.Allocator) void;
 };
 
 pub const _DrainResultOwned = struct {

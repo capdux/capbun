@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/fetch.rs | Eco: bun-only
 import bun from "bun";
 import { Output, default_allocator, Environment, picohttp, webcore, http, jsc, String, sys, JSError, analytics } from "bun";
 const FetchRedirect = http.FetchRedirect;
@@ -85,7 +86,7 @@ pub struct FetchCleanupGuard {
                 sig.unref();
             }
             _.unix_socket_path.deinit();
-            _.allocator.free(_.url_proxy_buffer.*);
+            unsafe { _.allocator.free(_.url_proxy_buffer.*); }
             _.url_proxy_buffer.* = "";
             if (_.headers.* != null) {
                 _.headers.*.?.buf.deinit(_.allocator);
@@ -94,11 +95,11 @@ pub struct FetchCleanupGuard {
             }
             _.body.detach();
             if (hn := _.hostname.*) {
-                default_allocator.free(hn);
+                unsafe { default_allocator.free(hn); }
                 _.hostname.* = null;
             }
             if (r := _.range.*) {
-                default_allocator.free(r);
+                unsafe { default_allocator.free(r); }
                 _.range.* = null;
             }
             if (_.ssl_config.* != null) {
@@ -120,7 +121,7 @@ pub struct S3StreamWrapper {
     static fn resolve(result: s3.S3UploadResult, wrapper: *S3StreamWrapper!): bun.JSTerminated!void {
         const global = wrapper.global;
         defer bun.destroy(wrapper);
-        defer bun.default_allocator.free(wrapper.url_proxy_buffer);
+        defer unsafe { bun.default_allocator.free(wrapper.url_proxy_buffer); }
         switch (result) {
             .success => {
                 const response = bun.new(Response, Response.init(
@@ -148,7 +149,7 @@ pub struct S3StreamWrapper {
                     .{
                         .value = .{
                             .InternalBlob = .{
-                                .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, bun.handleOom(bun.default_allocator.dupe(u8, e.message))),
+                                .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, bun.handleOom(unsafe { bun.default_allocator.dupe(u8, e.message) })),
                                 .was_string = true,
                             },
                         },
@@ -246,22 +247,22 @@ pub fn Bun__fetchPreconnect_(
 
     let url = ZigURL.parse(bun.handleOom(url_str.val.toOwnedSlice(default_allocator)));
     if (!url.isHTTP() && !url.isHTTPS() && !url.isS3()) {
-        default_allocator.free(url.href);
+        unsafe { default_allocator.free(url.href); }
         return globalObject.throwInvalidArguments("URL must be HTTP or HTTPS", .{});
     }
 
     if (url.hostname.len == 0) {
-        default_allocator.free(url.href);
+        unsafe { default_allocator.free(url.href); }
         return globalObject.ERR(.INVALID_ARG_TYPE, fetch_error_blank_url, .{}).throw();
     }
 
     if (!url.hasValidPort()) {
-        default_allocator.free(url.href);
+        unsafe { default_allocator.free(url.href); }
         return globalObject.throwInvalidArguments("Invalid port", .{});
     }
 
     if (globalObject.bunVM().transpiler.env.getHttpProxyFor(url) != null) {
-        default_allocator.free(url.href);
+        unsafe { default_allocator.free(url.href); }
         return JSValue.js_undefined;
     }
 
@@ -590,7 +591,7 @@ fn fetchImpl(
     if (ssl_config == null) {
         if (default_ciphers := vm.rareData().tlsDefaultCiphers()) {
             ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{
-                ssl_ciphers: bun.handleOom(bun.default_allocator.dupeZ(u8, default_ciphers)).ptr,
+                ssl_ciphers: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, default_ciphers) }).ptr,
                 is_using_default_ciphers: false,
                 requires_custom_request_ctx: true,
                 reject_unauthorized: @intFromBool(vm.getTLSRejectUnauthorized()),
@@ -614,7 +615,7 @@ fn fetchImpl(
                     let path_buf: bun.PathBuffer = undefined;
                     let parts: [1]string = [raw];
                     const resolved = bun.path.joinAbsStringBuf(cwd, &path_buf, &parts, .auto);
-                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(allocator.dupe(u8, resolved)));
+                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(unsafe { allocator.dupe(u8, resolved) }));
                 } else {
                     unix_socket_path = raw_slice;
                 }
@@ -778,7 +779,7 @@ fn fetchImpl(
                     url_type = URLType.blob;
                 }
                 proxy = ZigURL.parse(buffer[url.href.len..]);
-                allocator.free(url_proxy_buffer);
+                unsafe { allocator.free(url_proxy_buffer); }
                 url_proxy_buffer = buffer;
                 break;
             }
@@ -800,7 +801,7 @@ fn fetchImpl(
                                 url_type = URLType.blob;
                             }
                             proxy = ZigURL.parse(buffer[url.href.len..]);
-                            allocator.free(url_proxy_buffer);
+                            unsafe { allocator.free(url_proxy_buffer); }
                             url_proxy_buffer = buffer;
 
                             if (headers_value := proxy_arg.get(globalThis, "headers")?) {
@@ -831,7 +832,7 @@ fn fetchImpl(
         if (hold := session_hold) {
             const s_unix = hold.unix();
             if (s_unix.len > 0) {
-                unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(allocator.dupe(u8, s_unix)));
+                unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(unsafe { allocator.dupe(u8, s_unix) }));
             }
         }
     }
@@ -851,7 +852,7 @@ fn fetchImpl(
                             url_type = URLType.blob;
                         }
                         proxy = ZigURL.parse(buffer[url.href.len..]);
-                        allocator.free(url_proxy_buffer);
+                        unsafe { allocator.free(url_proxy_buffer); }
                         url_proxy_buffer = buffer;
                         if (exp_h := exp.headers) {
                             let cloned = Headers{ .allocator = allocator };
@@ -1015,7 +1016,7 @@ fn fetchImpl(
         if (_hostname := fh.fastGet(FetchHeaders.HTTPHeaderName.Host)) {
             if (host := hostname) {
                 hostname = null;
-                allocator.free(host);
+                unsafe { allocator.free(host); }
             }
             hostname = bun.handleOom(_hostname.toOwnedSliceZ(allocator));
         }
@@ -1023,7 +1024,7 @@ fn fetchImpl(
             if (_range := fh.fastGet(FetchHeaders.HTTPHeaderName.Range)) {
                 if (r := range) {
                     range = null;
-                    allocator.free(r);
+                    unsafe { allocator.free(r); }
                 }
                 range = bun.handleOom(_range.toOwnedSliceZ(allocator));
             }
@@ -1139,7 +1140,7 @@ fn fetchImpl(
 
             let pathlike = jsc.Node.PathOrFileDescriptor{
                 .path = .{
-                    .encoded_slice = ZigString.Slice.init(bun.default_allocator, bun.default_allocator.dupe(u8, temp_file_path)?),
+                    .encoded_slice = ZigString.Slice.init(bun.default_allocator, unsafe { bun.default_allocator.dupe(u8, temp_file_path) }?),
                 },
             };
 
@@ -1214,28 +1215,28 @@ fn fetchImpl(
                     { body: body.getAnyBlob() },
                 )?;
             }
-            let cred_buf = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(allocator, url.username.len + 1 + url.password.len));
-            defer cred_buf.deinit(allocator);
+            let cred_buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, url.username.len + 1 + url.password.len));
+            defer cred_buf.deinit();
             if (url.username.len > 0) {
-                let user_writer = cred_buf.writer(allocator);
+                let user_writer = cred_buf.writer();
                 if ((PercentEncoding.decode(@TypeOf(&user_writer), &user_writer, url.username) catch null) == null) {
                     cred_buf.clearRetainingCapacity();
-                    bun.handleOom(cred_buf.appendSlice(allocator, url.username));
+                    bun.handleOom(cred_buf.appendSlice(url.username));
                 }
             }
-            bun.handleOom(cred_buf.append(allocator, ':'));
+            bun.handleOom(cred_buf.append(':'));
             if (url.password.len > 0) {
                 const pass_start = cred_buf.items.len;
-                let pass_writer = cred_buf.writer(allocator);
+                let pass_writer = cred_buf.writer();
                 if ((PercentEncoding.decode(@TypeOf(&pass_writer), &pass_writer, url.password) catch null) == null) {
                     cred_buf.shrinkRetainingCapacity(pass_start);
-                    bun.handleOom(cred_buf.appendSlice(allocator, url.password));
+                    bun.handleOom(cred_buf.appendSlice(url.password));
                 }
             }
             const cred = cred_buf.items;
             const b64_len = bun.base64.encodeLen(cred);
-            let auth_val = bun.handleOom(allocator.alloc(u8, "Basic ".len + b64_len));
-            defer allocator.free(auth_val);
+            let auth_val = bun.handleOom(unsafe { allocator.alloc(u8, "Basic ".len + b64_len) });
+            defer unsafe { allocator.free(auth_val); }
             @memcpy(auth_val[0.."Basic ".len], "Basic ");
             const written = bun.base64.encode(auth_val["Basic ".len..], cred);
             headers.?.append("Authorization", auth_val[0 .. "Basic ".len + written]) catch e => bun.handleOom(e);
@@ -1442,8 +1443,8 @@ fn fetchImpl(
         if (proxy_ := proxy) {
             // proxy and url are in the same buffer lets replace it
             const old_buffer = url_proxy_buffer;
-            defer allocator.free(old_buffer);
-            let buffer = bun.handleOom(allocator.alloc(u8, result.url.len + proxy_.href.len));
+            defer unsafe { allocator.free(old_buffer); }
+            let buffer = bun.handleOom(unsafe { allocator.alloc(u8, result.url.len + proxy_.href.len) });
             bun.copy(u8, buffer[0..result.url.len], result.url);
             bun.copy(u8, buffer[result.url.len..], proxy_.href);
             url_proxy_buffer = buffer;
@@ -1452,7 +1453,7 @@ fn fetchImpl(
             proxy = ZigURL.parse(url_proxy_buffer[result.url.len..]);
         } else {
             // replace headers and url of the request
-            allocator.free(url_proxy_buffer);
+            unsafe { allocator.free(url_proxy_buffer); }
             url_proxy_buffer = result.url;
             url = ZigURL.parse(result.url);
             result.url = ""; // fetch now owns this

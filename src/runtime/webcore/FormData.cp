@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/webcore/FormData.rs | Eco: bun-only
+import bun from "bun";
 import {
     default_allocator,
     Output,
@@ -9,8 +11,19 @@ import {
     JSTerminated,
     jsc,
 } from "bun";
-const ArrayHashMapUnmanaged = std.ArrayHashMapUnmanaged;
 const Allocator = std.mem.Allocator;
+
+fn dupeBytesManaged(allocator: Allocator, bytes: []const u8): []u8! {
+    let list = std.array_list.Managed(u8).init(allocator);
+    errdefer list.deinit();
+    list.appendSlice(bytes)?;
+    return list.toOwnedSlice()?;
+}
+
+fn freeBytesManaged(allocator: Allocator, bytes: []const u8) {
+    let owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(bytes) });
+    owned.deinit();
+}
 
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
@@ -68,24 +81,22 @@ pub struct _AsyncFormData {
     allocator: Allocator,
 
     static fn init(allocator: Allocator, encoding: _Encoding): (*_AsyncFormData!)! {
-        const inst = allocator.create(_AsyncFormData)?;
-        errdefer allocator.destroy(inst);
-        inst.* = _AsyncFormData{
-            encoding: switch (encoding) {
-                .Multipart => _Encoding{
-                    Multipart: allocator.dupe(u8, encoding.Multipart)?,
-                },
-                else => encoding,
+        const enc: _Encoding = switch (encoding) {
+            .Multipart => _Encoding{
+                Multipart: dupeBytesManaged(allocator, encoding.Multipart)?,
             },
-            allocator: allocator,
+            else => encoding,
         };
-        return inst;
+        return bun.new(_AsyncFormData, _AsyncFormData{
+            encoding: enc,
+            allocator: allocator,
+        });
     }
 
     fn deinit(*_) {
         if (_.encoding == .Multipart)
-            _.allocator.free(_.encoding.Multipart);
-        _.allocator.destroy(_);
+            freeBytesManaged(_.allocator, _.encoding.Multipart);
+        bun.destroy(_);
     }
 
     fn toJS(*_, global: *JSGlobalObject, data: []const u8, promise_val: AnyPromise): JSTerminated!void {
@@ -175,7 +186,7 @@ struct _MultipartWrapper {
             if (content_type.len > 0) {
                 if (!field.content_type.isEmpty()) {
                     blob_guard.val.content_type_allocated = true;
-                    blob_guard.val.content_type = default_allocator.dupe(u8, content_type) catch @panic("failed to allocate memory for blob content type");
+                    blob_guard.val.content_type = dupeBytesManaged(default_allocator, content_type) catch @panic("failed to allocate memory for blob content type");
                     blob_guard.val.content_type_was_set = true;
                 } else {
                     blob_guard.val.content_type = content_type;
@@ -202,7 +213,7 @@ export class FormData {
     pub fields: Map;
     pub buffer: []const u8;
 
-    pub const Map = ArrayHashMapUnmanaged(
+    pub const Map = std.ArrayHashMap(
         Semver.String,
         _FieldEntry,
         Semver.String.ArrayHashContext,

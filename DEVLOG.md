@@ -2673,3 +2673,5 @@
 - 完成 `text_diff/tokens` + `valkey_protocol`（清零 32 处 `raw_alloc`）+ `windows_sys/externs`（全仓独立 crate 100% 闭合）与 `webcore` 首 7 项（`EncodingLabel.trim`/`ObjectURLRegistry`/`TextDecoder` 全面 Managed 化），10/10 全绿，累计 **1,272/1,272**（Phase 2 **511/683 = 74.8%**）！
 ## [2026-12-26] Phase 2 Batch 128（10 个 `src/runtime/webcore/` 修改文件 `M`，累计 **1,282 文件**！）纪要
 - 完成 `webcore` 10 项（`blob/*` 全部迁移 `ManagedList`/`ByteList.deinit`、`encoding` 清零 18 处 `raw_alloc`、`s3/credentials_jsc` `containsNewlineOrNul`+`copyOptions`），10/10 全绿，Phase 2 突破 **76.3% (521/683)**！
+## [2026-12-26] Phase 2 Batch 129（10 个 `src/runtime/webcore/` 核心大模块，累计 **1,292 文件**！）纪要
+- 完成 `Blob`（4,800L，#49867 + 清零 36 处 `raw_alloc`）+ `Body`（#50725）+ `fetch`/`FetchTasklet`（#51088 + 清零 35 处 `raw_alloc`）+ `streams`/`FileReader`/`FileSink`/`FormData`/`webcore` 10 项，整批 `0.857x`，累计 **1,292/1,292**（Phase 2 **531/683 = 77.7%**）！

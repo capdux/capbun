@@ -3529,3 +3529,6 @@
 ## [2026-12-26] Phase 2 Batch 128（10 个 `src/runtime/webcore/` 修改文件 `M`，1.572x，`--strict-raii` 全绿，累计 **1,282 文件**！）
 - 增量同步 `src/runtime/webcore/{TextEncoder,TextEncoderStreamEncoder,blob/{Store,copy_file,read_file,write_file},encoding,fetch/compress_body,prompt,s3/credentials_jsc}.{cp,zig}`（`decouple` ×2 + `bun-only` ×8），RS 3,217 → CP 5,056。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **76.3% (521/683)**！
+## [2026-12-26] Phase 2 Batch 129（10 个 `src/runtime/webcore/` 核心大模块修改文件 `M`，0.857x，`--strict-raii` 全绿，累计 **1,292 文件**！）
+- 增量同步 `src/runtime/{webcore,webcore/{s3/error_jsc,Blob,Body,fetch,fetch/FetchTasklet,streams,FileReader,FileSink,FormData}}.{cp,zig}`（`bun-only` ×10），RS 16,639 → CP 14,262。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,292/1,292**（Phase 2 **531/683 = 77.7%**）！

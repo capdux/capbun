@@ -2600,3 +2600,13 @@
 | `src/runtime/webcore/fetch/compress_body.cp` | `src/runtime/webcore/fetch/compress_body.rs` | 1.5.0-B128 | 修改 | 0.969x | decouple (Fetch 请求体压缩) |
 | `src/runtime/webcore/prompt.cp` | `src/runtime/webcore/prompt.rs` | 1.5.0-B128 | 修改 | 0.855x | bun-only (alert/prompt/confirm) |
 | `src/runtime/webcore/s3/credentials_jsc.cp` | `src/runtime/webcore/s3/credentials_jsc.rs` | 1.5.0-B128 | 修改 | 1.023x | bun-only (S3 凭据 JSC 桥接) |
+| `src/runtime/webcore/s3/error_jsc.cp` | `src/runtime/webcore/s3/error_jsc.rs` | 1.5.0-B129 | 修改 | 0.378x | bun-only (S3 错误 JSC 桥接) |
+| `src/runtime/webcore/Blob.cp` | `src/runtime/webcore/Blob.rs` | 1.5.0-B129 | 修改 | 0.913x | bun-only (Web Blob / Bun.file) |
+| `src/runtime/webcore/Body.cp` | `src/runtime/webcore/Body.rs` | 1.5.0-B129 | 修改 | 1.280x | bun-only (Fetch Body 混入) |
+| `src/runtime/webcore/fetch.cp` | `src/runtime/webcore/fetch.rs` | 1.5.0-B129 | 修改 | 1.033x | bun-only (Fetch API 核心) |
+| `src/runtime/webcore/fetch/FetchTasklet.cp` | `src/runtime/webcore/fetch/FetchTasklet.rs` | 1.5.0-B129 | 修改 | 0.643x | bun-only (Fetch 异步任务) |
+| `src/runtime/webcore/streams.cp` | `src/runtime/webcore/streams.rs` | 1.5.0-B129 | 修改 | 0.857x | bun-only (Web Streams 核心) |
+| `src/runtime/webcore.cp` | `src/runtime/webcore.rs` | 1.5.0-B129 | 修改 | 0.374x | bun-only (WebCore 导出入口) |
+| `src/runtime/webcore/FileReader.cp` | `src/runtime/webcore/FileReader.rs` | 1.5.0-B129 | 修改 | 0.740x | bun-only (Web FileReader) |
+| `src/runtime/webcore/FileSink.cp` | `src/runtime/webcore/FileSink.rs` | 1.5.0-B129 | 修改 | 0.586x | bun-only (文件流写入器) |
+| `src/runtime/webcore/FormData.cp` | `src/runtime/webcore/FormData.rs` | 1.5.0-B129 | 修改 | 1.165x | bun-only (Web FormData) |

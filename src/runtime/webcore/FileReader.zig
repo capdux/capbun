@@ -5,7 +5,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
 const Environment = @import("bun").Environment;
 const Output = @import("bun").Output;
@@ -63,7 +64,7 @@ started: bool = false,
 waiting_for_onReaderDone: bool = false,
 event_loop: jsc.EventLoopHandle,
 lazy: Lazy = .{ .none = {} },
-buffered: std.ArrayListUnmanaged(u8) = .{},
+buffered: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 read_inside_on_pull: ReadDuringJSOnPullResult = .{ .none = {} },
 highwater_mark: usize = 16384,
 flowing: bool = true,
@@ -222,7 +223,7 @@ pub fn errorNativeConsumer(self: *FileReader, global: *jsc.JSGlobalObject, reaso
 }
 
 pub fn deinit(self: *FileReader) void {
-        _ = self.buffered.deinit(bun.default_allocator);
+        _ = self.buffered.deinit();
         _ = self.reader.updateRef(false);
         _ = self.reader.deinit();
         _ = self.pending_value.deinit();
@@ -240,13 +241,13 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
         }
         var buf = init_buf;
         _ = &buf;
-        _ = log("onReadChunk() = {d} ({s}) - read_inside_on_pull: {s}", .{ buf.len, @tagName(state), @tagName(self.read_inside_on_pull) });
+        _ = log("onReadChunk() = {d} ({s}) - read_inside_on_pull: {s}", .{ buf.len, @tagName(state), @tagName(if (comptime @typeInfo(@TypeOf(self.read_inside_on_pull)) == .pointer) self.read_inside_on_pull.* else self.read_inside_on_pull) });
         if (self.done) {
             _ = self.reader.close();
             return false;
         }
-        const reader_ptr = (blk: {
-        break :blk (&self.reader);
+        const reader_ptr = (blk_u_0: {
+        break :blk_u_0 (&self.reader);
 
 });
         var _close_guard = CloseGuard(@TypeOf(reader_ptr.*)){  };
@@ -285,7 +286,7 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
                         self.read_inside_on_pull = .{ .temporary = buf };
                     } else {
                         if ((hasMore and (!bun.isSliceInBuffer(buf, self.buffered.allocatedSlice())))) {
-                            _ = bun.handleOom(self.buffered.appendSlice(bun.default_allocator, buf));
+                            _ = bun.handleOom(self.buffered.appendSlice(buf));
                             self.read_inside_on_pull = .{ .use_buffered = buf.len };
                         }
                     }
@@ -293,7 +294,7 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
             } else {
                 if ((self.read_inside_on_pull == .use_buffered)) {
                     const original = self.read_inside_on_pull.use_buffered;
-                    _ = bun.handleOom(self.buffered.appendSlice(bun.default_allocator, buf));
+                    _ = bun.handleOom(self.buffered.appendSlice(buf));
                     self.read_inside_on_pull = .{ .use_buffered = (buf.len + original) };
                 } else {
                     if ((self.read_inside_on_pull == .none)) {
@@ -317,13 +318,14 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
                 }
                 if ((buf.len == 0)) {
                     if ((self.buffered.items.len == 0)) {
-                        _ = self.buffered.clearAndFree(bun.default_allocator);
-                        self.buffered = reader_buffer.moveToUnmanaged();
+                        _ = self.buffered.clearAndFree();
+                        self.buffered = reader_buffer.*;
+                        reader_buffer.* = std.array_list.Managed(u8).init(bun.default_allocator);
                     }
                     var buffer = (&self.buffered);
                     _ = &buffer;
                     defer {
-                    _ = buffer.clearAndFree(bun.default_allocator);
+                    _ = buffer.clearAndFree();
                     }
                     if ((buffer.items.len > 0)) {
                         if ((self.pending_view.len >= buffer.items.len)) {
@@ -353,11 +355,12 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
                 if (bun.isSliceInBuffer(buf, reader_buffer.allocatedSlice())) {
                     if (was_done) {
                         _ = bun.assert_eql(buf.ptr, reader_buffer.items.ptr);
-                        var buffer = reader_buffer.moveToUnmanaged();
+                        var buffer = reader_buffer.*;
                         _ = &buffer;
+                        reader_buffer.* = std.array_list.Managed(u8).init(bun.default_allocator);
                         _ = buffer.shrinkRetainingCapacity(buf.len);
-                        self.pending.result = .{ .owned_and_done = .moveFromList((blk: {
-                        break :blk (&buffer);
+                        self.pending.result = .{ .owned_and_done = .moveFromList((blk_u_1: {
+                        break :blk_u_1 (&buffer);
 
 })) };
                     } else {
@@ -377,7 +380,7 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
                 _ = bun.assert_eql(buf.ptr, self.buffered.items.ptr);
                 var buffered = self.buffered;
                 _ = &buffered;
-                self.buffered = .{};
+                self.buffered = std.array_list.Managed(u8).init(bun.default_allocator);
                 _ = buffered.shrinkRetainingCapacity(buf.len);
                 if (was_done) {
                     self.pending.result = .{ .owned_and_done = .moveFromList((&buffered)) };
@@ -387,7 +390,7 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
                 return (!was_done);
             } else {
                 if ((!bun.isSliceInBuffer(buf, self.buffered.allocatedSlice()))) {
-                    _ = bun.handleOom(self.buffered.appendSlice(bun.default_allocator, buf));
+                    _ = bun.handleOom(self.buffered.appendSlice(buf));
                     if (bun.isSliceInBuffer(buf, reader_buffer.allocatedSlice())) {
                         _ = reader_buffer.clearRetainingCapacity();
                     }
@@ -412,7 +415,7 @@ pub fn onPull(self: *FileReader, buffer: []u8, array: jsc.JSValue) streams.Resul
             _ = log("onPull({d}) = {d}", .{ buffer.len, drained.len });
             _ = self.pending_value.clearWithoutDeallocation();
             self.pending_view = empty_u8_slice[0..0];
-            if ((buffer.len >= (if (comptime @typeInfo(@TypeOf(drained.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(drained.len)) else cp_cast_int(usize, drained.len)))) {
+            if ((buffer.len >= (if (comptime @typeInfo(@TypeOf(drained.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(drained.len)) else if (comptime @typeInfo(@TypeOf(drained.len)) == .pointer and @typeInfo(@TypeOf(drained.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(drained.len)) else cp_cast_int(usize, drained.len)))) {
                 const drained_len = drained.len;
                 _ = @memcpy(buffer[0..drained_len], drained.slice());
                 _ = drained.deinit(bun.default_allocator);
@@ -532,7 +535,9 @@ pub fn setRefOrUnref(self: *FileReader, enable: bool) void {
 
 pub fn consumeReaderBuffer(self: *FileReader) void {
         if ((self.buffered.capacity == 0)) {
-            self.buffered = self.reader.buffer().moveToUnmanaged();
+            const rb = self.reader.buffer();
+            self.buffered = rb.*;
+            rb.* = std.array_list.Managed(u8).init(bun.default_allocator);
         }
 }
 
@@ -550,7 +555,7 @@ pub fn onReaderDone(self: *FileReader) void {
                 } else {
                     self.pending.result = .done;
                 }
-                self.buffered = .{};
+                self.buffered = std.array_list.Managed(u8).init(bun.default_allocator);
                 _ = self.pending.run();
             }
         }
@@ -566,8 +571,8 @@ pub fn onReaderDone(self: *FileReader) void {
 pub fn onReaderError(self: *FileReader, e: bun.sys.Error) void {
         _ = self.consumeReaderBuffer();
         if (((self.buffered.capacity > 0) and (self.buffered.items.len == 0))) {
-            _ = self.buffered.deinit(bun.default_allocator);
-            self.buffered = .{};
+            _ = self.buffered.deinit();
+            self.buffered = std.array_list.Managed(u8).init(bun.default_allocator);
         }
         if ((((self.pending.state == .pending) and (self.buffered.items.len == 0)) and (!self.isPulling()))) {
             self.pending.result = .{ .err = .{ .Error = e } };

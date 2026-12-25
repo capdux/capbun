@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/Body.rs | Eco: bun-only
 //! https://developer.mozilla.org/en-US/docs/Web/API/Body
 import bun from "bun";
 type string = []const u8;
@@ -135,6 +136,7 @@ pub struct PendingValue {
 
     deinit: bool = false,
     action: Action = .none,
+    is_being_cloned: bool = false,
 
     /// For Http Client requests
     /// when Content-Length is provided this represents the whole size of the request
@@ -511,19 +513,6 @@ pub union(enum) Value {
     }
 
     static fn createBlobValue(data: []u8, allocator: std.mem.Allocator, was_string: bool): Value {
-        // if (data.len <= InlineBlob.available_bytes) {
-        //     var _blob = InlineBlob{
-        //         .bytes = undefined,
-        //         .was_string = was_string,
-        //         .len = @truncate(InlineBlob.IntSize, data.len),
-        //     };
-        //     @memcpy(&_blob.bytes, data.ptr, data.len);
-        //     allocator.free(data);
-        //     return Value{
-        //         .InlineBlob = _blob,
-        //     };
-        // }
-
         return Value{
             InternalBlob: InternalBlob{
                 bytes: std.array_list.Managed(u8).fromOwnedSlice(allocator, data),
@@ -691,7 +680,7 @@ pub union(enum) Value {
                     };
                 }
 
-                const duped_bytes = bun.default_allocator.dupe(u8, bytes) catch {
+                const duped_bytes = unsafe { bun.default_allocator.dupe(u8, bytes) } catch {
                     return globalThis.throwValue(ZigString.static("Failed to clone ArrayBufferView").toErrorInstance(globalThis));
                 };
                 const bytes_list = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, duped_bytes);
@@ -732,7 +721,7 @@ pub union(enum) Value {
                 // Blob.Store frees via an Allocator, so dupe out of the
                 // codec's allocator here. The hot path (`.bytes()`) hands the
                 // codec buffer to JS without this copy.
-                const owned = bun.handleOom(bun.default_allocator.dupe(u8, out.bytes.bytes));
+                const owned = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, out.bytes.bytes) });
                 out.bytes.deinit();
                 let blob = Blob.init(owned, bun.default_allocator, globalThis);
                 blob.content_type = out.mime;
@@ -915,7 +904,7 @@ pub union(enum) Value {
                     );
                 } else {
                     new_blob = Blob.init(
-                        bun.handleOom(bun.default_allocator.dupe(u8, wtf.latin1Slice())),
+                        bun.handleOom(unsafe { bun.default_allocator.dupe(u8, wtf.latin1Slice()) }),
                         bun.default_allocator,
                         jsc.VirtualMachine.get().global,
                     );
@@ -924,19 +913,6 @@ pub union(enum) Value {
                 _.* = .Used;
                 return new_blob;
             },
-            // .InlineBlob => {
-            //     const cloned = this.InlineBlob.bytes;
-            //     // keep same behavior as InternalBlob but clone the data
-            //     const new_blob = Blob.create(
-            //         cloned[0..this.InlineBlob.len],
-            //         bun.default_allocator,
-            //         jsc.VirtualMachine.get().global,
-            //         false,
-            //     );
-
-            //     this.* = .{ .Used = {} };
-            //     return new_blob;
-            // },
             else => {
                 if (_.* == .Empty) {
                     _.* = .Used;
@@ -1380,7 +1356,7 @@ pub struct ValueBufferer {
                 log("onFinishedLoadingFile Data {}", .{data.buf.len});
                 sink.onFinishedBuffering(sink.ctx, data.buf, null, true);
                 if (data.is_temporary) {
-                    bun.default_allocator.free(unsafe { @constCast(data.buf) });
+                    unsafe { bun.default_allocator.free(@constCast(data.buf)); }
                 }
             },
         }
@@ -1485,7 +1461,7 @@ pub struct ValueBufferer {
     static fn createJSSink(sink: *@This(), stream: jsc.WebCore.ReadableStream)! {
         stream.value.ensureStillAlive();
         let allocator = sink.allocator;
-        let buffer_stream = allocator.create(ArrayBufferSink.JSSink)?;
+        let buffer_stream = unsafe { allocator.create(ArrayBufferSink.JSSink) }?;
         let globalThis = sink.global;
         buffer_stream.* = ArrayBufferSink.JSSink{
             sink: ArrayBufferSink{

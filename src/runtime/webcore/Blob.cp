@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/Blob.rs | Eco: bun-only
 import bun from "bun";
 import { Output, default_allocator, strings, webcore, http, jsc, String, sys, JSError, FormData, Environment, ptr } from "bun";
 const JSGlobalObject = jsc.JSGlobalObject;
@@ -127,7 +128,7 @@ struct CloseGuard<T> {
 struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: ([]const T)?,
-    ~init() { if (s := _.slice) _.alloc.free(s); }
+    ~init() { if (s := _.slice) unsafe { _.alloc.free(s); } }
 }
 
 struct OptSliceDeinitGuard<T> {
@@ -977,7 +978,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
     }
 
     if (comptime !Environment.isWindows) {
-        if (path_or_blob == .path ||
+        if ((path_or_blob == .path && !(path_or_blob.path == .path && strings.hasPrefixComptime(path_or_blob.path.path.slice(), "s3://"))) ||
             (path_or_blob.blob.offset == 0 && !path_or_blob.blob.isS3() &&
                 !(path_or_blob.blob.store != null &&
                     path_or_blob.blob.store.?.data == .file &&
@@ -1923,8 +1924,8 @@ fn readSlice(
     len: usize,
     allocator: std.mem.Allocator,
 ): ![]u8 {
-    const slice = allocator.alloc(u8, len)?;
-    errdefer allocator.free(slice);
+    const slice = unsafe { allocator.alloc(u8, len) }?;
+    errdefer unsafe { allocator.free(slice); }
     const n = reader.read(slice)?;
     if (n != len) return error.TooSmall;
     return slice;
@@ -1998,7 +1999,7 @@ fn _onStructuredCloneDeserialize(
     const content_type_len = reader.readInt(u32, .little)?;
 
     let content_type: []u8 = readSlice(reader, content_type_len, allocator)?;
-    errdefer allocator.free(content_type);
+    errdefer unsafe { allocator.free(content_type); }
 
     const content_type_was_set: bool = (reader.readInt(u8, .little)?) != 0;
     const store_tag = reader.readEnum(BlobStore.SerializeTag, .little)?;
@@ -2029,7 +2030,7 @@ fn _onStructuredCloneDeserialize(
                     },
                     else => {},
                 };
-                if (!name_consumed) allocator.free(name);
+                if (!name_consumed) unsafe { allocator.free(name); }
 
                 if (version == 2) break :versions;
             }
@@ -2061,7 +2062,7 @@ fn _onStructuredCloneDeserialize(
                     if (path_len > bun.MAX_PATH_BYTES) return error.InvalidValue;
                     const path = readSlice(reader, path_len, default_allocator)?;
                     if (std.mem.indexOfScalar(u8, path, 0) != null) {
-                        default_allocator.free(path);
+                        unsafe { default_allocator.free(path); }
                         return error.InvalidValue;
                     }
                     let dest = jsc.Node.PathOrFileDescriptor{
@@ -2097,7 +2098,7 @@ fn _onStructuredCloneDeserialize(
             const name_len = reader.readInt(u32, .little)?;
             const name_bytes = readSlice(reader, name_len, allocator)?;
             blob.name = String.cloneUTF8(name_bytes);
-            allocator.free(name_bytes);
+            unsafe { allocator.free(name_bytes); }
         }
 
         if (version == 3) break :versions;
@@ -2450,7 +2451,7 @@ pub struct BlobExternalSharedDescriptor {
             return;
         }
         const view = _.sharedView();
-        const owned = bun.default_allocator.dupe(u8, view) catch {
+        const owned = unsafe { bun.default_allocator.dupe(u8, view) } catch {
             Handler.onReadBytes(ctx, .{ .err = .{
                 .code = bun.String.static("ENOMEM"),
                 .message = bun.String.static("Out of memory"),
@@ -2637,7 +2638,7 @@ pub struct BlobExternalSharedDescriptor {
     fn releaseInternal(*_) {
         _.detach();
         if (_.content_type_allocated && _.content_type.len > 0) {
-            default_allocator.free(_.content_type);
+            unsafe { default_allocator.free(_.content_type); }
             _.content_type = "";
             _.content_type_allocated = false;
         }
@@ -2653,7 +2654,7 @@ pub struct BlobExternalSharedDescriptor {
             * = store.ref();
         }
         const content_type = if (_.content_type_allocated)
-            bun.handleOom(default_allocator.dupe(u8, _.content_type))
+            bun.handleOom(unsafe { default_allocator.dupe(u8, _.content_type) })
         else
             _.content_type;
         return Blob{
@@ -2678,7 +2679,7 @@ pub struct BlobExternalSharedDescriptor {
             * = store.ref();
         }
         const content_type = if (preserve_type)
-            (if (_.content_type_allocated) bun.handleOom(default_allocator.dupe(u8, _.content_type)) else _.content_type)
+            (if (_.content_type_allocated) bun.handleOom(unsafe { default_allocator.dupe(u8, _.content_type) }) else _.content_type)
         else
             "";
         return Blob{
@@ -2750,14 +2751,14 @@ pub struct BlobExternalSharedDescriptor {
                         const slice = str.slice();
                         if (isValidBlobType(slice)) {
                             if (blob.content_type_allocated) {
-                                bun.default_allocator.free(blob.content_type);
+                                unsafe { bun.default_allocator.free(blob.content_type); }
                                 blob.content_type_allocated = false;
                             }
                             blob.content_type_was_set = true;
                             if (entry := vm.mimeType(slice)) {
                                 blob.content_type = entry.value;
                             } else {
-                                const buf = bun.handleOom(default_allocator.alloc(u8, slice.len));
+                                const buf = bun.handleOom(unsafe { default_allocator.alloc(u8, slice.len) });
                                 blob.content_type = strings.copyLowercase(slice, buf);
                                 blob.content_type_allocated = true;
                             }
@@ -2856,7 +2857,7 @@ pub struct BlobExternalSharedDescriptor {
                     path_or_fd.deinit();
                     path_or_fd.* = .{
                         .path = .{
-                            .string = bun.PathString.init(bun.handleOom(allocator.dupe(u8, "\\\\.\\NUL"))),
+                            .string = bun.PathString.init(bun.handleOom(unsafe { allocator.dupe(u8, "\\\\.\\NUL") })),
                         },
                     };
                     s = path_or_fd.path.slice();
@@ -2938,7 +2939,7 @@ pub struct BlobExternalSharedDescriptor {
                                         break :inner;
                                     }
                                     if (blob.content_type_allocated) {
-                                        bun.default_allocator.free(blob.content_type);
+                                        unsafe { bun.default_allocator.free(blob.content_type); }
                                         blob.content_type_allocated = false;
                                     }
                                     blob.content_type_was_set = true;
@@ -2947,7 +2948,7 @@ pub struct BlobExternalSharedDescriptor {
                                         blob.content_type = mime.value;
                                         break :inner;
                                     }
-                                    const content_type_buf = bun.handleOom(allocator.alloc(u8, slice.len));
+                                    const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
                                     blob.content_type = strings.copyLowercase(slice, content_type_buf);
                                     blob.content_type_allocated = true;
                                 }
@@ -3140,7 +3141,7 @@ pub struct BlobExternalSharedDescriptor {
         if (u16_len == 0) {
             return String.empty;
         }
-        const aligned_buf = bun.handleOom(default_allocator.alloc(u16, u16_len));
+        const aligned_buf = bun.handleOom(unsafe { default_allocator.alloc(u16, u16_len) });
         const _guard_aligned = FreeGuard<u16>{ alloc: default_allocator, slice: aligned_buf };
         @memcpy(std.mem.sliceAsBytes(aligned_buf), buf[0 .. u16_len * 2]);
         return String.cloneUTF16(aligned_buf);
@@ -3152,7 +3153,7 @@ pub struct BlobExternalSharedDescriptor {
         const buf = bom_split[1];
 
         if (buf.len == 0) {
-            if (lifetime == .temporary) default_allocator.free(raw_bytes);
+            if (lifetime == .temporary) unsafe { default_allocator.free(raw_bytes); }
             return ZigString.Empty.toJS(global);
         }
 
@@ -3174,7 +3175,7 @@ pub struct BlobExternalSharedDescriptor {
             if (external := strings.toUTF16Alloc(default_allocator, buf, false, false) catch return global.throwOutOfMemory()) {
                 if (lifetime != .temporary) blob.charset = .fromBool(false);
                 if (lifetime == .transfer) blob.detach();
-                if (lifetime == .temporary) default_allocator.free(raw_bytes);
+                if (lifetime == .temporary) unsafe { default_allocator.free(raw_bytes); }
                 return ZigString.toExternalU16(external.ptr, external.len, global);
             }
             if (lifetime != .temporary) blob.charset = .fromBool(true);
@@ -3209,7 +3210,7 @@ pub struct BlobExternalSharedDescriptor {
         const buf = bom_split[1];
 
         if (buf.len == 0) {
-            if (lifetime == .temporary) default_allocator.free(raw_bytes);
+            if (lifetime == .temporary) unsafe { default_allocator.free(raw_bytes); }
             return global.createSyntaxErrorInstance("Unexpected end of JSON input", .{});
         }
 
@@ -3235,7 +3236,7 @@ pub struct BlobExternalSharedDescriptor {
             if (external := strings.toUTF16Alloc(allocator, buf, false, false) catch null) {
                 if (comptime lifetime != .temporary) blob.charset = .fromBool(false);
                 const result = ZigString.initUTF16(external).toJSONObject(global);
-                allocator.free(external);
+                unsafe { allocator.free(external); }
                 return result;
             }
             if (comptime lifetime != .temporary) blob.charset = .fromBool(true);
@@ -3293,7 +3294,7 @@ pub struct BlobExternalSharedDescriptor {
             },
             .temporary => {
                 if (buf.len > jsc.VirtualMachine.synthetic_allocation_limit && TypedArrayView != .ArrayBuffer) {
-                    default_allocator.free(buf);
+                    unsafe { default_allocator.free(buf); }
                     return global.throwOutOfMemory();
                 }
                 let ab = jsc.ArrayBuffer.fromBytes(buf, TypedArrayView);
@@ -3536,7 +3537,7 @@ pub struct BlobExternalSharedDescriptor {
                         content_type = mime.value;
                     } else {
                         content_type_was_allocated = s.len > 0;
-                        const content_type_buf = bun.handleOom(allocator.alloc(u8, s.len));
+                        const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, s.len) });
                         content_type = strings.copyLowercase(s, content_type_buf);
                     }
                 }
@@ -3668,7 +3669,7 @@ pub struct BlobExternalSharedDescriptor {
                     const s = content_type_str.slice();
                     if (isValidBlobType(s)) {
                         if (_.content_type_allocated) {
-                            default_allocator.free(_.content_type);
+                            unsafe { default_allocator.free(_.content_type); }
                             _.content_type_allocated = false;
                         }
                         _.content_type_was_set = true;
@@ -3676,7 +3677,7 @@ pub struct BlobExternalSharedDescriptor {
                         if (mime := globalThis.bunVM().mimeType(s)) {
                             _.content_type = mime.value;
                         } else {
-                            const content_type_buf = bun.handleOom(default_allocator.alloc(u8, s.len));
+                            const content_type_buf = bun.handleOom(unsafe { default_allocator.alloc(u8, s.len) });
                             _.content_type = strings.copyLowercase(s, content_type_buf);
                             _.content_type_allocated = true;
                         }
@@ -3718,7 +3719,7 @@ pub struct BlobExternalSharedDescriptor {
                         const slice = content_type_str.slice();
                         if (isValidBlobType(slice)) {
                             if (_.content_type_allocated) {
-                                default_allocator.free(_.content_type);
+                                unsafe { default_allocator.free(_.content_type); }
                                 _.content_type_allocated = false;
                             }
                             _.content_type_was_set = true;
@@ -3726,7 +3727,7 @@ pub struct BlobExternalSharedDescriptor {
                             if (mime := globalThis.bunVM().mimeType(slice)) {
                                 _.content_type = mime.value;
                             } else {
-                                const content_type_buf = bun.handleOom(default_allocator.alloc(u8, slice.len));
+                                const content_type_buf = bun.handleOom(unsafe { default_allocator.alloc(u8, slice.len) });
                                 _.content_type = strings.copyLowercase(slice, content_type_buf);
                                 _.content_type_allocated = true;
                             }
@@ -3991,7 +3992,7 @@ pub struct BlobExternalSharedDescriptor {
             }
         }
 
-        return Blob.createWithBytesAndAllocator(allocator_.dupe(u8, bytes_)?, allocator_, globalThis, was_string);
+        return Blob.createWithBytesAndAllocator(unsafe { allocator_.dupe(u8, bytes_) }?, allocator_, globalThis, was_string);
     }
 
     fn setNotHeapAllocated(*_) {
@@ -4089,7 +4090,7 @@ pub struct BlobExternalSharedDescriptor {
                                 _blob.setNotHeapAllocated();
                                 _blob.name = blob.name.dupeRef();
                                 if (blob.content_type_allocated) {
-                                    _blob.content_type = bun.handleOom(bun.default_allocator.dupe(u8, blob.content_type));
+                                    _blob.content_type = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, blob.content_type) });
                                 }
                                 blob.transfer();
                                 return _blob;
@@ -4179,12 +4180,12 @@ pub struct BlobExternalSharedDescriptor {
                         else => {
                             let sliced = item.toSlice(global, bun.default_allocator) catch |e| {
                                 const end_result = joiner.done(bun.default_allocator)?;
-                                bun.default_allocator.free(end_result);
+                                unsafe { bun.default_allocator.free(end_result); }
                                 return e;
                             };
                             if (global.hasException()) {
                                 const end_result = joiner.done(bun.default_allocator)?;
-                                bun.default_allocator.free(end_result);
+                                unsafe { bun.default_allocator.free(end_result); }
                                 return error.JSError;
                             }
                             could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
@@ -4229,7 +4230,7 @@ pub struct BlobExternalSharedDescriptor {
                 let sliced = current.toSlice(global, bun.default_allocator)?;
                 if (global.hasException()) {
                     const end_result = joiner.done(bun.default_allocator)?;
-                    bun.default_allocator.free(end_result);
+                    unsafe { bun.default_allocator.free(end_result); }
                     return error.JSError;
                 }
                 could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
@@ -4254,7 +4255,7 @@ pub struct BlobExternalSharedDescriptor {
         blob.size = len;
 
         if (blob.content_type_allocated) {
-            bun.default_allocator.free(blob.content_type);
+            unsafe { bun.default_allocator.free(blob.content_type); }
         }
 
         if (content_type.len == 0 && _.content_type.len > 0 && !_.content_type_allocated) {
@@ -4632,7 +4633,7 @@ pub struct BlobExternalSharedDescriptor {
     if (ptr_arg == null || len == 0) {
         return Blob.new(Blob.initEmpty(globalThis));
     }
-    const bytes = bun.handleOom(default_allocator.dupe(u8, unsafe { ptr_arg.?[0..len] }));
+    const bytes = bun.handleOom(unsafe { default_allocator.dupe(u8, ptr_arg.?[0..len]) });
     const store = BlobStore.init(bytes, default_allocator);
     return Blob.new(Blob.initWithStore(store, globalThis));
 }
@@ -4742,7 +4743,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                             break :inner;
                         }
                         if (blob.content_type_allocated) {
-                            bun.default_allocator.free(blob.content_type);
+                            unsafe { bun.default_allocator.free(blob.content_type); }
                             blob.content_type_allocated = false;
                         }
                         blob.content_type_was_set = true;
@@ -4751,7 +4752,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                             blob.content_type = mime.value;
                             break :inner;
                         }
-                        const content_type_buf = bun.handleOom(allocator.alloc(u8, slice.len));
+                        const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
                         blob.content_type = strings.copyLowercase(slice, content_type_buf);
                         blob.content_type_allocated = true;
                     }
