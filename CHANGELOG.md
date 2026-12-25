@@ -3707,3 +3707,5 @@
 - **Phase 4 Batch 200** (AOT 测试第 9 批 10 文件，累计 1,998): 新增 `ir/wtf8/tests`, `lower/scope/plan/tests/namespaces`, `modules/referents/named_value_tests`, `modules/evicted/tests`, `builtins/resolve/stores_behind_tests`, `report/guards/tests`, `ir/tests/edge_results`, `lower/scope/plan/tests/module_level`, `lower/call/intrinsic/tests/calls`, `ir/print_body/tests` 的 `.cp`/`.zig`（RS 2,962L -> CP 2,608L，0.880x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 4 Batch 201** (`test_run*` 框架全部 10 文件闭环，**累计突破 2,000：2,008**): 新增 `test_run_loads/*` (4)、`test_run_report/mod` (1)、`test_runs/*` (5) 的 `.cp`/`.zig`（RS 6,250L -> CP 7,083L，1.133x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 4 Batch 202** (AOT 测试第 11 批 10 文件，累计 2,018，Phase 4 过半): 新增 `load/react_compiler/tests`, `lower/condition/leaf_test`, `lower/fragment/tests`, `load/runtime_host/tests`, `modules/interop/tests`, `ir/tests/builder`, `compile/program_reach/tests`, `ir/tests/random_graphs`, `builtins/resolve/tests/imports`, `ir/tests/graphs` 的 `.cp`/`.zig`（RS 4,566L -> CP 4,256L，0.932x，10/10 0 违例 + `ast-check` PASS）。
