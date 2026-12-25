@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/update_transitive.rs | Eco: bun-only
 import bun from "bun";
 import install from "./install.zig";
 import Lockfile from "./lockfile.zig";
@@ -250,7 +251,7 @@ fn rowsBetween(manager: *PackageManager, pairs: []const PackageIdPair): std.arra
         const pkg_res: []const Resolution = lockfile.packages.items(.resolution);
         if (pkg_res[pair.old].tag != .npm) continue;
         const str_slice = bun.Semver.String.slice;
-        const name = bun.handleOom(alloc.dupe(u8, str_slice(&lockfile.packages.items(.name)[pair.old], buf)));
+        const name = bun.handleOom(unsafe { alloc.dupe(u8, str_slice(&lockfile.packages.items(.name)[pair.old], buf)) });
         const from_ver = formatVersion(alloc, pkg_res[pair.old].value.npm.version, buf);
         const to_ver = formatVersion(alloc, pkg_res[pair.new].value.npm.version, buf);
         const later = laterInCache(manager, pair.new);
@@ -284,8 +285,8 @@ fn namedPairs(allocator: Allocator, lockfile: *const Lockfile, moved: []const De
 fn redirect(lockfile: *Lockfile, pairs: []const PackageIdPair) {
     if (pairs.len == 0) return;
     const alloc = lockfile.allocator;
-    let new_of = bun.handleOom(alloc.alloc(PackageID, lockfile.packages.len));
-    defer alloc.free(new_of);
+    let new_of = bun.handleOom(unsafe { alloc.alloc(PackageID, lockfile.packages.len) });
+    defer unsafe { alloc.free(new_of); }
     @memset(new_of, invalid_package_id);
     for (pair of pairs) {
         if (new_of[pair.old] == invalid_package_id) {
@@ -629,7 +630,7 @@ pub fn registerMoved(manager: *PackageManager, moved: []const PackageID)! {
             if (keep) continue;
         }
         const tag_len = current.tag.pre.len() + current.tag.build.len();
-        const tag_buf = bun.handleOom(manager.allocator.alloc(u8, tag_len));
+        const tag_buf = bun.handleOom(unsafe { manager.allocator.alloc(u8, tag_len) });
         let offset: usize = 0;
         let original = current;
         original.tag = current.tag.cloneInto(buf, tag_buf, &offset);
@@ -704,7 +705,7 @@ fn keptPatchedRows(manager: *PackageManager): std.array_list.Managed(Row) {
         const lockfile = manager.lockfile;
         const buf = lockfile.buffers.string_bytes.items;
         const str_slice = bun.Semver.String.slice;
-        const name = bun.handleOom(alloc.dupe(u8, str_slice(&lockfile.packages.items(.name)[id], buf)));
+        const name = bun.handleOom(unsafe { alloc.dupe(u8, str_slice(&lockfile.packages.items(.name)[id], buf)) });
         const from_ver = formatVersion(alloc, lockfile.packages.items(.resolution)[id].value.npm.version, buf);
         bun.handleOom(rows.append(Row{
             name: name,
@@ -723,7 +724,7 @@ fn renderKeptRows(allocator: Allocator, rows: []const Row): string {
             bun.handleOom(std.fmt.allocPrint(allocator, Output.prettyFmt("<d>kept<r> <b>{s}<r><d>@{s}<r> <d>(patched, <blue>v{s} available<r><d>)<r>\n", true), .{ row.name, row.from_ver, row.later }))
         else
             bun.handleOom(std.fmt.allocPrint(allocator, Output.prettyFmt("<d>kept<r> <b>{s}<r><d>@{s}<r> <d>(patched, <blue>v{s} available<r><d>)<r>\n", false), .{ row.name, row.from_ver, row.later }));
-        defer allocator.free(line);
+        defer unsafe { allocator.free(line); }
         bun.handleOom(out.appendSlice(line));
     }
     return bun.handleOom(out.toOwnedSlice());
@@ -809,7 +810,7 @@ pub fn warnOrphanedPatches(manager: *PackageManager, root_package_json_path: [:0
         let still_applies = false;
         for (id of installed) {
             const current = formatVersion(manager.allocator, pkg_res[id].value.npm.version, buf);
-            defer manager.allocator.free(current);
+            defer unsafe { manager.allocator.free(current); }
             if (strings.eqlLong(current, version, true)) {
                 still_applies = true;
                 break;
@@ -950,8 +951,8 @@ fn planEdges(
         const has_patches = lockfile.patched_dependencies.count() > 0;
         const SKIP: u32 = std.math.maxInt(u32) - 1;
         const UNSET: u32 = std.math.maxInt(u32);
-        let instance_of = bun.handleOom(alloc.alloc(u32, res.len));
-        defer alloc.free(instance_of);
+        let instance_of = bun.handleOom(unsafe { alloc.alloc(u32, res.len) });
+        defer unsafe { alloc.free(instance_of); }
         @memset(instance_of, UNSET);
 
         const no_overrides = lockfile.overrides.map.count() == 0;
@@ -988,7 +989,7 @@ fn planEdges(
                 let held = false;
                 if (has_patches) {
                     const lbl = dedupe.label(alloc, lockfile, target)?;
-                    defer alloc.free(lbl);
+                    defer unsafe { alloc.free(lbl); }
                     held = lockfile.patched_dependencies.contains(String.Builder.stringHash(lbl));
                 }
                 if (held) {
@@ -1119,7 +1120,7 @@ fn planEdges(
                         start_idx: start_idx,
                         end_idx: end_idx,
                         hash: v.tag.pre.hash,
-                        pre: bun.handleOom(alloc.dupe(u8, v.tag.pre.slice(manifest_buf))),
+                        pre: bun.handleOom(unsafe { alloc.dupe(u8, v.tag.pre.slice(manifest_buf)) }),
                     }));
                 }
                 to_ver_opt = v;
@@ -1139,7 +1140,7 @@ fn planEdges(
                 }));
             }
             bun.handleOom(report.rows.append(Row{
-                name: bun.handleOom(alloc.dupe(u8, name)),
+                name: bun.handleOom(unsafe { alloc.dupe(u8, name) }),
                 from_ver: formatVersion(alloc, inst.current, buf),
                 to_ver: formatVersion(alloc, v, manifest_buf),
                 later: later,

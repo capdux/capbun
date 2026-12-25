@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/windows-shim/bun_shim_impl.rs | Eco: bun-only
 //! This program is a shim for node_modules/.bin scripts.
 //!
 //! This is needed because:

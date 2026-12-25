@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/clap/comptime.rs | Eco: decouple
 import std from "std";
 import bun from "bun";
 import clap from "./clap.zig";
@@ -54,10 +55,10 @@ pub fn ComptimeClap(
         const Self = @This();
 
         single_options: [OptStr; single_options],
-        multi_options: [StrSlice; multi_options],
+        multi_options: [StrList; multi_options],
         flags: [bool; flags],
-        pos: StrSlice,
-        passthrough_positionals: StrSlice,
+        pos: StrList,
+        passthrough_positionals: StrList,
         allocator: mem.Allocator,
 
         pub static fn parse(iter: auto, opt: clap.ParseOptions): Self! {
@@ -73,11 +74,11 @@ pub fn ComptimeClap(
 
             let res = Self{
                 single_options: undefined,
-                multi_options: undefined,
+                multi_options: multis,
                 flags: undefined,
-                pos: undefined,
+                pos: pos,
                 allocator: allocator,
-                passthrough_positionals: undefined,
+                passthrough_positionals: passthrough_positionals,
             };
             @memset(&res.single_options, null);
             @memset(&res.flags, false);
@@ -93,18 +94,18 @@ pub fn ComptimeClap(
                 const param = arg.param;
                 const arg_val = @field(arg, "value");
                 if (param.names.long == null && param.names.short == null) {
-                    pos.append(arg_val.?)?;
-                    if (opt.stop_after_positional_at > 0 && pos.items.len >= opt.stop_after_positional_at) {
+                    res.pos.append(arg_val.?)?;
+                    if (opt.stop_after_positional_at > 0 && res.pos.items.len >= opt.stop_after_positional_at) {
                         let remaining_ = stream.iter.remain;
                         const first: []const u8 = if (remaining_.len > 0) bun.span(remaining_[0]) else "";
                         if (first.len > 0 && std.mem.eql(u8, first, "--")) {
                             remaining_ = remaining_[1..];
                         }
 
-                        passthrough_positionals.ensureTotalCapacityPrecise(remaining_.len)?;
+                        res.passthrough_positionals.ensureTotalCapacityPrecise(remaining_.len)?;
                         let r_i: usize = 0;
                         while (r_i < remaining_.len) : (r_i += 1) {
-                            passthrough_positionals.appendAssumeCapacity(bun.span(remaining_[r_i]));
+                            res.passthrough_positionals.appendAssumeCapacity(bun.span(remaining_[r_i]));
                         }
                         break;
                     }
@@ -113,9 +114,9 @@ pub fn ComptimeClap(
                     if (res.single_options.len != 0)
                         res.single_options[param.id] = arg_val ?? "";
                 } else if (param.takes_value == .many) {
-                    debug.assert(multis.len != 0);
-                    if (multis.len != 0)
-                        multis[param.id].append(arg_val.?)?;
+                    debug.assert(res.multi_options.len != 0);
+                    if (res.multi_options.len != 0)
+                        res.multi_options[param.id].append(arg_val ?? "")?;
                 } else {
                     debug.assert(res.flags.len != 0);
                     if (res.flags.len != 0)
@@ -123,21 +124,16 @@ pub fn ComptimeClap(
                 }
             }
 
-            let out_i: usize = 0;
-            while (out_i < multi_options) : (out_i += 1) {
-                res.multi_options[out_i] = multis[out_i].toOwnedSlice()?;
-            }
-            res.pos = pos.toOwnedSlice()?;
-            res.passthrough_positionals = passthrough_positionals.toOwnedSlice()?;
             return res;
         }
 
-        pub fn deinit() {
+        pub fn deinit(*_) {
             let i: usize = 0;
             while (i < _.multi_options.len) : (i += 1) {
-                _.allocator.free(_.multi_options[i]);
+                _.multi_options[i].deinit();
             }
-            _.allocator.free(_.pos);
+            _.pos.deinit();
+            _.passthrough_positionals.deinit();
         }
 
         pub fn flag(comptime name: []const u8): bool {
@@ -164,15 +160,15 @@ pub fn ComptimeClap(
             if (param.takes_value == .one || param.takes_value == .one_optional)
                 @compileError(std.fmt.comptimePrint("{s} takes one option, not multiple.", [name]));
 
-            return _.multi_options[param.id];
+            return _.multi_options[param.id].items;
         }
 
         pub fn positionals(): []const []const u8 {
-            return _.pos;
+            return _.pos.items;
         }
 
         pub fn remaining(): []const []const u8 {
-            return _.passthrough_positionals;
+            return _.passthrough_positionals.items;
         }
 
         pub static fn hasFlag(comptime name: []const u8): bool {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler_jsc/analyze_jsc.rs | Eco: bun-only
 //! JSC bridge for analyze_transpiled_module.zig — converts the parsed
 //! `ModuleInfoDeserialized` into a `JSC::JSModuleRecord`. Aliased back so the
 //! `export fn` symbol names are still discoverable from C++.

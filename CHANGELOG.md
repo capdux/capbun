@@ -3511,3 +3511,6 @@
 ## [2026-12-26] Phase 2 Batch 122（10 个 Layer 3 `src/install/` 大模块修改文件 `M`，0.808x，`--strict-raii` 全绿，累计 **1,222 文件**！）
 - 增量同步 `src/install/{lockfile/{Package,bun.lock},npm,pnpm,isolated_install,prune,repository,resolution,resolvers/folder_resolver,update_scope}.{cp,zig}`（`bun-only` ×9 + `decouple` ×1），RS 20,558 → CP 16,611。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,222/1,222**（Phase 2 **461/683 = 67.5%**）！
+## [2026-12-26] Phase 2 Batch 123（4 个 `install` 闭合 + 6 个独立 crate 修改文件 `M`，0.993x，`--strict-raii` 全绿，累计 **1,232 文件**！）
+- 增量同步 `src/install/{update_transitive,windows-shim/{BinLinkingShim,bun_shim_impl},yarn}.{cp,zig}`（**`src/install/` 78/78 100% 闭合！**）与 `src/{bun.js,bundler_jsc/analyze_jsc,clap/{args,comptime,streaming},css_jsc/color_js}.{cp,zig}`，RS 6,481 → CP 6,435。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,232/1,232**（Phase 2 **471/683 = 69.0%**）！

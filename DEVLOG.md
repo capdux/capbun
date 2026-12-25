@@ -2661,3 +2661,5 @@
 - 完成 `lockfile.cp`（2,530L，吸收 #49588 动态扩容防 override 迁移崩溃）+ `isolated_install/Installer.cp`（2,452L，#49518）+ `lockfile` 子模块与 `migration`/`patch_install` 共 10 项，10/10 全绿，累计 **1,212/1,212**（Phase 2 **451/683 = 66.0%**）！
 ## [2026-12-26] Phase 2 Batch 122（10 个 Layer 3 `src/install/` 大模块修改文件 `M`，累计 **1,222 文件**！）纪要
 - 完成 `lockfile/Package`（2,477L）+ `bun.lock`（2,541L，9 处局部容器升级 Managed）+ `npm`（3,020L，清零 20 处 `raw_alloc`）+ `pnpm` + `isolated_install`（清零 23 处 `zig_unmanaged`）+ `prune`（清零 84 处 `raw_alloc`）+ `folder_resolver`（`isRootAboveProject`）等 10 项，整批 `0.808x`，10/10 全绿，累计 **1,222/1,222**（Phase 2 **461/683 = 67.5%**）！
+## [2026-12-26] Phase 2 Batch 123（`src/install/` 78/78 闭合 + `clap`/`bun.js`/`css_jsc`，累计 **1,232 文件**！）纪要
+- 完成 `src/install/` 收官 4 项（`update_transitive`/`BinLinkingShim`/`bun_shim_impl`/`yarn`，**78/78 100% 闭合**）+ `bun.js`（去 `FreeGuard` 改 `Managed`）+ `clap/{args,comptime,streaming}` + `bundler_jsc/analyze_jsc` + `css_jsc/color_js`，整批 `0.993x`，累计 **1,232/1,232**（Phase 2 **471/683 = 69.0%**）！

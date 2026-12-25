@@ -236,28 +236,31 @@ pub fn boot(ctx: Command.Context, entry_path: []const u8, loader: ?bun.options.L
             vm.@"arena" = (&run.@"arena");
             vm.allocator = vm.@"arena".allocator();
             if ((ctx.runtime_options.eval.script.len > 0)) {
-                const script_source = try bun.default_allocator.create(logger.Source);
-                script_source.* = logger.Source.initPathString(entry_path, ctx.runtime_options.eval.script);
+                const script_source = bun.new(logger.Source, logger.Source.initPathString(entry_path, ctx.runtime_options.eval.script));
                 vm.module_loader.eval_source = script_source;
                 if (ctx.runtime_options.eval.eval_and_print) {
                     b.options.dead_code_elimination = false;
                 }
             } else {
                 if (((ctx.runtime_options.cron_title.len > 0) and (ctx.runtime_options.cron_period.len > 0))) {
-                    const escaped_path = try escapeForJSString(bun.default_allocator, entry_path);
-                    var _escaped_path_guard = FreeGuard([]const u8){ .allocator = bun.default_allocator, .ptr = escaped_path };
+                    var escaped_path_list = try escapeForJSString(bun.default_allocator, entry_path);
+                    _ = &escaped_path_list;
+                    var _escaped_path_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (&escaped_path_list) };
                     _ = &_escaped_path_guard;
                     var ___escaped_path_guard_moved = false; _ = &___escaped_path_guard_moved;
                     defer if (!___escaped_path_guard_moved) { ___escaped_path_guard_moved = true; const __T = @TypeOf(_escaped_path_guard); if (@typeInfo(__T) == .optional) { if (_escaped_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _escaped_path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _escaped_path_guard; _drop_val.__cp_deinit(); } };
-                    const escaped_period = try escapeForJSString(bun.default_allocator, ctx.runtime_options.cron_period);
-                    var _escaped_period_guard = FreeGuard([]const u8){ .allocator = bun.default_allocator, .ptr = escaped_period };
+                    var escaped_period_list = try escapeForJSString(bun.default_allocator, ctx.runtime_options.cron_period);
+                    _ = &escaped_period_list;
+                    var _escaped_period_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (&escaped_period_list) };
                     _ = &_escaped_period_guard;
                     var ___escaped_period_guard_moved = false; _ = &___escaped_period_guard_moved;
                     defer if (!___escaped_period_guard_moved) { ___escaped_period_guard_moved = true; const __T = @TypeOf(_escaped_period_guard); if (@typeInfo(__T) == .optional) { if (_escaped_period_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _escaped_period_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _escaped_period_guard; _drop_val.__cp_deinit(); } };
-                    const cron_script = try std.fmt.allocPrint(bun.default_allocator, "const mod = await import(\"{s}\");\nconst handler = mod.default || mod;\nif (typeof handler.scheduled !== \"function\") throw new Error(\"Module does not export default.scheduled()\");\nconst controller = {{ cron: \"{s}\", type: \"scheduled\", scheduledTime: Date.now() }};\nawait handler.scheduled(controller);\n", .{ escaped_path, escaped_period });
+                    var cron_script_list = std.array_list.Managed(u8).init(bun.default_allocator);
+                    _ = &cron_script_list;
                     errdefer {
-                    _ = bun.default_allocator.free(cron_script);
+                    _ = cron_script_list.deinit();
                     }
+                    _ = try std.fmt.format(cron_script_list.writer(), "const mod = await import(\"{s}\");\nconst handler = mod.default || mod;\nif (typeof handler.scheduled !== \"function\") throw new Error(\"Module does not export default.scheduled()\");\nconst controller = {{ cron: \"{s}\", type: \"scheduled\", scheduledTime: Date.now() }};\nawait handler.scheduled(controller);\n", .{ escaped_path_list.items, escaped_period_list.items });
                     const trigger = bun.pathLiteral("/[eval]");
                     var cwd_buf: bun.PathBuffer = undefined;
                     _ = &cwd_buf;
@@ -267,19 +270,16 @@ pub fn boot(ctx: Command.Context, entry_path: []const u8, loader: ?bun.options.L
 return error.SystemResources;
 },
 });
-                    const eval_path_buf_len = (bun.MAX_PATH_BYTES + trigger.len);
-                    _ = &eval_path_buf_len;
-                    var eval_path_buf: [eval_path_buf_len]u8 = undefined;
-                    _ = &eval_path_buf;
-                    _ = @memcpy(eval_path_buf[0..cwd_slice.len], cwd_slice);
-                    _ = @memcpy(eval_path_buf[cwd_slice.len..][0..trigger.len], trigger);
-                    const eval_entry_path = eval_path_buf[0..(cwd_slice.len + trigger.len)];
-                    const heap_entry_path = try bun.default_allocator.dupe(u8, eval_entry_path);
+                    var path_list = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, (cwd_slice.len + trigger.len));
+                    _ = &path_list;
                     errdefer {
-                    _ = bun.default_allocator.free(heap_entry_path);
+                    _ = path_list.deinit();
                     }
-                    const script_source = try bun.default_allocator.create(logger.Source);
-                    script_source.* = logger.Source.initPathString(heap_entry_path, cron_script);
+                    _ = path_list.appendSliceAssumeCapacity(cwd_slice);
+                    _ = path_list.appendSliceAssumeCapacity(trigger);
+                    const cron_script = try cron_script_list.toOwnedSlice();
+                    const heap_entry_path = try path_list.toOwnedSlice();
+                    const script_source = bun.new(logger.Source, logger.Source.initPathString(heap_entry_path, cron_script));
                     vm.module_loader.eval_source = script_source;
                     run.entry_path = heap_entry_path;
                 }
@@ -356,14 +356,14 @@ pub fn start(self: *Run) void {
             vm.onUnhandledRejection = (&onUnhandledRejectionBeforeClose);
             if (self.ctx.runtime_options.cpu_prof.enabled) {
                 const cpu_prof_opts = self.ctx.runtime_options.cpu_prof;
-                vm.cpu_profiler_config = CPUProfiler.CPUProfilerConfig{ .name = (if (comptime @typeInfo(@TypeOf(cpu_prof_opts)) == .@"enum" or @typeInfo(@TypeOf(cpu_prof_opts)) == .@"union") @tagName(cpu_prof_opts) else if (comptime @typeInfo(@TypeOf(cpu_prof_opts)) == .pointer and @typeInfo(@TypeOf(cpu_prof_opts)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cpu_prof_opts)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cpu_prof_opts)).pointer.child) == .@"union")) @tagName(cpu_prof_opts.*) else cpu_prof_opts.name), .dir = cpu_prof_opts.dir, .md_format = cpu_prof_opts.md_format, .json_format = cpu_prof_opts.json_format, .interval = cpu_prof_opts.interval };
+                vm.cpu_profiler_config = CPUProfiler.CPUProfilerConfig{ .name = (if (@typeInfo(@TypeOf(cpu_prof_opts)) == .@"enum" or @typeInfo(@TypeOf(cpu_prof_opts)) == .@"union") @tagName(cpu_prof_opts) else if (@typeInfo(@TypeOf(cpu_prof_opts)) == .pointer and @typeInfo(@TypeOf(cpu_prof_opts)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cpu_prof_opts)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cpu_prof_opts)).pointer.child) == .@"union")) @tagName(cpu_prof_opts.*) else cpu_prof_opts.name), .dir = cpu_prof_opts.dir, .md_format = cpu_prof_opts.md_format, .json_format = cpu_prof_opts.json_format, .interval = cpu_prof_opts.interval };
                 _ = CPUProfiler.setSamplingInterval(cpu_prof_opts.interval);
                 _ = CPUProfiler.startCPUProfiler(vm.jsc_vm);
                 bun.analytics.Features.cpu_profile = (bun.analytics.Features.cpu_profile + 1);
             }
             if (self.ctx.runtime_options.heap_prof.enabled) {
                 const heap_prof_opts = self.ctx.runtime_options.heap_prof;
-                vm.heap_profiler_config = HeapProfiler.HeapProfilerConfig{ .name = (if (comptime @typeInfo(@TypeOf(heap_prof_opts)) == .@"enum" or @typeInfo(@TypeOf(heap_prof_opts)) == .@"union") @tagName(heap_prof_opts) else if (comptime @typeInfo(@TypeOf(heap_prof_opts)) == .pointer and @typeInfo(@TypeOf(heap_prof_opts)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(heap_prof_opts)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(heap_prof_opts)).pointer.child) == .@"union")) @tagName(heap_prof_opts.*) else heap_prof_opts.name), .dir = heap_prof_opts.dir, .text_format = heap_prof_opts.text_format };
+                vm.heap_profiler_config = HeapProfiler.HeapProfilerConfig{ .name = (if (@typeInfo(@TypeOf(heap_prof_opts)) == .@"enum" or @typeInfo(@TypeOf(heap_prof_opts)) == .@"union") @tagName(heap_prof_opts) else if (@typeInfo(@TypeOf(heap_prof_opts)) == .pointer and @typeInfo(@TypeOf(heap_prof_opts)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(heap_prof_opts)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(heap_prof_opts)).pointer.child) == .@"union")) @tagName(heap_prof_opts.*) else heap_prof_opts.name), .dir = heap_prof_opts.dir, .text_format = heap_prof_opts.text_format };
                 bun.analytics.Features.heap_snapshot = (bun.analytics.Features.heap_snapshot + 1);
                 if (comptime bun.Environment.isPosix) {
                     _ = HeapProfiler.installSigintHandler();
@@ -585,16 +585,20 @@ pub fn __cp_deinit(self: *OutputFlushGuard) void {
     }
 };
 
-pub fn FreeGuard(comptime T: type) type {
+pub fn DeinitGuard(comptime T: type) type {
     return struct {
-        allocator: std.mem.Allocator,
-        ptr: T,
+        ptr: ?*T = null,
         __cp_dropped: bool = false,
 
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.allocator.free(self.ptr);
+                if (self.ptr) |p| {
+                    _ = &p;
+                    {
+                        _ = p.deinit();
+                    }
+                }
         }
     };
 }
@@ -656,19 +660,7 @@ pub noinline fn failWithBuildError(vm: *jsc.VirtualMachine) noreturn {
         _ = Global.exit(1);
 }
 
-pub fn escapeForJSString(allocator: std.mem.Allocator, input: []const u8) ![]const u8 {
-        var needs_escape = false;
-        _ = &needs_escape;
-        for (cp_iter_slice(input)) |c| {
-            _ = &c;
-            if ((((((c == 92) or (c == 34)) or (c == 10)) or (c == 13)) or (c == 9))) {
-                needs_escape = true;
-                break;
-            }
-        }
-        if ((!needs_escape)) {
-            return allocator.dupe(u8, input);
-        }
+pub fn escapeForJSString(allocator: std.mem.Allocator, input: []const u8) !std.array_list.Managed(u8) {
         var result = try std.array_list.Managed(u8).initCapacity(allocator, (input.len + 16));
         _ = &result;
         errdefer {
@@ -697,5 +689,5 @@ _ = try result.append(c);
 },
 }
         }
-        return result.toOwnedSlice();
+        return result;
 }

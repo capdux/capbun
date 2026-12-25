@@ -2540,3 +2540,13 @@
 | `src/install/resolution.cp` | `src/install/resolution.rs` | 1.5.0-B122 | 修改 | 0.575x | decouple (依赖解析结果) |
 | `src/install/resolvers/folder_resolver.cp` | `src/install/resolvers/folder_resolver.rs` | 1.5.0-B122 | 修改 | 1.068x | bun-only (本地目录依赖解析) |
 | `src/install/update_scope.cp` | `src/install/update_scope.rs` | 1.5.0-B122 | 修改 | 1.004x | bun-only (更新范围判定) |
+| `src/install/update_transitive.cp` | `src/install/update_transitive.rs` | 1.5.0-B123 | 修改 | 0.914x | bun-only (传递依赖更新) |
+| `src/install/windows-shim/BinLinkingShim.cp` | `src/install/windows-shim/BinLinkingShim.rs` | 1.5.0-B123 | 修改 | 0.731x | standalone (Windows Bin Shim) |
+| `src/install/windows-shim/bun_shim_impl.cp` | `src/install/windows-shim/bun_shim_impl.rs` | 1.5.0-B123 | 修改 | 1.156x | bun-only (Windows Shim 实现) |
+| `src/install/yarn.cp` | `src/install/yarn.rs` | 1.5.0-B123 | 修改 | 2.057x | bun-only (Yarn 锁文件解析) |
+| `src/bun.js.cp` | `src/bun.js.rs` | 1.5.0-B123 | 修改 | 27.308x | bun-only (Bun.js 入口桥接) |
+| `src/bundler_jsc/analyze_jsc.cp` | `src/bundler_jsc/analyze_jsc.rs` | 1.5.0-B123 | 修改 | 0.368x | bun-only (Bundler 分析桥接) |
+| `src/clap/args.cp` | `src/clap/args.rs` | 1.5.0-B123 | 修改 | 2.587x | decouple (CLI 参数迭代器) |
+| `src/clap/comptime.cp` | `src/clap/comptime.rs` | 1.5.0-B123 | 修改 | 0.313x | decouple (CLI 编译期解析) |
+| `src/clap/streaming.cp` | `src/clap/streaming.rs` | 1.5.0-B123 | 修改 | 0.192x | decouple (CLI 流式解析) |
+| `src/css_jsc/color_js.cp` | `src/css_jsc/color_js.rs` | 1.5.0-B123 | 修改 | 0.965x | bun-only (Bun.color JSC 桥接) |

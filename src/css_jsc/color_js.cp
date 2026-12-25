@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css_jsc/color_js.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import color from "../css/values/color.zig";

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/windows-shim/BinLinkingShim.rs | Eco: standalone
 //! This struct is used by bun.exe to encode `.bunx` files, to be consumed
 //! by the shim 'bun_shim_impl.exe'. The latter exe does not include this code.
 //!
@@ -42,6 +43,12 @@ pub enum VersionFlag: u13 {
     _,
 }
 
+pub enum BinPathKind {
+    /// To the parent of the shim's directory, with no leading slash.
+    relative,
+    absolute,
+}
+
 @packed(u16) pub struct Flags {
     // this is set if the shebang content is "node" || "bun"
     is_node_or_bun: bool,
@@ -53,21 +60,7 @@ pub enum VersionFlag: u13 {
     version_tag: VersionFlag = VersionFlag.current,
 
     pub fn isValid(): bool {
-        const mask: u16 = @bitCast(Flags{
-            is_node_or_bun: false,
-            is_node: false,
-            has_shebang: false,
-            version_tag: @enumFromInt(std.math.maxInt(u13)),
-        });
-
-        const compare_to: u16 = @bitCast(Flags{
-            is_node_or_bun: false,
-            is_node: false,
-            has_shebang: false,
-            version_tag: @enumFromInt(0),
-        });
-
-        return (@as(u16, @bitCast(_)) & comptime mask) == comptime compare_to;
+        return _.version_tag == VersionFlag.current;
     }
 }
 

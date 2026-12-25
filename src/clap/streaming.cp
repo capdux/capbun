@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/clap/streaming.rs | Eco: decouple
 import std from "std";
 import bun from "bun";
 import clap from "./clap.zig";
@@ -76,7 +77,7 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
         }
 
         fn normal(*_): Arg(Id)? ! ArgError {
-            const arg_info_opt = _.parseNextArg()?;
+            const arg_info_opt = _.parseNextArg();
             if (arg_info_opt == null) return null;
             const arg_info = arg_info_opt.?;
             const arg = arg_info.arg;
@@ -159,8 +160,9 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
                 if (short != arg[index])
                     continue;
 
+                const takes_value = param.takes_value;
                 defer {
-                    if (arg.len <= next_index || param.takes_value != .none) {
+                    if (arg.len <= next_index || takes_value != .none) {
                         _.state = .normal;
                     } else {
                         _.state = {
@@ -173,23 +175,26 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
                 }
 
                 const next_is_eql = if (next_index < arg.len) arg[next_index] == '=' else false;
-                if (param.takes_value == .none || param.takes_value == .one_optional) {
-                    if (next_is_eql && param.takes_value == .none)
+                if (takes_value == .none || takes_value == .one_optional) {
+                    if (next_is_eql && takes_value == .none)
                         return _.makeErr(arg, clap.Names{ short: short }, ArgError.DoesntTakeValue);
-                    return ArgType{ param: param };
+                    return ArgType{
+                        param: &_.params[p_idx],
+                        value: if (next_is_eql) arg[next_index + 1 ..] else null,
+                    };
                 }
 
                 if (arg.len <= next_index) {
                     if (value := _.iter.next()) {
-                        return ArgType{ param: param, value: value };
+                        return ArgType{ param: &_.params[p_idx], value: value };
                     }
                     return _.makeErr(arg, clap.Names{ short: short }, ArgError.MissingValue);
                 }
 
                 if (next_is_eql)
-                    return ArgType{ param: param, value: arg[next_index + 1 ..] };
+                    return ArgType{ param: &_.params[p_idx], value: arg[next_index + 1 ..] };
 
-                return ArgType{ param: param, value: arg[next_index..] };
+                return ArgType{ param: &_.params[p_idx], value: arg[next_index..] };
             }
 
             return _.makeErr(arg, clap.Names{ short: arg[index] }, ArgError.InvalidArgument);
@@ -207,14 +212,14 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
                 if (param.names.short != null)
                     continue;
 
-                _.positional = param;
-                return param;
+                _.positional = &_.params[p_idx];
+                return &_.params[p_idx];
             }
 
             return null;
         }
 
-        fn parseNextArg(*_): ArgInfo? ! ArgError {
+        fn parseNextArg(*_): ArgInfo? {
             if (full_arg := _.iter.next()) {
                 if (mem.eql(u8, full_arg, "--") || mem.eql(u8, full_arg, "-"))
                     return ArgInfo{ arg: full_arg, kind: .positional };

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun.js.rs | Eco: bun-only
 import jsc from "./jsc/jsc.zig";
 import webcore from "./runtime/webcore.zig";
 import api from "./runtime/api.zig";
@@ -218,8 +219,7 @@ pub struct Run {
         vm.allocator = vm.@"arena".allocator();
 
         if (ctx.runtime_options.eval.script.len > 0) {
-            const script_source = bun.default_allocator.create(logger.Source)?;
-            script_source.* = logger.Source.initPathString(entry_path, ctx.runtime_options.eval.script);
+            const script_source = bun.new(logger.Source, logger.Source.initPathString(entry_path, ctx.runtime_options.eval.script));
             vm.module_loader.eval_source = script_source;
 
             if (ctx.runtime_options.eval.eval_and_print) {
@@ -229,12 +229,13 @@ pub struct Run {
             // Cron execution mode: wrap the entry point in a script that imports the
             // module and calls default.scheduled(controller)
             // Escape path for embedding in JS string literal (handle backslashes on Windows)
-            const escaped_path = escapeForJSString(bun.default_allocator, entry_path)?;
-            const _escaped_path_guard = FreeGuard<[]const u8>{ allocator: bun.default_allocator, ptr: escaped_path };
-            const escaped_period = escapeForJSString(bun.default_allocator, ctx.runtime_options.cron_period)?;
-            const _escaped_period_guard = FreeGuard<[]const u8>{ allocator: bun.default_allocator, ptr: escaped_period };
-            const cron_script = std.fmt.allocPrint(bun.default_allocator, "const mod = await import(\"{s}\");\nconst handler = mod.default || mod;\nif (typeof handler.scheduled !== \"function\") throw new Error(\"Module does not export default.scheduled()\");\nconst controller = {{ cron: \"{s}\", type: \"scheduled\", scheduledTime: Date.now() }};\nawait handler.scheduled(controller);\n", .{ escaped_path, escaped_period })?;
-            errdefer bun.default_allocator.free(cron_script);
+            let escaped_path_list = escapeForJSString(bun.default_allocator, entry_path)?;
+            const _escaped_path_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: &escaped_path_list };
+            let escaped_period_list = escapeForJSString(bun.default_allocator, ctx.runtime_options.cron_period)?;
+            const _escaped_period_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: &escaped_period_list };
+            let cron_script_list = std.array_list.Managed(u8).init(bun.default_allocator);
+            errdefer cron_script_list.deinit();
+            std.fmt.format(cron_script_list.writer(), "const mod = await import(\"{s}\");\nconst handler = mod.default || mod;\nif (typeof handler.scheduled !== \"function\") throw new Error(\"Module does not export default.scheduled()\");\nconst controller = {{ cron: \"{s}\", type: \"scheduled\", scheduledTime: Date.now() }};\nawait handler.scheduled(controller);\n", .{ escaped_path_list.items, escaped_period_list.items })?;
             // entry_path must end with /[eval] for the transpiler to use eval_source
             const trigger = bun.pathLiteral("/[eval]");
             let cwd_buf: bun.PathBuffer = undefined;
@@ -242,16 +243,13 @@ pub struct Run {
                 .result => |cwd| cwd,
                 .err => return error.SystemResources,
             };
-            const eval_path_buf_len = bun.MAX_PATH_BYTES + trigger.len;
-            let eval_path_buf: [eval_path_buf_len]u8 = undefined;
-            @memcpy(eval_path_buf[0..cwd_slice.len], cwd_slice);
-            @memcpy(eval_path_buf[cwd_slice.len..][0..trigger.len], trigger);
-            const eval_entry_path = eval_path_buf[0 .. cwd_slice.len + trigger.len];
-            // Heap-allocate the path so it outlives this stack frame
-            const heap_entry_path = bun.default_allocator.dupe(u8, eval_entry_path)?;
-            errdefer bun.default_allocator.free(heap_entry_path);
-            const script_source = bun.default_allocator.create(logger.Source)?;
-            script_source.* = logger.Source.initPathString(heap_entry_path, cron_script);
+            let path_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, cwd_slice.len + trigger.len)?;
+            errdefer path_list.deinit();
+            path_list.appendSliceAssumeCapacity(cwd_slice);
+            path_list.appendSliceAssumeCapacity(trigger);
+            const cron_script = cron_script_list.toOwnedSlice()?;
+            const heap_entry_path = path_list.toOwnedSlice()?;
+            const script_source = bun.new(logger.Source, logger.Source.initPathString(heap_entry_path, cron_script));
             vm.module_loader.eval_source = script_source;
             run.entry_path = heap_entry_path;
         }
@@ -661,27 +659,19 @@ const VirtualMachine = jsc.VirtualMachine;
 
 type string = []const u8;
 
-struct FreeGuard<T> {
-    allocator: std.mem.Allocator,
-    ptr: T,
+struct DeinitGuard<T> {
+    ptr: (*T!)? = null,
 
     ~init() {
-        _.allocator.free(_.ptr);
+        if (p := _.ptr) unsafe {
+            p.deinit();
+        }
     }
 }
 
 /// Escape a string for safe embedding in a JS double-quoted string literal.
 /// Escapes backslashes, double quotes, newlines, etc.
-fn escapeForJSString(allocator: std.mem.Allocator, input: []const u8): []const u8! {
-    let needs_escape = false;
-    for (c of input) {
-        if (c == '\\' || c == '"' || c == '\n' || c == '\r' || c == '\t') {
-            needs_escape = true;
-            break;
-        }
-    }
-    if (!needs_escape) return allocator.dupe(u8, input);
-
+fn escapeForJSString(allocator: std.mem.Allocator, input: []const u8): std.array_list.Managed(u8)! {
     let result = std.array_list.Managed(u8).initCapacity(allocator, input.len + 16)?;
     errdefer result.deinit();
     for (c of input) {
@@ -694,7 +684,7 @@ fn escapeForJSString(allocator: std.mem.Allocator, input: []const u8): []const u
             else => result.append(c)?,
         }
     }
-    return result.toOwnedSlice();
+    return result;
 }
 
 import CPUProfiler from "./jsc/BunCPUProfiler.zig";

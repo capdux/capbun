@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/yarn.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import Dependency from "./dependency.zig";
@@ -44,7 +45,7 @@ pub struct FreeGuard<T> {
     allocator: Allocator,
     slice: T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -53,7 +54,7 @@ pub struct OptionalFreeGuard {
     slice: string?,
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 }
@@ -92,7 +93,7 @@ pub struct PackageDependentsGuard {
         for (*list of _.slice) {
             list.deinit();
         }
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -151,7 +152,7 @@ pub struct YarnLockEntry {
     git_repo_name: string? = null,
 
     fn deinit(*_, allocator: Allocator) {
-        allocator.free(_.specs);
+        unsafe { allocator.free(_.specs); }
         if (*deps := _.dependencies) {
             deps.deinit();
         }
@@ -165,13 +166,13 @@ pub struct YarnLockEntry {
             deps.deinit();
         }
         if (os_list := _.os) {
-            allocator.free(os_list);
+            unsafe { allocator.free(os_list); }
         }
         if (cpu_list := _.cpu) {
-            allocator.free(cpu_list);
+            unsafe { allocator.free(cpu_list); }
         }
         if (name := _.git_repo_name) {
-            allocator.free(name);
+            unsafe { allocator.free(name); }
         }
     }
 
@@ -479,18 +480,18 @@ pub struct YarnLock {
                 let specs_it = strings.split(specs_str, ",");
                 while (spec := specs_it.next()) {
                     const spec_trimmed = strings.trim(spec, " \"");
-                    current_specs.append(_.allocator.dupe(u8, spec_trimmed)?)?;
+                    current_specs.append(unsafe { _.allocator.dupe(u8, spec_trimmed) }?)?;
                 }
 
                 current_entry = YarnLockEntry{
-                    .specs = _.allocator.dupe(string, current_specs.items)?,
+                    .specs = unsafe { _.allocator.dupe(string, current_specs.items) }?,
                     .version = undefined,
                 };
 
                 for (spec of current_specs.items) {
                     if (at_index := strings.indexOf(spec, "@file:")) {
                         const file_path = spec[at_index + 6 ..];
-                        current_entry.?.file = _.allocator.dupe(u8, file_path)?;
+                        current_entry.?.file = unsafe { _.allocator.dupe(u8, file_path) }?;
                         break;
                     }
                 }
@@ -561,7 +562,7 @@ pub struct YarnLock {
                             current_entry.?.resolved = git_info.url;
                             current_entry.?.commit = git_info.commit;
                             if (repo_name := git_info.repo) {
-                                current_entry.?.git_repo_name = _.allocator.dupe(u8, repo_name)?;
+                                current_entry.?.git_repo_name = unsafe { _.allocator.dupe(u8, repo_name) }?;
                             }
                         } else if (YarnLockEntry.isNpmAlias(value)) {
                             const alias_info = YarnLockEntry.parseNpmAlias(value);
@@ -576,7 +577,7 @@ pub struct YarnLock {
                             current_entry.?.resolved = git_info.url;
                             current_entry.?.commit = git_info.commit;
                             if (repo_name := git_info.repo) {
-                                current_entry.?.git_repo_name = _.allocator.dupe(u8, repo_name)?;
+                                current_entry.?.git_repo_name = unsafe { _.allocator.dupe(u8, repo_name) }?;
                             }
                         }
                     } else if (strings.eqlComptime(key, "integrity")) {
@@ -634,14 +635,14 @@ pub struct YarnLock {
                 strings.eql(new_entry.version, existing_entry.version))
             {
                 const old_specs = existing_entry.specs;
-                const combined_specs = _.allocator.alloc(string, old_specs.len + new_entry.specs.len)?;
+                const combined_specs = unsafe { _.allocator.alloc(string, old_specs.len + new_entry.specs.len) }?;
                 @memcpy(combined_specs[0..old_specs.len], old_specs);
                 @memcpy(combined_specs[old_specs.len..], new_entry.specs);
 
-                _.allocator.free(old_specs);
+                unsafe { _.allocator.free(old_specs); }
                 existing_entry.specs = combined_specs;
 
-                _.allocator.free(new_entry.specs);
+                unsafe { _.allocator.free(new_entry.specs); }
                 return;
             }
         }
@@ -795,7 +796,7 @@ pub fn migrateYarnLockfile(
             if (name_prop.expr.data == .e_string) {
                 const name_slice = name_prop.expr.data.e_string.string(allocator) catch "";
                 if (name_slice.len > 0) {
-                    package_name = allocator.dupe(u8, name_slice)?;
+                    package_name = unsafe { allocator.dupe(u8, name_slice) }?;
                 }
             }
         }
@@ -827,10 +828,10 @@ pub fn migrateYarnLockfile(
                 const version_slice = value.data.e_string.string(allocator) catch continue;
                 if (version_slice.len == 0) continue;
 
-                const name = allocator.dupe(u8, name_slice)?;
-                errdefer allocator.free(name);
-                const version = allocator.dupe(u8, version_slice)?;
-                errdefer allocator.free(version);
+                const name = unsafe { allocator.dupe(u8, name_slice) }?;
+                errdefer unsafe { allocator.free(name); }
+                const version = unsafe { allocator.dupe(u8, version_slice) }?;
+                errdefer unsafe { allocator.free(version); }
                 root_dependencies.append(RootDepItem{
                     name: name,
                     version: version,
@@ -909,7 +910,7 @@ pub fn migrateYarnLockfile(
     let dependencies_buf = lockfile.buffers.dependencies.items.ptr[0..num_deps];
     let resolutions_buf = lockfile.buffers.resolutions.items.ptr[0..num_deps];
 
-    let yarn_entry_to_package_id = allocator.alloc(Install.PackageID, yarn_lock.entries.items.len)?;
+    let yarn_entry_to_package_id = unsafe { allocator.alloc(Install.PackageID, yarn_lock.entries.items.len) }?;
     const _guard_yarn_entry_to_package_id = FreeGuard<@TypeOf(yarn_entry_to_package_id)>{ allocator: allocator, slice: yarn_entry_to_package_id };
 
     let package_versions = bun.StringHashMap(VersionInfo).init(allocator);
@@ -1003,7 +1004,7 @@ pub fn migrateYarnLockfile(
         }
     }
 
-    let package_id_to_yarn_idx = allocator.alloc(usize, next_package_id)?;
+    let package_id_to_yarn_idx = unsafe { allocator.alloc(usize, next_package_id) }?;
     const _guard_package_id_to_yarn_idx = FreeGuard<@TypeOf(package_id_to_yarn_idx)>{ allocator: allocator, slice: package_id_to_yarn_idx };
     @memset(package_id_to_yarn_idx, std.math.maxInt(usize));
 
@@ -1155,7 +1156,7 @@ pub fn migrateYarnLockfile(
                     spec_i += 1;
                 }
                 let reason_alloc: string? = null;
-                defer if (rb := reason_alloc) allocator.free(rb);
+                defer if (rb := reason_alloc) unsafe { allocator.free(rb); }
                 const reason_str: string = if (entry.version.len == 0)
                     "missing \"version\" field"
                 else if (!Semver.Version.parse(Semver.SlicedString.init(entry.version, entry.version)).valid) blk: {
@@ -1343,7 +1344,7 @@ pub fn migrateYarnLockfile(
         },
     })?;
 
-    const package_dependents = allocator.alloc(PackageIDList, next_package_id)?;
+    const package_dependents = unsafe { allocator.alloc(PackageIDList, next_package_id) }?;
     const _guard_package_dependents = PackageDependentsGuard{ allocator: allocator, slice: package_dependents };
     for (*list of package_dependents) {
         list = PackageIDList.init(allocator);
@@ -1479,7 +1480,7 @@ pub fn migrateYarnLockfile(
         }
     }
 
-    let package_names = allocator.alloc(string, next_package_id)?;
+    let package_names = unsafe { allocator.alloc(string, next_package_id) }?;
     const _guard_package_names = FreeGuard<@TypeOf(package_names)>{ allocator: allocator, slice: package_names };
     @memset(package_names, "");
 
@@ -1575,7 +1576,7 @@ pub fn migrateYarnLockfile(
                                 scoped_name = potential_name;
                                 break;
                             } else {
-                                allocator.free(potential_name);
+                                unsafe { allocator.free(potential_name); }
                             }
                         }
                     }

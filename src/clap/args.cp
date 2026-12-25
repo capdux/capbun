@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/clap/args.rs | Eco: decouple
 import std from "std";
 import bun from "bun";
 
@@ -26,6 +27,14 @@ pub struct SliceIterator {
         return SliceIterator{
             remain: args,
         };
+    }
+
+    pub static fn new(words: []const []const u8): SliceIterator {
+        return SliceIterator{ remain: words };
+    }
+
+    pub fn lastIsFromBunOptions(): bool {
+        return false;
     }
 
     pub fn next(*_): ([]const u8)? {
