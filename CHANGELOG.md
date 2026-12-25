@@ -3388,6 +3388,9 @@
 ## [2026-12-26] Phase 2 Batch 82（10 个 Layer 1 修改文件 `M`，1.596x，**100% 闭合 `sha_hmac`/`options_types`/`sys` 3 目录**，`--strict-raii` 全绿，累计 **821 文件**！）
 - 增量同步 `src/sha_hmac/sha.{cp,zig}`、`src/options_types/schema.{cp,zig}` 与 `src/sys/{Error,PosixStat,copy_file,dir,fd,tmp,walker_skippable,windows/env}.{cp,zig}`（7 `standalone` + 3 `decouple`，RS 2,953 → CP 4,714）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 83（11 个 Layer 0-1 修改文件 `M`，0.407x，**100% 闭合 `threading`/`bun_core` 及整个 Layer 0–1 全部 71 项**，`--strict-raii` 全绿，累计 **832 文件**！）
+- 增量同步 `src/threading/{Condition,Futex,Mutex,ThreadPool,WaitGroup,guarded,unbounded_queue,work_pool}.{cp,zig}` 与 `src/bun_core/{fmt,output,util}.{cp,zig}`（10 `standalone` + 1 `decouple`，RS 15,911 → CP 6,475）。
+- 11/11 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Layer 0–1 修改同步 100% 闭合。
 
 
 

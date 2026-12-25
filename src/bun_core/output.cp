@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/output.rs | Eco: decouple
 import Environment from "./env.zig";
 import root from "root";
 import std from "std";
@@ -24,7 +25,9 @@ struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe {
+            _.allocator.free(_.slice);
+        }
     }
 }
 
@@ -343,6 +346,14 @@ comptime {
 struct WindowsStdio {
     const w = bun.windows;
 
+    pub static fn restoreStdinMode() {
+        if (m := win_console_mode[0]) {
+            unsafe {
+                * = c.SetConsoleMode(bun.FD.stdin().native(), m);
+            }
+        }
+    }
+
     pub static fn restore() {
         const peb = std.os.windows.peb();
         const stdout = peb.ProcessParameters.hStdOutput;
@@ -417,8 +428,13 @@ struct WindowsStdio {
 }
 
 extern let bun_is_stdio_null: [3]i32;
+pub extern fn bun_remember_inherited_file_descriptors();
 pub extern fn bun_initialize_process();
 pub extern fn bun_restore_stdio();
+
+fn compilesInPlace(arg: []const u8): bool {
+    return strings.eqlComptime(arg, "--aot") || strings.eqlComptime(arg, "--debug-aot");
+}
 
 struct SourceStdio {
     pub static fn isStderrNull(): bool {
@@ -434,6 +450,16 @@ struct SourceStdio {
     }
 
     pub static fn init() {
+        if (comptime Environment.isLinux) {
+            for (raw_arg of std.os.argv) {
+                if (compilesInPlace(std.mem.span(raw_arg))) {
+                    unsafe {
+                        bun_remember_inherited_file_descriptors();
+                    }
+                    break;
+                }
+            }
+        }
         unsafe {
             bun_initialize_process();
         }
@@ -853,7 +879,7 @@ pub enum Visibility {
 }
 
 pub fn Scoped(comptime tag: auto, comptime visibility: Visibility): type {
-    const tagname = comptime if (!Environment.enable_logs) "" else brk: {
+    const tagname = if (!Environment.enable_logs) "" else brk: {
         const input = if (@typeInfo(@TypeOf(tag)) == .enum_literal) @tagName(tag) else tag;
         const len = input.len;
         let ascii_slice: [u8; len] = undefined;
@@ -1432,16 +1458,30 @@ pub fn synchronized(): Synchronized {
 }
 
 pub struct Synchronized {
+    active: bool = false,
+
     pub static fn begin(): Synchronized {
         if (Environment.isPosix) {
             print(synchronized_start, {});
         }
-        return {};
+        return Synchronized{ active: true };
     }
 
-    pub fn end() {
-        if (Environment.isPosix && @sizeOf(@TypeOf(_)) == 0) {
-            print(synchronized_end, {});
+    pub fn end(*_) {
+        if (_.active) {
+            _.active = false;
+            if (Environment.isPosix) {
+                print(synchronized_end, {});
+            }
+        }
+    }
+
+    ~init() {
+        if (_.active) {
+            _.active = false;
+            if (Environment.isPosix) {
+                print(synchronized_end, {});
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-// Mutex synchronization primitive in CP
+// Source: bun-v1.5.0 src/threading/Mutex.rs | Eco: standalone
 import { assert, Futex } from "bun";
 import builtin from "builtin";
 
@@ -27,9 +27,36 @@ export @root struct Mutex {
         _.impl.unlock();
     }
 
+    /// `unlock` for a release that lets another thread free the mutex: the releasing store is the last access.
+    static fn unlockRaw(this_ptr: *Mutex!) {
+        unsafe { this_ptr.impl.unlock(); }
+    }
+
+    /// Debug-only check that the calling thread already holds this mutex; returns `true` in release builds.
+    @inline fn isHeldByCurrentThread(): bool {
+        if (comptime builtin.mode == std.builtin.OptimizeMode.Debug && !builtin.single_threaded) {
+            return _.impl.locking_thread.load(.unordered) == Thread.getCurrentId();
+        }
+        return true;
+    }
+
+    /// Acquires the mutex and returns an RAII guard that releases it on drop.
+    @inline fn lockGuard(*_): MutexGuard {
+        _.lock();
+        return MutexGuard{ mutex: unsafe { &_ } };
+    }
+
     fn release(*_) {}
     fn deinit(*_) {
         _.release();
+    }
+}
+
+pub struct MutexGuard {
+    mutex: *Mutex!,
+
+    ~init() {
+        unsafe { _.mutex.unlock(); }
     }
 }
 
@@ -110,6 +137,15 @@ const unlocked: u32 = 0b00;
 const locked: u32 = 0b01;
 const contended: u32 = 0b11;
 
+let spins: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+
+/// For a process whose threads are all busy, and hold their locks for less time than a sleep and a wake-up take.
+pub fn spinBeforeSleeping() {
+    if (comptime builtin.os.tag != std.Target.Os.Tag.windows && !builtin.os.tag.isDarwin()) {
+        spins.store(100, .monotonic);
+    }
+}
+
 @value struct FutexImpl {
     state: std.atomic.Value(u32) = std.atomic.Value(u32).init(unlocked),
 
@@ -130,6 +166,15 @@ const contended: u32 = 0b11;
 
     fn lockSlow(*_) {
         @branchHint(.cold);
+
+        const max_spins = spins.load(.monotonic);
+        let i: u32 = 0;
+        while (i < max_spins) : (i += 1) {
+            if (_.state.load(.monotonic) == unlocked && _.tryLock()) {
+                return;
+            }
+            std.atomic.spinLoopHint();
+        }
 
         if (_.state.load(.monotonic) == contended) {
             Futex.waitForever(&_.state, contended);

@@ -1,4 +1,4 @@
-// Condition variable synchronization primitive in CP
+// Source: bun-v1.5.0 src/threading/Condition.rs | Eco: standalone
 import bun from "bun";
 import builtin from "builtin";
 pub const assert = bun.assert;
@@ -24,9 +24,25 @@ export @root struct Condition {
         _.impl.wake(.one);
     }
 
+    fn notifyOne(*_) {
+        _.signal();
+    }
+
+    /// Wakes up to `count` waiting threads in a single operation.
+    fn notifyMany(*_, count: usize) {
+        if (count > 0) {
+            const capped = std.math.cast(u32, count) ?? std.math.maxInt(u32);
+            _.impl.wake(Notify{ many: capped });
+        }
+    }
+
     /// Unblocks all threads currently blocked in a call to `wait()` or `timedWait()` with a given Mutex.
     fn broadcast(*_) {
         _.impl.wake(.all);
+    }
+
+    fn notifyAll(*_) {
+        _.broadcast();
     }
 
     fn release(*_) {}
@@ -37,8 +53,9 @@ export @root struct Condition {
 
 pub type Impl = @if (builtin.os.tag == std.Target.Os.Tag.windows) WindowsImpl else FutexImpl;
 
-enum Notify {
+pub union(enum) Notify {
     one,
+    many: u32,
     all,
 }
 
@@ -82,9 +99,15 @@ enum Notify {
         }
     }
 
-    fn wake(*_, comptime notify: Notify) {
+    fn wake(*_, notify: Notify) {
         switch (notify) {
             .one => os.windows.kernel32.WakeConditionVariable(&_.condition),
+            .many count => {
+                let i: u32 = 0;
+                while (i < count) : (i += 1) {
+                    os.windows.kernel32.WakeConditionVariable(&_.condition);
+                }
+            },
             .all => os.windows.kernel32.WakeAllConditionVariable(&_.condition),
         }
     }
@@ -100,46 +123,39 @@ const signal_mask = 0xffff << 16;
     epoch: std.atomic.Value(u32) = std.atomic.Value(u32).init(0),
 
     fn wait(*_, mutex: *BunMutex, timeout: u64?)! {
-        let epoch = _.epoch.load(.acquire);
+        // Acquire barrier ensures that a wake() which counts the waiter added below changes the epoch after this load.
+        const epoch = _.epoch.load(.acquire);
         let state = _.state.fetchAdd(one_waiter, .monotonic);
         assert((state & waiter_mask) != waiter_mask);
-        state += one_waiter;
 
         mutex.unlock();
-        defer mutex.lock();
 
-        let futex_deadline = Futex.Deadline.init(timeout);
+        let timed_out = false;
+        if (timeout != null) {
+            Futex.wait(&_.epoch, epoch, timeout) catch {
+                timed_out = true;
+            };
+        } else {
+            Futex.waitForever(&_.epoch, epoch);
+        }
 
+        // Never sleep again for lack of a signal: a thread that began to wait after wake() may have consumed ours.
+        state = _.state.load(.monotonic);
         while (true) {
-            futex_deadline.wait(&_.epoch, epoch) catch {
-                while (true) {
-                    while ((state & signal_mask) != 0) {
-                        const new_state = state - one_waiter - one_signal;
-                        const res = _.state.cmpxchgWeak(state, new_state, .acquire, .monotonic);
-                        if (res == null) return;
-                        state = res.?;
-                    }
-
-                    const new_state = state - one_waiter;
-                    const res = _.state.cmpxchgWeak(state, new_state, .monotonic, .monotonic);
-                    if (res == null) return error.Timeout;
-                    state = res.?;
-                }
-            }
-
-            epoch = _.epoch.load(.acquire);
-            state = _.state.load(.monotonic);
-
-            while ((state & signal_mask) != 0) {
-                const new_state = state - one_waiter - one_signal;
-                const res = _.state.cmpxchgWeak(state, new_state, .acquire, .monotonic);
-                if (res == null) return;
-                state = res.?;
+            const sig_dec = @min(state & signal_mask, one_signal);
+            const new_state = state - one_waiter - sig_dec;
+            if (prev := _.state.cmpxchgWeak(state, new_state, .acquire, .monotonic)) {
+                state = prev;
+            } else {
+                break;
             }
         }
+
+        mutex.lock();
+        if (timed_out) return error.Timeout;
     }
 
-    fn wake(*_, comptime notify: Notify) {
+    fn wake(*_, notify: Notify) {
         let state = _.state.load(.monotonic);
         while (true) {
             const waiters = (state & waiter_mask) / one_waiter;
@@ -150,18 +166,20 @@ const signal_mask = 0xffff << 16;
                 return;
             }
 
-            const to_wake = switch (notify) {
-                .one => 1,
+            const to_wake: u32 = switch (notify) {
+                .one => @as(u32, 1),
+                .many count => @min(count, wakeable),
                 .all => wakeable,
-            }
+            };
 
             const new_state = state + (one_signal * to_wake);
             const res = _.state.cmpxchgWeak(state, new_state, .release, .monotonic);
             if (s := res) {
                 state = s;
             } else {
-                _.epoch.fetchAdd(1, .release);
-                Futex.wake(&_.epoch, to_wake);
+                * = _.epoch.fetchAdd(1, .release);
+                const reserved_all = to_wake == wakeable;
+                Futex.wake(&_.epoch, if (reserved_all) std.math.maxInt(u32) else to_wake);
                 return;
             }
         }

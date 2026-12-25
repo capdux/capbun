@@ -2139,3 +2139,14 @@
 | `src/sys/tmp.cp` | `src/sys/tmp.rs` | 1.5.0-B82 | 修改 | 1.552x | standalone (零JSC) |
 | `src/sys/walker_skippable.cp` | `src/sys/walker_skippable.rs` | 1.5.0-B82 | 修改 | 0.924x | standalone (零JSC) |
 | `src/sys/windows/env.cp` | `src/sys/windows/env.rs` | 1.5.0-B82 | 修改 | 1.692x | standalone (零JSC) |
+| `src/threading/Condition.cp` | `src/threading/Condition.rs` | 1.5.0-B83 | 修改 | 0.335x | standalone (零JSC) |
+| `src/threading/Futex.cp` | `src/threading/Futex.rs` | 1.5.0-B83 | 修改 | 0.878x | standalone (零JSC) |
+| `src/threading/Mutex.cp` | `src/threading/Mutex.rs` | 1.5.0-B83 | 修改 | 0.525x | standalone (零JSC) |
+| `src/threading/ThreadPool.cp` | `src/threading/ThreadPool.rs` | 1.5.0-B83 | 修改 | 0.503x | standalone (零JSC) |
+| `src/threading/WaitGroup.cp` | `src/threading/WaitGroup.rs` | 1.5.0-B83 | 修改 | 0.353x | standalone (零JSC) |
+| `src/threading/guarded.cp` | `src/threading/guarded.rs` | 1.5.0-B83 | 修改 | 0.401x | standalone (零JSC) |
+| `src/threading/unbounded_queue.cp` | `src/threading/unbounded_queue.rs` | 1.5.0-B83 | 修改 | 0.622x | standalone (零JSC) |
+| `src/threading/work_pool.cp` | `src/threading/work_pool.rs` | 1.5.0-B83 | 修改 | 0.328x | standalone (零JSC) |
+| `src/bun_core/fmt.cp` | `src/bun_core/fmt.rs` | 1.5.0-B83 | 修改 | 0.585x | standalone (零JSC) |
+| `src/bun_core/output.cp` | `src/bun_core/output.rs` | 1.5.0-B83 | 修改 | 0.606x | decouple (去Bun桥接后可进生态) |
+| `src/bun_core/util.cp` | `src/bun_core/util.rs` | 1.5.0-B83 | 修改 | 0.075x | standalone (零JSC) |

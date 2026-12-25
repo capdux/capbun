@@ -1,31 +1,32 @@
+// Source: bun-v1.5.0 src/bun_core/util.rs | Eco: standalone
 // Things that maybe should go in Zig standard library at some point
 
 import bun from "bun";
 import std from "std";
 
-pub fn Key(comptime Map: type): type {
-    return FieldType(Map.KV, "key").?;
+pub fn Key(comptime MapType: type): type {
+    return FieldType(MapType.KV, "key").?;
 }
 
-pub fn Value(comptime Map: type): type {
-    return FieldType(Map.KV, "value").?;
+pub fn Value(comptime MapType: type): type {
+    return FieldType(MapType.KV, "value").?;
 }
 
 pub fn fromEntries(
-    comptime Map: type,
+    comptime MapType: type,
     allocator: std.mem.Allocator,
     comptime EntryType: type,
     entries: EntryType,
-): Map! {
-    let map: Map = undefined;
-    if (@hasField(Map, "allocator")) {
-        map = Map.init(allocator);
+): MapType! {
+    let map: MapType = undefined;
+    if (@hasField(MapType, "allocator")) {
+        map = MapType.init(allocator);
     } else {
         map = {};
     }
 
     if (comptime bun.trait.isIndexable(EntryType)) {
-        if (comptime !needsAllocator(Map.ensureUnusedCapacity)) {
+        if (comptime !needsAllocator(MapType.ensureUnusedCapacity)) {
             map.ensureUnusedCapacity(entries.len)?;
         } else {
             map.ensureUnusedCapacity(allocator, entries.len)?;
@@ -37,7 +38,7 @@ pub fn fromEntries(
 
         return map;
     } else if (std.meta.hasFn(EntryType, "count")) {
-        if (comptime !needsAllocator(Map.ensureUnusedCapacity)) {
+        if (comptime !needsAllocator(MapType.ensureUnusedCapacity)) {
             map.ensureUnusedCapacity(entries.count())?;
         } else {
             map.ensureUnusedCapacity(allocator, entries.count())?;
@@ -52,7 +53,7 @@ pub fn fromEntries(
             return map;
         }
     } else if (comptime bun.trait.isContainer(EntryType) && std.meta.fields(EntryType).len > 0) {
-        if (comptime !needsAllocator(Map.ensureUnusedCapacity)) {
+        if (comptime !needsAllocator(MapType.ensureUnusedCapacity)) {
             map.ensureUnusedCapacity(std.meta.fields(EntryType).len)?;
         } else {
             map.ensureUnusedCapacity(allocator, std.meta.fields(EntryType).len)?;
@@ -64,7 +65,7 @@ pub fn fromEntries(
 
         return map;
     } else if (comptime bun.trait.isConstPtr(EntryType) && std.meta.fields(std.meta.Child(EntryType)).len > 0) {
-        if (comptime !needsAllocator(Map.ensureUnusedCapacity)) {
+        if (comptime !needsAllocator(MapType.ensureUnusedCapacity)) {
             map.ensureUnusedCapacity(std.meta.fields(std.meta.Child(EntryType)).len)?;
         } else {
             map.ensureUnusedCapacity(allocator, std.meta.fields(std.meta.Child(EntryType)).len)?;
@@ -81,13 +82,13 @@ pub fn fromEntries(
 }
 
 pub fn fromMapLike(
-    comptime Map: type,
+    comptime MapType: type,
     allocator: std.mem.Allocator,
-    entries: []const [@FieldType(Map.KV, "key"), @FieldType(Map.KV, "value")],
-): Map! {
-    let map: Map = undefined;
-    if (comptime @hasField(Map, "allocator")) {
-        map = Map.init(allocator);
+    entries: []const [@FieldType(MapType.KV, "key"), @FieldType(MapType.KV, "value")],
+): MapType! {
+    let map: MapType = undefined;
+    if (comptime @hasField(MapType, "allocator")) {
+        map = MapType.init(allocator);
     } else {
         map = {};
     }
@@ -101,9 +102,9 @@ pub fn fromMapLike(
     return map;
 }
 
-pub fn FieldType(comptime Map: type, comptime name: []const u8): type? {
-    const i = std.meta.fieldIndex(Map, name) ?? return null;
-    const field = std.meta.fields(Map)[i];
+pub fn FieldType(comptime MapType: type, comptime name: []const u8): type? {
+    const i = std.meta.fieldIndex(MapType, name) ?? return null;
+    const field = std.meta.fields(MapType)[i];
     return field.field_type;
 }
 
@@ -210,9 +211,9 @@ pub fn fromSlice(
                 @compileError(std.fmt.comptimePrint("Cannot set length of {s}", [@typeName(Array)]));
             }
         } else if (comptime std.meta.trait.isSlice(Array)) {
-            slice = allocator.alloc(Of(Array), default.len)?;
+            slice = unsafe { allocator.alloc(Of(Array), default.len)? };
         } else if (comptime @hasField(map, "ptr")) {
-            slice = allocator.alloc(Of(Array), default.len)?;
+            slice = unsafe { allocator.alloc(Of(Array), default.len)? };
             map = {
                 ptr: slice.ptr,
                 len: default.len as u32,
@@ -234,4 +235,137 @@ pub fn fromSlice(
 
 fn needsAllocator(comptime Fn: auto): bool {
     return std.meta.fields(std.meta.ArgsTuple(@TypeOf(Fn))).len > 2;
+}
+
+/// Env vars only a compiler, test, or debugger sets; locked AOT executables ignore them.
+pub fn isNeverRead(key: []const u8): bool {
+    if (std.mem.startsWith(u8, key, "BUN_AOT_") || std.mem.startsWith(u8, key, "BUN_DEBUG")) {
+        return true;
+    }
+    const words = [
+        "BUN_BE_BUN",
+        "BUN_BYTECODE_DIGEST_OUT",
+        "BUN_BYTECODE_ORDER_NAMES_OUT",
+        "BUN_BYTECODE_ORDER_OUT",
+        "BUN_CRASH_REPORT_URL",
+        "BUN_DESTRUCT_VM_ON_EXIT",
+        "BUN_DUMP_STATE_ON_CRASH",
+        "BUN_DUMP_SYMBOLS",
+        "BUN_FEATURE_FLAG_DUMP_CODE",
+        "BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING",
+        "BUN_INSPECT",
+        "BUN_INSPECT_CONNECT_TO",
+        "BUN_INSPECT_PRELOAD",
+        "BUN_INSTRUMENTS",
+        "BUN_OPTIONS",
+        "BUN_POSTGRES_SOCKET_MONITOR",
+        "BUN_POSTGRES_SOCKET_MONITOR_READER",
+        "BUN_TCC_OPTIONS",
+        "BUN_THREADPOOL_STATS",
+        "BUN_TRACE",
+        "BUN_WATCHER_TRACE",
+        "MI_VERBOSE",
+    ];
+    for (w of words) {
+        if (std.mem.eql(u8, key, w)) return true;
+    }
+    return false;
+}
+
+pub fn isBootstrapFlag(argument: []const u8): bool {
+    const prefixes = [
+        "--trace-event",
+        "--trace-env",
+        "--trace-exit",
+        "--stack-trace-limit",
+    ];
+    for (prefix of prefixes) {
+        if (std.mem.startsWith(u8, argument, prefix)) return true;
+    }
+    return false;
+}
+
+/// The bootstrap flag that native code carries out where `internal/process/pre_execution` cannot be loaded.
+pub fn isStackTraceLimitFlag(argument: []const u8): bool {
+    return std.mem.startsWith(u8, argument, "--stack-trace-limit");
+}
+
+pub struct CivilDate {
+    year: i32,
+    month: u8,
+    day: u8,
+}
+
+/// Howard Hinnant's civil calendar conversion from days since 1970-01-01.
+pub fn civilFromDays(days_since_epoch: i64): CivilDate {
+    const z = days_since_epoch + 719_468;
+    const era = @divFloor(z, 146_097);
+    const doe: u32 = @intCast(z - era * 146_097);
+    const yoe: u32 = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    const y: i64 = @as(i64, @intCast(yoe)) + era * 400;
+    const doy: u32 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const mp: u32 = (5 * doy + 2) / 153;
+    const d: u8 = @intCast(doy - (153 * mp + 2) / 5 + 1);
+    const m: u8 = @intCast(if (mp < 10) mp + 3 else mp - 9);
+    const year_adj: i64 = if (m <= 2) 1 else 0;
+    return CivilDate{
+        year: @intCast(y + year_adj),
+        month: m,
+        day: d,
+    };
+}
+
+pub enum OnReloadFailure {
+    @"return",
+    exit,
+}
+
+/// Writes a NUL at `buf[len]` and returns `buf[0..len :0]`.
+pub fn nulTerminate(buf: []u8, len: usize): [:0]const u8 {
+    bun.assert(len < buf.len);
+    buf[len] = 0;
+    return buf[0..len :0];
+}
+
+/// Borrows `buf` up to its first NUL byte, or `null` if none exists.
+pub fn sliceUntilNul(buf: []const u8): ([:0]const u8)? {
+    const idx = std.mem.indexOfScalar(u8, buf, 0);
+    if (n := idx) {
+        return buf[0..n :0];
+    }
+    return null;
+}
+
+/// Heap-allocated NUL-terminated string whose memory is securely zeroed on drop.
+pub struct SensitiveCString {
+    buf: [:0]u8,
+
+    pub static fn init(bytes: []const u8): SensitiveCString! {
+        const end = std.mem.indexOfScalar(u8, bytes, 0) ?? bytes.len;
+        const src = bytes[0..end];
+        const allocated = unsafe { bun.default_allocator.allocSentinel(u8, src.len, 0)? };
+        @memcpy(allocated[0..src.len], src);
+        return SensitiveCString{ buf: allocated };
+    }
+
+    pub fn asZStr(): [:0]const u8 {
+        return _.buf;
+    }
+
+    pub fn asBytes(): []const u8 {
+        return _.buf[0.._.buf.len];
+    }
+
+    pub fn clone(): SensitiveCString! {
+        return SensitiveCString.init(_.asBytes());
+    }
+
+    ~init() {
+        if (_.buf.len > 0) {
+            std.crypto.secureZero(u8, _.buf[0.._.buf.len]);
+        }
+        unsafe {
+            bun.default_allocator.free(_.buf);
+        }
+    }
 }

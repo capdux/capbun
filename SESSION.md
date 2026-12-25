@@ -2059,7 +2059,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `7,163 RS -> 5,633 CP (0.786x)`；累计 **811/811 文件**全绿（已推送 `f6991ec8a6a`）！
 - **[2026-12-26 03:32] Phase 2 Batch 82（10 个 Layer 1 修改文件 `M`，**一次性 100% 闭合 `src/sha_hmac/`、`src/options_types/`、`src/sys/` 3 个目录**，累计 **821 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/sha_hmac/sha.cp`、`src/options_types/schema.cp` 与 `src/sys/{Error,PosixStat,copy_file,dir,fd,tmp,walker_skippable,windows/env}.cp` 共 10 个修改文件（7 `standalone` + 3 `decouple`），吸收 `NewEVP` RAII、`Loader`/`JsxOrigin`/`AllowedHosts`/`TransformOptions` 新字段、`Dir`/`UnlinkOnDrop`/`DeleteTreeOnDrop` RAII Guard、`jsErrno()`、`PosixStat.zero` 与 Windows CRT stdio 防误关，清零全部 `raw_alloc`/`E0133`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,953 RS -> 4,714 CP (1.596x)`；累计 **821/821 文件**全绿（Phase 2 已推进 60/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,953 RS -> 4,714 CP (1.596x)`；累计 **821/821 文件**全绿（已推送 `cb158a1257a`）！
+- **[2026-12-26 03:36] Phase 2 Batch 83（11 个 Layer 0-1 修改文件 `M`，**100% 闭合 `src/threading/`、`src/bun_core/` 及整个 Layer 0–1 全部 71 项**！累计 **832 文件**）里程碑完成与提交**：
+  - 子智能体并行同步 `src/threading/{Condition,Futex,Mutex,ThreadPool,WaitGroup,guarded,unbounded_queue,work_pool}.cp`（8）与 `src/bun_core/{fmt,output,util}.cp`（3）共 11 个修改文件（10 `standalone` + 1 `decouple`），吸收 `Condition.notifyMany`/`MutexGuard`/`Pending`/`ThreadPool` 栈与限流、`URLFormatter.writeSocketPath`/`NodeNumber`/`Synchronized` RAII、`SensitiveCString` 安全清零与 `CivilDate`，并清零全部历史 `raw_alloc`/`ArrayListUnmanaged`。
+  - 独立复核 11/11 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `15,911 RS -> 6,475 CP (0.407x)`；**Layer 0–1 (71/71) 100.0% 闭合**，累计 **832/832 文件**全绿（Phase 2 已推进 71/683，3 路已全面转入 Layer 2）！
 
 
 

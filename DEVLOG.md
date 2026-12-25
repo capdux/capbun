@@ -2578,6 +2578,8 @@
 - 完成 `ptr/weak_ptr`（饱和计数防 UAF）、`sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}`（SWAR 尾扫描、`findLineWithHint`、`fromBlob`/`fromInternal` 与去 `ArrayListUnmanaged`）、`s3_signing/{credentials,error}`（`EndpointHasNoHost`/`containsNewlineOrNul` 与清零 24 处 `raw_alloc`）与 `semver/{SemverQuery,Version}`（`VersionValidity.overflow`/`GroupFlags.skipped`），10/10 全绿，累计 **811/811**（Phase 2 50/683）！
 ## [2026-12-26] Phase 2 Batch 82（10 个 Layer 1 修改文件 `M`，**闭合 `sha_hmac`/`options_types`/`sys` 3 目录**，累计 **821 文件**！）纪要
 - 完成 `sha_hmac/sha`（`NewEVP` `~init()`）、`options_types/schema`（`Loader`/`JsxOrigin`/`AllowedHosts`/`TransformOptions` 新选项）与 `sys/{Error,PosixStat,copy_file,dir,fd,tmp,walker_skippable,windows/env}`（`Dir`/`UnlinkOnDrop`/`DeleteTreeOnDrop` RAII、`jsErrno()`、`PosixStat.zero`、Windows CRT stdio 防误关），10/10 全绿，累计 **821/821**（Phase 2 60/683，已正式切入 Layer 2）！
+## [2026-12-26] Phase 2 Batch 83（11 个 Layer 0-1 修改文件 `M`，**100% 闭合 Layer 0–1 全部 71 项**！累计 **832 文件**）纪要
+- 完成 `threading/{Condition,Futex,Mutex,ThreadPool,WaitGroup,guarded,unbounded_queue,work_pool}`（`notifyMany` 防唤醒丢失、`MutexGuard`/`Pending` RAII、`unlockRaw`/`wakeRaw`、`ThreadPool` 18MB Windows 栈与限流）与 `bun_core/{fmt,output,util}`（`writeSocketPath`/`NodeNumber`/`Synchronized` RAII、`SensitiveCString` 安全清零），11/11 全绿，**Layer 0–1 (71/71) 100% 闭合**，3 路全面切入 Layer 2！
 
 
 

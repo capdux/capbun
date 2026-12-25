@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/fmt.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -231,6 +232,18 @@ pub fn redactedNpmUrl(str: string): RedactedNpmUrlFormatter {
     };
 }
 
+struct DefaultAllocSliceGuard {
+    slice: string;
+
+    ~init() {
+        if (_.slice.len > 0) {
+            unsafe {
+                bun.default_allocator.free(_.slice);
+            }
+        }
+    }
+}
+
 pub fn Redacted(comptime T: type): type {
     return struct {
         value: T;
@@ -241,7 +254,7 @@ pub fn Redacted(comptime T: type): type {
                 _.value
             else
                 std.fmt.allocPrint(bun.default_allocator, "{f}", [_.value]) catch return error.WriteFailed;
-            defer if (comptime !is_str) bun.default_allocator.free(text);
+            const _guard = DefaultAllocSliceGuard{ slice: if (comptime is_str) "" else text };
 
             if (strings.indexOf(text, "://") == null) {
                 writer.writeAll(text)?;
@@ -263,7 +276,7 @@ pub fn ForTerminal(comptime T: type): type {
 
         pub fn format(writer: *std.Io.Writer): void ! std.Io.Writer.Error {
             const text = std.fmt.allocPrint(bun.default_allocator, "{f}", [redacted(_.value)]) catch return error.WriteFailed;
-            defer bun.default_allocator.free(text);
+            const _guard = DefaultAllocSliceGuard{ slice: text };
             formatEscapedControlChars(text, false, writer)?;
         }
     };
@@ -458,30 +471,30 @@ fn formatEscapedControlChars(s: string, keep_line_breaks: bool, writer: *std.Io.
 }
 
 pub fn substituteNamed(allocator: std.mem.Allocator, template: string, args: []const [2]string): ![]u8 {
-    let out = try std.ArrayListUnmanaged(u8).initCapacity(allocator, template.len);
-    errdefer out.deinit(allocator);
+    let out = try std.array_list.Managed(u8).initCapacity(allocator, template.len);
+    errdefer out.deinit();
     let remaining: string = template;
     while (start := strings.indexOf(remaining, "{[")) {
-        try out.appendSlice(allocator, remaining[0..start]);
+        try out.appendSlice(remaining[0..start]);
         const after = remaining[start + 2 ..];
         let matched = false;
         for (pair of args) {
             const name = pair[0];
             const value = pair[1];
             if (strings.startsWith(after, name) && strings.startsWith(after[name.len..], "]s}")) {
-                try out.appendSlice(allocator, value);
+                try out.appendSlice(value);
                 remaining = after[name.len + 3 ..];
                 matched = true;
                 break;
             }
         }
         if (!matched) {
-            try out.appendSlice(allocator, "{[");
+            try out.appendSlice("{[");
             remaining = after;
         }
     }
-    try out.appendSlice(allocator, remaining);
-    return out.toOwnedSlice(allocator);
+    try out.appendSlice(remaining);
+    return out.toOwnedSlice();
 }
 
 type SharedTempBuffer = [32768]u8;
@@ -509,7 +522,7 @@ fn getSharedBuffer(): []u8 {
     if (existing := shared_temp_buffer_ptr) {
         return std.mem.asBytes(existing);
     }
-    const created = bun.default_allocator.create(SharedTempBuffer) catch unreachable;
+    const created = unsafe { bun.default_allocator.create(SharedTempBuffer) catch unreachable };
     shared_temp_buffer_ptr = created;
     return std.mem.asBytes(created);
 }
@@ -722,6 +735,28 @@ pub fn formatLatin1(slice_: string, writer: *std.Io.Writer): ! {
     }
 }
 
+enum UrlPart {
+    path,
+    host,
+}
+
+/// Percent-encodes `%` and every byte the URL parser rejects, strips, encodes or reads as a delimiter.
+fn writeSocketPath(writer: *std.Io.Writer, bytes: string, part: UrlPart): ! {
+    for (b of bytes) {
+        const encode = switch (b) {
+            0..=' ', 0x7F..=0xFF, '#', '%', '<', '>', '?', '^' => true,
+            '/', ':', '@', '[', '\\', ']', '|' => part == .host,
+            '"', '`', '{', '}' => part == .path,
+            else => false,
+        };
+        if (encode) {
+            writer.print("%{X:0>2}", [b])?;
+        } else {
+            writer.writeByte(b)?;
+        }
+    }
+}
+
 enum URLProto {
     http,
     https,
@@ -737,15 +772,26 @@ pub struct URLFormatter {
     const Proto = URLProto;
 
     pub fn format(writer: *std.Io.Writer): ! {
-        writer.print("{s}://", [switch (_.proto) {
-            .http => "http",
-            .https => "https",
-            .unix => "unix",
-            .abstract => "abstract",
-        }])?;
+        if (_.proto == .unix) {
+            writer.writeAll("unix://")?;
+            const sock_path = _.hostname ?? "localhost";
+            const host_len = strings.indexOfChar(sock_path, '/') ?? sock_path.len;
+            writeSocketPath(writer, sock_path[0..host_len], .host)?;
+            writeSocketPath(writer, sock_path[host_len..], .path)?;
+            return;
+        }
+        if (_.proto == .abstract) {
+            writer.writeAll("abstract://")?;
+            const sock_name = _.hostname ?? "localhost";
+            writeSocketPath(writer, sock_name, .host)?;
+            writer.writeAll("/")?;
+            return;
+        }
+
+        writer.writeAll(if (_.proto == .https) "https://" else "http://")?;
 
         if (hostname := _.hostname) {
-            const needs_brackets = hostname[0] != '[' && strings.isIPV6Address(hostname);
+            const needs_brackets = hostname.len > 0 && hostname[0] != '[' && strings.isIPV6Address(hostname);
             if (needs_brackets) {
                 writer.print("[{s}]", [hostname])?;
             } else {
@@ -755,17 +801,14 @@ pub struct URLFormatter {
             writer.writeAll("localhost")?;
         }
 
-        if (_.proto == .unix) {
-            return;
+        const default_port: u16 = if (_.proto == .https) 443 else 80;
+        if (p := _.port) {
+            if (p != default_port) {
+                writer.print(":{d}/", [p])?;
+                return;
+            }
         }
-
-        const is_port_optional = _.port == null || (_.proto == .https && _.port == 443) ||
-            (_.proto == .http && _.port == 80);
-        if (is_port_optional) {
-            writer.writeAll("/")?;
-        } else {
-            writer.print(":{d}/", [_.port.?])?;
-        }
+        writer.writeAll("/")?;
     }
 }
 
@@ -773,6 +816,7 @@ pub struct HostFormatter {
     host: string;
     port: u16? = null;
     is_https: bool = false;
+    default_port: u16? = null;
 
     pub fn format(writer: *std.Io.Writer): ! {
         let has_port = false;
@@ -788,11 +832,12 @@ pub struct HostFormatter {
 
         writer.writeAll(_.host)?;
 
-        const is_port_optional = _.port == null || (_.is_https && _.port == 443) ||
-            (!_.is_https && _.port == 80);
-        if (!is_port_optional) {
-            writer.print(":{d}", [_.port.?])?;
-            return;
+        const def_port: u16 = _.default_port ?? (if (_.is_https) @as(u16, 443) else @as(u16, 80));
+        if (p := _.port) {
+            if (p != def_port) {
+                writer.print(":{d}", [p])?;
+                return;
+            }
         }
     }
 }
@@ -1875,9 +1920,11 @@ fn TrimmedPrecisionFormatter(comptime precision: usize): type {
         precision: usize;
 
         pub fn format(writer: *std.Io.Writer): ! {
-            const whole = @trunc(_.num);
+            const scale = std.math.pow(f64, 10.0, @as(f64, @floatFromInt(precision)));
+            const num = @round(_.num * scale) / scale;
+            const whole = @trunc(num);
             writer.print("{d}", [whole])?;
-            const rem = _.num - whole;
+            const rem = num - whole;
             if (rem != 0) {
                 const buf_len = 2 + precision;
                 let buf: [buf_len]u8 = undefined;
@@ -2180,4 +2227,63 @@ fn truncatedHash32WithWidthImpl(data: TruncatedHash32WithWidthData, writer: *std
         out_bytes[12] = chars[@as(usize, (extra >> 20) & 31)];
     }
     writer.writeAll(out_bytes[0..clamped_width])?;
+}
+
+fn hexNibble(c: u8): u8? {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return null;
+}
+
+pub fn hexPairValue(hi: u8, lo: u8): u8? {
+    const h = hexNibble(hi) ?? return null;
+    const l = hexNibble(lo) ?? return null;
+    return (h << 4) | l;
+}
+
+/// Pairwise hex-decode of exactly 16 chars into native-endian u64.
+pub fn parseHexToU64(slice: string): u64? {
+    if (slice.len != 16) return null;
+    let bytes: [8]u8 = undefined;
+    for (i of 0..8) {
+        bytes[i] = hexPairValue(slice[i * 2], slice[i * 2 + 1]) ?? return null;
+    }
+    return @bitCast(bytes);
+}
+
+/// A number as Node's `ERR_OUT_OF_RANGE` prints it: `-0`, and integers beyond 2**32 with `_` separators.
+pub struct NodeNumber {
+    value: f64;
+
+    pub fn format(writer: *std.Io.Writer): ! {
+        const number = _.value;
+        if (number == 0.0 && std.math.signbit(number)) {
+            writer.writeAll("-0")?;
+            return;
+        }
+        let buf: [64]u8 = undefined;
+        const digits = std.fmt.bufPrint(&buf, "{d}", [number]) catch {
+            writer.print("{d}", [number])?;
+            return;
+        };
+        const is_neg = number < 0.0;
+        const sign: usize = if (is_neg) 1 else 0;
+        const is_large = std.math.isFinite(number) && @trunc(number) == number && @abs(number) > 4294967296.0 && strings.indexOfChar(digits, '.') == null && strings.indexOfChar(digits, 'e') == null;
+        if (!is_large || digits.len <= sign + 3) {
+            writer.writeAll(digits)?;
+            return;
+        }
+        const ungrouped = sign + (digits.len - sign - 1) % 3 + 1;
+        writer.writeAll(digits[0..ungrouped])?;
+        let pos = ungrouped;
+        while (pos + 3 <= digits.len) : (pos += 3) {
+            writer.writeByte('_')?;
+            writer.writeAll(digits[pos .. pos + 3])?;
+        }
+    }
+}
+
+pub fn nodeNumber(value: f64): NodeNumber {
+    return NodeNumber{ value: value };
 }

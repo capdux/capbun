@@ -1,4 +1,4 @@
-// WorkPool global thread pool manager in CP
+// Source: bun-v1.5.0 src/threading/work_pool.rs | Eco: standalone
 import bun from "bun";
 const ThreadPool = bun.ThreadPool;
 
@@ -26,7 +26,7 @@ pub fn GoTask(comptime Context: type, comptime function: fn (Context) void): typ
         static fn callback(task: *Task) {
             const this_task: *@This() = @fieldParentPtr("task", task);
             function(this_task.context);
-            this_task.allocator.destroy(this_task);
+            unsafe { this_task.allocator.destroy(this_task); }
         }
     };
 }
@@ -46,13 +46,17 @@ pub struct WorkPool {
     }
 
     static fn go(allocator: std.mem.Allocator, comptime Context: type, context: Context, comptime function: fn (Context) void)! {
+        return goIn(get(), allocator, Context, context, function);
+    }
+
+    static fn goIn(target_pool: *ThreadPool, allocator: std.mem.Allocator, comptime Context: type, context: Context, comptime function: fn (Context) void)! {
         const TaskType = GoTask(Context, function);
-        const task_ = allocator.create(TaskType)?;
+        const task_ = unsafe { allocator.create(TaskType)? };
         task_.* = TaskType{
             task: Task{ callback: TaskType.callback },
             context: context,
             allocator: allocator,
         };
-        schedule(&task_.task);
+        target_pool.schedule(ThreadPool.Batch.from(&task_.task));
     }
 }

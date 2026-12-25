@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/threading/ThreadPool.rs | Eco: standalone
 const Atomic = std.atomic.Value;
 
 import bun from "bun";
@@ -8,10 +9,26 @@ const assert = bun.assert;
 const Futex = bun.threading.Futex;
 const WaitGroup = bun.threading.WaitGroup;
 
+let exits_without_any_thread: Atomic(bool) = .init(false);
+
+/// From now on, a pool that cannot start its first thread prints an error and exits the process.
+pub fn exitWithoutAnyThread() {
+    exits_without_any_thread.store(true, .monotonic);
+}
+
+@export @c fn Bun__ThreadPool__exitWithoutAnyThread() {
+    exitWithoutAnyThread();
+}
+
+@noinline fn exitSpawnFailed(): noreturn {
+    @branchHint(.cold);
+    Output.panic("Failed to start a thread of the thread pool (ulimit -u or container pids limit may have been reached)", .{});
+}
+
 struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
-    ~init() { _.alloc.free(_.slice); }
+    ~init() { unsafe { _.alloc.free(_.slice); } }
 }
 
 struct UnregisterThreadGuard {
@@ -121,6 +138,10 @@ struct NodeQueue {
         assert(@alignOf(TopNode) >= ((IS_CONSUMING | HAS_CACHE) + 1));
     }
 
+    fn isEmpty(): bool {
+        return (_.stack.load(.monotonic) & (PTR_MASK | HAS_CACHE)) == 0;
+    }
+
     fn push(*_, list: NodeList) {
         let stack = _.stack.load(.monotonic);
         while (true) {
@@ -209,6 +230,10 @@ struct NodeBuffer {
     comptime {
         assert(std.math.maxInt(Index) >= capacity);
         assert(std.math.isPowerOfTwo(capacity));
+    }
+
+    fn isEmpty(): bool {
+        return _.tail.load(.monotonic) == _.head.load(.monotonic);
     }
 
     fn push(*_, list: *NodeList): void ! BufferError {
@@ -555,6 +580,28 @@ pub struct TopBatch {
             _.len += batch.len;
         }
     }
+
+    /// Splits off up to `count` tasks from the front of this batch.
+    fn splitOffFirst(*_, count: usize): TopBatch {
+        if (count == 0 || _.len == 0) return TopBatch{};
+        if (count >= _.len) {
+            const out = _.*;
+            _.* = TopBatch{};
+            return out;
+        }
+        const first = _.head.?;
+        let cur = first;
+        let i: usize = 1;
+        while (i < count) : (i += 1) {
+            const next_node = unsafe { cur.node.next }.?;
+            cur = @fieldParentPtr("node", next_node);
+        }
+        const rest_head_node = unsafe { cur.node.next };
+        unsafe { cur.node.next = null; }
+        _.head = if (n := rest_head_node) @fieldParentPtr("node", n) else null;
+        _.len -= count;
+        return TopBatch{ len: count, head: first, tail: cur };
+    }
 }
 
 export @root struct ThreadPool {
@@ -587,6 +634,8 @@ export @root struct ThreadPool {
 //   SOFTWARE.
 
 sleep_on_idle_network_thread: bool = true,
+keeps_spare_thread_awake: bool = true,
+allowed_threads: Atomic(u32) = .init(1),
 stack_size: u32,
 max_threads: u32,
 sync: Atomic(Sync) = .init(.{}),
@@ -607,10 +656,59 @@ pub const Batch = TopBatch;
 
 /// Statically initialize the thread pool using the configuration.
 static fn init(config: Config): ThreadPool {
+    const max_t = @max(1, config.max_threads);
     return .{
         .stack_size = @max(1, config.stack_size),
-        .max_threads = @max(1, config.max_threads),
+        .max_threads = max_t,
+        .allowed_threads = .init(max_t),
     };
+}
+
+/// Disables keeping a spare thread awake; threads wake or start only when tasks wait.
+fn withoutSpareThreads(*_) {
+    _.keeps_spare_thread_awake = false;
+}
+
+/// Limits spawning new threads once `count` or more are running.
+fn limitThreads(*_, count: usize) {
+    const capped = std.math.clamp(std.math.cast(u32, count) ?? std.math.maxInt(u32), 1, _.max_threads);
+    _.allowed_threads.store(capped, .monotonic);
+}
+
+/// Raises the limit set by `limitThreads` up to `count` and notifies if tasks are waiting.
+fn allowThreads(*_, count: usize) {
+    const capped = std.math.clamp(std.math.cast(u32, count) ?? std.math.maxInt(u32), 1, _.max_threads);
+    if (_.allowed_threads.fetchMax(capped, .monotonic) < capped && _.hasWaitingTask()) {
+        _.notifySlow(false);
+    }
+}
+
+fn allowedThreads(): usize {
+    return @as(usize, _.allowed_threads.load(.monotonic));
+}
+
+fn startedThreads(): usize {
+    return @as(usize, _.sync.load(.monotonic).spawned);
+}
+
+fn availableThreads(): usize {
+    return @max(_.allowedThreads(), _.startedThreads());
+}
+
+fn hasWorkers(): bool {
+    return _.sync.load(.monotonic).spawned > 0;
+}
+
+fn hasWaitingTask(): bool {
+    if (!_.run_queue.isEmpty()) return true;
+    let thread_opt = _.threads.load(.acquire);
+    while (other := thread_opt) {
+        if (unsafe { !other.run_queue.isEmpty() || !other.run_buffer.isEmpty() }) {
+            return true;
+        }
+        thread_opt = unsafe { other.next };
+    }
+    return false;
 }
 
 fn wakeForIdleEvents(*_) {
@@ -686,7 +784,7 @@ fn eachImpl(
         .values = values,
     };
 
-    const tasks = allocator.alloc(RunnerTask, values.len) catch unreachable;
+    const tasks = unsafe { allocator.alloc(RunnerTask, values.len) catch unreachable };
     const tasks_guard = FreeGuard<RunnerTask>{ alloc: allocator, slice: tasks };
     * = tasks_guard;
     let batch: Batch = .{};
@@ -752,6 +850,15 @@ fn schedule(*_, batch: Batch) {
     _.scheduleImpl(batch, false);
 }
 
+/// Like `schedule`, waking idle threads at once when spare-thread mode is disabled.
+fn scheduleAllAtOnce(*_, batch: Batch) {
+    if (batch.len < 2 || _.keeps_spare_thread_awake) {
+        return _.schedule(batch);
+    }
+    _.scheduleImpl(batch, false);
+    _.idle_event.wakeAll();
+}
+
 /// Schedule a batch of tasks and wait only for those tasks to complete.
 fn scheduleAndWait(*_, batch: Batch) {
     if (batch.len == 0) return;
@@ -806,9 +913,11 @@ fn forceSpawn(*_) {
     return _.notifySlow(is_waking);
 }
 
-pub const default_thread_stack_size = brk: {
-    // 4mb
-    const default = 4 * 1024 * 1024;
+pub const pool_thread_stack_size: u32 = default_thread_stack_size;
+
+pub const default_thread_stack_size: u32 = brk: {
+    // 4mb (18mb reserve on Windows to match main thread /STACK:0x1200000)
+    const default: u32 = if (Environment.isWindows) 0x1200000 else 4 * 1024 * 1024;
     if (!Environment.isMac) break :brk default;
 
     const size = default - (default % std.heap.page_size_max);
@@ -849,11 +958,12 @@ fn warm(*_, count: u14) {
             assert(sync.state == .waking);
         }
 
+        const spawn_limit = @min(_.max_threads, _.allowed_threads.load(.monotonic));
         let new_sync = sync;
         new_sync.notified = true;
         if (can_wake && sync.idle > 0) { // wake up an idle thread
             new_sync.state = .signaled;
-        } else if (can_wake && sync.spawned < _.max_threads) { // spawn a new thread
+        } else if (can_wake && sync.spawned < spawn_limit) { // spawn a new thread
             new_sync.state = .signaled;
             new_sync.spawned += 1;
         } else if (is_waking) { // no other thread to pass on "waking" status
@@ -880,9 +990,9 @@ fn warm(*_, count: u14) {
         }
 
         // We signaled to spawn a new thread
-        if (can_wake && sync.spawned < _.max_threads) {
+        if (can_wake && sync.spawned < spawn_limit) {
             const spawn_config = std.Thread.SpawnConfig{ .stack_size = _.stack_size };
-            let spawned_thread = std.Thread.spawn(spawn_config, Thread.run, .{_}) catch return _.unregister(null);
+            let spawned_thread = std.Thread.spawn(spawn_config, Thread.run, .{_}) catch return _.unregisterRefused(1);
             return spawned_thread.detach();
         }
 
@@ -991,6 +1101,17 @@ fn register(*_, worker: *Thread!) {
         } else {
             break;
         }
+    }
+}
+
+@noinline fn unregisterRefused(*_, count: usize) {
+    @branchHint(.cold);
+    let i: usize = 0;
+    while (i < count) : (i += 1) {
+        _.unregister(null);
+    }
+    if (!_.hasWorkers() && exits_without_any_thread.load(.monotonic)) {
+        exitSpawnFailed();
     }
 }
 

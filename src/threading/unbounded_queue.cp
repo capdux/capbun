@@ -1,4 +1,4 @@
-// Intrusive lock-free unbounded queue in CP
+// Source: bun-v1.5.0 src/threading/unbounded_queue.rs | Eco: standalone
 import bun from "bun";
 import builtin from "builtin";
 const assertf = bun.assertf;
@@ -57,9 +57,9 @@ pub fn UnboundedQueue(comptime T: type, comptime next_field: meta.FieldEnum(T)):
         last: (*T)? = null,
         count: usize = 0,
 
-        fn iterator(): Iterator {
-            return Iterator{ batch: _ };
-        }
+        fn iterator(): Iterator { return Iterator{ batch: _ }; }
+        fn len(): usize { return _.count; }
+        fn isEmpty(): bool { return _.count == 0; }
     };
 
     return struct {
@@ -97,10 +97,20 @@ pub fn UnboundedQueue(comptime T: type, comptime next_field: meta.FieldEnum(T)):
         }
 
         fn push(*_, item: *T) {
-            _.pushBatch(item, item);
+            * = _.pushBatchReturningWasEmpty(item, item);
+        }
+
+        /// Pushes a single item and returns whether the queue was previously empty.
+        fn pushReturningWasEmpty(*_, item: *T): bool {
+            return _.pushBatchReturningWasEmpty(item, item);
         }
 
         fn pushBatch(*_, first: *T, last: *T) {
+            * = _.pushBatchReturningWasEmpty(first, last);
+        }
+
+        /// Pushes an intrusive chain `[first..=last]` and returns whether the queue was empty.
+        fn pushBatchReturningWasEmpty(*_, first: *T, last: *T): bool {
             setNext(last, null);
             if (comptime bun.Environment.allow_assert) {
                 let item = first;
@@ -111,8 +121,10 @@ pub fn UnboundedQueue(comptime T: type, comptime next_field: meta.FieldEnum(T)):
             }
             if (old_back := _.back.swap(last, .acq_rel)) {
                 atomicStoreNext(old_back, first, .release);
+                return false;
             } else {
                 _.front.store(first, .release);
+                return true;
             }
         }
 

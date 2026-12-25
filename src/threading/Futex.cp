@@ -1,4 +1,4 @@
-// Futex thread synchronization primitive in CP
+// Source: bun-v1.5.0 src/threading/Futex.rs | Eco: standalone
 import builtin from "builtin";
 import { assert, Output } from "bun";
 const atomic = std.atomic;
@@ -39,6 +39,14 @@ pub fn waitForever(ptr: *const atomic.Value(u32), expect: u32) {
 
 /// Unblocks at most `max_waiters` callers blocked in a `wait()` call on `ptr`.
 pub fn wake(ptr: *const atomic.Value(u32), max_waiters: u32) {
+    @branchHint(.cold);
+    wakeRaw(ptr, max_waiters);
+}
+
+/// `wake` for a word the woken side may already have freed (`Mutex.unlockRaw`):
+/// backends key on the address and never dereference the word.
+pub fn wakeRaw(ptr: *const atomic.Value(u32)!, max_waiters: u32) {
+    @branchHint(.cold);
     if (max_waiters == 0) {
         return;
     }
@@ -61,7 +69,7 @@ struct UnsupportedImpl {
 
     static fn unsupported(unused: auto): noreturn {
         * = unused;
-        @compileError("Unsupported operating system " ++ @tagName(builtin.target.os.tag));
+        @compileError("Unsupported operating system for Futex");
     }
 }
 
@@ -71,8 +79,8 @@ struct WindowsImpl {
         let timeout_ptr: (*const windows.LARGE_INTEGER)? = null;
 
         if (delay := timeout) {
-            timeout_value = @as(windows.LARGE_INTEGER, @intCast(delay / 100));
-            timeout_value = @as(windows.LARGE_INTEGER, 0) - timeout_value;
+            const ticks: windows.LARGE_INTEGER = @bitCast(delay / 100);
+            timeout_value = -ticks;
             timeout_ptr = &timeout_value;
         }
 

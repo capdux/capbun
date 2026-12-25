@@ -1,12 +1,19 @@
-// WaitGroup synchronization primitive in CP
+// Source: bun-v1.5.0 src/threading/WaitGroup.rs | Eco: standalone
 import bun from "bun";
 
 pub struct MutexUnlockGuard {
     mutex: *bun.threading.Mutex!,
+    ~init() { unsafe { _.mutex.unlock(); } }
+}
 
-    ~init() {
-        unsafe { _.mutex.unlock(); }
+/// RAII handle for a pending task tracked by `WaitGroup`; finishes on drop.
+pub struct Pending {
+    group: *WaitGroup!,
+    static fn init(group: *WaitGroup): Pending {
+        group.addOne();
+        return Pending{ group: unsafe { group } };
     }
+    ~init() { WaitGroup.finishRaw(_.group); }
 }
 
 export @root struct WaitGroup {
@@ -14,60 +21,41 @@ export @root struct WaitGroup {
     mutex: bun.threading.Mutex = .{};
     cond: bun.threading.Condition = .{};
 
-    pub static fn init(): WaitGroup {
-        return .{};
-    }
+    static fn init(): WaitGroup { return .{}; }
+    static fn initWithCount(count: usize): WaitGroup { return .{ .raw_count = .{ .raw = count } }; }
+    fn addUnsynchronized(*_, n: usize) { _.raw_count.raw += n; }
+    fn add(*_, n: usize) { * = _.raw_count.fetchAdd(n, .monotonic); }
+    fn addOne(*_) { _.add(1); }
 
-    pub static fn initWithCount(count: usize): WaitGroup {
-        return .{ .raw_count = .{ .raw = count } };
-    }
+    fn finish(*_) { finishRaw(unsafe { &_ }); }
 
-    pub fn addUnsynchronized(*_, n: usize) {
-        _.raw_count.raw += n;
-    }
-
-    pub fn add(*_, n: usize) {
-        * = _.raw_count.fetchAdd(n, .monotonic);
-    }
-
-    pub fn addOne(*_) {
-        _.add(1);
-    }
-
-    pub fn finish(*_) {
-        // Lock-free fast path while count > 1; only publish raw_count == 0 under
-        // mutex so wait() cannot return and let the caller free WaitGroup before unlock().
-        let c = _.raw_count.load(.monotonic);
+    /// Finishes a task even if `wait()` may free the WaitGroup immediately upon unlock.
+    static fn finishRaw(wg: *WaitGroup!) {
+        let c = unsafe { wg.raw_count.load(.monotonic) };
         while (c > 1) {
-            if (prev := _.raw_count.cmpxchgWeak(c, c - 1, .acq_rel, .monotonic)) {
+            if (prev := unsafe { wg.raw_count.cmpxchgWeak(c, c - 1, .acq_rel, .monotonic) }) {
                 c = prev;
             } else {
                 return;
             }
         }
-
-        _.mutex.lock();
-        const old_count = _.raw_count.fetchSub(1, .acq_rel);
-        bun.assert(old_count >= 1);
-        _.cond.signal();
-        _.mutex.unlock();
+        unsafe {
+            wg.mutex.lock();
+            const old_count = wg.raw_count.fetchSub(1, .acq_rel);
+            bun.assert(old_count >= 1);
+            wg.cond.signal();
+            bun.threading.Mutex.unlockRaw(&wg.mutex);
+        }
     }
 
-    pub fn wait(*_) {
+    fn wait(*_) {
         _.mutex.lock();
         let unlock_guard = MutexUnlockGuard{ mutex: unsafe { &_.mutex } };
-
         while (_.raw_count.load(.acquire) > 0) {
             _.cond.wait(&_.mutex);
         }
     }
 
-    pub fn release(*_) {
-        _.cond.release();
-        _.mutex.release();
-    }
-
-    pub fn deinit(*_) {
-        _.release();
-    }
+    fn release(*_) { _.cond.release(); _.mutex.release(); }
+    fn deinit(*_) { _.release(); }
 }

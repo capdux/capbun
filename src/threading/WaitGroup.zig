@@ -19,6 +19,25 @@ pub fn __cp_deinit(self: *MutexUnlockGuard) void {
     }
 };
 
+pub const Pending = struct {
+    group: *WaitGroup,
+    __cp_dropped: bool = false,
+
+pub fn init(group: *WaitGroup) Pending {
+            _ = group.addOne();
+            return Pending{ .group = (blk_u_0: {
+            break :blk_u_0 group;
+
+}) };
+    }
+
+pub fn __cp_deinit(self: *Pending) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = WaitGroup.finishRaw(self.group);
+    }
+};
+
 pub const WaitGroup = @This();
 
 raw_count: std.atomic.Value(usize) = .{ .raw = 0 },
@@ -46,27 +65,42 @@ pub fn addOne(self: *WaitGroup) void {
 }
 
 pub fn finish(self: *WaitGroup) void {
-        var c = self.raw_count.load(.monotonic);
+        _ = WaitGroup.finishRaw((blk_u_1: {
+        break :blk_u_1 (&self);
+
+}));
+}
+
+pub fn finishRaw(wg: *WaitGroup) void {
+        var c = (blk_u_2: {
+        break :blk_u_2 wg.raw_count.load(.monotonic);
+
+});
         _ = &c;
         while ((c > 1)) {
-            if (self.raw_count.cmpxchgWeak(c, (c - 1), .acq_rel, .monotonic)) |prev| {
+            if ((blk_u_3: {
+            break :blk_u_3 wg.raw_count.cmpxchgWeak(c, (c - 1), .acq_rel, .monotonic);
+
+})) |prev| {
                 _ = &prev;
                 c = prev;
             } else {
                 return;
             }
         }
-        _ = self.mutex.lock();
-        const old_count = self.raw_count.fetchSub(1, .acq_rel);
-        _ = bun.assert((old_count >= 1));
-        _ = self.cond.signal();
-        _ = self.mutex.unlock();
+        {
+            _ = wg.mutex.lock();
+            const old_count = wg.raw_count.fetchSub(1, .acq_rel);
+            _ = bun.assert((old_count >= 1));
+            _ = wg.cond.signal();
+            _ = bun.threading.Mutex.unlockRaw((&wg.mutex));
+        }
 }
 
 pub fn wait(self: *WaitGroup) void {
         _ = self.mutex.lock();
-        var unlock_guard = MutexUnlockGuard{ .mutex = (blk: {
-        break :blk (&self.mutex);
+        var unlock_guard = MutexUnlockGuard{ .mutex = (blk_u_4: {
+        break :blk_u_4 (&self.mutex);
 
 }) };
         _ = &unlock_guard;
