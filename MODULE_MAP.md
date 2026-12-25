@@ -3029,3 +3029,17 @@
 | `src/aot/modules/evicted.cp` | `src/aot/modules/evicted.rs` | 新增 | `decouple` | 1,303 | 1,543 | 1.184x |
 | `src/aot/modules/order.cp` | `src/aot/modules/order.rs` | 新增 | `decouple` | 1,407 | 1,623 | 1.154x |
 | `src/aot/modules/namespace_members.cp` | `src/aot/modules/namespace_members.rs` | 新增 | `decouple` | 1,409 | 1,439 | 1.021x |
+
+### Phase 3 · Batch 169（4 个 `src/aot/modules/` 超大模块 + 6 个 `src/aot/lower/` 起步，累计 1,689 / 1,689，AOT 260 / 479 = 54.3%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/modules/commonjs_exports/summary.cp` | `src/aot/modules/commonjs_exports/summary.rs` | 新增 | `decouple` | 1,441 | 1,690 | 1.173x |
+| `src/aot/modules/imports.cp` | `src/aot/modules/imports.rs` | 新增 | `decouple` | 1,642 | 1,910 | 1.163x |
+| `src/aot/modules/exports.cp` | `src/aot/modules/exports.rs` | 新增 | `decouple` | 1,913 | 2,186 | 1.143x |
+| `src/aot/modules/wrapped.cp` | `src/aot/modules/wrapped.rs` | 新增 | `decouple` | 2,304 | 2,391 | 1.038x |
+| `src/aot/lower/scope/plan/loop_updates.cp` | `src/aot/lower/scope/plan/loop_updates.rs` | 新增 | `decouple` | 78 | 89 | 1.141x |
+| `src/aot/lower/typescript/aliases.cp` | `src/aot/lower/typescript/aliases.rs` | 新增 | `decouple` | 81 | 86 | 1.062x |
+| `src/aot/lower/operator/delete.cp` | `src/aot/lower/operator/delete.rs` | 新增 | `decouple` | 85 | 80 | 0.941x |
+| `src/aot/lower/scope/called_declarations.cp` | `src/aot/lower/scope/called_declarations.rs` | 新增 | `decouple` | 98 | 110 | 1.122x |
+| `src/aot/lower/module/left_out.cp` | `src/aot/lower/module/left_out.rs` | 新增 | `decouple` | 99 | 113 | 1.141x |
+| `src/aot/lower/expression/global_path.cp` | `src/aot/lower/expression/global_path.rs` | 新增 | `decouple` | 102 | 97 | 0.951x |

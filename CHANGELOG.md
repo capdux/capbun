@@ -3641,3 +3641,5 @@
 - **Phase 3 Batch 167** (`src/aot/modules/` 10 模块，累计 1,669，AOT 过半): 新增 `reexport_paths`, `instances`, `synthetic_exports`, `referents`, `known_members/stored_enums`, `exports/entries`, `commonjs_exports/helper_calls`, `wrapped/browserify`, `exports/commonjs`, `commonjs_exports/facades` 的 `.cp`/`.zig`（RS 5,598L -> CP 6,124L，1.094x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 168** (`src/aot/modules/` 10 个千行级大模块，累计 1,679): 新增 `module_set`, `unloadable`, `graph`, `mod`, `requests`, `wrapped/bootstrap`, `known_members`, `evicted`, `order`, `namespace_members` 的 `.cp`/`.zig`（RS 11,860L -> CP 13,353L，1.126x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 169** (`src/aot/modules/` 4 超大模块 + `src/aot/lower/` 6 模块，累计 1,689): 新增 `modules/commonjs_exports/summary`, `modules/imports`, `modules/exports`, `modules/wrapped` 与 `lower/scope/plan/loop_updates`, `lower/typescript/aliases`, `lower/operator/delete`, `lower/scope/called_declarations`, `lower/module/left_out`, `lower/expression/global_path` 的 `.cp`/`.zig`（RS 7,843L -> CP 8,752L，1.116x，10/10 0 违例 + `ast-check` PASS）。
