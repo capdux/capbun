@@ -2427,6 +2427,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 15（10 文件，`src/trim/` 全树 19/19 闭合，突破 150 文件）纪要
 - **`src/trim/` 全量闭合**：完成错误诊断与拼写建议（`error`）、BCP-47 locale 解析（`locales`）、`TrimPlan`/`TrimTable` 递归装箱 `BoxedTrimPlan` 与级联 RAII 模型（`model`）、11 段裁剪表编解码（`table`）、`CmnD\x01` ICU 数据包墓碑裁剪（`icu_data`）、特征依赖决策与规划引擎（`decide`/`plan`）及二进制补丁/陷阱填充/重定位清理执行器（`apply`）。
 - **`src/http/RequestOwner.cp`**：以 `RequestOwnerVTable` + `RequestOwnerHandle`（`move _` 消费 `onFinish`/`onShutdown`、`take(*_)` 移交、`~init()` 析构）替代 Rust `Unique<dyn RequestOwner>`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 16（10 文件，`http`/`css`/`valkey` 新增全闭合，累计 160 文件）纪要
+- **`src/http/{verbose,RequestTrace}`**：完成 `fetch({ verbose: true })` curl/响应格式化器与跨线程 `RequestTrace`/`EventQueue`（`std.Thread.Mutex` + 环形队列级联 `~init()`）及 HTTP/1.1 vs HTTP/2+ `textOfHead`。
+- **`src/css/`（5/5 新增闭合）**：完成 217 项 CSS 属性表（`property_table`）、长属性集合（`longhands`）、合法注释列表（`comments`）、已知 `@rule` 解析（`known`）及 `@media`/`@layer` 去重与混淆（`mangle`，全链路 `move`+`take`+`~init()`）。
+- **`src/valkey/`（3/3 新增闭合）**：完成发布订阅监听表（`listeners`）、RESP 命令编码与 pipeline 禁用表（`command`）及无 Socket/Timer 耦合的 9 态纯状态机 `Client(P)`（`client`，`OffsetByteBuf`/`ReplyScanner`/`RingDeque(T)` 全 RAII）。
 
 
 

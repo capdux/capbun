@@ -1468,3 +1468,13 @@
 | `src/trim/apply.cp` | `src/trim/apply.rs` | 1.5.0-B15 | 新增 | 0.374x | decouple (去Bun桥接后可进生态) |
 | `src/trim/mod.cp` | `src/trim/lib.rs` | 1.5.0-B15 | 新增 | 1.121x | decouple (去Bun桥接后可进生态) |
 | `src/http/RequestOwner.cp` | `src/http/RequestOwner.rs` | 1.5.0-B15 | 新增 | 1.195x | decouple (去Bun桥接后可进生态) |
+| `src/http/verbose.cp` | `src/http/verbose.rs` | 1.5.0-B16 | 新增 | 1.130x | decouple (去Bun桥接后可进生态) |
+| `src/http/RequestTrace.cp` | `src/http/RequestTrace.rs` | 1.5.0-B16 | 新增 | 1.151x | decouple (去Bun桥接后可进生态) |
+| `src/css/comments.cp` | `src/css/comments.rs` | 1.5.0-B16 | 新增 | 1.153x | decouple (去Bun桥接后可进生态) |
+| `src/css/properties/longhands.cp` | `src/css/properties/longhands.rs` | 1.5.0-B16 | 新增 | 1.109x | decouple (去Bun桥接后可进生态) |
+| `src/css/properties/property_table.cp` | `src/css/properties/property_table.rs` | 1.5.0-B16 | 新增 | 0.912x | decouple (去Bun桥接后可进生态) |
+| `src/css/rules/known.cp` | `src/css/rules/known.rs` | 1.5.0-B16 | 新增 | 1.156x | decouple (去Bun桥接后可进生态) |
+| `src/css/rules/mangle.cp` | `src/css/rules/mangle.rs` | 1.5.0-B16 | 新增 | 1.212x | decouple (去Bun桥接后可进生态) |
+| `src/valkey/listeners.cp` | `src/valkey/listeners.rs` | 1.5.0-B16 | 新增 | 1.149x | decouple (去Bun桥接后可进生态) |
+| `src/valkey/command.cp` | `src/valkey/command.rs` | 1.5.0-B16 | 新增 | 1.160x | decouple (去Bun桥接后可进生态) |
+| `src/valkey/client.cp` | `src/valkey/client.rs` | 1.5.0-B16 | 新增 | 1.165x | decouple (去Bun桥接后可进生态) |

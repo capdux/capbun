@@ -3171,6 +3171,11 @@
 - 新增 `src/trim/{error,locales,model,table,icu_data,plan,decide,apply,mod}.{cp,zig}`（9 文件，RS 6,491 → CP 6,021, 0.928x；`apply.cp` 生产代码 601/568 = 1.058x，原 `.rs` 另含 1,040 行 `#[cfg(test)]`）。
 - 新增 `src/http/RequestOwner.{cp,zig}`（RS 41 → CP 49, 1.195x）。
 - 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`，闭合 `src/trim/` 全树 19/19 生产文件。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 16（10 文件，1.106x，`--strict-raii` 全绿，`http`/`css`/`valkey` 新增闭合，累计 160 文件）
+- 新增 `src/http/{verbose,RequestTrace}.{cp,zig}`（2 文件，RS 545 → CP 624, 1.145x，闭合 `src/http/` 全部新增）。
+- 新增 `src/css/{comments,properties/{longhands,property_table},rules/{known,mangle}}.{cp,zig}`（5 文件，RS 1,257 → CP 1,283, 1.021x，闭合 `src/css/` 全部新增）。
+- 新增 `src/valkey/{listeners,command,client}.{cp,zig}`（3 文件，RS 1,517 → CP 1,765, 1.163x，闭合 `src/valkey/` 全部新增）。
+- 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

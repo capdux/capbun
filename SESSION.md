@@ -1842,6 +1842,9 @@
 - **[2026-12-25 18:13] Bun 1.5.0 自底向上 Layer 1 Batch 15（10 文件，闭合 `src/trim/` 全树 19/19，突破 150 文件大关！）里程碑完成与提交**：
   - 三线并行完成 `src/trim/{error,locales,model,table,icu_data,plan,decide,apply,mod}.cp`（9 文件）与 `src/http/RequestOwner.cp`（1 文件）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `6,532 RS -> 6,070 CP (0.929x)`；9/10 严格落入 `[0.80x, 1.20x]`（`0.823x~1.195x`），`trim/apply.cp` (`0.374x`, 生产比 `1.058x`) 系原 `.rs` 含 1,040 行 `#[cfg(test)]`（已详述）；累计 **150/150 文件**全绿。
+- **[2026-12-25 18:22] Bun 1.5.0 自底向上 Layer 2 Batch 16（10 文件，闭合 `http` / `css` / `valkey` 全部新增模块，累计 160 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/http/{verbose,RequestTrace}.cp`（2 文件）、`src/css/{comments,properties/{longhands,property_table},rules/{known,mangle}}.cp`（5 文件）与 `src/valkey/{listeners,command,client}.cp`（3 文件）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,319 RS -> 3,672 CP (1.106x)`；9/10 严格落入 `[0.80x, 1.20x]`（`0.912x~1.165x`），`css/rules/mangle.cp` (`1.212x`, +3 行) 因内联 3 个带 `~init()` 的 RAII 容器（已详述）；累计 **160/160 文件**全绿。
 
 
 
