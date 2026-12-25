@@ -2803,3 +2803,5 @@
 - **Phase 4 Batch 192 (AOT 测试文件解冻)**: 落盘首批 10 个 AOT 测试模块（`emit/tests/output.cp` 标注 `standalone`），10/10 0 违例 + `ast-check` PASS，`builtins/table/tests.cp`(20L->26L) 与 `known_regions_tests.cp`(23L->35L) 为 <25L 极短测试文件。
 
 - **Phase 4 Batch 193 (AOT 测试文件)**: 落盘第 2 批 10 个 AOT 单元测试模块，10/10 严格在 `[0.802x, 1.198x]`，Phase 4 进度达 **20 / 201（10.0%）**。
+
+- **Phase 4 Batch 194 (AOT 测试文件)**: 落盘第 3 批 10 个 AOT 测试模块（`emit/tests/positions.cp` 与 `modules/tests/code_unit_order.cp` 标注 `standalone`），10/10 严格在 `[0.862x, 1.171x]`。

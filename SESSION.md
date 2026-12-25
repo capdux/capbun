@@ -2322,3 +2322,5 @@
 - **[Phase 4 · Batch 192]** 验收并提交 Phase 4 AOT 测试文件首批 10 个轻量测试模块（RS 441L -> CP 472L，1.070x；0 静态违例 + `ast-check` 0 报错；仅 2 个 <25L 极短文件因 `// Source` 头部与显式 `import`/类型声明略超 1.2x），同时补派 `Phase4 AotTest4 Migrator`；累计 **1,918 / 1,918 PASS**（Phase 4 AOT 测试 **10 / 201 = 5.0%**）。
 
 - **[Phase 4 · Batch 193]** 验收并提交 Phase 4 AOT 测试文件第 2 批 10 个模块（RS 841L -> CP 838L，0.996x，10/10 全部在 `[0.802x, 1.198x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,928 / 1,928 PASS**（Phase 4 AOT 测试 **20 / 201 = 10.0%**）。
+
+- **[Phase 4 · Batch 194]** 验收并提交 Phase 4 AOT 测试文件第 3 批 10 个模块（RS 1,020L -> CP 1,087L，1.066x，10/10 全部在 `[0.862x, 1.171x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase4 AotTest5 Migrator`；累计 **1,938 / 1,938 PASS**（Phase 4 AOT 测试 **30 / 201 = 14.9%**）。
