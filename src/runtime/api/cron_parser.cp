@@ -99,88 +99,73 @@ pub struct CronExpression {
         return _.nextInZone(globalObject, from_ms, LocalZone{});
     }
 
+    fn matchesDay(dt: jsc.JSGlobalObject.GregorianDateTime): bool {
+        const day_ok = bitSet(u32, _.days, @intCast(dt.day));
+        const weekday_ok = bitSet(u8, _.weekdays, @intCast(dt.weekday));
+        return if (!_.days_is_wildcard && !_.weekdays_is_wildcard)
+            day_ok || weekday_ok
+        else
+            day_ok && weekday_ok;
+    }
+
+    fn matchesDateTime(dt: jsc.JSGlobalObject.GregorianDateTime): bool {
+        return bitSet(u64, _.minutes, @intCast(dt.minute)) &&
+            bitSet(u32, _.hours, @intCast(dt.hour)) &&
+            bitSet(u16, _.months, @intCast(dt.month)) &&
+            _.matchesDay(dt);
+    }
+
+    fn resolveMatch(globalObject: *jsc.JSGlobalObject, zone: auto, at: jsc.JSGlobalObject.GregorianDateTime, from_ms: f64, from_dt: jsc.JSGlobalObject.GregorianDateTime): bun.JSError!f64? {
+        const result = zone.dateTimeToMS(globalObject, at.year, at.month, at.day, at.hour, at.minute, 0, 0)?;
+        if (std.math.isNan(result)) return null;
+        if (_.minutes == all_minutes || _.hours == all_hours) {
+            const wall_from = globalObject.gregorianDateTimeToMSUTC(from_dt.year, from_dt.month, from_dt.day, from_dt.hour, from_dt.minute, 0, 0)?;
+            const wall_at = globalObject.gregorianDateTimeToMSUTC(at.year, at.month, at.day, at.hour, at.minute, 0, 0)?;
+            if (result <= from_ms || result - from_ms > wall_at - wall_from) {
+                let probe = (@floor(from_ms / 60000.0) + 1.0) * 60000.0;
+                let cap = from_ms + 121.0 * 60000.0;
+                if (result > from_ms) cap = @min(cap, result);
+                while (probe < cap) {
+                    if (_.matchesDateTime(zone.msToDateTime(globalObject, probe))) return probe;
+                    probe += 60000.0;
+                }
+            }
+        }
+        return if (result > from_ms) result else null;
+    }
+
     fn nextInZone(globalObject: *jsc.JSGlobalObject, from_ms: f64, zone: auto): bun.JSError!f64? {
         const MAX_ECMASCRIPT_TIME: f64 = 8.64e15;
         if (std.math.isNan(from_ms) || @abs(from_ms) > MAX_ECMASCRIPT_TIME) return null;
 
-        const prev_dt = zone.msToDateTime(globalObject, from_ms);
-        const start_year = prev_dt.year;
-        let cur_ms: f64 = (@floor(from_ms / 60000.0) + 1.0) * 60000.0;
-        if (cur_ms > MAX_ECMASCRIPT_TIME) return null;
+        const from_dt = zone.msToDateTime(globalObject, from_ms);
+        let at = from_dt;
+        at.minute += 1;
 
-        let dt = zone.msToDateTime(globalObject, cur_ms);
-        if (dt.year == prev_dt.year && dt.month == prev_dt.month && dt.day == prev_dt.day) {
-            const gap_start_min: i32 = prev_dt.hour * 60 + prev_dt.minute + 1;
-            const gap_end_min: i32 = dt.hour * 60 + dt.minute;
-            if (gap_end_min > gap_start_min + 1) {
-                if (gap_ms := _.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms, zone)?) {
-                    return gap_ms;
+        while (at.year - from_dt.year <= 8) {
+            if (at.minute > 59) { at.minute -= 60; at.hour += 1; }
+            if (at.hour > 23) { at.hour -= 24; at.day += 1; }
+            const noon_ms = globalObject.gregorianDateTimeToMSUTC(at.year, at.month, at.day, 12, 0, 0, 0)?;
+            if (std.math.isNan(noon_ms) || noon_ms > MAX_ECMASCRIPT_TIME + 12.0 * 60.0 * 60000.0) return null;
+            const saved_hour = at.hour;
+            const saved_minute = at.minute;
+            at = globalObject.msToGregorianDateTimeUTC(noon_ms);
+            at.hour = saved_hour;
+            at.minute = saved_minute;
+
+            if (!bitSet(u16, _.months, @intCast(at.month))) {
+                at.month += 1; at.day = 1; at.hour = 0; at.minute = 0;
+            } else if (!_.matchesDay(at)) {
+                at.day += 1; at.hour = 0; at.minute = 0;
+            } else if (!bitSet(u32, _.hours, @intCast(at.hour))) {
+                at.hour += 1; at.minute = 0;
+            } else if (bitSet(u64, _.minutes, @intCast(at.minute))) {
+                if (ms := _.resolveMatch(globalObject, zone, at, from_ms, from_dt)?) {
+                    if (ms <= MAX_ECMASCRIPT_TIME) return ms;
                 }
-            }
-        }
-
-        while (dt.year - start_year <= 8) {
-            if (!bitSet(u16, _.months, @intCast(dt.month))) {
-                const next_ms = zone.dateTimeToMS(globalObject, dt.year, dt.month + 1, 1, 0, 0, 0, 0)?;
-                if (std.math.isNan(next_ms) || next_ms > MAX_ECMASCRIPT_TIME) return null;
-                cur_ms = if (next_ms > cur_ms) next_ms else cur_ms + 60000.0;
-                dt = zone.msToDateTime(globalObject, cur_ms);
-                continue;
-            }
-            // POSIX: if both DOM and DOW are restricted (not `*`), either
-            // matching is enough; otherwise the `*` field matches all anyway.
-            const day_ok = bitSet(u32, _.days, @intCast(dt.day));
-            const weekday_ok = bitSet(u8, _.weekdays, @intCast(dt.weekday));
-            const day_match = if (!_.days_is_wildcard && !_.weekdays_is_wildcard)
-                day_ok || weekday_ok
-            else
-                day_ok && weekday_ok;
-            if (!day_match) {
-                const next_ms = zone.dateTimeToMS(globalObject, dt.year, dt.month, dt.day + 1, 0, 0, 0, 0)?;
-                if (std.math.isNan(next_ms) || next_ms > MAX_ECMASCRIPT_TIME) return null;
-                cur_ms = if (next_ms > cur_ms) next_ms else cur_ms + 60000.0;
-                dt = zone.msToDateTime(globalObject, cur_ms);
-                continue;
-            }
-            if (!bitSet(u32, _.hours, @intCast(dt.hour))) {
-                const before_dt = dt;
-                const step_ms = cur_ms + @as(f64, @floatFromInt(60 - dt.minute)) * 60000.0;
-                if (step_ms > MAX_ECMASCRIPT_TIME) return null;
-                cur_ms = step_ms;
-                dt = zone.msToDateTime(globalObject, cur_ms);
-                if (dt.year == before_dt.year && dt.month == before_dt.month && dt.day == before_dt.day) {
-                    const gap_start_min: i32 = before_dt.hour * 60 + 60;
-                    const gap_end_min: i32 = dt.hour * 60 + dt.minute;
-                    if (gap_end_min > gap_start_min) {
-                        if (gap_ms := _.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms, zone)?) {
-                            return gap_ms;
-                        }
-                    }
-                }
-                continue;
-            }
-            if (!bitSet(u64, _.minutes, @intCast(dt.minute))) {
-                cur_ms += 60000.0;
-                if (cur_ms > MAX_ECMASCRIPT_TIME) return null;
-                dt = zone.msToDateTime(globalObject, cur_ms);
-                continue;
-            }
-
-            return cur_ms;
-        }
-        return null;
-    }
-
-    fn firstMatchInGap(globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, start_min: i32, end_min: i32, from_ms: f64, zone: auto): bun.JSError!f64? {
-        let total_min = start_min;
-        while (total_min < end_min) : (total_min += 1) {
-            const h = @divTrunc(total_min, 60);
-            const m = @rem(total_min, 60);
-            if (h >= 0 && h < 24 && bitSet(u32, _.hours, @intCast(h)) && bitSet(u64, _.minutes, @intCast(m))) {
-                const shifted_ms = zone.dateTimeToMS(globalObject, year, month, day, h, m, 0, 0)?;
-                if (!std.math.isNan(shifted_ms) && shifted_ms <= 8.64e15 && shifted_ms > from_ms) {
-                    return shifted_ms;
-                }
+                at.minute += 1;
+            } else {
+                at.minute += 1;
             }
         }
         return null;
@@ -191,6 +176,7 @@ pub struct CronExpression {
 // Name lookup tables
 // ============================================================================
 
+const all_minutes: u64 = (@as(u64, 1) << 60) - 1;
 const all_hours: u32 = 0x00FFFFFF;
 pub const all_days: u32 = 0xFFFFFFFE;
 pub const all_months: u16 = 0x1FFE;

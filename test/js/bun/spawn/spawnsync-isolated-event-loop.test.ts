@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bunEnv, bunExe, isWindows } from "harness";
+import { bunEnv, bunExe } from "harness";
 import { join } from "node:path";
 
 describe.concurrent("spawnSync isolated event loop", () => {
@@ -132,7 +132,7 @@ describe.concurrent("spawnSync isolated event loop", () => {
 
     expect(stdout).toBe("OK\n");
     expect(exitCode).toBe(0);
-  }, 30_000);
+  });
 
   test("spawnSync under GC pressure with a worker and a server keeps the main loop balanced and exits", async () => {
     await using proc = Bun.spawn({
@@ -146,7 +146,7 @@ describe.concurrent("spawnSync isolated event loop", () => {
 
     expect(stdout).toBe("OK\n");
     expect(exitCode).toBe(0);
-  }, 30_000);
+  });
 
   test("multiple spawnSync calls should each use isolated event loop", async () => {
     await using proc = Bun.spawn({
@@ -195,7 +195,7 @@ describe.concurrent("spawnSync isolated event loop", () => {
   // BUN_JSC_slowPathAllocsBetweenGCs collects every few slow-path allocations. maxBuffer is the last option spawnSync
   // reads, so the collection that follows the drop runs once it is past them. Bun.gc() leaves every free list empty,
   // so what it allocates from there on takes the slow path, whatever ran before.
-  test.skipIf(isWindows)("what is finalized during spawnSync is released on the thread's loop", async () => {
+  test("what is finalized during spawnSync is released on the thread's loop", async () => {
     await using proc = Bun.spawn({
       cmd: [
         bunExe(),
@@ -227,7 +227,7 @@ describe.concurrent("spawnSync isolated event loop", () => {
           cmd: ["sh", "-c", "sleep 0.1; echo polled"],
           stdout: "pipe",
           stderr: "pipe",
-          timeout: 2000,
+          timeout: 30_000,
         });
         console.log(JSON.stringify({ collectedDuringCall, stdout: stdout.toString(), exitedDueToTimeout }));
       `,

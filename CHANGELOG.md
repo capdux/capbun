@@ -3096,5 +3096,11 @@
 ## [2026-12-25] Bun 1.5.0 吸收基础设施、多版本 `test/stats.db` 与 CP 精简收口
 - 新增 `scripts/stats_db.py`、`test/stats.db`（WAL SQLite，已入库 `v1.4.5` 与 `v1.5.0` 增量账本）、`test/stats_v1.4.5.md`；更新 `scripts/upstream_sync.py`、`UPSTREAM_SYNC.md`、`GEMINI.md`、`.gitignore`、`test/stats.md`。
 - 无损精简并验证 8 个 `.cp` 文件：`src/sql/postgres/protocol/{NotificationResponse,ParameterStatus,DataRow}.{cp,zig}`、`src/sql_jsc/postgres/types/date.{cp,zig}`、`src/http/Decompressor.{cp,zig}`、`src/http_types/ETag.{cp,zig}`、`src/jsc/Exception.cp`、`src/bundler/DeferredBatchTask.{cp,zig}`、`src/cli/audit_command.{cp,zig}`。
+## [2026-12-25] Bun 1.5.0 Wave 0/1A 启动（测试同步、Happy Eyeballs、eMudhra SPKI、`Bun.cron` 1.5.0）+ 会话交接
+- 同步 `test/`、`packages/bun-types/`、`package.json`（`1.5.0`）至 `bun-v1.5.0`；`test/stats.db` 预标 `1,834` 个 `FROZEN_WEBKIT` 文件，非冻结待测收敛至 `1,551`；优化 `scripts/stats_db.py report` 分组汇总冻结项。
+- 移植 RFC 8305 Happy Eyeballs（`#48781`：`packages/bun-usockets/src/{loop_data.h,internal.h,loop.c,epoll_kqueue.c,socket.c,context.c}`、`src/uws_sys/InternalLoopData.{cp,zig}`、`src/bun_core/env_var.{cp,zig}`、`src/runtime/dns_jsc/dns.{cp,zig}`）与 eMudhra 8 枚吊销 CA 拦截（`#49797`：`packages/bun-usockets/src/crypto/blocked_spkis.cpp`）。
+- 完成 `Bun.cron` 1.5.0 全部 4 簇修复：`src/runtime/api/cron_parser.{cp,zig}`（wall-clock DST 与 `resolveMatch`）、`src/runtime/api/cron.{cp,zig}`（进程内 `{ tz }`、`StrongRootGuard`、`tick` 数组 unroot、OS 并发队列、`URL`/`file://`/相对 `TMPDIR`/路径字符校验）、`src/jsc/rare_data.{cp,zig}`、`src/bun.js.{cp,zig}`（`default.scheduled` `this` 绑定）。
+- 归档旧 `PROGRESS.md` 为 `PROGRESS_H1.md`，撰写新交接文档 `PROGRESS.md`。
+
 
 

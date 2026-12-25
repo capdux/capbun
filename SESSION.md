@@ -1757,13 +1757,28 @@
   - **`s3.test.ts` (307/270/0) & `mock-module.test.ts` (29/1/0)**：最新 Release 构建（`task-34323`）实测双文件合计 **336 pass, 270 skip, 1 todo, 0 fail**（6.16s）。
   - **`run-autoinstall.test.ts` (300/1/0 `--max-concurrency=1`, 15.23s)**：修复 `isWorkspaceMemberDir` AST store 重置、`Lockfile.Package.parseWithJSON` 相对路径基准、`resolver.cp` workspace 成员 `lock_pkg_id` 与 `PackageJSON.findLocalDependency` 按需延迟解析、`ini.cp` 根路径匹配与 `MiniEventLoop.cp` 隔离事件循环；默认并发下仅 `take no memory` 因 `describe.concurrent` 子进程 `ru_maxrss` 抖动偶发超 10MB（孤立差值仅 -4KB~+86KB）。
   - **`coverage.test.ts` (26/5, 919ms) & `parallel.test.ts` (46/1/0, 13.25s)**：`CodeCoverage.cp` 补齐 `in_class_header` 掩码、`skip_offsets`/`all_braces` 与无符号下溢防护；剩余 5 项均已实证为预编译 WebKit 1.3.14 / 未实现 API 边界。
+- **[2026-12-25 14:15] 用户指令 <-> 主智能体回应（Bun 1.5.0 长期吸收策略与多版本 `stats.db` 设计）**：
+  - **用户完整指令**：上游 Rust 版 Bun 发布 1.5 改动很大，分析如何拉取最新 Bun（如之前 `../bun-ref`），将功能/资产/测试同步到 CP 版 `capbun` 并后续由 `cp_agy` 吸收到 CP 生态，沉淀长期吸收规则，并评估 `test/stats.md` 是否类似 CapSurf 建立 SQLite `stats.db` 保存各版本文件及功能点测试结果。
+  - **主智能体回应**：核查 `UPSTREAM_SYNC.md`、`MODULE_MAP.md`、`scripts/upstream_sync.py`、`../bun-ref` 及 `/data/dev/capsurf/scripts/stats_db.py`，提出物理隔离拉取 + Wave 0/1/2 双层吸收流水线 + 多版本 SQLite `test/stats.db`（`versions`/`test_files`/`test_cases`）+ 自动生成 `test/stats.md` 方案，并预警 `scripts/upstream_sync.py` 原 `rsync -a --delete` 会误删 `test/stats.*`。
 - **[2026-12-25 14:18] 跨 AGY 语法变更广播接收与确认（`syntax-20261221-safe-cp-strict-raii`）**：
   - **来源 / 编号**：`cp_agy -> bun_agy`，`syntax-20261221-safe-cp-strict-raii`。
   - **变更内容**：Safe CP 零手工内存管理硬门禁上线——`cap:col` 新增可注入分配器 RAII 容器 `OwnedBytes`/`OwnedStr`/`ManagedVec<T>`；`cpc` 新增 `E0230`（禁 `unsafe{}` 外直接调用 `Allocator.alloc/dupe/dupeZ/free/create/destroy/realloc`）与 `E0231`（禁 `unsafe{}` 外直接使用 `std.ArrayListUnmanaged`/`ArrayList`/`StringHashMapUnmanaged`/`AutoHashMapUnmanaged`），支持 `cpc check --strict-raii` / `CPC_STRICT_RAII=1` / `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）。
   - **本地验证与确认**：已实测 `/data/dev/cp/cap/bin/cpc brief --strict-raii` 生效（`ETag.cp` `raw_alloc=0` OK，`NotificationResponse.cp` 检出 `raw_alloc=2`）；后续 Bun 1.5 同步与新增/重构 `.cp` 模块将纳入 `--strict-raii` 门禁规范。已执行 `ack`。
-- **[2026-12-25 14:40] Bun 1.5.0 上游拉取、多版本 `stats.db` 基础设施与长期吸收规则落地**：
-  - **用户指令 <-> 主智能体回应审计**：用户批准长期吸收规则与多版本 SQLite `stats.db` 方案，并要求核实 1.5 的三项外部报道（`vendor/` Rust 替换、工具链增强、JS/TS AOT 编译）。主智能体落地规则与工具链并派发 `Batch 2019R`/`2020R` 对 `../bun-ref`（`bun-v1.4.5..bun-v1.5.0`）完成 100% 事实核验。
-  - **基础设施落地**：修复 `scripts/upstream_sync.py` `rsync --exclude` 保护并支持 `--strict-raii`；新增 `scripts/stats_db.py` 建库 `test/stats.db`（入库 `1.4.5` 2,348 文件与 `1.5.0` 4,833 文件增量账本），归档 `test/stats_v1.4.5.md`，自动生成 `test/stats.md`；固化规则至 `UPSTREAM_SYNC.md` 与 `GEMINI.md`；压缩 7 个高膨胀 `.cp` 至 `<= 1.2x`（`NotificationResponse`/`ParameterStatus`/`DataRow`/`date`/`Decompressor`/`ETag`/`Exception`）。
+- **[2026-12-25 14:33–14:40] 用户指令 <-> 主智能体回应（认可方案、核验 1.5 三大报道与基础设施推送）**：
+  - **用户完整指令**：认可两步方案，并要求核实 1.5 报道的三项变化：(1) `vendor/` C 依赖改为 Rust 依赖；(2) `test`/`lint`/`fmt` 等工具链大幅增强；(3) JS/TS 新增 AOT 编译降低 Claude Code 内存和体积 40%。
+  - **主智能体回应与落地**：修复 `scripts/upstream_sync.py` `rsync --exclude` 保护并支持 `--strict-raii`；新建 `scripts/stats_db.py` 建库 `test/stats.db`（入库 `1.4.5` 2,348 文件与 `1.5.0` 4,833 文件增量账本），归档 `test/stats_v1.4.5.md`，自动生成 `test/stats.md`；固化规则至 `UPSTREAM_SYNC.md` 与 `GEMINI.md`；压缩 7 个高膨胀 `.cp` 至 `<= 1.2x` 并推送 `cp-v1.4.5-green`（`f6f2f4d4c00`）。派发 `Batch 2019R`/`2020R` 对 `../bun-ref` (`bun-v1.4.5..bun-v1.5.0`, 847 commits) 100% 实证：14/24 C 依赖已替换为 Rust crate、工具链 1,705 文件 +276K LOC、`src/aot/` 693 文件 323K LOC（强依赖新版 WebKit `ENABLE(AOT)`）。
+- **[2026-12-25 15:02] 用户指令 <-> 主智能体回应（生态反哺时机、WebKit 无 JIT 机器码机制与 CapSurf 架构对比）**：
+  - **用户完整指令**：(1) 不着急沉淀到 CP 生态，需通过测试后再沉淀；(2) 追问 WebKit 为何能运行无 JIT 原生机器码、Bun 是否用 JSC 中的 V8；(3) 对比 CapSurf 前端直接用 CP 编译二进制绕过 QuickJS 在 CP 底座运行的思路。
+  - **主智能体回应**：确认先跑通测试再反哺 `cp_agy`；澄清 Bun 使用 WebKit/JSC（非 V8）；依据 `../bun-ref/docs/compiler/aot.mdx` 与 `BunAOTRuntime.cpp` 说明 Bun AOT 仅绕过解析器与 JIT、运行时仍依赖 JSC 堆（`MarkedBlockCage`）与对象模型，而 CapSurf 全栈 CP 同构彻底绕过 JS 引擎与桥接损耗；提出 1.5.0 WebKit 方案 A（先吸收非 WebKit 特性）与方案 B（同步升级 WebKit）供确认。
+- **[2026-12-25 15:07–15:18] 用户指令 <-> 主智能体回应（拍板方案 A，启动 1.5.0 Wave 0/1A 与跨 AGY 提单）**：
+  - **用户完整指令**：「方案A, 完成后, 再解决 AOT等WebKit强依赖特性.」
+  - **主智能体执行**：执行 `sync-tests bun-v1.5.0` 同步 `test/`、`packages/bun-types/` 与 `package.json`（保留 `stats.db`/`stats.md`）；在 `test/stats.db` 预标 `1,834` 个严格 `FROZEN_WEBKIT` 文件，非冻结待测收敛至 `1,551`；完成 RFC 8305 Happy Eyeballs (`#48781`)、eMudhra SPKI 拦截 (`#49797`) 与 `Bun.cron` 1.5.0 全 4 簇修复（`cron_parser.cp`/`cron.cp`/`bun.js.cp`/`rare_data.cp`）；完成 `Bun.diff` 完整 CP 设计蓝图（`Batch 2025R`）。
+  - **跨 AGY 提单（`bun_agy -> cp_agy`）**：`task-bun-20261225-comptime-field-name`，复现 `/data/dev/cp/temp/repro_comptime_field_name.cp`——`if (comptime ...)` 内访问 `field.name` 生成嵌套 `comptime` 触发 `zig ast-check` 报错；`dns.cp` 已通过提前绑定 `const fname = field.name;` 绕过推进。
+- **[2026-12-25 15:23] 用户指令 <-> 主智能体回应（会话交接与固化归档）**：
+  - **用户完整指令**：会话接近 2 万行需切换新 AGY，暂停开发，审计 `SESSION.md`/`SESSION_H.md` 交互完整性，更新文档与 `GEMINI.md`，归档旧 `PROGRESS.md` 为 `PROGRESS_H1.md` 并按 4.1–4.6 撰写新 `PROGRESS.md`，提交并推送。
+  - **主智能体执行**：完成 `cron.cp` 等已改代码编译验收（`cpc_brief.py` + `zig:check`），补齐今日全部交互成对留痕，归档 `PROGRESS_H1.md`，撰写新 `PROGRESS.md`，更新 `GEMINI.md`/`CHANGELOG.md`/`DEVLOG.md` 并原子提交推送。
+
+
 
 
 

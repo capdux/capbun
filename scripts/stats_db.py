@@ -502,13 +502,22 @@ def cmd_report(con: sqlite3.Connection, args: argparse.Namespace) -> None:
         lines.append(f"| `{r['dir']}` | {r['tot']} | {r['p']} | {r['f']} | {r['fr']} | {r['pe']} |")
 
     fails = con.execute(
-        "SELECT path, status, pass_count, fail_count, frozen_reason FROM test_files WHERE version=? AND status IN ('FAIL','TIMEOUT','FROZEN_WEBKIT','FROZEN_ENV') ORDER BY status, path",
+        "SELECT path, status, pass_count, fail_count, frozen_reason FROM test_files WHERE version=? AND status IN ('FAIL','TIMEOUT') ORDER BY status, path",
         (ver,),
     ).fetchall()
     if fails:
-        lines += ["", f"## 三、v{ver} 非全绿 / 显式冻结明细", "", "| 状态 | 文件 | Pass/Fail | 说明 |", "| :--- | :--- | :---: | :--- |"]
+        lines += ["", f"## 三、v{ver} 失败 / 超时明细", "", "| 状态 | 文件 | Pass/Fail | 说明 |", "| :--- | :--- | :---: | :--- |"]
         for r in fails:
             lines.append(f"| `{r['status']}` | `{r['path']}` | {r['pass_count']}/{r['fail_count']} | {r['frozen_reason']} |")
+
+    frozen_groups = con.execute(
+        "SELECT status, dir, frozen_reason, COUNT(*) AS cnt FROM test_files WHERE version=? AND status IN ('FROZEN_WEBKIT','FROZEN_ENV') GROUP BY status, dir, frozen_reason ORDER BY cnt DESC, dir ASC",
+        (ver,),
+    ).fetchall()
+    if frozen_groups:
+        lines += ["", f"## 四、v{ver} 显式冻结分组汇总", "", "| 状态 | 目录 | 文件数 | 原因 |", "| :--- | :--- | :---: | :--- |"]
+        for r in frozen_groups:
+            lines.append(f"| `{r['status']}` | `{r['dir']}` | {r['cnt']} | {r['frozen_reason']} |")
 
     STATS_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {STATS_MD} ({len(lines)} lines) for v{ver}")

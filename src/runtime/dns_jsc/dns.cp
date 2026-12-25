@@ -1362,6 +1362,7 @@ pub struct InternalRequest {
     valid: bool = true,
     libinfo: if (Environment.isMac) MacAsyncDNS else void = if (Environment.isMac) .{} else {},
     can_retry_for_addrconfig: bool = default_hints.flags.ADDRCONFIG,
+    last_address: std.c.sockaddr.storage? = null,
 
     pub fn isExpired(_: *InternalRequest, timestamp_to_store: *u32): bool {
         if (_.result == null) return false;
@@ -1449,9 +1450,8 @@ pub struct InternalGlobalCache {
         _.len -= 1;
         dns_cache_size = len - 1;
         if (len > 1) {
-            const prev = _.cache[len - 1];
-            _.cache[i] = prev;
-            return prev;
+            _.cache[i] = _.cache[len - 1];
+            return _.cache[i];
         }
         return null;
     }
@@ -1507,6 +1507,11 @@ pub struct internal {
         const ttl: u32 = @intCast(std.math.clamp(value, 0, std.math.maxInt(u32)));
         __max_dns_time_to_live_seconds = ttl;
         return ttl;
+    }
+
+    pub static fn getConnectAttemptDelayMs(): c_int {
+        const value = bun.env_var.BUN_CONFIG_CONNECT_ATTEMPT_DELAY_MS.get();
+        return @intCast(std.math.clamp(value, 0, @as(usize, std.math.maxInt(c_int))));
     }
 
     pub static fn getHints(): std.c.addrinfo {
@@ -1565,9 +1570,12 @@ pub struct internal {
             info_ = ai.next;
         }
 
-        let want: usize = std.c.AF.INET6;
+        let want: i32 = if (count > 0) results[0].info.family else std.c.AF.INET6;
         for (idx of 0..count) {
-            if (results[idx].info.family == want) continue;
+            if (results[idx].info.family == want) {
+                want = if (want == std.c.AF.INET6) std.c.AF.INET else std.c.AF.INET6;
+                continue;
+            }
             let found = false;
             for (j of idx + 1..count) {
                 if (results[j].info.family == want) {
@@ -2019,6 +2027,26 @@ pub struct internal {
     @c static fn getRequestResult(req: *Request): *Request.Result {
         return &req.result.?;
     }
+
+    @c static fn attemptDelayMs(): c_int {
+        return getConnectAttemptDelayMs();
+    }
+
+    @c static fn getLastAddress(req: *Request, out: *std.c.sockaddr.storage): c_int {
+        global_cache.lock.lock();
+        const _lock_guard = UnlockGuard<@TypeOf(&global_cache.lock)>{ lock: &global_cache.lock };
+        if (addr := req.last_address) {
+            out.* = addr;
+            return 1;
+        }
+        return 0;
+    }
+
+    @c static fn setLastAddress(req: *Request, addr: *const std.c.sockaddr.storage) {
+        global_cache.lock.lock();
+        const _lock_guard = UnlockGuard<@TypeOf(&global_cache.lock)>{ lock: &global_cache.lock };
+        req.last_address = addr.*;
+    }
 }
 
 pub const InternalDNSRequest = internal.Request;
@@ -2030,6 +2058,9 @@ comptime {
     @export(&internal.us_getaddrinfo, .{ .name = "Bun__addrinfo_get" });
     @export(&internal.freeaddrinfo, .{ .name = "Bun__addrinfo_freeRequest" });
     @export(&internal.getRequestResult, .{ .name = "Bun__addrinfo_getRequestResult" });
+    @export(&internal.attemptDelayMs, .{ .name = "Bun__addrinfo_attemptDelayMs" });
+    @export(&internal.getLastAddress, .{ .name = "Bun__addrinfo_getLastAddress" });
+    @export(&internal.setLastAddress, .{ .name = "Bun__addrinfo_setLastAddress" });
 }
 
 pub struct ResolverUvDnsPoll {
@@ -2267,8 +2298,9 @@ pub struct Resolver {
             return true;
         }
         inline for (field of @typeInfo(Resolver).@"struct".fields) {
-            if (comptime std.mem.startsWith(u8, field.name, "pending_")) {
-                const set = &@field(_, field.name).used;
+            const fname = field.name;
+            if (comptime std.mem.startsWith(u8, fname, "pending_")) {
+                const set = &@field(_, fname).used;
                 if (set.findFirstSet() != null) {
                     return true;
                 }

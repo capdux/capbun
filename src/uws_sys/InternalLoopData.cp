@@ -40,6 +40,8 @@ export @extern class InternalLoopData {
     iteration_nr: usize = 0,
     jsc_vm: *bun.jsc.VM? = null,
     tick_depth: i32 = 0,
+    connect_next_tick_ns: i64 = -1,
+    connect_timer: (*Timer)? = null,
 
     pub fn recvSlice(*_): u8[] {
         return unsafe { _.recv_buf[0..LIBUS_RECV_BUFFER_LENGTH] };

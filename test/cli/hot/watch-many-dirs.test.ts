@@ -4,6 +4,10 @@ import { bunEnv, bunExe, forEachLine, isASAN, isCI, isLinux, tempDir } from "har
 import { mkdirSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+// One write. A truncate and a write can be two reloads, and the next edit is lost if it lands while the second one reads the file.
+const saveDep = (dir: string, value: number) =>
+  writeFileSync(join(dir, "lib", "dep.js"), `export const value = ${value};`, { flag: "r+" });
+
 describe("--hot with many directories", () => {
   // TODO: fix watcher thread exit handling so the main thread waits for the
   // watcher thread to exit. This causes a crash inside the libc exit() function
@@ -150,7 +154,7 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
       // entrypoint is added fd-less before its first transpile; dep's stored
       // fd settles on its first edited reload).
       for (let i = 1; i <= 2; i++) {
-        writeFileSync(join(dir, "lib", "dep.js"), `export const value = ${i};`);
+        saveDep(String(dir), i);
         await waitForReload(i);
       }
       const before = countFileFds();
@@ -161,7 +165,7 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
 
       const reloads = 15;
       for (let i = 3; i <= reloads + 2; i++) {
-        writeFileSync(join(dir, "lib", "dep.js"), `export const value = ${i};`);
+        saveDep(String(dir), i);
         await waitForReload(i);
       }
       const after = countFileFds();
@@ -207,8 +211,6 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
       cwd: String(dir),
       env: {
         ...bunEnv,
-        BUN_DEBUG_QUIET_LOGS: undefined,
-        BUN_DEBUG_hot_reloader: "1",
         // Bun's built-in ASAN defaults turn LSan off. Destructing the VM on exit
         // frees what JS still referenced, so only lost allocations get reported.
         ASAN_OPTIONS: [bunEnv.ASAN_OPTIONS, "detect_leaks=1"].filter(Boolean).join(":"),
@@ -221,33 +223,24 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
     });
     const stderrText = proc.stderr.text();
 
-    let stdoutEvictions = 0;
     const iter = forEachLine(proc.stdout);
     const waitForLine = async (expected: string) => {
       while (true) {
         const { value: line, done } = await iter.next();
         if (done) throw new Error(`--hot exited before printing "${expected}" (exit ${proc.exitCode})`);
-        if (line.includes("Removing file:")) stdoutEvictions++;
         if (line === expected) return;
       }
     };
 
     await waitForLine("RELOAD 0");
     for (let i = 1; i <= edits; i++) {
-      writeFileSync(join(dir, "lib", "dep.js"), `export const value = ${i};`);
+      saveDep(String(dir), i);
       await waitForLine(`RELOAD ${i}`);
     }
-    const drainStdout = async () => {
-      while (true) {
-        const { value: line, done } = await iter.next();
-        if (done) break;
-        if (line.includes("Removing file:")) stdoutEvictions++;
-      }
-    };
-    const [stderr, exitCode] = await Promise.all([stderrText, proc.exited, drainStdout()]);
+    const [stderr, exitCode] = await Promise.all([stderrText, proc.exited]);
 
     // One edit can produce more than one directory event, so this is a lower bound.
-    const evictions = stdoutEvictions + stderr.split("\n").filter(line => line.includes("Removing file:")).length;
+    const evictions = stderr.split("\n").filter(line => line.includes("Removing file:")).length;
     expect(evictions).toBeGreaterThanOrEqual(edits);
     expect(stderr).toContain("LeakSanitizer: checking for leaks");
     // LSan prints one blank-line-separated block per leaking allocation stack

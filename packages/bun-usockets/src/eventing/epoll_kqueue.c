@@ -393,6 +393,23 @@ static void us_internal_drain_ready_polls(struct us_loop_t *loop) {
     }
 }
 
+/* Bound `timeout` by the staggered-connect deadline (NULL == forever). */
+static const struct timespec *us_internal_clamp_to_connect(struct us_loop_t *loop, const struct timespec *timeout, struct timespec *storage) {
+    long long ns = us_internal_connect_timeout_ns(loop);
+    if (ns < 0) {
+        return timeout;
+    }
+    long long sec = ns / 1000000000LL;
+    long long nsec = ns % 1000000000LL;
+    if (timeout && (timeout->tv_sec < sec ||
+                    (timeout->tv_sec == sec && timeout->tv_nsec <= nsec))) {
+        return timeout;
+    }
+    storage->tv_sec = (time_t) sec;
+    storage->tv_nsec = (long) nsec;
+    return storage;
+}
+
 void us_loop_run(struct us_loop_t *loop) {
     us_loop_integrate(loop);
 
@@ -403,14 +420,17 @@ void us_loop_run(struct us_loop_t *loop) {
         us_internal_loop_pre(loop);
 
         /* Fetch ready polls */
+        struct timespec connect_ts;
+        const struct timespec *timeout = us_internal_clamp_to_connect(loop, NULL, &connect_ts);
 #ifdef LIBUS_USE_EPOLL
-        loop->num_ready_polls = bun_epoll_pwait2(loop->fd, loop->ready_polls, LIBUS_MAX_READY_POLLS, NULL);
+        loop->num_ready_polls = bun_epoll_pwait2(loop->fd, loop->ready_polls, LIBUS_MAX_READY_POLLS, timeout);
 #else
-        loop->num_ready_polls = bun_kevent64_wait(loop->fd, loop->ready_polls, LIBUS_MAX_READY_POLLS, 0, NULL);
+        loop->num_ready_polls = bun_kevent64_wait(loop->fd, loop->ready_polls, LIBUS_MAX_READY_POLLS, 0, timeout);
 #endif
 
         us_internal_dispatch_ready_polls(loop);
         us_internal_drain_ready_polls(loop);
+        us_internal_connect_sweep_if_due(loop);
 
         /* Emit post callback */
         us_internal_loop_post(loop);
@@ -452,6 +472,9 @@ void us_loop_run_bun_tick(struct us_loop_t *loop, const struct timespec* timeout
         }
     }
 
+    struct timespec connect_ts;
+    timeout = us_internal_clamp_to_connect(loop, timeout, &connect_ts);
+
     const unsigned int had_wakeups = __atomic_exchange_n(&loop->pending_wakeups, 0, __ATOMIC_ACQUIRE);
     const int will_idle_inside_event_loop = had_wakeups == 0 && (!timeout || (timeout->tv_nsec != 0 || timeout->tv_sec != 0));
     if (will_idle_inside_event_loop && loop->data.jsc_vm)
@@ -477,6 +500,7 @@ void us_loop_run_bun_tick(struct us_loop_t *loop, const struct timespec* timeout
 
     us_internal_dispatch_ready_polls(loop);
     us_internal_drain_ready_polls(loop);
+    us_internal_connect_sweep_if_due(loop);
 
     /* Emit post callback */
     us_internal_loop_post(loop);

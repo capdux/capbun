@@ -10,8 +10,7 @@ import { bunEnv, bunExe, tempDir } from "harness";
 // user JavaScript during spawnSync.
 //
 // On POSIX the trigger is the waiter thread's shared completion queue;
-// on Windows it's libuv's uv_run() firing uv_process exit callbacks inline
-// during the isolated loop tick.
+// on Windows it's the exit callback firing inline during the isolated loop tick.
 
 test("microtasks do not drain inside spawnSync", async () => {
   using dir = tempDir("spawnsync-microtask", {
@@ -71,7 +70,6 @@ console.log('OK: microtask did not drain inside spawnSync')
 test("spawnSync still works correctly with maxBuffer", () => {
   const result = Bun.spawnSync({
     cmd: [bunExe(), "-e", "console.log('hello')"],
-    env: bunEnv,
     maxBuffer: 1048576,
   });
 
@@ -82,7 +80,6 @@ test("spawnSync still works correctly with maxBuffer", () => {
 test("spawnSync with timeout still works", () => {
   const result = Bun.spawnSync({
     cmd: [bunExe(), "-e", "Bun.sleepSync(10000)"],
-    env: bunEnv,
     timeout: 100,
   });
 

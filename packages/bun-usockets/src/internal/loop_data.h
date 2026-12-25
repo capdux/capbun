@@ -87,6 +87,10 @@ struct us_internal_loop_data_t {
      * sockets must be deferred to the outermost tick so the outer dispatch
      * doesn't read a freed poll. */
     int tick_depth;
+    /* No later than the earliest staggered connect attempt on this loop, monotonic ns, or -1.
+     * POSIX folds it into the poll timeout; libuv arms connect_timer. */
+    long long connect_next_tick_ns;
+    struct us_timer_t *connect_timer;
 };
 
 #endif // LOOP_DATA_H

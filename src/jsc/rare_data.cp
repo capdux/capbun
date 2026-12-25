@@ -429,6 +429,7 @@ pub enum StdinFdType: i32 {
 
     hot_map: HotMap? = null,
     cron_jobs: std.ArrayListUnmanaged(*bun.api.cron.CronJob) = .{},
+    cron_os_jobs: std.ArrayListUnmanaged(bun.api.cron.OsCronJobEntry) = .{},
 
     cleanup_hooks: std.ArrayListUnmanaged(CleanupHook) = .{},
 
@@ -952,6 +953,8 @@ pub enum StdinFdType: i32 {
         _.stopAllServersForIsolation();
         _.servers_for_isolation.deinit(bun.default_allocator);
         _.closeAllListenSocketsForWatchMode();
+        _.cron_jobs.deinit(bun.default_allocator);
+        _.cron_os_jobs.deinit(bun.default_allocator);
         _.ssl_ctx_cache.deinit();
         inline for (f of socket_group_fields) {
             @field(_, f).deinit();

@@ -1,77 +1,54 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-25T03:39:48Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-25T04:10:36Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
 
 | 版本 | 上游 Ref | CP Commit | 总文件 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 1448 | 0 | 0 | 3385 |
+| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 1448 | 0 | 1834 | 1551 |
 | `1.4.5` | `bun-v1.4.5` | `99632f2ebbc` | 2348 | 2342 | 0 | 6 | 0 |
 
 ## 二、v1.5.0 目录分布（按失败/待测排序）
 
 | 目录 | 总数 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `test/aot/` | 1487 | 0 | 0 | 0 | 1487 |
-| `test/js/bun/` | 677 | 282 | 0 | 0 | 395 |
-| `test/cli/check/` | 281 | 8 | 0 | 0 | 273 |
+| `test/js/bun/` | 677 | 282 | 0 | 2 | 393 |
+| `test/cli/check/` | 281 | 8 | 0 | 1 | 272 |
 | `test/js/node/` | 441 | 186 | 0 | 0 | 255 |
 | `test/js/web/` | 199 | 88 | 0 | 0 | 111 |
-| `test/aot/engine/` | 109 | 0 | 0 | 0 | 109 |
-| `test/bundler/` | 112 | 18 | 0 | 0 | 94 |
+| `test/bundler/` | 112 | 18 | 0 | 31 | 63 |
 | `test/cli/install/` | 115 | 62 | 0 | 0 | 53 |
 | `test/regression/issue/` | 431 | 378 | 0 | 0 | 53 |
-| `test/internal/` | 57 | 15 | 0 | 0 | 42 |
-| `test/aot/runner-suites/` | 35 | 0 | 0 | 0 | 35 |
+| `test/internal/` | 57 | 15 | 0 | 4 | 38 |
 | `test/internal/builtins-table/` | 33 | 0 | 0 | 0 | 33 |
 | `test/internal/source-lints/` | 51 | 19 | 0 | 0 | 32 |
 | `test/js/sql/` | 90 | 63 | 0 | 0 | 27 |
-| `test/internal/trim/` | 22 | 0 | 0 | 0 | 22 |
-| `test/cli/run/` | 46 | 25 | 0 | 0 | 21 |
-| `test/aot/builtins/` | 19 | 0 | 0 | 0 | 19 |
+| `test/internal/trim/` | 22 | 0 | 0 | 1 | 21 |
+| `test/cli/run/` | 46 | 25 | 0 | 1 | 20 |
 | `test/cli/lint/` | 32 | 14 | 0 | 0 | 18 |
-| `test/cli/test/` | 25 | 7 | 0 | 0 | 18 |
-| `test/aot/cli/` | 17 | 0 | 0 | 0 | 17 |
-| `test/cli/` | 23 | 6 | 0 | 0 | 17 |
 | `test/bundler/transpiler/` | 28 | 12 | 0 | 0 | 16 |
 | `test/bundler/trim-by-use/` | 16 | 0 | 0 | 0 | 16 |
-| `test/aot/loader/` | 15 | 0 | 0 | 0 | 15 |
-| `test/aot/perf/` | 14 | 0 | 0 | 0 | 14 |
-| `test/aot/compiler/` | 13 | 0 | 0 | 0 | 13 |
+| `test/cli/test/` | 25 | 7 | 0 | 3 | 15 |
 | `test/bake/dev/` | 21 | 8 | 0 | 0 | 13 |
 | `test/bundler/esbuild/` | 13 | 1 | 0 | 0 | 12 |
-| `test/aot/resolver/` | 11 | 0 | 0 | 0 | 11 |
 | `test/js/first_party/` | 24 | 13 | 0 | 0 | 11 |
 | `test/js/third_party/` | 120 | 109 | 0 | 0 | 11 |
-| `test/aot/load/` | 9 | 0 | 0 | 0 | 9 |
 | `test/js/valkey/` | 15 | 6 | 0 | 0 | 9 |
-| `test/aot/backend-packages/` | 8 | 0 | 0 | 0 | 8 |
-| `test/aot/servers/` | 8 | 0 | 0 | 0 | 8 |
-| `test/aot/build-scaling/` | 7 | 0 | 0 | 0 | 7 |
 | `test/cli/format/` | 16 | 9 | 0 | 0 | 7 |
-| `test/aot/trimmed-is-whole/` | 6 | 0 | 0 | 0 | 6 |
-| `test/cli/compile/` | 5 | 0 | 0 | 0 | 5 |
-| `test/cli/inspect/` | 9 | 4 | 0 | 0 | 5 |
 | `test/napi/` | 6 | 1 | 0 | 0 | 5 |
-| `test/aot/frameworks/` | 4 | 0 | 0 | 0 | 4 |
-| `test/aot/tools/` | 4 | 0 | 0 | 0 | 4 |
 | `test/bake/` | 6 | 2 | 0 | 0 | 4 |
 | `test/bundler/css/` | 9 | 5 | 0 | 0 | 4 |
+| `test/cli/compile/` | 5 | 0 | 0 | 1 | 4 |
 | `test/cli/hot/` | 4 | 0 | 0 | 0 | 4 |
+| `test/cli/inspect/` | 9 | 4 | 0 | 1 | 4 |
 | `test/packages/s3-server/` | 11 | 7 | 0 | 0 | 4 |
-| `test/aot/backend/` | 2 | 0 | 0 | 0 | 2 |
-| `test/aot/harness/` | 2 | 0 | 0 | 0 | 2 |
+| `test/cli/` | 23 | 6 | 0 | 14 | 3 |
 | `test/cli/watch/` | 3 | 1 | 0 | 0 | 2 |
 | `test/config/bunfig/` | 2 | 0 | 0 | 0 | 2 |
 | `test/integration/bun-types/` | 4 | 2 | 0 | 0 | 2 |
 | `test/js/workerd/` | 3 | 1 | 0 | 0 | 2 |
-| `test/aot/analysis-scaling/` | 1 | 0 | 0 | 0 | 1 |
-| `test/aot/fold/` | 1 | 0 | 0 | 0 | 1 |
-| `test/aot/real-apps/` | 1 | 0 | 0 | 0 | 1 |
-| `test/aot/trimmed-against-whole/` | 1 | 0 | 0 | 0 | 1 |
-| `test/bundler/trim-runtime-icu/` | 1 | 0 | 0 | 0 | 1 |
 | `test/cli/bake/` | 1 | 0 | 0 | 0 | 1 |
 | `test/cli/create/` | 1 | 0 | 0 | 0 | 1 |
 | `test/cli/init/` | 1 | 0 | 0 | 0 | 1 |
@@ -85,7 +62,30 @@
 | `test/regression/` | 2 | 1 | 0 | 0 | 1 |
 | `test/v8/` | 1 | 0 | 0 | 0 | 1 |
 | `test/` | 1 | 1 | 0 | 0 | 0 |
+| `test/aot/` | 1487 | 0 | 0 | 1487 | 0 |
+| `test/aot/analysis-scaling/` | 1 | 0 | 0 | 1 | 0 |
+| `test/aot/backend-packages/` | 8 | 0 | 0 | 8 | 0 |
+| `test/aot/backend/` | 2 | 0 | 0 | 2 | 0 |
+| `test/aot/build-scaling/` | 7 | 0 | 0 | 7 | 0 |
+| `test/aot/builtins/` | 19 | 0 | 0 | 19 | 0 |
+| `test/aot/cli/` | 17 | 0 | 0 | 17 | 0 |
+| `test/aot/compiler/` | 13 | 0 | 0 | 13 | 0 |
+| `test/aot/engine/` | 109 | 0 | 0 | 109 | 0 |
+| `test/aot/fold/` | 1 | 0 | 0 | 1 | 0 |
+| `test/aot/frameworks/` | 4 | 0 | 0 | 4 | 0 |
+| `test/aot/harness/` | 2 | 0 | 0 | 2 | 0 |
+| `test/aot/load/` | 9 | 0 | 0 | 9 | 0 |
+| `test/aot/loader/` | 15 | 0 | 0 | 15 | 0 |
+| `test/aot/perf/` | 14 | 0 | 0 | 14 | 0 |
+| `test/aot/real-apps/` | 1 | 0 | 0 | 1 | 0 |
+| `test/aot/resolver/` | 11 | 0 | 0 | 11 | 0 |
+| `test/aot/runner-suites/` | 35 | 0 | 0 | 35 | 0 |
+| `test/aot/servers/` | 8 | 0 | 0 | 8 | 0 |
+| `test/aot/tools/` | 4 | 0 | 0 | 4 | 0 |
+| `test/aot/trimmed-against-whole/` | 1 | 0 | 0 | 1 | 0 |
+| `test/aot/trimmed-is-whole/` | 6 | 0 | 0 | 6 | 0 |
 | `test/bundler/resolver/` | 3 | 3 | 0 | 0 | 0 |
+| `test/bundler/trim-runtime-icu/` | 1 | 0 | 0 | 1 | 0 |
 | `test/cli/env/` | 2 | 2 | 0 | 0 | 0 |
 | `test/integration/bun-lambda/` | 1 | 1 | 0 | 0 | 0 |
 | `test/integration/expo-app/` | 1 | 1 | 0 | 0 | 0 |
@@ -99,3 +99,46 @@
 | `test/integration/vite-build/` | 1 | 1 | 0 | 0 | 0 |
 | `test/packages/registry/` | 4 | 4 | 0 | 0 | 0 |
 | `test/snippets/` | 1 | 1 | 0 | 0 | 0 |
+
+## 四、v1.5.0 显式冻结分组汇总
+
+| 状态 | 目录 | 文件数 | 原因 |
+| :--- | :--- | :---: | :--- |
+| `FROZEN_WEBKIT` | `test/aot/` | 1487 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/engine/` | 109 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/runner-suites/` | 35 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/bundler/` | 21 | Bun 1.5 --trim AOT / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/builtins/` | 19 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/cli/` | 17 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/loader/` | 15 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/perf/` | 14 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/compiler/` | 13 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/cli/` | 13 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/resolver/` | 11 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/bundler/` | 10 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/load/` | 9 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/backend-packages/` | 8 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/servers/` | 8 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/build-scaling/` | 7 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/trimmed-is-whole/` | 6 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/frameworks/` | 4 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/tools/` | 4 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/cli/test/` | 3 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/backend/` | 2 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/harness/` | 2 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/internal/` | 2 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/analysis-scaling/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/fold/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/real-apps/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/aot/trimmed-against-whole/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/bundler/trim-runtime-icu/` | 1 | Bun 1.5 --trim / AOT runtime |
+| `FROZEN_WEBKIT` | `test/cli/` | 1 | Bun 1.5 --trim / AOT runtime |
+| `FROZEN_WEBKIT` | `test/cli/check/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/cli/compile/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/cli/inspect/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/cli/run/` | 1 | Bun 1.5 --aot / WebKit ENABLE(AOT) |
+| `FROZEN_WEBKIT` | `test/internal/` | 1 | Bun 1.5 --hardened-malloc / WebKit |
+| `FROZEN_WEBKIT` | `test/internal/` | 1 | Bun 1.5 --trim / AOT runtime |
+| `FROZEN_WEBKIT` | `test/internal/trim/` | 1 | Bun 1.5 --trim / AOT runtime |
+| `FROZEN_WEBKIT` | `test/js/bun/` | 1 | Bun 1.5 --hardened-malloc / WebKit |
+| `FROZEN_WEBKIT` | `test/js/bun/` | 1 | Bun 1.5 Promise.allKeyed / WebKit useAwaitDictionary |

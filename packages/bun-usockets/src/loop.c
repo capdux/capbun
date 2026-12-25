@@ -65,12 +65,54 @@ void us_internal_disable_sweep_timer(struct us_loop_t *loop) {
     }
 }
 
-#ifndef _WIN32
+#ifdef LIBUS_USE_LIBUV
+uint64_t us_internal_monotonic_ns(void) {
+    return uv_hrtime();
+}
+
+static void connect_timer_cb(struct us_timer_t *t) {
+    us_internal_connect_sweep(us_timer_loop(t));
+}
+
+void us_internal_loop_arm_connect_deadline(struct us_loop_t *loop, long long ns) {
+    long long cur = loop->data.connect_next_tick_ns;
+    if (cur >= 0 && cur <= ns) return;
+    loop->data.connect_next_tick_ns = ns;
+    if (!loop->data.connect_timer) loop->data.connect_timer = us_create_timer(loop, 1, 0);
+    long long diff = ns - (long long) us_internal_monotonic_ns();
+    /* us_timer_set(0) stops the timer; a due deadline still needs one fire. */
+    int ms = diff < 1000000 ? 1 : (int) ((diff + 999999) / 1000000);
+    us_timer_set(loop->data.connect_timer, connect_timer_cb, ms, 0);
+}
+#else
 #include <time.h>
 uint64_t us_internal_monotonic_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
+}
+
+long long us_internal_connect_timeout_ns(struct us_loop_t *loop) {
+    if (loop->data.connect_next_tick_ns < 0) {
+        return -1;
+    }
+    long long diff = loop->data.connect_next_tick_ns - (long long) us_internal_monotonic_ns();
+    return diff > 0 ? diff : 0;
+}
+
+void us_internal_connect_sweep_if_due(struct us_loop_t *loop) {
+    if (loop->data.connect_next_tick_ns < 0) {
+        return;
+    }
+    long long now = (long long) us_internal_monotonic_ns();
+    if (now >= loop->data.connect_next_tick_ns) {
+        us_internal_connect_sweep(loop);
+    }
+}
+
+void us_internal_loop_arm_connect_deadline(struct us_loop_t *loop, long long ns) {
+    long long cur = loop->data.connect_next_tick_ns;
+    if (cur < 0 || ns < cur) loop->data.connect_next_tick_ns = ns;
 }
 #endif
 
@@ -80,6 +122,7 @@ void us_internal_loop_data_init(struct us_loop_t *loop, void (*wakeup_cb)(struct
     // We allocate with calloc, so we only need to initialize the specific fields in use.
     loop->data.sweep_timer = us_create_timer(loop, 1, 0);
     loop->data.sweep_timer_count = 0;
+    loop->data.connect_next_tick_ns = -1;
     loop->data.pre_cb = pre_cb;
     loop->data.post_cb = post_cb;
     if (!loop->data.sweep_timer) {
@@ -112,6 +155,7 @@ void us_internal_loop_data_free(struct us_loop_t *loop) {
 
     us_timer_close(loop->data.sweep_timer, 0);
     if (loop->data.quic_timer) us_timer_close(loop->data.quic_timer, 0);
+    if (loop->data.connect_timer) us_timer_close(loop->data.connect_timer, 0);
     us_internal_async_close(loop->data.wakeup_async);
 }
 

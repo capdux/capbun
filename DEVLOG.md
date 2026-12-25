@@ -2371,5 +2371,9 @@
 ## [2026-12-25] Bun 1.5.0 长期吸收基础设施与多版本 `stats.db`
 1. **多版本测试单一事实源 (`test/stats.db`)**：参考 CapSurf 实现 `scripts/stats_db.py`，以 `(version, path)` 与 `(version, path, name)` 两级表结构管理版本演进，`seed-version` 基于 `git diff --name-status` 自动将 1.5.0 的 4,833 个测试文件划分为 `2,490 added` / `895 modified` / `1,448 unchanged inherited`，避免每次升级盲跑全量；`scripts/upstream_sync.py` 增加 `rsync --exclude=stats.*` 保护。
 2. **`bun-v1.5.0` 架构边界预检**：确认 14 个 C/C++ 外部依赖已替换为纯 Rust crate、`bun lint/fmt/check/test` 大幅增强、以及 `bun compile --aot` 依赖新版 WebKit `ENABLE(AOT)` 后端；同步登记 10 个高价值纯算法/协议 crate 作为反哺 `cp_agy` 标准库候选清单。
+3. **1.5.0 Wave 0/1A 核心移植**：
+   - **RFC 8305 Happy Eyeballs (`#48781`)**：将上游 C++ `context.cpp` 与新 `sweep_next_tick_ns` 机制手工回移植到本地纯 C `context.c` 与独立 `us_internal_connect_timeout_ns` / `us_internal_connect_sweep_if_due`，并在 `dns.cp` 补齐 `last_address`、`BUN_CONFIG_CONNECT_ATTEMPT_DELAY_MS` 与 `processResults` 首族保留交替；发现并向 `cp_agy` 提单 `task-bun-20261225-comptime-field-name`。
+   - **`Bun.cron` 1.5.0 全量对齐**：保留本地零 WebKit 1.5 依赖的 ICU 时区桥接，将 `cron_parser.cp` 改为 wall-clock 步进 + `resolveMatch` 修复 Santiago/Lord Howe DST；`cron.cp` 用 2 元 JSArray `tick=[promise, job]` + `StrongRootGuard` 替代原生 `pending_ref` 根除 `stop()`/`--hot` 泄漏，补齐 Linux OS 任务串行队列与 `URL`/`file://`/相对 `TMPDIR` 处理。
+
 
 

@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
-import { isASAN, rss } from "../../../harness";
+import { expect } from "bun:test";
+import { isASAN, rss, testThatMeasuresOwnMemory } from "../../../harness";
 
+const test = testThatMeasuresOwnMemory(import.meta.path);
 const perBatch = 2000;
-const repeat = isASAN ? 10 : 50;
+const repeat = 50;
 test("Printing errors does not leak", () => {
   function batch() {
     for (let i = 0; i < perBatch; i++) {
@@ -23,4 +24,4 @@ test("Printing errors does not leak", () => {
   // ASAN's free quarantine (default 256 MB) plus redzones and glibc page
   // retention inflate RSS even when nothing is leaking.
   expect(diff, `RSS grew by ${diff} MB after ${perBatch * repeat} iterations`).toBeLessThan(isASAN ? 400 : 10);
-}, isASAN ? 30_000 : 10_000);
+}, 10_000);

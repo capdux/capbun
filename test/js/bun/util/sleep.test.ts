@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bunEnv, bunExe, isASAN, isDebug } from "harness";
+import { bunEnv, bunExe } from "harness";
 
 test("sleep should saturate timeout values", async () => {
   const fixturesThatShouldTimeout = [
@@ -17,10 +17,6 @@ test("sleep should saturate timeout values", async () => {
     "-999999999999999",
     "-999999999999999.999999999999999",
   ];
-  // ASAN with the system allocator makes subprocess startup dramatically
-  // slower; spawning ~11 children can take well over 10s, so the "completes
-  // instantly" bound needs much more headroom.
-  const ASAN_MULTIPLIER = isASAN ? 60 : 1;
 
   const toKill = fixturesThatShouldTimeout.map(timeout => {
     const proc = Bun.spawn({
@@ -34,34 +30,33 @@ test("sleep should saturate timeout values", async () => {
     return proc;
   });
 
-  try {
-    const start = performance.now();
-    const toWait = fixturesThatSHouldCompleteInstantly.map(async timeout => {
-      const proc = Bun.spawn({
-        cmd: [bunExe(), "sleep-4ever.js", timeout],
-        stderr: "inherit",
-        stdout: "inherit",
-        stdin: "inherit",
-        env: bunEnv,
-        cwd: import.meta.dir,
-      });
-      expect(await proc.exited).toBe(0);
-      expect(performance.now() - start).toBeLessThan((isDebug ? 3000 : 1000) * ASAN_MULTIPLIER);
+  const toWait = fixturesThatSHouldCompleteInstantly.map(async timeout => {
+    const proc = Bun.spawn({
+      cmd: [bunExe(), "sleep-4ever.js", timeout],
+      stderr: "inherit",
+      stdout: "pipe",
+      stdin: "inherit",
+      env: bunEnv,
+      cwd: import.meta.dir,
     });
+    const [stdout, exitCode] = await Promise.all([proc.stdout.text(), proc.exited]);
+    expect(Number(/Slept for (\S+) ms/.exec(stdout)?.[1])).toBeLessThan(1000);
+    expect(exitCode).toBe(0);
+  });
 
-    await Promise.all(toWait);
-    for (let i = 0; i < toKill.length; i++) {
-      const proc = toKill[i];
-      if (proc.exitCode === 0) {
-        console.warn("warn: Expected process #", i, "to timeout, but it didn't");
-      }
-      expect(proc.exitCode).toBe(null);
+  await Promise.all(toWait);
+  for (let i = 0; i < toKill.length; i++) {
+    const proc = toKill[i];
+    if (proc.exitCode === 0) {
+      console.warn("warn: Expected process #", i, "to timeout, but it didn't");
     }
-  } finally {
-    const allExited = Promise.all(toKill.map(proc => proc.exited));
-    toKill.forEach(proc => proc.kill());
-    await allExited;
+    expect(proc.exitCode).toBe(null);
   }
+
+  const allExited = Promise.all(toKill.map(proc => proc.exited));
+  toKill.forEach(proc => proc.kill());
+
+  await allExited;
 }, 120_000);
 
 test("sleep should keep the event loop alive", async () => {

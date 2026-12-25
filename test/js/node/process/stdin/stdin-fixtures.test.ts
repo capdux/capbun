@@ -1,6 +1,6 @@
 import { spawn } from "child_process";
 import path from "path";
-import { bunExe, isDebug } from "harness";
+import { bunExe } from "harness";
 
 type Test = {
   file: string;
@@ -24,10 +24,10 @@ async function run(cmd: string, test: Test): Promise<RunResult> {
     });
 
     let autoKilled = false;
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       autoKilled = true;
       child.kill("SIGTERM");
-    }, isDebug ? 5000 : 1000);
+    }, 20_000);
 
     child.on("error", err => {
       reject(err);
@@ -85,6 +85,7 @@ async function run(cmd: string, test: Test): Promise<RunResult> {
     // The 'close' event fires after the process exits and all stdio streams are closed.
     // This is the safest point to resolve the promise with the final results.
     child.on("close", () => {
+      clearTimeout(timer);
       // Check if we failed to send all required input.
       if (remainingToSend.length > 0) {
         reject(new Error(`[${cmd}] Not all stdin was sent. Unsent: ${JSON.stringify(remainingToSend)}`));

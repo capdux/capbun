@@ -69,9 +69,77 @@ struct CronJobRefGuard {
     ~init() { unsafe { _.job.deref(); } }
 }
 
-struct CronJobPendingRefGuard {
-    job: *CronJob!,
-    ~init() { unsafe { _.job.releasePendingRef(); } }
+struct StrongRootGuard {
+    root: jsc.Strong.Optional,
+    ~init() { _.root.deinit(); }
+}
+
+struct PathLikeGuard {
+    path: jsc.Node.PathLike,
+    ~init() { _.path.deinit(); }
+}
+
+pub union(enum) OsCronJobEntry {
+    register: *CronRegisterJob,
+    remove: *CronRemoveJob,
+
+    fn startFirst() {
+        switch (_) {
+            .register => |job| {
+                if (comptime bun.Environment.isMac) job.startMac()
+                else if (comptime bun.Environment.isWindows) job.startWindows()
+                else job.startLinux();
+            },
+            .remove => |job| {
+                if (comptime bun.Environment.isMac) job.startMac()
+                else if (comptime bun.Environment.isWindows) job.startWindows()
+                else job.startLinux();
+            },
+        }
+    }
+
+    fn releaseForVmTeardown(vm: *jsc.VirtualMachine) {
+        switch (_) {
+            .register => |job| job.releaseForVmTeardown(vm),
+            .remove => |job| job.releaseForVmTeardown(vm),
+        }
+    }
+}
+
+fn enqueueOsJob(vm: *jsc.VirtualMachine, entry: OsCronJobEntry) {
+    const jobs = &vm.rareData().cron_os_jobs;
+    bun.handleOom(jobs.append(bun.default_allocator, entry));
+    const should_start = (comptime bun.Environment.isMac || bun.Environment.isWindows) || jobs.items.len == 1;
+    if (should_start) entry.startFirst();
+}
+
+fn dequeueOsJobAndStartNext(vm: *jsc.VirtualMachine, entry: OsCronJobEntry) {
+    if (rare := vm.rare_data) {
+        let i: usize = 0;
+        for (item of rare.cron_os_jobs.items) {
+            const matched = switch (entry) {
+                .register => |j| switch (item) { .register => |other| other == j, else => false },
+                .remove => |j| switch (item) { .remove => |other| other == j, else => false },
+            };
+            if (matched) {
+                * = rare.cron_os_jobs.orderedRemove(i);
+                break;
+            }
+            i += 1;
+        }
+        if ((comptime !bun.Environment.isMac && !bun.Environment.isWindows) && rare.cron_os_jobs.items.len > 0) {
+            rare.cron_os_jobs.items[0].startFirst();
+        }
+    }
+}
+
+fn releaseOsJobsForVmTeardown(vm: *jsc.VirtualMachine) {
+    if (rare := vm.rare_data) {
+        while (rare.cron_os_jobs.items.len > 0) {
+            let entry = rare.cron_os_jobs.pop().?;
+            entry.releaseForVmTeardown(vm);
+        }
+    }
 }
 
 struct ArenaGuard {
@@ -255,13 +323,30 @@ struct CronRegisterJob {
 
     fn finish(*_) {
         _.state = if (_.err_msg != null) .failed else .done;
-        _.poll.unref(jsc.VirtualMachine.get());
-        const ev = jsc.VirtualMachine.get().eventLoop();
+        if (p := _.tmp_path) {
+            * = bun.sys.unlink(p);
+            bun.default_allocator.free(p);
+            _.tmp_path = null;
+        }
+        const vm = jsc.VirtualMachine.get();
+        _.poll.unref(vm);
+        const ev = vm.eventLoop();
         ev.enter();
         const ev_guard = EventLoopGuard{ ev: ev };
         if (msg := _.err_msg) {
             _.promise.rejectWithAsyncStack(_.global, _.global.createErrorInstance("{s}", .{ msg})) catch {};
         } else _.promise.resolve(_.global, .js_undefined) catch {};
+        dequeueOsJobAndStartNext(vm, .{ register: _ });
+        _.deinit();
+    }
+
+    fn releaseForVmTeardown(*_, vm: *jsc.VirtualMachine) {
+        _.poll.unref(vm);
+        _.promise.deinit();
+        if (p := _.tmp_path) {
+            bun.default_allocator.free(p);
+            _.tmp_path = null;
+        }
         _.deinit();
     }
 
@@ -522,24 +607,22 @@ struct CronRegisterJob {
     static fn cronRegister(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const args = callframe.argumentsAsArray(3);
 
-        // In-process callback cron: Bun.cron(schedule, handler)
+        // In-process callback cron: Bun.cron(schedule, handler, options?)
         if (args[1].isCallable())
-            return CronJob.register(globalObject, args[0], args[1]);
+            return CronJob.register(globalObject, args[0], args[1], args[2]);
         if (args[0].isString() && args[2].isUndefined())
             return globalObject.throwInvalidArguments("Bun.cron(schedule, handler) expects a function handler as the second argument", .{});
 
-        if (!args[0].isString()) return globalObject.throwInvalidArguments("Bun.cron() expects a string path as the first argument", .{});
+        const is_url = args[0].@"as"(jsc.DOMURL) != null;
+        if (!args[0].isString() && !is_url) return globalObject.throwInvalidArguments("Bun.cron() expects a string or URL path as the first argument", .{});
         if (!args[1].isString()) return globalObject.throwInvalidArguments("Bun.cron() expects a string schedule as the second argument", .{});
         if (!args[2].isString()) return globalObject.throwInvalidArguments("Bun.cron() expects a string title as the third argument", .{});
 
-        const path_str_guard = BunStringGuard{ str: args[0].toBunString(globalObject)? };
         const schedule_str_guard = BunStringGuard{ str: args[1].toBunString(globalObject)? };
         const title_str_guard = BunStringGuard{ str: args[2].toBunString(globalObject)? };
 
-        const path_slice_guard = ZigSliceGuard{ slice: path_str_guard.str.toUTF8(bun.default_allocator) };
         const schedule_slice_guard = ZigSliceGuard{ slice: schedule_str_guard.str.toUTF8(bun.default_allocator) };
         const title_slice_guard = ZigSliceGuard{ slice: title_str_guard.str.toUTF8(bun.default_allocator) };
-        const path_slice = path_slice_guard.slice;
         const schedule_slice = schedule_slice_guard.slice;
         const title_slice = title_slice_guard.slice;
 
@@ -553,12 +636,42 @@ struct CronRegisterJob {
         let fmt_buf: [512]u8 = undefined;
         const normalized_schedule = parsed.formatNumeric(&fmt_buf);
 
-        const abs_path = resolvePath(globalObject, callframe, path_slice.slice()) catch {
-            return globalObject.throwInvalidArguments("Failed to resolve path", .{});
-        };
+        if (globalObject.bunVM().standalone_module_graph != null)
+            return globalObject.throw("Bun.cron(path, schedule, title) can't run a script from a standalone executable: use Bun.cron(schedule, handler) in this process, or register the script with `bun`", .{});
 
-        // Validate path has no single quotes (shell escaping in crontab) or
-        // percent signs (cron interprets % as newline before the shell sees it)
+        let abs_path: [:0]const u8 = undefined;
+        if (is_url) {
+            let url_args_arr: [1]jsc.JSValue = [args[0]];
+            let url_args = jsc.CallFrame.ArgumentsSlice.init(globalObject.bunVM(), &url_args_arr);
+            const path_like_opt = jsc.Node.PathLike.fromJS(globalObject, &url_args)?;
+            if (path_like_opt == null) return globalObject.throwInvalidArguments("Failed to resolve path", .{});
+            const pl_guard = PathLikeGuard{ path: path_like_opt.? };
+            abs_path = resolvePath(globalObject, callframe, pl_guard.path.slice()) catch {
+                return globalObject.throwInvalidArguments("Failed to resolve path", .{});
+            };
+        } else {
+            let path_str_guard = BunStringGuard{ str: args[0].toBunString(globalObject)? };
+            const path_slice_guard = ZigSliceGuard{ slice: path_str_guard.str.toUTF8(bun.default_allocator) };
+            const raw_path = path_slice_guard.slice.slice();
+            if (bun.strings.startsWith(raw_path, "file://")) {
+                const dom_url_val = path_str_guard.str.toJSDOMURL(globalObject);
+                if (globalObject.hasException()) return error.JSError;
+                let url_args_arr: [1]jsc.JSValue = [dom_url_val];
+                let url_args = jsc.CallFrame.ArgumentsSlice.init(globalObject.bunVM(), &url_args_arr);
+                const path_like_opt = jsc.Node.PathLike.fromJS(globalObject, &url_args)?;
+                if (path_like_opt == null) return globalObject.throwInvalidArguments("Failed to resolve path", .{});
+                const pl_guard = PathLikeGuard{ path: path_like_opt.? };
+                abs_path = resolvePath(globalObject, callframe, pl_guard.path.slice()) catch {
+                    return globalObject.throwInvalidArguments("Failed to resolve path", .{});
+                };
+            } else {
+                abs_path = resolvePath(globalObject, callframe, raw_path) catch {
+                    return globalObject.throwInvalidArguments("Failed to resolve path", .{});
+                };
+            }
+        }
+
+        // Validate path has no single quotes, percent signs, line breaks, or unsafe backslashes
         for (c of abs_path) {
             if (c == '\'') {
                 bun.default_allocator.free(abs_path);
@@ -568,15 +681,25 @@ struct CronRegisterJob {
                 bun.default_allocator.free(abs_path);
                 return globalObject.throwInvalidArguments("Path must not contain percent signs (cron interprets % as newline)", .{});
             }
+            if (c == '\n' || c == '\r') {
+                bun.default_allocator.free(abs_path);
+                return globalObject.throwInvalidArguments("Path must not contain line breaks", .{});
+            }
+        }
+        if (comptime !bun.Environment.isWindows) {
+            if (bun.strings.indexOf(abs_path, "\\\\") != null || bun.strings.endsWithChar(abs_path, '\\')) {
+                bun.default_allocator.free(abs_path);
+                return globalObject.throwInvalidArguments("Path must not end with a backslash or contain two in a row", .{});
+            }
         }
 
         const bun_exe = bun.selfExePath() catch {
             bun.default_allocator.free(abs_path);
             return globalObject.throw("Failed to get bun executable path", .{});
         };
-        if (bun.strings.indexOfAny(bun_exe, "'%") != null) {
+        if (bun.strings.indexOfAny(bun_exe, "'%\n\r") != null) {
             bun.default_allocator.free(abs_path);
-            return globalObject.throwInvalidArguments("Bun executable path '{s}' contains characters (' or %) that cannot be safely embedded in a crontab entry", .{ bun_exe});
+            return globalObject.throwInvalidArguments("Bun executable path '{s}' contains characters (', % or a line break) that cannot be safely embedded in a crontab entry", .{ bun_exe});
         }
         const job = bun.handleOom(bun.default_allocator.create(CronRegisterJob));
         job.* = {
@@ -590,14 +713,9 @@ struct CronRegisterJob {
         };
 
         const promise_value = job.promise.value();
-        job.poll.ref(jsc.VirtualMachine.get());
-
-        if (comptime bun.Environment.isMac)
-            job.startMac()
-        else if (comptime bun.Environment.isWindows)
-            job.startWindows()
-        else
-            job.startLinux();
+        const vm = jsc.VirtualMachine.get();
+        job.poll.ref(vm);
+        enqueueOsJob(vm, .{ register: job });
 
         return promise_value;
     }
@@ -778,13 +896,30 @@ struct CronRemoveJob {
 
     fn finish(*_) {
         _.state = if (_.err_msg != null) .failed else .done;
-        _.poll.unref(jsc.VirtualMachine.get());
-        const ev = jsc.VirtualMachine.get().eventLoop();
+        if (p := _.tmp_path) {
+            * = bun.sys.unlink(p);
+            bun.default_allocator.free(p);
+            _.tmp_path = null;
+        }
+        const vm = jsc.VirtualMachine.get();
+        _.poll.unref(vm);
+        const ev = vm.eventLoop();
         ev.enter();
         const ev_guard = EventLoopGuard{ ev: ev };
         if (msg := _.err_msg) {
             _.promise.rejectWithAsyncStack(_.global, _.global.createErrorInstance("{s}", .{ msg})) catch {};
         } else _.promise.resolve(_.global, .js_undefined) catch {};
+        dequeueOsJobAndStartNext(vm, .{ remove: _ });
+        _.deinit();
+    }
+
+    fn releaseForVmTeardown(*_, vm: *jsc.VirtualMachine) {
+        _.poll.unref(vm);
+        _.promise.deinit();
+        if (p := _.tmp_path) {
+            bun.default_allocator.free(p);
+            _.tmp_path = null;
+        }
         _.deinit();
     }
 
@@ -899,13 +1034,9 @@ struct CronRemoveJob {
         };
 
         const promise_value = job.promise.value();
-        job.poll.ref(jsc.VirtualMachine.get());
-        if (comptime bun.Environment.isMac)
-            job.startMac()
-        else if (comptime bun.Environment.isWindows)
-            job.startWindows()
-        else
-            job.startLinux();
+        const vm = jsc.VirtualMachine.get();
+        job.poll.ref(vm);
+        enqueueOsJob(vm, .{ remove: job });
         return promise_value;
     }
 
@@ -941,61 +1072,31 @@ pub struct CronJob {
     event_loop_timer: EventLoopTimer = { tag: .CronJob, next: .epoch },
     global: *jsc.JSGlobalObject,
     parsed: CronExpression,
+    zone: CronZone = {},
     poll_ref: bun.Async.KeepAlive = {},
     this_value: jsc.JSRef = jsc.JSRef.empty(),
     stopped: bool = false,
     /// Last computed wall-clock fire target (ms epoch); floors the next search
     /// so monotonic-vs-wall skew can't recompute the same minute.
     last_next_ms: f64 = 0,
-    /// True while a ref() is held across an in-flight callback promise.
-    /// Released exactly once by either onPromiseResolve/Reject or
-    /// clearAllForVM(.teardown).
-    pending_ref: bool = false,
-    /// True between onTimerFire's cb.call() and processing of its result.
-    in_fire: bool = false,
 
-    /// Defer downgrading the JS wrapper to weak until any in-flight promise
-    /// has settled, so onPromiseReject can still read pendingPromise from
-    /// the wrapper and pass the real Promise to unhandledRejection.
-    fn maybeDowngrade(*_) {
-        if (_.stopped && !_.pending_ref && _.this_value != .finalized)
-            _.this_value.downgrade();
-    }
-
-    fn releasePendingRef(*_) {
-        if (_.pending_ref) {
-            _.pending_ref = false;
-            _.maybeDowngrade();
-            _.deref();
-        }
-    }
-
-    /// Idempotent — every step checks its own state.
-    fn stopInternal(*_, vm: *jsc.VirtualMachine) {
+    fn stopNow(*_, vm: *jsc.VirtualMachine) {
+        if (_.stopped) return;
         _.stopped = true;
         if (_.event_loop_timer.state == .ACTIVE)
             vm.timer.remove(&_.event_loop_timer);
         _.poll_ref.unref(vm);
-        _.maybeDowngrade();
-    }
-
-    /// Runs the cleanup that selfStop deferred while in_fire was true.
-    fn finishDeferredStop(*_, vm: *jsc.VirtualMachine) {
-        _.stopInternal(vm);
-        _.removeFromList(vm);
-    }
-
-    fn selfStop(*_, vm: *jsc.VirtualMachine) {
-        // While the callback is on the stack or its promise is pending, defer
-        // list removal + downgrade to finishDeferredStop (called from
-        // scheduleNext after settle) so onPromiseReject can read pendingPromise
-        // and clearAllForVM(.teardown) can release pending_ref.
-        if (_.in_fire || _.pending_ref) {
-            _.stopped = true;
-            _.poll_ref.unref(vm);
-            return;
+        if (js_this := _.this_value.tryGet()) {
+            js.callbackSetCached(js_this, _.global, .zero);
+            if (tick := js.pendingPromiseGetCached(js_this)) {
+                js.pendingPromiseSetCached(js_this, _.global, .zero);
+                if (tick != .zero && !tick.isUndefined()) {
+                    tick.putIndex(_.global, 1, .js_undefined) catch {};
+                }
+            }
         }
-        _.stopInternal(vm);
+        if (_.this_value != .finalized)
+            _.this_value.downgrade();
         _.removeFromList(vm);
     }
 
@@ -1008,22 +1109,21 @@ pub struct CronJob {
         }
     }
 
-    /// `.reload`: --hot — promises in flight will still settle on this VM, so
-    /// the pending ref is left for onPromiseResolve/Reject to balance.
-    /// `.teardown`: worker exit — the event loop is dying, settle never
-    /// happens, so release the pending ref here to avoid leaking the struct.
     static fn clearAllForVM(vm: *jsc.VirtualMachine, comptime mode: CronClearMode) {
         if (vm.rare_data == null) return;
         const rare = vm.rare_data.?;
-        for (job of rare.cron_jobs.items) {
-            job.stopInternal(vm);
-            if (mode == .teardown) job.releasePendingRef();
+        while (rare.cron_jobs.items.len > 0) {
+            const job = rare.cron_jobs.pop().?;
+            job.stopNow(vm);
             job.deref();
         }
-        rare.cron_jobs.clearRetainingCapacity();
+        if (mode == .teardown) {
+            releaseOsJobsForVmTeardown(vm);
+        }
     }
 
     fn deinit(*_) {
+        _.zone.close();
         _.this_value.deinit();
         bun.destroy(_);
     }
@@ -1034,15 +1134,10 @@ pub struct CronJob {
     }
 
     fn computeNextTimespec(*_): bun.timespec? {
-        // Use mocked wall-clock time when jest.setSystemTime is active; schedule
-        // on .allow_mocked_time so fake timers stay aligned with wall clock.
         const now_ms: f64 = bun.cpp.JSC__JSGlobalObject__jsDateNow(_.global);
-        // The monotonic timer can fire fractionally before the wall-clock target
-        // (clock skew / NTP step); floor next() at the prior target so it can't
-        // recompute the same minute and double-fire.
         const from_ms = @max(now_ms, _.last_next_ms);
         if (std.math.isNan(from_ms) || @abs(from_ms) > 8.64e15) return null;
-        const next_ms_opt = _.parsed.next(_.global, from_ms) catch return null;
+        const next_ms_opt = _.parsed.nextInZone(_.global, from_ms, &_.zone) catch return null;
         if (next_ms_opt == null) return null;
         const next_ms = next_ms_opt.?;
         if (next_ms > 8.64e15) return null;
@@ -1052,47 +1147,42 @@ pub struct CronJob {
     }
 
     fn scheduleNext(*_, vm: *jsc.VirtualMachine) {
-        // Every path into here has just returned from user JS (the callback,
-        // an uncaughtException handler, or an unhandledRejection handler). If
-        // that JS called process.exit() / worker.terminate(), don't re-arm
-        // the timer into a VM whose teardown now owns it.
         if (_.stopped || vm.scriptExecutionStatus() != .running) {
-            _.stopped = true;
-            return _.finishDeferredStop(vm);
+            return _.stopNow(vm);
         }
         const next_time_opt = _.computeNextTimespec();
-        if (next_time_opt == null) return _.finishDeferredStop(vm);
+        if (next_time_opt == null) return _.stopNow(vm);
         const next_time = next_time_opt.?;
         vm.timer.update(&_.event_loop_timer, &next_time);
     }
 
     fn onTimerFire(*_, vm: *jsc.VirtualMachine) {
         _.event_loop_timer.state = .FIRED;
-        // scheduleNext → finishDeferredStop downgrades this_value and derefs the
-        // list entry; bracket-ref so that path can't drop the last ref mid-function.
         _.ref();
         const ref_guard = CronJobRefGuard{ job: _ };
 
         if (_.stopped) return;
         if (vm.scriptExecutionStatus() != .running) {
-            _.selfStop(vm);
+            _.stopNow(vm);
             return;
         }
 
         const js_this_opt = _.this_value.tryGet();
         if (js_this_opt == null) {
-            _.selfStop(vm);
+            _.stopNow(vm);
             return;
         }
         const js_this = js_this_opt.?;
+        const tick_root_guard = StrongRootGuard{ root: jsc.Strong.Optional.create(js_this, _.global) };
+        * = tick_root_guard;
         const cb_opt = js.callbackGetCached(js_this);
         if (cb_opt == null) {
-            _.selfStop(vm);
+            _.stopNow(vm);
             return;
         }
         const cb = cb_opt.?;
         if (cb.isUndefined()) {
-            _.selfStop(vm);
+            _.stopNow(vm);
             return;
         }
 
@@ -1100,17 +1190,10 @@ pub struct CronJob {
         ev.enter();
         const ev_guard = EventLoopGuard{ ev: ev };
 
-        _.in_fire = true;
         const result = cb.call(_.global, js_this, []) catch {
-            _.in_fire = false;
             if (e := _.global.tryTakeException()) {
-                // terminate() arriving mid-callback leaves the TerminationException
-                // pending (tryClearException refuses to clear it) while JSC clears
-                // hasTerminationRequest on VMEntryScope exit. Reporting it would
-                // enter a DeferTermination scope and assert; match setTimeout's
-                // Bun__reportUnhandledError and drop it.
                 if (e.isTerminationException()) {
-                    _.selfStop(vm);
+                    _.stopNow(vm);
                     return;
                 }
                 * = vm.uncaughtException(vm.global, e, false);
@@ -1118,24 +1201,28 @@ pub struct CronJob {
             _.scheduleNext(vm);
             return;
         };
-        _.in_fire = false;
 
-        // terminate() may have arrived while the callback was running; bail out
-        // without touching the timer heap or JS state the teardown path owns.
         if (vm.scriptExecutionStatus() != .running) {
-            _.selfStop(vm);
+            _.stopNow(vm);
             return;
         }
 
         if (promise := result.asAnyPromise()) {
             switch (promise.status()) {
                 .pending => {
-                    _.ref();
-                    _.pending_ref = true;
-                    js.pendingPromiseSetCached(js_this, _.global, result);
-                    result.then(_.global, _, onPromiseResolve, onPromiseReject) catch {
-                        js.pendingPromiseSetCached(js_this, _.global, .js_undefined);
-                        _.releasePendingRef();
+                    const tick = jsc.JSValue.createEmptyArray(_.global, 2) catch {
+                        _.scheduleNext(vm);
+                        return;
+                    };
+                    tick.putIndex(_.global, 0, result) catch {};
+                    if (!_.stopped) {
+                        tick.putIndex(_.global, 1, js_this) catch {};
+                        js.pendingPromiseSetCached(js_this, _.global, tick);
+                    } else {
+                        tick.putIndex(_.global, 1, .js_undefined) catch {};
+                    }
+                    result.thenWithValue(_.global, tick, onPromiseResolve, onPromiseReject) catch {
+                        if (!_.stopped) js.pendingPromiseSetCached(js_this, _.global, .zero);
                         _.scheduleNext(vm);
                     };
                     return;
@@ -1154,37 +1241,34 @@ pub struct CronJob {
     pub const Bun__CronJob__onPromiseResolve = jsc.toJSHostFn(onPromiseResolve);
     pub const Bun__CronJob__onPromiseReject = jsc.toJSHostFn(onPromiseReject);
 
-    static fn onPromiseResolve(_: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    static fn tickSettled(global: *jsc.JSGlobalObject, tick: jsc.JSValue) {
+        const job_val = tick.getIndex(global, 1) catch return;
+        if (job := fromJS(job_val)) {
+            js.pendingPromiseSetCached(job_val, global, .zero);
+            job.scheduleNext(global.bunVM());
+        }
+    }
+
+    static fn onPromiseResolve(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const args = callframe.arguments();
-        const job: *CronJob = args[args.len - 1].asPromisePtr(CronJob);
-        const pending_guard = CronJobPendingRefGuard{ job: job };
-        const vm = job.global.bunVM();
-        if (js_this := job.this_value.tryGet())
-            js.pendingPromiseSetCached(js_this, job.global, .js_undefined);
-        job.scheduleNext(vm);
+        const tick = args[args.len - 1];
+        tickSettled(global, tick);
         return jsc.JSValue.js_undefined;
     }
 
-    static fn onPromiseReject(_: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    static fn onPromiseReject(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const args = callframe.arguments();
-        const job: *CronJob = args[args.len - 1].asPromisePtr(CronJob);
-        const pending_guard = CronJobPendingRefGuard{ job: job };
-        const vm = job.global.bunVM();
+        const tick = args[args.len - 1];
         const e = args[0];
-        let promise_value = jsc.JSValue.js_undefined;
-        if (js_this := job.this_value.tryGet()) {
-            if (pv := js.pendingPromiseGetCached(js_this)) {
-                promise_value = pv;
-            }
-            js.pendingPromiseSetCached(js_this, job.global, .js_undefined);
-        }
+        const vm = global.bunVM();
+        const promise_value = tick.getIndex(global, 0) catch jsc.JSValue.js_undefined;
         vm.unhandledRejection(vm.global, e, promise_value);
-        job.scheduleNext(vm);
+        tickSettled(global, tick);
         return jsc.JSValue.js_undefined;
     }
 
     fn stop(*_, _: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-        _.selfStop(_.global.bunVM());
+        _.stopNow(_.global.bunVM());
         return callframe.this();
     }
 
@@ -1202,7 +1286,7 @@ pub struct CronJob {
         return jsc.JSValue.js_undefined; // unreachable — register() pre-populates the cache via cronSetCached
     }
 
-    static fn register(globalObject: *jsc.JSGlobalObject, schedule_arg: jsc.JSValue, callback_arg: jsc.JSValue): bun.JSError!jsc.JSValue {
+    static fn register(globalObject: *jsc.JSGlobalObject, schedule_arg: jsc.JSValue, callback_arg: jsc.JSValue, options_arg: jsc.JSValue): bun.JSError!jsc.JSValue {
         if (!schedule_arg.isString())
             return globalObject.throwInvalidArguments("Bun.cron() expects a string cron expression", .{});
 
@@ -1210,8 +1294,11 @@ pub struct CronJob {
         const schedule_slice_guard = ZigSliceGuard{ slice: schedule_str_guard.str.toUTF8(bun.default_allocator) };
         const schedule_slice = schedule_slice_guard.slice;
 
-        const parsed = CronExpression.parse(schedule_slice.slice()) catch e =>
+        let zone = CronZone.fromOptions(globalObject, options_arg)?;
+        const parsed = CronExpression.parse(schedule_slice.slice()) catch e => {
+            zone.close();
             return globalObject.throwInvalidArguments("{s}", .{ CronExpression.errorMessage(e)});
+        };
 
         const vm = globalObject.bunVM();
 
@@ -1219,6 +1306,7 @@ pub struct CronJob {
             ref_count: .init(),
             global: globalObject,
             parsed: parsed,
+            zone: zone,
         });
 
         const next_time_opt = job.computeNextTimespec();
@@ -1269,14 +1357,43 @@ pub fn getCronObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSV
 }
 
 struct CronZone {
-    cal: *!? = null;
-    is_utc: bool = false;
+    cal: *!? = null,
+    is_utc: bool = false,
 
-    ~init() {
+    fn close(*_) {
         if (c := _.cal) {
             Bun__CronTz__close(c);
             _.cal = null;
         }
+    }
+
+    static fn fromOptions(globalObject: *jsc.JSGlobalObject, options_arg: jsc.JSValue): bun.JSError!CronZone {
+        let zone = CronZone{};
+        if (options_arg != .zero && !options_arg.isUndefined() && options_arg != .@"null") {
+            if (!options_arg.isObject()) {
+                return globalObject.throwInvalidArguments("Bun.cron: options must be an object", .{});
+            }
+            if (tz_val := options_arg.getOptional(globalObject, "tz", jsc.JSValue)?) {
+                if (!tz_val.isUndefined() && tz_val != .@"null") {
+                    if (!tz_val.isString()) {
+                        return globalObject.throwInvalidArguments("Bun.cron: options.tz must be a string", .{});
+                    }
+                    const tz_str_guard = BunStringGuard{ str: tz_val.toBunString(globalObject)? };
+                    const tz_slice_guard = ZigSliceGuard{ slice: tz_str_guard.str.toUTF8(bun.default_allocator) };
+                    const tz_name = tz_slice_guard.slice.slice();
+                    if (bun.strings.eqlComptime(tz_name, "UTC")) {
+                        zone.is_utc = true;
+                    } else {
+                        const cal = Bun__CronTz__open(tz_name.ptr, tz_name.len);
+                        if (cal == null) {
+                            return globalObject.throwInvalidArguments("Bun.cron: unknown time zone '{s}'", .{ tz_name });
+                        }
+                        zone.cal = cal;
+                    }
+                }
+            }
+        }
+        return zone;
     }
 
     fn msToDateTime(globalObject: *jsc.JSGlobalObject, ms: f64): jsc.JSGlobalObject.GregorianDateTime {
@@ -1294,6 +1411,11 @@ struct CronZone {
         if (c := _.cal) return Bun__gregorianDateTimeToMSInZone(globalObject, year, month, day, hour, minute, second, millisecond, c);
         return globalObject.gregorianDateTimeToMSLocal(year, month, day, hour, minute, second, millisecond);
     }
+}
+
+struct CronZoneGuard {
+    zone: CronZone,
+    ~init() { _.zone.close(); }
 }
 
 pub fn cronParse(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -1325,33 +1447,8 @@ pub fn cronParse(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): 
     if (std.math.isNan(from_ms) || @abs(from_ms) > MAX_ECMASCRIPT_TIME)
         return globalObject.throwInvalidArguments("Invalid date value", .{});
 
-    let zone = CronZone{};
-    if (args[2] != .zero && !args[2].isUndefined() && args[2] != .@"null") {
-        if (!args[2].isObject()) {
-            return globalObject.throwInvalidArguments("Bun.cron.parse() expects options to be an object", .{});
-        }
-        if (tz_val := args[2].getOptional(globalObject, "tz", jsc.JSValue)?) {
-            if (!tz_val.isUndefined() && tz_val != .@"null") {
-                if (!tz_val.isString()) {
-                    return globalObject.throwInvalidArguments("Bun.cron: tz must be a string", .{});
-                }
-                const tz_str_guard = BunStringGuard{ str: tz_val.toBunString(globalObject)? };
-                const tz_slice_guard = ZigSliceGuard{ slice: tz_str_guard.str.toUTF8(bun.default_allocator) };
-                const tz_name = tz_slice_guard.slice.slice();
-                if (bun.strings.eqlComptime(tz_name, "UTC")) {
-                    zone.is_utc = true;
-                } else {
-                    const cal = Bun__CronTz__open(tz_name.ptr, tz_name.len);
-                    if (cal == null) {
-                        return globalObject.throwInvalidArguments("Bun.cron: unknown time zone '{s}'", .{ tz_name });
-                    }
-                    zone.cal = cal;
-                }
-            }
-        }
-    }
-
-    const next_ms_opt = parsed.nextInZone(globalObject, from_ms, zone)?;
+    let zone_guard = CronZoneGuard{ zone: CronZone.fromOptions(globalObject, args[2])? };
+    const next_ms_opt = parsed.nextInZone(globalObject, from_ms, &zone_guard.zone)?;
     if (next_ms_opt == null) return jsc.JSValue.@"null";
     const next_ms = next_ms_opt.?;
     // Return null (not Invalid Date) so callers can rely on `=== null` for "no future match".
@@ -1967,8 +2064,9 @@ fn allocPrintZ(allocator: std.mem.Allocator, comptime fmt: []const u8, args: aut
 fn makeTempPath(comptime prefix: []const u8): ([:0]const u8)! {
     let name_buf: bun.PathBuffer = undefined;
     const name = bun.fs.FileSystem.tmpname(prefix ++ "tmp", &name_buf, bun.fastRandom()) catch return error.OutOfMemory;
-    const path_parts: [1][]const u8 = [name];
-    return bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(bun.fs.FileSystem.RealFS.platformTempDir(), &path_parts, .auto));
+    const dir = bun.fs.FileSystem.RealFS.platformTempDir();
+    const parts: [2][]const u8 = [ dir, name ];
+    return bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, &parts, .auto));
 }
 
 
