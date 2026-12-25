@@ -3352,6 +3352,9 @@
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 70（10 文件，1.151x，**连续第 6 批 10/10 落入 ±20%**，单批 22,121 行 CP，`--strict-raii` 全绿，突破 **700 文件**大关！）
 - 新增 `src/sema/{check/aot/{constructor_evidence,class_stores,queries},bind/static_referent/walk,import_sites/{made_requires,call_sites,alternatives/execution},content_mapper,program/code_walk}.{cp,zig}` 与 `src/sourcemap/url.{cp,zig}`（10 文件全 `standalone`，RS 19,216 → CP 22,121）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 71（10 文件，1.081x，**连续第 7 批 10/10 落入 ±20%**，`--strict-raii` 全绿，累计 710 文件）
+- 新增 `src/{hash/fx,sql/mysql/protocol/PacketReader,errno/uv,url/{form_urlencoded,uri_component},sourcemap/InputSourceMap,node_path/tidy,lint/{js_plugin/types,utils/words},icu_data/lib}.{cp,zig}`（10 文件全 `standalone`，RS 1,617 → CP 1,748），一次性闭合 `hash`/`sql`/`errno`/`url`/`sourcemap`/`node_path`/`icu_data` 7 个 crate 的 1.5.0 新增。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -2018,3 +2018,13 @@
 | `src/sema/program/code_walk.cp` | `src/sema/program/code_walk.rs` | 1.5.0-B70 | 新增 | 1.153x | standalone (零JSC) |
 | `src/sema/import_sites/alternatives/execution.cp` | `src/sema/import_sites/alternatives/execution.rs` | 1.5.0-B70 | 新增 | 1.171x | standalone (零JSC) |
 | `src/sourcemap/url.cp` | `src/sourcemap/url.rs` | 1.5.0-B70 | 新增 | 1.180x | standalone (零JSC) |
+| `src/hash/fx.cp` | `src/hash/fx.rs` | 1.5.0-B71 | 新增 | 1.000x | standalone (零JSC) |
+| `src/sql/mysql/protocol/PacketReader.cp` | `src/sql/mysql/protocol/PacketReader.rs` | 1.5.0-B71 | 新增 | 1.175x | standalone (零JSC) |
+| `src/errno/uv.cp` | `src/errno/uv.rs` | 1.5.0-B71 | 新增 | 0.936x | standalone (零JSC) |
+| `src/url/form_urlencoded.cp` | `src/url/form_urlencoded.rs` | 1.5.0-B71 | 新增 | 1.174x | standalone (零JSC) |
+| `src/url/uri_component.cp` | `src/url/uri_component.rs` | 1.5.0-B71 | 新增 | 1.153x | standalone (零JSC) |
+| `src/sourcemap/InputSourceMap.cp` | `src/sourcemap/InputSourceMap.rs` | 1.5.0-B71 | 新增 | 1.194x | standalone (零JSC) |
+| `src/node_path/tidy.cp` | `src/node_path/tidy.rs` | 1.5.0-B71 | 新增 | 0.862x | standalone (零JSC) |
+| `src/lint/js_plugin/types.cp` | `src/lint/js_plugin/types.rs` | 1.5.0-B71 | 新增 | 1.183x | standalone (零JSC) |
+| `src/lint/utils/words.cp` | `src/lint/utils/words.rs` | 1.5.0-B71 | 新增 | 1.133x | standalone (零JSC) |
+| `src/icu_data/lib.cp` | `src/icu_data/lib.rs` | 1.5.0-B71 | 新增 | 1.150x | standalone (零JSC) |

@@ -2016,6 +2016,9 @@
 - **[2026-12-26 01:12] Bun 1.5.0 自底向上 Layer 2 Batch 70（10 文件，9 个 1,472~2,944L 巨型 `src/sema/` + `sourcemap/url`，**连续第 6 批 10/10 满贯落入 `[0.80x, 1.20x]`**，单批 **22,121 行 CP (`1.151x`)**，正式突破 **700 / 700** 文件大关！）完成与提交**：
   - 子智能体并行完成 `src/sema/{check/aot/{constructor_evidence,class_stores,queries},bind/static_referent/walk,import_sites/{made_requires,call_sites,alternatives/execution},content_mapper,program/code_walk}.cp` 与 `src/sourcemap/url.cp` 共 10 个纯零 JSC `standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `19,216 RS -> 22,121 CP (1.151x)`，**10/10 零超标**；累计正式突破 **700/700 文件**全绿！
+- **[2026-12-26 01:21] Bun 1.5.0 自底向上 Layer 1-2 Batch 71（10 文件，独立小 crate 闭合波：`hash`/`sql`/`errno`/`url`/`sourcemap`/`node_path`/`lint`/`icu_data`，**连续第 7 批 10/10 满贯落入 `[0.80x, 1.20x]`**，整批 `1.081x`，累计 710 文件）里程碑完成与提交**：
+  - 子智能体并行完成 `src/{hash/fx,sql/mysql/protocol/PacketReader,errno/uv,url/{form_urlencoded,uri_component},sourcemap/InputSourceMap,node_path/tidy,lint/{js_plugin/types,utils/words},icu_data/lib}.cp` 共 10 个纯零 JSC `standalone` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,617 RS -> 1,748 CP (1.081x)`，**10/10 零超标**；累计 **710/710 文件**全绿！
 
 
 
