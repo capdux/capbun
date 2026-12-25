@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/ident.rs | Eco: standalone
 import css from "../css_parser.zig";
 pub const Result = css.Result;
 pub const Printer = css.Printer;
@@ -6,12 +7,6 @@ pub const PrintErr = css.PrintErr;
 pub const Specifier = css.css_properties.css_modules.Specifier;
 
 /// A CSS [`<dashed-ident>`](https://www.w3.org/TR/css-values-4/#dashed-idents) reference.
-///
-/// Dashed idents are used in cases where an identifier can be either author defined _or_ CSS-defined.
-/// Author defined idents must start with two dash characters ("--") or parsing will fail.
-///
-/// In CSS modules, when the `dashed_idents` option is enabled, the identifier may be followed by the
-/// `from` keyword and an argument indicating where the referenced identifier is declared (e.g. a filename).
 pub struct DashedIdentReference {
     /// The referenced identifier.
     ident: DashedIdent,
@@ -54,24 +49,24 @@ pub struct DashedIdentReference {
             }
         }
 
-        return dest.writeDashedIdent(&_.ident, false);
+        const ident_val = _.ident;
+        return dest.writeDashedIdent(&ident_val, false);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
-        return css.implementHash(@This(), &_, hasher);
+        const s = _;
+        return css.implementHash(@This(), &s, hasher);
     }
 }
 
 pub const DashedIdentFns = DashedIdent;
 /// A CSS [`<dashed-ident>`](https://www.w3.org/TR/css-values-4/#dashed-idents) declaration.
-///
-/// Dashed idents are used in cases where an identifier can be either author defined _or_ CSS-defined.
-/// Author defined idents must start with two dash characters ("--") or parsing will fail.
 pub struct DashedIdent {
     v: []const u8,
 
     static fn HashMap(comptime V: type): type {
-        return std.ArrayHashMapUnmanaged(
+        const MapT = unsafe { std.ArrayHashMapUnmanaged };
+        return MapT(
             DashedIdent,
             V,
             struct {
@@ -86,15 +81,21 @@ pub struct DashedIdent {
         );
     }
 
+    static fn new(v: []const u8): DashedIdent? {
+        if (!bun.strings.startsWith(v, "--")) return null;
+        return DashedIdent{ v: v };
+    }
+
     static fn parse(input: *css.Parser): Result(DashedIdent) {
         const location = input.currentSourceLocation();
         const ident = switch (input.expectIdent()) {
             .result => |vv| vv,
             .err => |e| return { err: e },
         };
-        if (!bun.strings.startsWith(ident, "--")) return { err: location.newUnexpectedTokenError({ ident: ident }) };
-
-        return { result: { v: ident } };
+        if (d := DashedIdent.new(ident)) {
+            return { result: d };
+        }
+        return { err: location.newUnexpectedTokenError({ ident: ident }) };
     }
 
     const This = @This();
@@ -105,11 +106,13 @@ pub struct DashedIdent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
-        return css.implementHash(@This(), &_, hasher);
+        const s = _;
+        return css.implementHash(@This(), &s, hasher);
     }
 }
 
@@ -131,11 +134,13 @@ pub struct Ident {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
-        return css.implementHash(@This(), &_, hasher);
+        const s = _;
+        return css.implementHash(@This(), &s, hasher);
     }
 }
 
@@ -144,16 +149,7 @@ enum IdentOrRefTag {
     ref,
 }
 
-/// Encodes an `Ident` or the bundler's `Ref` into 16 bytes.
-///
-/// It uses the top bit of the pointer to denote whether it's an ident or a ref
-///
-/// If it's an `Ident`, then `__ref_bit == false` and `__len` is the length of the slice.
-///
-/// If it's `Ref`, then `__ref_bit == true` and `__len` is the bit pattern of the `Ref`.
-///
-/// In debug mode, if it is a `Ref` we will also set the `__ptrbits` to point to the original
-/// []const u8 so we can debug the string. This should be fine since we use arena
+/// Encodes an `Ident` or the bundler's `Ref` into 16 bytes using the top pointer bit.
 @packed(u128) pub struct IdentOrRef {
     __ptrbits: u63 = 0,
     __ref_bit: bool = false,
@@ -186,7 +182,7 @@ enum IdentOrRefTag {
 
     pub static fn fromIdent(ident: Ident): @This() {
         return IdentOrRef{
-            __ptrbits: @intCast(@intFromPtr(ident.v.ptr)),
+            __ptrbits: @intCast(unsafe { @intFromPtr(ident.v.ptr) }),
             __len: ident.v.len,
             __ref_bit: false,
         };
@@ -248,7 +244,8 @@ enum IdentOrRefTag {
         if (_.isIdent()) {
             hasher.update(_.asIdent().?.v);
         } else {
-            hasher.update(std.mem.asBytes(&_));
+            const s = _;
+            hasher.update(std.mem.asBytes(&s));
         }
     }
 
@@ -311,11 +308,13 @@ pub struct CustomIdent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
-        return css.implementHash(@This(), &_, hasher);
+        const s = _;
+        return css.implementHash(@This(), &s, hasher);
     }
 }
 
@@ -369,11 +368,13 @@ pub union(enum) NoneOrCustomIdentList {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
-        return css.implementHash(@This(), &_, hasher);
+        const s = _;
+        return css.implementHash(@This(), &s, hasher);
     }
 }
 

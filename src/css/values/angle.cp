@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/angle.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -282,11 +283,13 @@ pub union(Tag) Angle {
     }
 
     pub fn hash(hasher: *std.hash.Wyhash) {
-        return css.implementHash(@This(), &_, hasher);
+        const s = _;
+        return css.implementHash(@This(), &s, hasher);
     }
 
     pub fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 

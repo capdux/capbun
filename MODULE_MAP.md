@@ -2330,3 +2330,13 @@
 | `src/css/properties/flex.cp` | `src/css/properties/flex.rs` | 1.5.0-B101 | 修改 | 0.999x | standalone (零JSC) |
 | `src/css/properties/font.cp` | `src/css/properties/font.rs` | 1.5.0-B101 | 修改 | 1.060x | standalone (零JSC) |
 | `src/css/properties/margin_padding.cp` | `src/css/properties/margin_padding.rs` | 1.5.0-B101 | 修改 | 0.720x | standalone (零JSC) |
+| `src/css/properties/masking.cp` | `src/css/properties/masking.rs` | 1.5.0-B102 | 修改 | 1.360x | standalone (零JSC) |
+| `src/css/properties/prefix_handler.cp` | `src/css/properties/prefix_handler.rs` | 1.5.0-B102 | 修改 | 0.787x | standalone (零JSC) |
+| `src/css/selectors/builder.cp` | `src/css/selectors/builder.rs` | 1.5.0-B102 | 修改 | 1.391x | standalone (零JSC) |
+| `src/css/selectors/selector.cp` | `src/css/selectors/selector.rs` | 1.5.0-B102 | 修改 | 1.114x | standalone (零JSC) |
+| `src/css/small_list.cp` | `src/css/small_list.rs` | 1.5.0-B102 | 修改 | 3.090x | standalone (零JSC) |
+| `src/css/targets.cp` | `src/css/targets.rs` | 1.5.0-B102 | 修改 | 1.008x | standalone (零JSC) |
+| `src/css/values/angle.cp` | `src/css/values/angle.rs` | 1.5.0-B102 | 修改 | 1.288x | standalone (零JSC) |
+| `src/css/values/css_string.cp` | `src/css/values/css_string.rs` | 1.5.0-B102 | 修改 | 1.308x | standalone (零JSC) |
+| `src/css/values/easing.cp` | `src/css/values/easing.rs` | 1.5.0-B102 | 修改 | 1.104x | standalone (零JSC) |
+| `src/css/values/ident.cp` | `src/css/values/ident.rs` | 1.5.0-B102 | 修改 | 1.161x | standalone (零JSC) |

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/selectors/selector.rs | Eco: standalone
 import css from "../css_parser.zig";
 const CSSString = css.CSSString;
 const CSSStringFns = css.CSSStringFns;
@@ -100,9 +101,33 @@ pub fn isEquivalent(selectors: []const Selector, other: []const Selector): bool 
     return true;
 }
 
+/// The `:-webkit-any()` / `:-moz-any()` copies that one style rule gets. A copy repeats the
+/// whole selector list, so one `:is()` that has to stay `:is()` blocks them.
+struct AnyLowering {
+    prefixes: css.VendorPrefix = {},
+    blocked: bool = false,
+
+    fn request(*_, selectors: []const Selector, targets: css.targets.Targets) {
+        if (canDownlevelIsToAny(selectors)) {
+            bun.bits.insert(css.VendorPrefix, &_.prefixes, targets.prefixes(css.VendorPrefix{ .none = true }, .any_pseudo));
+        } else {
+            _.blocked = true;
+        }
+    }
+}
+
 /// Downlevels the given selectors to be compatible with the given browser targets.
 /// Returns the necessary vendor prefixes.
 pub fn downlevelSelectors(allocator: Allocator, selectors: []Selector, targets: css.targets.Targets): css.VendorPrefix {
+    let any_lowering = AnyLowering{};
+    let necessary_prefixes = downlevelSelectorList(allocator, selectors, targets, &any_lowering);
+    if (!any_lowering.blocked) {
+        bun.bits.insert(css.VendorPrefix, &necessary_prefixes, any_lowering.prefixes);
+    }
+    return necessary_prefixes;
+}
+
+fn downlevelSelectorList(allocator: Allocator, selectors: []Selector, targets: css.targets.Targets, any_lowering: *AnyLowering): css.VendorPrefix {
     let necessary_prefixes = css.VendorPrefix{};
     let s_i: usize = 0;
     while (s_i < selectors.len) : (s_i += 1) {
@@ -110,20 +135,29 @@ pub fn downlevelSelectors(allocator: Allocator, selectors: []Selector, targets: 
         let c_i: usize = 0;
         while (c_i < selector.components.items.len) : (c_i += 1) {
             const component = &selector.components.items[c_i];
-            bun.bits.insert(css.VendorPrefix, &necessary_prefixes, downlevelComponent(allocator, component, targets));
+            bun.bits.insert(css.VendorPrefix, &necessary_prefixes, downlevelComponentWithAny(allocator, component, targets, any_lowering));
         }
     }
     return necessary_prefixes;
 }
 
 pub fn downlevelComponent(allocator: Allocator, component: *Component, targets: css.targets.Targets): css.VendorPrefix {
+    let any_lowering = AnyLowering{};
+    let necessary_prefixes = downlevelComponentWithAny(allocator, component, targets, &any_lowering);
+    if (!any_lowering.blocked) {
+        bun.bits.insert(css.VendorPrefix, &necessary_prefixes, any_lowering.prefixes);
+    }
+    return necessary_prefixes;
+}
+
+fn downlevelComponentWithAny(allocator: Allocator, component: *Component, targets: css.targets.Targets, any_lowering: *AnyLowering): css.VendorPrefix {
     return switch (component.*) {
         .non_ts_pseudo_class => |*pc| {
             return switch (pc.*) {
                 .dir => |*d| {
                     if (targets.shouldCompileSame(.dir_selector)) {
                         component.* = downlevelDir(allocator, d.direction, targets);
-                        return downlevelComponent(allocator, component, targets);
+                        return downlevelComponentWithAny(allocator, component, targets, any_lowering);
                     }
                     return css.VendorPrefix{};
                 },
@@ -132,7 +166,7 @@ pub fn downlevelComponent(allocator: Allocator, component: *Component, targets: 
                     // compile this to :is(:lang(a), :lang(b)) etc.
                     if (l.languages.items.len > 1 && targets.shouldCompileSame(.lang_selector_list)) {
                         component.* = .{ .is = langListToSelectors(allocator, l.languages.items) };
-                        return downlevelComponent(allocator, component, targets);
+                        return downlevelComponentWithAny(allocator, component, targets, any_lowering);
                     }
                     return css.VendorPrefix{};
                 },
@@ -141,33 +175,30 @@ pub fn downlevelComponent(allocator: Allocator, component: *Component, targets: 
         },
         .pseudo_element => |*pe| pe.getNecessaryPrefixes(targets),
         .is selectors => {
-            let necessary_prefixes = downlevelSelectors(allocator, selectors, targets);
+            let necessary_prefixes = downlevelSelectorList(allocator, selectors, targets, any_lowering);
+            necessary_prefixes.none = true;
 
             // Convert :is to :-webkit-any/:-moz-any if needed.
-            // All selectors must be simple, no combinators are supported.
-            if (targets.shouldCompileSame(.is_selector) &&
-                !shouldUnwrapIs(selectors) && brk: {
-                for (selector of selectors) {
-                    if (selector.hasCombinator()) break :brk false;
-                }
-                break :brk true;
-            }) {
-                bun.bits.insert(css.VendorPrefix, &necessary_prefixes, targets.prefixes(css.VendorPrefix{ .none = true }, .any_pseudo));
-            } else {
-                necessary_prefixes.none = true;
+            if (targets.shouldCompileSame(.is_selector) && !shouldUnwrapIs(selectors)) {
+                any_lowering.request(selectors, targets);
             }
 
             return necessary_prefixes;
         },
         .negation selectors => {
-            let necessary_prefixes = downlevelSelectors(allocator, selectors, targets);
+            let necessary_prefixes = downlevelSelectorList(allocator, selectors, targets, any_lowering);
 
             // Downlevel :not(.a, .b) -> :not(:is(.a, .b)) if not list is unsupported.
-            // We need to use :is() / :-webkit-any() rather than :not(.a):not(.b) to ensure the specificity is equivalent.
+            // We need to use :is() rather than :not(.a):not(.b) to ensure the specificity is equivalent.
             // https://drafts.csswg.org/selectors/#specificity-rules
             if (selectors.len > 1 && targets.shouldCompileSame(.not_selector_list)) {
+                necessary_prefixes.none = true;
+                if (targets.shouldCompileSame(.is_selector)) {
+                    any_lowering.request(selectors, targets);
+                }
+
                 const is: Selector = Selector.fromComponent(allocator, Component{ .is = selectors: {
-                    let new_selectors = bun.handleOom(allocator.alloc(Selector, selectors.len));
+                    let new_selectors = bun.handleOom(unsafe { allocator.alloc(Selector, selectors.len) });
                     let sel_i: usize = 0;
                     while (sel_i < selectors.len) {
                         new_selectors[sel_i] = selectors[sel_i].deepClone(allocator);
@@ -178,18 +209,12 @@ pub fn downlevelComponent(allocator: Allocator, component: *Component, targets: 
                 let list = bun.handleOom(ArrayList(Selector).initCapacity(allocator, 1));
                 list.appendAssumeCapacity(is);
                 component.* = .{ .negation = list.items };
-
-                if (targets.shouldCompileSame(.is_selector)) {
-                    bun.bits.insert(css.VendorPrefix, &necessary_prefixes, targets.prefixes(css.VendorPrefix{ .none = true }, .any_pseudo));
-                } else {
-                    bun.bits.insert(css.VendorPrefix, &necessary_prefixes, css.VendorPrefix{ .none = true });
-                }
             }
 
             return necessary_prefixes;
         },
-        .where, .has => |s| downlevelSelectors(allocator, s, targets),
-        .any => |*a| downlevelSelectors(allocator, a.selectors, targets),
+        .where, .has => |s| downlevelSelectorList(allocator, s, targets, any_lowering),
+        .any => |*a| downlevelSelectorList(allocator, a.selectors, targets, any_lowering),
         else => css.VendorPrefix{},
     };
 }
@@ -199,7 +224,7 @@ const RTL_LANGS: []const []const u8 = &.{
     "ur", "yi",
 };
 
-fn downlevelDir(allocator: Allocator, dir: parser.Direction, targets: css.targets.Targets): Component {
+pub fn downlevelDir(allocator: Allocator, dir: parser.Direction, targets: css.targets.Targets): Component {
     // Convert :dir to :lang. If supported, use a list of languages in a single :lang,
     // otherwise, use :is/:not, which may be further downleveled to e.g. :-webkit-any.
     if (!targets.shouldCompileSame(.lang_selector_list)) {
@@ -214,7 +239,7 @@ fn downlevelDir(allocator: Allocator, dir: parser.Direction, targets: css.target
         };
         if (dir == .ltr) return Component{
             .negation = negation: {
-                let list = bun.handleOom(allocator.alloc(Selector, 1));
+                let list = bun.handleOom(unsafe { allocator.alloc(Selector, 1) });
                 list[0] = Selector.fromComponent(allocator, c);
                 break :negation list;
             },
@@ -227,7 +252,7 @@ fn downlevelDir(allocator: Allocator, dir: parser.Direction, targets: css.target
 }
 
 fn langListToSelectors(allocator: Allocator, langs: []const []const u8): []Selector {
-    let selectors = bun.handleOom(allocator.alloc(Selector, langs.len));
+    let selectors = bun.handleOom(unsafe { allocator.alloc(Selector, langs.len) });
     let l_i: usize = 0;
     while (l_i < langs.len) {
         selectors[l_i] = Selector.fromComponent(allocator, Component{
@@ -255,7 +280,7 @@ pub fn getPrefix(selectors: *const SelectorList): css.VendorPrefix {
         let c_i: usize = 0;
         while (c_i < selector.components.items.len) : (c_i += 1) {
             const component: *const Component = &selector.components.items[c_i];
-            const p = switch (component.*) {
+            const p_raw = switch (component.*) {
                 // Return none rather than empty for these so that we call downlevel_selectors.
                 .non_ts_pseudo_class => |*pc| switch (pc.*) {
                     .lang => css.VendorPrefix{ .none = true },
@@ -271,6 +296,9 @@ pub fn getPrefix(selectors: *const SelectorList): css.VendorPrefix {
                 else => css.VendorPrefix{},
             };
 
+            // A set widened by `downlevelSelectors` (`NONE | WEBKIT`) is still unprefixed.
+            const p = if (p_raw.none) css.VendorPrefix{ .none = true } else p_raw;
+
             if (!p.isEmpty()) {
                 // Allow none to be mixed with a prefix.
                 let prefix_without_none = prefix;
@@ -285,6 +313,42 @@ pub fn getPrefix(selectors: *const SelectorList): css.VendorPrefix {
     }
 
     return prefix;
+}
+
+fn isVendorName(name: []const u8): bool {
+    return bun.strings.startsWith(name, "-") && !bun.strings.startsWith(name, "--");
+}
+
+fn isVendorOnlyPrefix(prefix: css.VendorPrefix): bool {
+    return !prefix.isEmpty() && !prefix.none;
+}
+
+/// Whether `selectors` is a list in which the author wrote a vendor prefix. An engine that does
+/// not know the prefix drops the whole list, which browser hacks like `.a *::-ms-backdrop, .a`
+/// rely on, so such a list prints as written.
+pub fn isListWithVendorPrefix(selectors: []const Selector): bool {
+    if (selectors.len <= 1) return false;
+    for (selector of selectors) {
+        for (component of selector.components.items) {
+            const has_vp = switch (component) {
+                .non_ts_pseudo_class => |*pc| switch (pc.*) {
+                    .custom v => isVendorName(v.name),
+                    .custom_function v => isVendorName(v.name),
+                    else => isVendorOnlyPrefix(pc.getPrefix()),
+                },
+                .pseudo_element => |*pe| switch (pe.*) {
+                    .custom v => isVendorName(v.name),
+                    .custom_function v => isVendorName(v.name),
+                    .webkit_scrollbar => true,
+                    else => isVendorOnlyPrefix(pe.getPrefix()),
+                },
+                .any => true,
+                else => false,
+            };
+            if (has_vp) return true;
+        }
+    }
+    return false;
 }
 
 pub fn isCompatible(selectors: []const parser.Selector, targets: css.targets.Targets): bool {
@@ -519,7 +583,7 @@ struct SerializePseudoClassHelpers {
         d.writeChar(':')?;
         // If the printer has a vendor prefix override, use that.
         const vp = if (!d.vendor_prefix.isEmpty())
-            bun.bits.@"or"(css.VendorPrefix, d.vendor_prefix, prefix).orNone()
+            bun.bits.@"and"(css.VendorPrefix, d.vendor_prefix, prefix).orNone()
         else
             prefix;
 
@@ -564,11 +628,26 @@ struct SerializePseudoElementHelpers {
     }
 }
 
+/// Where a `&` lands in the printed selector.
+pub enum NestingPosition {
+    /// Nothing comes before it.
+    selector_start,
+    /// A combinator comes before it.
+    compound_start,
+    /// Simple selectors come before it.
+    mid_compound,
+}
+
+/// Whether `selector` can take the place of a `&` at `position` as written.
+fn fitsAt(selector: *const parser.Selector, position: NestingPosition): bool {
+    return switch (position) {
+        .selector_start => true,
+        .compound_start => isSimple(selector),
+        .mid_compound => !hasTypeSelector(selector) && isSimple(selector),
+    };
+}
+
 /// The serialization module ported from lightningcss.
-///
-/// Note that we have two serialization modules, one from lightningcss && one from servo.
-///
-/// This is because it actually uses both implementations. This is confusing.
 pub struct serialize {
     static fn serializeSelectorList(
         list: []const parser.Selector,
@@ -576,13 +655,15 @@ pub struct serialize {
         context: *const css.StyleContext?,
         is_relative: bool,
     ): PrintErr!void {
+        // A relative selector follows an implicit `:scope` and a combinator.
+        const start: NestingPosition = if (is_relative) .compound_start else .selector_start;
         let first = true;
         for (selector of list) {
             if (!first) {
                 dest.delim(',', false)?;
             }
             first = false;
-            serializeSelector(&selector, dest, context, is_relative)?;
+            serializeSelectorImpl(&selector, dest, context, is_relative, start)?;
         }
     }
 
@@ -592,7 +673,26 @@ pub struct serialize {
         context: *const css.StyleContext?,
         __is_relative: bool,
     ): PrintErr!void {
+        return serializeSelectorImpl(selector, dest, context, __is_relative, .selector_start);
+    }
+
+    /// `start` is where the first simple selector of `selector` lands.
+    static fn serializeSelectorImpl(
+        selector: *const parser.Selector,
+        dest: *css.Printer,
+        context: *const css.StyleContext?,
+        __is_relative: bool,
+        start_in: NestingPosition,
+    ): PrintErr!void {
         let is_relative = __is_relative;
+
+        // `:is()` cannot hold a pseudo-element, so a parent selector with one prints as written.
+        let start = start_in;
+        if (ctx := context) {
+            if (start != .selector_start && ctx.selectors.v.len() == 1 && ctx.selectors.v.at(0).hasPseudoElement()) {
+                start = .selector_start;
+            }
+        }
 
         if (comptime bun.Environment.isDebug) {
             debug("Selector components:\n", {});
@@ -643,8 +743,9 @@ pub struct serialize {
             // https://drafts.csswg.org/cssom/#serializing-selectors
             if (compound.len == 0) continue;
 
-            const has_leading_nesting = first && compound[0] == .nesting;
+            const has_leading_nesting = compound[0] == .nesting;
             const first_index: usize = if (has_leading_nesting) 1 else 0;
+            const compound_position: NestingPosition = if (first) start else .compound_start;
             first = false;
 
             // 1. If there is only one simple selector in the compound selectors
@@ -688,11 +789,11 @@ pub struct serialize {
                     } else compound;
 
                     for (simple of slice) {
-                        serializeComponent(&simple, dest, context)?;
+                        serializeComponent(&simple, dest, context, .mid_compound)?;
                     }
 
                     if (swap_nesting) {
-                        serializeNesting(dest, context, false)?;
+                        serializeNesting(dest, context, .mid_compound)?;
                     }
 
                     // Skip step 2, which is an "otherwise".
@@ -724,23 +825,25 @@ pub struct serialize {
                     i += 1;
                     const local = &iter[i];
                     i += 1;
-                    serializeComponent(local, dest, context)?;
+                    serializeComponent(local, dest, context, .mid_compound)?;
 
                     // Also check the next item in case of namespaces.
                     if (first_non_namespace > first_index) {
                         const local2 = &iter[i];
                         i += 1;
-                        serializeComponent(local2, dest, context)?;
+                        serializeComponent(local2, dest, context, .mid_compound)?;
                     }
 
-                    serializeComponent(nesting, dest, context)?;
+                    serializeComponent(nesting, dest, context, .mid_compound)?;
                 } else if (has_leading_nesting && should_compile_nesting) {
                     // Nesting selector may serialize differently if it is leading, due to type selectors.
                     i += 1;
-                    serializeNesting(dest, context, true)?;
+                    serializeNesting(dest, context, compound_position)?;
                 }
 
                 if (i < compound.len) {
+                    // Stays at the start of the compound until something is written.
+                    let position: NestingPosition = if (i == 0) compound_position else .mid_compound;
                     for (simple of iter[i..]) {
                         if (simple == .explicit_universal_type) {
                             // Can't have a namespace followed by a pseudo-element
@@ -751,7 +854,8 @@ pub struct serialize {
                                 continue;
                             }
                         }
-                        serializeComponent(&simple, dest, context)?;
+                        serializeComponent(&simple, dest, context, position)?;
+                        position = .mid_compound;
                     }
                 }
             }
@@ -780,6 +884,7 @@ pub struct serialize {
         component: *const parser.Component,
         dest: *css.Printer,
         context: *const css.StyleContext?,
+        position: NestingPosition,
     ): PrintErr!void {
         switch (component.*) {
             .combinator c => return serializeCombinator(&c, dest),
@@ -836,12 +941,12 @@ pub struct serialize {
                     .where => dest.writeStr(":where(")?,
                     .is selectors => {
                         // If there's only one simple selector, serialize it directly.
-                        if (shouldUnwrapIs(selectors)) {
-                            return serializeSelector(&selectors[0], dest, context, false);
+                        if (shouldUnwrapIs(selectors) && fitsAt(&selectors[0], position)) {
+                            return serializeSelectorImpl(&selectors[0], dest, context, false, position);
                         }
 
                         const vp = dest.vendor_prefix;
-                        if (vp.webkit || vp.moz) {
+                        if ((vp.webkit || vp.moz) && canDownlevelIsToAny(selectors)) {
                             dest.writeChar(':')?;
                             vp.toCss(dest)?;
                             dest.writeStr("any(")?;
@@ -883,7 +988,7 @@ pub struct serialize {
                 return serializePseudoElement(pseudo, dest, context);
             },
             .nesting => {
-                return serializeNesting(dest, context, false);
+                return serializeNesting(dest, context, position);
             },
             .class cls => {
                 dest.writeChar('.')?;
@@ -1001,7 +1106,7 @@ pub struct serialize {
                 else
                     prefix;
                 vp.toCss(dest)?;
-                if (vp.webkit || vp.moz) {
+                if (vp == css.VendorPrefix{ .webkit = true } || vp == css.VendorPrefix{ .moz = true }) {
                     dest.writeStr("full-screen")?;
                 } else {
                     dest.writeStr("fullscreen")?;
@@ -1139,7 +1244,7 @@ pub struct serialize {
             },
             .placeholder prefix => {
                 const vp = Helpers.writePrefix(dest, prefix)?;
-                if (vp.webkit || vp.ms) {
+                if (vp == css.VendorPrefix{ .webkit = true } || vp == css.VendorPrefix{ .ms = true }) {
                     dest.writeStr("input-placeholder")?;
                 } else {
                     dest.writeStr("placeholder")?;
@@ -1148,9 +1253,9 @@ pub struct serialize {
             .backdrop prefix => Helpers.writePrefixed(dest, prefix, "backdrop")?,
             .file_selector_button prefix => {
                 const vp = Helpers.writePrefix(dest, prefix)?;
-                if (vp.webkit) {
+                if (vp == css.VendorPrefix{ .webkit = true }) {
                     dest.writeStr("file-upload-button")?;
-                } else if (vp.ms) {
+                } else if (vp == css.VendorPrefix{ .ms = true }) {
                     dest.writeStr("browse")?;
                 } else {
                     dest.writeStr("file-selector-button")?;
@@ -1221,7 +1326,7 @@ pub struct serialize {
     static fn serializeNesting(
         dest: *Printer,
         context: (*const css.StyleContext)?,
-        first: bool,
+        position: NestingPosition,
     ): PrintErr!void {
         if (ctx := context) {
             dest.nesting_expansion_count += 1;
@@ -1232,21 +1337,18 @@ pub struct serialize {
             // Otherwise, use an :is() pseudo class.
             // Type selectors are only allowed at the start of a compound selector,
             // so use :is() if that is not the case.
-            if (ctx.selectors.v.len() == 1 &&
-                (first || (!hasTypeSelector(ctx.selectors.v.at(0)) &&
-                    isSimple(ctx.selectors.v.at(0)))))
-            {
-                serializeSelector(ctx.selectors.v.at(0), dest, ctx.parent, false)?;
+            if (ctx.selectors.v.len() == 1 && fitsAt(ctx.selectors.v.at(0), position)) {
+                // A `&` that leads the parent selector lands where this `&` does.
+                serializeSelectorImpl(ctx.selectors.v.at(0), dest, ctx.parent, false, position)?;
             } else {
                 dest.writeStr(":is(")?;
                 serializeSelectorList(ctx.selectors.v.slice(), dest, ctx.parent, false)?;
                 dest.writeChar(')')?;
             }
         } else {
-            // If there is no context, we are at the root if nesting is supported. This is equivalent to :scope.
-            // Otherwise, if nesting is supported, serialize the nesting selector directly.
+            // `&` has no specificity, but only a browser with `@scope` is sure to have `:where()`.
             if (dest.targets.shouldCompileSame(.nesting)) {
-                dest.writeStr(":scope")?;
+                dest.writeStr(if (dest.in_scope_rule) ":where(:scope)" else ":scope")?;
             } else {
                 dest.writeChar('&')?;
             }
@@ -1569,6 +1671,18 @@ pub fn shouldUnwrapIs(selectors: []const parser.Selector): bool {
     return false;
 }
 
+/// `:-webkit-any()` takes no combinators and always weighs (0,1,0) in Blink and WebKit, so a
+/// copy of a lighter list such as `:is(span, p)` would outrank the `:is()` rule.
+fn canDownlevelIsToAny(selectors: []const parser.Selector): bool {
+    let max: u32 = 0;
+    for (selector of selectors) {
+        if (selector.hasCombinator()) return false;
+        max = @max(max, selector.specificity());
+    }
+    const spec = parser.Specificity.fromU32(max);
+    return spec.id_selectors > 0 || spec.class_like_selectors > 0;
+}
+
 fn hasTypeSelector(selector: *const parser.Selector): bool {
     let iter = selector.iterRawMatchOrder();
     let first = iter.next();
@@ -1694,5 +1808,5 @@ import bun from "bun";
 const bits = bun.bits;
 
 import std from "std";
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

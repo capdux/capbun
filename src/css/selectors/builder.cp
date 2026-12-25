@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/selectors/builder.rs | Eco: standalone
 //! This is the selector builder module ported from the copypasted implementation from
 //! servo in lightningcss.
 //!
@@ -105,6 +106,10 @@ pub fn SelectorBuilder(comptime Impl: type): type {
             _.current_len += 1;
         }
 
+        fn lastSimpleSelector(): (*const GenericComponent(Impl))? {
+            return _.simple_selectors.last();
+        }
+
         fn addNestingPrefix(*_) {
             _.combinators.insert(_.allocator, 0, .{ Combinator.descendant, 1 });
             _.simple_selectors.insert(_.allocator, 0, .nesting);
@@ -165,6 +170,7 @@ pub fn SelectorBuilder(comptime Impl: type): type {
             }
 
             let components: ArrayList(T) = .{};
+            components.ensureTotalCapacity(_.allocator, _.simple_selectors.len() + _.combinators.len()) catch unreachable;
 
             let current_simple_selectors_i: usize = 0;
             let combinator_i: i64 = @as(i64, @intCast(_.combinators.len())) - 1;
@@ -214,5 +220,5 @@ pub fn SelectorBuilder(comptime Impl: type): type {
 import bun from "bun";
 
 import std from "std";
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

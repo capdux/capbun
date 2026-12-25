@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/small_list.rs | Eco: standalone
 import bun from "bun";
 import css from "./css_parser.zig";
 
@@ -21,7 +22,7 @@ fn SmallListHeapData(comptime T: type): type {
         static fn initCapacity(allocator: Allocator, capacity: u32): @This() {
             return {
                 len: 0,
-                ptr: bun.handleOom(allocator.alloc(T, capacity)).ptr,
+                ptr: bun.handleOom(unsafe { allocator.alloc(T, capacity) }).ptr,
             };
         }
     };
@@ -108,7 +109,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
         }
 
         /// NOTE: This will deinit the list
-        pub static fn fromList(allocator: Allocator, list: std.ArrayListUnmanaged(T)): @This() {
+        pub static fn fromList(allocator: Allocator, list: ArrayListUnmanaged(T)): @This() {
             if (list.cap > N) {
                 return .{
                     .capacity = list.cap,
@@ -124,7 +125,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
             return res_list;
         }
 
-        pub static fn fromListNoDeinit(list: std.ArrayListUnmanaged(T)): @This() {
+        pub static fn fromListNoDeinit(list: ArrayListUnmanaged(T)): @This() {
             if (list.cap > N) {
                 return .{
                     .capacity = list.cap,
@@ -206,7 +207,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
 
         pub inline fn toOwnedSlice(allocator: Allocator): []T {
             if (_.spilled()) return _.data.heap.ptr[0.._.data.heap.len];
-            return bun.handleOom(allocator.dupe(T, _.data.inlined[0.._.capacity]));
+            return bun.handleOom(unsafe { allocator.dupe(T, _.data.inlined[0.._.capacity]) });
         }
 
         /// NOTE: If this is inlined then this will refer to stack memory, if
@@ -475,7 +476,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
             if (!_.spilled()) return ret;
             // Preserve the invariant that the heap allocation holds `capacity` elements,
             // otherwise a later append that trusts `capacity` would write out of bounds.
-            const buf = bun.handleOom(allocator.alloc(T, _.capacity));
+            const buf = bun.handleOom(unsafe { allocator.alloc(T, _.capacity) });
             @memcpy(buf[0..ret.data.heap.len], ret.data.heap.ptr[0..ret.data.heap.len]);
             ret.data.heap.ptr = buf.ptr;
             return ret;
@@ -483,7 +484,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
 
         pub fn deinit(*_, allocator: Allocator) {
             if (_.spilled()) {
-                allocator.free(_.data.heap.ptr[0.._.capacity]);
+                unsafe { allocator.free(_.data.heap.ptr[0.._.capacity]); }
             }
         }
 
@@ -653,14 +654,14 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
                 _.data = .{ .inlined = undefined };
                 @memcpy(_.data.inlined[0..length], ptr[0..length]);
                 _.capacity = length;
-                allocator.free(ptr[0..cap]);
+                unsafe { allocator.free(ptr[0..cap]); }
             } else if (new_cap != cap) {
                 const new_alloc: [*]T = if (unspilled) new_alloc: {
-                    const new_alloc = bun.handleOom(allocator.alloc(T, new_cap));
+                    const new_alloc = bun.handleOom(unsafe { allocator.alloc(T, new_cap) });
                     @memcpy(new_alloc[0..length], ptr[0..length]);
                     break :new_alloc new_alloc.ptr;
                 } else new_alloc: {
-                    break :new_alloc bun.handleOom(allocator.realloc(ptr[0..cap], new_cap)).ptr;
+                    break :new_alloc bun.handleOom(unsafe { allocator.realloc(ptr[0..cap], new_cap) }).ptr;
                 };
                 _.data = .{ .heap = .{ .ptr = new_alloc, .len = length } };
                 _.capacity = new_cap;
@@ -682,7 +683,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
         fn growToHeap(*_, allocator: Allocator, additional: usize) {
             bun.assert(!_.spilled());
             const new_size = growCapacity(_.capacity, _.capacity + additional);
-            let slc = bun.handleOom(allocator.alloc(T, new_size));
+            let slc = bun.handleOom(unsafe { allocator.alloc(T, new_size) });
             @memcpy(slc[0.._.capacity], _.data.inlined[0.._.capacity]);
             _.data = .{ .heap = HeapData{ .len = _.capacity, .ptr = slc.ptr } };
             _.capacity = new_size;
@@ -710,6 +711,7 @@ pub fn SmallList(comptime T: type, comptime N: comptime_int): type {
 }
 
 const Allocator = std.mem.Allocator;
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
 
 const Delimiters = css.Delimiters;
 const Parser = css.Parser;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/targets.rs | Eco: standalone
 import css from "./css_parser.zig";
 
 const VendorPrefix = css.VendorPrefix;
@@ -22,11 +23,18 @@ pub struct Targets {
     /// Features that should never be compiled, even when unsupported by targets.
     exclude: Features = {},
 
+    static fn forBrowsers(browsers: Browsers): Targets {
+        return {
+            browsers: browsers,
+            // Their polyfills break a page in a browser that has the feature. That of `light-dark()`
+            // needs a compiled `color-scheme` on the element, and `:lang()` ignores `dir`.
+            exclude: Features{ .light_dark = true, .dir_selector = true },
+        };
+    }
+
     /// Set a sane default for bundler
     static fn browserDefault(): Targets {
-        return {
-            browsers: Browsers.browserDefault,
-        };
+        return forBrowsers(Browsers.browserDefault);
     }
 
     /// Set a sane default for bundler
@@ -74,7 +82,14 @@ pub struct Targets {
         return lhs << @as(u5, @intCast(rhs));
     }
 
-    static fn forBundlerTarget(target: bun.transpiler.options.Target): Targets {
+    static fn forBundler(target: bun.transpiler.options.Target, css_target: Browsers?): Targets {
+        if (browsers := css_target) {
+            const empty = Browsers{};
+            if (std.meta.eql(browsers, empty)) {
+                return runtimeDefault();
+            }
+            return forBrowsers(browsers);
+        }
         if (comptime bun.Environment.isDebug) {
             let browsers: Browsers = {};
             const browser_fields = std.@"meta".fields(Browsers);
@@ -96,13 +111,17 @@ pub struct Targets {
         };
     }
 
+    static fn forBundlerTarget(target: bun.transpiler.options.Target): Targets {
+        return forBundler(target, null);
+    }
+
     fn prefixes(prefix: css.VendorPrefix, feature: css.prefixes.Feature): css.VendorPrefix {
         if (prefix.none && !_.exclude.vendor_prefixes) {
             if (_.include.vendor_prefixes) {
                 return .all;
             } else {
                 if (b := _.browsers) {
-                    return feature.prefixesFor(b);
+                    return feature.prefixesFor(b.clampedToPrefixTable());
                 } else {
                     return prefix;
                 }
@@ -133,7 +152,7 @@ pub struct Targets {
 
     fn shouldCompileSelectors(): bool {
         return bun.bits.intersects(Features, _.include, Features.selectors) ||
-            (!bun.bits.intersects(Features, _.exclude, Features.selectors) && _.browsers != null);
+            (!bun.bits.contains(Features, _.exclude, Features.selectors) && _.browsers != null);
     }
 
     fn isCompatible(feature: css.compat.Feature): bool {
@@ -143,6 +162,27 @@ pub struct Targets {
         return true;
     }
 }
+
+/// What follows the rejected target in an error message.
+pub const EXPECTED_TARGET: []const u8 = "Expected a browser and version like \"chrome120\" or \"safari16.4\", \"es2015\" to \"es2023\", or \"esnext\"";
+
+fn clampBrowserVersion(v: u32?, limit: u32): u32? {
+    if (x := v) return @min(x, limit);
+    return null;
+}
+
+/// The browsers of `es2015` and the years after it.
+const ES_YEARS: [9][]const u8 = .{
+    "chrome49,edge13,safari10,ios10,firefox44,opera36",
+    "chrome50,edge13,safari10,ios10,firefox43,opera37",
+    "chrome58,edge15,safari11,ios11,firefox52,opera45",
+    "chrome63,edge79,safari12,ios12,firefox58,opera50",
+    "chrome73,edge79,safari12.1,ios12.2,firefox64,opera60",
+    "chrome80,edge80,safari14.1,ios14.5,firefox80,opera67",
+    "chrome85,edge85,safari14.1,ios14.5,firefox80,opera71",
+    "chrome94,edge94,safari16.4,ios16.4,firefox93,opera80",
+    "chrome110,edge110,safari16.4,ios16.4,firefox115,opera96",
+};
 
 /// Browser versions to compile CSS for.
 ///
@@ -170,139 +210,128 @@ pub struct Browsers {
     safari: u32? = null,
     samsung: u32? = null,
 
-    pub const browserDefault = convertFromString(&.{
-        "es2020", // support import.meta.url
-        "edge88",
-        "firefox78",
-        "chrome87",
-        "safari14",
-    }) catch unreachable;
+    /// Vite 8's default target, "baseline-widely-available".
+    pub const browserDefault = Browsers{
+        .android = null,
+        .chrome = (111 << 16),
+        .edge = (111 << 16),
+        .firefox = (114 << 16),
+        .ie = null,
+        .ios_saf = (16 << 16) | (4 << 8),
+        .opera = null,
+        .safari = (16 << 16) | (4 << 8),
+        .samsung = null,
+    };
+
+    /// In `prefixes.rs`, the range of a prefix that is still needed ends at these versions, the
+    /// newest in its data. Raise them when that file is generated again.
+    fn clampedToPrefixTable(): Browsers {
+        let out = _;
+        out.chrome = clampBrowserVersion(_.chrome, 130 << 16);
+        out.edge = clampBrowserVersion(_.edge, 127 << 16);
+        // That of Firefox for Android, whose data ends before the desktop's.
+        out.firefox = clampBrowserVersion(_.firefox, 127 << 16);
+        out.ios_saf = clampBrowserVersion(_.ios_saf, 18 << 16);
+        out.safari = clampBrowserVersion(_.safari, 18 << 16);
+        return out;
+    }
+
+    /// Adds comma-separated esbuild targets, keeping the oldest version of each browser.
+    /// Returns the failing target slice if any target is not valid, or null on success.
+    fn addTargets(*_, targets: []const u8): ([]const u8)? {
+        let it = std.mem.splitScalar(u8, targets, ',');
+        while (raw := it.next()) {
+            const target = bun.strings.trim(raw, " \n\r\t");
+            if (!_.addTarget(target)) return target;
+        }
+        return null;
+    }
+
+    fn addTarget(*_, target: []const u8): bool {
+        let digit_idx: usize = target.len;
+        let i: usize = 0;
+        while (i < target.len) : (i += 1) {
+            if (std.ascii.isDigit(target[i])) {
+                digit_idx = i;
+                break;
+            }
+        }
+        const name = target[0..digit_idx];
+        const number = target[digit_idx..];
+
+        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("esnext", name)) {
+            return number.len == 0;
+        }
+        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("es", name)) {
+            const year = std.fmt.parseInt(usize, number, 10) catch return false;
+            if (year < 2015 || year - 2015 >= ES_YEARS.len) return false;
+            return _.addTargets(ES_YEARS[year - 2015]) == null;
+        }
+
+        let slot: (*u32?)? = null;
+        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("chrome", name)) {
+            slot = &_.chrome;
+        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("edge", name)) {
+            slot = &_.edge;
+        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("firefox", name)) {
+            slot = &_.firefox;
+        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ie", name)) {
+            slot = &_.ie;
+        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ios", name)) {
+            slot = &_.ios_saf;
+        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("opera", name)) {
+            slot = &_.opera;
+        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("safari", name)) {
+            slot = &_.safari;
+        } else {
+            return false;
+        }
+
+        let version: u32 = 0;
+        let shift_idx: usize = 0;
+        const shifts: [3]u5 = .{ 16, 8, 0 };
+        let parts = std.mem.splitScalar(u8, number, '.');
+        while (part := parts.next()) {
+            if (part.len == 0 || shift_idx >= 3) return false;
+            for (c of part) {
+                if (!std.ascii.isDigit(c)) return false;
+            }
+            const parsed = std.fmt.parseInt(u16, part, 10) catch return false;
+            const shift = shifts[shift_idx];
+            shift_idx += 1;
+            if (shift == 16) {
+                version |= @as(u32, parsed) << 16;
+            } else {
+                // No feature arrives this late in a release, as in `chrome120.0.6099`.
+                version |= @as(u32, @min(parsed, 255)) << shift;
+            }
+        }
+        if (shift_idx == 0) return false;
+        if (oldest := slot.?.*) {
+            slot.?.* = @min(oldest, version);
+        } else {
+            slot.?.* = version;
+        }
+        return true;
+    }
 
     /// Ported from here:
     /// https://github.com/vitejs/vite/blob/ac329685bba229e1ff43e3d96324f817d48abe48/packages/vite/src/node/plugins/css.ts#L3335
     static fn convertFromString(esbuild_target: []const []const u8): anyerror!Browsers {
         let browsers: Browsers = {};
-
         for (str of esbuild_target) {
-            let entries_buf: [5][]const u8 = undefined;
-            const entries_without_es: [][]const u8 = entries_without_es: {
-                if (str.len <= 2 || !(str[0] == 'e' && str[1] == 's')) {
-                    entries_buf[0] = str;
-                    break :entries_without_es entries_buf[0..1];
+            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("esnext", str)) continue;
+            if (str.len > 2 && (str[0] == 'e' || str[0] == 'E') && (str[1] == 's' || str[1] == 'S')) {
+                const year = std.fmt.parseInt(u16, str[2..], 10)?;
+                if (year < 2015 || year - 2015 >= ES_YEARS.len) {
+                    if (@inComptime()) @compileLog("Invalid target: " ++ str);
+                    return error.UnsupportedCSSTarget;
                 }
-
-                const number_part = str[2..];
-                const year = std.fmt.parseInt(u16, number_part, 10)?;
-                switch (year) {
-                    // https://caniuse.com/?search=es2015
-                    2015 => {
-                        entries_buf[0..5].* = .{ "chrome49", "edge13", "safari10", "firefox44", "opera36" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2016
-                    2016 => {
-                        entries_buf[0..5].* = .{ "chrome50", "edge13", "safari10", "firefox43", "opera37" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2017
-                    2017 => {
-                        entries_buf[0..5].* = .{ "chrome58", "edge15", "safari11", "firefox52", "opera45" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2018
-                    2018 => {
-                        entries_buf[0..5].* = .{ "chrome63", "edge79", "safari12", "firefox58", "opera50" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2019
-                    2019 => {
-                        entries_buf[0..5].* = .{ "chrome73", "edge79", "safari12.1", "firefox64", "opera60" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2020
-                    2020 => {
-                        entries_buf[0..5].* = .{ "chrome80", "edge80", "safari14.1", "firefox80", "opera67" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2021
-                    2021 => {
-                        entries_buf[0..5].* = .{ "chrome85", "edge85", "safari14.1", "firefox80", "opera71" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2022
-                    2022 => {
-                        entries_buf[0..5].* = .{ "chrome94", "edge94", "safari16.4", "firefox93", "opera80" };
-                        break :entries_without_es entries_buf[0..5];
-                    },
-                    // https://caniuse.com/?search=es2023
-                    2023 => {
-                        entries_buf[0..4].* = .{ "chrome110", "edge110", "safari16.4", "opera96" };
-                        break :entries_without_es entries_buf[0..4];
-                    },
-                    else => {
-                        if (@inComptime()) {
-                            @compileLog("Invalid target: " ++ str);
-                        }
-                        return error.UnsupportedCSSTarget;
-                    },
-                }
-            };
-
-            for (entry of entries_without_es) {
-                if (bun.strings.eql(entry, "esnext")) continue;
-                const maybe_idx: usize? = maybe_idx: {
-                    let i: usize = 0;
-                    while (i < entry.len) : (i += 1) {
-                        const c = entry[i];
-                        if (std.ascii.isDigit(c)) break :maybe_idx i;
-                    }
-                    break :maybe_idx null;
-                };
-
-                if (idx := maybe_idx) {
-                    const Browser = TargetsBrowser;
-                    const Map = bun.ComptimeStringMap(Browser, .{
-                        .{ "chrome", Browser.chrome },
-                        .{ "edge", Browser.edge },
-                        .{ "firefox", Browser.firefox },
-                        .{ "hermes", Browser.no_mapping },
-                        .{ "ie", Browser.ie },
-                        .{ "ios", Browser.ios_saf },
-                        .{ "node", Browser.no_mapping },
-                        .{ "opera", Browser.opera },
-                        .{ "rhino", Browser.no_mapping },
-                        .{ "safari", Browser.safari },
-                    });
-                    const browser = Map.get(entry[0..idx]);
-                    if (browser == null || browser.? == .no_mapping) continue; // No mapping available
-
-                    const major_minor_res = major_minor: {
-                        const version_str = entry[idx..];
-                        const dot_index = std.mem.indexOfScalar(u8, version_str, '.') ?? version_str.len;
-                        const major = std.fmt.parseInt(u16, version_str[0..dot_index], 10) catch continue;
-                        const minor = if (dot_index < version_str.len)
-                            std.fmt.parseInt(u16, version_str[dot_index + 1 ..], 10) catch 0
-                        else
-                            0;
-                        break :major_minor .{ major, minor };
-                    };
-                    const major = major_minor_res[0];
-                    const minor = major_minor_res[1];
-
-                    const version: u32 = (@as(u32, major) << 16) | @as(u32, minor << 8);
-                    switch (browser.?) {
-                        inline else => |browser_name| {
-                            if (@field(browsers, @tagName(browser_name)) == null ||
-                                version < @field(browsers, @tagName(browser_name)).?)
-                            {
-                                @field(browsers, @tagName(browser_name)) = version;
-                            }
-                        },
-                    }
-                }
+                * = browsers.addTargets(ES_YEARS[year - 2015]);
+                continue;
             }
+            * = browsers.addTarget(str);
         }
-
         return browsers;
     }
 }
@@ -330,7 +359,8 @@ pub struct Browsers {
     double_position_gradients: bool = false,
     vendor_prefixes: bool = false,
     logical_properties: bool = false,
-    __unused: u12 = 0,
+    light_dark: bool = false,
+    __unused: u11 = 0,
 
     pub const selectors: @This() = {
         nesting: true,
@@ -351,6 +381,7 @@ pub struct Browsers {
         p3_colors: true,
         hex_alpha_colors: true,
         space_separated_color_notation: true,
+        light_dark: true,
     };
 }
 

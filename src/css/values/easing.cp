@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/easing.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -22,11 +23,11 @@ pub struct EasingCubicBezier {
     /// The y-position of the second point in the curve.
     y2: CSSNumber,
 
-    fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+    static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
         return css.implementEql(@This(), lhs, rhs);
     }
 
-    fn __generateDeepClone() {}
+    static fn __generateDeepClone() {}
 }
 
 pub struct EasingSteps {
@@ -35,11 +36,11 @@ pub struct EasingSteps {
     /// The step position.
     position: StepPosition = StepPosition.default(),
 
-    fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+    static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
         return css.implementEql(@This(), lhs, rhs);
     }
 
-    fn __generateDeepClone() {}
+    static fn __generateDeepClone() {}
 }
 
 /// A CSS [easing function](https://www.w3.org/TR/css-easing-1/#easing-functions).
@@ -105,7 +106,7 @@ pub union(enum) EasingFunction {
             EasingFunction,
             &EasingClosure{ loc: location, function: function },
             struct {
-                fn parse(
+                static fn parse(
                     closure: *const EasingClosure,
                     i: *css.Parser,
                 ): Result(EasingFunction) {
@@ -136,7 +137,7 @@ pub union(enum) EasingFunction {
                             .err => |e| return { err: e },
                         };
                         const position = i.tryParse(struct {
-                            fn parse(p: *css.Parser): Result(StepPosition) {
+                            static fn parse(p: *css.Parser): Result(StepPosition) {
                                 if (e := p.expectComma().asErr()) return { err: e };
                                 return StepPosition.parse(p);
                             }
@@ -157,24 +158,24 @@ pub union(enum) EasingFunction {
             .ease_in => dest.writeStr("ease-in")?,
             .ease_out => dest.writeStr("ease-out")?,
             .ease_in_out => dest.writeStr("ease-in-out")?,
-            else => {
+            .cubic_bezier => |cb| {
                 if (_.isEase()) {
                     return dest.writeStr("ease");
-                } else if (_ == .cubic_bezier && _.cubic_bezier.eql(&{
+                } else if (cb.eql(&{
                     x1: 0.42,
                     y1: 0.0,
                     x2: 1.0,
                     y2: 1.0,
                 })) {
                     return dest.writeStr("ease-in");
-                } else if (_ == .cubic_bezier && _.cubic_bezier.eql(&{
+                } else if (cb.eql(&{
                     x1: 0.0,
                     y1: 0.0,
                     x2: 0.58,
                     y2: 1.0,
                 })) {
                     return dest.writeStr("ease-out");
-                } else if (_ == .cubic_bezier && _.cubic_bezier.eql(&{
+                } else if (cb.eql(&{
                     x1: 0.42,
                     y1: 0.0,
                     x2: 0.58,
@@ -183,38 +184,33 @@ pub union(enum) EasingFunction {
                     return dest.writeStr("ease-in-out");
                 }
 
-                switch (_) {
-                    .cubic_bezier => |cb| {
-                        dest.writeStr("cubic-bezier(")?;
-                        css.generic.toCss(CSSNumber, &cb.x1, dest)?;
-                        dest.writeChar(',')?;
-                        css.generic.toCss(CSSNumber, &cb.y1, dest)?;
-                        dest.writeChar(',')?;
-                        css.generic.toCss(CSSNumber, &cb.x2, dest)?;
-                        dest.writeChar(',')?;
-                        css.generic.toCss(CSSNumber, &cb.y2, dest)?;
-                        dest.writeChar(')')?;
-                    },
-                    .steps => {
-                        if (_.steps.count == 1 && _.steps.position == .start) {
-                            return dest.writeStr("step-start")?;
-                        }
-                        if (_.steps.count == 1 && _.steps.position == .end) {
-                            return dest.writeStr("step-end")?;
-                        }
-                        dest.writeFmt("steps({d}", .{_.steps.count})?;
-                        dest.delim(',', false)?;
-                        _.steps.position.toCss(dest)?;
-                        return dest.writeChar(')')?;
-                    },
-                    .linear, .ease, .ease_in, .ease_out, .ease_in_out => unreachable,
+                dest.writeStr("cubic-bezier(")?;
+                css.generic.toCss(CSSNumber, &cb.x1, dest)?;
+                dest.writeChar(',')?;
+                css.generic.toCss(CSSNumber, &cb.y1, dest)?;
+                dest.writeChar(',')?;
+                css.generic.toCss(CSSNumber, &cb.x2, dest)?;
+                dest.writeChar(',')?;
+                css.generic.toCss(CSSNumber, &cb.y2, dest)?;
+                dest.writeChar(')')?;
+            },
+            .steps => |steps| {
+                if (steps.count == 1 && steps.position == .start) {
+                    return dest.writeStr("step-start")?;
                 }
+                if (steps.count == 1 && steps.position == .end) {
+                    return dest.writeStr("step-end")?;
+                }
+                dest.writeFmt("steps({d}", .{steps.count})?;
+                dest.delim(',', false)?;
+                steps.position.toCss(dest)?;
+                return dest.writeChar(')')?;
             },
         };
     }
 
     /// Returns whether the given string is a valid easing function name.
-    pub fn isIdent(s: []const u8): bool {
+    static fn isIdent(s: []const u8): bool {
         return Map.getASCIIICaseInsensitive(s) != null;
     }
 

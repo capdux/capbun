@@ -2616,6 +2616,8 @@
 - 完成 `css/rules` 收尾 10 项（`NestedDeclarationsRule`/`@property` `initial-value`/`@scope`/`splitRuleCount`/`testedColorFeatures`），10/10 全绿，**累计突破 1,002 / 1,002 纯 Safe CP 模块全绿**（Phase 2 241/683）！
 ## [2026-12-26] Phase 2 Batch 101（10 个 Layer 2 `css/properties` 修改文件 `M`，累计 **1,012 文件**！）纪要
 - 完成 `css/properties` 核心 10 项（`has_border_shorthand`/`willFlushShorthand`/`TokenList.hasVarOrEnv`/`Function.isRelativeColor`/`FontFamily` 保留字校验），10/10 全绿且 `ratio_ok=True`（整批 `0.969x`），累计 **1,012/1,012**（Phase 2 251/683）！
+## [2026-12-26] Phase 2 Batch 102（10 个 Layer 2 `css` 修改文件 `M`，**闭合 `css/properties`（19/19）**，累计 **1,022 文件**！）纪要
+- 收尾 `css/properties/{masking,prefix_handler}` 并完成 `selectors/{builder,selector}`（`AnyLowering`/`NestingPosition`）、`small_list`/`targets`（Vite 8 基线与 `Features.light_dark`）及 `values/{angle,css_string,easing,ident}`，10/10 全绿且 `ratio_ok=True`，累计 **1,022/1,022**（Phase 2 261/683）！
 
 
 

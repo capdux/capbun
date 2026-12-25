@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/masking.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -571,5 +572,7 @@ pub fn getWebkitMaskProperty(property_id: *const css.PropertyId): css.PropertyId
     };
 }
 
-const ArrayList = std.ArrayListUnmanaged;
+fn ArrayList(comptime T: type): type {
+    return std.array_list.Aligned(T, null);
+}
 const Allocator = std.mem.Allocator;
