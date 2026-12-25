@@ -1698,3 +1698,13 @@
 | `src/runtime/webcore/blob/windows/read_file.cp` | `src/runtime/webcore/blob/windows/read_file.rs` | 1.5.0-B38 | 新增 | 2.463x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/vi_utils.cp` | `src/runtime/test_runner/vi_utils.rs` | 1.5.0-B38 | 新增 | 1.945x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/node/node_os_windows.cp` | `src/runtime/node/node_os_windows.rs` | 1.5.0-B38 | 新增 | 2.267x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/bin_entry/bti.cp` | `src/runtime/bin_entry/bti.rs` | 1.5.0-B39 | 新增 | 2.647x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/checker_queries_testing.cp` | `src/runtime/checker_queries_testing.rs` | 1.5.0-B39 | 新增 | 3.310x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/test_context_parameter.cp` | `src/runtime/test_runner/test_context_parameter.rs` | 1.5.0-B39 | 新增 | 2.763x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/napi/uv_windows.cp` | `src/runtime/napi/uv_windows.rs` | 1.5.0-B39 | 新增 | 1.630x | standalone (零JSC) |
+| `src/runtime/webcore/blob/windows/blocking.cp` | `src/runtime/webcore/blob/windows/blocking.rs` | 1.5.0-B39 | 新增 | 4.588x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/addEqualityTesters.cp` | `src/runtime/test_runner/expect/addEqualityTesters.rs` | 1.5.0-B39 | 新增 | 2.317x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/getState.cp` | `src/runtime/test_runner/expect/getState.rs` | 1.5.0-B39 | 新增 | 2.528x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/snapshots.cp` | `src/runtime/test_runner/expect/snapshots.rs` | 1.5.0-B39 | 新增 | 3.015x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/predicates.cp` | `src/runtime/test_runner/expect/predicates.rs` | 1.5.0-B39 | 新增 | 3.225x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/to_throw.cp` | `src/runtime/test_runner/expect/to_throw.rs` | 1.5.0-B39 | 新增 | 2.576x | bun-only (紧耦合JSC/VM) |

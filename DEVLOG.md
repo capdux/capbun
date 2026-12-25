@@ -2489,6 +2489,8 @@
 - 完成 `cli/compile_command/{stored_strings,library/entry_points,failure}`（3 个纯 `standalone` 编译产物字符串/入口/错误模型）、`test_runner/expect/mock`、`valkey_jsc/hold`、`webcore/{fetch/RequestInit,url_pattern/init,blob/fd_job,websocket/tls}` 与 `timer/js_timer`（全链路 `~init()` RAII 守卫）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 38（10 文件，`src/runtime/` cli/expect/blob_win/vi_utils/node_os，累计 380 文件）纪要
 - 完成 `cli/compile_command/{command,printing}`（2 `standalone`）、`test_runner/{expect/{numbers,equality,text},vi_utils}`、`webcore/blob/windows/{job_file,write_file,read_file}`（复用 `job_file.cp` 零泄漏 RAII 读写管道）与 `node/node_os_windows`（`ProcessorsHandle`/`InterfacesHandle` RAII）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 39（10 文件，`src/runtime/` bin_entry/napi/blob_win/expect，累计 390 文件）纪要
+- 完成 `bin_entry/bti`、`checker_queries_testing`、`napi/uv_windows`（`standalone`）、`webcore/blob/windows/blocking`、`test_runner/test_context_parameter` 与 `expect/{addEqualityTesters,getState,snapshots,predicates,to_throw}`（`Expect__runEqualityTesters` 导出与全链路 `~init()` Guard）。
 
 
 

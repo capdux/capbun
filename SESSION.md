@@ -1914,6 +1914,9 @@
 - **[2026-12-25 20:54] Bun 1.5.0 自底向上 Layer 3 Batch 38（10 文件，`src/runtime/` cli/expect/blob_win/vi_utils/node_os 10 模块，累计 380 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/runtime/{cli/compile_command/{command,printing},test_runner/{expect/{numbers,equality,text},vi_utils},webcore/blob/windows/{write_file,job_file,read_file},node/node_os_windows}.cp` 共 10 个新增文件（2 `standalone` + 1 `decouple` + 7 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,565 RS -> 4,312 CP (2.755x)`（原 Rust 均为 141~172 行模块，纯 Safe CP 显式展开 `@c` FFI 与全链路 `~init()` RAII 守卫，已详述）；累计 **380/380 文件**全绿。
+- **[2026-12-25 21:00] Bun 1.5.0 自底向上 Layer 3 Batch 39（10 文件，`src/runtime/` bin_entry/napi/blob_win/expect 10 模块，累计 390 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{bin_entry/bti,checker_queries_testing,napi/uv_windows,webcore/blob/windows/blocking,test_runner/{test_context_parameter,expect/{addEqualityTesters,getState,snapshots,predicates,to_throw}}}.cp` 共 10 个新增文件（1 `standalone` + 9 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,655 RS -> 4,519 CP (2.731x)`（原 Rust 均为 51~224 行绑定/断言模块，纯 Safe CP 显式展开 `@c` FFI 与全链路 `~init()` RAII 守卫，已详述）；累计 **390/390 文件**全绿。
 
 
 
