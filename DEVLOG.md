@@ -2538,6 +2538,8 @@
 - 完成 `check/aot/{query_writer/notation,constructor_functions,kept_answers,early_errors/statements}`、`driver/incremental/inputs`、`fold/{define_trie,folder_calls}`、`import_sites` 与 `program/{code_graph,ambient_patterns}`，10/10 全数控制在 `0.943x ~ 1.193x`，累计达 **610/610** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 62（10 文件，`src/sema/`，**连续第 3 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.127x`，累计 620 文件）纪要
 - 完成 `bind/{runtime/declaration_kinds,static_referent/stored_by_calls}`、`fold/folder_enums`、`driver/{compile,compile/check}`、`import_sites/{parameters,statements}`、`check/aot/enum_constants`、`baselines/content_mappers` 与 `program/code_finish`，10/10 全数控制在 `1.050x ~ 1.193x`，累计达 **620/620** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 63（10 文件，`src/sema/`，8/10 落入 `[0.80x, 1.20x]`，累计 630 文件）纪要
+- 完成 `bind/{runtime,runtime/{lookup,stability,stores,direct_evals}}`、`module_format/decide`、`parser/parser/skipped_blocks`、`check/aot/early_errors/expressions`、`program/projects` 与 `hir/runtime_syntax`，累计达 **630/630** 文件全绿！
 
 
 

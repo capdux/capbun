@@ -1938,3 +1938,13 @@
 | `src/sema/baselines/content_mappers.cp` | `src/sema/baselines/content_mappers.rs` | 1.5.0-B62 | 新增 | 1.179x | standalone (零JSC) |
 | `src/sema/driver/compile/check.cp` | `src/sema/driver/compile/check.rs` | 1.5.0-B62 | 新增 | 1.193x | standalone (零JSC) |
 | `src/sema/program/code_finish.cp` | `src/sema/program/code_finish.rs` | 1.5.0-B62 | 新增 | 1.138x | standalone (零JSC) |
+| `src/sema/bind/runtime.cp` | `src/sema/bind/runtime.rs` | 1.5.0-B63 | 新增 | 1.018x | standalone (零JSC) |
+| `src/sema/module_format/decide.cp` | `src/sema/module_format/decide.rs` | 1.5.0-B63 | 新增 | 1.194x | standalone (零JSC) |
+| `src/sema/parser/parser/skipped_blocks.cp` | `src/sema/parser/parser/skipped_blocks.rs` | 1.5.0-B63 | 新增 | 1.092x | standalone (零JSC) |
+| `src/sema/bind/runtime/lookup.cp` | `src/sema/bind/runtime/lookup.rs` | 1.5.0-B63 | 新增 | 1.181x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/expressions.cp` | `src/sema/check/aot/early_errors/expressions.rs` | 1.5.0-B63 | 新增 | 1.176x | standalone (零JSC) |
+| `src/sema/bind/runtime/stability.cp` | `src/sema/bind/runtime/stability.rs` | 1.5.0-B63 | 新增 | 1.180x | standalone (零JSC) |
+| `src/sema/program/projects.cp` | `src/sema/program/projects.rs` | 1.5.0-B63 | 新增 | 1.183x | standalone (零JSC) |
+| `src/sema/hir/runtime_syntax.cp` | `src/sema/hir/runtime_syntax.rs` | 1.5.0-B63 | 新增 | 1.188x | standalone (零JSC) |
+| `src/sema/bind/runtime/stores.cp` | `src/sema/bind/runtime/stores.rs` | 1.5.0-B63 | 新增 | 1.457x | standalone (零JSC) |
+| `src/sema/bind/runtime/direct_evals.cp` | `src/sema/bind/runtime/direct_evals.rs` | 1.5.0-B63 | 新增 | 1.310x | standalone (零JSC) |
