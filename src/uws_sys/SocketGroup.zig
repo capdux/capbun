@@ -5,7 +5,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
 const ConnectingSocket = @import("./ConnectingSocket.zig").ConnectingSocket;
 const ListenSocket = @import("./ListenSocket.zig").ListenSocket;
@@ -51,16 +52,27 @@ pub fn init(self: *VTable, on_open: OptOnOpenFn, on_data: OptOnDataFn, on_fd: Op
         var __on_handshake_moved = false; _ = &__on_handshake_moved;
         defer if (!__on_handshake_moved) { __on_handshake_moved = true; const __T = @TypeOf(on_handshake); if (@typeInfo(__T) == .optional) { if (on_handshake) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { on_handshake.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = on_handshake; _drop_val.__cp_deinit(); } };
             self.on_open = on_open;
+            __on_open_moved = true;
             self.on_data = on_data;
+            __on_data_moved = true;
             self.on_fd = on_fd;
+            __on_fd_moved = true;
             self.on_writable = on_writable;
+            __on_writable_moved = true;
             self.on_close = on_close;
+            __on_close_moved = true;
             self.on_timeout = on_timeout;
+            __on_timeout_moved = true;
             self.on_long_timeout = on_long_timeout;
+            __on_long_timeout_moved = true;
             self.on_end = on_end;
+            __on_end_moved = true;
             self.on_connect_error = on_connect_error;
+            __on_connect_error_moved = true;
             self.on_connecting_error = on_connecting_error;
+            __on_connecting_error_moved = true;
             self.on_handshake = on_handshake;
+            __on_handshake_moved = true;
     }
 };
 
@@ -68,6 +80,40 @@ pub const ConnectResult = union(enum) {
     socket: *us_socket_t,
     connecting: *ConnectingSocket,
     failed: void,
+};
+
+pub const ConnectHostTarget = struct {
+    host: []const u8,
+    port: i32,
+    local_host: ?[*:0]const u8 = null,
+    local_port: u16 = 0,
+};
+
+pub const ConnectFdTarget = struct {
+    fd: bun.FD,
+    ipc: bool = false,
+};
+
+pub const ConnectTarget = union(enum) {
+    host: ConnectHostTarget,
+    unix: []const u8,
+    fd: ConnectFdTarget,
+};
+
+pub const ListenHostTarget = struct {
+    host: [*:0]const u8,
+    port: i32,
+};
+
+pub const ListenFdTarget = struct {
+    fd: bun.FD,
+    backlog: i32,
+};
+
+pub const ListenTarget = union(enum) {
+    host: ListenHostTarget,
+    unix: []const u8,
+    fd: ListenFdTarget,
 };
 
 pub const SocketGroup = extern struct {
@@ -98,12 +144,33 @@ pub fn deinit(self: *SocketGroup) void {
             _ = us_socket_group_deinit(self);
     }
 
+pub fn detachFromLoop(self: *SocketGroup) void {
+            _ = us_socket_group_deinit(self);
+            self.loop = null;
+    }
+
 pub fn closeAll(self: *SocketGroup) void {
             _ = us_socket_group_close_all(self);
     }
 
+pub fn closeAllAsThreadEnds(self: *SocketGroup) void {
+            _ = us_socket_group_close_all_ex(self, 0, 1);
+    }
+
+pub fn isInitialized(self: *const SocketGroup) bool {
+            return (self.loop != null);
+    }
+
 pub fn getLoop(self: *const SocketGroup) *Loop {
             return self.loop.?;
+    }
+
+pub fn getVTable(self: *const SocketGroup) ?*const VTable {
+            return self.vtable;
+    }
+
+pub fn hasSockets(self: *const SocketGroup) bool {
+            return (self.head_sockets != null);
     }
 
 pub fn owner(self: *const SocketGroup, comptime T: type) *T {
@@ -116,60 +183,58 @@ pub fn isEmpty(self: *const SocketGroup) bool {
             return ((((self.head_sockets == null) and (self.head_connecting_sockets == null)) and (self.head_listen_sockets == null)) and (self.low_prio_count == 0));
     }
 
+pub fn errnoCode(err_code: i32) ?i32 {
+            return (if ((err_code == 0)) null else err_code);
+    }
+
 pub fn listen(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, host: ?[*:0]const u8, port: i32, options: i32, socket_ext_size: i32, err: *i32) ?*ListenSocket {
-            return us_socket_group_listen(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, host, port, options, socket_ext_size, err);
+            return us_socket_group_listen(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, host, port, options, socket_ext_size, err);
     }
 
 pub fn listenUnix(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, path: []const u8, options: i32, socket_ext_size: i32, err: *i32) ?*ListenSocket {
-            return us_socket_group_listen_unix(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, path.ptr, path.len, options, socket_ext_size, err);
+            return us_socket_group_listen_unix(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, path.ptr, path.len, options, socket_ext_size, err);
     }
 
 pub fn listenFd(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, fd: bun.FD, options: i32, socket_ext_size: i32) ?*ListenSocket {
-            return us_socket_group_listen_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, fd.native(), options, socket_ext_size);
+            return us_socket_group_listen_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, fd.native(), options, socket_ext_size);
     }
 
 pub fn connect(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, host: [*:0]const u8, port: i32, options: i32, socket_ext_size: i32) ConnectResult {
             var has_dns_resolved: i32 = 0;
             _ = &has_dns_resolved;
-            var ptr = us_socket_group_connect(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, host, port, options, socket_ext_size, (&has_dns_resolved));
+            var ptr = us_socket_group_connect(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, host, port, options, socket_ext_size, (&has_dns_resolved));
             _ = &ptr;
             if ((ptr == null)) {
                 return .failed;
             }
             if ((has_dns_resolved != 0)) {
-                return (blk: {
-                break :blk .{ .socket = @ptrCast(ptr.?) };
-
-});
-            } else {
-                return (blk: {
-                break :blk .{ .connecting = @ptrCast(ptr.?) };
+                return (blk_u_0: {
+                break :blk_u_0 .{ .socket = @ptrCast(ptr.?) };
 
 });
             }
+            return (blk_u_1: {
+            break :blk_u_1 .{ .connecting = @ptrCast(ptr.?) };
+
+});
     }
 
 pub fn connectWithFd(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, fd: bun.FD, host: [*:0]const u8, port: i32, options: i32, socket_ext_size: i32) ?*us_socket_t {
             var has_dns_resolved: i32 = 0;
             _ = &has_dns_resolved;
-            return us_socket_group_connect_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, fd.native(), host, port, options, socket_ext_size, (&has_dns_resolved));
+            return us_socket_group_connect_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, fd.native(), host, port, options, socket_ext_size, (&has_dns_resolved));
     }
 
 pub fn connectUnix(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, path: []const u8, options: i32, socket_ext_size: i32) ?*us_socket_t {
-            return us_socket_group_connect_unix(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, path.ptr, path.len, options, socket_ext_size);
+            return us_socket_group_connect_unix(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, path.ptr, path.len, options, socket_ext_size);
     }
 
 pub fn fromFd(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, socket_ext_size: i32, fd: bun.FD, ipc: bool) ?*us_socket_t {
-            var ipc_int: i32 = 0;
-            _ = &ipc_int;
-            if (ipc) {
-                ipc_int = 1;
-            }
-            return us_socket_from_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, socket_ext_size, fd.native(), ipc_int);
+            return us_socket_from_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ssl_ctx, socket_ext_size, fd.native(), (if (ipc) 1 else 0));
     }
 
 pub fn pair(self: *SocketGroup, kind: SocketKind, ext_size: i32, fds: *[2]i32) ?*us_socket_t {
-            return us_socket_pair(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ext_size, fds);
+            return us_socket_pair(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else if (comptime @typeInfo(@TypeOf(kind)) == .pointer and @typeInfo(@TypeOf(kind)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(kind)) else cp_cast_int(u8, kind)), ext_size, fds);
     }
 
 pub fn nextInLoop(self: *SocketGroup) ?*SocketGroup {
@@ -191,12 +256,15 @@ pub const OnConnectingErrFn = *const fn (*ConnectingSocket, i32) callconv(.c) ?*
 pub const OptOnConnectingErrFn = ?OnConnectingErrFn;
 pub const OnHandshakeFn = *const fn (*us_socket_t, i32, bun.uws.us_bun_verify_error_t, ?*anyopaque) callconv(.c) void;
 pub const OptOnHandshakeFn = ?OnHandshakeFn;
+pub const EXT_SIZE: i32 = (if (@typeInfo(@TypeOf(@sizeOf(*anyopaque))) == .@"enum") cp_cast_int(i32, @intFromEnum(@sizeOf(*anyopaque))) else if (@typeInfo(@TypeOf(@sizeOf(*anyopaque))) == .pointer and @typeInfo(@TypeOf(@sizeOf(*anyopaque))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@sizeOf(*anyopaque))) else cp_cast_int(i32, @sizeOf(*anyopaque)));
 
 extern "c" fn us_socket_group_init(g: *SocketGroup, loop: *Loop, vt: ?*const VTable, owner: ?*anyopaque) callconv(.c) void;
 
 extern "c" fn us_socket_group_deinit(g: *SocketGroup) callconv(.c) void;
 
 extern "c" fn us_socket_group_close_all(g: *SocketGroup) callconv(.c) void;
+
+extern "c" fn us_socket_group_close_all_ex(g: *SocketGroup, also_listeners: i32, thread_ends: i32) callconv(.c) void;
 
 extern "c" fn us_socket_group_timestamp(g: *SocketGroup) callconv(.c) u16;
 

@@ -2220,3 +2220,13 @@
 | `src/uws_sys/Loop.cp` | `src/uws_sys/Loop.rs` | 1.5.0-B90 | 修改 | 0.924x | decouple (去Bun桥接后可进生态) |
 | `src/uws_sys/quic/Context.cp` | `src/uws_sys/quic/Context.rs` | 1.5.0-B90 | 修改 | 0.762x | decouple (去Bun桥接后可进生态) |
 | `src/uws_sys/quic/PendingConnect.cp` | `src/uws_sys/quic/PendingConnect.rs` | 1.5.0-B90 | 修改 | 1.441x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/Request.cp` | `src/uws_sys/Request.rs` | 1.5.0-B91 | 修改 | 0.833x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/Response.cp` | `src/uws_sys/Response.rs` | 1.5.0-B91 | 修改 | 0.505x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/SocketContext.cp` | `src/uws_sys/SocketContext.rs` | 1.5.0-B91 | 修改 | 0.445x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/SocketGroup.cp` | `src/uws_sys/SocketGroup.rs` | 1.5.0-B91 | 修改 | 0.520x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/SocketKind.cp` | `src/uws_sys/SocketKind.rs` | 1.5.0-B91 | 修改 | 0.691x | standalone (零JSC) |
+| `src/uws_sys/WebSocket.cp` | `src/uws_sys/WebSocket.rs` | 1.5.0-B91 | 修改 | 0.255x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/h3.cp` | `src/uws_sys/h3.rs` | 1.5.0-B91 | 修改 | 0.802x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/quic.cp` | `src/uws_sys/quic.rs` | 1.5.0-B91 | 修改 | 0.742x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/quic/Socket.cp` | `src/uws_sys/quic/Socket.rs` | 1.5.0-B91 | 修改 | 0.523x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/quic/Stream.cp` | `src/uws_sys/quic/Stream.rs` | 1.5.0-B91 | 修改 | 0.789x | decouple (去Bun桥接后可进生态) |

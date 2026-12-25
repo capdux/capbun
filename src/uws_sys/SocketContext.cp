@@ -1,9 +1,19 @@
-
+// Source: bun-v1.5.0 src/uws_sys/SocketContext.rs | Eco: decouple
 import bun from "bun";
 
 @c {
     fn us_ssl_ctx_from_options(options: BunSocketContextOptions, err: *bun.uws.create_bun_socket_error_t): (*bun.BoringSSL.c.SSL_CTX)?;
     fn us_ssl_ctx_live_count(): i64;
+    fn us_get_default_ca_store_digest(): *const [32]u8!;
+    fn us_ssl_ctx_set_has_session_name(ctx: *bun.BoringSSL.c.SSL_CTX, has_name: i32);
+    fn us_ssl_ctx_add_ca_cert(ctx: *bun.BoringSSL.c.SSL_CTX, content: cstr): i32;
+    fn us_ssl_parse_pkcs12(
+        data: [*]const u8!, len: usize, pass: cstr?,
+        out_key: *([*]u8!)?, out_key_len: *usize,
+        out_cert: *([*]u8!)?, out_cert_len: *usize,
+        out_ca: *([*]u8!)?, out_ca_len: *usize,
+        err_reason: *cstr?,
+    ): i32;
 }
 
 export @extern @value class BunSocketContextOptions {
@@ -21,6 +31,8 @@ export @extern @value class BunSocketContextOptions {
     ca: OptCstrArr? = null,
     ca_count: u32 = 0,
     secure_options: u32 = 0,
+    ssl_min_version: i32 = 0,
+    ssl_max_version: i32 = 0,
     reject_unauthorized: i32 = 0,
     request_cert: i32 = 0,
     client_renegotiation_limit: u32 = 3,
@@ -31,47 +43,43 @@ export @extern @value class BunSocketContextOptions {
     sigalgs: cstr? = null,
     ecdh_curve: cstr? = null,
     session_timeout: u32 = 0,
+    ca_is_default: i32 = 0,
 
     pub type SSLCtxPtr = *bun.BoringSSL.c.SSL_CTX;
+    pub type OptCstr = cstr?;
+    pub type OptCstrArr = [*]OptCstr;
+
     pub static fn createSSLContext(options: BunSocketContextOptions, err: *auto): SSLCtxPtr? {
         return us_ssl_ctx_from_options(options, err);
     }
+    pub static fn liveCount(): i64 { return us_ssl_ctx_live_count(); }
+    pub static fn defaultCaStoreDigest(): *const [32]u8! { return us_get_default_ca_store_digest(); }
+    pub static fn setHasSessionName(ctx: *bun.BoringSSL.c.SSL_CTX, has_name: bool) {
+        us_ssl_ctx_set_has_session_name(ctx, if (has_name) 1 else 0);
+    }
+    pub static fn addCaCert(ctx: *bun.BoringSSL.c.SSL_CTX, content: cstr): bool {
+        return us_ssl_ctx_add_ca_cert(ctx, content) != 0;
+    }
 
-    pub static fn liveCount(): i64 {
-        return us_ssl_ctx_live_count();
+    pub fn readsFiles(): bool {
+        return _.key_file_name != null || _.cert_file_name != null || _.dh_params_file_name != null || _.ca_file_name != null;
     }
 
     static fn feedZ(hp: *bun.sha.Hashers.SHA256, s: cstr?) {
         let flag: [1]u8 = .{(if (s != null) 1 else 0)};
         hp.update(&flag);
-        if (s != null) {
-            let p = s.?;
-            hp.update(bun.sliceTo(p, 0));
-        }
+        if (p := s) hp.update(bun.sliceTo(p, 0));
         const z: u8 = 0;
         let term: [1]u8 = [z];
         hp.update(&term);
     }
 
-    pub type OptCstr = cstr?;
-    pub type OptCstrArr = [*]OptCstr;
     static fn feedArr(hp: *bun.sha.Hashers.SHA256, arr: OptCstrArr?, n: u32) {
         let flag: [1]u8 = .{(if (arr != null) 1 else 0)};
         hp.update(&flag);
         hp.update(std.mem.asBytes(&n));
-        if (arr != null) {
-            let a = arr.?;
-            for (s of a[0..n]) {
-                let s_flag: [1]u8 = .{(if (s != null) 1 else 0)};
-                hp.update(&s_flag);
-                if (s != null) {
-                    let p = s.?;
-                    hp.update(bun.sliceTo(p, 0));
-                }
-                const z: u8 = 0;
-        let term: [1]u8 = [z];
-                hp.update(&term);
-            }
+        if (a := arr) {
+            for (s of a[0..n]) feedZ(hp, s);
         }
         const z: u8 = 0;
         let term: [1]u8 = [z];
@@ -81,8 +89,7 @@ export @extern @value class BunSocketContextOptions {
     static fn feedPath(hp: *bun.sha.Hashers.SHA256, s: cstr?) {
         let flag: [1]u8 = .{(if (s != null) 1 else 0)};
         hp.update(&flag);
-        if (s != null) {
-            let p = s.?;
+        if (p := s) {
             let path = bun.sliceTo(p, 0);
             hp.update(path);
             let meta: [3]i64 = .{0, 0, 0};
@@ -115,51 +122,34 @@ export @extern @value class BunSocketContextOptions {
         feedArr(&h, _.cert, _.cert_count);
         feedArr(&h, _.ca, _.ca_count);
         h.update(std.mem.asBytes(&_.secure_options));
+        h.update(std.mem.asBytes(&_.ssl_min_version));
+        h.update(std.mem.asBytes(&_.ssl_max_version));
         h.update(std.mem.asBytes(&_.reject_unauthorized));
         h.update(std.mem.asBytes(&_.request_cert));
         h.update(std.mem.asBytes(&_.client_renegotiation_limit));
         h.update(std.mem.asBytes(&_.client_renegotiation_window));
+        h.update(std.mem.asBytes(&_.session_timeout));
         feedArr(&h, _.crl, _.crl_count);
+        h.update(std.mem.asBytes(&_.allow_partial_trust_chain));
+        h.update(std.mem.asBytes(&_.ca_is_default));
         feedZ(&h, _.sigalgs);
         feedZ(&h, _.ecdh_curve);
-        h.update(std.mem.asBytes(&_.session_timeout));
         let out: [32]u8 = undefined;
         h.final(&out);
         return out;
     }
 
-    pub fn approxCertBytes(): usize {
+    static fn sumArr(arr: OptCstrArr?, count: u32): usize {
         let n: usize = 0;
-        if (_.key != null) {
-            let keys = _.key.?;
-            let key_count = _.key_count;
-            for (k of keys[0..key_count]) {
-                if (k != null) {
-                    let kp = k.?;
-                    n += bun.sliceTo(kp, 0).len;
-                }
-            }
-        }
-        if (_.cert != null) {
-            let certs = _.cert.?;
-            let cert_count = _.cert_count;
-            for (k of certs[0..cert_count]) {
-                if (k != null) {
-                    let kp = k.?;
-                    n += bun.sliceTo(kp, 0).len;
-                }
-            }
-        }
-        if (_.ca != null) {
-            let cas = _.ca.?;
-            let ca_count = _.ca_count;
-            for (k of cas[0..ca_count]) {
-                if (k != null) {
-                    let kp = k.?;
-                    n += bun.sliceTo(kp, 0).len;
-                }
+        if (a := arr) {
+            for (k of a[0..count]) {
+                if (kp := k) n += bun.sliceTo(kp, 0).len;
             }
         }
         return n;
+    }
+
+    pub fn approxCertBytes(): usize {
+        return sumArr(_.key, _.key_count) + sumArr(_.cert, _.cert_count) + sumArr(_.ca, _.ca_count) + sumArr(_.crl, _.crl_count);
     }
 }

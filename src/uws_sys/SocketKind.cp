@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/uws_sys/SocketKind.rs | Eco: standalone
 export enum SocketKind : u8 {
     invalid = 0,
     dynamic,
@@ -29,7 +30,36 @@ export enum SocketKind : u8 {
     uws_ws,
     uws_ws_tls,
 
-    pub fn isTLS(): bool {
+    static fn fromU8(v: u8): SocketKind {
+        return switch (v) {
+            0 => .invalid,
+            1 => .dynamic,
+            2 => .bun_socket_tcp,
+            3 => .bun_socket_tls,
+            4 => .bun_listener_tcp,
+            5 => .bun_listener_tls,
+            6 => .http_client,
+            7 => .http_client_tls,
+            8 => .ws_client_upgrade,
+            9 => .ws_client_upgrade_tls,
+            10 => .ws_client,
+            11 => .ws_client_tls,
+            12 => .postgres,
+            13 => .postgres_tls,
+            14 => .mysql,
+            15 => .mysql_tls,
+            16 => .valkey,
+            17 => .valkey_tls,
+            18 => .spawn_ipc,
+            19 => .uws_http,
+            20 => .uws_http_tls,
+            21 => .uws_ws,
+            22 => .uws_ws_tls,
+            else => unreachable,
+        };
+    }
+
+    fn isTLS(): bool {
         return switch (_) {
             .bun_socket_tls,
             .bun_listener_tls,
@@ -47,6 +77,8 @@ export enum SocketKind : u8 {
 }
 
 export const BUN_SOCKET_KIND_DYNAMIC: u8 = @intFromEnum(SocketKind.dynamic);
+export const BUN_SOCKET_KIND_BUN_SOCKET_TCP: u8 = @intFromEnum(SocketKind.bun_socket_tcp);
+export const BUN_SOCKET_KIND_BUN_SOCKET_TLS: u8 = @intFromEnum(SocketKind.bun_socket_tls);
 export const BUN_SOCKET_KIND_UWS_HTTP: u8 = @intFromEnum(SocketKind.uws_http);
 export const BUN_SOCKET_KIND_UWS_HTTP_TLS: u8 = @intFromEnum(SocketKind.uws_http_tls);
 export const BUN_SOCKET_KIND_UWS_WS: u8 = @intFromEnum(SocketKind.uws_ws);

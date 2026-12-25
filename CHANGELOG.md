@@ -3412,6 +3412,9 @@
 ## [2026-12-26] Phase 2 Batch 90（10 个 Layer 2 修改文件 `M`，1.020x，**100% 闭合 `http`（28/28）** + `uws_sys` 8 项，`--strict-raii` 全绿，累计突破 **902 文件**！）
 - 增量同步 `src/http/{compress_body,session_cache}.{cp,zig}` 与 `src/uws_sys/{App,BodyReaderMixin,ConnectingSocket,InternalLoopData,ListenSocket,Loop,quic/Context,quic/PendingConnect}.{cp,zig}`（10 文件全 `decouple`，RS 1,896 → CP 1,933）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 91（10 个 Layer 2 `uws_sys` 修改文件 `M`，0.490x，`--strict-raii` 全绿，累计 **912 文件**！）
+- 增量同步 `src/uws_sys/{Request,Response,SocketContext,SocketGroup,SocketKind,WebSocket,h3,quic,quic/Socket,quic/Stream}.{cp,zig}`（1 `standalone` + 9 `decouple`，RS 4,093 → CP 2,005）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

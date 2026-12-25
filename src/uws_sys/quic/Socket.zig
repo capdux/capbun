@@ -7,26 +7,37 @@ const string = []const u8;
 pub const Socket = opaque {
 
 pub fn status(self: *Socket, buf: []u8) i32 {
-            return us_quic_socket_status(self, buf.ptr, @intCast(buf.len));
-    }
-
-pub fn isConnected(self: *Socket) bool {
-            var empty: [0]u8 = .{};
-            _ = &empty;
-            return (self.status(empty[0..0]) == 1);
-    }
-
-pub fn ext(self: *Socket, comptime T: type) *?*T {
-            return (blk: {
-            break :blk @ptrCast(@alignCast(us_quic_socket_ext(self)));
+            return (blk_u_0: {
+            break :blk_u_0 us_quic_socket_status(self, buf.ptr, @intCast(buf.len));
 
 });
     }
-    pub const makeStream = us_quic_socket_make_stream;
-    pub const streamsAvail = us_quic_socket_streams_avail;
-    pub const close = us_quic_socket_close;
+
+pub fn isConnected(self: *Socket) bool {
+            var empty: [0]u8 = undefined;
+            _ = &empty;
+            return (self.status(empty[0..0]) == LSCONN_ST_CONNECTED);
+    }
+
+pub fn ext(self: *Socket, comptime T: type) *?*T {
+            return (blk_u_1: {
+            break :blk_u_1 @ptrCast(@alignCast(us_quic_socket_ext(self)));
+
+});
+    }
+
+pub fn extRaw(self: *Socket) *?*anyopaque {
+            return (blk_u_2: {
+            break :blk_u_2 @ptrCast(@alignCast(us_quic_socket_ext(self)));
+
+});
+    }
+    const makeStream = us_quic_socket_make_stream;
+    const streamsAvail = us_quic_socket_streams_avail;
+    const close = us_quic_socket_close;
 };
 
+pub const LSCONN_ST_CONNECTED: i32 = 1;
 
 extern "c" fn us_quic_socket_make_stream(s: *Socket) callconv(.c) void;
 

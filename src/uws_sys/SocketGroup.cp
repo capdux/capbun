@@ -1,4 +1,4 @@
-// src/uws_sys/SocketGroup.cp
+// Source: bun-v1.5.0 src/uws_sys/SocketGroup.rs | Eco: decouple
 // CP port of struct us_socket_group_t
 
 import bun from "bun";
@@ -7,6 +7,8 @@ import { ListenSocket } from "./ListenSocket.cp";
 import { Loop } from "./Loop.cp";
 import { SocketKind } from "./SocketKind.cp";
 import { us_socket_t } from "./us_socket_t.cp";
+
+pub const EXT_SIZE: i32 = @sizeOf(*!) as i32;
 
 pub type OnOpenFn = @c fn (*us_socket_t, i32, [*c]u8, i32): (*us_socket_t)?;
 pub type OptOnOpenFn = OnOpenFn?;
@@ -43,10 +45,45 @@ pub union(enum) ConnectResult {
     failed: void,
 }
 
+pub struct ConnectHostTarget {
+    host: string,
+    port: i32,
+    local_host: cstr? = null,
+    local_port: u16 = 0,
+}
+
+pub struct ConnectFdTarget {
+    fd: bun.FD,
+    ipc: bool = false,
+}
+
+pub union(enum) ConnectTarget {
+    host: ConnectHostTarget,
+    unix: string,
+    fd: ConnectFdTarget,
+}
+
+pub struct ListenHostTarget {
+    host: cstr,
+    port: i32,
+}
+
+pub struct ListenFdTarget {
+    fd: bun.FD,
+    backlog: i32,
+}
+
+pub union(enum) ListenTarget {
+    host: ListenHostTarget,
+    unix: string,
+    fd: ListenFdTarget,
+}
+
 @c {
     fn us_socket_group_init(g: *SocketGroup, loop: *Loop, vt: *const VTable?, owner: *!?);
     fn us_socket_group_deinit(g: *SocketGroup);
     fn us_socket_group_close_all(g: *SocketGroup);
+    fn us_socket_group_close_all_ex(g: *SocketGroup, also_listeners: i32, thread_ends: i32);
     fn us_socket_group_timestamp(g: *SocketGroup): u16;
     fn us_socket_group_loop(g: *SocketGroup): *Loop;
     fn us_socket_group_next(g: *SocketGroup): *SocketGroup?;
@@ -79,27 +116,19 @@ export @extern class SocketGroup {
     pub fn init(*_, loop_: *Loop, vt: *const VTable?, owner_ptr: *!?) {
         us_socket_group_init(_, loop_, vt, owner_ptr);
     }
+    pub fn release(*_) { _.deinit(); }
+    pub fn deinit(*_) { us_socket_group_deinit(_); }
+    pub fn detachFromLoop(*_) { us_socket_group_deinit(_); _.loop = null; }
+    pub fn closeAll(*_) { us_socket_group_close_all(_); }
+    pub fn closeAllAsThreadEnds(*_) { us_socket_group_close_all_ex(_, 0, 1); }
 
-    pub fn release(*_) {
-        _.deinit();
-    }
-
-    pub fn deinit(*_) {
-        us_socket_group_deinit(_);
-    }
-
-    pub fn closeAll(*_) {
-        us_socket_group_close_all(_);
-    }
-
-    pub fn getLoop(): *Loop {
-        return _.loop.?;
-    }
+    pub fn isInitialized(): bool { return _.loop != null; }
+    pub fn getLoop(): *Loop { return _.loop.?; }
+    pub fn getVTable(): *const VTable? { return _.vtable; }
+    pub fn hasSockets(): bool { return _.head_sockets != null; }
 
     pub fn owner(comptime T: type): *T {
-        unsafe {
-            return _.#ext.? as *T;
-        }
+        unsafe { return _.#ext.? as *T; }
     }
 
     pub fn isEmpty(): bool {
@@ -109,99 +138,64 @@ export @extern class SocketGroup {
             _.low_prio_count == 0;
     }
 
+    pub static fn errnoCode(err_code: i32): i32? {
+        return if (err_code == 0) null else err_code;
+    }
+
     pub fn listen(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        host: cstr?,
-        port: i32,
-        options: i32,
-        socket_ext_size: i32,
-        err: *i32,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, host: cstr?, port: i32,
+        options: i32, socket_ext_size: i32, err: *i32,
     ): *ListenSocket? {
         return us_socket_group_listen(_, kind as u8, ssl_ctx, host, port, options, socket_ext_size, err);
     }
 
     pub fn listenUnix(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        path: string,
-        options: i32,
-        socket_ext_size: i32,
-        err: *i32,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, path: string,
+        options: i32, socket_ext_size: i32, err: *i32,
     ): *ListenSocket? {
         return us_socket_group_listen_unix(_, kind as u8, ssl_ctx, path.ptr, path.len, options, socket_ext_size, err);
     }
 
     pub fn listenFd(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        fd: bun.FD,
-        options: i32,
-        socket_ext_size: i32,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, fd: bun.FD,
+        options: i32, socket_ext_size: i32,
     ): *ListenSocket? {
         return us_socket_group_listen_fd(_, kind as u8, ssl_ctx, fd.native(), options, socket_ext_size);
     }
 
     pub fn connect(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        host: cstr,
-        port: i32,
-        options: i32,
-        socket_ext_size: i32,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, host: cstr, port: i32,
+        options: i32, socket_ext_size: i32,
     ): ConnectResult {
         let has_dns_resolved: i32 = 0;
         let ptr = us_socket_group_connect(_, kind as u8, ssl_ctx, host, port, options, socket_ext_size, &has_dns_resolved);
         if (ptr == null) return .failed;
         if (has_dns_resolved != 0) {
             return unsafe { .{ .socket = @ptrCast(ptr.?) } };
-        } else {
-            return unsafe { .{ .connecting = @ptrCast(ptr.?) } };
         }
+        return unsafe { .{ .connecting = @ptrCast(ptr.?) } };
     }
 
     pub fn connectWithFd(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        fd: bun.FD,
-        host: cstr,
-        port: i32,
-        options: i32,
-        socket_ext_size: i32,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, fd: bun.FD, host: cstr, port: i32,
+        options: i32, socket_ext_size: i32,
     ): *us_socket_t? {
         let has_dns_resolved: i32 = 0;
         return us_socket_group_connect_fd(_, kind as u8, ssl_ctx, fd.native(), host, port, options, socket_ext_size, &has_dns_resolved);
     }
 
     pub fn connectUnix(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        path: string,
-        options: i32,
-        socket_ext_size: i32,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, path: string,
+        options: i32, socket_ext_size: i32,
     ): *us_socket_t? {
         return us_socket_group_connect_unix(_, kind as u8, ssl_ctx, path.ptr, path.len, options, socket_ext_size);
     }
 
     pub fn fromFd(
-        *_,
-        kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
-        socket_ext_size: i32,
-        fd: bun.FD,
-        ipc: bool,
+        *_, kind: SocketKind, ssl_ctx: *bun.uws.SslCtx?, socket_ext_size: i32,
+        fd: bun.FD, ipc: bool,
     ): *us_socket_t? {
-        let ipc_int: i32 = 0;
-        if (ipc) {
-            ipc_int = 1;
-        }
-        return us_socket_from_fd(_, kind as u8, ssl_ctx, socket_ext_size, fd.native(), ipc_int);
+        return us_socket_from_fd(_, kind as u8, ssl_ctx, socket_ext_size, fd.native(), if (ipc) 1 else 0);
     }
 
     pub fn pair(*_, kind: SocketKind, ext_size: i32, fds: *i32[2]): *us_socket_t? {

@@ -9,19 +9,51 @@ pub const SocketMod = @import("./Socket.zig");
 pub const Stream = opaque {
 
 pub fn write(self: *Stream, data: []const u8) i32 {
-            return us_quic_stream_write(self, data.ptr, @intCast(data.len));
+            return (blk_u_0: {
+            break :blk_u_0 us_quic_stream_write(self, data.ptr, data.len);
+
+});
+    }
+
+pub fn holdWindow(self: *Stream, hold: bool) void {
+            _ = us_quic_stream_hold_window(self, @intFromBool(hold));
     }
 
 pub fn wantRead(self: *Stream, want: bool) void {
-            _ = us_quic_stream_want_read(self, @intFromBool(want));
+            _ = self.holdWindow((!want));
+    }
+
+pub fn requestWrite(self: *Stream) i32 {
+            return us_quic_stream_want_write(self);
     }
 
 pub fn wantWrite(self: *Stream, want: bool) void {
-            _ = us_quic_stream_want_write(self, @intFromBool(want));
+            if (want) {
+                _ = us_quic_stream_want_write(self);
+            }
     }
 
 pub fn sendHeaders(self: *Stream, headers: anytype, end_stream: bool) i32 {
-            return us_quic_stream_send_headers(self, headers.ptr, @intCast(headers.len), @intFromBool(end_stream));
+            return (blk_u_1: {
+            break :blk_u_1 us_quic_stream_send_headers(self, headers.ptr, @intCast(headers.len), @intFromBool(end_stream));
+
+});
+    }
+
+pub fn reset(self: *Stream) void {
+            _ = us_quic_stream_reset(self, H3_REQUEST_CANCELLED);
+    }
+
+pub fn resetWithCode(self: *Stream, error_code: u64) void {
+            _ = us_quic_stream_reset(self, error_code);
+    }
+
+pub fn resetReceived(self: *Stream) bool {
+            return (us_quic_stream_reset_received(self) != 0);
+    }
+
+pub fn connectionFailed(self: *Stream) bool {
+            return (us_quic_stream_connection_failed(self) != 0);
     }
 
 pub fn refusedByGoaway(self: *Stream) bool {
@@ -33,23 +65,30 @@ pub fn headersTooLarge(self: *Stream) bool {
     }
 
 pub fn ext(self: *Stream, comptime T: type) *?*T {
-            return (blk: {
-            break :blk @ptrCast(@alignCast(us_quic_stream_ext(self)));
+            return (blk_u_2: {
+            break :blk_u_2 @ptrCast(@alignCast(us_quic_stream_ext(self)));
 
 });
     }
-    pub const socket = us_quic_stream_socket;
-    pub const shutdown = us_quic_stream_shutdown;
-    pub const flush = us_quic_stream_flush;
-    pub const close = us_quic_stream_close;
-    pub const reset = us_quic_stream_reset;
-    pub const headerCount = us_quic_stream_header_count;
-    pub const header = us_quic_stream_header;
-    pub const resetCode = us_quic_stream_reset_code;
+
+pub fn extRaw(self: *Stream) *?*anyopaque {
+            return (blk_u_3: {
+            break :blk_u_3 @ptrCast(@alignCast(us_quic_stream_ext(self)));
+
+});
+    }
+    const socket = us_quic_stream_socket;
+    const shutdown = us_quic_stream_shutdown;
+    const flush = us_quic_stream_flush;
+    const close = us_quic_stream_close;
+    const headerCount = us_quic_stream_header_count;
+    const header = us_quic_stream_header;
+    const resetCode = us_quic_stream_reset_code;
 };
 
 pub const Header = HeaderMod.Header;
 pub const Socket = SocketMod.Socket;
+pub const H3_REQUEST_CANCELLED: u64 = 268;
 
 extern "c" fn us_quic_stream_socket(s: *Stream) callconv(.c) ?*Socket;
 
@@ -59,7 +98,15 @@ extern "c" fn us_quic_stream_flush(s: *Stream) callconv(.c) void;
 
 extern "c" fn us_quic_stream_close(s: *Stream) callconv(.c) void;
 
-extern "c" fn us_quic_stream_reset(s: *Stream) callconv(.c) void;
+extern "c" fn us_quic_stream_reset(s: *Stream, error_code: u64) callconv(.c) void;
+
+extern "c" fn us_quic_stream_reset_code(s: *Stream) callconv(.c) u64;
+
+extern "c" fn us_quic_stream_reset_received(s: *Stream) callconv(.c) c_int;
+
+extern "c" fn us_quic_stream_connection_failed(s: *Stream) callconv(.c) c_int;
+
+extern "c" fn us_quic_stream_refused_by_goaway(s: *Stream) callconv(.c) c_int;
 
 extern "c" fn us_quic_stream_header_count(s: *Stream) callconv(.c) c_uint;
 
@@ -69,14 +116,10 @@ extern "c" fn us_quic_stream_headers_too_large(s: *Stream) callconv(.c) c_int;
 
 extern "c" fn us_quic_stream_ext(s: *Stream) callconv(.c) *anyopaque;
 
-extern "c" fn us_quic_stream_write(s: *Stream, data: [*]const u8, len: c_uint) callconv(.c) c_int;
+extern "c" fn us_quic_stream_write(s: *Stream, data: [*]const u8, len: usize) callconv(.c) c_int;
 
-extern "c" fn us_quic_stream_want_read(s: *Stream, want: c_int) callconv(.c) void;
+extern "c" fn us_quic_stream_want_write(s: *Stream) callconv(.c) c_int;
 
-extern "c" fn us_quic_stream_want_write(s: *Stream, want: c_int) callconv(.c) void;
-
-extern "c" fn us_quic_stream_reset_code(s: *Stream) callconv(.c) u64;
-
-extern "c" fn us_quic_stream_refused_by_goaway(s: *Stream) callconv(.c) c_int;
+extern "c" fn us_quic_stream_hold_window(s: *Stream, hold: c_int) callconv(.c) void;
 
 extern "c" fn us_quic_stream_send_headers(s: *Stream, h: [*]const Header, n: c_uint, end_stream: c_int) callconv(.c) c_int;

@@ -2086,7 +2086,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,285 RS -> 3,775 CP (0.881x)`；累计 **892/892 文件**全绿（已推送 `f863f800db3`）！
 - **[2026-12-26 04:08] Phase 2 Batch 90（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/http/`（28/28）** + 8 个 `src/uws_sys/`，累计突破 **902 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/http/{compress_body,session_cache}.cp`（2）与 `src/uws_sys/{App,BodyReaderMixin,ConnectingSocket,InternalLoopData,ListenSocket,Loop,quic/Context,quic/PendingConnect}.cp`（8）共 10 个 `decouple` 修改文件，吸收 `TmpCompressorGuard`/`ZStreamEndGuard`、`[32]CacheEntry` 零堆分配会话缓存、`OwnedListenSocket`/`OwnedPendingConnect` RAII 句柄、`MAX_BODY_SIZE` 128MiB 上限与 `PosixLoop`/`Quic` 1.5.0 扩展，并清零全部 `raw_alloc`/`ArrayListUnmanaged`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `1,896 RS -> 1,933 CP (1.020x)`；累计突破 **902/902 文件**全绿（Phase 2 已推进 141/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `1,896 RS -> 1,933 CP (1.020x)`；累计突破 **902/902 文件**全绿（已推送 `7b376db463c`）！
+- **[2026-12-26 04:11] Phase 2 Batch 91（10 个 Layer 2 `src/uws_sys/` 修改文件 `M`，累计 **912 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/uws_sys/{Request,Response,SocketContext,SocketGroup,SocketKind,WebSocket,h3,quic,quic/Socket,quic/Stream}.cp` 共 10 个修改文件（1 `standalone` + 9 `decouple`），吸收 `Response` 11 个 1.5.0 FFI 与流控方法、`SocketContext` `ssl_min/max_version`/`ca_is_default`、`WebSocket` `pause/resume/prepareUpgrade`、`h3.OwnedApp`/`Endpoint` RAII 及 `quic/Stream` `resetWithCode`/`holdWindow`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,093 RS -> 2,005 CP (0.490x)`；累计 **912/912 文件**全绿（Phase 2 已推进 151/683）！
 
 
 

@@ -1,4 +1,4 @@
-// src/uws_sys/h3.cp
+// Source: bun-v1.5.0 src/uws_sys/h3.rs | Eco: decouple
 // HTTP/3 bindings for uWebSockets / libusockets in CP language
 
 import bun from "bun";
@@ -15,6 +15,7 @@ struct _h3_cb_sigs {
     @callconv("c") static fn void_h(_: *Response, _: OpaquePtr) {}
     @callconv("c") static fn data(_: *Response, _: [*c]const u8, _: usize, _: bool, _: OpaquePtr) {}
     @callconv("c") static fn cork(_: OpaquePtr) {}
+    @callconv("c") static fn released(_: OpaquePtr) {}
 }
 pub const HandlerFn = *const @TypeOf(_h3_cb_sigs.handler);
 pub type Handler = HandlerFn?;
@@ -28,11 +29,14 @@ pub type VoidHandler = VoidHandlerFn?;
 pub const DataHandlerFn = *const @TypeOf(_h3_cb_sigs.data);
 pub type DataHandler = DataHandlerFn?;
 pub const CorkHandler = *const @TypeOf(_h3_cb_sigs.cork);
+pub const ReleasedHandler = *const @TypeOf(_h3_cb_sigs.released);
 
 @c {
     fn uws_h3_create_app(opts: BunSocketContextOptions, idle_timeout: u32): (*App)?;
     fn uws_h3_app_destroy(app: *App);
     fn uws_h3_app_close(app: *App);
+    fn uws_h3_app_is_released(app: *App): bool;
+    fn uws_h3_app_on_released(app: *App, cb: ReleasedHandler, ud: *!?);
     fn uws_h3_app_clear_routes(app: *App);
     fn uws_h3_app_add_server_name(app: *App, name: cstr, opts: BunSocketContextOptions): bool;
     fn uws_h3_res_write_continue(res: *Response);
@@ -55,6 +59,7 @@ pub const CorkHandler = *const @TypeOf(_h3_cb_sigs.cork);
     fn uws_h3_res_end_stream(res: *Response, close_conn: bool);
     fn uws_h3_res_force_close(res: *Response);
     fn uws_h3_res_try_end(res: *Response, data: [*]const u8!, len: usize, total: usize, close_conn: bool): bool;
+    fn uws_h3_res_accept_request_body(res: *Response): bool;
     fn uws_h3_res_end_without_body(res: *Response, close_conn: bool);
     fn uws_h3_res_pause(res: *Response);
     fn uws_h3_res_resume(res: *Response);
@@ -84,6 +89,7 @@ pub const CorkHandler = *const @TypeOf(_h3_cb_sigs.cork);
     fn uws_h3_req_set_yield(req: *Request, yield: bool);
     fn uws_h3_req_get_url(req: *Request, dest: *[*]const u8!): usize;
     fn uws_h3_req_get_method(req: *Request, dest: *[*]const u8!): usize;
+    fn uws_h3_req_get_content_length(req: *Request): u64;
     fn uws_h3_req_get_header(req: *Request, name: [*]const u8!, len: usize, dest: *[*]const u8!): usize;
     fn uws_h3_req_get_query(req: *Request, name: [*]const u8!, len: usize, dest: *[*]const u8!): usize;
     fn uws_h3_req_get_parameter(req: *Request, idx: u16, dest: *[*]const u8!): usize;
@@ -109,8 +115,14 @@ export @opaque struct ListenSocket {
 export @opaque struct Request {
     fn isAncient(): bool { return false; }
     fn isTransferEncoding(*_): bool { * = _; return false; }
+    fn hasTransferEncoding(*_): bool { * = _; return false; }
     fn getYield(*_): bool { return uws_h3_req_get_yield(_); }
     fn setYield(*_, y: bool) { uws_h3_req_set_yield(_, y); }
+
+    fn contentLength(*_): u64? {
+        const n = uws_h3_req_get_content_length(_);
+        return if (n == std.math.maxInt(u64)) null else n;
+    }
 
     fn url(*_): string {
         let p: [*]const u8! = undefined;
@@ -221,9 +233,11 @@ fn H3ListenWrap(comptime handler: auto): type {
 export @opaque struct Response {
     fn end(*_, data: string, close_connection: bool) { uws_h3_res_end(_, data.ptr, data.len, close_connection); }
     fn tryEnd(*_, data: string, total: usize, close_connection: bool): bool { return uws_h3_res_try_end(_, data.ptr, data.len, total, close_connection); }
+    fn acceptRequestBody(*_): bool { return uws_h3_res_accept_request_body(_); }
     fn endWithoutBody(*_, close_connection: bool) { uws_h3_res_end_without_body(_, close_connection); }
     fn endStream(*_, close_connection: bool) { uws_h3_res_end_stream(_, close_connection); }
     fn endSendFile(*_, write_offset: u64, close_connection: bool) { uws_h3_res_end_sendfile(_, write_offset, close_connection); }
+    fn closeIfDoneAndMarked(*_) { * = _; }
     fn write(*_, data: string): WriteResult {
         let len: usize = data.len;
         return if (uws_h3_res_write(_, data.ptr, &len)) WriteResult{ want_more: len } else WriteResult{ backpressure: len };
@@ -233,12 +247,11 @@ export @opaque struct Response {
         * = _.write(data);
         return data.len;
     }
-    fn spillBody(*_, data: string) {
-        * = _.write(data);
-    }
+    fn spillBody(*_, data: string) { * = _.write(data); }
     fn writeStatus(*_, status: string) { uws_h3_res_write_status(_, status.ptr, status.len); }
     fn writeHeader(*_, key: string, value: string) { uws_h3_res_write_header(_, key.ptr, key.len, value.ptr, value.len); }
     fn writeHeaderInt(*_, key: string, value: u64) { uws_h3_res_write_header_int(_, key.ptr, key.len, value); }
+    fn writeInformational(*_, data: string) { * = _; * = data; }
     fn writeMark(*_) { uws_h3_res_write_mark(_); }
     fn markWroteContentLengthHeader(*_) { uws_h3_res_mark_wrote_content_length_header(_); }
     fn writeContinue(*_) { uws_h3_res_write_continue(_); }
@@ -253,12 +266,12 @@ export @opaque struct Response {
     fn hasResponded(*_): bool { return uws_h3_res_has_responded(_); }
     fn state(*_): State { return uws_h3_res_state(_); }
     fn shouldCloseConnection(*_): bool { return _.state().isHttpConnectionClose(); }
-    fn isClosed(*_): bool { return false; }
-    fn isCorked(*_): bool { return false; }
-    fn uncork(*_) {}
-    fn isConnectRequest(*_): bool { return false; }
-    fn prepareForSendfile(*_) {}
-    fn markNeedsMore(*_) {}
+    fn isClosed(*_): bool { * = _; return false; }
+    fn isCorked(*_): bool { * = _; return false; }
+    fn uncork(*_) { * = _; }
+    fn isConnectRequest(*_): bool { * = _; return false; }
+    fn prepareForSendfile(*_) { * = _; }
+    fn markNeedsMore(*_) { * = _; }
     fn getSocketData(*_): *!? { return uws_h3_res_get_socket_data(_); }
 
     fn getRemoteSocketInfo(*_): bun.uws.SocketAddress? {
@@ -271,38 +284,94 @@ export @opaque struct Response {
     }
 
     fn forceClose(*_) { uws_h3_res_force_close(_); }
-
     fn onWritable(*_, ud: auto, comptime handler: auto) {
         unsafe { uws_h3_res_on_writable(_, H3OnWritableWrap(handler).cb, @ptrCast(ud)); }
     }
-
     fn clearOnWritable(*_) { uws_h3_res_clear_on_writable(_); }
-
     fn onAborted(*_, ud: auto, comptime handler: auto) {
         unsafe { uws_h3_res_on_aborted(_, H3ResponseCbWrap(handler).cb, @ptrCast(ud)); }
     }
-
     fn clearAborted(*_) { uws_h3_res_on_aborted(_, null, null); }
-
     fn onTimeout(*_, ud: auto, comptime handler: auto) {
         unsafe { uws_h3_res_on_timeout(_, H3ResponseCbWrap(handler).cb, @ptrCast(ud)); }
     }
-
     fn clearTimeout(*_) { uws_h3_res_on_timeout(_, null, null); }
-
     fn onData(*_, ud: auto, comptime handler: auto) {
         unsafe { uws_h3_res_on_data(_, H3OnDataWrap(handler).cb, @ptrCast(ud)); }
     }
-
     fn clearOnData(*_) { uws_h3_res_on_data(_, null, null); }
 
     fn corked(*_, comptime handler: auto, args: auto) {
         const __unused_self = _; * = __unused_self;
         @call(.auto, handler, args);
     }
-
     fn runCorkedWithType(*_, ud: auto, comptime handler: auto) {
         unsafe { uws_h3_res_cork(_, @ptrCast(ud), H3CorkWrap(handler).cb); }
+    }
+}
+
+/// RAII handle owning an HTTP/3 `App`; destroys it automatically on drop (`~init()`).
+export struct OwnedApp {
+    ptr: (*App!)? = null,
+
+    static fn create(opts: BunSocketContextOptions, idle_timeout_s: u32): OwnedApp? {
+        if (app := uws_h3_create_app(opts, idle_timeout_s)) {
+            return OwnedApp{ ptr: app };
+        }
+        return null;
+    }
+
+    fn get(): (*App!)? { return _.ptr; }
+
+    fn take(*_): (*App!)? {
+        const p = _.ptr;
+        _.ptr = null;
+        return p;
+    }
+
+    ~init() {
+        if (p := _.ptr) {
+            _.ptr = null;
+            unsafe { uws_h3_app_destroy(p); }
+        }
+    }
+}
+
+/// An HTTP/3 app and its listen/draining sockets with RAII teardown.
+export struct Endpoint {
+    app: (*App!)? = null,
+    listener: (*ListenSocket!)? = null,
+    draining_listener: (*ListenSocket!)? = null,
+
+    fn setApp(*_, app_ptr: *App!) {
+        if (_.app == null) _.app = app_ptr;
+    }
+    fn getApp(): (*App!)? { return _.app; }
+    fn getListener(): (*ListenSocket!)? { return _.listener; }
+
+    fn stop(*_, abrupt: bool) {
+        const ls = _.listener;
+        _.listener = null;
+        if (!abrupt) {
+            if (ls != null && _.app != null) {
+                unsafe { uws_h3_app_close(_.app.?); }
+                _.draining_listener = ls;
+            }
+        } else {
+            let target = ls;
+            if (target == null) {
+                target = _.draining_listener;
+                _.draining_listener = null;
+            }
+            if (t := target) unsafe { uws_h3_listen_socket_close(t); }
+        }
+    }
+
+    ~init() {
+        if (p := _.app) {
+            _.app = null;
+            unsafe { uws_h3_app_destroy(p); }
+        }
     }
 }
 
@@ -311,12 +380,16 @@ export @opaque struct App {
         return uws_h3_create_app(opts, idle_timeout_s);
     }
 
-    fn addServerNameWithOptions(*_, hostname: [:0]const u8, opts: BunSocketContextOptions): !void {
+    fn addServerNameWithOptions(*_, hostname: [:0]const u8, opts: BunSocketContextOptions)! {
         if (!uws_h3_app_add_server_name(_, hostname.ptr, opts)) return error.FailedToAddServerName;
     }
 
     fn destroy(*_) { uws_h3_app_destroy(_); }
     fn close(*_) { uws_h3_app_close(_); }
+    fn isReleased(*_): bool { return uws_h3_app_is_released(_); }
+    fn onReleased(*_, ud: auto, comptime handler: auto) {
+        unsafe { uws_h3_app_on_released(_, H3CorkWrap(handler).cb, @ptrCast(ud)); }
+    }
     fn clearRoutes(*_) { uws_h3_app_clear_routes(_); }
 
     fn route(*_, comptime f: auto, pattern: string, ud: auto, comptime handler: auto) {

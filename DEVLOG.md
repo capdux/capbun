@@ -2594,6 +2594,8 @@
 - 完成 `http/{AsyncHTTP,Decompressor,H2Client,H3Client,HTTPContext,HTTPRequestBody,HTTPThread,HeaderValueIterator,Headers,InternalState}`（RFC 9112 头部辅助、`StreamFraming`、`UnfinishedStream`、`PeerVerification.admits`、`EXACT_SIZE_INFLATE_MAX` 与清零 46 处 `raw_alloc`/`ArrayListUnmanaged`），10/10 全绿，累计 **892/892**（Phase 2 131/683）！
 ## [2026-12-26] Phase 2 Batch 90（10 个 Layer 2 修改文件 `M`，**闭合 `http`（28/28）** + `uws_sys` 8 项，累计突破 **902 文件**！）纪要
 - 收尾 `http/{compress_body,session_cache}`（`TmpCompressorGuard`/`[32]CacheEntry` 零堆分配会话缓存）并同步 `uws_sys/{App,BodyReaderMixin,ConnectingSocket,InternalLoopData,ListenSocket,Loop,quic/Context,quic/PendingConnect}`（`OwnedListenSocket`/`OwnedPendingConnect` RAII 句柄、`MAX_BODY_SIZE` 128MiB），10/10 全绿，累计突破 **902/902**（Phase 2 141/683）！
+## [2026-12-26] Phase 2 Batch 91（10 个 Layer 2 `uws_sys` 修改文件 `M`，累计 **912 文件**！）纪要
+- 完成 `uws_sys/{Request,Response,SocketContext,SocketGroup,SocketKind,WebSocket,h3,quic,quic/Socket,quic/Stream}`（`Response` 11 个 1.5.0 FFI、`SocketContext` TLS 版本区间、`WebSocket` `pause/resume`、`h3.OwnedApp`/`Endpoint` RAII、`quic/Stream` `resetWithCode`），10/10 全绿，累计 **912/912**（Phase 2 151/683）！
 
 
 
