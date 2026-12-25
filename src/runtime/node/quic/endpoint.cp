@@ -1,9 +1,52 @@
+// Source: bun-v1.5.0 src/runtime/node/quic/endpoint.rs | Eco: bun-only
 import bun from "bun";
 import * as ffi from "./ffi.cp";
 import * as tls from "./tls.cp";
 import * as stream from "./stream.cp";
 import * as session from "./session.cp";
 import * as quic from "./quic.cp";
+
+const ByteList = std.array_list.Managed(u8);
+const SniList = std.array_list.Managed(SniEntry);
+const SessionList = std.array_list.Managed(*session.QuicSession);
+const ProvisionalList = std.array_list.Managed(ProvisionalSession);
+const VernegList = std.array_list.Managed(VernegEntry);
+const DeadPeerList = std.array_list.Managed(DeadPeerEntry);
+const EarlyKeylogList = std.array_list.Managed(EarlyKeylogEntry);
+const EndpointList = std.array_list.Managed(*QuicEndpoint);
+
+fn dupeBytes(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn dupeBytesZ(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    list.appendAssumeCapacity(0);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn cloneSessionList(items: []*session.QuicSession): SessionList {
+    let list = bun.handleOom(SessionList.initCapacity(bun.default_allocator, items.len));
+    list.appendSliceAssumeCapacity(items);
+    return list;
+}
+
+pub const QUIC_VERSION_1: u32 = 0x0000_0001;
+pub const QUIC_VERSION_2: u32 = 0x6b33_43cf;
+const CC_ALGO_CUBIC: c_uint = 1;
+const CC_ALGO_BBR: c_uint = 2;
+const IDLE_ENGINES_KEPT: usize = 8;
+
+fn alpnIsHttp(alpn: []const u8): bool? {
+    if (alpn.len < 2) return null;
+    const n: usize = alpn[0];
+    if (1 + n > alpn.len) return null;
+    const first = alpn[1 .. 1 + n];
+    return std.mem.eql(u8, first, "h3") || std.mem.startsWith(u8, first, "h3-");
+}
 
 const jsc = bun.jsc;
 const ssl = bun.BoringSSL.c;
@@ -148,10 +191,10 @@ pub fn allocExposedArrayBuffer(
     name: []const u8,
     size: usize,
 ): bun.JSError!([*]u8) {
-    const zeroes = bun.default_allocator.alloc(u8, size) catch bun.outOfMemory();
-    defer bun.default_allocator.free(zeroes);
-    @memset(zeroes, 0);
-    const buf = jsc.ArrayBuffer.create(global, zeroes, .ArrayBuffer)?;
+    let zeroes = bun.handleOom(ByteList.initCapacity(bun.default_allocator, size));
+    defer zeroes.deinit();
+    zeroes.appendNTimesAssumeCapacity(0, size);
+    const buf = jsc.ArrayBuffer.create(global, zeroes.items, .ArrayBuffer)?;
     const ab = buf.asArrayBuffer(global) ?? return global.throw("Failed to allocate QUIC state buffer", .{});
     holder.put(global, name, buf);
     return ab.ptr ?? return error.OutOfMemory;
@@ -162,7 +205,7 @@ pub struct SniEntry {
     ctx: tls.TlsContext,
 
     ~init() {
-        bun.default_allocator.free(_.host);
+        bun.freeSensitive(bun.default_allocator, _.host);
         _.ctx.~init();
     }
 }
@@ -174,7 +217,7 @@ pub struct ProvisionalSession {
     sess: *session.QuicSession,
 
     ~init() {
-        bun.default_allocator.free(_.dcid);
+        bun.freeSensitive(bun.default_allocator, _.dcid);
     }
 }
 
@@ -201,14 +244,14 @@ pub struct BindConfig {
 
     pub static fn initDefault(): BindConfig {
         return BindConfig{
-            .host = bun.default_allocator.dupe(u8, "127.0.0.1\x00") catch bun.outOfMemory(),
+            .host = dupeBytes("127.0.0.1\x00"),
             .port = 0,
         };
     }
 
     ~init() {
         if (_.host.len > 0) {
-            bun.default_allocator.free(_.host);
+            bun.freeSensitive(bun.default_allocator, _.host);
             _.host = "";
         }
     }
@@ -221,19 +264,19 @@ pub struct EndpointInner {
     poll_ref: bun.Async.KeepAlive = .{},
     server_tls: tls.TlsContext? = null,
     client_tls: tls.TlsContext? = null,
-    sni_contexts: std.ArrayListUnmanaged(SniEntry) = .{},
-    server_alpn_wire: std.ArrayListUnmanaged(u8) = .{},
-    send_scratch: std.ArrayListUnmanaged(u8) = .{},
+    sni_contexts: SniList = SniList.init(bun.default_allocator),
+    server_alpn_wire: ByteList = ByteList.init(bun.default_allocator),
+    send_scratch: ByteList = ByteList.init(bun.default_allocator),
     client_alpn: []u8 = "",
     server_alpn: []u8 = "",
     server_session_options: jsc.Strong.Optional = .empty,
     origin_blob: []u8 = "",
-    sessions: std.ArrayListUnmanaged(*session.QuicSession) = .{},
-    pending_new_sessions: std.ArrayListUnmanaged(*session.QuicSession) = .{},
-    provisional: std.ArrayListUnmanaged(ProvisionalSession) = .{},
-    pending_verneg: std.ArrayListUnmanaged(VernegEntry) = .{},
-    dead_provisional_peers: std.ArrayListUnmanaged(DeadPeerEntry) = .{},
-    early_keylog: std.ArrayListUnmanaged(EarlyKeylogEntry) = .{},
+    sessions: SessionList = SessionList.init(bun.default_allocator),
+    pending_new_sessions: SessionList = SessionList.init(bun.default_allocator),
+    provisional: ProvisionalList = ProvisionalList.init(bun.default_allocator),
+    pending_verneg: VernegList = VernegList.init(bun.default_allocator),
+    dead_provisional_peers: DeadPeerList = DeadPeerList.init(bun.default_allocator),
+    early_keylog: EarlyKeylogList = EarlyKeylogList.init(bun.default_allocator),
     block_list_js: jsc.Strong.Optional = .empty,
     event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
 
@@ -244,26 +287,26 @@ pub struct EndpointInner {
         if (st := _.server_tls) st.~init();
         if (ct := _.client_tls) ct.~init();
         for (e of _.sni_contexts.items) e.~init();
-        _.sni_contexts.deinit(alloc);
-        _.server_alpn_wire.deinit(alloc);
-        _.send_scratch.deinit(alloc);
-        if (_.client_alpn.len > 0) alloc.free(_.client_alpn);
-        if (_.server_alpn.len > 0) alloc.free(_.server_alpn);
+        _.sni_contexts.deinit();
+        _.server_alpn_wire.deinit();
+        _.send_scratch.deinit();
+        if (_.client_alpn.len > 0) bun.freeSensitive(alloc, _.client_alpn);
+        if (_.server_alpn.len > 0) bun.freeSensitive(alloc, _.server_alpn);
         _.server_session_options.deinit();
-        if (_.origin_blob.len > 0) alloc.free(_.origin_blob);
-        _.sessions.deinit(alloc);
-        _.pending_new_sessions.deinit(alloc);
+        if (_.origin_blob.len > 0) bun.freeSensitive(alloc, _.origin_blob);
+        _.sessions.deinit();
+        _.pending_new_sessions.deinit();
         for (p of _.provisional.items) p.~init();
-        _.provisional.deinit(alloc);
-        _.pending_verneg.deinit(alloc);
-        _.dead_provisional_peers.deinit(alloc);
-        for (k of _.early_keylog.items) alloc.free(k.line);
-        _.early_keylog.deinit(alloc);
+        _.provisional.deinit();
+        _.pending_verneg.deinit();
+        _.dead_provisional_peers.deinit();
+        for (k of _.early_keylog.items) bun.freeSensitive(alloc, k.line);
+        _.early_keylog.deinit();
         _.block_list_js.deinit();
     }
 }
 
-let endpoint_registry: std.ArrayListUnmanaged(*QuicEndpoint) = .{};
+let endpoint_registry: EndpointList = EndpointList.init(bun.default_allocator);
 let lsquic_initialized: bool = false;
 
 fn registryFindByAddr(addr: session.StoredAddr, not: *const QuicEndpoint): (*QuicEndpoint)? {
@@ -377,10 +420,8 @@ pub @c struct QuicEndpoint {
                             defer s.deref();
                             const utf8 = s.toUTF8(bun.default_allocator);
                             defer utf8.deinit();
-                            bun.default_allocator.free(ep.inner.bind_config.host);
-                            let hbuf = bun.default_allocator.allocSentinel(u8, utf8.slice().len, 0) catch bun.outOfMemory();
-                            @memcpy(hbuf, utf8.slice());
-                            ep.inner.bind_config.host = hbuf;
+                            bun.freeSensitive(bun.default_allocator, ep.inner.bind_config.host);
+                            ep.inner.bind_config.host = dupeBytesZ(utf8.slice());
                         }
                     }
                 }
@@ -447,7 +488,7 @@ pub @c struct QuicEndpoint {
         const alpn = if (is_server) _.inner.server_alpn else _.inner.client_alpn;
         const trimmed = if (alpn.len > 0 && alpn[alpn.len - 1] == 0) alpn[0 .. alpn.len - 1] else alpn;
         if (trimmed.len == 0) return null;
-        return bun.default_allocator.dupe(u8, trimmed) catch bun.outOfMemory();
+        return dupeBytes(trimmed);
     }
 
     fn writeStat(*_, idx: usize, value: u64) {
@@ -573,7 +614,7 @@ pub @c struct QuicEndpoint {
             }
         }
         if (!already) {
-            endpoint_registry.append(bun.default_allocator, _) catch bun.outOfMemory();
+            endpoint_registry.append(_) catch bun.outOfMemory();
         }
         return true;
     }
@@ -602,9 +643,9 @@ pub @c struct QuicEndpoint {
         _.processing = true;
 
         if (_.send_scope_depth == 0) {
-            const copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
-            defer bun.default_allocator.free(copy);
-            for (s_ptr of copy) {
+            let copy = cloneSessionList(_.inner.sessions.items);
+            defer copy.deinit();
+            for (s_ptr of copy.items) {
                 if (sess := _.liveSession(s_ptr)) * = sess.flushPendingGraceful();
             }
         }
@@ -613,9 +654,9 @@ pub @c struct QuicEndpoint {
         _.followup_due = false;
 
         if (!_.defer_closes) {
-            const copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
-            defer bun.default_allocator.free(copy);
-            for (s_ptr of copy) {
+            let copy = cloneSessionList(_.inner.sessions.items);
+            defer copy.deinit();
+            for (s_ptr of copy.items) {
                 if (sess := _.liveSession(s_ptr)) sess.flushDeferredAborts();
             }
         }
@@ -645,9 +686,9 @@ pub @c struct QuicEndpoint {
             }
         }
 
-        const sessions_copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
-        defer bun.default_allocator.free(sessions_copy);
-        for (s_ptr of sessions_copy) {
+        let sessions_copy = cloneSessionList(_.inner.sessions.items);
+        defer sessions_copy.deinit();
+        for (s_ptr of sessions_copy.items) {
             const sess = _.liveSession(s_ptr) ?? continue;
             sess.processEvents(global);
             sess.maybeFinishDeferredClose();
@@ -738,7 +779,7 @@ pub @c struct QuicEndpoint {
     }
 
     pub fn bufferEarlyKeylog(*_, ssl_ptr: *!, peer: session.StoredAddr, line: []u8) {
-        _.inner.early_keylog.append(bun.default_allocator, EarlyKeylogEntry{
+        _.inner.early_keylog.append(EarlyKeylogEntry{
             .ssl_ptr = ssl_ptr,
             .peer = peer,
             .line = line,
@@ -752,7 +793,7 @@ pub @c struct QuicEndpoint {
             if (e.peer.family() == peer.family() && e.peer.port() == peer.port() &&
                 std.mem.eql(u8, e.peer.bytes[0..e.peer.len], peer.bytes[0..peer.len]))
             {
-                bun.default_allocator.free(e.line);
+                bun.freeSensitive(bun.default_allocator, e.line);
                 * = _.inner.early_keylog.swapRemove(i);
             } else {
                 i += 1;
@@ -788,7 +829,7 @@ pub @c struct QuicEndpoint {
                     sess.pushEvent(session.SessionEvent{ .peer_close = .{
                         .app_error = false,
                         .code = CRYPTO_ERROR_HANDSHAKE_FAILURE,
-                        .reason = bun.default_allocator.dupe(u8, "handshake failed") catch bun.outOfMemory(),
+                        .reason = dupeBytes("handshake failed"),
                     } });
                     sess.pushEvent(session.SessionEvent.closed);
                     n_expired += 1;
@@ -805,7 +846,7 @@ pub @c struct QuicEndpoint {
                     sess.pushEvent(session.SessionEvent{ .peer_close = .{
                         .app_error = false,
                         .code = CRYPTO_ERROR_HANDSHAKE_FAILURE,
-                        .reason = bun.default_allocator.dupe(u8, "handshake failed") catch bun.outOfMemory(),
+                        .reason = dupeBytes("handshake failed"),
                     } });
                     sess.pushEvent(session.SessionEvent.closed);
                     n_expired += 1;
@@ -863,8 +904,8 @@ pub @c struct QuicEndpoint {
             return null;
         };
         _.applyServerSessionOptions(_.global, sess);
-        _.inner.sessions.append(bun.default_allocator, sess) catch bun.outOfMemory();
-        _.inner.pending_new_sessions.append(bun.default_allocator, sess) catch bun.outOfMemory();
+        _.inner.sessions.append(sess) catch bun.outOfMemory();
+        _.inner.pending_new_sessions.append(sess) catch bun.outOfMemory();
         _.addStat(IDX_STATS_SERVER_SESSIONS, 1);
         sess.noteHandshakeOk(conn);
         return unsafe { sess as *!? };
@@ -920,9 +961,9 @@ pub @c struct QuicEndpoint {
 
     fn teardown(*_): bool {
         if (!_.releaseNative()) return false;
-        const sessions_copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
-        defer bun.default_allocator.free(sessions_copy);
-        for (s of sessions_copy) s.teardown(_.global);
+        let sessions_copy = cloneSessionList(_.inner.sessions.items);
+        defer sessions_copy.deinit();
+        for (s of sessions_copy.items) s.teardown(_.global);
         _.inner.sessions.clearRetainingCapacity();
         if (st := _.state) {
             st.closing = 1;
@@ -971,11 +1012,11 @@ pub @c struct QuicEndpoint {
         if (is_server) {
             _.server_is_http = is_http;
             _.server_verify_client = config.verify_client;
-            if (_.inner.server_alpn.len > 0) bun.default_allocator.free(_.inner.server_alpn);
+            if (_.inner.server_alpn.len > 0) bun.freeSensitive(bun.default_allocator, _.inner.server_alpn);
             _.inner.server_alpn = alpn_cstr;
         } else {
             _.client_is_http = is_http;
-            if (_.inner.client_alpn.len > 0) bun.default_allocator.free(_.inner.client_alpn);
+            if (_.inner.client_alpn.len > 0) bun.freeSensitive(bun.default_allocator, _.inner.client_alpn);
             _.inner.client_alpn = alpn_cstr;
         }
 
@@ -1027,8 +1068,8 @@ pub @c struct QuicEndpoint {
             if (tls_val.isObject()) {
                 if (origins := tls_val.get(global, "origins")?) {
                     if (origins.isArray()) {
-                        let blob: std.ArrayListUnmanaged(u8) = .{};
-                        errdefer blob.deinit(bun.default_allocator);
+                        let blob = ByteList.init(bun.default_allocator);
+                        errdefer blob.deinit();
                         const len = origins.getLength(global)?;
                         let i: u32 = 0;
                         while (i < len) : (i += 1) {
@@ -1042,21 +1083,21 @@ pub @c struct QuicEndpoint {
                             if (sl.len == 0 || sl.len > std.math.maxInt(u16)) continue;
                             let len_be: [2]u8 = undefined;
                             std.mem.writeInt(u16, &len_be, @intCast(sl.len), .big);
-                            blob.appendSlice(bun.default_allocator, &len_be) catch bun.outOfMemory();
-                            blob.appendSlice(bun.default_allocator, sl) catch bun.outOfMemory();
+                            blob.appendSlice(&len_be) catch bun.outOfMemory();
+                            blob.appendSlice(sl) catch bun.outOfMemory();
                         }
-                        if (_.inner.origin_blob.len > 0) bun.default_allocator.free(_.inner.origin_blob);
-                        _.inner.origin_blob = blob.toOwnedSlice(bun.default_allocator) catch bun.outOfMemory();
+                        if (_.inner.origin_blob.len > 0) bun.freeSensitive(bun.default_allocator, _.inner.origin_blob);
+                        _.inner.origin_blob = blob.toOwnedSlice() catch bun.outOfMemory();
                     }
                 }
             }
             let config = tls.TlsConfig.fromJS(global, tls_val, true)?;
             defer config.~init();
             if (config.alpn.items.len == 0) {
-                config.alpn.appendSlice(bun.default_allocator, "\x02h3") catch bun.outOfMemory();
+                config.alpn.appendSlice("\x02h3") catch bun.outOfMemory();
             }
             _.inner.server_alpn_wire.clearRetainingCapacity();
-            _.inner.server_alpn_wire.appendSlice(bun.default_allocator, config.alpn.items) catch bun.outOfMemory();
+            _.inner.server_alpn_wire.appendSlice(config.alpn.items) catch bun.outOfMemory();
             if (tls_val.isObject()) {
                 if (sni_val := tls_val.get(global, "sni")?) {
                     if (sni_val.isObject()) {
@@ -1092,14 +1133,14 @@ pub @c struct QuicEndpoint {
         let config = tls.TlsConfig.fromJS(global, tls_val, false)?;
         defer config.~init();
         if (config.alpn.items.len == 0) {
-            config.alpn.appendSlice(bun.default_allocator, "\x02h3") catch bun.outOfMemory();
+            config.alpn.appendSlice("\x02h3") catch bun.outOfMemory();
         }
 
         if (_.client_engine == null) {
             _.client_engine = _.buildEngine(false, unsafe { &config }, options, global)?;
         } else {
             const alpn_cstr = tls.TlsContext.alpnCstr(unsafe { &config });
-            defer bun.default_allocator.free(alpn_cstr);
+            defer bun.freeSensitive(bun.default_allocator, alpn_cstr);
             if (alpnCstrIsHttp(alpn_cstr) != _.client_is_http) {
                 if (_.client_is_http) {
                     return global.ERR(.INVALID_STATE, "This endpoint's client engine was created for an HTTP/3 ALPN; use a separate QuicEndpoint for a raw connection", .{}).throw();
@@ -1127,16 +1168,16 @@ pub @c struct QuicEndpoint {
         _.client_local_tp.max_idle_timeout = idle_ms;
 
         let ticket_bytes: []u8 = "";
-        defer if (ticket_bytes.len > 0) bun.default_allocator.free(ticket_bytes);
+        defer if (ticket_bytes.len > 0) bun.freeSensitive(bun.default_allocator, ticket_bytes);
         if (!ticket_val.isEmptyOrUndefinedOrNull()) {
             if (ab := ticket_val.asArrayBuffer(global)) {
-                ticket_bytes = bun.default_allocator.dupe(u8, ab.byteSlice()) catch bun.outOfMemory();
+                ticket_bytes = dupeBytes(ab.byteSlice());
             }
         }
 
         const sess = session.QuicSession.create(global, unsafe { &_.inner.vtable }, _, frame.this(), null, false)?;
         sess.applyOptions(global, options)?;
-        _.inner.sessions.append(bun.default_allocator, sess) catch bun.outOfMemory();
+        _.inner.sessions.append(sess) catch bun.outOfMemory();
         _.addStat(IDX_STATS_CLIENT_SESSIONS, 1);
 
         const local_sa = _.local_addr.asSockaddrPtr() ?? return global.throw("Endpoint has no local address", .{});
@@ -1277,7 +1318,7 @@ fn buildSniContexts(
     global: *JSGlobalObject,
     entries: JSValue,
     alpn: []const u8,
-    out: *std.ArrayListUnmanaged(SniEntry),
+    out: *SniList,
 )! {
     let it = jsc.JSPropertyIterator(.{ .skip_empty_name = true, .include_value = true }).init(global, entries.getObject() orelse return)?;
     defer it.deinit();
@@ -1290,7 +1331,7 @@ fn buildSniContexts(
         let config = tls.TlsConfig.fromJS(global, val, true)?;
         defer config.~init();
         if (config.alpn.items.len == 0) {
-            config.alpn.appendSlice(bun.default_allocator, alpn) catch bun.outOfMemory();
+            config.alpn.appendSlice(alpn) catch bun.outOfMemory();
         }
         const ctx = tls.TlsContext.init(unsafe { &config }) catch {
             return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw();
@@ -1305,8 +1346,8 @@ fn buildSniContexts(
             }
         }
         if (!replaced) {
-            const host_copy = bun.default_allocator.dupe(u8, host) catch bun.outOfMemory();
-            out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx }) catch bun.outOfMemory();
+            const host_copy = dupeBytes(host);
+            out.append(SniEntry{ .host = host_copy, .ctx = ctx }) catch bun.outOfMemory();
         }
     }
 }
@@ -1475,9 +1516,9 @@ fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int) cal
     const local_sa = ep.local_addr.asSockaddrPtr() ?? return;
 
     let closed_any = false;
-    const s_copy = bun.default_allocator.dupe(*session.QuicSession, ep.inner.sessions.items) catch bun.outOfMemory();
-    defer bun.default_allocator.free(s_copy);
-    for (s_ptr of s_copy) {
+    let s_copy = cloneSessionList(ep.inner.sessions.items);
+    defer s_copy.deinit();
+    for (s_ptr of s_copy.items) {
         if (sess := ep.liveSession(s_ptr)) {
             if (sess.flushPendingGraceful()) closed_any = true;
         }
@@ -1539,11 +1580,11 @@ fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int) cal
                     continue;
                 }
                 if (payload.len >= STATELESS_RESET_MIN_LEN) {
-                    let others: std.ArrayListUnmanaged(*QuicEndpoint) = .{};
-                    defer others.deinit(bun.default_allocator);
+                    let others = EndpointList.init(bun.default_allocator);
+                    defer others.deinit();
                     for (other of endpoint_registry.items) {
                         if (other != ep) {
-                            others.append(bun.default_allocator, other) catch bun.outOfMemory();
+                            others.append(other) catch bun.outOfMemory();
                         }
                     }
                     for (other of others.items) {
@@ -1603,7 +1644,7 @@ fn onMiniConnFailed(owner: *!?, peer_sa: *const posix.sockaddr?, error_code: u64
                 sess.pushEvent(session.SessionEvent{ .peer_close = .{
                     .app_error = false,
                     .code = code,
-                    .reason = bun.default_allocator.dupe(u8, reason) catch bun.outOfMemory(),
+                    .reason = dupeBytes(reason),
                 } });
                 sess.pushEvent(session.SessionEvent.closed);
                 sess.scheduleProcess();
@@ -1640,7 +1681,7 @@ fn packetsOut(owner: *!?, specs: *const ffi.lsquic_out_spec, n: c_uint) callconv
                 const v = unsafe { &iov[j] };
                 if (v.iov_base == null || v.iov_len == 0) continue;
                 const src = unsafe { (v.iov_base.? as [*]const u8)[0..v.iov_len] };
-                ep.inner.send_scratch.appendSlice(bun.default_allocator, src) catch bun.outOfMemory();
+                ep.inner.send_scratch.appendSlice(src) catch bun.outOfMemory();
             }
             total = ep.inner.send_scratch.items.len;
             if (total > 0) payload_ptr = ep.inner.send_scratch.items.ptr;

@@ -33,24 +33,30 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
-fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -58,9 +64,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -68,7 +78,7 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val >> shift;
 }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const ffi = @import("./ffi.zig");
@@ -95,7 +105,7 @@ pub const SniEntry = struct {
 pub fn __cp_deinit(self: *SniEntry) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            _ = bun.default_allocator.free(self.host);
+            _ = bun.freeSensitive(bun.default_allocator, self.host);
             _ = self.ctx.__cp_deinit();
     }
 };
@@ -110,7 +120,7 @@ pub const ProvisionalSession = struct {
 pub fn __cp_deinit(self: *ProvisionalSession) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            _ = bun.default_allocator.free(self.dcid);
+            _ = bun.freeSensitive(bun.default_allocator, self.dcid);
     }
 };
 
@@ -137,14 +147,14 @@ pub const BindConfig = struct {
     __cp_dropped: bool = false,
 
 pub fn initDefault() BindConfig {
-            return BindConfig{ .host = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupe(u8, "127.0.0.1\x00")) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 bun.outOfMemory(); }); }), .port = 0 };
+            return BindConfig{ .host = dupeBytes("127.0.0.1\x00"), .port = 0 };
     }
 
 pub fn __cp_deinit(self: *BindConfig) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((self.host.len > 0)) {
-                _ = bun.default_allocator.free(self.host);
+                _ = bun.freeSensitive(bun.default_allocator, self.host);
                 self.host = "";
             }
     }
@@ -157,19 +167,19 @@ pub const EndpointInner = struct {
     poll_ref: bun.Async.KeepAlive = .{},
     server_tls: ?tls.TlsContext = null,
     client_tls: ?tls.TlsContext = null,
-    sni_contexts: std.ArrayListUnmanaged(SniEntry) = .{},
-    server_alpn_wire: std.ArrayListUnmanaged(u8) = .{},
-    send_scratch: std.ArrayListUnmanaged(u8) = .{},
+    sni_contexts: SniList = SniList.init(bun.default_allocator),
+    server_alpn_wire: ByteList = ByteList.init(bun.default_allocator),
+    send_scratch: ByteList = ByteList.init(bun.default_allocator),
     client_alpn: []u8 = "",
     server_alpn: []u8 = "",
     server_session_options: jsc.Strong.Optional = .empty,
     origin_blob: []u8 = "",
-    sessions: std.ArrayListUnmanaged(*session.QuicSession) = .{},
-    pending_new_sessions: std.ArrayListUnmanaged(*session.QuicSession) = .{},
-    provisional: std.ArrayListUnmanaged(ProvisionalSession) = .{},
-    pending_verneg: std.ArrayListUnmanaged(VernegEntry) = .{},
-    dead_provisional_peers: std.ArrayListUnmanaged(DeadPeerEntry) = .{},
-    early_keylog: std.ArrayListUnmanaged(EarlyKeylogEntry) = .{},
+    sessions: SessionList = SessionList.init(bun.default_allocator),
+    pending_new_sessions: SessionList = SessionList.init(bun.default_allocator),
+    provisional: ProvisionalList = ProvisionalList.init(bun.default_allocator),
+    pending_verneg: VernegList = VernegList.init(bun.default_allocator),
+    dead_provisional_peers: DeadPeerList = DeadPeerList.init(bun.default_allocator),
+    early_keylog: EarlyKeylogList = EarlyKeylogList.init(bun.default_allocator),
     block_list_js: jsc.Strong.Optional = .empty,
     event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
     __cp_dropped: bool = false,
@@ -192,33 +202,33 @@ pub fn __cp_deinit(self: *EndpointInner) void {
                 _ = &e;
                 _ = e.__cp_deinit();
             }
-            _ = self.sni_contexts.deinit(alloc);
-            _ = self.server_alpn_wire.deinit(alloc);
-            _ = self.send_scratch.deinit(alloc);
+            _ = self.sni_contexts.deinit();
+            _ = self.server_alpn_wire.deinit();
+            _ = self.send_scratch.deinit();
             if ((self.client_alpn.len > 0)) {
-                _ = alloc.free(self.client_alpn);
+                _ = bun.freeSensitive(alloc, self.client_alpn);
             }
             if ((self.server_alpn.len > 0)) {
-                _ = alloc.free(self.server_alpn);
+                _ = bun.freeSensitive(alloc, self.server_alpn);
             }
             _ = self.server_session_options.deinit();
             if ((self.origin_blob.len > 0)) {
-                _ = alloc.free(self.origin_blob);
+                _ = bun.freeSensitive(alloc, self.origin_blob);
             }
-            _ = self.sessions.deinit(alloc);
-            _ = self.pending_new_sessions.deinit(alloc);
+            _ = self.sessions.deinit();
+            _ = self.pending_new_sessions.deinit();
             for (self.provisional.items) |p| {
                 _ = &p;
                 _ = p.__cp_deinit();
             }
-            _ = self.provisional.deinit(alloc);
-            _ = self.pending_verneg.deinit(alloc);
-            _ = self.dead_provisional_peers.deinit(alloc);
+            _ = self.provisional.deinit();
+            _ = self.pending_verneg.deinit();
+            _ = self.dead_provisional_peers.deinit();
             for (self.early_keylog.items) |k| {
                 _ = &k;
-                _ = alloc.free(k.line);
+                _ = bun.freeSensitive(alloc, k.line);
             }
-            _ = self.early_keylog.deinit(alloc);
+            _ = self.early_keylog.deinit();
             _ = self.block_list_js.deinit();
     }
 };
@@ -262,12 +272,12 @@ pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSVal
                 }
             }
             const inner = bun.@"new"(EndpointInner, .{ .vtable = ffi.NqVtable{ .owner = null, .on_new_conn = session.onNewConn, .on_hsk_done = session.onHskDone, .on_hsk_confirmed = session.onHskConfirmed, .on_goaway_received = session.onGoawayReceived, .on_conn_closed = session.onConnClosed, .on_conncloseframe = session.onConncloseframe, .on_new_token = session.onNewToken, .on_sess_resume = session.onSessResume, .on_new_stream = stream.onNewStream, .on_stream_read = stream.onStreamRead, .on_stream_write = stream.onStreamWrite, .on_stream_close = stream.onStreamClose, .on_stream_reset = stream.onStreamReset, .on_dg_write = session.onDgWrite, .on_datagram = session.onDatagram, .on_datagram_status = session.onDatagramStatus, .on_early_data_failed = session.onEarlyDataFailed, .on_path_switch = session.onPathSwitch, .on_origin = session.onOrigin, .get_ssl_ctx = getSslCtx, .get_client_ssl_ctx = getClientSslCtx, .lookup_cert = lookupCert, .packets_out = packetsOut, .on_mini_conn_failed = onMiniConnFailed }, .bind_config = BindConfig.initDefault() });
-            const ep = bun.@"new"(QuicEndpoint, .{ .vtable = (blk: {
-            break :blk (&inner.vtable);
+            const ep = bun.@"new"(QuicEndpoint, .{ .vtable = (blk_u_3: {
+            break :blk_u_3 (&inner.vtable);
 
 }), .local_addr = session.StoredAddr.zero(), .global = global, .inner = inner });
-            ep.inner.vtable.owner = (blk: {
-            break :blk @as(*anyopaque, @ptrCast(@alignCast(ep)));
+            ep.inner.vtable.owner = (blk_u_4: {
+            break :blk_u_4 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 });
             const options = frame.argument(0);
@@ -292,11 +302,8 @@ pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSVal
                                 defer {
                                 _ = utf8.deinit();
                                 }
-                                _ = bun.default_allocator.free(ep.inner.bind_config.host);
-                                var hbuf = (blk_catch_1: { break :blk_catch_1 ((bun.default_allocator.allocSentinel(u8, utf8.slice().len, 0)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); });
-                                _ = &hbuf;
-                                _ = @memcpy(hbuf, utf8.slice());
-                                ep.inner.bind_config.host = hbuf;
+                                _ = bun.freeSensitive(bun.default_allocator, ep.inner.bind_config.host);
+                                ep.inner.bind_config.host = dupeBytesZ(utf8.slice());
                             }
                         }
                     }
@@ -349,12 +356,12 @@ pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSVal
             const stats_ptr = try allocExposedArrayBuffer(global, js_handle, "stats", (ENDPOINT_STATS_FIELDS.len * @sizeOf(u64)));
             _ = js_handle.put(global, "stateByteOffset", JSValue.jsNumber(0));
             _ = js_handle.put(global, "statsByteOffset", JSValue.jsNumber(0));
-            ep.state = (blk: {
-            break :blk @as(*EndpointState, @ptrCast(@alignCast(state_ptr)));
+            ep.state = (blk_u_5: {
+            break :blk_u_5 @as(*EndpointState, @ptrCast(@alignCast(state_ptr)));
 
 });
-            ep.stats = (blk: {
-            break :blk @as([*]u64, @ptrCast(@alignCast(stats_ptr)));
+            ep.stats = (blk_u_6: {
+            break :blk_u_6 @as([*]u64, @ptrCast(@alignCast(stats_ptr)));
 
 });
             if (ep.state) |st| {
@@ -384,7 +391,7 @@ pub fn configuredAlpn(self: *const QuicEndpoint, is_server: bool) ?[]u8 {
             if ((trimmed.len == 0)) {
                 return null;
             }
-            return (blk_catch_2: { break :blk_catch_2 ((bun.default_allocator.dupe(u8, trimmed)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); });
+            return dupeBytes(trimmed);
     }
 
 pub fn writeStat(self: *QuicEndpoint, idx: usize, value: u64) void {
@@ -440,11 +447,11 @@ pub fn linkLoopDriver(self: *QuicEndpoint) void {
                 return;
             }
             self.nq_registered = true;
-            _ = ffi.us_nq_loop_register(uws.Loop.get(), (blk: {
-            break :blk (&self.nq_driver);
+            _ = ffi.us_nq_loop_register(uws.Loop.get(), (blk_u_8: {
+            break :blk_u_8 (&self.nq_driver);
 
-}), (blk: {
-            break :blk @as(*anyopaque, @ptrCast(@alignCast(self)));
+}), (blk_u_9: {
+            break :blk_u_9 @as(*anyopaque, @ptrCast(@alignCast(self)));
 
 }));
     }
@@ -454,8 +461,8 @@ pub fn unlinkLoopDriver(self: *QuicEndpoint) void {
                 return;
             }
             self.nq_registered = false;
-            _ = ffi.us_nq_loop_unregister(uws.Loop.get(), (blk: {
-            break :blk (&self.nq_driver);
+            _ = ffi.us_nq_loop_unregister(uws.Loop.get(), (blk_u_10: {
+            break :blk_u_10 (&self.nq_driver);
 
 }));
     }
@@ -472,11 +479,11 @@ pub fn scheduleProcess(self: *QuicEndpoint) void {
             const vm = self.global.bunVM();
             if ((self.inner.event_loop_timer.state != .ACTIVE)) {
                 const next = bun.timespec.msFromNow(.force_real_time, 1);
-                _ = vm.timer.update((blk: {
-                break :blk (&self.inner.event_loop_timer);
+                _ = vm.timer.update((blk_u_11: {
+                break :blk_u_11 (&self.inner.event_loop_timer);
 
-}), (blk: {
-                break :blk (&next);
+}), (blk_u_12: {
+                break :blk_u_12 (&next);
 
 }));
             }
@@ -502,15 +509,15 @@ pub fn ensureBound(self: *QuicEndpoint, global: *JSGlobalObject, this_value: JSV
             var err: c_int = 0;
             _ = &err;
             const cfg = (&self.inner.bind_config);
-            const host_cstr: [*:0]const u8 = (blk: {
-            break :blk @as([*:0]const u8, @ptrCast(@alignCast(cfg.host.ptr)));
+            const host_cstr: [*:0]const u8 = (blk_u_13: {
+            break :blk_u_13 @as([*:0]const u8, @ptrCast(@alignCast(cfg.host.ptr)));
 
 });
-            const sock_opt = uws.udp.Socket.create(uws.Loop.get(), onData, onDrain, onClose, onRecvError, host_cstr, cfg.port, 0, (blk: {
-            break :blk (&err);
+            const sock_opt = uws.udp.Socket.create(uws.Loop.get(), onData, onDrain, onClose, onRecvError, host_cstr, cfg.port, 0, (blk_u_14: {
+            break :blk_u_14 (&err);
 
-}), (blk: {
-            break :blk @as(*anyopaque, @ptrCast(@alignCast(self)));
+}), (blk_u_15: {
+            break :blk_u_15 @as(*anyopaque, @ptrCast(@alignCast(self)));
 
 }));
             if ((sock_opt == null)) {
@@ -528,13 +535,13 @@ pub fn ensureBound(self: *QuicEndpoint, global: *JSGlobalObject, this_value: JSV
             _ = &ip;
             var ip_len: i32 = @intCast(IPV6_ADDR_LEN);
             _ = &ip_len;
-            _ = sock.boundIp((&ip), (blk: {
-            break :blk (&ip_len);
+            _ = sock.boundIp((&ip), (blk_u_16: {
+            break :blk_u_16 (&ip_len);
 
 }));
             const addr = (if ((ip_len == IPV4_ADDR_LEN)) SocketAddress.initIPv4((ip[0..4]).*, port) else (if ((ip_len == IPV6_ADDR_LEN)) SocketAddress.initIPv6(ip, port, 0, 0) else SocketAddress.initIPv4(.{ 127, 0, 0, 1 }, port)));
-            self.local_addr = storedAddrFromSocketAddress((blk: {
-            break :blk (&addr);
+            self.local_addr = storedAddrFromSocketAddress((blk_u_17: {
+            break :blk_u_17 (&addr);
 
 }));
             if (self.state) |st| {
@@ -554,7 +561,7 @@ pub fn ensureBound(self: *QuicEndpoint, global: *JSGlobalObject, this_value: JSV
                 }
             }
             if ((!already)) {
-                if (endpoint_registry.append(bun.default_allocator, self)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
+                if (endpoint_registry.append(self)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
             }
             return true;
     }
@@ -593,11 +600,12 @@ pub fn process(self: *QuicEndpoint, global: *JSGlobalObject) void {
             }
             self.processing = true;
             if ((self.send_scope_depth == 0)) {
-                const copy = (blk_catch_4: { break :blk_catch_4 ((bun.default_allocator.dupe(*session.QuicSession, self.inner.sessions.items)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
+                var copy = cloneSessionList(self.inner.sessions.items);
+                _ = &copy;
                 defer {
-                _ = bun.default_allocator.free(copy);
+                _ = copy.deinit();
                 }
-                for (cp_iter_slice(copy)) |s_ptr| {
+                for (copy.items) |s_ptr| {
                     _ = &s_ptr;
                     if (self.liveSession(s_ptr)) |sess| {
                         _ = &sess;
@@ -608,11 +616,12 @@ pub fn process(self: *QuicEndpoint, global: *JSGlobalObject) void {
             self.send_scope_depth = (self.send_scope_depth + 1);
             self.followup_due = false;
             if ((!self.defer_closes)) {
-                const copy = (blk_catch_5: { break :blk_catch_5 ((bun.default_allocator.dupe(*session.QuicSession, self.inner.sessions.items)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 bun.outOfMemory(); }); });
+                var copy = cloneSessionList(self.inner.sessions.items);
+                _ = &copy;
                 defer {
-                _ = bun.default_allocator.free(copy);
+                _ = copy.deinit();
                 }
-                for (cp_iter_slice(copy)) |s_ptr| {
+                for (copy.items) |s_ptr| {
                     _ = &s_ptr;
                     if (self.liveSession(s_ptr)) |sess| {
                         _ = &sess;
@@ -636,11 +645,11 @@ pub fn process(self: *QuicEndpoint, global: *JSGlobalObject) void {
                 _ = &sent;
                 var limited: u64 = 0;
                 _ = &limited;
-                _ = ffi.lsquic_engine_sreset_stats(se, (blk: {
-                break :blk (&sent);
+                _ = ffi.lsquic_engine_sreset_stats(se, (blk_u_21: {
+                break :blk_u_21 (&sent);
 
-}), (blk: {
-                break :blk (&limited);
+}), (blk_u_22: {
+                break :blk_u_22 (&limited);
 
 }));
                 _ = self.writeStat(IDX_STATS_STATELESS_RESET_COUNT, sent);
@@ -656,18 +665,19 @@ pub fn process(self: *QuicEndpoint, global: *JSGlobalObject) void {
                 const sess = ((self.liveSession(s_ptr)) orelse continue);
                 if (quic.callbacksGet(global, "onSessionNew")) |cb| {
                     _ = &cb;
-                    const args: [1]JSValue = .{ sess.handle() };
-                    _ = global.bunVM().eventLoop().runCallback(cb, global, ((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined)), (blk: {
-                    break :blk (&args);
+                    const args: [1]JSValue = [1]JSValue{ sess.handle() };
+                    _ = global.bunVM().eventLoop().runCallback(cb, global, ((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined)), (blk_u_23: {
+                    break :blk_u_23 (&args);
 
 }));
                 }
             }
-            const sessions_copy = (blk_catch_6: { break :blk_catch_6 ((bun.default_allocator.dupe(*session.QuicSession, self.inner.sessions.items)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 bun.outOfMemory(); }); });
+            var sessions_copy = cloneSessionList(self.inner.sessions.items);
+            _ = &sessions_copy;
             defer {
-            _ = bun.default_allocator.free(sessions_copy);
+            _ = sessions_copy.deinit();
             }
-            for (cp_iter_slice(sessions_copy)) |s_ptr| {
+            for (sessions_copy.items) |s_ptr| {
                 _ = &s_ptr;
                 const sess = ((self.liveSession(s_ptr)) orelse continue);
                 _ = sess.processEvents(global);
@@ -734,8 +744,8 @@ pub fn rearmTimer(self: *QuicEndpoint) void {
                     _ = &se;
                     var diff: c_int = 0;
                     _ = &diff;
-                    if ((ffi.lsquic_engine_earliest_adv_tick(se, (blk: {
-                    break :blk (&diff);
+                    if ((ffi.lsquic_engine_earliest_adv_tick(se, (blk_u_25: {
+                    break :blk_u_25 (&diff);
 
 })) != 0)) {
                         const d: i64 = @max(diff, 0);
@@ -746,8 +756,8 @@ pub fn rearmTimer(self: *QuicEndpoint) void {
                     _ = &ce;
                     var diff: c_int = 0;
                     _ = &diff;
-                    if ((ffi.lsquic_engine_earliest_adv_tick(ce, (blk: {
-                    break :blk (&diff);
+                    if ((ffi.lsquic_engine_earliest_adv_tick(ce, (blk_u_26: {
+                    break :blk_u_26 (&diff);
 
 })) != 0)) {
                         const d: i64 = @max(diff, 0);
@@ -770,11 +780,11 @@ pub fn rearmTimer(self: *QuicEndpoint) void {
                 _ = &ms;
                 const vm = self.global.bunVM();
                 const next = bun.timespec.msFromNow(.force_real_time, @intCast(ms));
-                _ = vm.timer.update((blk: {
-                break :blk (&self.inner.event_loop_timer);
+                _ = vm.timer.update((blk_u_27: {
+                break :blk_u_27 (&self.inner.event_loop_timer);
 
-}), (blk: {
-                break :blk (&next);
+}), (blk_u_28: {
+                break :blk_u_28 (&next);
 
 }));
             }
@@ -793,7 +803,7 @@ pub fn onTimerFire(self: *QuicEndpoint, vm: *jsc.VirtualMachine) void {
     }
 
 pub fn bufferEarlyKeylog(self: *QuicEndpoint, ssl_ptr: *anyopaque, peer: session.StoredAddr, line: []u8) void {
-            if (self.inner.early_keylog.append(bun.default_allocator, EarlyKeylogEntry{ .ssl_ptr = ssl_ptr, .peer = peer, .line = line })) |_| {} else |__ce_7| { _ = &__ce_7; _ = bun.outOfMemory(); }
+            if (self.inner.early_keylog.append(EarlyKeylogEntry{ .ssl_ptr = ssl_ptr, .peer = peer, .line = line })) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
     }
 
 pub fn discardEarlyKeylog(self: *QuicEndpoint, peer: session.StoredAddr) void {
@@ -802,7 +812,7 @@ pub fn discardEarlyKeylog(self: *QuicEndpoint, peer: session.StoredAddr) void {
             while ((i < self.inner.early_keylog.items.len)) {
                 const e = self.inner.early_keylog.items[@as(usize, @intCast(i))];
                 if ((((e.peer.family() == peer.family()) and (e.peer.port() == peer.port())) and std.mem.eql(u8, e.peer.bytes[0..e.peer.len], peer.bytes[0..peer.len]))) {
-                    _ = bun.default_allocator.free(e.line);
+                    _ = bun.freeSensitive(bun.default_allocator, e.line);
                     _ = self.inner.early_keylog.swapRemove(i);
                 } else {
                     i = (i + 1);
@@ -840,7 +850,7 @@ pub fn sweepProvisional(self: *QuicEndpoint) void {
                     _ = p.__cp_deinit();
                     if (self.liveSession(p.sess)) |sess| {
                         _ = &sess;
-                        _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = CRYPTO_ERROR_HANDSHAKE_FAILURE, .reason = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupe(u8, "handshake failed")) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); }) } });
+                        _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = CRYPTO_ERROR_HANDSHAKE_FAILURE, .reason = dupeBytes("handshake failed") } });
                         _ = sess.pushEvent(session.SessionEvent.closed);
                         n_expired = (n_expired + 1);
                     }
@@ -855,7 +865,7 @@ pub fn sweepProvisional(self: *QuicEndpoint) void {
                     const v = self.inner.pending_verneg.swapRemove(j);
                     if (self.liveSession(v.sess)) |sess| {
                         _ = &sess;
-                        _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = CRYPTO_ERROR_HANDSHAKE_FAILURE, .reason = (blk_catch_9: { break :blk_catch_9 ((bun.default_allocator.dupe(u8, "handshake failed")) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 bun.outOfMemory(); }); }) } });
+                        _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = CRYPTO_ERROR_HANDSHAKE_FAILURE, .reason = dupeBytes("handshake failed") } });
                         _ = sess.pushEvent(session.SessionEvent.closed);
                         n_expired = (n_expired + 1);
                     }
@@ -891,8 +901,8 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
                             _ = &live;
                             _ = live.bindConn(conn);
                             _ = live.noteHandshakeOk(conn);
-                            return (blk: {
-                            break :blk @as(?*anyopaque, live);
+                            return (blk_u_29: {
+                            break :blk_u_29 @as(?*anyopaque, live);
 
 });
                         }
@@ -912,19 +922,19 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
                 _ = self.addStat(IDX_STATS_SERVER_BUSY_COUNT, 1);
                 return null;
             }
-            const sess = (blk_catch_10: { break :blk_catch_10 ((session.QuicSession.create(self.global, (blk: {
-            break :blk (&self.inner.vtable);
+            const sess = (blk_catch_2: { break :blk_catch_2 ((session.QuicSession.create(self.global, (blk_u_30: {
+            break :blk_u_30 (&self.inner.vtable);
 
 }), self, ((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined)), conn, true)) catch |e| { _ = &e; _ = self.global.reportUncaughtExceptionFromError(e);
             _ = ffi.lsquic_conn_abort_silent(conn);
             return null; }); });
             _ = self.applyServerSessionOptions(self.global, sess);
-            if (self.inner.sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_11| { _ = &__ce_11; _ = bun.outOfMemory(); }
-            if (self.inner.pending_new_sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
+            if (self.inner.sessions.append(sess)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
+            if (self.inner.pending_new_sessions.append(sess)) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
             _ = self.addStat(IDX_STATS_SERVER_SESSIONS, 1);
             _ = sess.noteHandshakeOk(conn);
-            return (blk: {
-            break :blk @as(?*anyopaque, sess);
+            return (blk_u_31: {
+            break :blk_u_31 @as(?*anyopaque, sess);
 
 });
     }
@@ -938,8 +948,8 @@ pub fn applyServerSessionOptions(self: *QuicEndpoint, global: *JSGlobalObject, s
 
 pub fn peerBlocked(self: *QuicEndpoint, peer_sa: *const posix.sockaddr) bool {
             const bl = ((self.block_list) orelse { return false; });
-            const matched = bl.checkSockaddr((blk: {
-            break :blk @alignCast(@ptrCast(peer_sa));
+            const matched = bl.checkSockaddr((blk_u_32: {
+            break :blk_u_32 @alignCast(@ptrCast(peer_sa));
 
 }));
             const blocked = (matched != self.block_list_allow);
@@ -965,8 +975,8 @@ pub fn releaseNative(self: *QuicEndpoint) bool {
                 }
             }
             if ((self.inner.event_loop_timer.state == .ACTIVE)) {
-                _ = self.global.bunVM().timer.remove((blk: {
-                break :blk (&self.inner.event_loop_timer);
+                _ = self.global.bunVM().timer.remove((blk_u_33: {
+                break :blk_u_33 (&self.inner.event_loop_timer);
 
 }));
             }
@@ -992,11 +1002,12 @@ pub fn teardown(self: *QuicEndpoint) bool {
             if ((!self.releaseNative())) {
                 return false;
             }
-            const sessions_copy = (blk_catch_14: { break :blk_catch_14 ((bun.default_allocator.dupe(*session.QuicSession, self.inner.sessions.items)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); });
+            var sessions_copy = cloneSessionList(self.inner.sessions.items);
+            _ = &sessions_copy;
             defer {
-            _ = bun.default_allocator.free(sessions_copy);
+            _ = sessions_copy.deinit();
             }
-            for (cp_iter_slice(sessions_copy)) |s| {
+            for (sessions_copy.items) |s| {
                 _ = &s;
                 _ = s.teardown(self.global);
             }
@@ -1033,11 +1044,11 @@ pub fn finishClose(self: *QuicEndpoint) void {
             _ = self.inner.poll_ref.ref(self.global.bunVM());
             self.pending_endpoint_close = true;
             const next = bun.timespec.msFromNow(.force_real_time, 1);
-            _ = self.global.bunVM().timer.update((blk: {
-            break :blk (&self.inner.event_loop_timer);
+            _ = self.global.bunVM().timer.update((blk_u_36: {
+            break :blk_u_36 (&self.inner.event_loop_timer);
 
-}), (blk: {
-            break :blk (&next);
+}), (blk_u_37: {
+            break :blk_u_37 (&next);
 
 }));
     }
@@ -1046,9 +1057,9 @@ pub fn deliverEndpointClose(self: *QuicEndpoint, global: *JSGlobalObject, contex
             _ = self.inner.poll_ref.disable();
             if (quic.callbacksGet(global, "onEndpointClose")) |cb| {
                 _ = &cb;
-                const args: [2]JSValue = .{ JSValue.jsNumber(context), JSValue.jsNumber(status) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, ((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined)), (blk: {
-                break :blk (&args);
+                const args: [2]JSValue = [2]JSValue{ JSValue.jsNumber(context), JSValue.jsNumber(status) };
+                _ = global.bunVM().eventLoop().runCallback(cb, global, ((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined)), (blk_u_38: {
+                break :blk_u_38 (&args);
 
 }));
             }
@@ -1065,17 +1076,17 @@ pub fn buildEngine(self: *QuicEndpoint, is_server: bool, config: *const tls.TlsC
                 self.server_is_http = is_http;
                 self.server_verify_client = config.verify_client;
                 if ((self.inner.server_alpn.len > 0)) {
-                    _ = bun.default_allocator.free(self.inner.server_alpn);
+                    _ = bun.freeSensitive(bun.default_allocator, self.inner.server_alpn);
                 }
                 self.inner.server_alpn = alpn_cstr;
             } else {
                 self.client_is_http = is_http;
                 if ((self.inner.client_alpn.len > 0)) {
-                    _ = bun.default_allocator.free(self.inner.client_alpn);
+                    _ = bun.freeSensitive(bun.default_allocator, self.inner.client_alpn);
                 }
                 self.inner.client_alpn = alpn_cstr;
             }
-            const tls_ctx = (blk_catch_15: { break :blk_catch_15 ((tls.TlsContext.init(config)) catch |__ce_15| { _ = &__ce_15; return global.throw("Failed to initialize TLS context", .{}); }); });
+            const tls_ctx = (blk_catch_6: { break :blk_catch_6 ((tls.TlsContext.init(config)) catch |__ce_6| { _ = &__ce_6; return global.throw("Failed to initialize TLS context", .{}); }); });
             if (is_server) {
                 if (self.inner.server_tls) |*old| {
                     _ = &old;
@@ -1094,11 +1105,11 @@ pub fn buildEngine(self: *QuicEndpoint, is_server: bool, config: *const tls.TlsC
             defer {
             _ = settings.__cp_deinit();
             }
-            const tp_dst = (if (is_server) (blk: {
-            break :blk (&self.server_local_tp);
+            const tp_dst = (if (is_server) (blk_u_39: {
+            break :blk_u_39 (&self.server_local_tp);
 
-}) else (blk: {
-            break :blk (&self.client_local_tp);
+}) else (blk_u_40: {
+            break :blk_u_40 (&self.client_local_tp);
 
 }));
             _ = try applyEngineSettings(global, (&settings), options, is_server, self.inner.origin_blob, tp_dst);
@@ -1113,12 +1124,12 @@ pub fn buildEngine(self: *QuicEndpoint, is_server: bool, config: *const tls.TlsC
                     _ = ffi.us_nq_settings_set_sreset_rate(settings.raw(), self.stateless_reset_rate);
                 }
             }
-            const alpn_ptr: ?[*:0]const u8 = (if ((alpn_cstr.len > 0)) (blk: {
-            break :blk @as([*:0]const u8, @ptrCast(@alignCast(alpn_cstr.ptr)));
+            const alpn_ptr: ?[*:0]const u8 = (if ((alpn_cstr.len > 0)) (blk_u_41: {
+            break :blk_u_41 @as([*:0]const u8, @ptrCast(@alignCast(alpn_cstr.ptr)));
 
 }) else null);
-            const eng = ((ffi.us_nq_engine_new((if (is_server) 1 else 0), (if (is_http) 1 else 0), (blk: {
-            break :blk (&self.inner.vtable);
+            const eng = ((ffi.us_nq_engine_new((if (is_server) 1 else 0), (if (is_http) 1 else 0), (blk_u_42: {
+            break :blk_u_42 (&self.inner.vtable);
 
 }), settings.asPtr(), alpn_ptr)) orelse { return global.throw("Failed to create QUIC engine", .{}); });
             return eng;
@@ -1142,10 +1153,10 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                     if (try tls_val.get(global, "origins")) |origins| {
                         _ = &origins;
                         if (origins.isArray()) {
-                            var blob: std.ArrayListUnmanaged(u8) = .{};
+                            var blob = ByteList.init(bun.default_allocator);
                             _ = &blob;
                             errdefer {
-                            _ = blob.deinit(bun.default_allocator);
+                            _ = blob.deinit();
                             }
                             const len = try origins.getLength(global);
                             var i: u32 = 0;
@@ -1171,13 +1182,13 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                                 var len_be: [2]u8 = undefined;
                                 _ = &len_be;
                                 _ = std.mem.writeInt(u16, (&len_be), @intCast(sl.len), .big);
-                                if (blob.appendSlice(bun.default_allocator, (&len_be))) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
-                                if (blob.appendSlice(bun.default_allocator, sl)) |_| {} else |__ce_17| { _ = &__ce_17; _ = bun.outOfMemory(); }
+                                if (blob.appendSlice((&len_be))) |_| {} else |__ce_7| { _ = &__ce_7; _ = bun.outOfMemory(); }
+                                if (blob.appendSlice(sl)) |_| {} else |__ce_8| { _ = &__ce_8; _ = bun.outOfMemory(); }
                             }
                             if ((self.inner.origin_blob.len > 0)) {
-                                _ = bun.default_allocator.free(self.inner.origin_blob);
+                                _ = bun.freeSensitive(bun.default_allocator, self.inner.origin_blob);
                             }
-                            self.inner.origin_blob = (blk_catch_18: { break :blk_catch_18 ((blob.toOwnedSlice(bun.default_allocator)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 bun.outOfMemory(); }); });
+                            self.inner.origin_blob = (blk_catch_9: { break :blk_catch_9 ((blob.toOwnedSlice()) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 bun.outOfMemory(); }); });
                         }
                     }
                 }
@@ -1187,10 +1198,10 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                 _ = config.__cp_deinit();
                 }
                 if ((config.alpn.items.len == 0)) {
-                    if (config.alpn.appendSlice(bun.default_allocator, "\x02h3")) |_| {} else |__ce_19| { _ = &__ce_19; _ = bun.outOfMemory(); }
+                    if (config.alpn.appendSlice("\x02h3")) |_| {} else |__ce_10| { _ = &__ce_10; _ = bun.outOfMemory(); }
                 }
                 _ = self.inner.server_alpn_wire.clearRetainingCapacity();
-                if (self.inner.server_alpn_wire.appendSlice(bun.default_allocator, config.alpn.items)) |_| {} else |__ce_20| { _ = &__ce_20; _ = bun.outOfMemory(); }
+                if (self.inner.server_alpn_wire.appendSlice(config.alpn.items)) |_| {} else |__ce_11| { _ = &__ce_11; _ = bun.outOfMemory(); }
                 if (tls_val.isObject()) {
                     if (try tls_val.get(global, "sni")) |sni_val| {
                         _ = &sni_val;
@@ -1199,8 +1210,8 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                         }
                     }
                 }
-                self.server_engine = try self.buildEngine(true, (blk: {
-                break :blk (&config);
+                self.server_engine = try self.buildEngine(true, (blk_u_43: {
+                break :blk_u_43 (&config);
 
 }), options, global);
             }
@@ -1236,20 +1247,20 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
             _ = config.__cp_deinit();
             }
             if ((config.alpn.items.len == 0)) {
-                if (config.alpn.appendSlice(bun.default_allocator, "\x02h3")) |_| {} else |__ce_21| { _ = &__ce_21; _ = bun.outOfMemory(); }
+                if (config.alpn.appendSlice("\x02h3")) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
             }
             if ((self.client_engine == null)) {
-                self.client_engine = try self.buildEngine(false, (blk: {
-                break :blk (&config);
+                self.client_engine = try self.buildEngine(false, (blk_u_44: {
+                break :blk_u_44 (&config);
 
 }), options, global);
             } else {
-                const alpn_cstr = tls.TlsContext.alpnCstr((blk: {
-                break :blk (&config);
+                const alpn_cstr = tls.TlsContext.alpnCstr((blk_u_45: {
+                break :blk_u_45 (&config);
 
 }));
                 defer {
-                _ = bun.default_allocator.free(alpn_cstr);
+                _ = bun.freeSensitive(bun.default_allocator, alpn_cstr);
                 }
                 if ((alpnCstrIsHttp(alpn_cstr) != self.client_is_http)) {
                     if (self.client_is_http) {
@@ -1258,10 +1269,10 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
                         return global.ERR(.INVALID_STATE, "This endpoint's client engine was created for a raw ALPN; use a separate QuicEndpoint for an HTTP/3 connection", .{}).throw();
                     }
                 }
-                const fresh = (blk_catch_22: { break :blk_catch_22 ((tls.TlsContext.init((blk: {
-                break :blk (&config);
+                const fresh = (blk_catch_13: { break :blk_catch_13 ((tls.TlsContext.init((blk_u_46: {
+                break :blk_u_46 (&config);
 
-}))) catch |__ce_22| { _ = &__ce_22; return global.throw("Failed to initialize TLS context", .{}); }); });
+}))) catch |__ce_13| { _ = &__ce_13; return global.throw("Failed to initialize TLS context", .{}); }); });
                 if (self.inner.client_tls) |*old| {
                     _ = &old;
                     _ = (old.*).__cp_deinit();
@@ -1285,34 +1296,34 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
             _ = &ticket_bytes;
             defer {
             if ((ticket_bytes.len > 0)) {
-                _ = bun.default_allocator.free(ticket_bytes);
+                _ = bun.freeSensitive(bun.default_allocator, ticket_bytes);
             }
             }
             if ((!ticket_val.isEmptyOrUndefinedOrNull())) {
                 if (ticket_val.asArrayBuffer(global)) |ab| {
                     _ = &ab;
-                    ticket_bytes = (blk_catch_23: { break :blk_catch_23 ((bun.default_allocator.dupe(u8, ab.byteSlice())) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 bun.outOfMemory(); }); });
+                    ticket_bytes = dupeBytes(ab.byteSlice());
                 }
             }
-            const sess = try session.QuicSession.create(global, (blk: {
-            break :blk (&self.inner.vtable);
+            const sess = try session.QuicSession.create(global, (blk_u_47: {
+            break :blk_u_47 (&self.inner.vtable);
 
 }), self, frame.this(), null, false);
             _ = try sess.applyOptions(global, options);
-            if (self.inner.sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_24| { _ = &__ce_24; _ = bun.outOfMemory(); }
+            if (self.inner.sessions.append(sess)) |_| {} else |__ce_14| { _ = &__ce_14; _ = bun.outOfMemory(); }
             _ = self.addStat(IDX_STATS_CLIENT_SESSIONS, 1);
             const local_sa = ((self.local_addr.asSockaddrPtr()) orelse { return global.throw("Endpoint has no local address", .{}); });
             const peer_sa = ((remote.asSockaddrPtr()) orelse { return global.throw("Invalid remote address", .{}); });
-            const sni_ptr: ?[*:0]const u8 = (if (config.servername) |sn| (blk: {
-            break :blk @as([*:0]const u8, @ptrCast(@alignCast(sn.ptr)));
+            const sni_ptr: ?[*:0]const u8 = (if (config.servername) |sn| (blk_u_48: {
+            break :blk_u_48 @as([*:0]const u8, @ptrCast(@alignCast(sn.ptr)));
 
 }) else null);
             const resume_ptr: ?[*]const u8 = (if ((ticket_bytes.len > 0)) ticket_bytes.ptr else null);
-            const conn_opt = ffi.lsquic_engine_connect(self.client_engine.?, ffi.N_LSQVER, local_sa, peer_sa, (blk: {
-            break :blk @as(*anyopaque, @ptrCast(@alignCast(self)));
+            const conn_opt = ffi.lsquic_engine_connect(self.client_engine.?, ffi.N_LSQVER, local_sa, peer_sa, (blk_u_49: {
+            break :blk_u_49 @as(*anyopaque, @ptrCast(@alignCast(self)));
 
-}), (blk: {
-            break :blk @as(*anyopaque, @ptrCast(@alignCast(sess)));
+}), (blk_u_50: {
+            break :blk_u_50 @as(*anyopaque, @ptrCast(@alignCast(sess)));
 
 }), sni_ptr, 0, resume_ptr, ticket_bytes.len, null, 0);
             if ((conn_opt == null)) {
@@ -1336,7 +1347,7 @@ pub fn closeGracefully(self: *QuicEndpoint, global: *JSGlobalObject, frame: *Cal
                 st.closing = 1;
                 st.listening = 0;
             }
-            if (((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined)).isEmptyOrUndefinedOrNull()) {
+            if ((((self.inner.this_value.tryGet()) orelse (JSValue.js_undefined))).isEmptyOrUndefinedOrNull()) {
                 _ = self.inner.this_value.setStrong(frame.this(), global);
             }
             if (((self.inner.sessions.items.len == 0) and (self.engineConnCount() == 0))) {
@@ -1416,6 +1427,19 @@ pub fn finalize(self: *QuicEndpoint) void {
     pub const fromJSDirect = js.fromJSDirect;
 };
 
+const ByteList = std.array_list.Managed(u8);
+const SniList = std.array_list.Managed(SniEntry);
+const SessionList = std.array_list.Managed(*session.QuicSession);
+const ProvisionalList = std.array_list.Managed(ProvisionalSession);
+const VernegList = std.array_list.Managed(VernegEntry);
+const DeadPeerList = std.array_list.Managed(DeadPeerEntry);
+const EarlyKeylogList = std.array_list.Managed(EarlyKeylogEntry);
+const EndpointList = std.array_list.Managed(*QuicEndpoint);
+pub const QUIC_VERSION_1: u32 = 1;
+pub const QUIC_VERSION_2: u32 = 1798521807;
+const CC_ALGO_CUBIC: c_uint = 1;
+const CC_ALGO_BBR: c_uint = 2;
+const IDLE_ENGINES_KEPT: usize = 8;
 const jsc = bun.jsc;
 const ssl = bun.BoringSSL.c;
 const uws = bun.uws;
@@ -1439,8 +1463,6 @@ const IDX_STATS_STATELESS_RESET_COUNT: usize = 13;
 const IDX_STATS_STATELESS_RESET_RATE_LIMITED: usize = 14;
 const IDX_STATS_PACKETS_BLOCKED: usize = 18;
 const QUIC_TRANSPORT_CONNECTION_REFUSED: c_uint = 2;
-const QUIC_VERSION_1: u32 = 1;
-const QUIC_VERSION_2: u32 = 1798521807;
 const INITIAL_TYPE_V1: u8 = 0;
 const INITIAL_TYPE_V2: u8 = 1;
 const MAX_CID_LEN: usize = 20;
@@ -1469,20 +1491,54 @@ const VERSION_FIELD_LEN: usize = 4;
 const VERNEG_PROBE_CID_LEN: usize = 8;
 const VERNEG_PROBE_LEN: usize = 1200;
 const SHORT_HEADER_DCID_LEN: usize = 8;
-var endpoint_registry: std.ArrayListUnmanaged(*QuicEndpoint) = .{};
+var endpoint_registry: EndpointList = EndpointList.init(bun.default_allocator);
 var lsquic_initialized: bool = false;
+
+pub fn dupeBytes(bytes: []const u8) []u8 {
+        var list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(bytes);
+        return bun.handleOom(list.toOwnedSlice());
+}
+
+pub fn dupeBytesZ(bytes: []const u8) []u8 {
+        var list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, (bytes.len + 1)));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(bytes);
+        _ = list.appendAssumeCapacity(0);
+        return bun.handleOom(list.toOwnedSlice());
+}
+
+pub fn cloneSessionList(items: []*session.QuicSession) SessionList {
+        var list = bun.handleOom(SessionList.initCapacity(bun.default_allocator, items.len));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(items);
+        return list;
+}
+
+pub fn alpnIsHttp(alpn: []const u8) ?bool {
+        if ((alpn.len < 2)) {
+            return null;
+        }
+        const n: usize = alpn[0];
+        if (((1 + n) > alpn.len)) {
+            return null;
+        }
+        const first = alpn[1..(1 + n)];
+        return (std.mem.eql(u8, first, "h3") or std.mem.startsWith(u8, first, "h3-"));
+}
 
 pub fn storedAddrFromSockaddr(ptr: ?*const posix.sockaddr) session.StoredAddr {
         const p = ((ptr) orelse { return session.StoredAddr.zero(); });
-        const raw_bytes = (blk: {
-        break :blk @as([*]const u8, @ptrCast(@alignCast(p)));
+        const raw_bytes = (blk_u_52: {
+        break :blk_u_52 @as([*]const u8, @ptrCast(@alignCast(p)));
 
 });
-        const fam: u16 = (if (comptime bun.Environment.isMac) cp_cast_int(u16, @intFromPtr((blk: {
-        break :blk raw_bytes[1];
+        const fam: u16 = (if (comptime bun.Environment.isMac) cp_cast_int(u16, @intFromPtr((blk_u_53: {
+        break :blk_u_53 raw_bytes[1];
 
-}))) else std.mem.readInt(u16, (blk: {
-        break :blk raw_bytes[0..2];
+}))) else std.mem.readInt(u16, (blk_u_54: {
+        break :blk_u_54 raw_bytes[0..2];
 
 }), .little));
         const len: usize = (if ((fam == posix.AF.INET)) session.SOCKADDR_IN_LEN else (if ((fam == posix.AF.INET6)) session.SOCKADDR_IN6_LEN else 0));
@@ -1523,12 +1579,13 @@ pub fn storedAddrFromSocketAddress(addr: *const SocketAddress) session.StoredAdd
 }
 
 pub fn allocExposedArrayBuffer(global: *JSGlobalObject, holder: JSValue, name: []const u8, size: usize) bun.JSError![*]u8 {
-        const zeroes = (blk_catch_25: { break :blk_catch_25 ((bun.default_allocator.alloc(u8, size)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 bun.outOfMemory(); }); });
+        var zeroes = bun.handleOom(ByteList.initCapacity(bun.default_allocator, size));
+        _ = &zeroes;
         defer {
-        _ = bun.default_allocator.free(zeroes);
+        _ = zeroes.deinit();
         }
-        _ = @memset(zeroes, 0);
-        const buf = try jsc.ArrayBuffer.create(global, zeroes, .ArrayBuffer);
+        _ = zeroes.appendNTimesAssumeCapacity(0, size);
+        const buf = try jsc.ArrayBuffer.create(global, zeroes.items, .ArrayBuffer);
         const ab = ((buf.asArrayBuffer(global)) orelse { return global.throw("Failed to allocate QUIC state buffer", .{}); });
         _ = holder.put(global, name, buf);
         return ((ab.ptr) orelse { return error.OutOfMemory; });
@@ -1582,7 +1639,7 @@ pub fn alpnListIsUniform(alpn: []const u8) bool {
         return true;
 }
 
-pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const u8, out: *std.ArrayListUnmanaged(SniEntry)) !void {
+pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const u8, out: *SniList) !void {
         var it = try jsc.JSPropertyIterator(.{ .skip_empty_name = true, .include_value = true }).init(global, ((entries.getObject()) orelse { return; }));
         _ = &it;
         defer {
@@ -1604,12 +1661,12 @@ pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const
             _ = config.__cp_deinit();
             }
             if ((config.alpn.items.len == 0)) {
-                if (config.alpn.appendSlice(bun.default_allocator, alpn)) |_| {} else |__ce_26| { _ = &__ce_26; _ = bun.outOfMemory(); }
+                if (config.alpn.appendSlice(alpn)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
             }
-            const ctx = (blk_catch_27: { break :blk_catch_27 ((tls.TlsContext.init((blk: {
-            break :blk (&config);
+            const ctx = (blk_catch_16: { break :blk_catch_16 ((tls.TlsContext.init((blk_u_56: {
+            break :blk_u_56 (&config);
 
-}))) catch |__ce_27| { _ = &__ce_27; return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw(); }); });
+}))) catch |__ce_16| { _ = &__ce_16; return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw(); }); });
             var replaced = false;
             _ = &replaced;
             for (out.items) |*existing| {
@@ -1622,8 +1679,8 @@ pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const
                 }
             }
             if ((!replaced)) {
-                const host_copy = (blk_catch_28: { break :blk_catch_28 ((bun.default_allocator.dupe(u8, host)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); });
-                if (out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx })) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
+                const host_copy = dupeBytes(host);
+                if (out.append(SniEntry{ .host = host_copy, .ctx = ctx })) |_| {} else |__ce_17| { _ = &__ce_17; _ = bun.outOfMemory(); }
             }
         }
 }
@@ -1758,7 +1815,7 @@ pub fn applyEngineSettings(global: *JSGlobalObject, settings: *ffi.Settings, opt
         }
         const ptr = settings.asPtr();
         const idle_ms = ffi.us_nq_settings_get_idle_timeout_ms(ptr);
-        local_tp.* = ffi.NqTransportParams{ .initial_max_stream_data_bidi_local = ffi.us_nq_settings_get_init_max_stream_data_bidi_local(ptr), .initial_max_stream_data_bidi_remote = ffi.us_nq_settings_get_init_max_stream_data_bidi_remote(ptr), .initial_max_stream_data_uni = ffi.us_nq_settings_get_init_max_stream_data_uni(ptr), .initial_max_data = ffi.us_nq_settings_get_init_max_data(ptr), .initial_max_streams_bidi = ffi.us_nq_settings_get_init_max_streams_bidi(ptr), .initial_max_streams_uni = ffi.us_nq_settings_get_init_max_streams_uni(ptr), .max_idle_timeout = (if ((idle_ms == 0)) ((if (comptime @typeInfo(@TypeOf(ffi.us_nq_settings_get_idle_timeout(ptr))) == .@"enum") cp_cast_int(u64, @intFromEnum(ffi.us_nq_settings_get_idle_timeout(ptr))) else cp_cast_int(u64, ffi.us_nq_settings_get_idle_timeout(ptr))) *| 1000) else idle_ms), .max_udp_payload_size = ffi.us_nq_settings_get_max_udp_payload_size_rx(ptr), .ack_delay_exponent = 3, .max_ack_delay = 25, .active_connection_id_limit = 8, .max_datagram_frame_size = (if ((ffi.us_nq_settings_get_datagrams(ptr) != 0)) ffi.us_nq_settings_get_max_datagram_frame_size(ptr) else 0), .disable_active_migration = (if ((ffi.us_nq_settings_get_allow_migration(ptr) == 0)) 1 else 0) };
+        local_tp.* = ffi.NqTransportParams{ .initial_max_stream_data_bidi_local = ffi.us_nq_settings_get_init_max_stream_data_bidi_local(ptr), .initial_max_stream_data_bidi_remote = ffi.us_nq_settings_get_init_max_stream_data_bidi_remote(ptr), .initial_max_stream_data_uni = ffi.us_nq_settings_get_init_max_stream_data_uni(ptr), .initial_max_data = ffi.us_nq_settings_get_init_max_data(ptr), .initial_max_streams_bidi = ffi.us_nq_settings_get_init_max_streams_bidi(ptr), .initial_max_streams_uni = ffi.us_nq_settings_get_init_max_streams_uni(ptr), .max_idle_timeout = (if ((idle_ms == 0)) ((if (comptime @typeInfo(@TypeOf(ffi.us_nq_settings_get_idle_timeout(ptr))) == .@"enum") cp_cast_int(u64, @intFromEnum(ffi.us_nq_settings_get_idle_timeout(ptr))) else if (comptime @typeInfo(@TypeOf(ffi.us_nq_settings_get_idle_timeout(ptr))) == .pointer and @typeInfo(@TypeOf(ffi.us_nq_settings_get_idle_timeout(ptr))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(ffi.us_nq_settings_get_idle_timeout(ptr))) else cp_cast_int(u64, ffi.us_nq_settings_get_idle_timeout(ptr))) *| 1000) else idle_ms), .max_udp_payload_size = ffi.us_nq_settings_get_max_udp_payload_size_rx(ptr), .ack_delay_exponent = 3, .max_ack_delay = 25, .active_connection_id_limit = 8, .max_datagram_frame_size = (if ((ffi.us_nq_settings_get_datagrams(ptr) != 0)) ffi.us_nq_settings_get_max_datagram_frame_size(ptr) else 0), .disable_active_migration = (if ((ffi.us_nq_settings_get_allow_migration(ptr) == 0)) 1 else 0) };
 }
 
 pub fn connPeerAddr(conn: *ffi.lsquic_conn) ?session.StoredAddr {
@@ -1766,11 +1823,11 @@ pub fn connPeerAddr(conn: *ffi.lsquic_conn) ?session.StoredAddr {
         _ = &local;
         var peer: ?*const posix.sockaddr = null;
         _ = &peer;
-        if ((ffi.lsquic_conn_get_sockaddr(conn, (blk: {
-        break :blk @ptrCast((&local));
+        if ((ffi.lsquic_conn_get_sockaddr(conn, (blk_u_58: {
+        break :blk_u_58 @ptrCast((&local));
 
-}), (blk: {
-        break :blk @ptrCast((&peer));
+}), (blk_u_59: {
+        break :blk_u_59 @ptrCast((&peer));
 
 })) == 0)) {
             return storedAddrFromSockaddr(peer);
@@ -1819,11 +1876,12 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
         const local_sa = ((ep.local_addr.asSockaddrPtr()) orelse { return; });
         var closed_any = false;
         _ = &closed_any;
-        const s_copy = (blk_catch_30: { break :blk_catch_30 ((bun.default_allocator.dupe(*session.QuicSession, ep.inner.sessions.items)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 bun.outOfMemory(); }); });
+        var s_copy = cloneSessionList(ep.inner.sessions.items);
+        _ = &s_copy;
         defer {
-        _ = bun.default_allocator.free(s_copy);
+        _ = s_copy.deinit();
         }
-        for (cp_iter_slice(s_copy)) |s_ptr| {
+        for (s_copy.items) |s_ptr| {
             _ = &s_ptr;
             if (ep.liveSession(s_ptr)) |sess| {
                 _ = &sess;
@@ -1847,8 +1905,8 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
         _ = &i;
         while ((i < packets)) : (i = (i + 1)) {
             const peer_storage = uws.udp.PacketBuffer.getPeer(buf, i);
-            const peer_sa = (blk: {
-            break :blk @as(*const posix.sockaddr, @ptrCast(@alignCast(peer_storage)));
+            const peer_sa = (blk_u_61: {
+            break :blk_u_61 @as(*const posix.sockaddr, @ptrCast(@alignCast(peer_storage)));
 
 });
             const pkt_payload = uws.udp.PacketBuffer.getPayload(buf, i);
@@ -1857,8 +1915,8 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                 continue;
             }
             const pptr = pkt_payload.ptr;
-            const payload = (blk: {
-            break :blk pptr[0..plen];
+            const payload = (blk_u_62: {
+            break :blk_u_62 pptr[0..plen];
 
 });
             _ = ep.addStat(IDX_STATS_PACKETS_RECEIVED, 1);
@@ -1916,23 +1974,23 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                         if (other.peerBlocked(peer_sa)) {
                             continue;
                         }
-                        _ = ffi.lsquic_engine_packet_in(found_engine.?, payload.ptr, payload.len, local_sa, peer_sa, (blk: {
-                        break :blk @as(*anyopaque, @ptrCast(@alignCast(other)));
+                        _ = ffi.lsquic_engine_packet_in(found_engine.?, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_64: {
+                        break :blk_u_64 @as(*anyopaque, @ptrCast(@alignCast(other)));
 
 }), 0);
                         _ = other.process(global);
                         continue;
                     }
                     if ((payload.len >= STATELESS_RESET_MIN_LEN)) {
-                        var others: std.ArrayListUnmanaged(*QuicEndpoint) = .{};
+                        var others = EndpointList.init(bun.default_allocator);
                         _ = &others;
                         defer {
-                        _ = others.deinit(bun.default_allocator);
+                        _ = others.deinit();
                         }
                         for (endpoint_registry.items) |other| {
                             _ = &other;
                             if ((other != ep)) {
-                                if (others.append(bun.default_allocator, other)) |_| {} else |__ce_31| { _ = &__ce_31; _ = bun.outOfMemory(); }
+                                if (others.append(other)) |_| {} else |__ce_18| { _ = &__ce_18; _ = bun.outOfMemory(); }
                             }
                         }
                         for (others.items) |other| {
@@ -1954,15 +2012,15 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                             }
                             if (other.server_engine) |se| {
                                 _ = &se;
-                                _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk: {
-                                break :blk @as(*anyopaque, @ptrCast(@alignCast(other)));
+                                _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_68: {
+                                break :blk_u_68 @as(*anyopaque, @ptrCast(@alignCast(other)));
 
 }), 0);
                             }
                             if (other.client_engine) |ce| {
                                 _ = &ce;
-                                _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk: {
-                                break :blk @as(*anyopaque, @ptrCast(@alignCast(other)));
+                                _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_69: {
+                                break :blk_u_69 @as(*anyopaque, @ptrCast(@alignCast(other)));
 
 }), 0);
                             }
@@ -1973,22 +2031,22 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
             }
             if (owner_engine) |oe| {
                 _ = &oe;
-                _ = ffi.lsquic_engine_packet_in(oe, payload.ptr, payload.len, local_sa, peer_sa, (blk: {
-                break :blk @as(*anyopaque, @ptrCast(@alignCast(ep)));
+                _ = ffi.lsquic_engine_packet_in(oe, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_70: {
+                break :blk_u_70 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 }), 0);
             } else {
                 if (ep.server_engine) |se| {
                     _ = &se;
-                    _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk: {
-                    break :blk @as(*anyopaque, @ptrCast(@alignCast(ep)));
+                    _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_71: {
+                    break :blk_u_71 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 }), 0);
                 }
                 if (ep.client_engine) |ce| {
                     _ = &ce;
-                    _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk: {
-                    break :blk @as(*anyopaque, @ptrCast(@alignCast(ep)));
+                    _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_72: {
+                    break :blk_u_72 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 }), 0);
                 }
@@ -2013,10 +2071,10 @@ pub fn onMiniConnFailed(owner: ?*anyopaque, peer_sa: ?*const posix.sockaddr, err
                 _ = removed.__cp_deinit();
                 if (ep.liveSession(removed.sess)) |sess| {
                     _ = &sess;
-                    const PEER_CLOSE_BIT: u64 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u64, @intFromEnum(1)) else cp_cast_int(u64, 1)), 63);
+                    const PEER_CLOSE_BIT: u64 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u64, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(1)) else cp_cast_int(u64, 1)), 63);
                     const code = (if (((error_code & PEER_CLOSE_BIT) != 0)) (error_code & (~PEER_CLOSE_BIT)) else error_code);
                     const reason: []const u8 = (if ((((error_code & PEER_CLOSE_BIT) != 0) or (error_code == 0))) "" else "handshake failed");
-                    _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = code, .reason = (blk_catch_32: { break :blk_catch_32 ((bun.default_allocator.dupe(u8, reason)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 bun.outOfMemory(); }); }) } });
+                    _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = code, .reason = dupeBytes(reason) } });
                     _ = sess.pushEvent(session.SessionEvent.closed);
                     _ = sess.scheduleProcess();
                 }
@@ -2035,18 +2093,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
         var i: c_uint = 0;
         _ = &i;
         while ((i < n)) : (i = (i + 1)) {
-            const spec: *const ffi.lsquic_out_spec = (blk: {
-            break :blk @ptrFromInt((@intFromPtr(specs) + ((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else cp_cast_int(usize, i)) * stride)));
+            const spec: *const ffi.lsquic_out_spec = (blk_u_73: {
+            break :blk_u_73 @ptrFromInt((@intFromPtr(specs) + ((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)) * stride)));
 
 });
             var iovlen: usize = 0;
             _ = &iovlen;
-            const iov_ptr = ffi.us_nq_spec_iov(spec, (blk: {
-            break :blk (&iovlen);
+            const iov_ptr = ffi.us_nq_spec_iov(spec, (blk_u_74: {
+            break :blk_u_74 (&iovlen);
 
 }));
-            const iov: [*]const ffi.iovec = (blk: {
-            break :blk @ptrCast(iov_ptr);
+            const iov: [*]const ffi.iovec = (blk_u_75: {
+            break :blk_u_75 @ptrCast(iov_ptr);
 
 });
             var total: usize = 0;
@@ -2054,13 +2112,13 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
             var payload_ptr: ?[*]const u8 = null;
             _ = &payload_ptr;
             if ((iovlen == 1)) {
-                const v = (blk: {
-                break :blk (&iov[0]);
+                const v = (blk_u_76: {
+                break :blk_u_76 (&iov[0]);
 
 });
                 if (((v.iov_base != null) and (v.iov_len > 0))) {
-                    payload_ptr = (blk: {
-                    break :blk @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)));
+                    payload_ptr = (blk_u_77: {
+                    break :blk_u_77 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)));
 
 });
                     total = v.iov_len;
@@ -2071,18 +2129,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
                     var j: usize = 0;
                     _ = &j;
                     while ((j < iovlen)) : (j = (j + 1)) {
-                        const v = (blk: {
-                        break :blk (&iov[@as(usize, @intCast(j))]);
+                        const v = (blk_u_78: {
+                        break :blk_u_78 (&iov[@as(usize, @intCast(j))]);
 
 });
                         if (((v.iov_base == null) or (v.iov_len == 0))) {
                             continue;
                         }
-                        const src = (blk: {
-                        break :blk @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
+                        const src = (blk_u_79: {
+                        break :blk_u_79 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
 
 });
-                        if (ep.inner.send_scratch.appendSlice(bun.default_allocator, src)) |_| {} else |__ce_33| { _ = &__ce_33; _ = bun.outOfMemory(); }
+                        if (ep.inner.send_scratch.appendSlice(src)) |_| {} else |__ce_19| { _ = &__ce_19; _ = bun.outOfMemory(); }
                     }
                     total = ep.inner.send_scratch.items.len;
                     if ((total > 0)) {
@@ -2113,10 +2171,10 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
                     }
                 }
             }
-            const payloads_arr: [1]uws.udp.PayloadPtr = .{ payload_ptr.? };
-            const lens_arr: [1]usize = .{ total };
-            const addrs_arr: [1]uws.udp.ConstRawPtr = .{ (blk: {
-            break :blk @ptrCast(@constCast(dest_sa));
+            const payloads_arr: [1]uws.udp.PayloadPtr = [1]uws.udp.PayloadPtr{ payload_ptr.? };
+            const lens_arr: [1]usize = [1]usize{ total };
+            const addrs_arr: [1]uws.udp.ConstRawPtr = [1]uws.udp.ConstRawPtr{ (blk_u_80: {
+            break :blk_u_80 @ptrCast(@constCast(dest_sa));
 
 }) };
             const send_fn = uws.udp.Socket.send;

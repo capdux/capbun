@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/subprocess.rs | Eco: bun-only
 import bun from "bun";
 import ResourceUsage from "./subprocess/ResourceUsage.zig";
 import PipeReader from "./subprocess/SubprocessPipeReader.zig";
@@ -158,7 +159,7 @@ pub const StaticPipeWriter = NewStaticPipeWriter(Subprocess);
 }
 
 @c pub fn onPipeClose(client: *uv.Pipe) {
-    bun.default_allocator.destroy(client);
+    unsafe { bun.default_allocator.destroy(client); }
 }
 
 pub struct TestingAPIs {
@@ -223,7 +224,7 @@ pub struct TestingAPIs {
     stdin: Writable,
     stdout: Readable,
     stderr: Readable,
-    stdio_pipes: if (Environment.isWindows) std.ArrayListUnmanaged(StdioResult) else std.ArrayListUnmanaged(bun.spawn.PosixSpawnResult.ExtraPipe) = {},
+    stdio_pipes: if (Environment.isWindows) std.array_list.Managed(StdioResult) else std.array_list.Managed(bun.spawn.PosixSpawnResult.ExtraPipe) = if (Environment.isWindows) std.array_list.Managed(StdioResult).init(bun.default_allocator) else std.array_list.Managed(bun.spawn.PosixSpawnResult.ExtraPipe).init(bun.default_allocator),
     pid_rusage: Rusage? = null,
 
     /// Terminal attached to this subprocess (if spawned with terminal option)
@@ -831,7 +832,7 @@ pub struct TestingAPIs {
                 .unowned_fd, .unavailable => {},
             }
         }
-        _.stdio_pipes.clearAndFree(bun.default_allocator);
+        _.stdio_pipes.clearAndFree();
     }
 
     fn deinit(*_) {

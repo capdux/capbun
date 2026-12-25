@@ -33,35 +33,51 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
@@ -73,7 +89,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const ffi = @import("./ffi.zig");
@@ -81,6 +97,25 @@ pub const tls = @import("./tls.zig");
 pub const stream = @import("./stream.zig");
 pub const endpoint = @import("./endpoint.zig");
 pub const quic = @import("./quic.zig");
+pub const DatagramStatus = enum {
+    sent,
+    lost,
+    acknowledged,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const Initiator = enum {
+    local,
+    remote,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const SessionEventTag = enum {
     handshake_done,
     peer_close,
@@ -126,8 +161,8 @@ pub fn fromRaw(ptr: ?[*]const u8, raw_len: usize) StoredAddr {
             if (ptr) |p| {
                 _ = &p;
                 const n = @min(raw_len, SOCKADDR_IN6_LEN);
-                _ = @memcpy(out.bytes[0..n], (blk: {
-                break :blk p[0..n];
+                _ = @memcpy(out.bytes[0..n], (blk_u_0: {
+                break :blk_u_0 p[0..n];
 
 }));
                 out.len = @intCast(n);
@@ -139,8 +174,8 @@ pub fn asSockaddrPtr(self: *const StoredAddr) ?*const posix.sockaddr {
             if ((self.len == 0)) {
                 return null;
             }
-            return (blk: {
-            break :blk @as(*const posix.sockaddr, @ptrCast(@alignCast(&(self.bytes))));
+            return (blk_u_1: {
+            break :blk_u_1 @as(*const posix.sockaddr, @ptrCast(@alignCast(&(self.bytes))));
 
 });
     }
@@ -150,7 +185,7 @@ pub fn family(self: StoredAddr) u16 {
                 return 0;
             }
             if (comptime bun.Environment.isMac) {
-                return (if (comptime @typeInfo(@TypeOf(self.bytes[1])) == .@"enum") cp_cast_int(u16, @intFromEnum(self.bytes[1])) else cp_cast_int(u16, self.bytes[1]));
+                return (if (comptime @typeInfo(@TypeOf(self.bytes[1])) == .@"enum") cp_cast_int(u16, @intFromEnum(self.bytes[1])) else if (comptime @typeInfo(@TypeOf(self.bytes[1])) == .pointer and @typeInfo(@TypeOf(self.bytes[1])).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(self.bytes[1])) else cp_cast_int(u16, self.bytes[1]));
             }
             return std.mem.readInt(u16, self.bytes[0..2], .little);
     }
@@ -216,23 +251,23 @@ pub fn __cp_deinit(self: *HskSnapshot) void {
             const alloc = bun.default_allocator;
             if (self.sni) |v| {
                 _ = &v;
-                _ = alloc.free(v);
+                _ = bun.freeSensitive(alloc, v);
             }
             if (self.cipher) |v| {
                 _ = &v;
-                _ = alloc.free(v);
+                _ = bun.freeSensitive(alloc, v);
             }
             if (self.alpn) |v| {
                 _ = &v;
-                _ = alloc.free(v);
+                _ = bun.freeSensitive(alloc, v);
             }
             if (self.peer_cert_der) |v| {
                 _ = &v;
-                _ = alloc.free(v);
+                _ = bun.freeSensitive(alloc, v);
             }
             if (self.local_cert_der) |v| {
                 _ = &v;
-                _ = alloc.free(v);
+                _ = bun.freeSensitive(alloc, v);
             }
     }
 };
@@ -256,7 +291,7 @@ pub fn __cp_deinit(self: *CloseSpec) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((self.reason.len > 0)) {
-                _ = bun.default_allocator.free(self.reason);
+                _ = bun.freeSensitive(bun.default_allocator, self.reason);
                 self.reason = "";
             }
     }
@@ -334,22 +369,22 @@ pub const SessionEvent = union(SessionEventTag) {
 
 pub const SessionInner = struct {
     endpoint_js: jsc.Strong.Optional = .empty,
-    events: std.ArrayListUnmanaged(SessionEvent) = .{},
-    origin_buf: std.ArrayListUnmanaged(u8) = .{},
-    deferred_aborts: std.ArrayListUnmanaged(DeferredAbort) = .{},
+    events: EventList = EventList.init(bun.default_allocator),
+    origin_buf: ByteList = ByteList.init(bun.default_allocator),
+    deferred_aborts: AbortList = AbortList.init(bun.default_allocator),
     pending_graceful: ?CloseSpec = null,
     peer_close: ?CloseSpec = null,
     self_close: ?CloseSpec = null,
     deferred_close: ?CloseSpec = null,
-    datagram_queue: std.ArrayListUnmanaged(DatagramItem) = .{},
-    inflight_datagrams: std.ArrayListUnmanaged(u64) = .{},
-    pending_tickets: std.ArrayListUnmanaged(TicketItem) = .{},
+    datagram_queue: DatagramList = DatagramList.init(bun.default_allocator),
+    inflight_datagrams: U64List = U64List.init(bun.default_allocator),
+    pending_tickets: TicketList = TicketList.init(bun.default_allocator),
     final_conn_status: c_int = 0,
     final_conn_msg: ?[]u8 = null,
     has_final_conn_status: bool = false,
-    pending_local_bidi: std.ArrayListUnmanaged(?*stream.QuicStream) = .{},
-    pending_local_uni: std.ArrayListUnmanaged(?*stream.QuicStream) = .{},
-    streams: std.ArrayListUnmanaged(*stream.QuicStream) = .{},
+    pending_local_bidi: OptStreamList = OptStreamList.init(bun.default_allocator),
+    pending_local_uni: OptStreamList = OptStreamList.init(bun.default_allocator),
+    streams: StreamList = StreamList.init(bun.default_allocator),
     hsk_snapshot: ?HskSnapshot = null,
     application_options_js: jsc.Strong.Optional = .empty,
     this_value: jsc.JSRef = .empty(),
@@ -365,9 +400,9 @@ pub fn __cp_deinit(self: *SessionInner) void {
                 _ = &ev;
                 _ = freeEventBytes(ev);
             }
-            _ = self.events.deinit(alloc);
-            _ = self.origin_buf.deinit(alloc);
-            _ = self.deferred_aborts.deinit(alloc);
+            _ = self.events.deinit();
+            _ = self.origin_buf.deinit();
+            _ = self.deferred_aborts.deinit();
             if (self.pending_graceful) |pg| {
                 _ = &pg;
                 _ = pg.__cp_deinit();
@@ -386,22 +421,22 @@ pub fn __cp_deinit(self: *SessionInner) void {
             }
             for (self.datagram_queue.items) |d| {
                 _ = &d;
-                _ = alloc.free(d.payload);
+                _ = bun.freeSensitive(alloc, d.payload);
             }
-            _ = self.datagram_queue.deinit(alloc);
-            _ = self.inflight_datagrams.deinit(alloc);
+            _ = self.datagram_queue.deinit();
+            _ = self.inflight_datagrams.deinit();
             for (self.pending_tickets.items) |t| {
                 _ = &t;
-                _ = alloc.free(t.blob);
+                _ = bun.freeSensitive(alloc, t.blob);
             }
-            _ = self.pending_tickets.deinit(alloc);
+            _ = self.pending_tickets.deinit();
             if (self.final_conn_msg) |m| {
                 _ = &m;
-                _ = alloc.free(m);
+                _ = bun.freeSensitive(alloc, m);
             }
-            _ = self.pending_local_bidi.deinit(alloc);
-            _ = self.pending_local_uni.deinit(alloc);
-            _ = self.streams.deinit(alloc);
+            _ = self.pending_local_bidi.deinit();
+            _ = self.pending_local_uni.deinit();
+            _ = self.streams.deinit();
             if (self.hsk_snapshot) |hs| {
                 _ = &hs;
                 _ = hs.__cp_deinit();
@@ -449,12 +484,12 @@ pub fn create(global: *JSGlobalObject, vtable: *const ffi.NqVtable, ep: *endpoin
             const stats_ptr = try endpoint.allocExposedArrayBuffer(global, js_handle, "stats", (SESSION_STATS_FIELDS.len * @sizeOf(u64)));
             _ = js_handle.put(global, "stateByteOffset", JSValue.jsNumber(0));
             _ = js_handle.put(global, "statsByteOffset", JSValue.jsNumber(0));
-            qs.state = (blk: {
-            break :blk @as(*SessionState, @ptrCast(@alignCast(state_ptr)));
+            qs.state = (blk_u_5: {
+            break :blk_u_5 @as(*SessionState, @ptrCast(@alignCast(state_ptr)));
 
 });
-            qs.stats = (blk: {
-            break :blk @as([*]u64, @ptrCast(@alignCast(stats_ptr)));
+            qs.stats = (blk_u_6: {
+            break :blk_u_6 @as([*]u64, @ptrCast(@alignCast(stats_ptr)));
 
 });
             if (qs.state) |st| {
@@ -472,8 +507,8 @@ pub fn create(global: *JSGlobalObject, vtable: *const ffi.NqVtable, ep: *endpoin
 
 pub fn bindConn(self: *QuicSession, conn: *ffi.lsquic_conn) void {
             self.conn = conn;
-            _ = ffi.lsquic_conn_set_ctx(conn, (blk: {
-            break :blk @as(?*anyopaque, self);
+            _ = ffi.lsquic_conn_set_ctx(conn, (blk_u_7: {
+            break :blk_u_7 @as(?*anyopaque, self);
 
 }));
             if (self.endpoint_ptr) |ep| {
@@ -500,19 +535,19 @@ pub fn cacheSockaddrs(self: *QuicSession, conn: *ffi.lsquic_conn) void {
             _ = &local;
             var peer: *const posix.sockaddr = undefined;
             _ = &peer;
-            if ((ffi.lsquic_conn_get_sockaddr(conn, (blk: {
-            break :blk (&local);
+            if ((ffi.lsquic_conn_get_sockaddr(conn, (blk_u_8: {
+            break :blk_u_8 (&local);
 
-}), (blk: {
-            break :blk (&peer);
+}), (blk_u_9: {
+            break :blk_u_9 (&peer);
 
 })) == 0)) {
-                self.local_addr = StoredAddr.fromRaw((blk: {
-                break :blk @as([*]const u8, @alignCast(@ptrCast(local)));
+                self.local_addr = StoredAddr.fromRaw((blk_u_10: {
+                break :blk_u_10 @as([*]const u8, @alignCast(@ptrCast(local)));
 
 }), SOCKADDR_IN6_LEN);
-                self.remote_addr = StoredAddr.fromRaw((blk: {
-                break :blk @as([*]const u8, @alignCast(@ptrCast(peer)));
+                self.remote_addr = StoredAddr.fromRaw((blk_u_11: {
+                break :blk_u_11 @as([*]const u8, @alignCast(@ptrCast(peer)));
 
 }), SOCKADDR_IN6_LEN);
             }
@@ -595,7 +630,7 @@ pub fn isServer(self: QuicSession) bool {
     }
 
 pub fn pushEvent(self: *QuicSession, ev: SessionEvent) void {
-            if (self.inner.events.append(bun.default_allocator, ev)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
+            if (self.inner.events.append(ev)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
     }
 
 pub fn noteHandshakeOk(self: *QuicSession, c: *ffi.lsquic_conn) void {
@@ -674,7 +709,7 @@ pub fn deferStreamAbort(self: *QuicSession, ls: *ffi.lsquic_stream, has_reset: b
                     return;
                 }
             }
-            if (self.inner.deferred_aborts.append(bun.default_allocator, DeferredAbort{ .ls = ls, .has_reset = has_reset, .reset_code = reset_code, .has_stop = has_stop, .stop_code = stop_code, .marker = marker })) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
+            if (self.inner.deferred_aborts.append(DeferredAbort{ .ls = ls, .has_reset = has_reset, .reset_code = reset_code, .has_stop = has_stop, .stop_code = stop_code, .marker = marker })) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
     }
 
 pub fn hasDeferredAbort(self: QuicSession, ls: *ffi.lsquic_stream) bool {
@@ -788,11 +823,11 @@ pub fn onRemoteStream(self: *QuicSession, s: *ffi.lsquic_stream) ?*anyopaque {
             const key = self.allocStreamKey();
             const qs = (blk_catch_2: { break :blk_catch_2 ((stream.QuicStream.create(self.global, self.vtable, self, key, self.handle(), s)) catch |__ce_2| { _ = &__ce_2; _ = ffi.lsquic_stream_shutdown_internal(s);
             return null; }); });
-            if (self.inner.streams.append(bun.default_allocator, qs)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
+            if (self.inner.streams.append(qs)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
             _ = self.bumpStreamStat(ffi.lsquic_stream_id(s), false);
             _ = self.pushStreamReady(key, true);
-            return (blk: {
-            break :blk @as(?*anyopaque, qs);
+            return (blk_u_18: {
+            break :blk_u_18 @as(?*anyopaque, qs);
 
 });
     }
@@ -801,8 +836,8 @@ pub fn refreshConnStats(self: *QuicSession) void {
             const c = ((self.conn) orelse { return; });
             var info = ffi.ConnInfo{  };
             _ = &info;
-            if ((ffi.lsquic_conn_get_info(c, (blk: {
-            break :blk (&info);
+            if ((ffi.lsquic_conn_get_info(c, (blk_u_19: {
+            break :blk_u_19 (&info);
 
 })) == 0)) {
                 _ = self.writeStat(IDX_STATS_SESSION_BYTES_RECEIVED, info.bytes_rcvd);
@@ -830,7 +865,7 @@ pub fn deliverPendingTickets(self: *QuicSession, global: *JSGlobalObject) void {
                 }
                 const item = self.inner.pending_tickets.orderedRemove(0);
                 defer {
-                _ = bun.default_allocator.free(item.blob);
+                _ = bun.freeSensitive(bun.default_allocator, item.blob);
                 }
                 if ((!self.hasListener(LISTENER_FLAG_SESSION_TICKET))) {
                     continue;
@@ -839,9 +874,9 @@ pub fn deliverPendingTickets(self: *QuicSession, global: *JSGlobalObject) void {
                 continue; }); });
                 if (quic.callbacksGet(global, "onSessionTicket")) |cb| {
                     _ = &cb;
-                    const args: [1]JSValue = .{ buf };
-                    _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                    break :blk (&args);
+                    const args: [1]JSValue = [1]JSValue{ buf };
+                    _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_20: {
+                    break :blk_u_20 (&args);
 
 }));
                 }
@@ -972,12 +1007,12 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
             }
             if (sr.remote) {
                 const id: u64 = @intCast(qs.streamId());
-                const dir: f64 = (if (((id & STREAM_ID_UNI_BIT) != 0)) 1.0 else 0.0);
+                const dir: f64 = (if (((id & STREAM_ID_UNI_BIT) != 0)) @as(f64, 1.0) else 0.0);
                 if (quic.callbacksGet(global, "onStreamCreated")) |cb| {
                     _ = &cb;
-                    const args: [2]JSValue = .{ qs.handle(), JSValue.jsNumber(dir) };
-                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                    break :blk (&args);
+                    const args: [2]JSValue = [2]JSValue{ qs.handle(), JSValue.jsNumber(dir) };
+                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_22: {
+                    break :blk_u_22 (&args);
 
 }));
                 }
@@ -985,7 +1020,7 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
 },
 .new_token => |tok| {
 defer {
-            _ = bun.default_allocator.free(tok);
+            _ = bun.freeSensitive(bun.default_allocator, tok);
             }
             if (((!self.hasListener(LISTENER_FLAG_NEW_TOKEN)) or self.new_token_reported)) {
                 return;
@@ -995,49 +1030,49 @@ defer {
             return; }); });
             if (quic.callbacksGet(global, "onSessionNewToken")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = .{ buf };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [1]JSValue = [1]JSValue{ buf };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_23: {
+                break :blk_u_23 (&args);
 
 }));
             }
 },
 .keylog => |line| {
 defer {
-            _ = bun.default_allocator.free(line);
+            _ = bun.freeSensitive(bun.default_allocator, line);
             }
             const s = (blk_catch_7: { break :blk_catch_7 ((bun.String.cloneUTF8(line).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             if (quic.callbacksGet(global, "onSessionKeyLog")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = .{ s };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [1]JSValue = [1]JSValue{ s };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_24: {
+                break :blk_u_24 (&args);
 
 }));
             }
 },
 .session_resume => |blob| {
 if ((!self.hasListener(LISTENER_FLAG_SESSION_TICKET))) {
-                _ = bun.default_allocator.free(blob);
+                _ = bun.freeSensitive(bun.default_allocator, blob);
                 return;
             }
             if (self.ticket_delivered) {
-                if (self.inner.pending_tickets.append(bun.default_allocator, TicketItem{ .at = (quic.nowNs() + TICKET_DELIVERY_DELAY_NS), .blob = blob })) |_| {} else |__ce_8| { _ = &__ce_8; _ = bun.outOfMemory(); }
+                if (self.inner.pending_tickets.append(TicketItem{ .at = (quic.nowNs() + TICKET_DELIVERY_DELAY_NS), .blob = blob })) |_| {} else |__ce_8| { _ = &__ce_8; _ = bun.outOfMemory(); }
                 _ = self.scheduleProcess();
                 return;
             }
             self.ticket_delivered = true;
             defer {
-            _ = bun.default_allocator.free(blob);
+            _ = bun.freeSensitive(bun.default_allocator, blob);
             }
             const buf = (blk_catch_9: { break :blk_catch_9 ((jsc.ArrayBuffer.createBuffer(global, blob)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             if (quic.callbacksGet(global, "onSessionTicket")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = .{ buf };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [1]JSValue = [1]JSValue{ buf };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_25: {
+                break :blk_u_25 (&args);
 
 }));
             }
@@ -1075,9 +1110,9 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
             return; }); });
             if (quic.callbacksGet(global, "onStreamReset")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = .{ err_val };
-                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk: {
-                break :blk (&args);
+                const args: [1]JSValue = [1]JSValue{ err_val };
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_26: {
+                break :blk_u_26 (&args);
 
 }));
             }
@@ -1095,7 +1130,7 @@ const qs = ((self.liveStream(key)) orelse { return; });
 },
 .stream_headers => |sh| {
 defer {
-            _ = bun.default_allocator.free(sh.raw_bytes);
+            _ = bun.freeSensitive(bun.default_allocator, sh.raw_bytes);
             }
             const qs = ((self.liveStream(sh.key)) orelse { return; });
             if (((!qs.wantsHeaders()) or qs.isAnnounceSuppressed())) {
@@ -1120,9 +1155,9 @@ defer {
             }
             if (quic.callbacksGet(global, "onStreamHeaders")) |cb| {
                 _ = &cb;
-                const args: [3]JSValue = .{ arr, JSValue.jsNumber(sh.kind), JSValue.jsNumber(0) };
-                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk: {
-                break :blk (&args);
+                const args: [3]JSValue = [3]JSValue{ arr, JSValue.jsNumber(sh.kind), JSValue.jsNumber(0) };
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_27: {
+                break :blk_u_27 (&args);
 
 }));
             }
@@ -1142,9 +1177,9 @@ const qs = ((self.liveStream(key)) orelse { return; });
             const qs2 = ((self.liveStream(key)) orelse { return; });
             if (quic.callbacksGet(global, "onStreamClose")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = .{ JSValue.js_undefined };
-                _ = vm.eventLoop().runCallback(cb, global, qs2.handle(), (blk: {
-                break :blk (&args);
+                const args: [1]JSValue = [1]JSValue{ JSValue.js_undefined };
+                _ = vm.eventLoop().runCallback(cb, global, qs2.handle(), (blk_u_28: {
+                break :blk_u_28 (&args);
 
 }));
             }
@@ -1161,7 +1196,7 @@ if (quic.callbacksGet(global, "onSessionGoaway")) |cb| {
 },
 .datagram => |dg| {
 defer {
-            _ = bun.default_allocator.free(dg.payload);
+            _ = bun.freeSensitive(bun.default_allocator, dg.payload);
             }
             _ = self.addStat(IDX_STATS_SESSION_DATAGRAMS_RECEIVED, 1);
             if (((!self.hasListener(LISTENER_FLAG_DATAGRAM)) or self.peer_cert_rejected)) {
@@ -1171,16 +1206,16 @@ defer {
             return; }); });
             if (quic.callbacksGet(global, "onSessionDatagram")) |cb| {
                 _ = &cb;
-                const args: [2]JSValue = .{ buf, JSValue.jsBoolean(dg.early) };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [2]JSValue = [2]JSValue{ buf, JSValue.jsBoolean(dg.early) };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_29: {
+                break :blk_u_29 (&args);
 
 }));
             }
 },
 .datagram_status => |ds| {
 if (ds.sent) {
-                if (self.inner.inflight_datagrams.append(bun.default_allocator, ds.id)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
+                if (self.inner.inflight_datagrams.append(ds.id)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
                 _ = self.addStat(IDX_STATS_SESSION_DATAGRAMS_SENT, 1);
                 return;
             }
@@ -1192,28 +1227,25 @@ if (ds.sent) {
             return; }); });
             if (quic.callbacksGet(global, "onSessionDatagramStatus")) |cb| {
                 _ = &cb;
-                const args: [2]JSValue = .{ id_js, status_js };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [2]JSValue = [2]JSValue{ id_js, status_js };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_30: {
+                break :blk_u_30 (&args);
 
 }));
             }
 },
 .early_data_failed => {
 const code: u64 = (if (self.state) |st| (if ((st.internal_error_code != 0)) st.internal_error_code else 1) else 1);
-            var keys = (blk_catch_17: { break :blk_catch_17 ((bun.default_allocator.alloc(u64, self.inner.streams.items.len)) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); });
+            var keys = bun.handleOom(U64List.initCapacity(bun.default_allocator, self.inner.streams.items.len));
             _ = &keys;
             defer {
-            _ = bun.default_allocator.free(keys);
+            _ = keys.deinit();
             }
-            var k_idx: usize = 0;
-            _ = &k_idx;
             for (self.inner.streams.items) |s| {
                 _ = &s;
-                keys[cp_cast_int(usize, k_idx)] = s.key;
-                k_idx = (k_idx + 1);
+                _ = keys.appendAssumeCapacity(s.key);
             }
-            for (cp_iter_slice(keys)) |k| {
+            for (keys.items) |k| {
                 _ = &k;
                 if (self.liveStream(k)) |qs| {
                     _ = &qs;
@@ -1239,13 +1271,13 @@ const status_str = (if (das.acked) "acknowledged" else "lost");
                     continue;
                 }
                 const id_js = JSValue.fromUInt64NoTruncate(global, id);
-                const status_js = (blk_catch_18: { break :blk_catch_18 ((bun.String.static(status_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                const status_js = (blk_catch_17: { break :blk_catch_17 ((bun.String.static(status_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
                 if (quic.callbacksGet(global, "onSessionDatagramStatus")) |cb| {
                     _ = &cb;
-                    const args: [2]JSValue = .{ id_js, status_js };
-                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                    break :blk (&args);
+                    const args: [2]JSValue = [2]JSValue{ id_js, status_js };
+                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_33: {
+                    break :blk_u_33 (&args);
 
 }));
                 }
@@ -1253,12 +1285,12 @@ const status_str = (if (das.acked) "acknowledged" else "lost");
 },
 .version_negotiation => |server_versions| {
 defer {
-            _ = bun.default_allocator.free(server_versions);
+            _ = freeU32Slice(server_versions);
             }
             if ((!self.has_verneg)) {
                 return;
             }
-            var req_arr = (blk_catch_19: { break :blk_catch_19 ((JSValue.createEmptyArray(global, server_versions.len)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var req_arr = (blk_catch_18: { break :blk_catch_18 ((JSValue.createEmptyArray(global, server_versions.len)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &req_arr;
             var idx: u32 = 0;
@@ -1269,28 +1301,28 @@ defer {
                 return; }
                 idx = (idx + 1);
             }
-            var sup_arr = (blk_catch_21: { break :blk_catch_21 ((JSValue.createEmptyArray(global, 2)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var sup_arr = (blk_catch_20: { break :blk_catch_20 ((JSValue.createEmptyArray(global, 2)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &sup_arr;
-            if (sup_arr.putIndex(global, 0, JSValue.jsNumber(self.verneg_min))) |_| {} else |__ce_22| { _ = &__ce_22;  }
-            if (sup_arr.putIndex(global, 1, JSValue.jsNumber(self.verneg_requested))) |_| {} else |__ce_23| { _ = &__ce_23;  }
+            if (sup_arr.putIndex(global, 0, JSValue.jsNumber(self.verneg_min))) |_| {} else |__ce_21| { _ = &__ce_21;  }
+            if (sup_arr.putIndex(global, 1, JSValue.jsNumber(self.verneg_requested))) |_| {} else |__ce_22| { _ = &__ce_22;  }
             if (quic.callbacksGet(global, "onSessionVersionNegotiation")) |cb| {
                 _ = &cb;
-                const args: [3]JSValue = .{ JSValue.jsNumber(self.verneg_requested), req_arr, sup_arr };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [3]JSValue = [3]JSValue{ JSValue.jsNumber(self.verneg_requested), req_arr, sup_arr };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_35: {
+                break :blk_u_35 (&args);
 
 }));
             }
 },
 .origin => |payload| {
 defer {
-            _ = bun.default_allocator.free(payload);
+            _ = bun.freeSensitive(bun.default_allocator, payload);
             }
             if ((!self.hasListener(LISTENER_FLAG_ORIGIN))) {
                 return;
             }
-            var arr = (blk_catch_24: { break :blk_catch_24 ((JSValue.createEmptyArray(global, 0)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var arr = (blk_catch_23: { break :blk_catch_23 ((JSValue.createEmptyArray(global, 0)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &arr;
             var off: usize = 0;
@@ -1303,7 +1335,7 @@ defer {
                 if (((off + n) > payload.len)) {
                     break;
                 }
-                const s = (blk_catch_25: { break :blk_catch_25 ((bun.String.cloneUTF8(payload[off..(off + n)]).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                const s = (blk_catch_24: { break :blk_catch_24 ((bun.String.cloneUTF8(payload[off..(off + n)]).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
                 if (arr.putIndex(global, idx, s)) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }
@@ -1312,9 +1344,9 @@ defer {
             }
             if (quic.callbacksGet(global, "onSessionOrigin")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = .{ arr };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [1]JSValue = [1]JSValue{ arr };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_36: {
+                break :blk_u_36 (&args);
 
 }));
             }
@@ -1324,16 +1356,16 @@ if ((!self.hasListener(LISTENER_FLAG_PATH_VALIDATION))) {
                 return;
             }
             const result_str = (if (pv.validated) "success" else "aborted");
-            const result_js = (blk_catch_27: { break :blk_catch_27 ((bun.String.static(result_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            const result_js = (blk_catch_26: { break :blk_catch_26 ((bun.String.static(result_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             const old_local_js = (if (self.is_server) pv.old_local.toJSSocketAddress(global) else JSValue.js_undefined);
             const old_remote_js = (if (self.is_server) pv.old_remote.toJSSocketAddress(global) else JSValue.js_undefined);
             const preferred_js = (if (self.is_server) JSValue.js_undefined else JSValue.jsBoolean(pv.preferred));
             if (quic.callbacksGet(global, "onSessionPathValidation")) |cb| {
                 _ = &cb;
-                const args: [6]JSValue = .{ result_js, pv.new_local.toJSSocketAddress(global), pv.new_remote.toJSSocketAddress(global), old_local_js, old_remote_js, preferred_js };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [6]JSValue = [6]JSValue{ result_js, pv.new_local.toJSSocketAddress(global), pv.new_remote.toJSSocketAddress(global), old_local_js, old_remote_js, preferred_js };
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_37: {
+                break :blk_u_37 (&args);
 
 }));
             }
@@ -1374,28 +1406,28 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                 _ = &c;
                 if (ffi.lsquic_conn_get_sni(c)) |sni_ptr| {
                     _ = &sni_ptr;
-                    sni = (blk_catch_28: { break :blk_catch_28 ((bun.String.cloneUTF8(std.mem.span(sni_ptr)).toJS(global)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 JSValue.js_undefined; }); });
+                    sni = (blk_catch_27: { break :blk_catch_27 ((bun.String.cloneUTF8(std.mem.span(sni_ptr)).toJS(global)) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 JSValue.js_undefined; }); });
                 }
                 if (ffi.lsquic_conn_crypto_cipher(c)) |cip_ptr| {
                     _ = &cip_ptr;
-                    cipher = (blk_catch_29: { break :blk_catch_29 ((bun.String.cloneUTF8(std.mem.span(cip_ptr)).toJS(global)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 JSValue.js_undefined; }); });
+                    cipher = (blk_catch_28: { break :blk_catch_28 ((bun.String.cloneUTF8(std.mem.span(cip_ptr)).toJS(global)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 JSValue.js_undefined; }); });
                 }
                 const ssl_ptr = self.connSsl();
                 if (tls.negotiatedAlpn(ssl_ptr)) |alpn_b| {
                     _ = &alpn_b;
                     defer {
-                    _ = bun.default_allocator.free(alpn_b);
+                    _ = bun.freeSensitive(bun.default_allocator, alpn_b);
                     }
-                    alpn = (blk_catch_30: { break :blk_catch_30 ((bun.String.cloneUTF8(alpn_b).toJS(global)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 JSValue.js_undefined; }); });
+                    alpn = (blk_catch_29: { break :blk_catch_29 ((bun.String.cloneUTF8(alpn_b).toJS(global)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 JSValue.js_undefined; }); });
                 } else {
                     if (self.endpoint_ptr) |ep| {
                         _ = &ep;
                         if (ep.configuredAlpn(self.is_server)) |cfg_alpn| {
                             _ = &cfg_alpn;
                             defer {
-                            _ = bun.default_allocator.free(cfg_alpn);
+                            _ = bun.freeSensitive(bun.default_allocator, cfg_alpn);
                             }
-                            alpn = (blk_catch_31: { break :blk_catch_31 ((bun.String.cloneUTF8(cfg_alpn).toJS(global)) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 JSValue.js_undefined; }); });
+                            alpn = (blk_catch_30: { break :blk_catch_30 ((bun.String.cloneUTF8(cfg_alpn).toJS(global)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 JSValue.js_undefined; }); });
                         }
                     }
                 }
@@ -1404,18 +1436,18 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                 early_accepted = ed.accepted;
                 if (tls.peerCertificateDer(ssl_ptr)) |p| {
                     _ = &p;
-                    _ = bun.default_allocator.free(p);
+                    _ = bun.freeSensitive(bun.default_allocator, p);
                     have_peer_cert = true;
                 }
                 if (tls.validationError(ssl_ptr)) |val| {
                     _ = &val;
-                    verify_code = (blk_catch_32: { break :blk_catch_32 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else val.name)).toJS(global)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 JSValue.js_undefined; }); });
-                    verify_reason = (blk_catch_33: { break :blk_catch_33 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 JSValue.js_undefined; }); });
+                    verify_code = (blk_catch_31: { break :blk_catch_31 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else if (@typeInfo(@TypeOf(val)) == .pointer and @typeInfo(@TypeOf(val)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"union")) @tagName(val.*) else val.name)).toJS(global)) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 JSValue.js_undefined; }); });
+                    verify_reason = (blk_catch_32: { break :blk_catch_32 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 JSValue.js_undefined; }); });
                 } else {
                     if ((self.is_server and (!have_peer_cert))) {
                         const pair = tls.validationErrorStrings(tls.X509_V_ERR_UNSPECIFIED);
-                        verify_code = (blk_catch_34: { break :blk_catch_34 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(pair)) == .@"enum" or @typeInfo(@TypeOf(pair)) == .@"union") @tagName(pair) else pair.name)).toJS(global)) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 JSValue.js_undefined; }); });
-                        verify_reason = (blk_catch_35: { break :blk_catch_35 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 JSValue.js_undefined; }); });
+                        verify_code = (blk_catch_33: { break :blk_catch_33 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(pair)) == .@"enum" or @typeInfo(@TypeOf(pair)) == .@"union") @tagName(pair) else if (@typeInfo(@TypeOf(pair)) == .pointer and @typeInfo(@TypeOf(pair)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pair)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pair)).pointer.child) == .@"union")) @tagName(pair.*) else pair.name)).toJS(global)) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 JSValue.js_undefined; }); });
+                        verify_reason = (blk_catch_34: { break :blk_catch_34 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 JSValue.js_undefined; }); });
                     }
                 }
             } else {
@@ -1423,28 +1455,28 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                     _ = &snap;
                     if (snap.sni) |b| {
                         _ = &b;
-                        sni = (blk_catch_36: { break :blk_catch_36 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 JSValue.js_undefined; }); });
+                        sni = (blk_catch_35: { break :blk_catch_35 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 JSValue.js_undefined; }); });
                     }
                     if (snap.cipher) |b| {
                         _ = &b;
-                        cipher = (blk_catch_37: { break :blk_catch_37 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 JSValue.js_undefined; }); });
+                        cipher = (blk_catch_36: { break :blk_catch_36 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 JSValue.js_undefined; }); });
                     }
                     if (snap.alpn) |b| {
                         _ = &b;
-                        alpn = (blk_catch_38: { break :blk_catch_38 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 JSValue.js_undefined; }); });
+                        alpn = (blk_catch_37: { break :blk_catch_37 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 JSValue.js_undefined; }); });
                     }
                     early_attempted = snap.early_data_attempted;
                     early_accepted = snap.early_data_accepted;
                     have_peer_cert = (snap.peer_cert_der != null);
                     if (snap.validation) |val| {
                         _ = &val;
-                        verify_code = (blk_catch_39: { break :blk_catch_39 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else val.name)).toJS(global)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 JSValue.js_undefined; }); });
-                        verify_reason = (blk_catch_40: { break :blk_catch_40 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 JSValue.js_undefined; }); });
+                        verify_code = (blk_catch_38: { break :blk_catch_38 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else if (@typeInfo(@TypeOf(val)) == .pointer and @typeInfo(@TypeOf(val)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"union")) @tagName(val.*) else val.name)).toJS(global)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 JSValue.js_undefined; }); });
+                        verify_reason = (blk_catch_39: { break :blk_catch_39 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 JSValue.js_undefined; }); });
                     } else {
                         if ((self.is_server and (!have_peer_cert))) {
                             const pair = tls.validationErrorStrings(tls.X509_V_ERR_UNSPECIFIED);
-                            verify_code = (blk_catch_41: { break :blk_catch_41 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(pair)) == .@"enum" or @typeInfo(@TypeOf(pair)) == .@"union") @tagName(pair) else pair.name)).toJS(global)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 JSValue.js_undefined; }); });
-                            verify_reason = (blk_catch_42: { break :blk_catch_42 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 JSValue.js_undefined; }); });
+                            verify_code = (blk_catch_40: { break :blk_catch_40 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(pair)) == .@"enum" or @typeInfo(@TypeOf(pair)) == .@"union") @tagName(pair) else if (@typeInfo(@TypeOf(pair)) == .pointer and @typeInfo(@TypeOf(pair)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pair)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pair)).pointer.child) == .@"union")) @tagName(pair.*) else pair.name)).toJS(global)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 JSValue.js_undefined; }); });
+                            verify_reason = (blk_catch_41: { break :blk_catch_41 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 JSValue.js_undefined; }); });
                         }
                     }
                 }
@@ -1465,20 +1497,20 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                     st.headers_supported = 2;
                 }
             }
-            const cipher_version = (blk_catch_43: { break :blk_catch_43 ((bun.String.static("TLSv1.3").toJS(global)) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 JSValue.js_undefined; }); });
+            const cipher_version = (blk_catch_42: { break :blk_catch_42 ((bun.String.static("TLSv1.3").toJS(global)) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 JSValue.js_undefined; }); });
             if (quic.callbacksGet(global, "onSessionHandshake")) |cb| {
                 _ = &cb;
-                const args: [8]JSValue = .{ sni, alpn, cipher, cipher_version, verify_reason, verify_code, JSValue.jsBoolean(early_attempted), JSValue.jsBoolean(early_accepted) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [8]JSValue = [8]JSValue{ sni, alpn, cipher, cipher_version, verify_reason, verify_code, JSValue.jsBoolean(early_attempted), JSValue.jsBoolean(early_accepted) };
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_38: {
+                break :blk_u_38 (&args);
 
 }));
             }
             if (self.qlog_enabled) {
                 const t = (quic.nowNs() / 1000000);
-                const chunk = (blk_catch_44: { break :blk_catch_44 ((std.fmt.allocPrint(bun.default_allocator, "\x1e{{\"qlog_version\":\"0.3\",\"qlog_format\":\"JSON-SEQ\",\"title\":\"bun node:quic\"}}\n\x1e{{\"time\":{d},\"name\":\"connectivity:connection_started\",\"data\":{{}}}}\n", .{ t })) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 bun.outOfMemory(); }); });
+                const chunk = (blk_catch_43: { break :blk_catch_43 ((std.fmt.allocPrint(bun.default_allocator, "\x1e{{\"qlog_version\":\"0.3\",\"qlog_format\":\"JSON-SEQ\",\"title\":\"bun node:quic\"}}\n\x1e{{\"time\":{d},\"name\":\"connectivity:connection_started\",\"data\":{{}}}}\n", .{ t })) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 bun.outOfMemory(); }); });
                 defer {
-                _ = bun.default_allocator.free(chunk);
+                _ = bun.freeSensitive(bun.default_allocator, chunk);
                 }
                 _ = self.emitQlog(global, chunk, false);
             }
@@ -1497,7 +1529,7 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                         _ = &prev;
                         _ = (prev.*).__cp_deinit();
                     }
-                    self.inner.self_close = CloseSpec{ .app = false, .code = CRYPTO_ERROR_CERTIFICATE_REQUIRED, .reason = (blk_catch_45: { break :blk_catch_45 ((bun.default_allocator.dupe(u8, "peer did not provide a certificate")) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 bun.outOfMemory(); }); }) };
+                    self.inner.self_close = CloseSpec{ .app = false, .code = CRYPTO_ERROR_CERTIFICATE_REQUIRED, .reason = dupeBytes("peer did not provide a certificate") };
                     if (self.conn) |c| {
                         _ = &c;
                         _ = ffi.lsquic_conn_abort_error(c, 0, @intCast(CRYPTO_ERROR_CERTIFICATE_REQUIRED), "peer did not provide a certificate");
@@ -1524,8 +1556,8 @@ pub fn captureHskSnapshot(self: *QuicSession, conn_opt: ?*ffi.lsquic_conn) void 
             }
             const c = ((conn_opt) orelse (((self.conn) orelse { return; })));
             const ssl_ptr = self.connSsl();
-            const sni: ?[]u8 = (if (ffi.lsquic_conn_get_sni(c)) |p| (blk_catch_46: { break :blk_catch_46 ((bun.default_allocator.dupe(u8, std.mem.span(p))) catch |__ce_46| { _ = &__ce_46; break :blk_catch_46 bun.outOfMemory(); }); }) else null);
-            const cipher: ?[]u8 = (if (ffi.lsquic_conn_crypto_cipher(c)) |p| (blk_catch_47: { break :blk_catch_47 ((bun.default_allocator.dupe(u8, std.mem.span(p))) catch |__ce_47| { _ = &__ce_47; break :blk_catch_47 bun.outOfMemory(); }); }) else null);
+            const sni: ?[]u8 = (if (ffi.lsquic_conn_get_sni(c)) |p| dupeBytes(std.mem.span(p)) else null);
+            const cipher: ?[]u8 = (if (ffi.lsquic_conn_crypto_cipher(c)) |p| dupeBytes(std.mem.span(p)) else null);
             var alpn = tls.negotiatedAlpn(ssl_ptr);
             _ = &alpn;
             if ((alpn == null)) {
@@ -1539,8 +1571,8 @@ pub fn captureHskSnapshot(self: *QuicSession, conn_opt: ?*ffi.lsquic_conn) void 
             _ = &tp_val;
             var tp_tmp = ffi.NqTransportParams{  };
             _ = &tp_tmp;
-            if ((ffi.us_nq_conn_transport_params(c, 1, (blk: {
-            break :blk (&tp_tmp);
+            if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_39: {
+            break :blk_u_39 (&tp_tmp);
 
 })) == 1)) {
                 tp_val = tp_tmp;
@@ -1555,12 +1587,12 @@ pub fn emitQlog(self: *QuicSession, global: *JSGlobalObject, data: []const u8, f
             if (fin) {
                 self.qlog_fin_sent = true;
             }
-            const data_js = (blk_catch_48: { break :blk_catch_48 ((bun.String.cloneUTF8(data).toJS(global)) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 JSValue.js_undefined; }); });
+            const data_js = (blk_catch_44: { break :blk_catch_44 ((bun.String.cloneUTF8(data).toJS(global)) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 JSValue.js_undefined; }); });
             if (quic.callbacksGet(global, "onSessionQlog")) |cb| {
                 _ = &cb;
-                const args: [2]JSValue = .{ data_js, JSValue.jsBoolean(fin) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [2]JSValue = [2]JSValue{ data_js, JSValue.jsBoolean(fin) };
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_40: {
+                break :blk_u_40 (&args);
 
 }));
             }
@@ -1610,12 +1642,12 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
                     } else {
                         var buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
                         _ = &buf;
-                        const status = ffi.lsquic_conn_status(self.conn.?, (blk: {
-                        break :blk @as([*]u8, @ptrCast(@alignCast(&(buf))));
+                        const status = ffi.lsquic_conn_status(self.conn.?, (blk_u_41: {
+                        break :blk_u_41 @as([*]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
                         const msg_slice = std.mem.sliceTo((&buf), 0);
-                        const msg = (blk_catch_49: { break :blk_catch_49 ((bun.default_allocator.dupe(u8, msg_slice)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 bun.outOfMemory(); }); });
+                        const msg = dupeBytes(msg_slice);
                         const mapped = mapConnStatus(status, msg, self.handshake_reported);
                         error_type = mapped.error_type;
                         code = mapped.code;
@@ -1629,9 +1661,9 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
             if (reason) |r| {
                 _ = &r;
                 if ((r.len > 0)) {
-                    reason_js = (blk_catch_50: { break :blk_catch_50 ((bun.String.cloneUTF8(r).toJS(global)) catch |__ce_50| { _ = &__ce_50; break :blk_catch_50 JSValue.js_undefined; }); });
+                    reason_js = (blk_catch_45: { break :blk_catch_45 ((bun.String.cloneUTF8(r).toJS(global)) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 JSValue.js_undefined; }); });
                 }
-                _ = bun.default_allocator.free(r);
+                _ = bun.freeSensitive(bun.default_allocator, r);
             }
             if (self.endpoint_ptr) |ep| {
                 _ = &ep;
@@ -1639,9 +1671,9 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
             }
             if (quic.callbacksGet(global, "onSessionClose")) |cb| {
                 _ = &cb;
-                const args: [4]JSValue = .{ JSValue.jsNumber(error_type), code_js, reason_js, JSValue.js_undefined };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk: {
-                break :blk (&args);
+                const args: [4]JSValue = [4]JSValue{ JSValue.jsNumber(error_type), code_js, reason_js, JSValue.js_undefined };
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_42: {
+                break :blk_u_42 (&args);
 
 }));
             }
@@ -1664,11 +1696,12 @@ pub fn teardown(self: *QuicSession, global: *JSGlobalObject) void {
                 _ = ep.unregisterSession(self);
             }
             self.endpoint_ptr = null;
-            const streams_copy = (blk_catch_51: { break :blk_catch_51 ((bun.default_allocator.dupe(*stream.QuicStream, self.inner.streams.items)) catch |__ce_51| { _ = &__ce_51; break :blk_catch_51 bun.outOfMemory(); }); });
+            var streams_copy = cloneStreamList(self.inner.streams.items);
+            _ = &streams_copy;
             defer {
-            _ = bun.default_allocator.free(streams_copy);
+            _ = streams_copy.deinit();
             }
-            for (cp_iter_slice(streams_copy)) |qs| {
+            for (streams_copy.items) |qs| {
                 _ = &qs;
                 _ = qs.teardown(global);
             }
@@ -1733,7 +1766,7 @@ pub fn parseCloseOptions(self: *QuicSession, global: *JSGlobalObject, options: J
                         defer {
                         _ = utf8.deinit();
                         }
-                        reason = (blk_catch_52: { break :blk_catch_52 ((bun.default_allocator.dupe(u8, utf8.slice())) catch |__ce_52| { _ = &__ce_52; break :blk_catch_52 bun.outOfMemory(); }); });
+                        reason = dupeBytes(utf8.slice());
                     }
                 }
             }
@@ -1742,7 +1775,7 @@ pub fn parseCloseOptions(self: *QuicSession, global: *JSGlobalObject, options: J
                     _ = &prev;
                     _ = (prev.*).__cp_deinit();
                 }
-                self.inner.self_close = CloseSpec{ .app = app, .code = code, .reason = (blk_catch_53: { break :blk_catch_53 ((bun.default_allocator.dupe(u8, reason)) catch |__ce_53| { _ = &__ce_53; break :blk_catch_53 bun.outOfMemory(); }); }) };
+                self.inner.self_close = CloseSpec{ .app = app, .code = code, .reason = dupeBytes(reason) };
             }
             return CloseSpec{ .app = app, .code = code, .reason = reason };
     }
@@ -1770,7 +1803,7 @@ pub fn applyGracefulClose(self: *QuicSession, app: bool, code: u64, reason: []u8
                 } else {
                     _ = self.applyClose(app, code, reason);
                     if ((reason.len > 0)) {
-                        _ = bun.default_allocator.free(reason);
+                        _ = bun.freeSensitive(bun.default_allocator, reason);
                     }
                 }
             }
@@ -1796,12 +1829,14 @@ pub fn flushPendingGraceful(self: *QuicSession) bool {
 pub fn applyClose(self: *QuicSession, app: bool, code: u64, reason: []const u8) void {
             const c = ((self.conn) orelse { return; });
             if (((app or (code != 0)) or (reason.len > 0))) {
-                const nul_reason = (blk_catch_54: { break :blk_catch_54 ((bun.default_allocator.allocSentinel(u8, reason.len, 0)) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
+                const nul_reason = dupeBytesZ(reason);
                 defer {
-                _ = bun.default_allocator.free(nul_reason);
+                _ = bun.freeSensitive(bun.default_allocator, nul_reason);
                 }
-                _ = @memcpy(nul_reason, reason);
-                const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) nul_reason.ptr else "close");
+                const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) (blk_u_45: {
+                break :blk_u_45 @as([*:0]const u8, @ptrCast(@alignCast(nul_reason.ptr)));
+
+}) else "close");
                 _ = ffi.lsquic_conn_abort_error(c, (if (app) 1 else 0), @intCast(@min(code, std.math.maxInt(u32))), r_ptr);
             } else {
                 _ = ffi.lsquic_conn_close(c);
@@ -1858,7 +1893,7 @@ pub fn maybeFinishDeferredClose(self: *QuicSession) void {
                 self.inner.deferred_close = null;
                 _ = self.applyClose(app, code, reason);
                 if ((reason.len > 0)) {
-                    _ = bun.default_allocator.free(reason);
+                    _ = bun.freeSensitive(bun.default_allocator, reason);
                 }
                 _ = self.scheduleProcess();
             }
@@ -1888,7 +1923,7 @@ pub fn gracefulClose(self: *QuicSession, global: *JSGlobalObject, frame: *CallFr
                         self.close_when_bound = true;
                     } else {
                         if ((reason.len > 0)) {
-                            _ = bun.default_allocator.free(reason);
+                            _ = bun.freeSensitive(bun.default_allocator, reason);
                         }
                         _ = self.reportClose(global);
                     }
@@ -1964,16 +1999,16 @@ pub fn openStream(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame
             const key = self.allocStreamKey();
             const qs = try stream.QuicStream.create(global, self.vtable, self, key, frame.this(), null);
             if (uni) {
-                if (self.inner.pending_local_uni.append(bun.default_allocator, qs)) |_| {} else |__ce_56| { _ = &__ce_56; _ = bun.outOfMemory(); }
+                if (self.inner.pending_local_uni.append(qs)) |_| {} else |__ce_47| { _ = &__ce_47; _ = bun.outOfMemory(); }
             } else {
-                if (self.inner.pending_local_bidi.append(bun.default_allocator, qs)) |_| {} else |__ce_57| { _ = &__ce_57; _ = bun.outOfMemory(); }
+                if (self.inner.pending_local_bidi.append(qs)) |_| {} else |__ce_48| { _ = &__ce_48; _ = bun.outOfMemory(); }
             }
-            if (self.inner.streams.append(bun.default_allocator, qs)) |_| {} else |__ce_58| { _ = &__ce_58; _ = bun.outOfMemory(); }
+            if (self.inner.streams.append(qs)) |_| {} else |__ce_49| { _ = &__ce_49; _ = bun.outOfMemory(); }
             _ = self.bumpStreamStat((if (uni) STREAM_ID_UNI_BIT else 0), true);
             if (body.asArrayBuffer(global)) |ab| {
                 _ = &ab;
                 qs.inner.outbound_started = true;
-                if (qs.inner.outbound_data.appendSlice(bun.default_allocator, ab.byteSlice())) |_| {} else |__ce_59| { _ = &__ce_59; _ = bun.outOfMemory(); }
+                if (qs.inner.outbound_data.appendSlice(ab.byteSlice())) |_| {} else |__ce_50| { _ = &__ce_50; _ = bun.outOfMemory(); }
                 qs.inner.outbound_fin_pending = true;
                 if (qs.state) |st| {
                     _ = &st;
@@ -2023,13 +2058,13 @@ pub fn sendDatagram(self: *QuicSession, global: *JSGlobalObject, frame: *CallFra
                 } else {
                     if ((self.inner.datagram_queue.items.len > 0)) {
                         const dropped = self.inner.datagram_queue.orderedRemove(0);
-                        _ = bun.default_allocator.free(dropped.payload);
+                        _ = bun.freeSensitive(bun.default_allocator, dropped.payload);
                         _ = self.pushEvent(SessionEvent{ .datagram_status = .{ .id = dropped.id, .sent = false } });
                     }
                 }
             }
-            const copy = (blk_catch_60: { break :blk_catch_60 ((bun.default_allocator.dupe(u8, bytes)) catch |__ce_60| { _ = &__ce_60; break :blk_catch_60 bun.outOfMemory(); }); });
-            if (self.inner.datagram_queue.append(bun.default_allocator, DatagramItem{ .id = id, .payload = copy })) |_| {} else |__ce_61| { _ = &__ce_61; _ = bun.outOfMemory(); }
+            const copy = dupeBytes(bytes);
+            if (self.inner.datagram_queue.append(DatagramItem{ .id = id, .payload = copy })) |_| {} else |__ce_51| { _ = &__ce_51; _ = bun.outOfMemory(); }
             if (self.state) |st| {
                 _ = &st;
                 st.last_datagram_id = id;
@@ -2054,7 +2089,7 @@ pub fn getCertificate(self: *QuicSession, global: *JSGlobalObject, frame: *CallF
             if (tls.localCertificateDer(self.connSsl())) |der| {
                 _ = &der;
                 defer {
-                _ = bun.default_allocator.free(der);
+                _ = bun.freeSensitive(bun.default_allocator, der);
                 }
                 return jsc.ArrayBuffer.createBuffer(global, der);
             }
@@ -2075,14 +2110,14 @@ pub fn getPeerCertificate(self: *QuicSession, global: *JSGlobalObject, frame: *C
                 if (tls.leafCertificateDer(ffi.lsquic_conn_get_server_cert_chain(c))) |der| {
                     _ = &der;
                     defer {
-                    _ = bun.default_allocator.free(der);
+                    _ = bun.freeSensitive(bun.default_allocator, der);
                     }
                     return jsc.ArrayBuffer.createBuffer(global, der);
                 }
                 if (tls.peerCertificateDer(self.connSsl())) |der| {
                     _ = &der;
                     defer {
-                    _ = bun.default_allocator.free(der);
+                    _ = bun.freeSensitive(bun.default_allocator, der);
                     }
                     return jsc.ArrayBuffer.createBuffer(global, der);
                 }
@@ -2111,7 +2146,7 @@ pub fn getEphemeralKey(self: *QuicSession, global: *JSGlobalObject, frame: *Call
             var obj = JSValue.createEmptyObject(global, 3);
             _ = &obj;
             _ = obj.put(global, "type", try bun.String.cloneUTF8(info.kind).toJS(global));
-            if ((if (@typeInfo(@TypeOf(info)) == .@"enum" or @typeInfo(@TypeOf(info)) == .@"union") @tagName(info) else info.name)) |name| {
+            if ((if (@typeInfo(@TypeOf(info)) == .@"enum" or @typeInfo(@TypeOf(info)) == .@"union") @tagName(info) else if (@typeInfo(@TypeOf(info)) == .pointer and @typeInfo(@TypeOf(info)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(info)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(info)).pointer.child) == .@"union")) @tagName(info.*) else info.name)) |name| {
                 _ = &name;
                 _ = obj.put(global, "name", try bun.String.cloneUTF8(name).toJS(global));
             }
@@ -2121,8 +2156,8 @@ pub fn getEphemeralKey(self: *QuicSession, global: *JSGlobalObject, frame: *Call
 
 pub fn connSsl(self: *const QuicSession) ?*ssl.SSL {
             const c = ((self.conn) orelse { return null; });
-            return (blk: {
-            break :blk @ptrCast(ffi.lsquic_conn_get_ssl(c));
+            return (blk_u_48: {
+            break :blk_u_48 @ptrCast(ffi.lsquic_conn_get_ssl(c));
 
 });
     }
@@ -2177,11 +2212,11 @@ pub fn transportParamsToJS(global: *JSGlobalObject, tp: *const ffi.NqTransportPa
 pub fn localTransportParams(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame) bun.JSError!JSValue {
             _ = &frame;
             const ep = ((self.endpoint_ptr) orelse { return JSValue.js_undefined; });
-            const tp = (if (self.is_server) (blk: {
-            break :blk (&ep.server_local_tp);
+            const tp = (if (self.is_server) (blk_u_49: {
+            break :blk_u_49 (&ep.server_local_tp);
 
-}) else (blk: {
-            break :blk (&ep.client_local_tp);
+}) else (blk_u_50: {
+            break :blk_u_50 (&ep.client_local_tp);
 
 }));
             return QuicSession.transportParamsToJS(global, tp);
@@ -2193,12 +2228,12 @@ pub fn remoteTransportParams(self: *QuicSession, global: *JSGlobalObject, frame:
                 _ = &c;
                 var tp = ffi.NqTransportParams{  };
                 _ = &tp;
-                if ((ffi.us_nq_conn_transport_params(c, 1, (blk: {
-                break :blk (&tp);
+                if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_51: {
+                break :blk_u_51 (&tp);
 
 })) == 1)) {
-                    return QuicSession.transportParamsToJS(global, (blk: {
-                    break :blk (&tp);
+                    return QuicSession.transportParamsToJS(global, (blk_u_52: {
+                    break :blk_u_52 (&tp);
 
 }));
                 }
@@ -2207,8 +2242,8 @@ pub fn remoteTransportParams(self: *QuicSession, global: *JSGlobalObject, frame:
                 _ = &snap;
                 if (snap.peer_transport_params) |tp| {
                     _ = &tp;
-                    return QuicSession.transportParamsToJS(global, (blk: {
-                    break :blk (&tp);
+                    return QuicSession.transportParamsToJS(global, (blk_u_53: {
+                    break :blk_u_53 (&tp);
 
 }));
                 }
@@ -2237,6 +2272,17 @@ pub const MappedConnStatus = struct {
     reason: ?[]u8,
 };
 
+const ByteList = std.array_list.Managed(u8);
+const U32List = std.array_list.Managed(u32);
+const U64List = std.array_list.Managed(u64);
+const EventList = std.array_list.Managed(SessionEvent);
+const AbortList = std.array_list.Managed(DeferredAbort);
+const DatagramList = std.array_list.Managed(DatagramItem);
+const TicketList = std.array_list.Managed(TicketItem);
+const OptStreamList = std.array_list.Managed(?*stream.QuicStream);
+const StreamList = std.array_list.Managed(*stream.QuicStream);
+const APPLICATION_DEFAULT: u8 = 1;
+const APPLICATION_HTTP3: u8 = 2;
 const jsc = bun.jsc;
 const ssl = bun.BoringSSL.c;
 const JSGlobalObject = jsc.JSGlobalObject;
@@ -2293,36 +2339,64 @@ pub const SOCKADDR_IN_LEN: usize = 16;
 pub const SOCKADDR_IN6_LEN: usize = 28;
 pub const SESSION_STATS_FIELDS: [35][]const u8 = .{ "CREATED_AT", "CLOSING_AT", "DESTROYED_AT", "HANDSHAKE_COMPLETED_AT", "HANDSHAKE_CONFIRMED_AT", "GRACEFUL_CLOSING_AT", "BYTES_RECEIVED", "BYTES_SENT", "BIDI_IN_STREAM_COUNT", "BIDI_OUT_STREAM_COUNT", "UNI_IN_STREAM_COUNT", "UNI_OUT_STREAM_COUNT", "KEY_UPDATE_COUNT", "LOSS_RETRANSMIT_COUNT", "MAX_BYTES_IN_FLIGHT", "BYTES_IN_FLIGHT", "BLOCK_COUNT", "CWND", "LATEST_RTT", "MIN_RTT", "RTTVAR", "SMOOTHED_RTT", "SSTHRESH", "DATAGRAMS_RECEIVED", "DATAGRAMS_SENT", "DATAGRAMS_ACKNOWLEDGED", "DATAGRAMS_LOST", "STREAMS_IDLE_TIMED_OUT", "PKT_SENT", "PKT_RECV", "PKT_LOST", "BYTES_RECV", "BYTES_LOST", "PING_RECV", "PKT_DISCARDED" };
 
+pub fn dupeBytes(bytes: []const u8) []u8 {
+        var list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(bytes);
+        return bun.handleOom(list.toOwnedSlice());
+}
+
+pub fn dupeBytesZ(bytes: []const u8) []u8 {
+        var list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, (bytes.len + 1)));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(bytes);
+        _ = list.appendAssumeCapacity(0);
+        return bun.handleOom(list.toOwnedSlice());
+}
+
+pub fn freeU32Slice(s: []u32) void {
+        var list = U32List.fromOwnedSlice(bun.default_allocator, s);
+        _ = &list;
+        _ = list.deinit();
+}
+
+pub fn cloneStreamList(items: []*stream.QuicStream) StreamList {
+        var list = bun.handleOom(StreamList.initCapacity(bun.default_allocator, items.len));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(items);
+        return list;
+}
+
 pub fn freeEventBytes(ev: SessionEvent) void {
         const alloc = bun.default_allocator;
         switch (ev) {
 .peer_close => |p| {
 if ((p.reason.len > 0)) {
-            _ = alloc.free(p.reason);
+            _ = bun.freeSensitive(alloc, p.reason);
         }
 },
 .stream_headers => |h| {
 if ((h.raw_bytes.len > 0)) {
-            _ = alloc.free(h.raw_bytes);
+            _ = bun.freeSensitive(alloc, h.raw_bytes);
         }
 },
 .new_token => |b| {
-_ = alloc.free(b);
+_ = bun.freeSensitive(alloc, b);
 },
 .keylog => |b| {
-_ = alloc.free(b);
+_ = bun.freeSensitive(alloc, b);
 },
 .session_resume => |b| {
-_ = alloc.free(b);
+_ = bun.freeSensitive(alloc, b);
 },
 .datagram => |d| {
-_ = alloc.free(d.payload);
+_ = bun.freeSensitive(alloc, d.payload);
 },
 .origin => |b| {
-_ = alloc.free(b);
+_ = bun.freeSensitive(alloc, b);
 },
 .version_negotiation => |v| {
-_ = alloc.free(v);
+_ = freeU32Slice(v);
 },
 else => {
 
@@ -2346,28 +2420,28 @@ pub fn mapConnStatus(status: c_int, msg: ?[]u8, handshake_reported: bool) Mapped
         if (((status == ffi.LSCONN_ST_TIMED_OUT) and (!handshake_reported))) {
             if (msg) |m| {
                 _ = &m;
-                _ = bun.default_allocator.free(m);
+                _ = bun.freeSensitive(bun.default_allocator, m);
             }
-            return MappedConnStatus{ .error_type = 0, .code = CRYPTO_ERROR_HANDSHAKE_FAILURE, .reason = (blk_catch_62: { break :blk_catch_62 ((bun.default_allocator.dupe(u8, "handshake timed out")) catch |__ce_62| { _ = &__ce_62; break :blk_catch_62 bun.outOfMemory(); }); }) };
+            return MappedConnStatus{ .error_type = 0, .code = CRYPTO_ERROR_HANDSHAKE_FAILURE, .reason = dupeBytes("handshake timed out") };
         }
         if ((status == ffi.LSCONN_ST_TIMED_OUT)) {
             if (msg) |m| {
                 _ = &m;
-                _ = bun.default_allocator.free(m);
+                _ = bun.freeSensitive(bun.default_allocator, m);
             }
             return MappedConnStatus{ .error_type = 3, .code = 0, .reason = null };
         }
         if ((status == ffi.LSCONN_ST_VERNEG_FAILURE)) {
             if (msg) |m| {
                 _ = &m;
-                _ = bun.default_allocator.free(m);
+                _ = bun.freeSensitive(bun.default_allocator, m);
             }
             return MappedConnStatus{ .error_type = 2, .code = 0, .reason = null };
         }
         if ((status == ffi.LSCONN_ST_HSK_FAILURE)) {
             if (msg) |m| {
                 _ = &m;
-                _ = bun.default_allocator.free(m);
+                _ = bun.freeSensitive(bun.default_allocator, m);
             }
             return MappedConnStatus{ .error_type = 0, .code = 0, .reason = null };
         }
@@ -2376,7 +2450,7 @@ pub fn mapConnStatus(status: c_int, msg: ?[]u8, handshake_reported: bool) Mapped
         }
         if (msg) |m| {
             _ = &m;
-            _ = bun.default_allocator.free(m);
+            _ = bun.freeSensitive(bun.default_allocator, m);
         }
         return MappedConnStatus{ .error_type = 0, .code = 0, .reason = null };
 }
@@ -2411,7 +2485,7 @@ pub fn onHskDone(ctx: ?*anyopaque, status: c_int) callconv(.c) void {
                 _ = &prev;
                 _ = (prev.*).__cp_deinit();
             }
-            sess.inner.self_close = CloseSpec{ .app = false, .code = CRYPTO_ERROR_BAD_CERTIFICATE, .reason = (blk_catch_63: { break :blk_catch_63 ((bun.default_allocator.dupe(u8, "peer certificate verification failed")) catch |__ce_63| { _ = &__ce_63; break :blk_catch_63 bun.outOfMemory(); }); }) };
+            sess.inner.self_close = CloseSpec{ .app = false, .code = CRYPTO_ERROR_BAD_CERTIFICATE, .reason = dupeBytes("peer certificate verification failed") };
             _ = ffi.lsquic_conn_abort_error(c, 0, @intCast(CRYPTO_ERROR_BAD_CERTIFICATE), "peer certificate verification failed");
         }
 }
@@ -2423,14 +2497,14 @@ pub fn onConnClosed(ctx: ?*anyopaque) callconv(.c) void {
             _ = &c;
             var buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
             _ = &buf;
-            const status = ffi.lsquic_conn_status(c, (blk: {
-            break :blk @as([*]u8, @ptrCast(@alignCast(&(buf))));
+            const status = ffi.lsquic_conn_status(c, (blk_u_54: {
+            break :blk_u_54 @as([*]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
-            const msg = (blk_catch_64: { break :blk_catch_64 ((bun.default_allocator.dupe(u8, std.mem.sliceTo((&buf), 0))) catch |__ce_64| { _ = &__ce_64; break :blk_catch_64 bun.outOfMemory(); }); });
+            const msg = dupeBytes(std.mem.sliceTo((&buf), 0));
             if (sess.inner.final_conn_msg) |old| {
                 _ = &old;
-                _ = bun.default_allocator.free(old);
+                _ = bun.freeSensitive(bun.default_allocator, old);
             }
             sess.inner.final_conn_status = status;
             sess.inner.final_conn_msg = msg;
@@ -2453,11 +2527,11 @@ pub fn onConncloseframe(ctx: ?*anyopaque, app_error: c_int, code: u64, reason_pt
         if (reason_ptr) |p| {
             _ = &p;
             if ((reason_len > 0)) {
-                const r_slice = (blk: {
-                break :blk @as([*]const u8, @ptrCast(@alignCast(p)))[0..@intCast(reason_len)];
+                const r_slice = (blk_u_55: {
+                break :blk_u_55 @as([*]const u8, @ptrCast(@alignCast(p)))[0..@intCast(reason_len)];
 
 });
-                reason = (blk_catch_65: { break :blk_catch_65 ((bun.default_allocator.dupe(u8, r_slice)) catch |__ce_65| { _ = &__ce_65; break :blk_catch_65 bun.outOfMemory(); }); });
+                reason = dupeBytes(r_slice);
             }
         }
         _ = sess.pushEvent(SessionEvent{ .peer_close = .{ .app_error = (app_error != 0), .code = code, .reason = reason } });
@@ -2468,10 +2542,10 @@ pub fn onNewToken(ctx: ?*anyopaque, token_ptr: ?[*]const u8, token_size: usize) 
         if (((token_ptr == null) or (token_size == 0))) {
             return;
         }
-        const copy = (blk_catch_66: { break :blk_catch_66 ((bun.default_allocator.dupe(u8, (blk: {
-        break :blk token_ptr.?[0..token_size];
+        const copy = dupeBytes((blk_u_56: {
+        break :blk_u_56 token_ptr.?[0..token_size];
 
-}))) catch |__ce_66| { _ = &__ce_66; break :blk_catch_66 bun.outOfMemory(); }); });
+}));
         _ = sess.pushEvent(SessionEvent{ .new_token = copy });
 }
 
@@ -2480,10 +2554,10 @@ pub fn onSessResume(ctx: ?*anyopaque, blob_ptr: ?[*]const u8, blob_size: usize) 
         if (((blob_ptr == null) or (blob_size == 0))) {
             return;
         }
-        const copy = (blk_catch_67: { break :blk_catch_67 ((bun.default_allocator.dupe(u8, (blk: {
-        break :blk blob_ptr.?[0..blob_size];
+        const copy = dupeBytes((blk_u_57: {
+        break :blk_u_57 blob_ptr.?[0..blob_size];
 
-}))) catch |__ce_67| { _ = &__ce_67; break :blk_catch_67 bun.outOfMemory(); }); });
+}));
         _ = sess.pushEvent(SessionEvent{ .session_resume = copy });
 }
 
@@ -2502,7 +2576,7 @@ pub fn onDgWrite(ctx: ?*anyopaque, buf: ?*anyopaque, buf_sz: usize) callconv(.c)
             const max: usize = (if (sess.state) |st| st.max_datagram_size else 0);
             if (((max == 0) or (front.payload.len > max))) {
                 const dropped = sess.inner.datagram_queue.orderedRemove(0);
-                _ = bun.default_allocator.free(dropped.payload);
+                _ = bun.freeSensitive(bun.default_allocator, dropped.payload);
                 _ = sess.pushEvent(SessionEvent{ .datagram_status = .{ .id = dropped.id, .sent = false } });
                 if (sess.conn) |c| {
                     _ = &c;
@@ -2513,10 +2587,10 @@ pub fn onDgWrite(ctx: ?*anyopaque, buf: ?*anyopaque, buf_sz: usize) callconv(.c)
         }
         const item = sess.inner.datagram_queue.orderedRemove(0);
         defer {
-        _ = bun.default_allocator.free(item.payload);
+        _ = bun.freeSensitive(bun.default_allocator, item.payload);
         }
-        const dst = (blk: {
-        break :blk @as([*]u8, @ptrCast(@alignCast(out_buf)))[0..item.payload.len];
+        const dst = (blk_u_58: {
+        break :blk_u_58 @as([*]u8, @ptrCast(@alignCast(out_buf)))[0..item.payload.len];
 
 });
         _ = @memcpy(dst, item.payload);
@@ -2540,7 +2614,7 @@ pub fn onDatagramStatus(ctx: ?*anyopaque, count: c_uint, acked: c_int) callconv(
 
 pub fn onEarlyDataFailed(ctx: ?*anyopaque) callconv(.c) void {
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
-        if (sess.inner.events.insert(bun.default_allocator, 0, SessionEvent.early_data_failed)) |_| {} else |__ce_68| { _ = &__ce_68; _ = bun.outOfMemory(); }
+        if (sess.inner.events.insert(bun.default_allocator, 0, SessionEvent.early_data_failed)) |_| {} else |__ce_52| { _ = &__ce_52; _ = bun.outOfMemory(); }
         _ = sess.scheduleProcess();
 }
 
@@ -2550,14 +2624,14 @@ pub fn onOrigin(ctx: ?*anyopaque, chunk: ?[*]const u8, len: usize, fin: c_int) c
             const room = (MAX_ORIGIN_BYTES -| sess.inner.origin_buf.items.len);
             const n = @min(len, room);
             if ((n > 0)) {
-                if (sess.inner.origin_buf.appendSlice(bun.default_allocator, (blk: {
-                break :blk chunk.?[0..n];
+                if (sess.inner.origin_buf.appendSlice((blk_u_59: {
+                break :blk_u_59 chunk.?[0..n];
 
-}))) |_| {} else |__ce_69| { _ = &__ce_69; _ = bun.outOfMemory(); }
+}))) |_| {} else |__ce_53| { _ = &__ce_53; _ = bun.outOfMemory(); }
             }
         }
         if ((fin != 0)) {
-            const payload = (blk_catch_70: { break :blk_catch_70 ((sess.inner.origin_buf.toOwnedSlice(bun.default_allocator)) catch |__ce_70| { _ = &__ce_70; break :blk_catch_70 bun.outOfMemory(); }); });
+            const payload = (blk_catch_54: { break :blk_catch_54 ((sess.inner.origin_buf.toOwnedSlice()) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
             _ = sess.pushEvent(SessionEvent{ .origin = payload });
         }
 }
@@ -2571,10 +2645,10 @@ pub fn onDatagram(ctx: ?*anyopaque, buf: ?*const anyopaque, sz: usize) callconv(
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
         const b = ((buf) orelse { return; });
         const n = sz;
-        const payload = (blk_catch_71: { break :blk_catch_71 ((bun.default_allocator.dupe(u8, (blk: {
-        break :blk @as([*]const u8, @ptrCast(@alignCast(b)))[0..n];
+        const payload = dupeBytes((blk_u_60: {
+        break :blk_u_60 @as([*]const u8, @ptrCast(@alignCast(b)))[0..n];
 
-}))) catch |__ce_71| { _ = &__ce_71; break :blk_catch_71 bun.outOfMemory(); }); });
+}));
         const early = (if (sess.conn) |c| (ffi.lsquic_conn_datagram_early(c) != 0) else false);
         _ = sess.pushEvent(SessionEvent{ .datagram = .{ .payload = payload, .early = early } });
 }

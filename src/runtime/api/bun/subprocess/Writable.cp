@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/subprocess/Writable.rs | Eco: bun-only
 pub union(enum) Writable {
     pipe: *jsc.WebCore.FileSink,
     fd: bun.FD,

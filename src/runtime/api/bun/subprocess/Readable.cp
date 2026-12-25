@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/subprocess/Readable.rs | Eco: bun-only
 struct DetachGuard<T> {
     ptr: *T!,
     ~init() {

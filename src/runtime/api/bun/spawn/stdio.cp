@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/spawn/stdio.rs | Eco: bun-only
 struct FormatterGuard {
     fmt: *jsc.ConsoleObject.Formatter!,
     ~init() { _.fmt.deinit(); }

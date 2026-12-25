@@ -1,9 +1,49 @@
+// Source: bun-v1.5.0 src/runtime/node/quic/session.rs | Eco: bun-only
 import bun from "bun";
 import * as ffi from "./ffi.cp";
 import * as tls from "./tls.cp";
 import * as stream from "./stream.cp";
 import * as endpoint from "./endpoint.cp";
 import * as quic from "./quic.cp";
+
+const ByteList = std.array_list.Managed(u8);
+const U32List = std.array_list.Managed(u32);
+const U64List = std.array_list.Managed(u64);
+const EventList = std.array_list.Managed(SessionEvent);
+const AbortList = std.array_list.Managed(DeferredAbort);
+const DatagramList = std.array_list.Managed(DatagramItem);
+const TicketList = std.array_list.Managed(TicketItem);
+const OptStreamList = std.array_list.Managed((*stream.QuicStream)?);
+const StreamList = std.array_list.Managed(*stream.QuicStream);
+
+fn dupeBytes(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn dupeBytesZ(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    list.appendAssumeCapacity(0);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn freeU32Slice(s: []u32) {
+    let list = U32List.fromOwnedSlice(bun.default_allocator, s);
+    list.deinit();
+}
+
+fn cloneStreamList(items: []*stream.QuicStream): StreamList {
+    let list = bun.handleOom(StreamList.initCapacity(bun.default_allocator, items.len));
+    list.appendSliceAssumeCapacity(items);
+    return list;
+}
+
+const APPLICATION_DEFAULT: u8 = 1;
+const APPLICATION_HTTP3: u8 = 2;
+pub enum DatagramStatus { sent, lost, acknowledged }
+pub enum Initiator { local, remote }
 
 const jsc = bun.jsc;
 const ssl = bun.BoringSSL.c;
@@ -193,11 +233,11 @@ pub struct HskSnapshot {
 
     ~init() {
         const alloc = bun.default_allocator;
-        if (v := _.sni) alloc.free(v);
-        if (v := _.cipher) alloc.free(v);
-        if (v := _.alpn) alloc.free(v);
-        if (v := _.peer_cert_der) alloc.free(v);
-        if (v := _.local_cert_der) alloc.free(v);
+        if (v := _.sni) bun.freeSensitive(alloc, v);
+        if (v := _.cipher) bun.freeSensitive(alloc, v);
+        if (v := _.alpn) bun.freeSensitive(alloc, v);
+        if (v := _.peer_cert_der) bun.freeSensitive(alloc, v);
+        if (v := _.local_cert_der) bun.freeSensitive(alloc, v);
     }
 }
 
@@ -217,7 +257,7 @@ pub struct CloseSpec {
 
     ~init() {
         if (_.reason.len > 0) {
-            bun.default_allocator.free(_.reason);
+            bun.freeSensitive(bun.default_allocator, _.reason);
             _.reason = "";
         }
     }
@@ -322,22 +362,22 @@ pub union(SessionEventTag) SessionEvent {
 
 pub struct SessionInner {
     endpoint_js: jsc.Strong.Optional = .empty,
-    events: std.ArrayListUnmanaged(SessionEvent) = .{},
-    origin_buf: std.ArrayListUnmanaged(u8) = .{},
-    deferred_aborts: std.ArrayListUnmanaged(DeferredAbort) = .{},
+    events: EventList = EventList.init(bun.default_allocator),
+    origin_buf: ByteList = ByteList.init(bun.default_allocator),
+    deferred_aborts: AbortList = AbortList.init(bun.default_allocator),
     pending_graceful: CloseSpec? = null,
     peer_close: CloseSpec? = null,
     self_close: CloseSpec? = null,
     deferred_close: CloseSpec? = null,
-    datagram_queue: std.ArrayListUnmanaged(DatagramItem) = .{},
-    inflight_datagrams: std.ArrayListUnmanaged(u64) = .{},
-    pending_tickets: std.ArrayListUnmanaged(TicketItem) = .{},
+    datagram_queue: DatagramList = DatagramList.init(bun.default_allocator),
+    inflight_datagrams: U64List = U64List.init(bun.default_allocator),
+    pending_tickets: TicketList = TicketList.init(bun.default_allocator),
     final_conn_status: c_int = 0,
     final_conn_msg: ([]u8)? = null,
     has_final_conn_status: bool = false,
-    pending_local_bidi: std.ArrayListUnmanaged((*stream.QuicStream)?) = .{},
-    pending_local_uni: std.ArrayListUnmanaged((*stream.QuicStream)?) = .{},
-    streams: std.ArrayListUnmanaged(*stream.QuicStream) = .{},
+    pending_local_bidi: OptStreamList = OptStreamList.init(bun.default_allocator),
+    pending_local_uni: OptStreamList = OptStreamList.init(bun.default_allocator),
+    streams: StreamList = StreamList.init(bun.default_allocator),
     hsk_snapshot: HskSnapshot? = null,
     application_options_js: jsc.Strong.Optional = .empty,
     this_value: jsc.JSRef = .empty(),
@@ -347,22 +387,22 @@ pub struct SessionInner {
         _.endpoint_js.deinit();
         _.application_options_js.deinit();
         for (ev of _.events.items) freeEventBytes(ev);
-        _.events.deinit(alloc);
-        _.origin_buf.deinit(alloc);
-        _.deferred_aborts.deinit(alloc);
+        _.events.deinit();
+        _.origin_buf.deinit();
+        _.deferred_aborts.deinit();
         if (pg := _.pending_graceful) pg.~init();
         if (pc := _.peer_close) pc.~init();
         if (sc := _.self_close) sc.~init();
         if (dc := _.deferred_close) dc.~init();
-        for (d of _.datagram_queue.items) alloc.free(d.payload);
-        _.datagram_queue.deinit(alloc);
-        _.inflight_datagrams.deinit(alloc);
-        for (t of _.pending_tickets.items) alloc.free(t.blob);
-        _.pending_tickets.deinit(alloc);
-        if (m := _.final_conn_msg) alloc.free(m);
-        _.pending_local_bidi.deinit(alloc);
-        _.pending_local_uni.deinit(alloc);
-        _.streams.deinit(alloc);
+        for (d of _.datagram_queue.items) bun.freeSensitive(alloc, d.payload);
+        _.datagram_queue.deinit();
+        _.inflight_datagrams.deinit();
+        for (t of _.pending_tickets.items) bun.freeSensitive(alloc, t.blob);
+        _.pending_tickets.deinit();
+        if (m := _.final_conn_msg) bun.freeSensitive(alloc, m);
+        _.pending_local_bidi.deinit();
+        _.pending_local_uni.deinit();
+        _.streams.deinit();
         if (hs := _.hsk_snapshot) hs.~init();
     }
 }
@@ -370,14 +410,14 @@ pub struct SessionInner {
 fn freeEventBytes(ev: SessionEvent) {
     const alloc = bun.default_allocator;
     switch (ev) {
-        .peer_close p => { if (p.reason.len > 0) alloc.free(p.reason); },
-        .stream_headers h => { if (h.raw_bytes.len > 0) alloc.free(h.raw_bytes); },
-        .new_token b => alloc.free(b),
-        .keylog b => alloc.free(b),
-        .session_resume b => alloc.free(b),
-        .datagram d => alloc.free(d.payload),
-        .origin b => alloc.free(b),
-        .version_negotiation v => alloc.free(v),
+        .peer_close p => { if (p.reason.len > 0) bun.freeSensitive(alloc, p.reason); },
+        .stream_headers h => { if (h.raw_bytes.len > 0) bun.freeSensitive(alloc, h.raw_bytes); },
+        .new_token b => bun.freeSensitive(alloc, b),
+        .keylog b => bun.freeSensitive(alloc, b),
+        .session_resume b => bun.freeSensitive(alloc, b),
+        .datagram d => bun.freeSensitive(alloc, d.payload),
+        .origin b => bun.freeSensitive(alloc, b),
+        .version_negotiation v => freeU32Slice(v),
         else => {},
     }
 }
@@ -556,7 +596,7 @@ pub @c struct QuicSession {
     }
 
     pub fn pushEvent(*_, ev: SessionEvent) {
-        _.inner.events.append(bun.default_allocator, ev) catch bun.outOfMemory();
+        _.inner.events.append(ev) catch bun.outOfMemory();
     }
 
     pub fn noteHandshakeOk(*_, c: *ffi.lsquic_conn) {
@@ -638,7 +678,7 @@ pub @c struct QuicSession {
                 return;
             }
         }
-        _.inner.deferred_aborts.append(bun.default_allocator, DeferredAbort{
+        _.inner.deferred_aborts.append(DeferredAbort{
             .ls = ls,
             .has_reset = has_reset,
             .reset_code = reset_code,
@@ -745,7 +785,7 @@ pub @c struct QuicSession {
             ffi.lsquic_stream_shutdown_internal(s);
             return null;
         };
-        _.inner.streams.append(bun.default_allocator, qs) catch bun.outOfMemory();
+        _.inner.streams.append(qs) catch bun.outOfMemory();
         _.bumpStreamStat(ffi.lsquic_stream_id(s), false);
         _.pushStreamReady(key, true);
         return unsafe { qs as *!? };
@@ -777,7 +817,7 @@ pub @c struct QuicSession {
             const front = _.inner.pending_tickets.items[0];
             if (front.at > now) break;
             const item = _.inner.pending_tickets.orderedRemove(0);
-            defer bun.default_allocator.free(item.blob);
+            defer bun.freeSensitive(bun.default_allocator, item.blob);
             if (!_.hasListener(LISTENER_FLAG_SESSION_TICKET)) continue;
             const buf = jsc.ArrayBuffer.createBuffer(global, item.blob) catch |e| {
                 global.reportUncaughtExceptionFromError(e);
@@ -905,7 +945,7 @@ pub @c struct QuicSession {
                 }
             },
             .new_token tok => {
-                defer bun.default_allocator.free(tok);
+                defer bun.freeSensitive(bun.default_allocator, tok);
                 if (!_.hasListener(LISTENER_FLAG_NEW_TOKEN) || _.new_token_reported) return;
                 _.new_token_reported = true;
                 const buf = jsc.ArrayBuffer.createBuffer(global, tok) catch |e| {
@@ -918,7 +958,7 @@ pub @c struct QuicSession {
                 }
             },
             .keylog line => {
-                defer bun.default_allocator.free(line);
+                defer bun.freeSensitive(bun.default_allocator, line);
                 const s = bun.String.cloneUTF8(line).toJS(global) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
                     return;
@@ -930,11 +970,11 @@ pub @c struct QuicSession {
             },
             .session_resume blob => {
                 if (!_.hasListener(LISTENER_FLAG_SESSION_TICKET)) {
-                    bun.default_allocator.free(blob);
+                    bun.freeSensitive(bun.default_allocator, blob);
                     return;
                 }
                 if (_.ticket_delivered) {
-                    _.inner.pending_tickets.append(bun.default_allocator, TicketItem{
+                    _.inner.pending_tickets.append(TicketItem{
                         .at = quic.nowNs() + TICKET_DELIVERY_DELAY_NS,
                         .blob = blob,
                     }) catch bun.outOfMemory();
@@ -942,7 +982,7 @@ pub @c struct QuicSession {
                     return;
                 }
                 _.ticket_delivered = true;
-                defer bun.default_allocator.free(blob);
+                defer bun.freeSensitive(bun.default_allocator, blob);
                 const buf = jsc.ArrayBuffer.createBuffer(global, blob) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
                     return;
@@ -994,7 +1034,7 @@ pub @c struct QuicSession {
                 }
             },
             .stream_headers sh => {
-                defer bun.default_allocator.free(sh.raw_bytes);
+                defer bun.freeSensitive(bun.default_allocator, sh.raw_bytes);
                 const qs = _.liveStream(sh.key) ?? return;
                 if (!qs.wantsHeaders() || qs.isAnnounceSuppressed()) return;
                 let arr = JSValue.createEmptyArray(global, 0) catch |e| {
@@ -1046,7 +1086,7 @@ pub @c struct QuicSession {
                 }
             },
             .datagram dg => {
-                defer bun.default_allocator.free(dg.payload);
+                defer bun.freeSensitive(bun.default_allocator, dg.payload);
                 _.addStat(IDX_STATS_SESSION_DATAGRAMS_RECEIVED, 1);
                 if (!_.hasListener(LISTENER_FLAG_DATAGRAM) || _.peer_cert_rejected) return;
                 const buf = jsc.ArrayBuffer.createBuffer(global, dg.payload) catch |e| {
@@ -1060,7 +1100,7 @@ pub @c struct QuicSession {
             },
             .datagram_status ds => {
                 if (ds.sent) {
-                    _.inner.inflight_datagrams.append(bun.default_allocator, ds.id) catch bun.outOfMemory();
+                    _.inner.inflight_datagrams.append(ds.id) catch bun.outOfMemory();
                     _.addStat(IDX_STATS_SESSION_DATAGRAMS_SENT, 1);
                     return;
                 }
@@ -1077,14 +1117,12 @@ pub @c struct QuicSession {
             },
             .early_data_failed => {
                 const code: u64 = if (st := _.state) (if (st.internal_error_code != 0) st.internal_error_code else 1) else 1;
-                let keys = bun.default_allocator.alloc(u64, _.inner.streams.items.len) catch bun.outOfMemory();
-                defer bun.default_allocator.free(keys);
-                let k_idx: usize = 0;
+                let keys = bun.handleOom(U64List.initCapacity(bun.default_allocator, _.inner.streams.items.len));
+                defer keys.deinit();
                 for (s of _.inner.streams.items) {
-                    keys[k_idx] = s.key;
-                    k_idx += 1;
+                    keys.appendAssumeCapacity(s.key);
                 }
-                for (k of keys) {
+                for (k of keys.items) {
                     if (qs := _.liveStream(k)) qs.cancelEarlyRejected(code);
                 }
             },
@@ -1112,7 +1150,7 @@ pub @c struct QuicSession {
                 }
             },
             .version_negotiation server_versions => {
-                defer bun.default_allocator.free(server_versions);
+                defer freeU32Slice(server_versions);
                 if (!_.has_verneg) return;
                 let req_arr = JSValue.createEmptyArray(global, server_versions.len) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
@@ -1138,7 +1176,7 @@ pub @c struct QuicSession {
                 }
             },
             .origin payload => {
-                defer bun.default_allocator.free(payload);
+                defer bun.freeSensitive(bun.default_allocator, payload);
                 if (!_.hasListener(LISTENER_FLAG_ORIGIN)) return;
                 let arr = JSValue.createEmptyArray(global, 0) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
@@ -1219,11 +1257,11 @@ pub @c struct QuicSession {
             }
             const ssl_ptr = _.connSsl();
             if (alpn_b := tls.negotiatedAlpn(ssl_ptr)) {
-                defer bun.default_allocator.free(alpn_b);
+                defer bun.freeSensitive(bun.default_allocator, alpn_b);
                 alpn = bun.String.cloneUTF8(alpn_b).toJS(global) catch JSValue.js_undefined;
             } else if (ep := _.endpoint_ptr) {
                 if (cfg_alpn := ep.configuredAlpn(_.is_server)) {
-                    defer bun.default_allocator.free(cfg_alpn);
+                    defer bun.freeSensitive(bun.default_allocator, cfg_alpn);
                     alpn = bun.String.cloneUTF8(cfg_alpn).toJS(global) catch JSValue.js_undefined;
                 }
             }
@@ -1231,7 +1269,7 @@ pub @c struct QuicSession {
             early_attempted = ed.attempted;
             early_accepted = ed.accepted;
             if (p := tls.peerCertificateDer(ssl_ptr)) {
-                bun.default_allocator.free(p);
+                bun.freeSensitive(bun.default_allocator, p);
                 have_peer_cert = true;
             }
             if (val := tls.validationError(ssl_ptr)) {
@@ -1297,7 +1335,7 @@ pub @c struct QuicSession {
                 "\x1e{{\"qlog_version\":\"0.3\",\"qlog_format\":\"JSON-SEQ\",\"title\":\"bun node:quic\"}}\n\x1e{{\"time\":{d},\"name\":\"connectivity:connection_started\",\"data\":{{}}}}\n",
                 .{t},
             ) catch bun.outOfMemory();
-            defer bun.default_allocator.free(chunk);
+            defer bun.freeSensitive(bun.default_allocator, chunk);
             _.emitQlog(global, chunk, false);
         }
 
@@ -1316,7 +1354,7 @@ pub @c struct QuicSession {
                 _.inner.self_close = CloseSpec{
                     .app = false,
                     .code = CRYPTO_ERROR_CERTIFICATE_REQUIRED,
-                    .reason = bun.default_allocator.dupe(u8, "peer did not provide a certificate") catch bun.outOfMemory(),
+                    .reason = dupeBytes("peer did not provide a certificate"),
                 };
                 if (c := _.conn) {
                     ffi.lsquic_conn_abort_error(
@@ -1344,11 +1382,11 @@ pub @c struct QuicSession {
         const c = conn_opt ?? _.conn ?? return;
         const ssl_ptr = _.connSsl();
         const sni: ([]u8)? = if (p := ffi.lsquic_conn_get_sni(c))
-            (bun.default_allocator.dupe(u8, std.mem.span(p)) catch bun.outOfMemory())
+            dupeBytes(std.mem.span(p))
         else
             null;
         const cipher: ([]u8)? = if (p := ffi.lsquic_conn_crypto_cipher(c))
-            (bun.default_allocator.dupe(u8, std.mem.span(p)) catch bun.outOfMemory())
+            dupeBytes(std.mem.span(p))
         else
             null;
         let alpn = tls.negotiatedAlpn(ssl_ptr);
@@ -1420,7 +1458,7 @@ pub @c struct QuicSession {
             let buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
             const status = ffi.lsquic_conn_status(_.conn.?, unsafe { &buf as [*]u8 }, buf.len);
             const msg_slice = std.mem.sliceTo(&buf, 0);
-            const msg = bun.default_allocator.dupe(u8, msg_slice) catch bun.outOfMemory();
+            const msg = dupeBytes(msg_slice);
             const mapped = mapConnStatus(status, msg, _.handshake_reported);
             error_type = mapped.error_type;
             code = mapped.code;
@@ -1433,7 +1471,7 @@ pub @c struct QuicSession {
             if (r.len > 0) {
                 reason_js = bun.String.cloneUTF8(r).toJS(global) catch JSValue.js_undefined;
             }
-            bun.default_allocator.free(r);
+            bun.freeSensitive(bun.default_allocator, r);
         }
         if (ep := _.endpoint_ptr) {
             ep.unregisterSession(_);
@@ -1462,9 +1500,9 @@ pub @c struct QuicSession {
             ep.unregisterSession(_);
         }
         _.endpoint_ptr = null;
-        const streams_copy = bun.default_allocator.dupe(*stream.QuicStream, _.inner.streams.items) catch bun.outOfMemory();
-        defer bun.default_allocator.free(streams_copy);
-        for (qs of streams_copy) {
+        let streams_copy = cloneStreamList(_.inner.streams.items);
+        defer streams_copy.deinit();
+        for (qs of streams_copy.items) {
             qs.teardown(global);
         }
         _.inner.streams.clearRetainingCapacity();
@@ -1510,7 +1548,7 @@ pub @c struct QuicSession {
                     defer s.deref();
                     const utf8 = s.toUTF8(bun.default_allocator);
                     defer utf8.deinit();
-                    reason = bun.default_allocator.dupe(u8, utf8.slice()) catch bun.outOfMemory();
+                    reason = dupeBytes(utf8.slice());
                 }
             }
         }
@@ -1519,7 +1557,7 @@ pub @c struct QuicSession {
             _.inner.self_close = CloseSpec{
                 .app = app,
                 .code = code,
-                .reason = bun.default_allocator.dupe(u8, reason) catch bun.outOfMemory(),
+                .reason = dupeBytes(reason),
             };
         }
         return CloseSpec{ .app = app, .code = code, .reason = reason };
@@ -1537,7 +1575,7 @@ pub @c struct QuicSession {
             _.inner.deferred_close = CloseSpec{ .app = app, .code = code, .reason = reason };
         } else {
             _.applyClose(app, code, reason);
-            if (reason.len > 0) bun.default_allocator.free(reason);
+            if (reason.len > 0) bun.freeSensitive(bun.default_allocator, reason);
         }
     }
 
@@ -1558,10 +1596,9 @@ pub @c struct QuicSession {
     fn applyClose(*_, app: bool, code: u64, reason: []const u8) {
         const c = _.conn ?? return;
         if (app || code != 0 || reason.len > 0) {
-            const nul_reason = bun.default_allocator.allocSentinel(u8, reason.len, 0) catch bun.outOfMemory();
-            defer bun.default_allocator.free(nul_reason);
-            @memcpy(nul_reason, reason);
-            const r_ptr: [*:0]const u8 = if (reason.len > 0) nul_reason.ptr else "close";
+            const nul_reason = dupeBytesZ(reason);
+            defer bun.freeSensitive(bun.default_allocator, nul_reason);
+            const r_ptr: [*:0]const u8 = if (reason.len > 0) unsafe { nul_reason.ptr as [*:0]const u8 } else "close";
             ffi.lsquic_conn_abort_error(c, if (app) 1 else 0, @intCast(@min(code, std.math.maxInt(u32))), r_ptr);
         } else {
             ffi.lsquic_conn_close(c);
@@ -1599,7 +1636,7 @@ pub @c struct QuicSession {
             const code = dc.code;
             _.inner.deferred_close = null;
             _.applyClose(app, code, reason);
-            if (reason.len > 0) bun.default_allocator.free(reason);
+            if (reason.len > 0) bun.freeSensitive(bun.default_allocator, reason);
             _.scheduleProcess();
         }
     }
@@ -1618,7 +1655,7 @@ pub @c struct QuicSession {
                     _.inner.pending_graceful = CloseSpec{ .app = app, .code = code, .reason = reason };
                     _.close_when_bound = true;
                 } else {
-                    if (reason.len > 0) bun.default_allocator.free(reason);
+                    if (reason.len > 0) bun.freeSensitive(bun.default_allocator, reason);
                     _.reportClose(global);
                 }
             } else {
@@ -1676,16 +1713,16 @@ pub @c struct QuicSession {
         const key = _.allocStreamKey();
         const qs = stream.QuicStream.create(global, _.vtable, _, key, frame.this(), null)?;
         if (uni) {
-            _.inner.pending_local_uni.append(bun.default_allocator, qs) catch bun.outOfMemory();
+            _.inner.pending_local_uni.append(qs) catch bun.outOfMemory();
         } else {
-            _.inner.pending_local_bidi.append(bun.default_allocator, qs) catch bun.outOfMemory();
+            _.inner.pending_local_bidi.append(qs) catch bun.outOfMemory();
         }
-        _.inner.streams.append(bun.default_allocator, qs) catch bun.outOfMemory();
+        _.inner.streams.append(qs) catch bun.outOfMemory();
         _.bumpStreamStat(if (uni) STREAM_ID_UNI_BIT else 0, true);
 
         if (ab := body.asArrayBuffer(global)) {
             qs.inner.outbound_started = true;
-            qs.inner.outbound_data.appendSlice(bun.default_allocator, ab.byteSlice()) catch bun.outOfMemory();
+            qs.inner.outbound_data.appendSlice(ab.byteSlice()) catch bun.outOfMemory();
             qs.inner.outbound_fin_pending = true;
             if (st := qs.state) st.has_outbound = 1;
         }
@@ -1727,12 +1764,12 @@ pub @c struct QuicSession {
                 return JSValue.fromUInt64NoTruncate(global, id);
             } else if (_.inner.datagram_queue.items.len > 0) {
                 const dropped = _.inner.datagram_queue.orderedRemove(0);
-                bun.default_allocator.free(dropped.payload);
+                bun.freeSensitive(bun.default_allocator, dropped.payload);
                 _.pushEvent(SessionEvent{ .datagram_status = .{ .id = dropped.id, .sent = false } });
             }
         }
-        const copy = bun.default_allocator.dupe(u8, bytes) catch bun.outOfMemory();
-        _.inner.datagram_queue.append(bun.default_allocator, DatagramItem{ .id = id, .payload = copy }) catch bun.outOfMemory();
+        const copy = dupeBytes(bytes);
+        _.inner.datagram_queue.append(DatagramItem{ .id = id, .payload = copy }) catch bun.outOfMemory();
         if (st := _.state) st.last_datagram_id = id;
         if (c := _.conn) * = ffi.lsquic_conn_want_datagram_write(c, 1);
         _.scheduleProcess();
@@ -1749,7 +1786,7 @@ pub @c struct QuicSession {
     pub fn getCertificate(*_, global: *JSGlobalObject, frame: *CallFrame): bun.JSError!JSValue {
         * = frame;
         if (der := tls.localCertificateDer(_.connSsl())) {
-            defer bun.default_allocator.free(der);
+            defer bun.freeSensitive(bun.default_allocator, der);
             return jsc.ArrayBuffer.createBuffer(global, der);
         }
         if (snap := _.inner.hsk_snapshot) {
@@ -1764,11 +1801,11 @@ pub @c struct QuicSession {
         * = frame;
         if (c := _.conn) {
             if (der := tls.leafCertificateDer(ffi.lsquic_conn_get_server_cert_chain(c))) {
-                defer bun.default_allocator.free(der);
+                defer bun.freeSensitive(bun.default_allocator, der);
                 return jsc.ArrayBuffer.createBuffer(global, der);
             }
             if (der := tls.peerCertificateDer(_.connSsl())) {
-                defer bun.default_allocator.free(der);
+                defer bun.freeSensitive(bun.default_allocator, der);
                 return jsc.ArrayBuffer.createBuffer(global, der);
             }
         }
@@ -1895,29 +1932,29 @@ struct MappedConnStatus {
 
 fn mapConnStatus(status: c_int, msg: ([]u8)?, handshake_reported: bool): MappedConnStatus {
     if (status == ffi.LSCONN_ST_TIMED_OUT && !handshake_reported) {
-        if (m := msg) bun.default_allocator.free(m);
+        if (m := msg) bun.freeSensitive(bun.default_allocator, m);
         return MappedConnStatus{
             .error_type = 0,
             .code = CRYPTO_ERROR_HANDSHAKE_FAILURE,
-            .reason = bun.default_allocator.dupe(u8, "handshake timed out") catch bun.outOfMemory(),
+            .reason = dupeBytes("handshake timed out"),
         };
     }
     if (status == ffi.LSCONN_ST_TIMED_OUT) {
-        if (m := msg) bun.default_allocator.free(m);
+        if (m := msg) bun.freeSensitive(bun.default_allocator, m);
         return MappedConnStatus{ .error_type = 3, .code = 0, .reason = null };
     }
     if (status == ffi.LSCONN_ST_VERNEG_FAILURE) {
-        if (m := msg) bun.default_allocator.free(m);
+        if (m := msg) bun.freeSensitive(bun.default_allocator, m);
         return MappedConnStatus{ .error_type = 2, .code = 0, .reason = null };
     }
     if (status == ffi.LSCONN_ST_HSK_FAILURE) {
-        if (m := msg) bun.default_allocator.free(m);
+        if (m := msg) bun.freeSensitive(bun.default_allocator, m);
         return MappedConnStatus{ .error_type = 0, .code = 0, .reason = null };
     }
     if (status == ffi.LSCONN_ST_RESET || status == ffi.LSCONN_ST_ERROR) {
         return MappedConnStatus{ .error_type = 0, .code = 1, .reason = msg };
     }
-    if (m := msg) bun.default_allocator.free(m);
+    if (m := msg) bun.freeSensitive(bun.default_allocator, m);
     return MappedConnStatus{ .error_type = 0, .code = 0, .reason = null };
 }
 
@@ -1951,7 +1988,7 @@ pub fn onHskDone(ctx: *!?, status: c_int) callconv(.c) {
         sess.inner.self_close = CloseSpec{
             .app = false,
             .code = CRYPTO_ERROR_BAD_CERTIFICATE,
-            .reason = bun.default_allocator.dupe(u8, "peer certificate verification failed") catch bun.outOfMemory(),
+            .reason = dupeBytes("peer certificate verification failed"),
         };
         ffi.lsquic_conn_abort_error(
             c,
@@ -1968,8 +2005,8 @@ pub fn onConnClosed(ctx: *!?) callconv(.c) {
     if (c := sess.conn) {
         let buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
         const status = ffi.lsquic_conn_status(c, unsafe { &buf as [*]u8 }, buf.len);
-        const msg = bun.default_allocator.dupe(u8, std.mem.sliceTo(&buf, 0)) catch bun.outOfMemory();
-        if (old := sess.inner.final_conn_msg) bun.default_allocator.free(old);
+        const msg = dupeBytes(std.mem.sliceTo(&buf, 0));
+        if (old := sess.inner.final_conn_msg) bun.freeSensitive(bun.default_allocator, old);
         sess.inner.final_conn_status = status;
         sess.inner.final_conn_msg = msg;
         sess.inner.has_final_conn_status = true;
@@ -1990,7 +2027,7 @@ pub fn onConncloseframe(ctx: *!?, app_error: c_int, code: u64, reason_ptr: [*:0]
     if (p := reason_ptr) {
         if (reason_len > 0) {
             const r_slice = unsafe { (p as [*]const u8)[0..@intCast(reason_len)] };
-            reason = bun.default_allocator.dupe(u8, r_slice) catch bun.outOfMemory();
+            reason = dupeBytes(r_slice);
         }
     }
     sess.pushEvent(SessionEvent{ .peer_close = .{ .app_error = app_error != 0, .code = code, .reason = reason } });
@@ -1999,14 +2036,14 @@ pub fn onConncloseframe(ctx: *!?, app_error: c_int, code: u64, reason_ptr: [*:0]
 pub fn onNewToken(ctx: *!?, token_ptr: [*]const u8?, token_size: usize) callconv(.c) {
     const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
     if (token_ptr == null || token_size == 0) return;
-    const copy = bun.default_allocator.dupe(u8, unsafe { token_ptr.?[0..token_size] }) catch bun.outOfMemory();
+    const copy = dupeBytes(unsafe { token_ptr.?[0..token_size] });
     sess.pushEvent(SessionEvent{ .new_token = copy });
 }
 
 pub fn onSessResume(ctx: *!?, blob_ptr: [*]const u8?, blob_size: usize) callconv(.c) {
     const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
     if (blob_ptr == null || blob_size == 0) return;
-    const copy = bun.default_allocator.dupe(u8, unsafe { blob_ptr.?[0..blob_size] }) catch bun.outOfMemory();
+    const copy = dupeBytes(unsafe { blob_ptr.?[0..blob_size] });
     sess.pushEvent(SessionEvent{ .session_resume = copy });
 }
 
@@ -2022,7 +2059,7 @@ pub fn onDgWrite(ctx: *!?, buf: *!?, buf_sz: usize) callconv(.c): isize {
         const max: usize = if (st := sess.state) st.max_datagram_size else 0;
         if (max == 0 || front.payload.len > max) {
             const dropped = sess.inner.datagram_queue.orderedRemove(0);
-            bun.default_allocator.free(dropped.payload);
+            bun.freeSensitive(bun.default_allocator, dropped.payload);
             sess.pushEvent(SessionEvent{ .datagram_status = .{ .id = dropped.id, .sent = false } });
             if (c := sess.conn) {
                 * = ffi.lsquic_conn_want_datagram_write(c, if (sess.inner.datagram_queue.items.len > 0) 1 else 0);
@@ -2031,7 +2068,7 @@ pub fn onDgWrite(ctx: *!?, buf: *!?, buf_sz: usize) callconv(.c): isize {
         return -1;
     }
     const item = sess.inner.datagram_queue.orderedRemove(0);
-    defer bun.default_allocator.free(item.payload);
+    defer bun.freeSensitive(bun.default_allocator, item.payload);
     const dst = unsafe { (out_buf as [*]u8)[0..item.payload.len] };
     @memcpy(dst, item.payload);
     sess.pushEvent(SessionEvent{ .datagram_status = .{ .id = item.id, .sent = true } });
@@ -2059,11 +2096,11 @@ pub fn onOrigin(ctx: *!?, chunk: [*]const u8?, len: usize, fin: c_int) callconv(
         const room = MAX_ORIGIN_BYTES -| sess.inner.origin_buf.items.len;
         const n = @min(len, room);
         if (n > 0) {
-            sess.inner.origin_buf.appendSlice(bun.default_allocator, unsafe { chunk.?[0..n] }) catch bun.outOfMemory();
+            sess.inner.origin_buf.appendSlice(unsafe { chunk.?[0..n] }) catch bun.outOfMemory();
         }
     }
     if (fin != 0) {
-        const payload = sess.inner.origin_buf.toOwnedSlice(bun.default_allocator) catch bun.outOfMemory();
+        const payload = sess.inner.origin_buf.toOwnedSlice() catch bun.outOfMemory();
         sess.pushEvent(SessionEvent{ .origin = payload });
     }
 }
@@ -2092,7 +2129,7 @@ pub fn onDatagram(ctx: *!?, buf: *const !?, sz: usize) callconv(.c) {
     const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
     const b = buf ?? return;
     const n = sz;
-    const payload = bun.default_allocator.dupe(u8, unsafe { (b as [*]const u8)[0..n] }) catch bun.outOfMemory();
+    const payload = dupeBytes(unsafe { (b as [*]const u8)[0..n] });
     const early = if (c := sess.conn) ffi.lsquic_conn_datagram_early(c) != 0 else false;
     sess.pushEvent(SessionEvent{ .datagram = .{ .payload = payload, .early = early } });
 }

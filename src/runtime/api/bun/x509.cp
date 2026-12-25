@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/x509.rs | Eco: bun-only
 import bun from "bun";
 
 const BoringSSL = bun.BoringSSL.c;

@@ -3568,3 +3568,6 @@
 ## [2026-12-26] Phase 2 Batch 141（10 个 `src/runtime/api/` 核心大模块修改文件 `M`，1.065x，`--strict-raii` 全绿，累计 **1,412 文件**！）
 - 增量同步 `src/runtime/api/{JSBundler,cron,html_rewriter,bun/{SSLContextCache,SecureContext,Terminal,h2/{connection,stream},h2_frame_parser,js_bun_spawn_bindings}}.{cp,zig}`（`standalone` ×2 + `bun-only` ×8），RS 16,336 → CP 17,395。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **95.3% (651/683)**！
+## [2026-12-26] Phase 2 Batch 142（`src/runtime/api/` 32/32 闭合 + `path`/`path_watcher`/`quic/{endpoint,session}`，1.206x，`--strict-raii` 全绿，累计 **1,422 文件**！）
+- 增量同步 `src/runtime/{api/bun/{spawn/stdio,subprocess,subprocess/{Readable,SubprocessPipeReader,Writable},x509},node/{path,path_watcher,quic/{endpoint,session}}}.{cp,zig}`（`decouple` ×1 + `bun-only` ×9），RS 8,671 → CP 10,455。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，`src/runtime/api/` 32/32 闭合！

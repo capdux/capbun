@@ -2730,3 +2730,13 @@
 | `src/runtime/api/bun/h2/stream.cp` | `src/runtime/api/bun/h2/stream.rs` | 1.5.0-B141 | 修改 | 0.315x | standalone (HTTP/2 流类型) |
 | `src/runtime/api/bun/h2_frame_parser.cp` | `src/runtime/api/bun/h2_frame_parser.rs` | 1.5.0-B141 | 修改 | 1.298x | standalone (HTTP/2 帧解析器) |
 | `src/runtime/api/bun/js_bun_spawn_bindings.cp` | `src/runtime/api/bun/js_bun_spawn_bindings.rs` | 1.5.0-B141 | 修改 | 0.746x | bun-only (Bun.spawn 绑定) |
+| `src/runtime/api/bun/spawn/stdio.cp` | `src/runtime/api/bun/spawn/stdio.rs` | 1.5.0-B142 | 修改 | 0.842x | bun-only (子进程 stdio 配置) |
+| `src/runtime/api/bun/subprocess.cp` | `src/runtime/api/bun/subprocess.rs` | 1.5.0-B142 | 修改 | 0.937x | bun-only (Bun.Subprocess) |
+| `src/runtime/api/bun/subprocess/Readable.cp` | `src/runtime/api/bun/subprocess/Readable.rs` | 1.5.0-B142 | 修改 | 1.295x | bun-only (子进程可读流) |
+| `src/runtime/api/bun/subprocess/SubprocessPipeReader.cp` | `src/runtime/api/bun/subprocess/SubprocessPipeReader.rs` | 1.5.0-B142 | 修改 | 1.640x | bun-only (子进程管道读器) |
+| `src/runtime/api/bun/subprocess/Writable.cp` | `src/runtime/api/bun/subprocess/Writable.rs` | 1.5.0-B142 | 修改 | 1.962x | bun-only (子进程可写流) |
+| `src/runtime/api/bun/x509.cp` | `src/runtime/api/bun/x509.rs` | 1.5.0-B142 | 修改 | 2.353x | bun-only (X.509 证书桥接) |
+| `src/runtime/node/path.cp` | `src/runtime/node/path.rs` | 1.5.0-B142 | 修改 | 3.019x | decouple (node:path 模块) |
+| `src/runtime/node/path_watcher.cp` | `src/runtime/node/path_watcher.rs` | 1.5.0-B142 | 修改 | 0.895x | bun-only (跨平台路径监听) |
+| `src/runtime/node/quic/endpoint.cp` | `src/runtime/node/quic/endpoint.rs` | 1.5.0-B142 | 修改 | 0.933x | bun-only (QUIC 端点) |
+| `src/runtime/node/quic/session.cp` | `src/runtime/node/quic/session.rs` | 1.5.0-B142 | 修改 | 0.913x | bun-only (QUIC 会话) |

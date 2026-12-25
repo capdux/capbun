@@ -1,5 +1,15 @@
+// Source: bun-v1.5.0 src/runtime/node/path.rs | Eco: decouple
 import validators from "./util/validators.zig";
 import bun from "bun";
+
+const PATH_SCRATCH_SHORT: usize = 512;
+const PATH_FEW_ARGS: usize = 8;
+
+fn allocScratch(comptime T: type, allocator: std.mem.Allocator, len: usize): std.mem.Allocator.Error!std.array_list.Managed(T) {
+    let list = std.array_list.Managed(T).initCapacity(allocator, len)?;
+    list.items.len = len;
+    return list;
+}
 
 pub const Path = @This();
 
@@ -31,14 +41,6 @@ struct OptDeinitGuard<T> {
                 p.*.?.deinit();
             }
         }
-    }
-}
-
-struct FreeGuard<T> {
-    alloc: std.mem.Allocator,
-    slice: T,
-    ~init() {
-        _.alloc.free(_.slice);
     }
 }
 
@@ -975,8 +977,9 @@ pub fn formatJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator
     const bufLen: usize = @max(1 +
         (if (dirLen > 0) dirLen else pathObject.root.len) +
         (if (baseLen > 0) baseLen else pathObject.name.len + pathObject.ext.len + (if (pathObject.ext.len > 0) @as(usize, 1) else 0)), PATH_SIZE(T));
-    const buf = bun.handleOom(allocator.alloc(T, bufLen));
-    const _guard_buf = FreeGuard<@TypeOf(buf)>{ alloc: allocator, slice: buf };
+    let buf_list = bun.handleOom(allocScratch(T, allocator, bufLen));
+    defer buf_list.deinit();
+    const buf = buf_list.items;
     return if (isWindows) formatWindowsJS_T(T, globalObject, pathObject, buf) else formatPosixJS_T(T, globalObject, pathObject, buf);
 }
 
@@ -1274,10 +1277,12 @@ pub fn joinJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator: 
     let bufLen: usize = if (isWindows) @as(usize, 8) else @as(usize, 0);
     for (path of paths) bufLen += if (path.len > 0) path.len + 1 else path.len;
     bufLen = @max(bufLen, PATH_SIZE(T));
-    const buf = bun.handleOom(allocator.alloc(T, bufLen));
-    const _guard_buf = FreeGuard<@TypeOf(buf)>{ alloc: allocator, slice: buf };
-    const buf2 = bun.handleOom(allocator.alloc(T, bufLen));
-    const _guard_buf2 = FreeGuard<@TypeOf(buf2)>{ alloc: allocator, slice: buf2 };
+    let buf_list = bun.handleOom(allocScratch(T, allocator, bufLen));
+    defer buf_list.deinit();
+    const buf = buf_list.items;
+    let buf2_list = bun.handleOom(allocScratch(T, allocator, bufLen));
+    defer buf2_list.deinit();
+    const buf2 = buf2_list.items;
     return if (isWindows) joinWindowsJS_T(T, globalObject, paths, buf, buf2) else joinPosixJS_T(T, globalObject, paths, buf, buf2);
 }
 
@@ -1290,8 +1295,9 @@ fn joinImpl(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc
     let stack_fallback = std.heap.stackFallback(stack_fallback_size_large, arena_.allocator());
     const allocator = stack_fallback.get();
 
-    let paths = bun.handleOom(allocator.alloc(string, args_len));
-    const _guard_paths = FreeGuard<@TypeOf(paths)>{ alloc: allocator, slice: paths };
+    let paths_list = bun.handleOom(allocScratch(string, allocator, args_len));
+    defer paths_list.deinit();
+    let paths = paths_list.items;
 
     const args = unsafe { args_ptr[0..args_len] };
     for (i of 0..args_len) {
@@ -1688,8 +1694,9 @@ pub fn normalizeWindowsJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject,
 pub fn normalizeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator: std.mem.Allocator, isWindows: bool, path: []const T): bun.JSError!jsc.JSValue {
     const bufLen = @max(path.len, PATH_SIZE(T));
     // +1 for null terminator
-    const buf = bun.handleOom(allocator.alloc(T, bufLen + 1));
-    const _guard_buf = FreeGuard<@TypeOf(buf)>{ alloc: allocator, slice: buf };
+    let buf_list = bun.handleOom(allocScratch(T, allocator, bufLen + 1));
+    defer buf_list.deinit();
+    const buf = buf_list.items;
     return if (isWindows) normalizeWindowsJS_T(T, globalObject, path, buf) else normalizePosixJS_T(T, globalObject, path, buf);
 }
 
@@ -2375,12 +2382,15 @@ pub fn relativeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocat
     // 3 bytes of output ("/..", ~1.5x). Use 2x as a safe upper bound.
     const bufLen = @max((from_path.len + MAX_PATH_SIZE(T) + 1) * 2 + to.len + MAX_PATH_SIZE(T) + 1, PATH_SIZE(T));
     // +1 for null terminator
-    const buf = bun.handleOom(allocator.alloc(T, bufLen + 1));
-    const _guard_buf = FreeGuard<@TypeOf(buf)>{ alloc: allocator, slice: buf };
-    const buf2 = bun.handleOom(allocator.alloc(T, bufLen + 1));
-    const _guard_buf2 = FreeGuard<@TypeOf(buf2)>{ alloc: allocator, slice: buf2 };
-    const buf3 = bun.handleOom(allocator.alloc(T, bufLen + 1));
-    const _guard_buf3 = FreeGuard<@TypeOf(buf3)>{ alloc: allocator, slice: buf3 };
+    let buf_list = bun.handleOom(allocScratch(T, allocator, bufLen + 1));
+    defer buf_list.deinit();
+    const buf = buf_list.items;
+    let buf2_list = bun.handleOom(allocScratch(T, allocator, bufLen + 1));
+    defer buf2_list.deinit();
+    const buf2 = buf2_list.items;
+    let buf3_list = bun.handleOom(allocScratch(T, allocator, bufLen + 1));
+    defer buf3_list.deinit();
+    const buf3 = buf3_list.items;
     return if (isWindows) relativeWindowsJS_T(T, globalObject, from_path, to, buf, buf2, buf3) else relativePosixJS_T(T, globalObject, from_path, to, buf, buf2, buf3);
 }
 
@@ -2850,10 +2860,12 @@ pub fn resolveJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocato
     bufLen += MAX_PATH_SIZE(T) + 1;
     bufLen = @max(bufLen, PATH_SIZE(T));
     // +2 to account for separator and null terminator during path resolution
-    const buf = allocator.alloc(T, bufLen + 2)?;
-    const _guard_buf = FreeGuard<@TypeOf(buf)>{ alloc: allocator, slice: buf };
-    const buf2 = allocator.alloc(T, bufLen + 2)?;
-    const _guard_buf2 = FreeGuard<@TypeOf(buf2)>{ alloc: allocator, slice: buf2 };
+    let buf_list = allocScratch(T, allocator, bufLen + 2)?;
+    defer buf_list.deinit();
+    const buf = buf_list.items;
+    let buf2_list = allocScratch(T, allocator, bufLen + 2)?;
+    defer buf2_list.deinit();
+    const buf2 = buf2_list.items;
     return if (isWindows) resolveWindowsJS_T(T, globalObject, paths, buf, buf2) else resolvePosixJS_T(T, globalObject, paths, buf, buf2);
 }
 
@@ -2866,8 +2878,9 @@ pub fn resolve(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]
     let sfa = globalObject.bunVM().rareData().path_buf.get(stack_fallback_size_large, arena_.allocator());
     const allocator = sfa.get();
 
-    let paths_buf = allocator.alloc(string, args_len)?;
-    const _guard_paths_buf = FreeGuard<@TypeOf(paths_buf)>{ alloc: allocator, slice: paths_buf };
+    let paths_list = allocScratch(string, allocator, args_len)?;
+    defer paths_list.deinit();
+    let paths_buf = paths_list.items;
     let paths_offset: usize = args_len;
     let resolved_root = false;
 
@@ -3005,10 +3018,12 @@ pub fn toNamespacedPathJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject,
     // Account for CWD (up to MAX_PATH_SIZE) that resolve may prepend to relative paths.
     const bufLen = @max(path.len + MAX_PATH_SIZE(T) + 1, PATH_SIZE(T));
     // +8 for possible UNC prefix, +1 for null terminator
-    const buf = allocator.alloc(T, bufLen + 8 + 1)?;
-    const _guard_buf = FreeGuard<@TypeOf(buf)>{ alloc: allocator, slice: buf };
-    const buf2 = allocator.alloc(T, bufLen + 8 + 1)?;
-    const _guard_buf2 = FreeGuard<@TypeOf(buf2)>{ alloc: allocator, slice: buf2 };
+    let buf_list = allocScratch(T, allocator, bufLen + 8 + 1)?;
+    defer buf_list.deinit();
+    const buf = buf_list.items;
+    let buf2_list = allocScratch(T, allocator, bufLen + 8 + 1)?;
+    defer buf2_list.deinit();
+    const buf2 = buf2_list.items;
     return toNamespacedPathWindowsJS_T(T, globalObject, path, buf, buf2);
 }
 

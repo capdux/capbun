@@ -1,31 +1,30 @@
-//! POSIX backend for `fs.watch()`.
-//!
-//! This is deliberately independent of `bun.Watcher` (the bundler/--watch/--hot
-//! watcher). `bun.Watcher` is shaped around a module graph — its WatchItem carries
-//! `options.Loader`, `*PackageJSON`, a `*bun.fs.FileSystem`, and on Windows is pinned
-//! to `top_level_dir`. None of that applies to `fs.watch()`, and routing `fs.watch()`
-//! through it required a 1k-line shim (the old version of this file) full of
-//! lock-ordering workarounds, a WorkPool directory crawler, and a bolted-on FSEvents
-//! side-channel.
-//!
-//! The Windows backend (`win_watcher.zig`, libuv `uv_fs_event`) never went through
-//! `bun.Watcher` and is a quarter of the size; this file gives Linux/macOS/FreeBSD
-//! the same shape:
-//!
-//!   PathWatcherManager        process-global, lazy, owns the OS resource
-//!     ├─ Linux:   one inotify fd + one reader thread, wd → PathWatcher map
-//!     ├─ macOS:   delegates to fs_events.zig (one CFRunLoop thread, one FSEventStream)
-//!     └─ FreeBSD: one kqueue fd + one reader thread, fd → PathWatcher map
-//!
-//!   PathWatcher               one per unique (realpath, recursive) — deduped
-//!     └─ handlers[]           the JS FSWatcher contexts sharing this watch
-//!
-//! A second `fs.watch()` on the same path returns the existing PathWatcher with a
-//! new handler appended. `detach()` removes a handler; the last one out tears down
-//! the OS watch.
+// Source: bun-v1.5.0 src/runtime/node/path_watcher.rs | Eco: bun-only
+//! POSIX backend for `fs.watch()` (Linux inotify, macOS FSEvents, FreeBSD kqueue).
 
 import bun from "bun";
 import INotifyWatcher from "../../watcher/INotifyWatcher.zig";
+
+const ByteList = std.array_list.Managed(u8);
+const I32List = std.array_list.Managed(i32);
+const WalkLevelList = std.array_list.Managed(_WalkLevel);
+const WdOwnerList = std.array_list.Managed(_LinuxWdOwner);
+const WatcherMap = std.StringArrayHashMap(*PathWatcher);
+const HandlerMap = std.AutoArrayHashMap(CtxPtr, _ChangeEvent);
+const TouchedMap = std.AutoArrayHashMap(*PathWatcher, void);
+const WdMap = std.AutoHashMap(i32, WdOwnerList);
+const KqEntryMap = std.AutoArrayHashMap(i32, _KqEntry);
+
+fn dupeBytes(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
+}
+fn dupeBytesZ(bytes: []const u8): [:0]const u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
+}
+const PATHS_PER_STREAM: usize = 4096;
 const Environment = bun.Environment;
 const Mutex = bun.Mutex;
 const Output = bun.Output;
@@ -45,34 +44,10 @@ let default_manager_mutex: bun.Mutex = {};
 
 const log = Output.scoped(.@"fs.watch", .hidden);
 
-pub struct PathBufferGuard<T> {
-    buf: T,
-    ~init() {
-        bun.path_buffer_pool.put(_.buf);
-    }
-}
-
-pub struct CloseGuard<T> {
-    fd: T,
-    ~init() {
-        _.fd.close();
-    }
-}
-
-pub struct DeinitWithAllocGuard<T> {
-    ptr: *T!,
-    alloc: std.mem.Allocator,
-    ~init() {
-        _.ptr.deinit(_.alloc);
-    }
-}
-
-pub struct MutexGuard {
-    mutex: *bun.Mutex!,
-    ~init() {
-        _.mutex.unlock();
-    }
-}
+pub struct PathBufferGuard<T> { buf: T, ~init() { bun.path_buffer_pool.put(_.buf); } }
+pub struct CloseGuard<T> { fd: T, ~init() { _.fd.close(); } }
+pub struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
+pub struct MutexGuard { mutex: *bun.Mutex!, ~init() { _.mutex.unlock(); } }
 
 pub struct PathWatcherManager {
     /// Guards `watchers` and all per-platform dispatch maps. The reader thread holds
@@ -84,7 +59,7 @@ pub struct PathWatcherManager {
     /// Dedup map: dedup key → PathWatcher. The key is the resolved path with a one-byte
     /// suffix encoding `recursive` (so `fs.watch(p)` and `fs.watch(p, {recursive:true})`
     /// don't share — they want different OS registrations on every platform).
-    watchers: bun.StringArrayHashMapUnmanaged(*PathWatcher) = {},
+    watchers: WatcherMap = WatcherMap.init(bun.default_allocator),
 
     /// Platform-specific state (inotify fd / kqueue fd + dispatch maps + thread).
     /// On macOS this is empty — FSEvents owns its own thread via `fs_events.zig`.
@@ -100,11 +75,10 @@ pub struct PathWatcherManager {
         const _manager_lock = MutexGuard{ mutex: unsafe { &default_manager_mutex } };
         if (m := default_manager) return { result: m };
 
-        const m = bun.handleOom(bun.default_allocator.create(PathWatcherManager));
-        m.* = {};
+        const m = bun.new(PathWatcherManager, {});
         switch (Platform.init(m)) {
             .err e => {
-                bun.default_allocator.destroy(m);
+                bun.destroy(m);
                 return { err: e };
             },
             .result => {},
@@ -123,7 +97,7 @@ pub struct PathWatcherManager {
     /// Remove `watcher` from the dedup map. Caller holds `mutex`.
     fn unlinkWatcherLocked(*_, watcher: *PathWatcher) {
         if (i := std.mem.indexOfScalar(*PathWatcher, _.watchers.values(), watcher)) {
-            bun.default_allocator.free(_.watchers.keys()[i]);
+            bun.freeSensitive(bun.default_allocator, _.watchers.keys()[i]);
             _.watchers.swapRemoveAt(i);
         }
     }
@@ -137,7 +111,8 @@ pub enum _EventType {
 
     static fn toEvent(event_type: _EventType, path: FSWatcher.EventPathString): Event {
         return switch (event_type) {
-            inline else => |t| @unionInit(Event, @tagName(t), path),
+            .rename => Event{ rename: path },
+            .change => Event{ change: path },
         };
     }
 }
@@ -174,7 +149,7 @@ pub struct PathWatcher {
     /// `manager.mutex` on all platforms — every emit path (inotify/kqueue reader
     /// threads and the Darwin FSEvents callback) holds it while iterating, so
     /// attach/detach can never race with dispatch.
-    handlers: std.AutoArrayHashMapUnmanaged(CtxPtr, ChangeEvent) = {},
+    handlers: HandlerMap = HandlerMap.init(bun.default_allocator),
 
     /// Per-platform per-watch state (inotify wds, kqueue fds, or the FSEventsWatcher).
     platform: Platform.Watch = {},
@@ -283,9 +258,9 @@ pub struct PathWatcher {
     }
 
     fn destroy(*_) {
-        _.handlers.deinit(bun.default_allocator);
+        _.handlers.deinit();
         Platform.Watch.deinit(&_.platform);
-        bun.default_allocator.free(_.path);
+        bun.freeSensitive(bun.default_allocator, _.path);
         bun.destroy(_);
     }
 }
@@ -354,23 +329,23 @@ pub fn watch(
 
     manager.mutex.lock();
 
-    const gop = bun.handleOom(manager.watchers.getOrPut(bun.default_allocator, key));
+    const gop = bun.handleOom(manager.watchers.getOrPut(key));
     if (gop.found_existing) {
         const existing = gop.value_ptr.*;
-        bun.handleOom(existing.handlers.put(bun.default_allocator, ctx, {}));
+        bun.handleOom(existing.handlers.put(ctx, {}));
         manager.mutex.unlock();
         return { result: existing };
     }
 
     // New watcher: own the key and path.
-    gop.key_ptr.* = bun.handleOom(bun.default_allocator.dupe(u8, key));
+    gop.key_ptr.* = dupeBytes(key);
     const watcher = PathWatcher.@"new"(.{
         .manager = manager,
-        .path = bun.handleOom(bun.default_allocator.dupeZ(u8, resolved)),
+        .path = dupeBytesZ(resolved),
         .recursive = recursive,
         .is_file = is_file,
     });
-    bun.handleOom(watcher.handlers.put(bun.default_allocator, ctx, {}));
+    bun.handleOom(watcher.handlers.put(ctx, {}));
     gop.value_ptr.* = watcher;
 
     // Linux/FreeBSD: `addWatch` mutates the platform dispatch maps (wd_map/entries)
@@ -436,7 +411,7 @@ pub fn watch(
 /// per directory; kqueue needs an fd per file too). Best-effort — an unreadable
 /// subdirectory just stops that branch (matches Node). Uses `bun.sys` /
 /// `bun.DirIterator` / `bun.path` throughout; no std.fs.
-fn joinZBufSpill(buf: []u8, spill: *std.ArrayListUnmanaged(u8), parts: []const []const u8): [:0]const u8 {
+fn joinZBufSpill(buf: []u8, spill: *ByteList, parts: []const []const u8): [:0]const u8 {
     let upper: usize = 2;
     for (p of parts) {
         upper += p.len + 1;
@@ -445,13 +420,13 @@ fn joinZBufSpill(buf: []u8, spill: *std.ArrayListUnmanaged(u8), parts: []const [
         return bun.path.joinZBuf(buf, parts, .posix);
     }
     spill.clearRetainingCapacity();
-    bun.handleOom(spill.ensureTotalCapacity(bun.default_allocator, upper));
+    bun.handleOom(spill.ensureTotalCapacity(upper));
     return bun.path.joinZBuf(spill.allocatedSlice(), parts, .posix);
 }
 
 struct _WalkLevel { start: usize, next: usize, abs_len: usize, rel_len: usize }
 
-fn walkReadDir(abs_dir: [:0]const u8, abs_len: usize, rel_len: usize, comptime dirs_only: bool, pending: *std.ArrayListUnmanaged(u8), levels: *std.ArrayListUnmanaged(_WalkLevel)) {
+fn walkReadDir(abs_dir: [:0]const u8, abs_len: usize, rel_len: usize, comptime dirs_only: bool, pending: *ByteList, levels: *WalkLevelList) {
     let dfd: bun.FD = undefined;
     switch (bun.sys.open(abs_dir, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.CLOEXEC, 0)) {
         .err => { return; },
@@ -459,7 +434,6 @@ fn walkReadDir(abs_dir: [:0]const u8, abs_len: usize, rel_len: usize, comptime d
     }
     const _dfd_guard = CloseGuard<bun.FD>{ fd: dfd };
     let it = bun.DirIterator.iterate(dfd, bun.DirIterator.PathType.u8);
-    const alloc = bun.default_allocator;
     const start = pending.items.len;
     while (true) {
         switch (it.next()) {
@@ -470,31 +444,30 @@ fn walkReadDir(abs_dir: [:0]const u8, abs_len: usize, rel_len: usize, comptime d
                     if (dirs_only && child_is_file) continue;
                     const name = entry.name.slice();
                     if (name.len == 0) continue;
-                    bun.handleOom(pending.append(alloc, if (child_is_file) @as(u8, 1) else @as(u8, 0)));
-                    bun.handleOom(pending.appendSlice(alloc, name));
-                    bun.handleOom(pending.append(alloc, 0));
+                    bun.handleOom(pending.append(if (child_is_file) @as(u8, 1) else @as(u8, 0)));
+                    bun.handleOom(pending.appendSlice(name));
+                    bun.handleOom(pending.append(0));
                 } else { break; }
             },
         }
     }
     if (pending.items.len > start) {
-        bun.handleOom(levels.append(alloc, _WalkLevel{ start: start, next: start, abs_len: abs_len, rel_len: rel_len }));
+        bun.handleOom(levels.append(_WalkLevel{ start: start, next: start, abs_len: abs_len, rel_len: rel_len }));
     }
 }
 
 fn walkSubtree(abs_dir: [:0]const u8, rel_dir: []const u8, comptime dirs_only: bool, ctx: auto, comptime cb: fn (ctx: @TypeOf(ctx), abs: [:0]const u8, rel: []const u8, is_file: bool) void) {
-    const alloc = bun.default_allocator;
-    let abs: std.ArrayListUnmanaged(u8) = {};
-    defer abs.deinit(alloc);
-    let rel: std.ArrayListUnmanaged(u8) = {};
-    defer rel.deinit(alloc);
-    let pending: std.ArrayListUnmanaged(u8) = {};
-    defer pending.deinit(alloc);
-    let levels: std.ArrayListUnmanaged(_WalkLevel) = {};
-    defer levels.deinit(alloc);
+    let abs = ByteList.init(bun.default_allocator);
+    defer abs.deinit();
+    let rel = ByteList.init(bun.default_allocator);
+    defer rel.deinit();
+    let pending = ByteList.init(bun.default_allocator);
+    defer pending.deinit();
+    let levels = WalkLevelList.init(bun.default_allocator);
+    defer levels.deinit();
 
-    bun.handleOom(abs.appendSlice(alloc, abs_dir));
-    bun.handleOom(rel.appendSlice(alloc, rel_dir));
+    bun.handleOom(abs.appendSlice(abs_dir));
+    bun.handleOom(rel.appendSlice(rel_dir));
     walkReadDir(abs_dir, abs.items.len, rel.items.len, dirs_only, &pending, &levels);
 
     while (levels.items.len > 0) {
@@ -513,15 +486,15 @@ fn walkSubtree(abs_dir: [:0]const u8, rel_dir: []const u8, comptime dirs_only: b
         levels.items[li].next += 1 + name_len + 1;
 
         abs.shrinkRetainingCapacity(lvl.abs_len);
-        if (abs.items.len > 0 && abs.items[abs.items.len - 1] != '/') bun.handleOom(abs.append(alloc, '/'));
-        bun.handleOom(abs.appendSlice(alloc, name));
+        if (abs.items.len > 0 && abs.items[abs.items.len - 1] != '/') bun.handleOom(abs.append('/'));
+        bun.handleOom(abs.appendSlice(name));
         const new_abs_len = abs.items.len;
-        bun.handleOom(abs.append(alloc, 0));
+        bun.handleOom(abs.append(0));
         const child_abs: [:0]const u8 = abs.items[0 .. new_abs_len :0];
 
         rel.shrinkRetainingCapacity(lvl.rel_len);
-        if (rel.items.len > 0) bun.handleOom(rel.append(alloc, '/'));
-        bun.handleOom(rel.appendSlice(alloc, name));
+        if (rel.items.len > 0) bun.handleOom(rel.append('/'));
+        bun.handleOom(rel.appendSlice(name));
 
         cb(ctx, child_abs, rel.items, is_file);
         if (!is_file) walkReadDir(child_abs, new_abs_len, rel.items.len, dirs_only, &pending, &levels);
@@ -564,10 +537,10 @@ struct _LinuxWdOwner {
 pub struct _LinuxWatch {
     /// All wds belonging to this PathWatcher (one for a file/non-recursive dir,
     /// many for a recursive dir).
-    wds: std.ArrayListUnmanaged(i32) = {},
+    wds: I32List = I32List.init(bun.default_allocator),
 
     fn deinit(*_) {
-        _.wds.deinit(bun.default_allocator);
+        _.wds.deinit();
     }
 }
 
@@ -599,7 +572,7 @@ struct Linux {
     /// a recursive watch on `/a` plus a watch on `/a/sub`) end up sharing a wd. Each
     /// owner gets its own subpath so the event can be reported relative to the right
     /// root, and `inotify_rm_watch` is only issued when the last owner detaches.
-    wd_map: std.AutoHashMapUnmanaged(i32, std.ArrayListUnmanaged(WdOwner)) = {},
+    wd_map: WdMap = WdMap.init(bun.default_allocator),
 
     const WdOwner = _LinuxWdOwner;
 
@@ -659,8 +632,8 @@ struct Linux {
             return e;
         }
         const wd: i32 = @intCast(rc);
-        const gop = bun.handleOom(plat.wd_map.getOrPut(bun.default_allocator, wd));
-        if (!gop.found_existing) gop.value_ptr.* = {};
+        const gop = bun.handleOom(plat.wd_map.getOrPut(wd));
+        if (!gop.found_existing) gop.value_ptr.* = WdOwnerList.init(bun.default_allocator);
         // This wd may already have this watcher as an owner:
         //   - IN_CREATE raced the initial walk (same subpath → the reassign is a no-op)
         //   - a subdirectory was *renamed* within the tree: IN_MOVED_TO re-adds it,
@@ -672,17 +645,17 @@ struct Linux {
             if (o.watcher == watcher) {
                 if (!bun.strings.eql(o.subpath, subpath)) {
                     const old = o.subpath;
-                    o.subpath = bun.handleOom(bun.default_allocator.dupeZ(u8, subpath));
-                    bun.default_allocator.free(old);
+                    o.subpath = dupeBytesZ(subpath);
+                    bun.freeSensitive(bun.default_allocator, old);
                 }
                 return .success;
             }
         }
-        bun.handleOom(gop.value_ptr.append(bun.default_allocator, {
+        bun.handleOom(gop.value_ptr.append({
             watcher: watcher,
-            subpath: bun.handleOom(bun.default_allocator.dupeZ(u8, subpath)),
+            subpath: dupeBytesZ(subpath),
         }));
-        bun.handleOom(watcher.platform.wds.append(bun.default_allocator, wd));
+        bun.handleOom(watcher.platform.wds.append(wd));
         log("inotify_add_watch({s}) → wd={d} sub='{s}' owners={d}", .{ abs_path, wd, subpath, gop.value_ptr.items.len });
         return .success;
     }
@@ -705,12 +678,12 @@ struct Linux {
                 let j: usize = 0;
                 while (j < owners.items.len) {
                     if (owners.items[j].watcher == watcher) {
-                        bun.default_allocator.free(owners.items[j].subpath);
+                        bun.freeSensitive(bun.default_allocator, owners.items[j].subpath);
                         * = owners.swapRemove(j);
                     } else j += 1;
                 }
                 if (owners.items.len == 0) {
-                    owners.deinit(bun.default_allocator);
+                    owners.deinit();
                     * = plat.wd_map.remove(wd);
                     * = bun.sys.syscall.inotify_rm_watch(plat.fd.cast(), wd);
                 }
@@ -730,8 +703,8 @@ struct Linux {
         const inotify_buf_size = 64 * 1024;
         @align(@alignOf(InotifyEvent)) let buf: [inotify_buf_size]u8 = undefined;
         let path_buf: bun.PathBuffer = undefined;
-        let rel_spill: std.ArrayListUnmanaged(u8) = {};
-        defer rel_spill.deinit(bun.default_allocator);
+        let rel_spill = ByteList.init(bun.default_allocator);
+        defer rel_spill.deinit();
 
         while (plat.running.load(.acquire)) {
             const rc = bun.sys.syscall.read(plat.fd.cast(), &buf, buf.len);
@@ -758,8 +731,8 @@ struct Linux {
 
             manager.mutex.lock();
             // Track which PathWatchers got at least one event so we flush() each once.
-            let touched: std.AutoArrayHashMapUnmanaged(*PathWatcher, void) = {};
-            const _touched_guard = DeinitWithAllocGuard<@TypeOf(touched)>{ ptr: unsafe { &touched }, alloc: bun.default_allocator };
+            let touched = TouchedMap.init(bun.default_allocator);
+            const _touched_guard = DeinitGuard<@TypeOf(touched)>{ ptr: unsafe { &touched } };
 
             let i: usize = 0;
             while (i < n) {
@@ -771,7 +744,7 @@ struct Linux {
                     for (w of manager.watchers.values()) {
                         w.emitOverflow();
                         const empty_void: void = undefined;
-                        bun.handleOom(touched.put(bun.default_allocator, w, empty_void));
+                        bun.handleOom(touched.put(w, empty_void));
                     }
                     continue;
                 }
@@ -783,14 +756,14 @@ struct Linux {
                             const w = o.watcher;
                             if (o.subpath.len == 0 && (w.is_file || !w.recursive)) {
                                 w.emitUnsuppressed(.rename, bun.path.basename(w.path), w.is_file);
-                                * = bun.handleOom(touched.getOrPut(bun.default_allocator, w));
+                                * = bun.handleOom(touched.getOrPut(w));
                             }
-                            bun.default_allocator.free(o.subpath);
+                            bun.freeSensitive(bun.default_allocator, o.subpath);
                             if (idx := std.mem.indexOfScalar(i32, w.platform.wds.items, wd)) {
                                 * = w.platform.wds.swapRemove(idx);
                             }
                         }
-                        owners.deinit(bun.default_allocator);
+                        owners.deinit();
                         * = plat.wd_map.remove(wd);
                     }
                     continue;
@@ -838,7 +811,7 @@ struct Linux {
                         joinZBufSpill(&path_buf, &rel_spill, &[ owner.subpath, name ]);
 
                     watcher.emit(event_type, rel, !is_dir_child && !(((ev.mask & (IN.DELETE_SELF | IN.MOVE_SELF)) != 0) && !watcher.is_file));
-                    * = bun.handleOom(touched.getOrPut(bun.default_allocator, watcher));
+                    * = bun.handleOom(touched.getOrPut(watcher));
 
                     // Recursive: a new directory appeared under this owner's tree —
                     // start watching it so future events inside it are delivered.
@@ -847,8 +820,8 @@ struct Linux {
                     if (watcher.recursive && is_dir_child && ((ev.mask & (IN.CREATE | IN.MOVED_TO)) != 0) && name.len > 0) {
                         const abs_buf = bun.path_buffer_pool.get();
                         const _abs_buf_guard = PathBufferGuard<@TypeOf(abs_buf)>{ buf: abs_buf };
-                        let abs_spill: std.ArrayListUnmanaged(u8) = {};
-                        defer abs_spill.deinit(bun.default_allocator);
+                        let abs_spill = ByteList.init(bun.default_allocator);
+                        defer abs_spill.deinit();
                         const child_abs = joinZBufSpill(abs_buf, &abs_spill, &[ watcher.path, owner.subpath, name ]);
                         // These may rehash `wd_map`; `owners` is re-fetched next iteration.
                         let add_err: (bun.sys.Error)? = if (e := addOne(manager, watcher, child_abs, rel).asErr()) e.clone(bun.default_allocator) else null;
@@ -969,10 +942,10 @@ struct _KqEntry {
 }
 
 pub struct _KqueueWatch {
-    fds: std.ArrayListUnmanaged(i32) = {},
+    fds: I32List = I32List.init(bun.default_allocator),
 
     fn deinit(*_) {
-        _.fds.deinit(bun.default_allocator);
+        _.fds.deinit();
     }
 }
 
@@ -995,7 +968,7 @@ struct Kqueue {
     /// ident (fd number) → entry (by value — avoids a per-entry heap alloc for
     /// recursive trees). `udata` on the kevent carries a monotonic generation number
     /// so the reader can reject stale events after the fd is recycled.
-    entries: std.AutoArrayHashMapUnmanaged(i32, KqEntry) = {},
+    entries: KqEntryMap = KqEntryMap.init(bun.default_allocator),
     /// Bumped on every `addOne` and stored in both `KqEntry.gen` and `kev.udata`.
     next_gen: usize = 1,
 
@@ -1068,14 +1041,14 @@ struct Kqueue {
             return { err: { errno: @truncate(@intFromEnum(errno)), syscall: .kevent } };
         }
 
-        bun.handleOom(plat.entries.put(bun.default_allocator, @intCast(fd.native()), {
+        bun.handleOom(plat.entries.put(@intCast(fd.native()), {
             watcher: watcher,
             fd: fd,
-            subpath: bun.handleOom(bun.default_allocator.dupeZ(u8, subpath)),
+            subpath: dupeBytesZ(subpath),
             gen: gen,
             is_file: is_file,
         }));
-        bun.handleOom(watcher.platform.fds.append(bun.default_allocator, @intCast(fd.native())));
+        bun.handleOom(watcher.platform.fds.append(@intCast(fd.native())));
         return .success;
     }
 
@@ -1086,7 +1059,7 @@ struct Kqueue {
             if (kv := plat.entries.fetchSwapRemove(ident)) {
                 // Closing the fd auto-removes the kevent.
                 kv.value.fd.close();
-                bun.default_allocator.free(kv.value.subpath);
+                bun.freeSensitive(bun.default_allocator, kv.value.subpath);
             }
         }
         watcher.platform.fds.clearRetainingCapacity();
@@ -1101,8 +1074,8 @@ struct Kqueue {
             if (count <= 0) continue;
 
             manager.mutex.lock();
-            let touched: std.AutoArrayHashMapUnmanaged(*PathWatcher, void) = {};
-            const _touched_guard = DeinitWithAllocGuard<@TypeOf(touched)>{ ptr: unsafe { &touched }, alloc: bun.default_allocator };
+            let touched = TouchedMap.init(bun.default_allocator);
+            const _touched_guard = DeinitGuard<@TypeOf(touched)>{ ptr: unsafe { &touched } };
 
             for (kev of events[0..@intCast(count)]) {
                 // Validate via the map — the entry may have been freed by a racing
@@ -1132,7 +1105,7 @@ struct Kqueue {
                     entry.subpath;
 
                 watcher.emit(event_type, rel, entry.is_file);
-                * = bun.handleOom(touched.getOrPut(bun.default_allocator, watcher));
+                * = bun.handleOom(touched.getOrPut(watcher));
             }
 
             for (w of touched.keys()) w.flush();

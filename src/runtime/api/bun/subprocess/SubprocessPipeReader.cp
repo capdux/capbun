@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/subprocess/SubprocessPipeReader.rs | Eco: bun-only
 let empty_u8: [0]u8 = undefined;
 
 struct DerefGuard<T: type> {
@@ -195,7 +196,7 @@ pub union(enum) State {
 
     fn onReaderError(*_, e: bun.sys.Error) {
         if (_.state == .done) {
-            bun.default_allocator.free(_.state.done);
+            unsafe { bun.default_allocator.free(_.state.done); }
         }
         _.state = State{ @"err": e };
         if (process := _.process) {
@@ -241,7 +242,7 @@ pub union(enum) State {
         }
 
         if (_.state == .done) {
-            bun.default_allocator.free(_.state.done);
+            unsafe { bun.default_allocator.free(_.state.done); }
         }
 
         _.reader.deinit();

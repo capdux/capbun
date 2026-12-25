@@ -2699,3 +2699,5 @@
 - 完成 `Markdown`/`TOML`/`XML`（`Space.init`）/`YAML`（`+0` 修复）/`crash_handler_jsc`/`filesystem_router`/`glob` 等 10 项，整批 `0.959x`，总累计突破 **1,402/1,402**（Phase 2 **641/683 = 93.9%**）！
 ## [2026-12-26] Phase 2 Batch 141（10 个 `src/runtime/api/` 核心大模块，累计 **1,412 文件**！）纪要
 - 完成 `JSBundler`/`cron`/`html_rewriter`/`h2_frame_parser`（5,831L，9 处容器全面 Managed 化）/`h2/{connection,stream}`/`Terminal`/`js_bun_spawn_bindings` 等 10 项，整批 `1.065x`，Phase 2 突破 **95.3% (651/683)**，2 路已全力开跑 **Phase 3 AOT Layer A0（33/33）**！
+## [2026-12-26] Phase 2 Batch 142（`src/runtime/api/` 32/32 闭合 + `node` 4 项，累计 **1,422 文件**！）纪要
+- 闭合 `src/runtime/api/` 32/32 并同步 `path`/`path_watcher`/`quic/{endpoint,session}`（清零 125 处 `raw_alloc` + 35 处 `zig_unmanaged`），累计 **1,422/1,422**！
