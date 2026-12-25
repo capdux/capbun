@@ -3436,6 +3436,9 @@
 ## [2026-12-26] Phase 2 Batch 98（10 个 Layer 2 `css` 核心与属性修改文件 `M`，0.866x，`--strict-raii` 10/10 全绿，累计 **982 文件**！）
 - 增量同步 `src/css/{generics,media_query,printer}.{cp,zig}` 与 `src/css/properties/{animation,border_radius,box_shadow,size,transform,transition,ui}.{cp,zig}`（10 文件全 `standalone`，RS 8,245 → CP 7,140）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 99（10 个 Layer 2 `css/rules` 修改文件 `M`，1.074x，`--strict-raii` 10/10 全绿，累计 **992 文件**！）
+- 增量同步 `src/css/rules/{container,counter_style,custom_media,document,font_face,font_palette_values,import,keyframes,layer,media}.{cp,zig}`（10 文件全 `standalone`，RS 2,271 → CP 2,439）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

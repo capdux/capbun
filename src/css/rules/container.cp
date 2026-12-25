@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/container.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -30,7 +31,8 @@ pub struct ContainerName {
     const This = @This();
 
     fn toCss(dest: *Printer): PrintErr!void {
-        return CustomIdentFns.toCss(_.v, dest)?;
+        // Global in a CSS module, like the name in `container` and `container-name`.
+        return _.v.toCssWithOptions(dest, false)?;
     }
 
     static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
@@ -345,4 +347,4 @@ pub fn ContainerRule(comptime R: type): type {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };

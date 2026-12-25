@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/import.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
@@ -101,6 +102,13 @@ pub struct ImportConditions {
             .supports = new_supp,
             .media = _.media.cloneWithImportRecords(allocator, import_records),
         };
+    }
+
+    fn layerName(): LayerName? {
+        if (lyr := _.layer) {
+            return lyr.v;
+        }
+        return null;
     }
 
     static fn layersEql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -273,5 +281,13 @@ pub struct ImportRule {
     }
 }
 
+pub fn ruleToCss(url: []const u8, conds: (*const ImportConditions)?, dest: *Printer): PrintErr!void {
+    dest.writeStr("@import ")?;
+    css.serializer.serializeString(url, dest) catch return dest.addFmtError();
+    if (c := conds) {
+        c.toCss(dest)?;
+    }
+    dest.writeStr(";")?;
+}
+
 import bun from "bun";
-import std from "std";

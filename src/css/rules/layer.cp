@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/layer.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
@@ -41,7 +42,7 @@ pub struct LayerName {
     v: css.SmallList(string, 1) = {},
 
     static fn HashMap(comptime V: type): type {
-        return std.ArrayHashMapUnmanaged(LayerName, V, struct {
+        return ArrayHashMap(LayerName, V, struct {
             fn hash(_: @This(), key: LayerName): u32 {
                 let hasher = std.hash.Wyhash.init(0);
                 for (part of key.v.items) {
@@ -195,15 +196,7 @@ pub struct LayerStatementRule {
     const This = @This();
 
     fn toCss(dest: *Printer): PrintErr!void {
-        // #[cfg(feature = "sourcemap")]
-        // dest.add_mapping(self.loc);
-        if (_.names.len() > 0) {
-            dest.writeStr("@layer ")?;
-            css.to_css.fromList(LayerName, _.names.slice(), dest)?;
-            dest.writeChar(';')?;
-        } else {
-            dest.writeStr("@layer;")?;
-        }
+        return statementToCss(_.names.slice(), dest);
     }
 
     static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): This {
@@ -211,4 +204,15 @@ pub struct LayerStatementRule {
     }
 }
 
+pub fn statementToCss(names: []const LayerName, dest: *Printer): PrintErr!void {
+    if (names.len > 0) {
+        dest.writeStr("@layer ")?;
+        css.to_css.fromList(LayerName, names, dest)?;
+        dest.writeChar(';')?;
+    } else {
+        dest.writeStr("@layer;")?;
+    }
+}
+
 import bun from "bun";
+const ArrayHashMap = unsafe { std.ArrayHashMapUnmanaged };

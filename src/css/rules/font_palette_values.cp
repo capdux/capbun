@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/font_palette_values.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -72,7 +73,7 @@ pub struct FontPaletteValuesRule {
 
 pub union(enum) FontPaletteValuesProperty {
     /// The `font-family` property.
-    font_family: fontprops.FontFamily,
+    font_family: ArrayList(fontprops.FontFamily),
 
     /// The `base-palette` property.
     base_palette: BasePalette,
@@ -93,7 +94,7 @@ pub union(enum) FontPaletteValuesProperty {
             .font_family *f => {
                 dest.writeStr("font-family")?;
                 dest.delim(':', false)?;
-                f.toCss(dest)?;
+                css.to_css.fromList(fontprops.FontFamily, f.items, dest)?;
             },
             .base_palette *b => {
                 dest.writeStr("base-palette")?;
@@ -218,12 +219,16 @@ pub struct FontPaletteValuesInnerDeclarationParser {
         // todo_stuff.match_ignore_ascii_case
         if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("font-family", name)) {
             // https://drafts.csswg.org/css-fonts-4/#font-family-2-desc
-            if (font_family := FontFamily.parse(input).asValue()) {
-                if (font_family == .generic) {
+            const families = switch (input.parseCommaSeparated(FontFamily, FontFamily.parse)) {
+                .result => |v| v,
+                .err => |e| return { err: e },
+            };
+            for (f of families.items) {
+                if (f == .generic) {
                     return { err: input.newCustomError(css.ParserError.invalid_declaration) };
                 }
-                return { result: { font_family: font_family } };
             }
+            return { result: { font_family: families } };
         } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("base-palette", name)) {
             // https://drafts.csswg.org/css-fonts-4/#base-palette-desc
             if (base_palette := BasePalette.parse(input).asValue()) {
@@ -295,4 +300,4 @@ pub struct FontPaletteValuesQualifiedRuleParser {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };

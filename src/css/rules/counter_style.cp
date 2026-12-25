@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/counter_style.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
@@ -18,8 +19,9 @@ pub struct CounterStyleRule {
         // #[cfg(feature = "sourcemap")]
         // dest.add_mapping(self.loc);
 
-        dest.writeStr("@counter-style")?;
-        css.css_values.ident.CustomIdentFns.toCss(_.name, dest)?;
+        dest.writeStr("@counter-style ")?;
+        // `list-style` and `counter()` name it unhashed, so a CSS module leaves it global.
+        _.name.toCssWithOptions(dest, false)?;
         _.declarations.toCssBlock(dest)?;
     }
 

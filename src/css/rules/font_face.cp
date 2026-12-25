@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/font_face.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const Maybe = css.Maybe;
@@ -194,7 +195,8 @@ pub struct UnicodeRange {
                 };
 
                 if (token.* == .delim && token.delim == '?') return parseQuestionMarks(input);
-                if (token.* == .delim || token.* == .number) return .success;
+                if (token.* == .dimension || token.* == .number) return .success;
+                input.reset(&after_number);
                 return .success;
             },
             .delim => |c| {
@@ -416,18 +418,19 @@ pub union(enum) FontFormat {
     }
 
     pub fn toCss(dest: *Printer): PrintErr!void {
+        const format: []const u8 = switch (_) {
+            .woff => "woff",
+            .woff2 => "woff2",
+            .truetype => "truetype",
+            .opentype => "opentype",
+            .embedded_opentype => "embedded-opentype",
+            .collection => "collection",
+            .svg => "svg",
+            .string => |s| s,
+        };
         // Browser support for keywords rather than strings is very limited.
         // https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/src
-        switch (_) {
-            .woff => dest.writeStr("woff")?,
-            .woff2 => dest.writeStr("woff2")?,
-            .truetype => dest.writeStr("truetype")?,
-            .opentype => dest.writeStr("opentype")?,
-            .embedded_opentype => dest.writeStr("embedded-opentype")?,
-            .collection => dest.writeStr("collection")?,
-            .svg => dest.writeStr("svg")?,
-            .string => |s| css.serializer.serializeString(s, dest) catch return dest.addFmtError(),
-        }
+        css.serializer.serializeString(format, dest) catch return dest.addFmtError();
     }
 
     pub static fn deepClone(s: *const @This(), allocator: std.mem.Allocator): @This() {
@@ -772,4 +775,4 @@ pub struct FontFaceDeclarationParser {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };

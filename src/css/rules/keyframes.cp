@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/rules/keyframes.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Printer = css.Printer;
 const Maybe = css.Maybe;
@@ -102,7 +103,7 @@ pub union(enum) KeyframesName {
     const This = @This();
 
     static fn HashMap(comptime V: type): type {
-        return std.ArrayHashMapUnmanaged(KeyframesName, V, KeyframesNameHashContext, false);
+        return ArrayHashMap(KeyframesName, V, KeyframesNameHashContext, false);
     }
 
     static fn parse(input: *css.Parser): Result(KeyframesName) {
@@ -167,6 +168,20 @@ pub union(enum) KeyframesName {
     }
 }
 
+/// A [named timeline range](https://drafts.csswg.org/scroll-animations-1/#view-timelines-ranges).
+pub enum TimelineRangeName {
+    cover, contain, entry, exit, @"entry-crossing", @"exit-crossing", scroll,
+    const css_impl = css.DefineEnumProperty(@This());
+    pub const parse = css_impl.parse;
+    pub const toCss = css_impl.toCss;
+    pub const deepClone = css_impl.deepClone;
+}
+
+pub struct TimelineRangePercentage {
+    name: TimelineRangeName,
+    percentage: css.css_values.percentage.Percentage,
+}
+
 pub union(enum) KeyframeSelector {
     /// An explicit percentage.
     percentage: css.css_values.percentage.Percentage,
@@ -174,33 +189,43 @@ pub union(enum) KeyframeSelector {
     @"from": void,
     /// The `to` keyword. Equivalent to 100%.
     to: void,
+    /// A [named timeline range selector](https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes).
+    timeline_range_percentage: TimelineRangePercentage,
 
-    // TODO: implement this
-    pub const parse = css.DeriveParse(@This()).parse;
-
-    // pub fn parse(input: *css.Parser) Result(KeyframeSelector) {
-    //     _ = input; // autofix
-    //     @panic(css.todo_stuff.depth);
-    // }
+    static fn parse(input: *css.Parser): Result(KeyframeSelector) {
+        if (p := input.tryParse(css.css_values.percentage.Percentage.parse, {}).asValue()) {
+            return { result: { percentage: p } };
+        }
+        const location = input.currentSourceLocation();
+        const ident = switch (input.expectIdent()) {
+            .result => |v| v,
+            .err => |e| return { err: e },
+        };
+        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "from")) return { result: .@"from" };
+        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "to")) return { result: .to };
+        if (name := css.enum_property_util.fromStr(TimelineRangeName, ident)) {
+            const p = switch (css.css_values.percentage.Percentage.parse(input)) {
+                .result => |v| v,
+                .err => |e| return { err: e },
+            };
+            return { result: { timeline_range_percentage: { name: name, percentage: p } } };
+        }
+        return { err: location.newUnexpectedTokenError({ ident: ident }) };
+    }
 
     static fn toCss(s: *const @This(), dest: *Printer): PrintErr!void {
         switch (s.*) {
             .percentage p => {
-                if (dest.minify && p.v == 1.0) {
-                    dest.writeStr("to")?;
-                } else {
-                    p.toCss(dest)?;
-                }
+                if (dest.minify && p.v == 1.0) { dest.writeStr("to")?; } else { p.toCss(dest)?; }
             },
             .@"from" => {
-                if (dest.minify) {
-                    dest.writeStr("0%")?;
-                } else {
-                    dest.writeStr("from")?;
-                }
+                if (dest.minify) { dest.writeStr("0%")?; } else { dest.writeStr("from")?; }
             },
-            .to => {
-                dest.writeStr("to")?;
+            .to => dest.writeStr("to")?,
+            .timeline_range_percentage tr => {
+                tr.name.toCss(dest)?;
+                dest.writeChar(' ')?;
+                tr.percentage.toCss(dest)?;
             },
         }
     }
@@ -243,6 +268,8 @@ pub struct KeyframesRule {
     /// The animation name.
     /// <keyframes-name> = <custom-ident> | <string>
     name: KeyframesName,
+    /// Whether a CSS module scopes `name`.
+    is_local: bool = true,
     /// A list of keyframes in the animation.
     keyframes: ArrayList(Keyframe),
     /// A vendor prefix for the rule, e.g. `@-webkit-keyframes`.
@@ -272,7 +299,9 @@ pub struct KeyframesRule {
                 dest.writeChar('@')?;
                 css.VendorPrefix.fromName(prefix_name).toCss(dest)?;
                 dest.writeStr("keyframes ")?;
+                const saved_css_module = if (!_.is_local) bun.take(&dest.css_module) else null;
                 _.name.toCss(dest)?;
+                if (saved_css_module != null) dest.css_module = saved_css_module;
                 dest.whitespace()?;
                 dest.writeChar('{')?;
                 dest.indent();
@@ -299,10 +328,12 @@ pub struct KeyframesRule {
     }
 
     fn deepClone(allocator: std.mem.Allocator): This {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
+const ArrayHashMap = unsafe { std.ArrayHashMapUnmanaged };

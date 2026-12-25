@@ -2110,7 +2110,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,341 RS -> 6,961 CP (1.604x)`；累计 **972/972 文件**全绿（已推送 `381a2692627`）！
 - **[2026-12-26 04:40] Phase 2 Batch 98（10 个 Layer 2 `src/css/` 修改文件 `M`，累计 **982 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/css/{generics,media_query,printer}.cp`（3）与 `src/css/properties/{animation,border_radius,box_shadow,size,transform,transition,ui}.cp`（7）共 10 个纯零 JSC `standalone` 修改文件，吸收 `media_query` `in_parens`、`printer` `line_limit`/`printNewlinePast`、`border_radius` 前缀合并修复、`transform` 3D 保层修复、`transition` `has_shorthand` 与 `ColorScheme.dark_first`，并清零全部历史违例。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `8,245 RS -> 7,140 CP (0.866x)`；累计 **982/982 文件**全绿（Phase 2 已推进 221/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `8,245 RS -> 7,140 CP (0.866x)`；累计 **982/982 文件**全绿（已推送 `b1f62df22ec`）！
+- **[2026-12-26 04:44] Phase 2 Batch 99（10 个 Layer 2 `src/css/rules/` 修改文件 `M`，累计 **992 文件**，距千文件里程碑仅差 8 项！）里程碑完成与提交**：
+  - 子智能体同步 `src/css/rules/{container,counter_style,custom_media,document,font_face,font_palette_values,import,keyframes,layer,media}.cp` 共 10 个纯零 JSC `standalone` 修改文件，吸收 `TimelineRangeName`/`TimelineRangePercentage`、`KeyframesRule.is_local`、`@counter-style ` 空格修复、`UnicodeRange.parseTokens` 与 `FontFormat` 引号输出，清零全部 `ArrayListUnmanaged`/`ArrayHashMapUnmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `2,271 RS -> 2,439 CP (1.074x)`；累计 **992/992 文件**全绿（Phase 2 已推进 231/683）！
 
 
 

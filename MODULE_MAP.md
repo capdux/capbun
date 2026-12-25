@@ -2300,3 +2300,13 @@
 | `src/css/properties/transform.cp` | `src/css/properties/transform.rs` | 1.5.0-B98 | 修改 | 1.284x | standalone (零JSC) |
 | `src/css/properties/transition.cp` | `src/css/properties/transition.rs` | 1.5.0-B98 | 修改 | 0.693x | standalone (零JSC) |
 | `src/css/properties/ui.cp` | `src/css/properties/ui.rs` | 1.5.0-B98 | 修改 | 1.419x | standalone (零JSC) |
+| `src/css/rules/container.cp` | `src/css/rules/container.rs` | 1.5.0-B99 | 修改 | 1.061x | standalone (零JSC) |
+| `src/css/rules/counter_style.cp` | `src/css/rules/counter_style.rs` | 1.5.0-B99 | 修改 | 1.000x | standalone (零JSC) |
+| `src/css/rules/custom_media.cp` | `src/css/rules/custom_media.rs` | 1.5.0-B99 | 修改 | 1.118x | standalone (零JSC) |
+| `src/css/rules/document.cp` | `src/css/rules/document.rs` | 1.5.0-B99 | 修改 | 0.673x | standalone (零JSC) |
+| `src/css/rules/font_face.cp` | `src/css/rules/font_face.rs` | 1.5.0-B99 | 修改 | 1.051x | standalone (零JSC) |
+| `src/css/rules/font_palette_values.cp` | `src/css/rules/font_palette_values.rs` | 1.5.0-B99 | 修改 | 1.031x | standalone (零JSC) |
+| `src/css/rules/import.cp` | `src/css/rules/import.rs` | 1.5.0-B99 | 修改 | 1.592x | standalone (零JSC) |
+| `src/css/rules/keyframes.cp` | `src/css/rules/keyframes.rs` | 1.5.0-B99 | 修改 | 0.934x | standalone (零JSC) |
+| `src/css/rules/layer.cp` | `src/css/rules/layer.rs` | 1.5.0-B99 | 修改 | 1.191x | standalone (零JSC) |
+| `src/css/rules/media.cp` | `src/css/rules/media.rs` | 1.5.0-B99 | 修改 | 0.911x | standalone (零JSC) |
