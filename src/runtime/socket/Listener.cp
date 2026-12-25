@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/socket/Listener.rs | Eco: bun-only
 import bun from "bun";
 const Async = bun.Async;
 const Environment = bun.Environment;
@@ -6,6 +6,8 @@ const Output = bun.Output;
 const default_allocator = bun.default_allocator;
 const strings = bun.strings;
 const uws = bun.uws;
+const ByteList = std.array_list.Managed(u8);
+const HOT_MAP_TAG_LISTENER: u8 = 4;
 type OpaquePtrPtr = **!;
 type TLSSocketPtr = *TLSSocket;
 const BoringSSL = bun.BoringSSL.c;
@@ -25,55 +27,25 @@ const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 const NodePath = jsc.Node.path;
 pub const log = Output.scoped(.Listener, .visible);
-pub union(enum) ListenerType {
-    uws: *uws.ListenSocket,
-    namedPipe: *WindowsNamedPipeListeningContext,
-    none: void,
+
+fn dupeManaged(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
 }
-pub struct DeinitGuard<T> {
-    ptr: *T!,
-    ~init() {
-        _.ptr.deinit();
-    }
+fn dupeZManaged(bytes: []const u8): [:0]const u8 {
+    let list = bun.handleOom(ByteList.initCapacity(default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
 }
-pub struct ErrDeinitGuard<T> {
-    ptr: *T!,
-    armed: bool = true,
-    ~init() {
-        if (_.armed) {
-            _.ptr.deinit();
-        }
-    }
-}
-pub struct FreeGuard<T> {
-    allocator: std.mem.Allocator,
-    slice: T,
-    ~init() {
-        _.allocator.free(_.slice);
-    }
-}
-pub struct ErrFreeGuard<T> {
-    allocator: std.mem.Allocator,
-    slice: T,
-    armed: bool = true,
-    ~init() {
-        if (_.armed) {
-            _.allocator.free(_.slice);
-        }
-    }
-}
-struct PathBufferPoolGuard {
-    buf: *bun.PathBuffer!,
-    ~init() {
-        bun.path_buffer_pool.put(_.buf);
-    }
-}
-struct SocketConfigGuard {
-    ptr: *SocketConfig!,
-    ~init() {
-        _.ptr.deinitExcludingHandlers();
-    }
-}
+
+pub union(enum) ListenerType { uws: *uws.ListenSocket, namedPipe: *WindowsNamedPipeListeningContext, none: void }
+pub struct DeinitGuard<T> { ptr: *T!, ~init() { _.ptr.deinit(); } }
+pub struct ErrDeinitGuard<T> { ptr: *T!, armed: bool = true, ~init() { if (_.armed) _.ptr.deinit(); } }
+pub struct FreeGuard<T> { allocator: std.mem.Allocator, slice: T, ~init() { bun.freeSensitive(_.allocator, _.slice); } }
+pub struct ErrFreeGuard<T> { allocator: std.mem.Allocator, slice: T, armed: bool = true, ~init() { if (_.armed) bun.freeSensitive(_.allocator, _.slice); } }
+struct PathBufferPoolGuard { buf: *bun.PathBuffer!, ~init() { bun.path_buffer_pool.put(_.buf); } }
+struct SocketConfigGuard { ptr: *SocketConfig!, ~init() { _.ptr.deinitExcludingHandlers(); } }
 struct NamedPipeListenerErrGuard {
     this_ptr: *Listener!,
     vm_allocator: std.mem.Allocator,
@@ -83,8 +55,8 @@ struct NamedPipeListenerErrGuard {
             _.this_ptr.strong_alpn_callback.deinit();
             _.this_ptr.strong_data.deinit();
             _.this_ptr.connection.deinit();
-            if (protos := _.this_ptr.protos) bun.default_allocator.free(protos);
-            _.vm_allocator.destroy(_.this_ptr);
+            if (protos := _.this_ptr.protos) bun.freeSensitive(bun.default_allocator, protos);
+            bun.destroy(_.this_ptr);
         }
     }
 }
@@ -96,22 +68,14 @@ struct ListenerAllocErrGuard {
         if (_.armed) {
             _.this_ptr.strong_alpn_callback.deinit();
             if (c := _.this_ptr.secure_ctx) BoringSSL.SSL_CTX_free(c);
-            if (p := _.this_ptr.protos) bun.default_allocator.free(p);
+            if (p := _.this_ptr.protos) bun.freeSensitive(bun.default_allocator, p);
             bun.asan.unregisterRootRegion(&_.this_ptr.group, @sizeOf(uws.SocketGroup));
             _.this_ptr.group.deinit();
-            _.vm_allocator.destroy(_.this_ptr);
+            bun.destroy(_.this_ptr);
         }
     }
 }
-struct ErrSslCtxGuard {
-    ctx_ptr: *((*BoringSSL.SSL_CTX)?)!,
-    armed: bool = true,
-    ~init() {
-        if (_.armed) {
-            if (c := unsafe { _.ctx_ptr.* }) BoringSSL.SSL_CTX_free(c);
-        }
-    }
-}
+struct ErrSslCtxGuard { ctx_ptr: *((*BoringSSL.SSL_CTX)?)!, armed: bool = true, ~init() { if (_.armed) { if (c := unsafe { _.ctx_ptr.* }) BoringSSL.SSL_CTX_free(c); } } }
 struct NamedPipeCtxErrGuard {
     ctx: *WindowsNamedPipeListeningContext!,
     pipe_initialized: bool = false,
@@ -180,7 +144,7 @@ struct NamedPipeCtxErrGuard {
         }
         let host_str = hostname.toSlice(global, bun.default_allocator)?;
         const _guard_host_str = DeinitGuard<@TypeOf(host_str)>{ ptr: &host_str };
-        const server_name = bun.handleOom(bun.default_allocator.dupeZ(u8, host_str.slice()));
+        const server_name = dupeZManaged(host_str.slice());
         const _guard_server_name = FreeGuard<@TypeOf(server_name)>{ allocator: bun.default_allocator, slice: server_name };
         if (server_name.len == 0) {
             return global.throwInvalidArguments("hostname pattern cannot be empty", .{});
@@ -292,10 +256,10 @@ struct NamedPipeCtxErrGuard {
         _.connection.deinit();
         if (protos := _.protos) {
             _.protos = null;
-            bun.default_allocator.free(protos);
+            bun.freeSensitive(bun.default_allocator, protos);
         }
         _.handlers.deinit();
-        vm.allocator.destroy(_);
+        bun.destroy(_);
     }
     fn deinit(*_) {
         _.release();
@@ -395,43 +359,22 @@ pub union(enum) UnixOrHost {
 
     fn clone(): UnixOrHost {
         switch (_) {
-            .unix u => {
-                return {
-                    unix: bun.handleOom(bun.default_allocator.dupe(u8, u)),
-                };
-            },
-            .host h => {
-                return {
-                    host: _UnixOrHostAddr{
-                        host: bun.handleOom(bun.default_allocator.dupe(u8, h.host)),
-                        port: h.port,
-                    },
-                };
-            },
+            .unix u => return { unix: dupeManaged(u) },
+            .host h => return { host: _UnixOrHostAddr{ host: dupeManaged(h.host), port: h.port } },
             .fd f => return { fd: f },
         }
     }
-
     fn release(*_) {
         switch (_.*) {
-            .unix u => {
-                bun.default_allocator.free(u);
-            },
-            .host h => {
-                bun.default_allocator.free(h.host);
-            },
+            .unix u => bun.freeSensitive(bun.default_allocator, u),
+            .host h => bun.freeSensitive(bun.default_allocator, h.host),
             .fd => {},
         }
     }
-
     fn deinit() {
         switch (_) {
-            .unix u => {
-                bun.default_allocator.free(u);
-            },
-            .host h => {
-                bun.default_allocator.free(h.host);
-            },
+            .unix u => bun.freeSensitive(bun.default_allocator, u),
+            .host h => bun.freeSensitive(bun.default_allocator, h.host),
             .fd => {},
         }
     }
@@ -445,7 +388,7 @@ fn applyEcdhCurveFromTLSOpt(globalObject: *jsc.JSGlobalObject, opts: JSValue, ct
     const s = ecdh_val.toBunString(globalObject)?;
     defer s.deref();
     const utf8 = s.toOwnedSliceZ(bun.default_allocator) catch return globalObject.throwOutOfMemory();
-    defer bun.default_allocator.free(utf8);
+    defer bun.freeSensitive(bun.default_allocator, utf8);
     if (bun.strings.eqlComptime(utf8, "auto") || utf8.len == 0) return true;
     if (BoringSSL.SSL_CTX_set1_groups_list(ctx, utf8.ptr) != 1) {
         const clear_err = BoringSSL.ERR_clear_error;
@@ -488,8 +431,7 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             let socket: Listener = .{ .handlers = handlers.*, .connection = connection, .ssl = ssl_enabled, .listener = .none, .protos = if (ssl != null) ssl.?.takeProtos() else null };
             vm.eventLoop().ensureWaker();
             if (socket_config.default_data != .zero) socket.strong_data = .create(socket_config.default_data, globalObject);
-            let this_ptr: *Listener = bun.handleOom(handlers.vm.allocator.create(Listener));
-            this_ptr.* = socket;
+            let this_ptr: *Listener = bun.new(Listener, socket);
             let _guard_named_pipe = NamedPipeListenerErrGuard{ this_ptr: this_ptr, vm_allocator: handlers.vm.allocator };
             const named_pipe = WindowsNamedPipeListeningContext.listen(globalObject, pipe_name, 511, ssl, this_ptr) catch
                 return globalObject.throwInvalidArguments("Failed to listen at {s}", .{pipe_name});
@@ -506,13 +448,12 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
 
     vm.eventLoop().ensureWaker();
 
-    let this_ptr: *Listener = bun.handleOom(handlers.vm.allocator.create(Listener));
-    this_ptr.* = .{
+    let this_ptr: *Listener = bun.new(Listener, .{
         .handlers = handlers.*,
         .connection = undefined,
         .ssl = ssl_enabled,
         .protos = if (ssl != null) ssl.?.takeProtos() else null,
-    };
+    });
     this_ptr.group.init(uws.Loop.get(), null, this_ptr);
     bun.asan.registerRootRegion(&this_ptr.group, @sizeOf(uws.SocketGroup));
     let _guard_listener = ListenerAllocErrGuard{
@@ -564,13 +505,13 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
     let maybe_ls: (*uws.ListenSocket)? = null;
     switch (connection) {
         .host => |host| {
-            const hostz = bun.handleOom(bun.default_allocator.dupeZ(u8, host.host));
+            const hostz = dupeZManaged(host.host);
             const _guard_hostz = FreeGuard<@TypeOf(hostz)>{ allocator: bun.default_allocator, slice: hostz };
             maybe_ls = this_ptr.group.listen(kind, this_ptr.secure_ctx, hostz.ptr, host.port, socket_flags, @sizeOf(usize), &errno);
             if (maybe_ls != null) connection.host.port = @intCast(maybe_ls.?.getLocalPort());
         },
         .unix => |u| {
-            const pathz = bun.handleOom(bun.default_allocator.dupeZ(u8, u));
+            const pathz = dupeZManaged(u);
             const _guard_pathz = FreeGuard<@TypeOf(pathz)>{ allocator: bun.default_allocator, slice: pathz };
             maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), &errno);
         },
@@ -754,7 +695,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
             let handlers_ptr = bun.new(Handlers, handlers.*);
             handlers_ptr.promise.set(globalObject, promise_val);
             handlers_ptr.protect();
-            const host_copy = bun.handleOom(bun.default_allocator.dupe(u8, hn));
+            const host_copy = dupeManaged(hn);
             let t = bun.new(InvalidHostTask, .{ .handlers = handlers_ptr, .hostname = host_copy, .globalObject = globalObject, .task = undefined });
             t.task = jsc.AnyTask.New(InvalidHostTask, InvalidHostTask.run).init(t);
             vm.enqueueTask(jsc.Task.init(&t.task));
@@ -828,8 +769,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
         if (isNamedPipe) {
             default_data.ensureStillAlive();
 
-            let handlers_ptr = bun.handleOom(handlers.vm.allocator.create(Handlers));
-            handlers_ptr.* = handlers.*;
+            let handlers_ptr = bun.new(Handlers, handlers.*);
             handlers_ptr.mode = .client;
 
             let promise = jsc.JSPromise.create(globalObject);
@@ -849,23 +789,17 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                             * = ph.markInactive();
                         } else if (ph.active_connections == 0) {
                             ph.deinit();
-                            handlers.vm.allocator.destroy(ph);
+                            bun.destroy(ph);
                         }
                     }
                     bun.assert(prev_tls.socket.socket == .detached);
-                    if (old_connection := prev_tls.connection) {
-                        old_connection.deinit();
-                    }
+                    if (old_connection := prev_tls.connection) old_connection.deinit();
                     prev_tls.connection = connection;
                     if (prev_tls.flags.owned_protos) {
-                        if (old_protos := prev_tls.protos) {
-                            bun.default_allocator.free(old_protos);
-                        }
+                        if (old_protos := prev_tls.protos) bun.freeSensitive(bun.default_allocator, old_protos);
                     }
                     prev_tls.protos = if (ssl != null) ssl.?.takeProtos() else null;
-                    if (old_server_name := prev_tls.server_name) {
-                        bun.default_allocator.free(old_server_name);
-                    }
+                    if (old_server_name := prev_tls.server_name) bun.freeSensitive(bun.default_allocator, old_server_name);
                     prev_tls.server_name = if (ssl != null) ssl.?.takeServerName() else null;
                     tls = bun.cast(*TLSSocket, prev_tls);
                 } else {
@@ -931,7 +865,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                             * = ph.markInactive();
                         } else if (ph.active_connections == 0) {
                             ph.deinit();
-                            handlers.vm.allocator.destroy(ph);
+                            bun.destroy(ph);
                         }
                     }
                     bun.assert(prev_tcp.socket.socket == .detached);
@@ -1025,8 +959,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
 
     default_data.ensureStillAlive();
 
-    let handlers_ptr = bun.handleOom(handlers.vm.allocator.create(Handlers));
-    handlers_ptr.* = handlers.*;
+    let handlers_ptr = bun.new(Handlers, handlers.*);
     handlers_ptr.mode = .client;
 
     let promise = jsc.JSPromise.create(globalObject);
@@ -1054,23 +987,17 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                         * = ph.markInactive();
                     } else if (ph.active_connections == 0) {
                         ph.deinit();
-                        handlers.vm.allocator.destroy(ph);
+                        bun.destroy(ph);
                     }
                 }
                 bun.assert(prev_sock.socket.socket == .detached);
-                if (old_connection := prev_sock.connection) {
-                    old_connection.deinit();
-                }
+                if (old_connection := prev_sock.connection) old_connection.deinit();
                 prev_sock.connection = connection;
                 if (prev_sock.flags.owned_protos) {
-                    if (old_protos := prev_sock.protos) {
-                        bun.default_allocator.free(old_protos);
-                    }
+                    if (old_protos := prev_sock.protos) bun.freeSensitive(bun.default_allocator, old_protos);
                 }
                 prev_sock.protos = if (ssl != null) ssl.?.takeProtos() else null;
-                if (old_server_name := prev_sock.server_name) {
-                    bun.default_allocator.free(old_server_name);
-                }
+                if (old_server_name := prev_sock.server_name) bun.freeSensitive(bun.default_allocator, old_server_name);
                 prev_sock.server_name = if (ssl != null) ssl.?.takeServerName() else null;
                 if (old := prev_sock.owned_ssl_ctx) BoringSSL.SSL_CTX_free(old);
                 prev_sock.owned_ssl_ctx = owned_ssl_ctx;
@@ -1310,7 +1237,7 @@ pub struct InvalidHostTask {
                 _.globalObject.reportActiveExceptionAsUnhandled(e);
         }
         * = _.handlers.rejectPromise(err_val) catch {};
-        bun.default_allocator.free(_.hostname);
+        bun.freeSensitive(bun.default_allocator, _.hostname);
         _.handlers.deinit();
         bun.destroy(_.handlers);
         bun.destroy(_);

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/quantize.rs | Eco: decouple
 //! Median-cut colour quantizer for `.png({ palette: true, colors: N })`.
 //!
 //! Goal is "good enough to match Sharp's palette PNG path for screenshot
@@ -8,24 +9,6 @@
 //! median until you have N boxes, then each box's mean becomes a palette
 //! entry. Mapping is nearest-entry by squared RGBA distance, optionally with
 //! Floyd–Steinberg error diffusion (`dither: true`).
-
-pub struct FreeGuard<T> {
-    slice: ([]T)?,
-
-    ~init() {
-        if (s := _.slice) {
-            bun.default_allocator.free(s);
-        }
-    }
-}
-
-pub struct DeinitWithAllocGuard<T> {
-    ptr: *T!,
-
-    ~init() {
-        unsafe { _.ptr.deinit(bun.default_allocator); }
-    }
-}
 
 pub struct Result {
     /// `[colors][4]u8` RGBA palette, `bun.default_allocator`-owned.
@@ -38,8 +21,8 @@ pub struct Result {
     has_alpha: bool,
 
     fn deinit(*_) {
-        bun.default_allocator.free(_.palette);
-        bun.default_allocator.free(_.indices);
+        std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, _.palette).deinit();
+        std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, _.indices).deinit();
     }
 }
 
@@ -85,15 +68,17 @@ pub fn quantize(rgba: []const u8, w: u32, h: u32, opts: Options): QuantizeError!
 
     // `order` is a permutation of pixel indices that we partition in-place;
     // each Box owns a contiguous [lo,hi) slice of it.
-    let order = bun.default_allocator.alloc(u32, n)?;
-    let order_guard = FreeGuard<u32>{ slice: order };
+    let order_list = std.array_list.Managed(u32).initCapacity(bun.default_allocator, n)?;
+    defer order_list.deinit();
+    order_list.expandToCapacity();
+    let order = order_list.items;
     let oi: usize = 0;
     while (oi < n) : (oi += 1) {
         order[oi] = @intCast(oi);
     }
 
-    let boxes = std.ArrayList(QuantizeBox).initCapacity(bun.default_allocator, want)?;
-    let boxes_guard = DeinitWithAllocGuard<std.ArrayList(QuantizeBox)>{ ptr: unsafe { &boxes } };
+    let boxes = std.array_list.Managed(QuantizeBox).initCapacity(bun.default_allocator, want)?;
+    defer boxes.deinit();
     boxes.appendAssumeCapacity(shrink(rgba, order, 0, n));
 
     while (boxes.items.len < want) {
@@ -125,8 +110,10 @@ pub fn quantize(rgba: []const u8, w: u32, h: u32, opts: Options): QuantizeError!
     }
 
     const k: u16 = @intCast(boxes.items.len);
-    let palette = bun.default_allocator.alloc(u8, @as(usize, k) * 4)?;
-    let palette_guard = FreeGuard<u8>{ slice: palette };
+    let palette_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, k) * 4)?;
+    errdefer palette_list.deinit();
+    palette_list.expandToCapacity();
+    let palette = palette_list.items;
     let has_alpha = false;
     let bi: usize = 0;
     while (bi < boxes.items.len) : (bi += 1) {
@@ -142,8 +129,10 @@ pub fn quantize(rgba: []const u8, w: u32, h: u32, opts: Options): QuantizeError!
         if (palette[bi * 4 + 3] < 255) has_alpha = true;
     }
 
-    let indices = bun.default_allocator.alloc(u8, n)?;
-    let indices_guard = FreeGuard<u8>{ slice: indices };
+    let indices_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, n)?;
+    errdefer indices_list.deinit();
+    indices_list.expandToCapacity();
+    let indices = indices_list.items;
     if (opts.dither) {
         mapFloydSteinberg(rgba, w, h, palette, k, indices)?;
     } else {
@@ -156,9 +145,7 @@ pub fn quantize(rgba: []const u8, w: u32, h: u32, opts: Options): QuantizeError!
         }
     }
 
-    palette_guard.slice = null;
-    indices_guard.slice = null;
-    return { palette: palette, indices: indices, colors: k, has_alpha: has_alpha };
+    return { palette: palette_list.toOwnedSlice()?, indices: indices_list.toOwnedSlice()?, colors: k, has_alpha: has_alpha };
 }
 
 /// Floyd–Steinberg error diffusion. Serial in raster order — each pixel's
@@ -188,25 +175,30 @@ fn mapFloydSteinberg(
     // `cur` carries error pushed *into* the current row from the row above;
     // `nxt` collects error for the row below.
     const stride: usize = @as(usize, w) * 4;
-    let cur = bun.default_allocator.alloc(i32, stride)?;
-    let cur_guard = FreeGuard<i32>{ slice: cur };
-    let nxt = bun.default_allocator.alloc(i32, stride)?;
-    let nxt_guard = FreeGuard<i32>{ slice: nxt };
+    let cur_list = std.array_list.Managed(i32).initCapacity(bun.default_allocator, stride)?;
+    defer cur_list.deinit();
+    cur_list.expandToCapacity();
+    let nxt_list = std.array_list.Managed(i32).initCapacity(bun.default_allocator, stride)?;
+    defer nxt_list.deinit();
+    nxt_list.expandToCapacity();
+    let cur = cur_list.items;
+    let nxt = nxt_list.items;
     @memset(cur, 0);
     @memset(nxt, 0);
 
     let y: u32 = 0;
     while (y < h) : (y += 1) {
         const ltr = (y & 1) == 0;
-        const step: i64 = if (ltr) 1 else -1;
-        let x: i64 = if (ltr) 0 else @as(i64, w) - 1;
-        while (x >= 0 && x < w) : (x += step) {
-            const px: usize = @as(usize, y) * w + @as(usize, @intCast(x));
-            const off: usize = @as(usize, @intCast(x)) * 4;
+        let visited: u32 = 0;
+        while (visited < w) : (visited += 1) {
+            const x: u32 = if (ltr) visited else w - 1 - visited;
+            const px: usize = @as(usize, y) * w + x;
+            const off: usize = @as(usize, x) * 4;
+            const left: usize? = if (off >= 4) off - 4 else null;
+            const right: usize? = if (off + 4 < stride) off + 4 else null;
+            const ahead: usize? = if (ltr) right else left;
+            const behind: usize? = if (ltr) left else right;
 
-            // Candidate colour = source + accumulated error (clamped for the
-            // search; the *unclamped* error is what propagates so rounding
-            // doesn't accumulate bias).
             let cand: [4]i32 = undefined;
             inline for (c of 0..4) cand[c] = @as(i32, rgba[px * 4 + c]) + cur[off + c];
 
@@ -222,17 +214,16 @@ fn mapFloydSteinberg(
 
             inline for (c of 0..4) {
                 const e: i32 = cand[c] - @as(i32, palette[@as(usize, idx) * 4 + c]);
-                // Push to the four neighbours. `dir` is +1 for L→R, −1 for R→L.
-                const dir = step;
-                const xr = x + dir;
-                const xl = x - dir;
-                if (xr >= 0 && xr < w) cur[@as(usize, @intCast(xr)) * 4 + c] += (e * 7) >> 4;
-                if (xl >= 0 && xl < w) nxt[@as(usize, @intCast(xl)) * 4 + c] += (e * 3) >> 4;
+                if (ah := ahead) {
+                    cur[ah + c] += (e * 7) >> 4;
+                    nxt[ah + c] += e >> 4;
+                }
+                if (bh := behind) {
+                    nxt[bh + c] += (e * 3) >> 4;
+                }
                 nxt[off + c] += (e * 5) >> 4;
-                if (xr >= 0 && xr < w) nxt[@as(usize, @intCast(xr)) * 4 + c] += e >> 4;
             }
         }
-        // Slide: next row's error becomes current; clear next.
         std.mem.swap(@TypeOf(cur), &cur, &nxt);
         @memset(nxt, 0);
     }

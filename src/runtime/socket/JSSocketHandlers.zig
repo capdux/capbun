@@ -5,6 +5,7 @@
 const std = @import("std");
 const string = []const u8;
 
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 pub const bun = @import("bun");
 pub const Field = enum(u32) {
     Open = 0,
@@ -20,6 +21,8 @@ pub const Field = enum(u32) {
     Keylog,
     ServerName,
     AlpnCallback,
+    PskCallback,
+    WriteComplete,
     Promise,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
@@ -31,9 +34,9 @@ pub const JSSocketHandlers = @This();
 
 cell: JSValue,
 
-pub fn create(global: *JSGlobalObject, callbacks: *const [CALLBACK_COUNT]JSValue) JSSocketHandlers {
-        return JSSocketHandlers{ .cell = (blk: {
-        break :blk Bun__SocketHandlers__create(global, callbacks);
+pub fn create(global: *JSGlobalObject, cbs: *const [CALLBACK_COUNT]JSValue) JSSocketHandlers {
+        return JSSocketHandlers{ .cell = (blk_u_0: {
+        break :blk_u_0 Bun__SocketHandlers__create(global, cbs);
 
 }) };
 }
@@ -98,9 +101,38 @@ pub fn onAlpnCallback(self: JSSocketHandlers) JSValue {
         return self.get(.AlpnCallback);
 }
 
-pub fn setCallbacks(self: JSSocketHandlers, global: *JSGlobalObject, callbacks: *const [CALLBACK_COUNT]JSValue) void {
+pub fn onPskCallback(self: JSSocketHandlers) JSValue {
+        return self.get(.PskCallback);
+}
+
+pub fn onWriteComplete(self: JSSocketHandlers) JSValue {
+        return self.get(.WriteComplete);
+}
+
+pub fn callbacks(self: JSSocketHandlers) [CALLBACK_COUNT]JSValue {
+        var res: [CALLBACK_COUNT]JSValue = undefined;
+        _ = &res;
+        res[cp_cast_int(usize, 0)] = self.onOpen();
+        res[cp_cast_int(usize, 1)] = self.onClose();
+        res[cp_cast_int(usize, 2)] = self.onData();
+        res[cp_cast_int(usize, 3)] = self.onWritable();
+        res[cp_cast_int(usize, 4)] = self.onTimeout();
+        res[cp_cast_int(usize, 5)] = self.onConnectError();
+        res[cp_cast_int(usize, 6)] = self.onEnd();
+        res[cp_cast_int(usize, 7)] = self.onError();
+        res[cp_cast_int(usize, 8)] = self.onHandshake();
+        res[cp_cast_int(usize, 9)] = self.onSession();
+        res[cp_cast_int(usize, 10)] = self.onKeylog();
+        res[cp_cast_int(usize, 11)] = self.onServerName();
+        res[cp_cast_int(usize, 12)] = self.onAlpnCallback();
+        res[cp_cast_int(usize, 13)] = self.onPskCallback();
+        res[cp_cast_int(usize, 14)] = self.onWriteComplete();
+        return res;
+}
+
+pub fn setCallbacks(self: JSSocketHandlers, global: *JSGlobalObject, cbs: *const [CALLBACK_COUNT]JSValue) void {
         {
-            _ = Bun__SocketHandlers__setCallbacks(global, self.cell, callbacks);
+            _ = Bun__SocketHandlers__setCallbacks(global, self.cell, cbs);
         }
 }
 

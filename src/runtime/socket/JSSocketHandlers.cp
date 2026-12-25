@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/socket/JSSocketHandlers.rs | Eco: bun-only
 //! CP view of `Bun::JSSocketHandlers` (`src/jsc/bindings/JSSocketHandlers.cpp`):
 //! a GC-visited internal-fields cell holding a socket context's JS callbacks
 //! and its pending `Bun.connect` promise.
@@ -29,6 +30,8 @@ enum Field: u32 {
     Keylog,
     ServerName,
     AlpnCallback,
+    PskCallback,
+    WriteComplete,
     Promise,
 }
 
@@ -37,47 +40,69 @@ pub const CALLBACK_COUNT: usize = @intFromEnum(Field.Promise);
 @root struct JSSocketHandlers {
     cell: JSValue,
 
-    pub static fn create(global: *JSGlobalObject, callbacks: *const [CALLBACK_COUNT]JSValue): JSSocketHandlers {
+    static fn create(global: *JSGlobalObject, cbs: *const [CALLBACK_COUNT]JSValue): JSSocketHandlers {
         return JSSocketHandlers{
-            cell: unsafe { Bun__SocketHandlers__create(global, callbacks) },
+            cell: unsafe { Bun__SocketHandlers__create(global, cbs) },
         };
     }
 
-    pub fn toJS(): JSValue {
+    fn toJS(): JSValue {
         return _.cell;
     }
 
-    pub fn root(global: *JSGlobalObject): Strong {
+    fn root(global: *JSGlobalObject): Strong {
         return Strong.create(_.cell, global);
     }
 
-    pub fn onOpen(): JSValue { return _.get(.Open); }
-    pub fn onClose(): JSValue { return _.get(.Close); }
-    pub fn onData(): JSValue { return _.get(.Data); }
-    pub fn onWritable(): JSValue { return _.get(.Writable); }
-    pub fn onTimeout(): JSValue { return _.get(.Timeout); }
-    pub fn onConnectError(): JSValue { return _.get(.ConnectError); }
-    pub fn onEnd(): JSValue { return _.get(.End); }
-    pub fn onError(): JSValue { return _.get(.Error); }
-    pub fn onHandshake(): JSValue { return _.get(.Handshake); }
-    pub fn onSession(): JSValue { return _.get(.Session); }
-    pub fn onKeylog(): JSValue { return _.get(.Keylog); }
-    pub fn onServerName(): JSValue { return _.get(.ServerName); }
-    pub fn onAlpnCallback(): JSValue { return _.get(.AlpnCallback); }
+    fn onOpen(): JSValue { return _.get(.Open); }
+    fn onClose(): JSValue { return _.get(.Close); }
+    fn onData(): JSValue { return _.get(.Data); }
+    fn onWritable(): JSValue { return _.get(.Writable); }
+    fn onTimeout(): JSValue { return _.get(.Timeout); }
+    fn onConnectError(): JSValue { return _.get(.ConnectError); }
+    fn onEnd(): JSValue { return _.get(.End); }
+    fn onError(): JSValue { return _.get(.Error); }
+    fn onHandshake(): JSValue { return _.get(.Handshake); }
+    fn onSession(): JSValue { return _.get(.Session); }
+    fn onKeylog(): JSValue { return _.get(.Keylog); }
+    fn onServerName(): JSValue { return _.get(.ServerName); }
+    fn onAlpnCallback(): JSValue { return _.get(.AlpnCallback); }
+    fn onPskCallback(): JSValue { return _.get(.PskCallback); }
+    fn onWriteComplete(): JSValue { return _.get(.WriteComplete); }
 
-    pub fn setCallbacks(global: *JSGlobalObject, callbacks: *const [CALLBACK_COUNT]JSValue) {
-        unsafe { Bun__SocketHandlers__setCallbacks(global, _.cell, callbacks); }
+    fn callbacks(): [CALLBACK_COUNT]JSValue {
+        let res: [CALLBACK_COUNT]JSValue = undefined;
+        res[0] = _.onOpen();
+        res[1] = _.onClose();
+        res[2] = _.onData();
+        res[3] = _.onWritable();
+        res[4] = _.onTimeout();
+        res[5] = _.onConnectError();
+        res[6] = _.onEnd();
+        res[7] = _.onError();
+        res[8] = _.onHandshake();
+        res[9] = _.onSession();
+        res[10] = _.onKeylog();
+        res[11] = _.onServerName();
+        res[12] = _.onAlpnCallback();
+        res[13] = _.onPskCallback();
+        res[14] = _.onWriteComplete();
+        return res;
     }
 
-    pub fn clearOnOpen(global: *JSGlobalObject) {
+    fn setCallbacks(global: *JSGlobalObject, cbs: *const [CALLBACK_COUNT]JSValue) {
+        unsafe { Bun__SocketHandlers__setCallbacks(global, _.cell, cbs); }
+    }
+
+    fn clearOnOpen(global: *JSGlobalObject) {
         _.set(global, .Open, .zero);
     }
 
-    pub fn setPromise(global: *JSGlobalObject, promise: JSValue) {
+    fn setPromise(global: *JSGlobalObject, promise: JSValue) {
         _.set(global, .Promise, promise);
     }
 
-    pub fn takePromise(global: *JSGlobalObject): JSValue? {
+    fn takePromise(global: *JSGlobalObject): JSValue? {
         const promise = _.get(.Promise);
         if (promise == .zero) return null;
         _.set(global, .Promise, .zero);

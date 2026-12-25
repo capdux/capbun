@@ -3544,3 +3544,6 @@
 ## [2026-12-26] Phase 2 Batch 133（`dns_jsc` 2/2 闭合 + `api`/`node` 入口 + `image` 6 项，1.100x，`--strict-raii` 全绿，累计 **1,332 文件**！）
 - 增量同步 `src/runtime/{api,node,dns_jsc/{dns,options_jsc},image/{Image,backend_coregraphics,backend_wic,codec_bmp,codec_jpeg,codec_png}}.{cp,zig}`（`decouple` ×1 + `bun-only` ×9），RS 6,683 → CP 7,353。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,332/1,332**（Phase 2 **571/683 = 83.6%**）！
+## [2026-12-26] Phase 2 Batch 134（`image` 11/11 闭合 + `socket` 前 5 项，0.897x，`--strict-raii` 全绿，累计 **1,342 文件**！）
+- 增量同步 `src/runtime/{image/{codec_webp,codecs,exif,quantize,thumbhash},socket/{Handlers,JSSocketHandlers,Listener,SSLConfig,SocketAddress}}.{cp,zig}`（`standalone` ×1 + `decouple` ×3 + `bun-only` ×6），RS 4,949 → CP 4,438。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **85.1% (581/683)**！

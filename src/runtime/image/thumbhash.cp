@@ -1,11 +1,4 @@
-struct ErrFreeGuard<T> {
-    alloc: std.mem.Allocator,
-    slice: []const T,
-    ~errinit() {
-        _.alloc.free(_.slice);
-    }
-}
-
+// Source: bun-v1.5.0 src/runtime/image/thumbhash.rs | Eco: standalone
 inline fn toF32(v: anytype): f32 {
     return @floatFromInt(v);
 }
@@ -159,6 +152,10 @@ fn dct(chan: []const f32, w: u32, h: u32, nx: u32, ny: u32): Channel {
                 }
             }
             f /= toF32(w * h);
+            // A wave that turns more often than there are pixels looks like a slower one, or like the average.
+            if (cx >= w || cy >= h) {
+                f = 0.0;
+            }
             if (cx == 0 && cy == 0) {
                 c.dc = f;
             } else {
@@ -219,8 +216,10 @@ pub fn decode(hash: []const u8): ThumbhashError!DecodedImage {
     const ratio = toF32(lx) / toF32(ly);
     const w: u32 = if (ratio > 1.0) 32 else @intFromFloat(@round(32.0 * ratio));
     const h: u32 = if (ratio > 1.0) @intFromFloat(@round(32.0 / ratio)) else 32;
-    let rgba = bun.default_allocator.alloc(u8, @as(usize, w) * h * 4)?;
-    const _rgba_guard = ErrFreeGuard<u8>{ alloc: bun.default_allocator, slice: rgba };
+    let rgba_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, w) * h * 4)?;
+    errdefer rgba_list.deinit();
+    rgba_list.expandToCapacity();
+    let rgba = rgba_list.items;
 
     let fx: [7]f32 = undefined;
     let fy: [7]f32 = undefined;
@@ -256,7 +255,7 @@ pub fn decode(hash: []const u8): ThumbhashError!DecodedImage {
             rgba[o + 3] = clamp8(av);
         }
     }
-    return { rgba: rgba, w: w, h: h };
+    return { rgba: rgba_list.toOwnedSlice()?, w: w, h: h };
 }
 
 inline fn idct(ac: []const f32, nx: u32, ny: u32, fx: *const [7]f32, fy: *const [7]f32): f32 {

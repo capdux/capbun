@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/socket/SocketAddress.rs | Eco: decouple
 import bun from "bun";
 
 const ares = bun.c_ares;
@@ -32,7 +32,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.alloc.free(_.slice);
+        bun.freeSensitive(_.alloc, _.slice);
     }
 }
 

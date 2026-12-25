@@ -1,6 +1,7 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/socket/SSLConfig.rs | Eco: bun-only
 import bun from "bun";
-
+const ByteList = std.array_list.Managed(u8);
+const CStringList = std.array_list.Managed([*:0]const u8);
 const strings = bun.strings;
 const uws = bun.uws;
 const jsc = bun.jsc;
@@ -10,50 +11,39 @@ const VirtualMachine = jsc.VirtualMachine;
 pub type CString = [*:0]const u8;
 pub type CStringSlice = []CString;
 
-struct DeinitGuard<T> {
-    ptr: (*T!)? = null,
-    ~init() {
-        if (p := _.ptr) unsafe { p.deinit(); }
-    }
+fn dupeZManaged(bytes: []const u8): ![:0]const u8 {
+    let list = ByteList.initCapacity(bun.default_allocator, bytes.len + 1)?;
+    errdefer list.deinit();
+    list.appendSliceAssumeCapacity(bytes);
+    return list.toOwnedSliceSentinel(0);
 }
-
-struct FreeSensitiveZGuard {
-    slice: ([:0]const u8)? = null,
-    ~init() {
-        if (s := _.slice) bun.freeSensitive(bun.default_allocator, s);
-    }
+pub fn protocolVersionCode(name: []const u8): i32 {
+    if (std.mem.eql(u8, name, "TLSv1")) return 0x0301;
+    if (std.mem.eql(u8, name, "TLSv1.1")) return 0x0302;
+    if (std.mem.eql(u8, name, "TLSv1.2")) return 0x0303;
+    if (std.mem.eql(u8, name, "TLSv1.3")) return 0x0304;
+    return 0;
 }
-
+struct DeinitGuard<T> { ptr: (*T!)? = null, ~init() { if (p := _.ptr) unsafe { p.deinit(); } } }
+struct FreeSensitiveZGuard { slice: ([:0]const u8)? = null, ~init() { if (s := _.slice) bun.freeSensitive(bun.default_allocator, s); } }
 struct SensitiveListGuard<T> {
     ptr: (*T!)? = null,
     ~init() {
         if (p := _.ptr) unsafe {
-            for (str_item of p.items()) {
-                bun.freeSensitive(bun.default_allocator, std.mem.span(str_item));
-            }
+            for (str_item of p.items()) bun.freeSensitive(bun.default_allocator, std.mem.span(str_item));
             p.deinit();
         }
     }
 }
-
-struct MutexUnlockGuard {
-    mutex: *bun.Mutex!,
-    ~init() {
-        unsafe { _.mutex.unlock(); }
-    }
-}
+struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(); } } }
 
 @root struct SSLConfig {
     server_name: ([*:0]const u8)? = null,
-
     key_file_name: ([*:0]const u8)? = null,
     cert_file_name: ([*:0]const u8)? = null,
-
     ca_file_name: ([*:0]const u8)? = null,
     dh_params_file_name: ([*:0]const u8)? = null,
-
     passphrase: ([*:0]const u8)? = null,
-
     key: CStringSlice? = null,
     cert: CStringSlice? = null,
     ca: CStringSlice? = null,
@@ -335,7 +325,7 @@ struct MutexUnlockGuard {
         if (server_name := generated.server_name.get()) {
             const sn_slice = server_name.toOwnedSliceZ(bun.default_allocator);
             if (std.mem.indexOfScalar(u8, sn_slice, 0) != null) {
-                bun.default_allocator.free(sn_slice);
+                bun.freeSensitive(bun.default_allocator, sn_slice);
                 return global.throwInvalidArguments("\"serverName\" must not contain null bytes", .{});
             }
             result.server_name = sn_slice.ptr;
@@ -407,7 +397,7 @@ struct MutexUnlockGuard {
             .string => |*val| val.get().toOwnedSliceZ(bun.default_allocator).ptr,
             .buffer => |*val| ({
                 const buffer: jsc.ArrayBuffer = val.get().asArrayBuffer();
-                const duped = bun.default_allocator.dupeZ(u8, buffer.byteSlice())?;
+                const duped = dupeZManaged(buffer.byteSlice())?;
                 break duped.ptr;
             }),
         };
@@ -420,7 +410,7 @@ struct MutexUnlockGuard {
             result.is_using_default_ciphers = false;
             result.requires_custom_request_ctx = true;
         } else if (default_ciphers := vm.rareData().tlsDefaultCiphers()) {
-            result.ssl_ciphers = bun.handleOom(bun.default_allocator.dupeZ(u8, default_ciphers)).ptr;
+            result.ssl_ciphers = bun.handleOom(dupeZManaged(default_ciphers)).ptr;
             result.is_using_default_ciphers = false;
             result.requires_custom_request_ctx = true;
         }
@@ -494,7 +484,8 @@ fn freeStrings(slice: *OptCStringSlice) {
     for (str_item of inner) {
         bun.freeSensitive(bun.default_allocator, std.mem.span(str_item));
     }
-    bun.default_allocator.free(inner);
+    let list = CStringList.fromOwnedSlice(bun.default_allocator, unsafe { @constCast(inner) });
+    list.deinit();
     slice.* = null;
 }
 
@@ -508,17 +499,17 @@ fn freeString(str_ptr: *OptCString) {
 fn cloneStrings(slice: CStringSlice?): CStringSlice? {
     if (slice == null) return null;
     const inner = slice.?;
-    let result = bun.handleOom(bun.default_allocator.alloc(CString, inner.len));
+    let list = bun.handleOom(CStringList.initCapacity(bun.default_allocator, inner.len));
     let i: usize = 0;
     while (i < inner.len) : (i += 1) {
-        result[i] = bun.handleOom(bun.default_allocator.dupeZ(u8, std.mem.span(inner[i])));
+        list.appendAssumeCapacity(bun.handleOom(dupeZManaged(std.mem.span(inner[i]))));
     }
-    return result;
+    return bun.handleOom(list.toOwnedSlice());
 }
 
 fn cloneString(str_opt: ([*:0]const u8)?): ([*:0]const u8)? {
     if (str_opt == null) return null;
-    return bun.handleOom(bun.default_allocator.dupeZ(u8, std.mem.span(str_opt.?)));
+    return bun.handleOom(dupeZManaged(std.mem.span(str_opt.?)));
 }
 
 struct _GlobalRegistryMapContext {
@@ -536,9 +527,17 @@ struct _GlobalRegistryMapContext {
 
 pub struct GlobalRegistry {
     const MapContext = _GlobalRegistryMapContext;
+    const ConfigMap = std.ArrayHashMap(*SSLConfig, SSLConfig.WeakPtr, MapContext, true);
 
     static let mutex: bun.Mutex = .{};
-    static let configs: std.ArrayHashMapUnmanaged(*SSLConfig, SSLConfig.WeakPtr, MapContext, true) = .empty;
+    static let configs: ConfigMap? = null;
+
+    static fn ensureConfigs(): *ConfigMap {
+        if (configs == null) {
+            configs = ConfigMap.init(bun.default_allocator);
+        }
+        return &configs.?;
+    }
 
     pub static fn intern(config: SSLConfig): SSLConfig.SharedPtr {
         let new_shared = SSLConfig.SharedPtr.new(config);
@@ -552,7 +551,8 @@ pub struct GlobalRegistry {
         mutex.lock();
         const _mutex_guard = MutexUnlockGuard{ mutex: unsafe { &mutex } };
 
-        const gop = bun.handleOom(configs.getOrPutContext(bun.default_allocator, new_ptr, .{}));
+        const map = ensureConfigs();
+        const gop = bun.handleOom(map.getOrPut(new_ptr));
         if (gop.found_existing) {
             if (existing_shared := gop.value_ptr.upgrade()) {
                 dispose_new = new_shared;
@@ -570,13 +570,15 @@ pub struct GlobalRegistry {
     static fn remove(config: *SSLConfig) {
         mutex.lock();
         const _mutex_guard = MutexUnlockGuard{ mutex: unsafe { &mutex } };
-        if (configs.count() == 0) return;
-        const idx_opt = configs.getIndexContext(config, .{});
+        if (configs == null) return;
+        const map = &configs.?;
+        if (map.count() == 0) return;
+        const idx_opt = map.getIndex(config);
         if (idx_opt == null) return;
         const idx = idx_opt.?;
-        if (configs.keys()[idx] != config) return;
-        let weak = configs.values()[idx];
-        configs.swapRemoveAt(idx);
+        if (map.keys()[idx] != config) return;
+        let weak = map.values()[idx];
+        map.swapRemoveAt(idx);
         weak.deinit();
     }
 }
@@ -649,8 +651,9 @@ fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigF
         .array => |*list| return handleFileArray(global, list.items())?,
     })?;
     let _single_guard = FreeSensitiveZGuard{ slice: single };
-    let result = bun.default_allocator.alloc([*:0]const u8, 1)?;
-    result[0] = single;
+    let list = CStringList.initCapacity(bun.default_allocator, 1)?;
+    list.appendAssumeCapacity(single);
+    const result = list.toOwnedSlice()?;
     _single_guard.slice = null;
     return result;
 }
@@ -676,7 +679,7 @@ fn handleSingleFile(global: *jsc.JSGlobalObject, file: SingleFileInput): ![:0]co
         .string => |s| s.toOwnedSliceZ(bun.default_allocator),
         .buffer => |jsc_buffer| ({
             const buffer: jsc.ArrayBuffer = jsc_buffer.asArrayBuffer();
-            break bun.default_allocator.dupeZ(u8, buffer.byteSlice())?;
+            break dupeZManaged(buffer.byteSlice())?;
         }),
         .file => |blob| readFromBlob(global, blob)?,
     };

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/exif.rs | Eco: decouple
 //! EXIF Orientation reader.
 //!
 //! Only the *Orientation* tag (0x0112) is parsed — that is the one piece of
@@ -21,9 +22,10 @@
 //! `null`/`.normal` rather than an error. EXIF is advisory; we never fail
 //! decode over it.
 
+import codecs from "./codecs.zig";
+
 pub struct Transform {
-    flop: bool,
-    flip: bool,
+    mirror: codecs.Mirror?,
     rotate: u16,
 }
 
@@ -40,17 +42,17 @@ pub enum Orientation: u8 {
     /// The (mirror?, cw-degrees) pair that turns the stored pixels upright.
     fn transform(): Transform {
         return switch (_) {
-            .normal => Transform{ flop: false, flip: false, rotate: 0 },
-            .flop => Transform{ flop: true, flip: false, rotate: 0 },
-            .rotate180 => Transform{ flop: false, flip: false, rotate: 180 },
-            .flip => Transform{ flop: false, flip: true, rotate: 0 },
+            .normal => Transform{ mirror: null, rotate: 0 },
+            .flop => Transform{ mirror: .horizontal, rotate: 0 },
+            .rotate180 => Transform{ mirror: null, rotate: 180 },
+            .flip => Transform{ mirror: .vertical, rotate: 0 },
             // 5 = transpose, 7 = transverse. With flop applied BEFORE a CW
             // rotate (Image.applyOrientation order), flop∘rot270 = transpose
             // and flop∘rot90 = transverse.
-            .flop_rotate90 => Transform{ flop: true, flip: false, rotate: 270 },
-            .rotate90 => Transform{ flop: false, flip: false, rotate: 90 },
-            .flop_rotate270 => Transform{ flop: true, flip: false, rotate: 90 },
-            .rotate270 => Transform{ flop: false, flip: false, rotate: 270 },
+            .flop_rotate90 => Transform{ mirror: .horizontal, rotate: 270 },
+            .rotate90 => Transform{ mirror: null, rotate: 90 },
+            .flop_rotate270 => Transform{ mirror: .horizontal, rotate: 90 },
+            .rotate270 => Transform{ mirror: null, rotate: 270 },
         };
     }
 };

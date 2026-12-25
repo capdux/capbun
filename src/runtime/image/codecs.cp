@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/codecs.rs | Eco: bun-only
 //! Thin Zig wrappers over the statically-linked image codecs and the
 //! highway resize/rotate kernels. Everything works on RGBA8 — decoders are
 //! told to emit RGBA, encoders are fed RGBA, so Image.zig never branches on
@@ -160,8 +161,8 @@ pub struct Decoded {
     icc_profile: ([]u8)? = null,
 
     fn deinit(*_) {
-        bun.default_allocator.free(_.rgba);
-        if (p := _.icc_profile) bun.default_allocator.free(p);
+        std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, _.rgba).deinit();
+        if (p := _.icc_profile) std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, p).deinit();
     }
 }
 
@@ -248,13 +249,6 @@ struct Tj3Guard<T> {
     handle: T,
     ~init() {
         jpeg.tj3Destroy(_.handle);
-    }
-}
-
-struct DefaultAllocSliceGuard<T> {
-    slice: []T,
-    ~errinit() {
-        bun.default_allocator.free(_.slice);
     }
 }
 
@@ -487,13 +481,14 @@ pub fn resize(src: []const u8, sw: u32, sh: u32, dw: u32, dh: u32, f: Filter): E
     // into the same size class as the row buffer alone.
     const out_sz: usize = @as(usize, dw) * dh * 4;
     const scratch_sz = bun_image_resize_scratch_size(@intCast(sw), @intCast(sh), @intCast(dw), @intCast(dh), @intFromEnum(f));
-    const block = bun.default_allocator.alloc(u8, out_sz + scratch_sz)?;
-    const block_guard = DefaultAllocSliceGuard<u8>{ slice: block };
+    let block_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, out_sz + scratch_sz)?;
+    errdefer block_list.deinit();
+    block_list.expandToCapacity();
+    const block = block_list.items;
     if (bun_image_resize_rgba8(src.ptr, @intCast(sw), @intCast(sh), block.ptr, @intCast(dw), @intCast(dh), @intFromEnum(f), unsafe { block.ptr + out_sz }) != 0)
         return error.OutOfMemory;
-    // Drop the scratch tail; mimalloc's shrink is in-place when the new size
-    // fits the same block, so this is free.
-    return bun.handleOom(bun.default_allocator.realloc(block, out_sz));
+    block_list.shrinkAndFree(out_sz);
+    return block_list.toOwnedSlice()?;
 }
 
 pub fn rotate(src: []const u8, w: u32, h: u32, degrees: u32): Error!Decoded {
@@ -502,18 +497,28 @@ pub fn rotate(src: []const u8, w: u32, h: u32, degrees: u32): Error!Decoded {
     if (b := system_backend) if (@hasDecl(b, "rotate")) if (useSystem()) {
         if (out := b.rotate(src, w, h, degrees / 90) catch e => if (e == error.BackendUnavailable) null else return e) return { rgba: out, width: dw, height: dh };
     }
-    const out = bun.default_allocator.alloc(u8, @as(usize, dw) * dh * 4)?;
-    bun_image_rotate_rgba8(src.ptr, @intCast(w), @intCast(h), out.ptr, @intCast(degrees));
-    return { rgba: out, width: dw, height: dh };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, dw) * dh * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    bun_image_rotate_rgba8(src.ptr, @intCast(w), @intCast(h), out_list.items.ptr, @intCast(degrees));
+    return { rgba: out_list.toOwnedSlice()?, width: dw, height: dh };
 }
 
-pub fn flip(src: []const u8, w: u32, h: u32, horizontal: bool): Error![]u8 {
+/// The values are the `horizontal` argument of the kernels.
+pub enum Mirror: i32 {
+    vertical = 0,
+    horizontal = 1,
+}
+
+pub fn flip(src: []const u8, w: u32, h: u32, mirror: Mirror): Error![]u8 {
     if (b := system_backend) if (@hasDecl(b, "flip")) if (useSystem()) {
-        if (out := b.flip(src, w, h, horizontal) catch e => if (e == error.BackendUnavailable) null else return e) return out;
+        if (out := b.flip(src, w, h, mirror) catch e => if (e == error.BackendUnavailable) null else return e) return out;
     }
-    const out = bun.default_allocator.alloc(u8, @as(usize, w) * h * 4)?;
-    bun_image_flip_rgba8(src.ptr, @intCast(w), @intCast(h), out.ptr, @intFromBool(horizontal));
-    return out;
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, @as(usize, w) * h * 4)?;
+    errdefer out_list.deinit();
+    out_list.expandToCapacity();
+    bun_image_flip_rgba8(src.ptr, @intCast(w), @intCast(h), out_list.items.ptr, @intFromEnum(mirror));
+    return out_list.toOwnedSlice()?;
 }
 
 // ───────────────────────────── format codecs ────────────────────────────────

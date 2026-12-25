@@ -2683,3 +2683,5 @@
 - 闭合 `timer`（5/5）、`ffi`（1/1）、`webview`（2/2）、`valkey_jsc`（4/4，吸收 `binaryKeyError` + 清零 19 处 `raw_alloc` + 6 处 `zig_unmanaged`），10/10 全绿，累计 **1,322/1,322**（Phase 2 **561/683 = 82.1%**）！
 ## [2026-12-26] Phase 2 Batch 133（`dns_jsc` 闭合 + `image` 前 6 项，累计 **1,332 文件**！）纪要
 - 完成 `dns_jsc` 2/2（3,908L `dns.cp` 清零 37 处 `raw_alloc`、`options_jsc` `resultsToJS`）+ `api.cp`/`node.cp` 入口 + `image` 前 6 项（`codecs.Mirror`、全托管 `Managed(u8)` 图像缓冲），整批 `1.100x`，累计 **1,332/1,332**（Phase 2 **571/683 = 83.6%**）！
+## [2026-12-26] Phase 2 Batch 134（`image` 11/11 闭合 + `socket` 前 5 项，累计 **1,342 文件**！）纪要
+- 闭合 `image` 11/11（`Mirror`/`quantize` 蛇形扫描/`thumbhash` DCT 修复）并同步 `socket` 前 5 项（`Listener` 清零 31 处 `raw_alloc`、`SSLConfig` 迁至 `std.ArrayHashMap`），整批 `0.897x`，Phase 2 达 **85.1% (581/683)**！

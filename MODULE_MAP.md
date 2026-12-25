@@ -2650,3 +2650,13 @@
 | `src/runtime/image/codec_bmp.cp` | `src/runtime/image/codec_bmp.rs` | 1.5.0-B133 | 修改 | 0.840x | decouple (BMP 编解码) |
 | `src/runtime/image/codec_jpeg.cp` | `src/runtime/image/codec_jpeg.rs` | 1.5.0-B133 | 修改 | 1.925x | bun-only (JPEG TurboJPEG 编解码) |
 | `src/runtime/image/codec_png.cp` | `src/runtime/image/codec_png.rs` | 1.5.0-B133 | 修改 | 3.040x | bun-only (PNG libspng 编解码) |
+| `src/runtime/image/codec_webp.cp` | `src/runtime/image/codec_webp.rs` | 1.5.0-B134 | 修改 | 3.647x | bun-only (WebP libwebp 编解码) |
+| `src/runtime/image/codecs.cp` | `src/runtime/image/codecs.rs` | 1.5.0-B134 | 修改 | 0.738x | bun-only (图像编解码统一接口) |
+| `src/runtime/image/exif.cp` | `src/runtime/image/exif.rs` | 1.5.0-B134 | 修改 | 0.670x | decouple (EXIF 方向与元数据) |
+| `src/runtime/image/quantize.cp` | `src/runtime/image/quantize.rs` | 1.5.0-B134 | 修改 | 1.066x | decouple (图像色彩量化) |
+| `src/runtime/image/thumbhash.cp` | `src/runtime/image/thumbhash.rs` | 1.5.0-B134 | 修改 | 0.831x | standalone (ThumbHash 编解码) |
+| `src/runtime/socket/Handlers.cp` | `src/runtime/socket/Handlers.rs` | 1.5.0-B134 | 修改 | 0.602x | bun-only (Socket 事件处理器) |
+| `src/runtime/socket/JSSocketHandlers.cp` | `src/runtime/socket/JSSocketHandlers.rs` | 1.5.0-B134 | 修改 | 0.626x | bun-only (JS Socket 回调表) |
+| `src/runtime/socket/Listener.cp` | `src/runtime/socket/Listener.rs` | 1.5.0-B134 | 修改 | 1.030x | bun-only (TCP/TLS 监听器) |
+| `src/runtime/socket/SSLConfig.cp` | `src/runtime/socket/SSLConfig.rs` | 1.5.0-B134 | 修改 | 1.438x | bun-only (TLS SSLConfig 注册表) |
+| `src/runtime/socket/SocketAddress.cp` | `src/runtime/socket/SocketAddress.rs` | 1.5.0-B134 | 修改 | 0.692x | decouple (Socket 地址解析) |

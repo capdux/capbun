@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/image/codec_webp.rs | Eco: bun-only
 //! libwebp decode/encode for `Bun.Image`.
 //! Dispatch lives in codecs.zig; this file is the codec body.
 
@@ -70,7 +71,6 @@ extern fn WebPMuxSetChunk(mux: *WebPMux, fourcc: [*]const u8, chunk_data: *const
 extern fn WebPMuxAssemble(mux: *WebPMux, assembled_data: *WebPData): c_int ;
 
 struct WebPFreeGuard { ptr: *!? = null, ~init() { if (p := _.ptr) WebPFree(p); } }
-struct DefaultFreeGuard { slice: []u8, ~errinit() { bun.default_allocator.free(_.slice); } }
 struct WebPDemuxGuard { ptr: (*WebPDemuxer)? = null, ~init() { if (p := _.ptr) WebPDemuxDelete(p); } }
 struct WebPMuxGuard { ptr: (*WebPMux)? = null, ~init() { if (p := _.ptr) WebPMuxDelete(p); } }
 struct ChunkIterGuard {
@@ -102,27 +102,17 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     // smaller allocation. (Same race the CG shim guards at :298.)
     if (cw != w || ch != h) return error.DecodeFailed;
     const len: usize = @as(usize, w) * h * 4;
-    const out = bun.default_allocator.dupe(u8, unsafe { ptr[0..len] })?;
-    const out_guard = DefaultFreeGuard{ slice: out };
+    let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, len)?;
+    errdefer out_list.deinit();
+    out_list.appendSliceAssumeCapacity(unsafe { ptr[0..len] });
 
-    // Extract the ICCP chunk (if any) from the RIFF container. A plain
-    // VP8/VP8L WebP with no VP8X wrapper has no ICCP — `WebPDemux` still
-    // succeeds, `WEBP_FF_FORMAT_FLAGS` returns 0, and we skip the chunk
-    // walk. The chunk iterator hands back a borrowed view into `bytes`;
-    // dupe into `bun.default_allocator` to match JPEG/PNG ownership so the
-    // pipeline can free it uniformly. Propagate OutOfMemory on the dupe
-    // rather than silently dropping colour management — the pixels may be
-    // Display P3 / Adobe RGB / XYB where "no profile" reinterprets them as
-    // sRGB and visibly shifts colour, which is the exact bug #30197 is
-    // about. A failed demux (malformed container) falls through with
-    // `.icc_profile = null`; the pixels decoded fine so the image is still
-    // usable.
     const icc: ([]u8)? = icc_blk: {
         // Snapshot `bytes` so concurrent JS writes to a borrowed ArrayBuffer
         // cannot race with libwebp's two-pass ChunkCount/GetChunk demux walk.
-        const demux_buf = bun.default_allocator.dupe(u8, bytes)?;
-        defer bun.default_allocator.free(demux_buf);
-        const data: WebPData = { bytes: demux_buf.ptr, size: demux_buf.len };
+        let demux_buf = std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len)?;
+        defer demux_buf.deinit();
+        demux_buf.appendSliceAssumeCapacity(bytes);
+        const data: WebPData = { bytes: demux_buf.items.ptr, size: demux_buf.items.len };
         let dmux_val = WebPDemuxInternal(&data, 0, null, WEBP_DEMUX_ABI_VERSION);
         if (dmux_val == null) break :icc_blk null;
         const dmux = dmux_val.?;
@@ -133,11 +123,14 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
         iter_guard.active = true;
         if (iter_guard.iter.chunk.size == 0) break :icc_blk null;
         if (p := iter_guard.iter.chunk.bytes) {
-            break :icc_blk bun.default_allocator.dupe(u8, unsafe { p[0..iter_guard.iter.chunk.size] })?;
+            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, iter_guard.iter.chunk.size)?;
+            errdefer icc_list.deinit();
+            icc_list.appendSliceAssumeCapacity(unsafe { p[0..iter_guard.iter.chunk.size] });
+            break :icc_blk icc_list.toOwnedSlice()?;
         }
         break :icc_blk null;
     };
-    return { rgba: out, width: w, height: h, icc_profile: icc };
+    return { rgba: out_list.toOwnedSlice()?, width: w, height: h, icc_profile: icc };
 }
 
 pub fn encode(rgba: []const u8, w: u32, h: u32, quality: u8, lossless: bool, icc_profile: ([]const u8)?): codecs.Error!codecs.Encoded {

@@ -1,6 +1,4 @@
-// Socket Handlers implementation in CP language
-// Converted from src/runtime/socket/Handlers.zig
-
+// Source: bun-v1.5.0 src/runtime/socket/Handlers.rs | Eco: bun-only
 import bun from "bun";
 const Environment = bun.Environment;
 const strings = bun.strings;
@@ -8,33 +6,13 @@ const uws = bun.uws;
 const Listener = bun.api.Listener;
 type SSLConfig = bun.api.ServerConfig.SSLConfig;
 type SocketMode = bun.api.socket.SocketMode;
-
 const jsc = bun.jsc;
 type JSValue = jsc.JSValue;
 type ZigString = jsc.ZigString;
 type BinaryType = jsc.ArrayBuffer.BinaryType;
 
-pub struct DeinitGuard<T> {
-    ptr: *T!,
-
-    ~init() {
-        unsafe {
-            _.ptr.deinit();
-        }
-    }
-}
-
-pub struct MemoryDeinitGuard<T> {
-    ptr: *T!?,
-
-    ~init() {
-        if (p := _.ptr) {
-            unsafe {
-                bun.memory.deinit(p);
-            }
-        }
-    }
-}
+pub struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
+pub struct MemoryDeinitGuard<T> { ptr: *T!?, ~init() { if (p := _.ptr) { unsafe { bun.memory.deinit(p); } } } }
 
 pub struct ReleaseGuard<T> {
     ptr: *T!?,
@@ -148,9 +126,8 @@ pub struct HandlersScope {
                     listen_socket.strong_self.deinit();
                 }
             } else {
-                let vm = _.vm;
                 _.release();
-                vm.allocator.destroy(_);
+                bun.destroy(_);
                 return true;
             }
         }
@@ -382,7 +359,9 @@ pub struct SocketConfig {
                     strings.hasPrefixComptime(slice, "unix://") ||
                     strings.hasPrefixComptime(slice, "sock://"))
                 {
-                    const without_prefix = bun.default_allocator.dupe(u8, slice[7..])?;
+                    let buf = std.array_list.Managed(u8).initCapacity(bun.default_allocator, slice.len - 7)?;
+                    buf.appendSliceAssumeCapacity(slice[7..]);
+                    const without_prefix = buf.toOwnedSlice()?;
                     result.hostname_or_unix.deinit();
                     result.hostname_or_unix = .init(bun.default_allocator, without_prefix);
                 }
