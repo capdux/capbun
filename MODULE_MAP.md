@@ -1978,3 +1978,13 @@
 | `src/sema/check/aot/member_types.cp` | `src/sema/check/aot/member_types.rs` | 1.5.0-B66 | 新增 | 0.913x | standalone (零JSC) |
 | `src/sema/fold/folder_names.cp` | `src/sema/fold/folder_names.rs` | 1.5.0-B66 | 新增 | 1.185x | standalone (零JSC) |
 | `src/sema/check/flow/dominators.cp` | `src/sema/check/flow/dominators.rs` | 1.5.0-B66 | 新增 | 1.014x | standalone (零JSC) |
+| `src/sema/program/code_barrels.cp` | `src/sema/program/code_barrels.rs` | 1.5.0-B67 | 新增 | 1.191x | standalone (零JSC) |
+| `src/sema/driver/compile/threads.cp` | `src/sema/driver/compile/threads.rs` | 1.5.0-B67 | 新增 | 1.039x | standalone (零JSC) |
+| `src/sema/program/code_file.cp` | `src/sema/program/code_file.rs` | 1.5.0-B67 | 新增 | 1.168x | standalone (零JSC) |
+| `src/sema/check/aot/query_writer.cp` | `src/sema/check/aot/query_writer.rs` | 1.5.0-B67 | 新增 | 1.016x | standalone (零JSC) |
+| `src/sema/fold/known_to_bun_run.cp` | `src/sema/fold/known_to_bun_run.rs` | 1.5.0-B67 | 新增 | 1.182x | standalone (零JSC) |
+| `src/sema/fold/known_sets.cp` | `src/sema/fold/known_sets.rs` | 1.5.0-B67 | 新增 | 1.120x | standalone (零JSC) |
+| `src/sema/driver/compile/load.cp` | `src/sema/driver/compile/load.rs` | 1.5.0-B67 | 新增 | 1.155x | standalone (零JSC) |
+| `src/sema/driver/incremental.cp` | `src/sema/driver/incremental.rs` | 1.5.0-B67 | 新增 | 1.074x | standalone (零JSC) |
+| `src/sema/driver/compile/effects.cp` | `src/sema/driver/compile/effects.rs` | 1.5.0-B67 | 新增 | 1.183x | standalone (零JSC) |
+| `src/sema/resolve/code/memory_host.cp` | `src/sema/resolve/code/memory_host.rs` | 1.5.0-B67 | 新增 | 1.164x | standalone (零JSC) |
