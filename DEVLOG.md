@@ -2472,6 +2472,8 @@
 - **`src/jsc/` 首批 7 模块（`bun-only`）**：完成 `WorkerRoomTimer`（`ArmedRoomTimer.~init()`）、`ProcessEnv`（`SharedEnvStore.~init()`）、`ErrorInstance`、`AbortSignalTimeout`、`WebAssembly`（`WasmModule`/`SharedWasmMemory` RAII）、`unsettled_top_level_await`（exit 13 报告）与 `MarkedList`（栈钉扎 `MarkedListScope.~init()`）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 30（10 文件，`src/jsc/webcore/` 首批 10 模块，突破 **300 文件**）纪要
 - 完成 `MessageChannel`/`CustomEvent`/`CloseEvent`/`ErrorEvent`、`AbortController`（`WeakDomContext`/`AbortSignalGuard` `~init()`）、`HTTPHeaderName`（94 标准头 + 256 槽完美哈希 + 8B SWAR）、`active_object`（`ActiveObjects`/`OwnerContext` 幂等 `leave()`）、`DOMException`（25 legacy 码 + 32 描述表）、`inspect`（`WTFString.~init()`）与 `GlobalScope`（4 组 Guard RAII）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 31（10 文件，`src/jsc/` + `webcore/` 10 核心模块，累计 310 文件）纪要
+- 完成 `ordered`（泛型 `Ordered(T, INLINE)` 内联+堆溢出）、`worker_options`（8 层嵌套 RAII `~init()`）、`transfer_list`/`worker_threads`（17 项导出 + `OwnedEnvelope.~init()`）、`webidl`（`WebIdlVec` + `Room` + `groupByName`）、`SpawnSyncEventLoop`、`CryptoKey`（14 项 FFI + `KeyParts.~init()` 密钥擦除）、`Event`、`lazy_transpiler`（延迟物化 + `OwnedLoaders.~init()`）与 `declared_results_testing`。
 
 
 

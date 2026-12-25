@@ -1618,3 +1618,13 @@
 | `src/jsc/webcore/ErrorEvent.cp` | `src/jsc/webcore/ErrorEvent.rs` | 1.5.0-B30 | 新增 | 2.059x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/inspect.cp` | `src/jsc/webcore/inspect.rs` | 1.5.0-B30 | 新增 | 3.565x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/GlobalScope.cp` | `src/jsc/webcore/GlobalScope.rs` | 1.5.0-B30 | 新增 | 2.338x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/ordered.cp` | `src/jsc/webcore/ordered.rs` | 1.5.0-B31 | 新增 | 2.254x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/worker_options.cp` | `src/jsc/webcore/worker_options.rs` | 1.5.0-B31 | 新增 | 3.647x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/transfer_list.cp` | `src/jsc/webcore/transfer_list.rs` | 1.5.0-B31 | 新增 | 1.966x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/worker_threads.cp` | `src/jsc/webcore/worker_threads.rs` | 1.5.0-B31 | 新增 | 1.470x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/declared_results_testing.cp` | `src/jsc/declared_results_testing.rs` | 1.5.0-B31 | 新增 | 1.417x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/webidl.cp` | `src/jsc/webcore/webidl.rs` | 1.5.0-B31 | 新增 | 0.882x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/SpawnSyncEventLoop.cp` | `src/jsc/SpawnSyncEventLoop.rs` | 1.5.0-B31 | 新增 | 1.173x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/CryptoKey.cp` | `src/jsc/CryptoKey.rs` | 1.5.0-B31 | 新增 | 1.363x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/Event.cp` | `src/jsc/webcore/Event.rs` | 1.5.0-B31 | 新增 | 1.159x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/lazy_transpiler.cp` | `src/jsc/lazy_transpiler.rs` | 1.5.0-B31 | 新增 | 1.496x | bun-only (紧耦合JSC/VM) |
