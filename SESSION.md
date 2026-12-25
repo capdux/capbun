@@ -2001,6 +2001,9 @@
 - **[2026-12-25 23:36] Bun 1.5.0 自底向上 Layer 2 Batch 65（10 文件，`src/sema/` 10 个 500~600L `standalone` 模块，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.085x`，累计 650 文件）里程碑完成与提交**：
   - 子智能体并行完成 `src/sema/{hir_from_data/builder,driver/incremental/state,fold/{folder_fields,folder},bind/{decorator_metadata,runtime/references},check/{class_members_by_name,aot/type_identity/walk},standalone/native_libraries,resolve/code_host}.cp` 共 10 个纯零 JSC `standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `5,450 RS -> 5,913 CP (1.085x)`，**10/10 零超标**；累计 **650/650 文件**全绿！
+- **[2026-12-25 23:47] Bun 1.5.0 自底向上 Layer 2 Batch 66（10 文件，`src/sema/` 10 个 600~740L `standalone` 模块，**连续第 2 批 10/10 满贯落入 `[0.80x, 1.20x]`**，整批 `1.075x`，累计 660 文件）里程碑完成与提交**：
+  - 子智能体并行完成 `src/sema/{bind/runtime/merged_declarations,fold/{evaluate,mod,folder_names},check/{aot/{object_members,member_types},flow/dominators},resolve/code/config,import_sites/named_paths,program/retire}.cp` 共 10 个纯零 JSC `standalone` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `6,477 RS -> 6,960 CP (1.075x)`，**10/10 零超标**；累计 **660/660 文件**全绿！
 
 
 

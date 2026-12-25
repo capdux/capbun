@@ -1968,3 +1968,13 @@
 | `src/sema/bind/runtime/references.cp` | `src/sema/bind/runtime/references.rs` | 1.5.0-B65 | 新增 | 1.194x | standalone (零JSC) |
 | `src/sema/check/aot/type_identity/walk.cp` | `src/sema/check/aot/type_identity/walk.rs` | 1.5.0-B65 | 新增 | 1.138x | standalone (零JSC) |
 | `src/sema/resolve/code_host.cp` | `src/sema/resolve/code_host.rs` | 1.5.0-B65 | 新增 | 1.132x | standalone (零JSC) |
+| `src/sema/bind/runtime/merged_declarations.cp` | `src/sema/bind/runtime/merged_declarations.rs` | 1.5.0-B66 | 新增 | 1.179x | standalone (零JSC) |
+| `src/sema/fold/evaluate.cp` | `src/sema/fold/evaluate.rs` | 1.5.0-B66 | 新增 | 1.144x | standalone (零JSC) |
+| `src/sema/check/aot/object_members.cp` | `src/sema/check/aot/object_members.rs` | 1.5.0-B66 | 新增 | 1.198x | standalone (零JSC) |
+| `src/sema/fold.cp` | `src/sema/fold.rs` | 1.5.0-B66 | 新增 | 0.831x | standalone (零JSC) |
+| `src/sema/resolve/code/config.cp` | `src/sema/resolve/code/config.rs` | 1.5.0-B66 | 新增 | 1.146x | standalone (零JSC) |
+| `src/sema/import_sites/named_paths.cp` | `src/sema/import_sites/named_paths.rs` | 1.5.0-B66 | 新增 | 1.097x | standalone (零JSC) |
+| `src/sema/program/retire.cp` | `src/sema/program/retire.rs` | 1.5.0-B66 | 新增 | 1.057x | standalone (零JSC) |
+| `src/sema/check/aot/member_types.cp` | `src/sema/check/aot/member_types.rs` | 1.5.0-B66 | 新增 | 0.913x | standalone (零JSC) |
+| `src/sema/fold/folder_names.cp` | `src/sema/fold/folder_names.rs` | 1.5.0-B66 | 新增 | 1.185x | standalone (零JSC) |
+| `src/sema/check/flow/dominators.cp` | `src/sema/check/flow/dominators.rs` | 1.5.0-B66 | 新增 | 1.014x | standalone (零JSC) |
