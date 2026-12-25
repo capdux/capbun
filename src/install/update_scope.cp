@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/update_scope.rs | Eco: bun-only
 import bun from "bun";
 import install from "./install.zig";
 import Lockfile from "./lockfile.zig";
@@ -365,7 +366,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
         describeGroups(alloc, groups)
     else
         describePatterns(alloc, patterns.items);
-    defer alloc.free(subject);
+    defer unsafe { alloc.free(subject); }
 
     const lockfile_name = exitOnLockfileLoadFailure(manager, subject);
 
@@ -392,14 +393,14 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
             }
             workspace_selection.errorUnmatched(filter_patterns);
         }
-        let targets = bun.handleOom(alloc.alloc(UpdateTargetWorkspace, selected.ids.items.len));
+        let targets = bun.handleOom(unsafe { alloc.alloc(UpdateTargetWorkspace, selected.ids.items.len) });
         const sliceFn = String.slice;
         for (i of 0..selected.ids.items.len) {
             const id = selected.ids.items[i];
             targets[i] = UpdateTargetWorkspace{
                 is_root: resolutions[id].tag == .root,
                 name_hash: name_hashes[id],
-                name: bun.handleOom(alloc.dupe(u8, sliceFn(&names[id], buf))),
+                name: bun.handleOom(unsafe { alloc.dupe(u8, sliceFn(&names[id], buf)) }),
             };
         }
         selection = targets;
@@ -480,7 +481,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
                 if (positive_hit && !excluded) {
                     const gop = bun.handleOom(decided.getOrPut(pkg_name_hashes[target]));
                     if (!gop.found_existing) {
-                        bun.handleOom(names_list.append(bun.handleOom(alloc.dupe(u8, real))));
+                        bun.handleOom(names_list.append(bun.handleOom(unsafe { alloc.dupe(u8, real) })));
                     }
                 }
             }
@@ -508,12 +509,12 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
             Output.pretty("\nChecked <green>{d}<r> dependenc{s}, none ", .{ checked, noun });
             if (selecting) {
                 const g = describeGroups(alloc, groups);
-                defer alloc.free(g);
+                defer unsafe { alloc.free(g); }
                 Output.pretty("selected by {s}", .{g});
             }
             if (patterns.items.len > 0) {
                 const p = describePatterns(alloc, patterns.items);
-                defer alloc.free(p);
+                defer unsafe { alloc.free(p); }
                 const sep: string = if (selecting) " " else "";
                 Output.pretty("{s}match {s}", .{ sep, p });
             }
@@ -533,7 +534,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
         }
     }.lessThan);
 
-    let out = bun.handleOom(alloc.alloc(string, 1 + passthrough.items.len + names_list.items.len));
+    let out = bun.handleOom(unsafe { alloc.alloc(string, 1 + passthrough.items.len + names_list.items.len) });
     out[0] = positionals[0];
     let idx: usize = 1;
     for (p of passthrough.items) {

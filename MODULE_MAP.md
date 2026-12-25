@@ -2530,3 +2530,13 @@
 | `src/install/patch_install.cp` | `src/install/patch_install.rs` | 1.5.0-B121 | 修改 | 0.980x | bun-only (补丁安装任务) |
 | `src/install/isolated_install/Installer.cp` | `src/install/isolated_install/Installer.rs` | 1.5.0-B121 | 修改 | 0.842x | bun-only (隔离安装器核心) |
 | `src/install/lockfile.cp` | `src/install/lockfile.rs` | 1.5.0-B121 | 修改 | 0.680x | bun-only (锁文件主控核心) |
+| `src/install/lockfile/Package.cp` | `src/install/lockfile/Package.rs` | 1.5.0-B122 | 修改 | 0.697x | bun-only (锁文件包条目) |
+| `src/install/lockfile/bun.lock.cp` | `src/install/lockfile/bun.lock.rs` | 1.5.0-B122 | 修改 | 0.720x | bun-only (文本锁文件解析) |
+| `src/install/npm.cp` | `src/install/npm.rs` | 1.5.0-B122 | 修改 | 0.896x | bun-only (npm 注册表客户端) |
+| `src/install/pnpm.cp` | `src/install/pnpm.rs` | 1.5.0-B122 | 修改 | 0.825x | bun-only (pnpm 锁文件迁移) |
+| `src/install/isolated_install.cp` | `src/install/isolated_install.rs` | 1.5.0-B122 | 修改 | 0.928x | bun-only (隔离安装管线) |
+| `src/install/prune.cp` | `src/install/prune.rs` | 1.5.0-B122 | 修改 | 0.681x | bun-only (依赖树裁剪) |
+| `src/install/repository.cp` | `src/install/repository.rs` | 1.5.0-B122 | 修改 | 2.159x | bun-only (Git 仓库依赖) |
+| `src/install/resolution.cp` | `src/install/resolution.rs` | 1.5.0-B122 | 修改 | 0.575x | decouple (依赖解析结果) |
+| `src/install/resolvers/folder_resolver.cp` | `src/install/resolvers/folder_resolver.rs` | 1.5.0-B122 | 修改 | 1.068x | bun-only (本地目录依赖解析) |
+| `src/install/update_scope.cp` | `src/install/update_scope.rs` | 1.5.0-B122 | 修改 | 1.004x | bun-only (更新范围判定) |

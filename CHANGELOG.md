@@ -3508,3 +3508,6 @@
 ## [2026-12-26] Phase 2 Batch 121（10 个 Layer 3 `src/install/` 修改文件 `M`，0.753x，`--strict-raii` 全绿，累计 **1,212 文件**！）
 - 增量同步 `src/install/{lockfile/{lockfile_json_stringify_for_debugging,printer/{Yarn,tree_printer},pruned_workspaces,reachable},migration,migration/npm_lock,patch_install,isolated_install/Installer,lockfile}.{cp,zig}`（`decouple` ×5 + `bun-only` ×5），RS 11,687 → CP 8,797。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,212/1,212**（Phase 2 **451/683 = 66.0%**）！
+## [2026-12-26] Phase 2 Batch 122（10 个 Layer 3 `src/install/` 大模块修改文件 `M`，0.808x，`--strict-raii` 全绿，累计 **1,222 文件**！）
+- 增量同步 `src/install/{lockfile/{Package,bun.lock},npm,pnpm,isolated_install,prune,repository,resolution,resolvers/folder_resolver,update_scope}.{cp,zig}`（`bun-only` ×9 + `decouple` ×1），RS 20,558 → CP 16,611。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,222/1,222**（Phase 2 **461/683 = 67.5%**）！

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/resolvers/folder_resolver.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 
@@ -171,10 +172,8 @@ fn NewResolver(comptime tag: Resolution.Tag): type {
         folder_path: string,
 
         pub fn resolve(comptime Builder: type, builder: Builder, _unused: JSAst.Expr): !Resolution {
-            return Resolution{
-                tag: tag,
-                value: @unionInit(Resolution.Value, @tagName(tag), builder.append(String, _.folder_path)),
-            };
+            const tag_name = @tagName(tag);
+            return Resolution{ tag: tag, value: @unionInit(Resolution.Value, tag_name, builder.append(String, _.folder_path)) };
         }
 
         pub fn count(comptime Builder: type, builder: Builder, _unused: JSAst.Expr) {
@@ -309,6 +308,18 @@ fn readPackageJSONFromDisk(
     return manager.lockfile.appendPackage(package);
 }
 
+/// A `file:` folder is copied, and `/` or `C:\` would take the whole file system.
+fn isRootAboveProject(folder: string): bool {
+    const project = FileSystem.instance.top_level_dir;
+    let buf: bun.PathBuffer = undefined;
+    const parts = [ project, folder ];
+    const abs = bun.path.joinAbsStringBuf(project, &buf, &parts, .auto);
+    const is_share = strings.hasPrefixComptime(abs, "\\\\");
+    const dirname = bun.path.dirname(abs, .auto);
+    const is_root = dirname.len == abs.len;
+    return is_root && !is_share && strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..");
+}
+
 pub union(FolderResolutionTag) FolderResolution {
     package_id: PackageID,
     @"err": anyerror,
@@ -349,59 +360,24 @@ pub union(FolderResolutionTag) FolderResolution {
             .global => blk: {
                 let path: bun.PathBuffer = undefined;
                 std.mem.copyForwards(u8, &path, non_normalized_path);
-                let resolver = SymlinkResolver{
-                    folder_path: path[0..non_normalized_path.len],
-                };
-                break :blk readPackageJSONFromDisk(
-                    manager,
-                    abs,
-                    version,
-                    Features.link,
-                    SymlinkResolver,
-                    &resolver,
-                );
+                let resolver = SymlinkResolver{ folder_path: path[0..non_normalized_path.len] };
+                break :blk readPackageJSONFromDisk(manager, abs, version, Features.link, SymlinkResolver, &resolver);
             },
             .relative tag => switch (tag) {
                 .folder => blk: {
-                    let resolver = Resolver{
-                        folder_path: rel,
-                    };
-                    break :blk readPackageJSONFromDisk(
-                        manager,
-                        abs,
-                        version,
-                        Features.folder,
-                        Resolver,
-                        &resolver,
-                    );
+                    if (isRootAboveProject(rel)) return FolderResolution{ @"err": error.MissingPackageJSON };
+                    let resolver = Resolver{ folder_path: rel };
+                    break :blk readPackageJSONFromDisk(manager, abs, version, Features.folder, Resolver, &resolver);
                 },
                 .workspace => blk: {
-                    let resolver = WorkspaceResolver{
-                        folder_path: rel,
-                    };
-                    break :blk readPackageJSONFromDisk(
-                        manager,
-                        abs,
-                        version,
-                        Features.workspace,
-                        WorkspaceResolver,
-                        &resolver,
-                    );
+                    let resolver = WorkspaceResolver{ folder_path: rel };
+                    break :blk readPackageJSONFromDisk(manager, abs, version, Features.workspace, WorkspaceResolver, &resolver);
                 },
                 else => unreachable,
             },
             .cache_folder => blk: {
-                let resolver = CacheFolderResolver{
-                    version: version.value.npm.version.toVersion(),
-                };
-                break :blk readPackageJSONFromDisk(
-                    manager,
-                    abs,
-                    version,
-                    Features.npm,
-                    CacheFolderResolver,
-                    &resolver,
-                );
+                let resolver = CacheFolderResolver{ version: version.value.npm.version.toVersion() };
+                break :blk readPackageJSONFromDisk(manager, abs, version, Features.npm, CacheFolderResolver, &resolver);
             },
         } catch e => {
             if (e == error.FileNotFound || e == error.ENOENT) {

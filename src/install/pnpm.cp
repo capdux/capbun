@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/pnpm.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import Dependency from "./dependency.zig";
@@ -425,7 +426,7 @@ pub fn migratePnpmLockfile(
                 const _guard_path_buf = DeinitGuard<bun.AutoAbsPath>{ ptr: &path_buf };
 
                 path_buf.append(path);
-                const abs_path = allocator.dupe(u8, path_buf.slice())?;
+                const abs_path = unsafe { allocator.dupe(u8, path_buf.slice()) }?;
                 path_buf.append("package.json");
 
                 const workspace_pkg_json = manager.workspace_package_json_cache.getWithPath(allocator, log, path_buf.slice(), .{}).unwrap() catch {
@@ -1678,7 +1679,7 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
                     key_str,
                     res_str,
                 })?;
-                prop.key = Expr.init(E.String, .{ data: allocator.dupe(u8, join_buf.items)? }, .Empty);
+                prop.key = Expr.init(E.String, .{ data: unsafe { allocator.dupe(u8, join_buf.items) }? }, .Empty);
             }
             if (existing_prop := json.asProperty("patchedDependencies")) {
                 if (existing_prop.expr.data == .e_object) {

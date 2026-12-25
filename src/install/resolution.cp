@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/resolution.rs | Eco: decouple
 pub enum ResolutionTag: u8 {
     uninitialized = 0,
     root = 1,
@@ -573,7 +574,7 @@ fn urlCredentialOffsets(url: string): [3]usize {
     return [ authority_start, host_start, query_start ];
 }
 
-pub fn appendWithoutUrlCredentials(out: *std.ArrayList(u8), allocator: std.mem.Allocator, specifier: string)! {
+pub fn appendWithoutUrlCredentials(out: *std.array_list.Aligned(u8, null), allocator: std.mem.Allocator, specifier: string)! {
     const offsets = urlCredentialOffsets(specifier);
     const authority_start = offsets[0];
     const host_start = offsets[1];
@@ -617,7 +618,7 @@ pub fn fmtStoreUrl(url: string): StoreURLFormatter {
     return StoreURLFormatter{ url: url };
 }
 
-pub fn appendWithoutUrlUserinfo(out: *std.ArrayList(u8), allocator: std.mem.Allocator, url: string)! {
+pub fn appendWithoutUrlUserinfo(out: *std.array_list.Aligned(u8, null), allocator: std.mem.Allocator, url: string)! {
     const offsets = urlCredentialOffsets(url);
     const authority_start = offsets[0];
     const host_start = offsets[1];

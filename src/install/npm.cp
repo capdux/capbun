@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/npm.rs | Eco: bun-only
 import DotEnv from "../dotenv/env_loader.zig";
 import bun from "bun";
 import bin_mod from "./bin.zig";
@@ -42,7 +43,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -51,7 +52,7 @@ pub struct FreeIfGuard<T> {
     slice: T,
     active: bool,
     ~init() {
-        if (_.active) _.allocator.free(_.slice);
+        if (_.active) unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -521,7 +522,7 @@ pub struct RegistryScope {
                     registry.password = env.getAuto(registry.password);
 
                     if (registry.username.len > 0 && registry.password.len > 0 && auth.len == 0) {
-                        let output_buf = allocator.alloc(u8, registry.username.len + registry.password.len + 1 + std.base64.standard.Encoder.calcSize(registry.username.len + registry.password.len + 1))?;
+                        let output_buf = unsafe { allocator.alloc(u8, registry.username.len + registry.password.len + 1 + std.base64.standard.Encoder.calcSize(registry.username.len + registry.password.len + 1)) }?;
                         user = output_buf[0 .. registry.username.len + registry.password.len + 1];
                         @memcpy(user[0..registry.username.len], registry.username);
                         user[registry.username.len] = ':';
@@ -737,7 +738,7 @@ pub enum OperatingSystem: u16 {
         .mac => @enumFromInt(darwin),
         .windows => @enumFromInt(win32),
         .freebsd => @enumFromInt(freebsd),
-        .wasm => @compileError("Unsupported operating system: " ++ @tagName(Environment.os)),
+        .wasm => @compileError("Unsupported operating system: wasm"),
     };
 
     fn isMatch(target: OperatingSystem): bool {
@@ -764,7 +765,7 @@ pub enum OperatingSystem: u16 {
         .mac => "darwin",
         .windows => "win32",
         .freebsd => "freebsd",
-        .wasm => @compileError("Unsupported operating system: " ++ @tagName(current)),
+        .wasm => @compileError("Unsupported operating system: wasm"),
     };
 
     fn negatable(): Negatable(OperatingSystem) {
@@ -837,7 +838,7 @@ pub enum Architecture: u16 {
     const current_name = switch (Environment.arch) {
         .arm64 => "arm64",
         .x64 => "x64",
-        .wasm => @compileError("Unsupported architecture: " ++ @tagName(current)),
+        .wasm => @compileError("Unsupported architecture: wasm"),
     };
 
     const NameMap = bun.ComptimeStringMap(u16, .{
@@ -942,14 +943,14 @@ fn sortExternVersions(
     const Int = std.@"meta".Int(.unsigned, int_bytes * 8);
     const ExternVersionSorter = ExternVersionSorterType(Int);
 
-    let all_indices = bun.default_allocator.alloc(Int, max_versions_count)?;
+    let all_indices = unsafe { bun.default_allocator.alloc(Int, max_versions_count) }?;
     const _guard_indices = FreeGuard<[]Int>{ allocator: bun.default_allocator, slice: all_indices };
     const releases_list: [2]*ExternVersionMap = [ releases, prereleases ];
 
-    let all_cloned_versions = bun.default_allocator.alloc(Semver.Version, max_versions_count)?;
+    let all_cloned_versions = unsafe { bun.default_allocator.alloc(Semver.Version, max_versions_count) }?;
     const _guard_versions = FreeGuard<[]Semver.Version>{ allocator: bun.default_allocator, slice: all_cloned_versions };
 
-    let all_cloned_packages = bun.default_allocator.alloc(PackageVersion, max_versions_count)?;
+    let all_cloned_packages = unsafe { bun.default_allocator.alloc(PackageVersion, max_versions_count) }?;
     const _guard_packages = FreeGuard<[]PackageVersion>{ allocator: bun.default_allocator, slice: all_cloned_packages };
 
     inline for (release_i of 0..2) {
@@ -2213,22 +2214,22 @@ pub struct PackageManifest {
             string_builder.count(etag);
         }
 
-        let versioned_packages = allocator.alloc(PackageVersion, release_versions_len + pre_versions_len)?;
-        errdefer allocator.free(versioned_packages);
-        const all_semver_versions = allocator.alloc(Semver.Version, release_versions_len + pre_versions_len + dist_tags_count)?;
-        errdefer allocator.free(all_semver_versions);
-        let all_extern_strings = allocator.alloc(ExternalString, extern_string_count + tarball_urls_count)?;
-        errdefer allocator.free(all_extern_strings);
-        let version_extern_strings = allocator.alloc(ExternalString, dependency_sum)?;
-        errdefer allocator.free(version_extern_strings);
-        let extern_strings_bin_entries = allocator.alloc(ExternalString, extern_string_count_bin)?;
-        errdefer allocator.free(extern_strings_bin_entries);
+        let versioned_packages = unsafe { allocator.alloc(PackageVersion, release_versions_len + pre_versions_len) }?;
+        errdefer unsafe { allocator.free(versioned_packages); }
+        const all_semver_versions = unsafe { allocator.alloc(Semver.Version, release_versions_len + pre_versions_len + dist_tags_count) }?;
+        errdefer unsafe { allocator.free(all_semver_versions); }
+        let all_extern_strings = unsafe { allocator.alloc(ExternalString, extern_string_count + tarball_urls_count) }?;
+        errdefer unsafe { allocator.free(all_extern_strings); }
+        let version_extern_strings = unsafe { allocator.alloc(ExternalString, dependency_sum) }?;
+        errdefer unsafe { allocator.free(version_extern_strings); }
+        let extern_strings_bin_entries = unsafe { allocator.alloc(ExternalString, extern_string_count_bin) }?;
+        errdefer unsafe { allocator.free(extern_strings_bin_entries); }
         let all_extern_strings_bin_entries = extern_strings_bin_entries;
-        let all_tarball_url_strings = allocator.alloc(ExternalString, tarball_urls_count)?;
-        errdefer allocator.free(all_tarball_url_strings);
+        let all_tarball_url_strings = unsafe { allocator.alloc(ExternalString, tarball_urls_count) }?;
+        errdefer unsafe { allocator.free(all_tarball_url_strings); }
         let tarball_url_strings = all_tarball_url_strings;
-        let bundled_deps_buf = allocator.alloc(PackageNameHash, bundled_deps_count)?;
-        errdefer allocator.free(bundled_deps_buf);
+        let bundled_deps_buf = unsafe { allocator.alloc(PackageNameHash, bundled_deps_count) }?;
+        errdefer unsafe { allocator.free(bundled_deps_buf); }
         let bundled_deps_offset: usize = 0;
 
         if (versioned_packages.len > 0) {

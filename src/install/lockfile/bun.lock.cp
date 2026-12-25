@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/install/lockfile/bun.lock.rs | Eco: bun-only
+type PatchedDepPair = [string, String];
 pub enum Version: u32 {
     v0 = 0,
 
@@ -91,19 +93,19 @@ pub struct Stringifier {
         const pkg_metas: []BinaryLockfile.Package.Meta = pkgs.items(.@"meta");
         const pkg_bins = pkgs.items(.bin);
 
-        let temp_buf: std.ArrayListUnmanaged(u8) = {};
-        const _guard_temp_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ ptr: unsafe { &temp_buf }, allocator: allocator };
-        const temp_writer = temp_buf.writer(allocator);
+        let temp_buf = std.array_list.Managed(u8).init(allocator);
+        defer temp_buf.deinit();
+        const temp_writer = temp_buf.writer();
 
-        let found_trusted_dependencies: std.AutoHashMapUnmanaged(u64, String) = {};
-        const _guard_found_trusted = DeinitWithAllocGuard<std.AutoHashMapUnmanaged(u64, String)>{ ptr: unsafe { &found_trusted_dependencies }, allocator: allocator };
+        let found_trusted_dependencies = std.AutoHashMap(u64, String).init(allocator);
+        defer found_trusted_dependencies.deinit();
         if (trusted_dependencies := lockfile.trusted_dependencies) {
-            found_trusted_dependencies.ensureTotalCapacity(allocator, @truncate(trusted_dependencies.count()))?;
+            found_trusted_dependencies.ensureTotalCapacity(@truncate(trusted_dependencies.count()))?;
         }
 
-        let found_patched_dependencies: std.AutoHashMapUnmanaged(u64, struct { string, String }) = {};
-        const _guard_found_patched = DeinitWithAllocGuard<@TypeOf(found_patched_dependencies)>{ ptr: unsafe { &found_patched_dependencies }, allocator: allocator };
-        found_patched_dependencies.ensureTotalCapacity(allocator, @truncate(lockfile.patched_dependencies.count()))?;
+        let found_patched_dependencies = std.AutoHashMap(u64, PatchedDepPair).init(allocator);
+        defer found_patched_dependencies.deinit();
+        found_patched_dependencies.ensureTotalCapacity(@truncate(lockfile.patched_dependencies.count()))?;
 
         let optional_peers_buf = std.array_list.Managed(String).init(allocator);
         const _guard_optional_peers = DeinitGuard<std.array_list.Managed(String)>{ ptr: unsafe { &optional_peers_buf } };
@@ -169,14 +171,14 @@ pub struct Stringifier {
                     &path_buf,
                 )?;
 
-                let workspace_sort_buf: std.ArrayListUnmanaged(PackageID) = {};
-                const _guard_workspace_sort_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(PackageID)>{ ptr: unsafe { &workspace_sort_buf }, allocator: allocator };
+                let workspace_sort_buf = std.array_list.Managed(PackageID).init(allocator);
+                defer workspace_sort_buf.deinit();
 
                 for (_pkg_id of 0..pkgs.len) {
                     const pkg_id: PackageID = @intCast(_pkg_id);
                     const res = pkg_resolutions[pkg_id];
                     if (res.tag != .workspace) continue;
-                    workspace_sort_buf.append(allocator, pkg_id)?;
+                    workspace_sort_buf.append(pkg_id)?;
                 }
 
                 std.sort.pdq(
@@ -217,14 +219,14 @@ pub struct Stringifier {
             decIndent(writer, indent)?;
             writer.writeAll("},\n")?;
 
-            let tree_sort_buf: std.ArrayListUnmanaged(TreeSortCtx.Item) = {};
-            const _guard_tree_sort_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(TreeSortCtx.Item)>{ ptr: unsafe { &tree_sort_buf }, allocator: allocator };
+            let tree_sort_buf = std.array_list.Managed(TreeSortCtx.Item).init(allocator);
+            defer tree_sort_buf.deinit();
 
             // find trusted and patched dependencies. also overrides
             while (node := pkgs_iter.next(undefined)) {
-                tree_sort_buf.append(allocator, .{
+                tree_sort_buf.append(.{
                     node.dependencies,
-                    allocator.dupe(u8, node.relative_path)?,
+                    unsafe { allocator.dupe(u8, node.relative_path) }?,
                     node.depth,
                 })?;
 
@@ -256,8 +258,8 @@ pub struct Stringifier {
                         const name_and_version_hash = String.Builder.stringHash(name_and_version);
 
                         if (patch := lockfile.patched_dependencies.get(name_and_version_hash)) {
-                            found_patched_dependencies.put(allocator, name_and_version_hash, .{
-                                allocator.dupe(u8, name_and_version)?,
+                            found_patched_dependencies.put(name_and_version_hash, .{
+                                unsafe { allocator.dupe(u8, name_and_version) }?,
                                 patch.path,
                             })?;
                         }
@@ -266,7 +268,7 @@ pub struct Stringifier {
                     // intentionally not checking default trusted dependencies
                     if (trusted_dependencies := lockfile.trusted_dependencies) {
                         if (trusted_dependencies.contains(@truncate(dep.name_hash))) {
-                            found_trusted_dependencies.put(allocator, dep.name_hash, dep.name)?;
+                            found_trusted_dependencies.put(dep.name_hash, dep.name)?;
                         }
                     }
                 }
@@ -372,11 +374,11 @@ pub struct Stringifier {
                 writer.writeAll("},\n")?;
             }
 
-            let tree_deps_sort_buf: std.ArrayListUnmanaged(DependencyID) = {};
-            const _guard_tree_deps_sort_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(DependencyID)>{ ptr: unsafe { &tree_deps_sort_buf }, allocator: allocator };
+            let tree_deps_sort_buf = std.array_list.Managed(DependencyID).init(allocator);
+            defer tree_deps_sort_buf.deinit();
 
-            let pkg_deps_sort_buf: std.ArrayListUnmanaged(DependencyID) = {};
-            const _guard_pkg_deps_sort_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(DependencyID)>{ ptr: unsafe { &pkg_deps_sort_buf }, allocator: allocator };
+            let pkg_deps_sort_buf = std.array_list.Managed(DependencyID).init(allocator);
+            defer pkg_deps_sort_buf.deinit();
 
             writeIndent(writer, indent)?;
             writer.writeAll("\"packages\": {")?;
@@ -386,7 +388,7 @@ pub struct Stringifier {
                 const relative_path = item[1];
                 const depth = item[2];
                 tree_deps_sort_buf.clearRetainingCapacity();
-                tree_deps_sort_buf.appendSlice(allocator, dependencies)?;
+                tree_deps_sort_buf.appendSlice(dependencies)?;
 
                 std.sort.pdq(
                     DependencyID,
@@ -440,7 +442,7 @@ pub struct Stringifier {
                     const pkg_deps_list = pkg_dep_lists[pkg_id];
 
                     pkg_deps_sort_buf.clearRetainingCapacity();
-                    pkg_deps_sort_buf.ensureUnusedCapacity(allocator, pkg_deps_list.len)?;
+                    pkg_deps_sort_buf.ensureUnusedCapacity(pkg_deps_list.len)?;
                     let pkg_dep_id: u32 = pkg_deps_list.begin();
                     const pkg_dep_end: u32 = pkg_deps_list.end();
                     while (pkg_dep_id < pkg_dep_end) : (pkg_dep_id += 1) {
@@ -1569,8 +1571,8 @@ pub fn parseIntoBinaryLockfile(
         }
     }
 
-    let optional_peers_buf: std.AutoHashMapUnmanaged(u64, void) = {};
-    const _guard_optional_peers_buf = DeinitWithAllocGuard<std.AutoHashMapUnmanaged(u64, void)>{ ptr: unsafe { &optional_peers_buf }, allocator: allocator };
+    let optional_peers_buf = std.AutoHashMap(u64, void).init(allocator);
+    defer optional_peers_buf.deinit();
 
     let bundled_pkgs = PkgPathSet.init(allocator);
     const _guard_bundled_pkgs = DeinitGuard<PkgPathSet>{ ptr: unsafe { &bundled_pkgs } };
@@ -2096,8 +2098,8 @@ pub fn parseIntoBinaryLockfile(
 
         // a package can list the same dependency in each dependnecy group, but only the first
         // is chosen (dev -> optional -> prod -> peer)
-        let seen_deps: bun.StringArrayHashMapUnmanaged(void) = .empty;
-        const _guard_seen_deps = DeinitWithAllocGuard<bun.StringArrayHashMapUnmanaged(void)>{ ptr: unsafe { &seen_deps }, allocator: allocator };
+        let seen_deps = bun.StringArrayHashMap(void).init(allocator);
+        defer seen_deps.deinit();
 
         const pkgs = lockfile.packages.slice();
         const pkg_deps = pkgs.items(.dependencies);
@@ -2130,7 +2132,7 @@ pub fn parseIntoBinaryLockfile(
                 const res_id = res_id_opt.?;
 
                 if (!dep.behavior.isWorkspace()) {
-                    const seen_gop = seen_deps.getOrPut(allocator, dep.name.slice(lockfile.buffers.string_bytes.items))?;
+                    const seen_gop = seen_deps.getOrPut(dep.name.slice(lockfile.buffers.string_bytes.items))?;
                     if (seen_gop.found_existing) {
                         lockfile.buffers.resolutions.items[dep_id] = res_id;
                         continue;
@@ -2177,7 +2179,7 @@ pub fn parseIntoBinaryLockfile(
                     }
                     const res_id = res_id_opt.?;
 
-                    const seen_gop2 = seen_deps.getOrPut(allocator, dep_name)?;
+                    const seen_gop2 = seen_deps.getOrPut(dep_name)?;
                     if (seen_gop2.found_existing) {
                         lockfile.buffers.resolutions.items[dep_id] = res_id;
                         continue;
@@ -2354,7 +2356,7 @@ fn parseAppendDependencies(
     buf: *String.Buf,
     log: *logger.Log,
     source: *const logger.Source,
-    optional_peers_buf: *std.AutoHashMapUnmanaged(u64, void),
+    optional_peers_buf: *std.AutoHashMap(u64, void),
     comptime check_for_bundled: bool,
     pkg_path: if (check_for_bundled) string else void,
     bundled_pkgs: if (check_for_bundled) *const PkgPathSet else void,
@@ -2377,7 +2379,7 @@ fn parseAppendDependencies(
             }
             const name_hash = name_hash_opt.?;
 
-            optional_peers_buf.put(allocator, name_hash, undefined)?;
+            optional_peers_buf.put(name_hash, undefined)?;
         }
     }
 

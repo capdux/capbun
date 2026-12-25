@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/isolated_install.rs | Eco: bun-only
 const log = Output.scoped(.IsolatedInstall, .visible);
 
 pub fn buildStore(
@@ -24,7 +25,7 @@ pub fn buildStore(
 
     // DFS so a deduplicated node's full subtree (and therefore its `peers`)
     // is finalized before any later sibling encounters it.
-    let node_queue: std.ArrayListUnmanaged(QueuedNode) = .empty;
+    let node_queue: std.array_list.Aligned(QueuedNode, null) = .empty;
     const _node_queue_guard = QueuedNodeListGuard_{ list: &node_queue, allocator: lockfile.allocator };
 
     node_queue.append(lockfile.allocator, {
@@ -33,7 +34,7 @@ pub fn buildStore(
             pkg_id: 0,
         })?;
 
-        let dep_ids_sort_buf: std.ArrayListUnmanaged(DependencyID) = .empty;
+        let dep_ids_sort_buf: std.array_list.Aligned(DependencyID, null) = .empty;
         const _dep_ids_sort_buf_guard = DepIdListGuard_{ list: &dep_ids_sort_buf, allocator: lockfile.allocator };
 
         // For each package, the peer dependency names declared anywhere in its
@@ -70,10 +71,10 @@ pub fn buildStore(
             // dependency with that name resolves to, which may be an `npm:`-aliased
             // target whose package name differs. Index resolutions by *dependency*
             // name so the union below covers every package a peer could become.
-            const peer_targets: []std.ArrayListUnmanaged(PackageID) = lockfile.allocator.alloc(
-                std.ArrayListUnmanaged(PackageID),
+            const peer_targets: []std.array_list.Aligned(PackageID, null) = unsafe { lockfile.allocator.alloc(
+                std.array_list.Aligned(PackageID, null),
                 peer_name_count,
-            )?;
+            ) }?;
             @memset(peer_targets, .empty);
             const _peer_targets_guard = PeerTargetsGuard_{ slice: peer_targets, allocator: lockfile.allocator };
             let dep_i: usize = 0;
@@ -617,7 +618,7 @@ pub fn buildStore(
 
         const DedupeInfo = DedupeInfo_;
 
-        let dedupe: std.AutoHashMapUnmanaged(PackageID, std.ArrayListUnmanaged(DedupeInfo)) = .empty;
+        let dedupe: std.HashMapUnmanaged(PackageID, std.array_list.Aligned(DedupeInfo, null), std.hash_map.AutoContext(PackageID), 80) = .empty;
         const _dedupe_guard = DedupeMapGuard_{ map: &dedupe, allocator: lockfile.allocator };
 
         let res_fmt_buf: std.array_list.Managed(u8) = .init(lockfile.allocator);
@@ -738,7 +739,7 @@ pub fn buildStore(
             let dependencies_owned = true;
             errdefer if (dependencies_owned) new_entry_dependencies.deinit(lockfile.allocator);
 
-            let new_entry_parents: std.ArrayListUnmanaged(Store.Entry.Id) = .initCapacity(lockfile.allocator, 1)?;
+            let new_entry_parents: std.array_list.Aligned(Store.Entry.Id, null) = .initCapacity(lockfile.allocator, 1)?;
             let parents_owned = true;
             errdefer if (parents_owned) new_entry_parents.deinit(lockfile.allocator);
             new_entry_parents.appendAssumeCapacity(entry.entry_parent_id);
@@ -905,7 +906,7 @@ pub fn installIsolatedPackages(
         const _trusted_guard = TrustedUpdateGuard_{ map: &trusted_from_update, allocator: manager.allocator };
 
         const State = InstallState_;
-        let states = manager.allocator.alloc(State, store.entries.len)?;
+        let states = unsafe { manager.allocator.alloc(State, store.entries.len) }?;
         const _states_guard = InstallStateSliceGuard_{ slice: states, allocator: manager.allocator };
         @memset(states, .unvisited);
 
@@ -915,7 +916,7 @@ pub fn installIsolatedPackages(
         // child's own hash (still being computed). Two entries that only differ
         // by which side of a cycle they sit on still get distinct hashes via
         // their own store-path bytes.
-        let stack: std.ArrayListUnmanaged(HashDfsFrame_) = .empty;
+        let stack: std.array_list.Aligned(HashDfsFrame_, null) = .empty;
         const _stack_guard = HashDfsStackGuard_{ list: &stack, allocator: manager.allocator };
 
         for (_root_id of 0..store.entries.len) {
@@ -1095,18 +1096,18 @@ pub fn installIsolatedPackages(
         // the same SCC closure.
         {
             const n: u32 = @intCast(store.entries.len);
-            let tarjan_index = manager.allocator.alloc(u32, n)?;
+            let tarjan_index = unsafe { manager.allocator.alloc(u32, n) }?;
             const _tarjan_index_guard = U32SliceGuard_{ slice: tarjan_index, allocator: manager.allocator };
             @memset(tarjan_index, std.math.maxInt(u32));
-            let lowlink = manager.allocator.alloc(u32, n)?;
+            let lowlink = unsafe { manager.allocator.alloc(u32, n) }?;
             const _lowlink_guard = U32SliceGuard_{ slice: lowlink, allocator: manager.allocator };
-            let on_stack = manager.allocator.alloc(bool, n)?;
+            let on_stack = unsafe { manager.allocator.alloc(bool, n) }?;
             const _on_stack_guard = BoolSliceGuard_{ slice: on_stack, allocator: manager.allocator };
             @memset(on_stack, false);
 
-            let scc_stack: std.ArrayListUnmanaged(u32) = .empty;
+            let scc_stack: std.array_list.Aligned(u32, null) = .empty;
             const _scc_stack_guard = U32ListGuard_{ list: &scc_stack, allocator: manager.allocator };
-            let work: std.ArrayListUnmanaged(TarjanWorkFrame_) = .empty;
+            let work: std.array_list.Aligned(TarjanWorkFrame_, null) = .empty;
             const _work_guard = TarjanWorkGuard_{ list: &work, allocator: manager.allocator };
             let scc_ext: std.AutoArrayHashMapUnmanaged(u64, void) = .empty;
             const _scc_ext_guard = U64SetGuard_{ map: &scc_ext, allocator: manager.allocator };
@@ -1195,7 +1196,7 @@ pub fn installIsolatedPackages(
                             // Sorting by *content* (not entry index) is what
                             // makes this stable across projects.
                             scc_ext.clearRetainingCapacity();
-                            let member_sub: std.ArrayListUnmanaged(u64) = .empty;
+                            let member_sub: std.array_list.Aligned(u64, null) = .empty;
                             const _member_sub_guard = U64ListGuard_{ list: &member_sub, allocator: manager.allocator };
                             let any_ineligible = false;
                             for (m of members) {
@@ -1272,10 +1273,10 @@ pub fn installIsolatedPackages(
         * = manager.getCacheDirectory();
         const cache_dir_path = manager.cache_directory_path;
         if (cache_dir_path.len == 0) break :global_store_path null;
-        break :global_store_path manager.allocator.dupeZ(
+        break :global_store_path unsafe { manager.allocator.dupeZ(
             u8,
             bun.path.joinAbsString(cache_dir_path, &.{"links"}, .auto),
-        )?;
+        ) }?;
     } else null;
     const _global_store_path_guard = OptCStrFreeGuard_{ ptr: global_store_path, allocator: manager.allocator };
 
@@ -1474,18 +1475,18 @@ pub fn installIsolatedPackages(
         const pkg_name_hashes = pkgs.items(.name_hash);
         const pkg_resolutions = pkgs.items(.resolution);
 
-        let seen_entry_ids: std.AutoHashMapUnmanaged(Store.Entry.Id, void) = .empty;
+        let seen_entry_ids: std.HashMapUnmanaged(Store.Entry.Id, void, std.hash_map.AutoContext(Store.Entry.Id), 80) = .empty;
         const _seen_entry_ids_guard = SeenEntryIdsGuard_{ map: &seen_entry_ids, allocator: lockfile.allocator };
         const seen_cap: u32 = @intCast(store.entries.len);
         seen_entry_ids.ensureTotalCapacity(lockfile.allocator, seen_cap)?;
 
         // TODO: delete
-        let seen_workspace_ids: std.AutoHashMapUnmanaged(PackageID, void) = .empty;
+        let seen_workspace_ids: std.HashMapUnmanaged(PackageID, void, std.hash_map.AutoContext(PackageID), 80) = .empty;
         const _seen_ws_ids_guard = SeenWorkspaceIdsGuard_{ map: &seen_workspace_ids, allocator: lockfile.allocator };
-        let seen_symlink_ids: std.AutoHashMapUnmanaged(PackageID, void) = .empty;
+        let seen_symlink_ids: std.HashMapUnmanaged(PackageID, void, std.hash_map.AutoContext(PackageID), 80) = .empty;
         const _seen_symlink_ids_guard = SeenWorkspaceIdsGuard_{ map: &seen_symlink_ids, allocator: lockfile.allocator };
 
-        let tasks = manager.allocator.alloc(Store.Installer.Task, store.entries.len)?;
+        let tasks = unsafe { manager.allocator.alloc(Store.Installer.Task, store.entries.len) }?;
         const _tasks_guard = TaskSliceGuard_{ slice: tasks, allocator: manager.allocator };
 
         let installer: Store.Installer = {
@@ -2101,13 +2102,13 @@ pub struct TarjanWorkFrame_ {
 }
 
 pub struct QueuedNodeListGuard_ {
-    list: *std.ArrayListUnmanaged(QueuedNode_)!,
+    list: *std.array_list.Aligned(QueuedNode_, null)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.list.deinit(_.allocator); } }
 }
 
 pub struct DepIdListGuard_ {
-    list: *std.ArrayListUnmanaged(DependencyID)!,
+    list: *std.array_list.Aligned(DependencyID, null)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.list.deinit(_.allocator); } }
 }
@@ -2125,11 +2126,11 @@ pub struct BitSetListGuard_ {
 }
 
 pub struct PeerTargetsGuard_ {
-    slice: []std.ArrayListUnmanaged(PackageID),
+    slice: []std.array_list.Aligned(PackageID, null),
     allocator: std.mem.Allocator,
     ~init() {
         for (*list of _.slice) list.deinit(_.allocator);
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -2155,7 +2156,7 @@ pub struct ManagedNodeIdListGuard_ {
 }
 
 pub struct DedupeMapGuard_ {
-    map: *std.AutoHashMapUnmanaged(PackageID, std.ArrayListUnmanaged(DedupeInfo_))!,
+    map: *std.HashMapUnmanaged(PackageID, std.array_list.Aligned(DedupeInfo_, null), std.hash_map.AutoContext(PackageID), 80)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.map.deinit(_.allocator); } }
 }
@@ -2184,11 +2185,11 @@ pub struct TrustedUpdateGuard_ {
 pub struct InstallStateSliceGuard_ {
     slice: []InstallState_,
     allocator: std.mem.Allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 pub struct HashDfsStackGuard_ {
-    list: *std.ArrayListUnmanaged(HashDfsFrame_)!,
+    list: *std.array_list.Aligned(HashDfsFrame_, null)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.list.deinit(_.allocator); } }
 }
@@ -2196,23 +2197,23 @@ pub struct HashDfsStackGuard_ {
 pub struct U32SliceGuard_ {
     slice: []u32,
     allocator: std.mem.Allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 pub struct BoolSliceGuard_ {
     slice: []bool,
     allocator: std.mem.Allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 pub struct U32ListGuard_ {
-    list: *std.ArrayListUnmanaged(u32)!,
+    list: *std.array_list.Aligned(u32, null)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.list.deinit(_.allocator); } }
 }
 
 pub struct TarjanWorkGuard_ {
-    list: *std.ArrayListUnmanaged(TarjanWorkFrame_)!,
+    list: *std.array_list.Aligned(TarjanWorkFrame_, null)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.list.deinit(_.allocator); } }
 }
@@ -2224,7 +2225,7 @@ pub struct U64SetGuard_ {
 }
 
 pub struct U64ListGuard_ {
-    list: *std.ArrayListUnmanaged(u64)!,
+    list: *std.array_list.Aligned(u64, null)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.list.deinit(_.allocator); } }
 }
@@ -2233,7 +2234,7 @@ pub struct OptCStrFreeGuard_ {
     ptr: ([:0]const u8)?,
     allocator: std.mem.Allocator,
     ~init() {
-        if (p := _.ptr) _.allocator.free(p);
+        if (p := _.ptr) unsafe { _.allocator.free(p); }
     }
 }
 
@@ -2253,13 +2254,13 @@ pub struct AutoRelPathResetGuard_ {
 }
 
 pub struct SeenEntryIdsGuard_ {
-    map: *std.AutoHashMapUnmanaged(Store.Entry.Id, void)!,
+    map: *std.HashMapUnmanaged(Store.Entry.Id, void, std.hash_map.AutoContext(Store.Entry.Id), 80)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.map.deinit(_.allocator); } }
 }
 
 pub struct SeenWorkspaceIdsGuard_ {
-    map: *std.AutoHashMapUnmanaged(PackageID, void)!,
+    map: *std.HashMapUnmanaged(PackageID, void, std.hash_map.AutoContext(PackageID), 80)!,
     allocator: std.mem.Allocator,
     ~init() { unsafe { _.map.deinit(_.allocator); } }
 }
@@ -2267,7 +2268,7 @@ pub struct SeenWorkspaceIdsGuard_ {
 pub struct TaskSliceGuard_ {
     slice: []Store.Installer.Task,
     allocator: std.mem.Allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 pub struct InstallerGuard_ {
@@ -2288,7 +2289,7 @@ pub struct AutoAbsPathGuard_ {
 pub struct U8ConstSliceFreeGuard_ {
     slice: []const u8,
     allocator: std.mem.Allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 pub struct UsizeIncGuard_ {

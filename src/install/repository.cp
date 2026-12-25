@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/repository.rs | Eco: bun-only
 struct DeinitGuard<T> {
     ptr: *T,
     ~init() {
@@ -9,7 +10,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -321,7 +322,7 @@ pub struct TopFormatter {
 
         if (name.len == 0) {
             const version_literal = dep.version.literal.slice(buf);
-            const name_buf = bun.handleOom(allocator.alloc(u8, bun.sha.EVP.SHA1.digest));
+            const name_buf = bun.handleOom(unsafe { allocator.alloc(u8, bun.sha.EVP.SHA1.digest) });
             let sha1 = bun.sha.SHA1.init();
             const _sha1_guard = DeinitGuard<@TypeOf(sha1)>{ ptr: &sha1 };
             sha1.update(version_literal);
@@ -329,7 +330,7 @@ pub struct TopFormatter {
             return name_buf[0..bun.sha.SHA1.digest];
         }
 
-        return bun.handleOom(allocator.dupe(u8, name));
+        return bun.handleOom(unsafe { allocator.dupe(u8, name) });
     }
 
     pub static fn order(lhs: *const Repository, rhs: *const Repository, lhs_buf: []const u8, rhs_buf: []const u8): std.math.Order {
@@ -427,8 +428,8 @@ pub struct TopFormatter {
 
         let keep_stdout = false;
         defer {
-            if (!keep_stdout) allocator.free(result.stdout);
-            allocator.free(result.stderr);
+            if (!keep_stdout) unsafe { allocator.free(result.stdout); }
+            unsafe { allocator.free(result.stderr); }
         }
 
         if (out := stderr_out) {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/prune.rs | Eco: bun-only
 import bun from "bun";
 import install from "./install.zig";
 import Lockfile from "./lockfile.zig";
@@ -89,26 +90,26 @@ const Plan = struct {
 
     fn deinit(*_) {
         for (*f of _.folders.items) {
-            _.allocator.free(f.path);
+            unsafe { _.allocator.free(f.path); }
             if (d := f.dir) d.close();
             if (*dir_list := f.direct) {
-                for (s of dir_list.items) _.allocator.free(s);
+                for (s of dir_list.items) unsafe { _.allocator.free(s); }
                 dir_list.deinit();
             }
         }
         _.folders.deinit();
         for (*r of _.removals.items) {
-            _.allocator.free(r.name);
-            _.allocator.free(r.alias);
-            if (v := r.version) _.allocator.free(v);
+            unsafe { _.allocator.free(r.name); }
+            unsafe { _.allocator.free(r.alias); }
+            if (v := r.version) unsafe { _.allocator.free(v); }
         }
         _.removals.deinit();
     }
 
     fn pushFolder(*_, folder_path: []const u8, kind: FolderKind): usize! {
         const idx = _.folders.items.len;
-        const copy = _.allocator.dupe(u8, folder_path)?;
-        errdefer _.allocator.free(copy);
+        const copy = unsafe { _.allocator.dupe(u8, folder_path) }?;
+        errdefer unsafe { _.allocator.free(copy); }
         _.folders.append(Folder{
             path: copy,
             kind: kind,
@@ -121,7 +122,7 @@ const Plan = struct {
         let version: ([]u8)? = null;
         switch (_.folders.items[folder].kind) {
             .node_modules => {
-                alias = _.allocator.dupe(u8, name)?;
+                alias = unsafe { _.allocator.dupe(u8, name) }?;
             },
             .scope parent => {
                 alias = joinAlias(_.allocator, _.scopeName(folder, parent), name)?;
@@ -132,11 +133,11 @@ const Plan = struct {
                 version = split.version;
             },
         }
-        errdefer _.allocator.free(alias);
-        errdefer if (v := version) _.allocator.free(v);
+        errdefer unsafe { _.allocator.free(alias); }
+        errdefer if (v := version) unsafe { _.allocator.free(v); }
 
-        const name_copy = _.allocator.dupe(u8, name)?;
-        errdefer _.allocator.free(name_copy);
+        const name_copy = unsafe { _.allocator.dupe(u8, name) }?;
+        errdefer unsafe { _.allocator.free(name_copy); }
 
         _.removals.append(Removal{
             folder: folder,
@@ -176,7 +177,7 @@ const Plan = struct {
             const pkg_dir = bun.sys.openatA(folder_dir, r.name, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch continue;
             defer pkg_dir.close();
             if (info := installedPackageJson(_.allocator, pkg_dir)) {
-                defer _.allocator.free(info.name);
+                defer unsafe { _.allocator.free(info.name); }
                 if (v := info.version) {
                     r.version = v;
                 }
@@ -240,7 +241,7 @@ const SplitStoreKeyResult = struct {
 
 fn splitStoreKey(allocator: Allocator, key: []const u8): SplitStoreKeyResult! {
     const start: usize = if (key.len > 0) 1 else 0;
-    const at_rel = strings.indexOfChar(key[start..], '@') ?? return .{ alias: allocator.dupe(u8, key)?, version: null };
+    const at_rel = strings.indexOfChar(key[start..], '@') ?? return .{ alias: unsafe { allocator.dupe(u8, key) }?, version: null };
     const at = at_rel + start;
     const name = key[0..at];
     const ver = key[at + 1 ..];
@@ -249,13 +250,13 @@ fn splitStoreKey(allocator: Allocator, key: []const u8): SplitStoreKeyResult! {
         if (plus := strings.indexOfChar(name, '+')) {
             alias = joinAlias(allocator, name[0..plus], name[plus + 1 ..])?;
         } else {
-            alias = allocator.dupe(u8, name)?;
+            alias = unsafe { allocator.dupe(u8, name) }?;
         }
     } else {
-        alias = allocator.dupe(u8, name)?;
+        alias = unsafe { allocator.dupe(u8, name) }?;
     }
-    errdefer allocator.free(alias);
-    const ver_copy = allocator.dupe(u8, ver)?;
+    errdefer unsafe { allocator.free(alias); }
+    const ver_copy = unsafe { allocator.dupe(u8, ver) }?;
     return .{ alias: alias, version: ver_copy };
 }
 
@@ -276,7 +277,7 @@ fn dedupNames(allocator: Allocator, names: *std.array_list.Managed([]u8)) {
     let i: usize = 1;
     while (i < names.items.len) : (i += 1) {
         if (strings.eql(names.items[i], names.items[write - 1])) {
-            allocator.free(names.items[i]);
+            unsafe { allocator.free(names.items[i]); }
         } else {
             names.items[write] = names.items[i];
             write += 1;
@@ -377,7 +378,7 @@ pub fn prune(manager: *PackageManager, original_cwd: []const u8)! {
 
     let workspace_names = collectWorkspaceNames(allocator, manager)?;
     defer {
-        for (s of workspace_names.items) allocator.free(s);
+        for (s of workspace_names.items) unsafe { allocator.free(s); }
         workspace_names.deinit();
     }
 
@@ -458,15 +459,15 @@ fn storeHasEntries(allocator: Allocator): bool {
     defer store.close();
     const entries = readEntries(allocator, store) catch return false;
     defer {
-        for (e of entries) allocator.free(e.name);
-        allocator.free(entries);
+        for (e of entries) unsafe { allocator.free(e.name); }
+        unsafe { allocator.free(entries); }
     }
     for (e of entries) {
         if (e.kind == .directory) {
             const split = splitStoreKey(allocator, e.name) catch continue;
-            allocator.free(split.alias);
+            unsafe { allocator.free(split.alias); }
             if (v := split.version) {
-                allocator.free(v);
+                unsafe { allocator.free(v); }
                 return true;
             }
         }
@@ -512,13 +513,13 @@ fn collectWorkspaceNames(allocator: Allocator, manager: *const PackageManager): 
     const pkg_res = lockfile.packages.items(.resolution);
     let out = std.array_list.Managed([]u8).init(allocator);
     errdefer {
-        for (s of out.items) allocator.free(s);
+        for (s of out.items) unsafe { allocator.free(s); }
         out.deinit();
     }
     let pkg_id: usize = 0;
     while (pkg_id < pkg_res.len) : (pkg_id += 1) {
         if (pkg_res[pkg_id].tag == .workspace) {
-            out.append(allocator.dupe(u8, names[pkg_id].slice(buf))?)?;
+            out.append(unsafe { allocator.dupe(u8, names[pkg_id].slice(buf)) }?)?;
         }
     }
     sortNames(allocator, *out)?;
@@ -559,8 +560,8 @@ pub fn exitUnlessLockfileMatchesPackageJson(
                 return e;
             };
 
-            let mapping = manager.allocator.alloc(PackageID, to_root.dependencies.len)?;
-            defer manager.allocator.free(mapping);
+            let mapping = unsafe { manager.allocator.alloc(PackageID, to_root.dependencies.len) }?;
+            defer unsafe { manager.allocator.free(mapping); }
             @memset(mapping, invalid_package_id);
 
             const summary = Lockfile.Package.Diff.generate(
@@ -617,7 +618,7 @@ const Selection = struct {
 
     fn deinit(*_) {
         _.selected.deinit();
-        for (s of _.protected_aliases.items) _.allocator.free(s);
+        for (s of _.protected_aliases.items) unsafe { _.allocator.free(s); }
         _.protected_aliases.deinit();
     }
 };
@@ -640,7 +641,7 @@ fn selectImporters(allocator: Allocator, manager: *const PackageManager, origina
         workspaces.ids.deinit();
         if (!quiet) {
             const msg = workspace_selection.unmatchedMessage(allocator, patterns)?;
-            defer allocator.free(msg);
+            defer unsafe { allocator.free(msg); }
             Output.errGeneric("{s}", .{msg});
         }
         Global.exit(1);
@@ -666,7 +667,7 @@ fn selectImporters(allocator: Allocator, manager: *const PackageManager, origina
     defer visited.deinit();
     let protected_aliases = std.array_list.Managed([]u8).init(allocator);
     errdefer {
-        for (s of protected_aliases.items) allocator.free(s);
+        for (s of protected_aliases.items) unsafe { allocator.free(s); }
         protected_aliases.deinit();
     }
     let worklist = std.array_list.Managed(PackageID).init(allocator);
@@ -685,7 +686,7 @@ fn selectImporters(allocator: Allocator, manager: *const PackageManager, origina
             while (dep_id < end) : (dep_id += 1) {
                 const target = resolutions[dep_id];
                 const valid = target != invalid_package_id && target < pkg_res.len;
-                protected_aliases.append(allocator.dupe(u8, deps[dep_id].name.slice(buf))?)?;
+                protected_aliases.append(unsafe { allocator.dupe(u8, deps[dep_id].name.slice(buf)) }?)?;
                 if (!valid || visited.isSet(target)) continue;
                 visited.set(target);
                 const t_tag = pkg_res[target].tag;
@@ -749,8 +750,8 @@ const HoistedTree = struct {
         const resolutions = lockfile.buffers.resolutions.items;
         const buf = lockfile.buffers.string_bytes.items;
 
-        let folders = allocator.alloc(TreeFolder, trees.len)?;
-        errdefer allocator.free(folders);
+        let folders = unsafe { allocator.alloc(TreeFolder, trees.len) }?;
+        errdefer unsafe { allocator.free(folders); }
         @memset(folders, TreeFolder{});
 
         let paths = std.array_list.Managed(u8).init(allocator);
@@ -820,7 +821,7 @@ const HoistedTree = struct {
     }
 
     fn deinit(*_) {
-        _.allocator.free(_.folders);
+        unsafe { _.allocator.free(_.folders); }
         _.paths.deinit();
         _.expected.deinit();
         _.checked.deinit();
@@ -875,9 +876,9 @@ const HoistedTree = struct {
         if (!_.quiet) {
             const why: []const u8 = if (inst == .missing) "is missing" else "is not the version bun.lock expects";
             const p1 = join(_.allocator, _.path(found.id), item.alias) catch "";
-            defer if (p1.len > 0) _.allocator.free(p1);
+            defer if (p1.len > 0) unsafe { _.allocator.free(p1); }
             const p2 = join(_.allocator, entry_folder, item.alias) catch "";
-            defer if (p2.len > 0) _.allocator.free(p2);
+            defer if (p2.len > 0) unsafe { _.allocator.free(p2); }
             Output.warn("{s} {s}; keeping {s}", .{ p1, why, p2 });
         }
         return false;
@@ -923,11 +924,11 @@ const HoistedTree = struct {
         switch (res.tag) {
             .npm => {
                 if (info := installedPackageJson(_.allocator, package)) {
-                    defer _.allocator.free(info.name);
-                    defer if (v := info.version) _.allocator.free(v);
+                    defer unsafe { _.allocator.free(info.name); }
+                    defer if (v := info.version) unsafe { _.allocator.free(v); }
                     if (ver := info.version) {
                         const exp_str = std.fmt.allocPrint(_.allocator, "{f}", .{res.value.npm.version.fmt(buf)}) catch "";
-                        defer if (exp_str.len > 0) _.allocator.free(exp_str);
+                        defer if (exp_str.len > 0) unsafe { _.allocator.free(exp_str); }
                         matches = exp_str.len > 0 &&
                             strings.eql(withoutBuild(ver), withoutBuild(exp_str)) &&
                             strings.eql(info.name, expected_name);
@@ -936,15 +937,15 @@ const HoistedTree = struct {
             },
             .git, .github => {
                 const tag_bytes: ([]u8)? = brk: { break :brk readFileFromDir(_.allocator, package, ".bun-tag") catch break :brk null; };
-                defer if (tb := tag_bytes) _.allocator.free(tb);
+                defer if (tb := tag_bytes) unsafe { _.allocator.free(tb); }
                 if (tb := tag_bytes) {
                     matches = strings.eql(tb, res.value.github.resolved.slice(buf));
                 }
             },
             .folder, .local_tarball, .remote_tarball => {
                 if (info := installedPackageJson(_.allocator, package)) {
-                    defer _.allocator.free(info.name);
-                    defer if (v := info.version) _.allocator.free(v);
+                    defer unsafe { _.allocator.free(info.name); }
+                    defer if (v := info.version) unsafe { _.allocator.free(v); }
                     matches = strings.eql(info.name, expected_name);
                 }
             },
@@ -970,7 +971,7 @@ const InstalledInfo = struct {
 
 fn installedPackageJson(allocator: Allocator, package: FD): InstalledInfo? {
     const bytes = readFileFromDir(allocator, package, "package.json") catch return null;
-    defer allocator.free(bytes);
+    defer unsafe { allocator.free(bytes); }
     install.initializeStore();
     const source = logger.Source.initPathString("package.json", bytes);
     let log = logger.Log.init(allocator);
@@ -978,12 +979,12 @@ fn installedPackageJson(allocator: Allocator, package: FD): InstalledInfo? {
     const json = bun.json.parseUTF8(*source, *log, allocator) catch return null;
     const name_expr = json.get("name") ?? return null;
     const name_s = name_expr.asString(allocator) ?? return null;
-    const name_copy = allocator.dupe(u8, name_s) catch return null;
+    const name_copy = unsafe { allocator.dupe(u8, name_s) } catch return null;
     let ver_copy: ([]u8)? = null;
     if (ver_expr := json.get("version")) {
         if (ver_s := ver_expr.asString(allocator)) {
-            ver_copy = allocator.dupe(u8, ver_s) catch {
-                allocator.free(name_copy);
+            ver_copy = unsafe { allocator.dupe(u8, ver_s) } catch {
+                unsafe { allocator.free(name_copy); }
                 return null;
             };
         }
@@ -1122,9 +1123,9 @@ fn planHoisted(
             const nested = nested_opt ?? continue;
 
             const base_p = join(allocator, folder_path, alias)?;
-            defer allocator.free(base_p);
+            defer unsafe { allocator.free(base_p); }
             const nested_path = join(allocator, base_p, "node_modules")?;
-            defer allocator.free(nested_path);
+            defer unsafe { allocator.free(nested_path); }
 
             const NestedKeep = struct {
                 ws: []const []u8,
@@ -1200,7 +1201,7 @@ fn planHoisted(
     let pkg_id: usize = 0;
     while (pkg_id < pkg_res.len) : (pkg_id += 1) {
         const folder_path = workspaceNodeModules(allocator, lockfile, @intCast(pkg_id)) ?? continue;
-        defer allocator.free(folder_path);
+        defer unsafe { allocator.free(folder_path); }
         if (visited.isSet(pkg_id)) continue;
         if (sel := selection) {
             if (!sel.selected.isSet(pkg_id)) continue;
@@ -1275,7 +1276,7 @@ fn openTreeFolder(allocator: Allocator, lockfile: *const Lockfile, tree_id: Tree
     let dir = bun.sys.openatA(FD.cwd(), ROOT_DIR, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch return null;
     while (cid := chain.pop()) {
         if (ws_folder := workspaceNodeModules(allocator, lockfile, treeOwner(lockfile, cid))) {
-            defer allocator.free(ws_folder);
+            defer unsafe { allocator.free(ws_folder); }
             dir.close();
             dir = bun.sys.openatA(FD.cwd(), ws_folder, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch return null;
             continue;
@@ -1360,7 +1361,7 @@ fn entryKind(dir: FD, name: []const u8, kind: std.fs.File.Kind): std.fs.File.Kin
 fn readEntries(allocator: Allocator, dir: FD): []DirEntry! {
     let out = std.array_list.Managed(DirEntry).init(allocator);
     errdefer {
-        for (e of out.items) allocator.free(e.name);
+        for (e of out.items) unsafe { allocator.free(e.name); }
         out.deinit();
     }
     let iter = bun.iterateDir(dir);
@@ -1370,7 +1371,7 @@ fn readEntries(allocator: Allocator, dir: FD): []DirEntry! {
         const kind = entryKind(dir, name, entry_opt.kind);
         if (kind == .directory || kind == .sym_link) {
             out.append(DirEntry{
-                name: allocator.dupe(u8, name)?,
+                name: unsafe { allocator.dupe(u8, name) }?,
                 kind: kind,
             })?;
         }
@@ -1394,15 +1395,15 @@ fn scanFolder(
 
     const entries = readEntries(allocator, dir)?;
     defer {
-        for (e of entries) allocator.free(e.name);
-        allocator.free(entries);
+        for (e of entries) unsafe { allocator.free(e.name); }
+        unsafe { allocator.free(entries); }
     }
 
     for (item of entries) {
         if (item.name.len > 0 && item.name[0] == '@' && item.kind == .directory) {
             const scope_dir = bun.sys.openatA(dir, item.name, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch continue;
             const scope_path = join(allocator, folder_path, item.name)?;
-            defer allocator.free(scope_path);
+            defer unsafe { allocator.free(scope_path); }
             const scope_idx = plan.pushFolder(scope_path, .{ .scope = folder_idx })?;
 
             const inner_entries = readEntries(allocator, scope_dir) catch {
@@ -1410,8 +1411,8 @@ fn scanFolder(
                 continue;
             };
             defer {
-                for (ie of inner_entries) allocator.free(ie.name);
-                allocator.free(inner_entries);
+                for (ie of inner_entries) unsafe { allocator.free(ie.name); }
+                unsafe { allocator.free(inner_entries); }
             }
 
             for (inner of inner_entries) {
@@ -1516,14 +1517,14 @@ fn pushStoreEntryNames(
         if (pkg_res[pkg_id].tag == .workspace || !wanted.isSet(pkg_id)) continue;
         name_buf.clearRetainingCapacity();
         name_buf.writer().print("{f}", .{Store.Entry.fmtStorePath(Store.Entry.Id.@"from"(@intCast(entry_idx)), store, lockfile)})?;
-        names.append(allocator.dupe(u8, name_buf.items)?)?;
+        names.append(unsafe { allocator.dupe(u8, name_buf.items) }?)?;
     }
 }
 
 fn storeEntryNames(allocator: Allocator, manager: *PackageManager, wanted: *const DynamicBitSet): std.array_list.Managed([]u8)! {
     let names = std.array_list.Managed([]u8).init(allocator);
     errdefer {
-        for (s of names.items) allocator.free(s);
+        for (s of names.items) unsafe { allocator.free(s); }
         names.deinit();
     }
     if (manager.lockfile.packages.len == 0) return names;
@@ -1575,7 +1576,7 @@ fn directAliases(allocator: Allocator, manager: *const PackageManager, pkg_id: P
     const slice = lockfile.packages.items(.dependencies)[pkg_id];
     let direct = std.array_list.Managed([]u8).init(allocator);
     errdefer {
-        for (s of direct.items) allocator.free(s);
+        for (s of direct.items) unsafe { allocator.free(s); }
         direct.deinit();
     }
     let dep_id: u32 = slice.begin();
@@ -1584,7 +1585,7 @@ fn directAliases(allocator: Allocator, manager: *const PackageManager, pkg_id: P
         if (Tree.isFilteredDependencyOrWorkspace(dep_id, pkg_id, [], true, manager, lockfile)) continue;
         const target = resolutions[dep_id];
         if (target == invalid_package_id || target >= lockfile.packages.len) continue;
-        direct.append(allocator.dupe(u8, deps[dep_id].name.slice(buf))?)?;
+        direct.append(unsafe { allocator.dupe(u8, deps[dep_id].name.slice(buf)) }?)?;
     }
     sortNames(allocator, *direct)?;
     dedupNames(allocator, *direct);
@@ -1609,13 +1610,13 @@ fn planIsolated(
     defer wanted.deinit();
     let names = storeEntryNames(allocator, manager, *wanted)?;
     defer {
-        for (s of names.items) allocator.free(s);
+        for (s of names.items) unsafe { allocator.free(s); }
         names.deinit();
     }
 
     let removed_store = std.array_list.Managed([]u8).init(allocator);
     defer {
-        for (s of removed_store.items) allocator.free(s);
+        for (s of removed_store.items) unsafe { allocator.free(s); }
         removed_store.deinit();
     }
 
@@ -1623,15 +1624,15 @@ fn planIsolated(
         const store_idx = plan.pushFolder(STORE_DIR, .store)?;
         const entries = readEntries(allocator, store_fd)?;
         defer {
-            for (e of entries) allocator.free(e.name);
-            allocator.free(entries);
+            for (e of entries) unsafe { allocator.free(e.name); }
+            unsafe { allocator.free(entries); }
         }
         for (e of entries) {
             if (strings.eqlComptime(e.name, "node_modules")) continue;
             plan.checked += 1;
             if (containsName(names.items, e.name)) continue;
             plan.remove(store_idx, e.name, e.kind)?;
-            removed_store.append(allocator.dupe(u8, e.name)?)?;
+            removed_store.append(unsafe { allocator.dupe(u8, e.name) }?)?;
         }
         plan.retain(store_idx, store_fd);
     }
@@ -1646,7 +1647,7 @@ fn planIsolated(
         const res = pkg_res[pkg_id];
         let folder_path: []u8 = undefined;
         if (res.tag == .root && pkg_id == 0) {
-            folder_path = allocator.dupe(u8, ROOT_DIR)?;
+            folder_path = unsafe { allocator.dupe(u8, ROOT_DIR) }?;
         } else if (res.tag == .workspace) {
             const p = strings.withoutTrailingSlash(res.value.workspace.slice(buf));
             if (p.len == 0) continue;
@@ -1654,7 +1655,7 @@ fn planIsolated(
         } else {
             continue;
         }
-        defer allocator.free(folder_path);
+        defer unsafe { allocator.free(folder_path); }
 
         if (sel := selection) {
             if (!sel.selected.isSet(pkg_id)) continue;
@@ -1674,7 +1675,7 @@ fn planIsolated(
                 if (publicHoistMatches(ctx.manager, entry.alias)) return true;
                 if (entry.kind == .sym_link) {
                     if (target := storeLinkTarget(ctx.allocator, entry.dir, entry.name)) {
-                        defer ctx.allocator.free(target);
+                        defer unsafe { ctx.allocator.free(target); }
                         if (containsName(ctx.removed_store, target)) return true;
                     }
                 }
@@ -1692,7 +1693,7 @@ fn planIsolated(
             IsoKeep.keep,
             plan,
         ) catch |e| {
-            for (s of direct.items) allocator.free(s);
+            for (s of direct.items) unsafe { allocator.free(s); }
             direct.deinit();
             return e;
         };
@@ -1713,7 +1714,7 @@ fn layoutMismatch(plan: *const Plan, layout: Layout, store_present: bool): bool 
             for (r of plan.removals.items) {
                 if (r.kind == .sym_link) {
                     if (t := storeLinkTarget(plan.allocator, plan.dir(r.folder), r.name)) {
-                        plan.allocator.free(t);
+                        unsafe { plan.allocator.free(t); }
                         return true;
                     }
                 }
@@ -1732,7 +1733,7 @@ fn storeLinkTarget(allocator: Allocator, dir: FD, name: []const u8): ([]u8)? {
         if (strings.eqlComptime(comp, ".bun")) {
             if (next := it.next()) {
                 if (strings.indexOfChar(next, '@') != null) {
-                    return allocator.dupe(u8, next) catch null;
+                    return unsafe { allocator.dupe(u8, next) } catch null;
                 }
             }
             return null;
@@ -1764,7 +1765,7 @@ fn execute(plan: *const Plan, quiet: bool): usize {
                 .err e => {
                     if (e.getErrno() != .NOENT) {
                         const p = plan.path(removal) catch "";
-                        defer if (p.len > 0) plan.allocator.free(p);
+                        defer if (p.len > 0) unsafe { plan.allocator.free(p); }
                         Output.errGeneric("failed to remove {s}: {s}", .{ p, @tagName(e.getErrno()) });
                         failed += 1;
                         continue;
@@ -1775,7 +1776,7 @@ fn execute(plan: *const Plan, quiet: bool): usize {
             dir.deleteTree(removal.name) catch |e| {
                 if (e != error.FileNotFound) {
                     const p = plan.path(removal) catch "";
-                    defer if (p.len > 0) plan.allocator.free(p);
+                    defer if (p.len > 0) unsafe { plan.allocator.free(p); }
                     Output.errGeneric("failed to remove {s}: {s}", .{ p, @errorName(e) });
                     failed += 1;
                     continue;
@@ -1823,8 +1824,8 @@ fn unlinkLinks(
     defer alias.deinit();
     const entries = readEntries(allocator, dir) catch return;
     defer {
-        for (e of entries) allocator.free(e.name);
-        allocator.free(entries);
+        for (e of entries) unsafe { allocator.free(e.name); }
+        unsafe { allocator.free(entries); }
     }
     for (item of entries) {
         if (item.kind == .sym_link) {
@@ -1850,8 +1851,8 @@ fn unlinkLinks(
                     }
                 }
             }
-            for (ie of inner_entries) allocator.free(ie.name);
-            allocator.free(inner_entries);
+            for (ie of inner_entries) unsafe { allocator.free(ie.name); }
+            unsafe { allocator.free(inner_entries); }
             scope_dir.close();
             if (unlinked) rmdir(dir, item.name);
         }
@@ -1861,7 +1862,7 @@ fn unlinkLinks(
 fn removeDanglingBins(allocator: Allocator, bin: FD, global_bin_path: ([]const u8)?, global_node_modules: ([]const u8)?) {
     let dangling = std.array_list.Managed([]u8).init(allocator);
     defer {
-        for (s of dangling.items) allocator.free(s);
+        for (s of dangling.items) unsafe { allocator.free(s); }
         dangling.deinit();
     }
     let iter = bun.iterateDir(bin);
@@ -1883,7 +1884,7 @@ fn removeDanglingBins(allocator: Allocator, bin: FD, global_bin_path: ([]const u
                     }
                 }
             }
-            dangling.append(allocator.dupe(u8, name) catch continue) catch continue;
+            dangling.append(unsafe { allocator.dupe(u8, name) } catch continue) catch continue;
         }
     }
     for (name of dangling.items) {
@@ -2038,7 +2039,7 @@ pub fn unlinkDroppedDependencies(manager: *PackageManager, before: *const Lockfi
         const res = pkg_res[pkg_id];
         let folder_path: []u8 = undefined;
         if (res.tag == .root && pkg_id == 0) {
-            folder_path = allocator.dupe(u8, ROOT_DIR) catch continue;
+            folder_path = unsafe { allocator.dupe(u8, ROOT_DIR) } catch continue;
         } else if (res.tag == .workspace) {
             const p = strings.withoutTrailingSlash(res.value.workspace.slice(after_buf));
             if (p.len == 0) continue;
@@ -2046,7 +2047,7 @@ pub fn unlinkDroppedDependencies(manager: *PackageManager, before: *const Lockfi
         } else {
             continue;
         }
-        defer allocator.free(folder_path);
+        defer unsafe { allocator.free(folder_path); }
 
         const dir_fd = bun.sys.openatA(FD.cwd(), folder_path, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch continue;
         let direct = directAliases(allocator, manager, @intCast(pkg_id)) catch {
@@ -2084,7 +2085,7 @@ pub fn unlinkDroppedDependencies(manager: *PackageManager, before: *const Lockfi
             UnlinkKeep.keep,
             &plan,
         ) catch {
-            for (s of direct.items) allocator.free(s);
+            for (s of direct.items) unsafe { allocator.free(s); }
             direct.deinit();
             continue;
         };

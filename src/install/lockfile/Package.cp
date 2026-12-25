@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/Package.rs | Eco: bun-only
 pub struct DeinitGuard<T> {
     ptr: (*T!)? = null,
     ~init() {
@@ -22,7 +23,7 @@ pub struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     ~init() {
         if (s := _.slice) {
-            _.alloc.free(s);
+            unsafe { _.alloc.free(s); }
         }
     }
 }
@@ -65,7 +66,7 @@ pub struct DiffSummary {
 
     // bool for if this dependency should be added to lockfile trusted dependencies.
     // it is false when the new trusted dependency is coming from the default list.
-    added_trusted_dependencies: std.ArrayHashMapUnmanaged(TruncatedPackageNameHash, bool, ArrayIdentityContext, false) = {},
+    added_trusted_dependencies: std.array_hash_map.ArrayHashMapUnmanaged(TruncatedPackageNameHash, bool, ArrayIdentityContext, false) = {},
     removed_trusted_dependencies: TrustedDependenciesSet = {},
 
     patched_dependencies_changed: bool = false,
@@ -1583,7 +1584,7 @@ pub fn Package(comptime SemverIntType: type): type {
                         }
                         return null;
                     } else {
-                        let notes = allocator.alloc(logger.Data, 1)?;
+                        let notes = unsafe { allocator.alloc(logger.Data, 1) }?;
 
                         notes[0] = {
                             text: std.fmt.allocPrint(lockfile.allocator, "\"{s}\" originally specified here", .{external_alias.slice(buf)})?,
@@ -2111,8 +2112,8 @@ pub fn Package(comptime SemverIntType: type): type {
 
             inline for (group of dependency_groups) {
                 if (group.behavior.isWorkspace()) {
-                    let seen_workspace_names = SeenWorkspaceNamesSet{};
-                    const seen_ws_guard = DeinitWithAllocGuard<SeenWorkspaceNamesSet>{ ptr: &seen_workspace_names, alloc: allocator };
+                    let seen_workspace_names = std.StringHashMap(void).init(allocator);
+                    defer seen_workspace_names.deinit();
                     const ws_keys = workspace_names.keys();
                     let ws_idx: usize = 0;
                     for (entry of workspace_names.values()) {
@@ -2120,7 +2121,7 @@ pub fn Package(comptime SemverIntType: type): type {
                         defer ws_idx += 1;
 
                         // workspace names from their package jsons. duplicates not allowed
-                        const gop = seen_workspace_names.getOrPut(allocator, entry.name)?;
+                        const gop = seen_workspace_names.getOrPut(entry.name)?;
                         if (gop.found_existing) {
                             // this path does alot of extra work to format the error message
                             // but this is ok because the install is going to fail anyways, so this
@@ -2137,7 +2138,7 @@ pub fn Package(comptime SemverIntType: type): type {
                                 break :count i;
                             };
                             const notes = notes: {
-                                let notes = allocator.alloc(logger.Data, num_notes)?;
+                                let notes = unsafe { allocator.alloc(logger.Data, num_notes) }?;
                                 let i: usize = 0;
                                 let note_idx: usize = 0;
                                 for (value of workspace_names.values()) {
@@ -2145,7 +2146,7 @@ pub fn Package(comptime SemverIntType: type): type {
                                     defer note_idx += 1;
                                     if (note_path.ptr == path.ptr) continue;
                                     if (strings.eqlLong(value.name, entry.name, true)) {
-                                        const note_abs_path = bun.handleOom(allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, [ note_path, "package.json" ], .auto)));
+                                        const note_abs_path = bun.handleOom(unsafe { allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, [ note_path, "package.json" ], .auto)) });
 
                                         const note_src = bun.sys.File.toSource(note_abs_path, allocator, {}).unwrap() catch logger.Source.initEmptyFile(note_abs_path);
 
@@ -2181,7 +2182,7 @@ pub fn Package(comptime SemverIntType: type): type {
                         const workspace_version = brk: {
                             if (version_string := entry.version) {
                                 const external_version = string_builder.append(ExternalString, version_string);
-                                allocator.free(version_string);
+                                unsafe { allocator.free(version_string); }
                                 const sliced = external_version.value.sliced(lockfile.buffers.string_bytes.items);
                                 const result = Semver.Version.parse(sliced);
                                 if (result.valid && result.wildcard == .none) {
@@ -2472,6 +2473,5 @@ const PackageIDSlice = Lockfile.PackageIDSlice;
 const Stream = Lockfile.Stream;
 const StringBuilder = Lockfile.StringBuilder;
 const TrustedDependenciesSet = Lockfile.TrustedDependenciesSet;
-const SeenWorkspaceNamesSet = std.StringHashMapUnmanaged(void);
 const assertNoUninitializedPadding = Lockfile.assertNoUninitializedPadding;
 const default_trusted_dependencies = Lockfile.default_trusted_dependencies;
