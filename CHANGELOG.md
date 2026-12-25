@@ -3279,6 +3279,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 46（10 文件，1.506x，`--strict-raii` 全绿，`src/runtime/` 10 大重型模块，累计 460 文件）
 - 新增 `src/runtime/{cli/{compile_command/{library/declarations,configuration},fuzzilli_run_comparison,check_command/declarations},test_runner/{dom_format,test_context_fixtures,expect_deferred},webcore/websocket/{events,WebSocketUpgradeClient},node/node_zip_binding}.{cp,zig}`（10 文件：3 `standalone` + 1 `decouple` + 6 `bun-only`，RS 8,718 → CP 13,131）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3→2 Batch 47（10 文件，1.216x，`--strict-raii` 全绿，**闭合全部 `src/runtime/` 新增** + `src/sema/` 起步，累计 470 文件）
+- 新增 `src/runtime/{cli/{compile_options,compile_command/build,run_compiled},napi/uv,webcore/websocket/websocket_client}.{cp,zig}`（5 大收官文件，RS 8,561 → CP 10,058, `1.175x`，**100% 闭合整个 `src/runtime/` 新增树**）。
+- 新增 `src/sema/{erasure,module_format,module_format/{esm_syntax,main_module},bind/property_place}.{cp,zig}`（5 文件 `standalone`，RS 223 → CP 625）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -1778,3 +1778,13 @@
 | `src/runtime/node/node_zip_binding.cp` | `src/runtime/node/node_zip_binding.rs` | 1.5.0-B46 | 新增 | 1.024x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/expect_deferred.cp` | `src/runtime/test_runner/expect_deferred.rs` | 1.5.0-B46 | 新增 | 1.157x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/webcore/websocket/WebSocketUpgradeClient.cp` | `src/runtime/webcore/websocket/WebSocketUpgradeClient.rs` | 1.5.0-B46 | 新增 | 1.111x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/compile_options.cp` | `src/runtime/cli/compile_options.rs` | 1.5.0-B47 | 新增 | 1.189x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/cli/compile_command/build.cp` | `src/runtime/cli/compile_command/build.rs` | 1.5.0-B47 | 新增 | 1.199x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/napi/uv.cp` | `src/runtime/napi/uv.rs` | 1.5.0-B47 | 新增 | 1.113x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/run_compiled.cp` | `src/runtime/cli/run_compiled.rs` | 1.5.0-B47 | 新增 | 1.199x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/websocket_client.cp` | `src/runtime/webcore/websocket/websocket_client.rs` | 1.5.0-B47 | 新增 | 1.174x | bun-only (紧耦合JSC/VM) |
+| `src/sema/erasure.cp` | `src/sema/erasure.rs` | 1.5.0-B47 | 新增 | 4.667x | standalone (零JSC) |
+| `src/sema/module_format/esm_syntax.cp` | `src/sema/module_format/esm_syntax.rs` | 1.5.0-B47 | 新增 | 3.515x | standalone (零JSC) |
+| `src/sema/module_format/main_module.cp` | `src/sema/module_format/main_module.rs` | 1.5.0-B47 | 新增 | 2.394x | standalone (零JSC) |
+| `src/sema/module_format.cp` | `src/sema/module_format.rs` | 1.5.0-B47 | 新增 | 1.506x | standalone (零JSC) |
+| `src/sema/bind/property_place.cp` | `src/sema/bind/property_place.rs` | 1.5.0-B47 | 新增 | 5.647x | standalone (零JSC) |

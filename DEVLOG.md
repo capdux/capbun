@@ -2505,6 +2505,9 @@
 - 完成 `Cookie`（`decouple`）、`cli/startup_options`（`decouple`）、`compile_command/library/package_files`（`standalone`）、`cli/fuzzilli_compile_loop`（`standalone`）、`code_resolver_testing`、`webcore/blob/windows/mod`（闭合 6/6）、`cli/short_run`、`removed_feature`、`test_runner/module_mock` 与 `webview/chrome_socket`（复用 `NativeWebSocket`），累计突破 **450/450** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 46（10 文件，`src/runtime/` 10 大重型模块，累计 460 文件）纪要
 - 完成 `WebSocketUpgradeClient`（1,640L=`1.111x`，HTTP/HTTPS+CONNECT 隧道+RFC 6455/7692）、`expect_deferred`（1,411L=`1.157x`）、`node_zip_binding`（962L=`1.024x`）、`compile_command/configuration`（785L=`1.051x`, `standalone`）、`library/declarations`/`fuzzilli_run_comparison`（`standalone`）、`check_command/declarations`（`decouple`）、`dom_format`/`test_context_fixtures`/`websocket/events`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3→2 Batch 47（10 文件，**闭合全部 `src/runtime/` 新增** + `src/sema/` 起步，累计 470 文件）纪要
+- **`src/runtime/` 100% 闭合**：5 大终局文件全数落入 `[0.80x, 1.20x]`：`cli/compile_options` (`1.189x`)、`cli/compile_command/build` (`1.199x`)、`napi/uv` (`1.113x`, 28 个 `uv_*` ABI+布局断言)、`cli/run_compiled` (`1.199x`, AOT 进程交接+memfd+program-file)、`webcore/websocket/websocket_client` (`1.174x`, RFC 6455/7692 统一状态机+环形背压缓冲)。
+- **正式切入 `src/sema/`（纯 `standalone`）**：完成 `erasure`、`module_format/{esm_syntax,main_module}` + `module_format` 与 `bind/property_place`（4-inline `SmallAtomVec` RAII）。
 
 
 

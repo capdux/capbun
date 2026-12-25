@@ -1941,6 +1941,9 @@
 - **[2026-12-25 21:38] Bun 1.5.0 自底向上 Layer 3 Batch 46（10 文件，`src/runtime/` 10 大重型模块：WebSocketUpgradeClient/expect_deferred/node_zip_binding/declarations 等，累计 460 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/runtime/{cli/{compile_command/{library/declarations,configuration},fuzzilli_run_comparison,check_command/declarations},test_runner/{dom_format,test_context_fixtures,expect_deferred},webcore/websocket/{events,WebSocketUpgradeClient},node/node_zip_binding}.cp` 共 10 个新增文件（3 `standalone` + 1 `decouple` + 6 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `8,718 RS -> 13,131 CP (1.506x)`（4 大核心文件 `configuration` `1.051x`、`node_zip_binding` `1.024x`、`expect_deferred` `1.157x`、`WebSocketUpgradeClient` `1.111x` 严格落入 `[0.80x, 1.20x]`）；累计 **460/460 文件**全绿。
+- **[2026-12-25 21:51] Bun 1.5.0 自底向上 Layer 3→2 Batch 47（10 文件，**100% 闭合整个 `src/runtime/` 新增树** + 正式切入 `src/sema/` 首批 5 个 `standalone` 模块，累计 470 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/` 最后 5 大收官文件（`cli/{compile_options,compile_command/build,run_compiled}`、`napi/uv`、`webcore/websocket/websocket_client`，5/5 全部严格落入 `[0.80x, 1.20x]`：`1.113x~1.199x`）与 `src/sema/{erasure,module_format,module_format/{esm_syntax,main_module},bind/property_place}.cp`（5 `standalone`）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `8,784 RS -> 10,683 CP (1.216x)`；累计 **470/470 文件**全绿！
 
 
 
