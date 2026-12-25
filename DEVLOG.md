@@ -2735,3 +2735,5 @@
 - 完成 `load` 第 2 批 10 项核心加载模块，整批 `1.104x`（10/10 精准落入 `[0.965x, 1.199x]`），Phase 3 突破 **150/479 (31.3%)**！
 ## [2026-12-26] Phase 3 Batch 159（`react_compiler` 7/7 闭合 + `sources` + `import_meta_glob`，Phase 3 破 1/3！）纪要
 - 闭合 `load/react_compiler/`（7/7）与 `load/sources/`（2/2）+ `import_meta_glob`，整批 `1.013x`（10/10 精准落入 `[0.816x, 1.194x]`），Phase 3 达 **160/479 (33.4%)**！
+## [2026-12-26] Phase 3 Batch 160（`src/aot/report/**` 29/29 100% 闭合 + 4 个 `load`，累计 **1,599 文件**！）纪要
+- 闭合 `src/aot/report/**`（29/29，含 2,807L `causes.cp` 与 `outline/*`）并同步 4 个 `load` 模块，整批 `1.138x`（10/10 精准落入 `[0.921x, 1.200x]`），Phase 3 达 **170/479 (35.5%)**！

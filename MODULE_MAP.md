@@ -2907,3 +2907,13 @@
 | `src/aot/load/react_compiler/write_statements.cp` | `src/aot/load/react_compiler/write_statements.rs` | 1.5.0-B159 | 新增 | 0.908x | decouple (React 编译器语句输出) |
 | `src/aot/load/react_compiler/writer.cp` | `src/aot/load/react_compiler/writer.rs` | 1.5.0-B159 | 新增 | 1.085x | decouple (React 编译器代码写入器) |
 | `src/aot/load/import_meta_glob.cp` | `src/aot/load/import_meta_glob.rs` | 1.5.0-B159 | 新增 | 0.991x | decouple (AOT import.meta.glob) |
+| `src/aot/report/causes.cp` | `src/aot/report/causes.rs` | 1.5.0-B160 | 新增 | 1.199x | decouple (AOT 降级原因归因引擎) |
+| `src/aot/report/outline/calls.cp` | `src/aot/report/outline/calls.rs` | 1.5.0-B160 | 新增 | 1.087x | decouple (AOT 大纲调用分析) |
+| `src/aot/report/outline/handovers.cp` | `src/aot/report/outline/handovers.rs` | 1.5.0-B160 | 新增 | 1.189x | decouple (AOT 大纲移交分析) |
+| `src/aot/report/outline/readings.cp` | `src/aot/report/outline/readings.rs` | 1.5.0-B160 | 新增 | 1.002x | decouple (AOT 大纲读取分析) |
+| `src/aot/report/outline/tree.cp` | `src/aot/report/outline/tree.rs` | 1.5.0-B160 | 新增 | 1.183x | decouple (AOT 大纲树构建) |
+| `src/aot/report/outline/values.cp` | `src/aot/report/outline/values.rs` | 1.5.0-B160 | 新增 | 1.132x | decouple (AOT 大纲值分析) |
+| `src/aot/load/source_provider.cp` | `src/aot/load/source_provider.rs` | 1.5.0-B160 | 新增 | 0.921x | decouple (AOT 源码提供器) |
+| `src/aot/load/known_evaluations/scripts.cp` | `src/aot/load/known_evaluations/scripts.rs` | 1.5.0-B160 | 新增 | 1.193x | decouple (AOT 已知脚本求值) |
+| `src/aot/load/known_evaluations/strings.cp` | `src/aot/load/known_evaluations/strings.rs` | 1.5.0-B160 | 新增 | 1.153x | decouple (AOT 已知字符串求值) |
+| `src/aot/load/contents/scan.cp` | `src/aot/load/contents/scan.rs` | 1.5.0-B160 | 新增 | 1.200x | decouple (AOT 模块内容扫描) |
