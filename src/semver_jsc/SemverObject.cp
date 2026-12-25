@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/semver_jsc/SemverObject.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 
@@ -140,4 +141,12 @@ pub fn satisfies(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame): js
     }
 
     return jsc.JSValue.jsBoolean(right_group.val.satisfies(left_version, right.val.slice(), left.val.slice()));
+}
+
+pub fn intersects(left: []const u8, right: []const u8, allocator: std.mem.Allocator): bool! {
+    const left_group_val = Query.parse(allocator, left, SlicedString.init(left, left))?;
+    let left_group = DeinitGuard<Query.Group>{ val: left_group_val };
+    const right_group_val = Query.parse(allocator, right, SlicedString.init(right, right))?;
+    let right_group = DeinitGuard<Query.Group>{ val: right_group_val };
+    return left_group.val.intersects(left, &right_group.val, right);
 }

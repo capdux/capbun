@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/standalone_graph/StandaloneModuleGraph.rs | Eco: bun-only
 //! Originally, we tried using LIEF to inject the module graph into a MachO segment
 //! But this incurred a fixed 350ms overhead on every build, which is unacceptable
 //! so we give up on codesigning support on macOS for now until we can find a better solution
@@ -34,7 +35,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -43,7 +44,7 @@ pub struct CondFreeGuard<T> {
     slice: T,
     active: bool,
     ~init() {
-        if (_.active) _.allocator.free(_.slice);
+        if (_.active) unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -230,12 +231,12 @@ pub struct SerializedSourceMapLoaded {
         const compressed_file = _.map.compressedSourceFileAt(index).slice(_.map.bytes);
         const size = bun.zstd.getDecompressedSize(compressed_file);
 
-        const bytes = bun.handleOom(bun.default_allocator.alloc(u8, size));
+        const bytes = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, size) });
         const result = bun.zstd.decompress(bytes, compressed_file);
 
         if (result == .err) {
             bun.Output.warn("Source map decompression error: {s}", [result.err]);
-            bun.default_allocator.free(bytes);
+            unsafe { bun.default_allocator.free(bytes); }
             _.decompressed_files[index] = "";
             return null;
         }
@@ -311,7 +312,7 @@ pub enum StandaloneLazySourceMap {
                 };
 
                 const count = serialized.sourceFileNamesCount();
-                const slices = bun.handleOom(bun.default_allocator.alloc(OptMutBytes, count * 2));
+                const slices = bun.handleOom(unsafe { bun.default_allocator.alloc(OptMutBytes, count * 2) });
 
                 let file_names: []StrSlice = undefined;
                 unsafe {
@@ -453,7 +454,7 @@ pub enum StandaloneCompileResult {
         switch (_) {
             .success => {},
             .err e => switch (e) {
-                .message msg => bun.default_allocator.free(msg),
+                .message msg => unsafe { bun.default_allocator.free(msg); },
                 .reason => {},
             },
         }
@@ -869,8 +870,8 @@ pub struct StandaloneModuleGraph {
                 } else {
                     text_encoding = .utf16;
                     const utf16 = bun.handleOom(bun.strings.toUTF16AllocForReal(bun.default_allocator, output_file.value.buffer.bytes, false, false));
-                    defer bun.default_allocator.free(utf16);
-                    contents_ptr = string_builder.appendCountZ(std.mem.sliceAsBytes(utf16));
+                    const _guard_utf16 = FreeGuard<@TypeOf(utf16)>{ allocator: bun.default_allocator, slice: utf16 };
+                    contents_ptr = string_builder.appendCountZ(std.mem.sliceAsBytes(_guard_utf16.slice));
                 }
             } else {
                 contents_ptr = string_builder.appendCountZ(output_file.value.buffer.bytes);
@@ -1382,7 +1383,7 @@ pub struct StandaloneModuleGraph {
             };
         }
 
-        return allocator.dupeZ(u8, dest_z)?;
+        return unsafe { allocator.dupeZ(u8, dest_z) }?;
     }
 
     pub static fn toExecutable(
@@ -1408,7 +1409,7 @@ pub struct StandaloneModuleGraph {
         let free_self_exe = false;
         const self_exe = if (self_exe_path != null) brk: {
             free_self_exe = true;
-            break :brk bun.handleOom(allocator.dupeZ(u8, self_exe_path.?));
+            break :brk bun.handleOom(unsafe { allocator.dupeZ(u8, self_exe_path.?) });
         } else if (target.isDefault())
             bun.selfExePath() catch e => {
                 return StandaloneCompileResult.failFmt("failed to get self executable path: {s}", [@errorName(e)]);
@@ -1440,7 +1441,7 @@ pub struct StandaloneModuleGraph {
             }
 
             free_self_exe = true;
-            break :blk bun.handleOom(allocator.dupeZ(u8, dest_z));
+            break :blk bun.handleOom(unsafe { allocator.dupeZ(u8, dest_z) });
         };
 
         const _guard_self_exe = CondFreeGuard<@TypeOf(self_exe)>{ allocator: allocator, slice: self_exe, active: free_self_exe };
@@ -1657,8 +1658,8 @@ pub struct StandaloneModuleGraph {
     }
 
     static fn fromBytesAlloc(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: StandaloneOffsets): (*StandaloneModuleGraph)! {
-        let graph_ptr = allocator.create(StandaloneModuleGraph)?;
-        errdefer allocator.destroy(graph_ptr);
+        let graph_ptr = unsafe { allocator.create(StandaloneModuleGraph) }?;
+        errdefer unsafe { allocator.destroy(graph_ptr); }
         unsafe {
             graph_ptr.* = StandaloneModuleGraph.fromBytes(allocator, raw_bytes, offsets)?;
         }

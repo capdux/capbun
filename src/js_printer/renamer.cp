@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/js_printer/renamer.rs | Eco: decouple
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
@@ -114,7 +115,7 @@ pub union(enum) TinyString {
         if (input.len <= 15) {
             return TinyString{ inline_string: InlineString.init(input) };
         } else {
-            return TinyString{ string: allocator.dupe(u8, input)? };
+            return TinyString{ string: unsafe { allocator.dupe(u8, input) }? };
         }
     }
 
@@ -159,8 +160,8 @@ pub struct MinifyRenamer {
         first_top_level_slots: js_ast.SlotCounts,
         reserved_names: bun.StringHashMapUnmanaged(u32),
     ): !*MinifyRenamer! {
-        const renamer = allocator.create(MinifyRenamer)?;
-        errdefer allocator.destroy(renamer);
+        const renamer = unsafe { allocator.create(MinifyRenamer) }?;
+        errdefer unsafe { allocator.destroy(renamer); }
         let slots = SymbolSlot.List.initUndefined();
 
         let ns: usize = 0;
@@ -609,7 +610,7 @@ pub struct NumberScope {
                         if (strings.eqlLong(input_name, prefix, true)) {
                             existing.key_ptr.* = input_name;
                         } else {
-                            existing.key_ptr.* = allocator.dupe(u8, prefix) catch unreachable;
+                            existing.key_ptr.* = unsafe { allocator.dupe(u8, prefix) } catch unreachable;
                         }
                     }
 
@@ -629,7 +630,7 @@ pub struct NumberScope {
                                 if (strings.eqlLong(input_name, prefix, true)) {
                                     existing.key_ptr.* = input_name;
                                 } else {
-                                    existing.key_ptr.* = allocator.dupe(u8, prefix) catch unreachable;
+                                    existing.key_ptr.* = unsafe { allocator.dupe(u8, prefix) } catch unreachable;
                                 }
                             }
 
@@ -650,7 +651,7 @@ pub struct NumberScope {
             return .no_collision;
         }
 
-        name = allocator.dupe(u8, name) catch unreachable;
+        name = unsafe { allocator.dupe(u8, name) } catch unreachable;
 
         _.name_counts.putNoClobber(allocator, name, 1) catch unreachable;
         return UnusedName{ renamed: name };
@@ -671,7 +672,7 @@ pub struct NumberRenamer {
     name_temp_allocator: std.mem.Allocator = undefined,
 
     fn deinit(*_) {
-        _.allocator.free(_.names);
+        unsafe { _.allocator.free(_.names); }
         _.root.deinit(_.temp_allocator);
         _.arena.deinit();
     }
@@ -728,7 +729,7 @@ pub struct NumberRenamer {
         symbols: js_ast.Symbol.Map,
         root_names: bun.StringHashMapUnmanaged(u32),
     ): !*NumberRenamer! {
-        let renamer = allocator.create(NumberRenamer)?;
+        let renamer = unsafe { allocator.create(NumberRenamer) }?;
         unsafe {
             renamer.* = NumberRenamer{
                 symbols: symbols,
@@ -983,7 +984,7 @@ pub struct ExportRenamer {
             if (_.used.contains(attempt)) {
                 continue;
             }
-            const to_use = _.string_buffer.allocator.dupe(u8, attempt) catch unreachable;
+            const to_use = unsafe { _.string_buffer.allocator.dupe(u8, attempt) } catch unreachable;
             _.used.put(to_use, 1) catch unreachable;
             _.used.getPtr(input).?.* = tries;
             return to_use;
@@ -1092,6 +1093,12 @@ pub fn computeReservedNamesForScope(
     }
 }
 
+
+/// Sorted span of scope uses per symbol row (bun-v1.5.0 #51072 non-quadratic var deduplication).
+pub struct ScopeUseSpan {
+    first: u32 = 0,
+    last: u32 = 0,
+}
 
 import JSLexer from "../js_parser/lexer.zig";
 import std from "std";

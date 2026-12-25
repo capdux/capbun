@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/perf/system_timer.rs | Eco: standalone
 import std from "std";
 import Environment from "../bun_core/env.zig";
 

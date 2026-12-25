@@ -1,6 +1,8 @@
+// Source: bun-v1.5.0 src/js_parser/parser.rs | Eco: decouple
 //! ** IMPORTANT **
 //! ** When making changes to the JavaScript Parser that impact runtime behavior or fix bugs **
 //! ** you must also increment the `expected_version` in RuntimeTranspilerCache.zig **
+// Source: bun-v1.5.0 src/js_parser/parser.rs | Eco: decouple
 //! ** IMPORTANT **
 
 pub struct ExprListLoc {
@@ -153,7 +155,7 @@ pub const arguments_str: string = "arguments";
 // which is another example of a very fast parser.
 
 type ScopeOrderOpt = ScopeOrder?;
-pub const ScopeOrderList = std.ArrayListUnmanaged(ScopeOrderOpt);
+pub const ScopeOrderList = std.array_list.Aligned(ScopeOrderOpt, null);
 
 // kept as a static reference
 pub const exports_string_name: string = "exports";
@@ -339,7 +341,7 @@ pub struct JSXTag {
                 return error.SyntaxError;
             }
 
-            let _name = p.allocator.alloc(u8, name.len + 1 + member.len)?;
+            let _name = unsafe { p.allocator.alloc(u8, name.len + 1 + member.len) }?;
             bun.copy(u8, _name, name);
             _name[name.len] = '.';
             bun.copy(u8, _name[name.len + 1 .. _name.len], member);
@@ -790,10 +792,18 @@ pub struct DeferredErrors {
     };
 }
 
+/// Source phase import kind (bun-v1.5.0 #50717 / #50794)
+pub enum ImportPhase {
+    evaluation,
+    @"defer",
+    source,
+}
+
 pub struct ImportClause {
     items: []js_ast.ClauseItem = [],
     is_single_line: bool = false,
     had_type_only_imports: bool = false,
+    import_phase: ImportPhase = .evaluation,
 }
 
 pub struct PropertyOpts {
@@ -989,11 +999,11 @@ pub struct Prefill {
 }
 
 struct ReactJSX {
-    hoisted_elements: std.ArrayHashMapUnmanaged(Ref, G.Decl, bun.ArrayIdentityContext, false) = {},
+    hoisted_elements: std.ArrayHashMap(Ref, G.Decl, bun.ArrayIdentityContext, false).Unmanaged = {},
 }
 
 pub struct ImportOrRequireScanResults {
-    import_records: List(ImportRecord),
+    import_records: std.array_list.Aligned(ImportRecord, null),
 }
 
 pub enum JSXTransformType {
@@ -1183,7 +1193,7 @@ pub enum WrapMode {
 pub struct _ReactRefreshHookContext {
     hasher: std.hash.Wyhash,
     signature_cb: Ref,
-    user_hooks: std.AutoArrayHashMapUnmanaged(Ref, Expr),
+    user_hooks: std.AutoArrayHashMap(Ref, Expr).Unmanaged,
 }
 
 pub struct ReactRefresh {
@@ -1359,7 +1369,6 @@ pub const js_lexer = bun.js_lexer;
 pub const T = js_lexer.T;
 
 pub const AutoHashMap = std.AutoHashMap;
-const List = std.ArrayListUnmanaged;
 const ListManaged = std.array_list.Managed;
 const Allocator = std.mem.Allocator;
 

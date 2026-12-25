@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys_jsc/error_jsc.rs | Eco: bun-only
 // JSC bridge for `bun.sys.Error`. Keeps `src/sys/` free of JSC types.
 import std from "std";
 import bun from "bun";

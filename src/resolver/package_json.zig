@@ -302,6 +302,40 @@ pub fn nameForImport(self: *const PackageJSON, allocator: std.mem.Allocator) ![]
             }
     }
 
+pub fn isSameAs(self: PackageJSON, other: *const PackageJSON) bool {
+            if ((!strings.eqlLong(self.source.path.text, other.source.path.text, true))) {
+                return false;
+            }
+            if ((!strings.eqlLong(self.source.contents, other.source.contents, true))) {
+                return false;
+            }
+            if ((self.main_fields.count() != other.main_fields.count())) {
+                return false;
+            }
+            if (((self.scripts != null) != (other.scripts != null))) {
+                return false;
+            }
+            if (((self.config != null) != (other.config != null))) {
+                return false;
+            }
+            if ((self.package_manager_package_id != other.package_manager_package_id)) {
+                return false;
+            }
+            if ((self.dependencies.map.count() != other.dependencies.map.count())) {
+                return false;
+            }
+            if ((self.browser_map.count() != other.browser_map.count())) {
+                return false;
+            }
+            if (((self.exports != null) != (other.exports != null))) {
+                return false;
+            }
+            if (((self.imports != null) != (other.imports != null))) {
+                return false;
+            }
+            return true;
+    }
+
 pub fn normalizePathForGlob(allocator: std.mem.Allocator, path: []const u8) ![]u8 {
             const normalized = try (blk_u_1: {
             break :blk_u_1 allocator.dupe(u8, path);

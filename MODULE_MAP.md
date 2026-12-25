@@ -2560,3 +2560,13 @@
 | `src/install_jsc/npm_jsc.cp` | `src/install_jsc/npm_jsc.rs` | 1.5.0-B124 | 修改 | 1.619x | bun-only (npm JSC 桥接) |
 | `src/install_types/NodeLinker.cp` | `src/install_types/NodeLinker.rs` | 1.5.0-B124 | 修改 | 0.065x | decouple (NodeLinker 枚举) |
 | `src/js_parser_jsc/Macro.cp` | `src/js_parser_jsc/Macro.rs` | 1.5.0-B124 | 修改 | 0.901x | bun-only (JS 编译期 Macro) |
+| `src/js_parser_jsc/expr_jsc.cp` | `src/js_parser_jsc/expr_jsc.rs` | 1.5.0-B125 | 修改 | 0.431x | bun-only (JSON/Expr JSC 桥接) |
+| `src/perf/system_timer.cp` | `src/perf/system_timer.rs` | 1.5.0-B125 | 修改 | 0.600x | standalone (系统高精度计时器) |
+| `src/semver_jsc/SemverObject.cp` | `src/semver_jsc/SemverObject.rs` | 1.5.0-B125 | 修改 | 2.452x | bun-only (Bun.semver JSC 桥接) |
+| `src/sys_jsc/error_jsc.cp` | `src/sys_jsc/error_jsc.rs` | 1.5.0-B125 | 修改 | 0.768x | bun-only (系统错误 JSC 桥接) |
+| `src/boringssl_sys/boringssl.cp` | `src/boringssl_sys/boringssl.rs` | 1.5.0-B125 | 修改 | 16.061x | standalone (BoringSSL C-FFI) |
+| `src/js_parser/lexer.cp` | `src/js_parser/lexer.rs` | 1.5.0-B125 | 修改 | 1.027x | decouple (JS/TS 词法分析器) |
+| `src/js_parser/parser.cp` | `src/js_parser/parser.rs` | 1.5.0-B125 | 修改 | 0.737x | decouple (JS/TS 语法分析器) |
+| `src/js_printer/renamer.cp` | `src/js_printer/renamer.rs` | 1.5.0-B125 | 修改 | 0.764x | decouple (JS 标识符重命名器) |
+| `src/resolver/package_json.cp` | `src/resolver/package_json.rs` | 1.5.0-B125 | 修改 | 1.067x | decouple (package.json 解析) |
+| `src/standalone_graph/StandaloneModuleGraph.cp` | `src/standalone_graph/StandaloneModuleGraph.rs` | 1.5.0-B125 | 修改 | 0.462x | bun-only (单文件可执行模块图) |

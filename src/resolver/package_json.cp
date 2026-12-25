@@ -1,4 +1,3 @@
-
 // Source: bun-v1.5.0 src/resolver/package_json.rs | Eco: decouple
 struct FreeGuard {
     allocator: std.mem.Allocator,
@@ -194,6 +193,21 @@ pub struct PackageJSON {
 
     exports: ExportsMap? = null,
     imports: ExportsMap? = null,
+
+    /// Compare two PackageJSON instances for structural equivalence (bun-v1.5.0 #51100)
+    fn isSameAs(other: *const PackageJSON): bool {
+        if (!strings.eqlLong(_.source.path.text, other.source.path.text, true)) return false;
+        if (!strings.eqlLong(_.source.contents, other.source.contents, true)) return false;
+        if (_.main_fields.count() != other.main_fields.count()) return false;
+        if ((_.scripts != null) != (other.scripts != null)) return false;
+        if ((_.config != null) != (other.config != null)) return false;
+        if (_.package_manager_package_id != other.package_manager_package_id) return false;
+        if (_.dependencies.map.count() != other.dependencies.map.count()) return false;
+        if (_.browser_map.count() != other.browser_map.count()) return false;
+        if ((_.exports != null) != (other.exports != null)) return false;
+        if ((_.imports != null) != (other.imports != null)) return false;
+        return true;
+    }
 
     /// Normalize path separators to forward slashes for glob matching
     /// This is needed because glob patterns use forward slashes but Windows uses backslashes

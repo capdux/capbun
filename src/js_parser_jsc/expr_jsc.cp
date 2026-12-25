@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/js_parser_jsc/expr_jsc.rs | Eco: bun-only
 //! `Expr.toJS` / `E.*.toJS` — converts a parsed AST literal into a runtime
 //! `JSValue`. Used by the macro system. The AST types stay in `js_parser/`;
 //! only the JS-materialization lives here.

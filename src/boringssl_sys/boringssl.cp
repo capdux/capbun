@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/boringssl_sys/boringssl.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -835,7 +836,7 @@ pub fn sk_void_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr: *!?)
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_void_free_func, @ptrCast(@alignCast(free_func))).?(ptr);
+    @as(sk_void_free_func, @ptrCast(free_func)).?(ptr);
     }
 }
 pub fn sk_void_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -843,7 +844,7 @@ pub fn sk_void_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?)
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(sk_void_copy_func, @ptrCast(@alignCast(copy_func))).?(ptr);
+    return @as(sk_void_copy_func, @ptrCast(copy_func)).?(ptr);
     }
 }
 pub fn sk_void_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -854,14 +855,14 @@ pub fn sk_void_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const
     const b = arg_b;
     let a_ptr = a.*;
     let b_ptr = b.*;
-    return @as(sk_void_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_void_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_void_new(arg_comp: sk_void_cmp_func) callconv(.c): (*struct_stack_st_void)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_void)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_void)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_void_new_null() callconv(.c): (*struct_stack_st_void)? {
@@ -874,14 +875,14 @@ pub fn sk_void_num(arg_sk: (*const struct_stack_st_void)?) callconv(.c): usize {
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_void_zero(arg_sk: (*struct_stack_st_void)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_void_value(arg_sk: (*const struct_stack_st_void)?, arg_i: usize) callconv(.c): *!? {
@@ -889,7 +890,7 @@ pub fn sk_void_value(arg_sk: (*const struct_stack_st_void)?, arg_i: usize) callc
 
     const sk = arg_sk;
     const i = arg_i;
-    return @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i));
     }
 }
 pub fn sk_void_set(arg_sk: (*struct_stack_st_void)?, arg_i: usize, arg_p: *!?) callconv(.c): *!? {
@@ -898,14 +899,14 @@ pub fn sk_void_set(arg_sk: (*struct_stack_st_void)?, arg_i: usize, arg_p: *!?) c
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, p);
+    return sk_set(@as([*c]_STACK, @ptrCast(sk)), i, p);
     }
 }
 pub fn sk_void_free(arg_sk: (*struct_stack_st_void)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_void_pop_free(arg_sk: (*struct_stack_st_void)?, arg_free_func: sk_void_free_func) callconv(.c) {
@@ -913,7 +914,7 @@ pub fn sk_void_pop_free(arg_sk: (*struct_stack_st_void)?, arg_free_func: sk_void
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_void_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_void_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_void_insert(arg_sk: (*struct_stack_st_void)?, arg_p: *!?, arg_where: usize) callconv(.c): usize {
@@ -922,7 +923,7 @@ pub fn sk_void_insert(arg_sk: (*struct_stack_st_void)?, arg_p: *!?, arg_where: u
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), p, where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), p, where);
     }
 }
 pub fn sk_void_delete(arg_sk: (*struct_stack_st_void)?, arg_where: usize) callconv(.c): *!? {
@@ -930,7 +931,7 @@ pub fn sk_void_delete(arg_sk: (*struct_stack_st_void)?, arg_where: usize) callco
 
     const sk = arg_sk;
     const where = arg_where;
-    return sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where);
+    return sk_delete(@as([*c]_STACK, @ptrCast(sk)), where);
     }
 }
 pub fn sk_void_delete_ptr(arg_sk: (*struct_stack_st_void)?, arg_p: OptVoidPtr) callconv(.c): *!? {
@@ -938,7 +939,7 @@ pub fn sk_void_delete_ptr(arg_sk: (*struct_stack_st_void)?, arg_p: OptVoidPtr) c
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), p);
+    return sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), p);
     }
 }
 pub fn sk_void_find(arg_sk: (*const struct_stack_st_void)?, arg_out_index: [*c]usize, arg_p: OptVoidPtr) callconv(.c): c_int {
@@ -947,14 +948,14 @@ pub fn sk_void_find(arg_sk: (*const struct_stack_st_void)?, arg_out_index: [*c]u
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, p, &sk_void_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, p, &sk_void_call_cmp_func);
     }
 }
 pub fn sk_void_shift(arg_sk: (*struct_stack_st_void)?) callconv(.c): *!? {
     unsafe {
 
     const sk = arg_sk;
-    return sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    return sk_shift(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_void_push(arg_sk: (*struct_stack_st_void)?, arg_p: *!?) callconv(.c): usize {
@@ -962,35 +963,35 @@ pub fn sk_void_push(arg_sk: (*struct_stack_st_void)?, arg_p: *!?) callconv(.c): 
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), p);
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), p);
     }
 }
 pub fn sk_void_pop(arg_sk: (*struct_stack_st_void)?) callconv(.c): *!? {
     unsafe {
 
     const sk = arg_sk;
-    return sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    return sk_pop(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_void_dup(arg_sk: (*const struct_stack_st_void)?) callconv(.c): (*struct_stack_st_void)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_void)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_void)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_void_sort(arg_sk: (*struct_stack_st_void)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_void_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_void_call_cmp_func);
     }
 }
 pub fn sk_void_is_sorted(arg_sk: (*const struct_stack_st_void)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_void_set_cmp_func(arg_sk: (*struct_stack_st_void)?, arg_comp: sk_void_cmp_func) callconv(.c): sk_void_cmp_func {
@@ -998,7 +999,7 @@ pub fn sk_void_set_cmp_func(arg_sk: (*struct_stack_st_void)?, arg_comp: sk_void_
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_void_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_void_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_void_deep_copy(arg_sk: (*const struct_stack_st_void)?, arg_copy_func: sk_void_copy_func, arg_free_func: sk_void_free_func) callconv(.c): (*struct_stack_st_void)? {
@@ -1007,7 +1008,7 @@ pub fn sk_void_deep_copy(arg_sk: (*const struct_stack_st_void)?, arg_copy_func: 
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_void)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_void_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_void_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_void)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_void_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_void_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 @opaque pub struct struct_stack_st_OPENSSL_STRING {}
@@ -1022,7 +1023,7 @@ pub fn sk_OPENSSL_STRING_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_OPENSSL_STRING_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]u8, @ptrCast(@alignCast(ptr))));
+    @as(sk_OPENSSL_STRING_free_func, @ptrCast(free_func)).?(@as([*c]u8, @ptrCast(ptr)));
     }
 }
 pub fn sk_OPENSSL_STRING_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -1030,7 +1031,7 @@ pub fn sk_OPENSSL_STRING_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_OPENSSL_STRING_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]u8, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_OPENSSL_STRING_copy_func, @ptrCast(copy_func)).?(@as([*c]u8, @ptrCast(ptr)))));
     }
 }
 pub fn sk_OPENSSL_STRING_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -1039,16 +1040,16 @@ pub fn sk_OPENSSL_STRING_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a:
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const u8 = @as([*c]const u8, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const u8 = @as([*c]const u8, @ptrCast(@alignCast(b.*)));
-    return @as(sk_OPENSSL_STRING_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const u8 = @as([*c]const u8, @ptrCast(a.*));
+    let b_ptr: [*c]const u8 = @as([*c]const u8, @ptrCast(b.*));
+    return @as(sk_OPENSSL_STRING_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_OPENSSL_STRING_new(arg_comp: sk_OPENSSL_STRING_cmp_func) callconv(.c): (*struct_stack_st_OPENSSL_STRING)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_OPENSSL_STRING)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_OPENSSL_STRING)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_OPENSSL_STRING_new_null() callconv(.c): (*struct_stack_st_OPENSSL_STRING)? {
@@ -1061,14 +1062,14 @@ pub fn sk_OPENSSL_STRING_num(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?) c
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_OPENSSL_STRING_zero(arg_sk: (*struct_stack_st_OPENSSL_STRING)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_OPENSSL_STRING_value(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?, arg_i: usize) callconv(.c): [*c]u8 {
@@ -1076,7 +1077,7 @@ pub fn sk_OPENSSL_STRING_value(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?,
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]u8, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]u8, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_OPENSSL_STRING_set(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_i: usize, arg_p: [*c]u8) callconv(.c): [*c]u8 {
@@ -1085,14 +1086,14 @@ pub fn sk_OPENSSL_STRING_set(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_i: 
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]u8, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]u8, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_OPENSSL_STRING_free(arg_sk: (*struct_stack_st_OPENSSL_STRING)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_OPENSSL_STRING_pop_free(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_free_func: sk_OPENSSL_STRING_free_func) callconv(.c) {
@@ -1100,7 +1101,7 @@ pub fn sk_OPENSSL_STRING_pop_free(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, ar
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_OPENSSL_STRING_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_OPENSSL_STRING_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_OPENSSL_STRING_insert(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_p: [*c]u8, arg_where: usize) callconv(.c): usize {
@@ -1109,7 +1110,7 @@ pub fn sk_OPENSSL_STRING_insert(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_OPENSSL_STRING_delete(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_where: usize) callconv(.c): [*c]u8 {
@@ -1117,7 +1118,7 @@ pub fn sk_OPENSSL_STRING_delete(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]u8, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]u8, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_OPENSSL_STRING_delete_ptr(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_p: [*c]const u8) callconv(.c): [*c]u8 {
@@ -1125,7 +1126,7 @@ pub fn sk_OPENSSL_STRING_delete_ptr(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, 
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]u8, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]u8, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_OPENSSL_STRING_find(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?, arg_out_index: [*c]usize, arg_p: [*c]const u8) callconv(.c): c_int {
@@ -1134,14 +1135,14 @@ pub fn sk_OPENSSL_STRING_find(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?, 
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_OPENSSL_STRING_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_OPENSSL_STRING_call_cmp_func);
     }
 }
 pub fn sk_OPENSSL_STRING_shift(arg_sk: (*struct_stack_st_OPENSSL_STRING)?) callconv(.c): [*c]u8 {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]u8, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]u8, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_OPENSSL_STRING_push(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_p: [*c]u8) callconv(.c): usize {
@@ -1149,35 +1150,35 @@ pub fn sk_OPENSSL_STRING_push(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_p:
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_OPENSSL_STRING_pop(arg_sk: (*struct_stack_st_OPENSSL_STRING)?) callconv(.c): [*c]u8 {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]u8, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]u8, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_OPENSSL_STRING_dup(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?) callconv(.c): (*struct_stack_st_OPENSSL_STRING)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_OPENSSL_STRING)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_OPENSSL_STRING)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_OPENSSL_STRING_sort(arg_sk: (*struct_stack_st_OPENSSL_STRING)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_OPENSSL_STRING_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_OPENSSL_STRING_call_cmp_func);
     }
 }
 pub fn sk_OPENSSL_STRING_is_sorted(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_OPENSSL_STRING_set_cmp_func(arg_sk: (*struct_stack_st_OPENSSL_STRING)?, arg_comp: sk_OPENSSL_STRING_cmp_func) callconv(.c): sk_OPENSSL_STRING_cmp_func {
@@ -1185,7 +1186,7 @@ pub fn sk_OPENSSL_STRING_set_cmp_func(arg_sk: (*struct_stack_st_OPENSSL_STRING)?
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_OPENSSL_STRING_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_OPENSSL_STRING_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_OPENSSL_STRING_deep_copy(arg_sk: (*const struct_stack_st_OPENSSL_STRING)?, arg_copy_func: sk_OPENSSL_STRING_copy_func, arg_free_func: sk_OPENSSL_STRING_free_func) callconv(.c): (*struct_stack_st_OPENSSL_STRING)? {
@@ -1194,7 +1195,7 @@ pub fn sk_OPENSSL_STRING_deep_copy(arg_sk: (*const struct_stack_st_OPENSSL_STRIN
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_OPENSSL_STRING)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_OPENSSL_STRING_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_OPENSSL_STRING_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_OPENSSL_STRING)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_OPENSSL_STRING_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_OPENSSL_STRING_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub const CRYPTO_EX_free = *const fn (_: *!?, _: *!?, _: [*c]CRYPTO_EX_DATA, _: c_int, _: c_long, _: *!?) callconv(.c) void;
@@ -1235,7 +1236,7 @@ pub fn sk_BIO_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr: *!?) 
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_BIO_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]BIO, @ptrCast(@alignCast(ptr))));
+    @as(sk_BIO_free_func, @ptrCast(free_func)).?(@as([*c]BIO, @ptrCast(ptr)));
     }
 }
 pub fn sk_BIO_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -1243,7 +1244,7 @@ pub fn sk_BIO_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) 
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_BIO_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]BIO, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_BIO_copy_func, @ptrCast(copy_func)).?(@as([*c]BIO, @ptrCast(ptr)))));
     }
 }
 pub fn sk_BIO_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -1252,16 +1253,16 @@ pub fn sk_BIO_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const 
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const BIO = @as([*c]const BIO, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const BIO = @as([*c]const BIO, @ptrCast(@alignCast(b.*)));
-    return @as(sk_BIO_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const BIO = @as([*c]const BIO, @ptrCast(a.*));
+    let b_ptr: [*c]const BIO = @as([*c]const BIO, @ptrCast(b.*));
+    return @as(sk_BIO_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_BIO_new(arg_comp: sk_BIO_cmp_func) callconv(.c): (*struct_stack_st_BIO)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_BIO)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_BIO)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_BIO_new_null() callconv(.c): (*struct_stack_st_BIO)? {
@@ -1274,14 +1275,14 @@ pub fn sk_BIO_num(arg_sk: (*const struct_stack_st_BIO)?) callconv(.c): usize {
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_BIO_zero(arg_sk: (*struct_stack_st_BIO)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_BIO_value(arg_sk: (*const struct_stack_st_BIO)?, arg_i: usize) callconv(.c): [*c]BIO {
@@ -1289,7 +1290,7 @@ pub fn sk_BIO_value(arg_sk: (*const struct_stack_st_BIO)?, arg_i: usize) callcon
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]BIO, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]BIO, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_BIO_set(arg_sk: (*struct_stack_st_BIO)?, arg_i: usize, arg_p: [*c]BIO) callconv(.c): [*c]BIO {
@@ -1298,14 +1299,14 @@ pub fn sk_BIO_set(arg_sk: (*struct_stack_st_BIO)?, arg_i: usize, arg_p: [*c]BIO)
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]BIO, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]BIO, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_BIO_free(arg_sk: (*struct_stack_st_BIO)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_BIO_pop_free(arg_sk: (*struct_stack_st_BIO)?, arg_free_func: sk_BIO_free_func) callconv(.c) {
@@ -1313,7 +1314,7 @@ pub fn sk_BIO_pop_free(arg_sk: (*struct_stack_st_BIO)?, arg_free_func: sk_BIO_fr
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_BIO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_BIO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_BIO_insert(arg_sk: (*struct_stack_st_BIO)?, arg_p: [*c]BIO, arg_where: usize) callconv(.c): usize {
@@ -1322,7 +1323,7 @@ pub fn sk_BIO_insert(arg_sk: (*struct_stack_st_BIO)?, arg_p: [*c]BIO, arg_where:
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_BIO_delete(arg_sk: (*struct_stack_st_BIO)?, arg_where: usize) callconv(.c): [*c]BIO {
@@ -1330,7 +1331,7 @@ pub fn sk_BIO_delete(arg_sk: (*struct_stack_st_BIO)?, arg_where: usize) callconv
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]BIO, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]BIO, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_BIO_delete_ptr(arg_sk: (*struct_stack_st_BIO)?, arg_p: [*c]const BIO) callconv(.c): [*c]BIO {
@@ -1338,7 +1339,7 @@ pub fn sk_BIO_delete_ptr(arg_sk: (*struct_stack_st_BIO)?, arg_p: [*c]const BIO) 
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]BIO, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]BIO, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_BIO_find(arg_sk: (*const struct_stack_st_BIO)?, arg_out_index: [*c]usize, arg_p: [*c]const BIO) callconv(.c): c_int {
@@ -1347,14 +1348,14 @@ pub fn sk_BIO_find(arg_sk: (*const struct_stack_st_BIO)?, arg_out_index: [*c]usi
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_BIO_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_BIO_call_cmp_func);
     }
 }
 pub fn sk_BIO_shift(arg_sk: (*struct_stack_st_BIO)?) callconv(.c): [*c]BIO {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]BIO, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]BIO, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_BIO_push(arg_sk: (*struct_stack_st_BIO)?, arg_p: [*c]BIO) callconv(.c): usize {
@@ -1362,35 +1363,35 @@ pub fn sk_BIO_push(arg_sk: (*struct_stack_st_BIO)?, arg_p: [*c]BIO) callconv(.c)
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_BIO_pop(arg_sk: (*struct_stack_st_BIO)?) callconv(.c): [*c]BIO {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]BIO, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]BIO, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_BIO_dup(arg_sk: (*const struct_stack_st_BIO)?) callconv(.c): (*struct_stack_st_BIO)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_BIO)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_BIO)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_BIO_sort(arg_sk: (*struct_stack_st_BIO)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_BIO_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_BIO_call_cmp_func);
     }
 }
 pub fn sk_BIO_is_sorted(arg_sk: (*const struct_stack_st_BIO)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_BIO_set_cmp_func(arg_sk: (*struct_stack_st_BIO)?, arg_comp: sk_BIO_cmp_func) callconv(.c): sk_BIO_cmp_func {
@@ -1398,7 +1399,7 @@ pub fn sk_BIO_set_cmp_func(arg_sk: (*struct_stack_st_BIO)?, arg_comp: sk_BIO_cmp
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_BIO_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_BIO_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_BIO_deep_copy(arg_sk: (*const struct_stack_st_BIO)?, arg_copy_func: sk_BIO_copy_func, arg_free_func: sk_BIO_free_func) callconv(.c): (*struct_stack_st_BIO)? {
@@ -1407,7 +1408,7 @@ pub fn sk_BIO_deep_copy(arg_sk: (*const struct_stack_st_BIO)?, arg_copy_func: sk
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_BIO)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_BIO_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_BIO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_BIO)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_BIO_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_BIO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn BIO_new(method: [*c]const BIO_METHOD): (*BIO)?;
@@ -1562,6 +1563,7 @@ pub extern fn EVP_CipherInit_ex(ctx: [*c]EVP_CIPHER_CTX, cipher: (*const EVP_CIP
 pub extern fn EVP_EncryptInit_ex(ctx: [*c]EVP_CIPHER_CTX, cipher: (*const EVP_CIPHER)?, impl: (*ENGINE)?, key: [*c]const u8, iv: [*c]const u8): c_int;
 pub extern fn EVP_DecryptInit_ex(ctx: [*c]EVP_CIPHER_CTX, cipher: (*const EVP_CIPHER)?, impl: (*ENGINE)?, key: [*c]const u8, iv: [*c]const u8): c_int;
 pub extern fn EVP_EncryptUpdate(ctx: [*c]EVP_CIPHER_CTX, out: [*c]u8, out_len: [*c]c_int, @"in": [*c]const u8, in_len: c_int): c_int;
+pub extern fn EVP_EncryptUpdate_ex(ctx: [*c]EVP_CIPHER_CTX, out: [*c]u8, out_len: [*c]usize, max_out_len: usize, @"in": [*c]const u8, in_len: usize): c_int;
 pub extern fn EVP_EncryptFinal_ex(ctx: [*c]EVP_CIPHER_CTX, out: [*c]u8, out_len: [*c]c_int): c_int;
 pub extern fn EVP_DecryptUpdate(ctx: [*c]EVP_CIPHER_CTX, out: [*c]u8, out_len: [*c]c_int, @"in": [*c]const u8, in_len: c_int): c_int;
 pub extern fn EVP_DecryptFinal_ex(ctx: [*c]EVP_CIPHER_CTX, out: [*c]u8, out_len: [*c]c_int): c_int;
@@ -2096,7 +2098,7 @@ pub fn sk_ASN1_INTEGER_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_p
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_ASN1_INTEGER_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]ASN1_INTEGER, @ptrCast(@alignCast(ptr))));
+    @as(sk_ASN1_INTEGER_free_func, @ptrCast(free_func)).?(@as([*c]ASN1_INTEGER, @ptrCast(ptr)));
     }
 }
 pub fn sk_ASN1_INTEGER_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -2104,7 +2106,7 @@ pub fn sk_ASN1_INTEGER_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_p
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_ASN1_INTEGER_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]ASN1_INTEGER, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_ASN1_INTEGER_copy_func, @ptrCast(copy_func)).?(@as([*c]ASN1_INTEGER, @ptrCast(ptr)))));
     }
 }
 pub fn sk_ASN1_INTEGER_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -2113,16 +2115,16 @@ pub fn sk_ASN1_INTEGER_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const ASN1_INTEGER = @as([*c]const ASN1_INTEGER, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const ASN1_INTEGER = @as([*c]const ASN1_INTEGER, @ptrCast(@alignCast(b.*)));
-    return @as(sk_ASN1_INTEGER_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const ASN1_INTEGER = @as([*c]const ASN1_INTEGER, @ptrCast(a.*));
+    let b_ptr: [*c]const ASN1_INTEGER = @as([*c]const ASN1_INTEGER, @ptrCast(b.*));
+    return @as(sk_ASN1_INTEGER_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_ASN1_INTEGER_new(arg_comp: sk_ASN1_INTEGER_cmp_func) callconv(.c): (*struct_stack_st_ASN1_INTEGER)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_ASN1_INTEGER)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_ASN1_INTEGER)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_ASN1_INTEGER_new_null() callconv(.c): (*struct_stack_st_ASN1_INTEGER)? {
@@ -2135,14 +2137,14 @@ pub fn sk_ASN1_INTEGER_num(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?) callc
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_INTEGER_zero(arg_sk: (*struct_stack_st_ASN1_INTEGER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_INTEGER_value(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?, arg_i: usize) callconv(.c): [*c]ASN1_INTEGER {
@@ -2150,7 +2152,7 @@ pub fn sk_ASN1_INTEGER_value(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?, arg
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]ASN1_INTEGER, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]ASN1_INTEGER, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_ASN1_INTEGER_set(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_i: usize, arg_p: [*c]ASN1_INTEGER) callconv(.c): [*c]ASN1_INTEGER {
@@ -2159,14 +2161,14 @@ pub fn sk_ASN1_INTEGER_set(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_i: usiz
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]ASN1_INTEGER, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]ASN1_INTEGER, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_ASN1_INTEGER_free(arg_sk: (*struct_stack_st_ASN1_INTEGER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_INTEGER_pop_free(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_free_func: sk_ASN1_INTEGER_free_func) callconv(.c) {
@@ -2174,7 +2176,7 @@ pub fn sk_ASN1_INTEGER_pop_free(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_fr
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_INTEGER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_ASN1_INTEGER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_ASN1_INTEGER_insert(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_p: [*c]ASN1_INTEGER, arg_where: usize) callconv(.c): usize {
@@ -2183,7 +2185,7 @@ pub fn sk_ASN1_INTEGER_insert(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_p: [
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_ASN1_INTEGER_delete(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_where: usize) callconv(.c): [*c]ASN1_INTEGER {
@@ -2191,7 +2193,7 @@ pub fn sk_ASN1_INTEGER_delete(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_wher
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]ASN1_INTEGER, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]ASN1_INTEGER, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_ASN1_INTEGER_delete_ptr(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_p: [*c]const ASN1_INTEGER) callconv(.c): [*c]ASN1_INTEGER {
@@ -2199,7 +2201,7 @@ pub fn sk_ASN1_INTEGER_delete_ptr(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]ASN1_INTEGER, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]ASN1_INTEGER, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_ASN1_INTEGER_find(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?, arg_out_index: [*c]usize, arg_p: [*c]const ASN1_INTEGER) callconv(.c): c_int {
@@ -2208,14 +2210,14 @@ pub fn sk_ASN1_INTEGER_find(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?, arg_
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_ASN1_INTEGER_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_ASN1_INTEGER_call_cmp_func);
     }
 }
 pub fn sk_ASN1_INTEGER_shift(arg_sk: (*struct_stack_st_ASN1_INTEGER)?) callconv(.c): [*c]ASN1_INTEGER {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]ASN1_INTEGER, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]ASN1_INTEGER, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_INTEGER_push(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_p: [*c]ASN1_INTEGER) callconv(.c): usize {
@@ -2223,35 +2225,35 @@ pub fn sk_ASN1_INTEGER_push(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_p: [*c
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_ASN1_INTEGER_pop(arg_sk: (*struct_stack_st_ASN1_INTEGER)?) callconv(.c): [*c]ASN1_INTEGER {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]ASN1_INTEGER, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]ASN1_INTEGER, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_INTEGER_dup(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?) callconv(.c): (*struct_stack_st_ASN1_INTEGER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_ASN1_INTEGER)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_ASN1_INTEGER)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_INTEGER_sort(arg_sk: (*struct_stack_st_ASN1_INTEGER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_INTEGER_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_ASN1_INTEGER_call_cmp_func);
     }
 }
 pub fn sk_ASN1_INTEGER_is_sorted(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_INTEGER_set_cmp_func(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, arg_comp: sk_ASN1_INTEGER_cmp_func) callconv(.c): sk_ASN1_INTEGER_cmp_func {
@@ -2259,7 +2261,7 @@ pub fn sk_ASN1_INTEGER_set_cmp_func(arg_sk: (*struct_stack_st_ASN1_INTEGER)?, ar
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_ASN1_INTEGER_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_ASN1_INTEGER_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_ASN1_INTEGER_deep_copy(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?, arg_copy_func: sk_ASN1_INTEGER_copy_func, arg_free_func: sk_ASN1_INTEGER_free_func) callconv(.c): (*struct_stack_st_ASN1_INTEGER)? {
@@ -2268,7 +2270,7 @@ pub fn sk_ASN1_INTEGER_deep_copy(arg_sk: (*const struct_stack_st_ASN1_INTEGER)?,
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_ASN1_INTEGER)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_INTEGER_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_ASN1_INTEGER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_ASN1_INTEGER)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_ASN1_INTEGER_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_ASN1_INTEGER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn ASN1_INTEGER_new(): [*c]ASN1_INTEGER;
@@ -2346,7 +2348,7 @@ pub fn sk_ASN1_OBJECT_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_pt
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_ASN1_OBJECT_free_func, @ptrCast(@alignCast(free_func))).?(@as((*ASN1_OBJECT)?, @ptrCast(ptr)));
+    @as(sk_ASN1_OBJECT_free_func, @ptrCast(free_func)).?(@as((*ASN1_OBJECT)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_ASN1_OBJECT_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -2354,7 +2356,7 @@ pub fn sk_ASN1_OBJECT_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_pt
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_ASN1_OBJECT_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*ASN1_OBJECT)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_ASN1_OBJECT_copy_func, @ptrCast(copy_func)).?(@as((*ASN1_OBJECT)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_ASN1_OBJECT_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -2365,14 +2367,14 @@ pub fn sk_ASN1_OBJECT_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*
     const b = arg_b;
     let a_ptr: (*const ASN1_OBJECT)? = @as((*const ASN1_OBJECT)?, @ptrCast(a.*));
     let b_ptr: (*const ASN1_OBJECT)? = @as((*const ASN1_OBJECT)?, @ptrCast(b.*));
-    return @as(sk_ASN1_OBJECT_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_ASN1_OBJECT_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_ASN1_OBJECT_new(arg_comp: sk_ASN1_OBJECT_cmp_func) callconv(.c): (*struct_stack_st_ASN1_OBJECT)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_ASN1_OBJECT)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_ASN1_OBJECT)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_ASN1_OBJECT_new_null() callconv(.c): (*struct_stack_st_ASN1_OBJECT)? {
@@ -2385,14 +2387,14 @@ pub fn sk_ASN1_OBJECT_num(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?) callcon
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_OBJECT_zero(arg_sk: (*struct_stack_st_ASN1_OBJECT)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_OBJECT_value(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?, arg_i: usize) callconv(.c): (*ASN1_OBJECT)? {
@@ -2400,7 +2402,7 @@ pub fn sk_ASN1_OBJECT_value(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?, arg_i
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*ASN1_OBJECT)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*ASN1_OBJECT)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_ASN1_OBJECT_set(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_i: usize, arg_p: (*ASN1_OBJECT)?) callconv(.c): (*ASN1_OBJECT)? {
@@ -2409,14 +2411,14 @@ pub fn sk_ASN1_OBJECT_set(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_i: usize,
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*ASN1_OBJECT)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*ASN1_OBJECT)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_ASN1_OBJECT_free(arg_sk: (*struct_stack_st_ASN1_OBJECT)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_OBJECT_pop_free(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_free_func: sk_ASN1_OBJECT_free_func) callconv(.c) {
@@ -2424,7 +2426,7 @@ pub fn sk_ASN1_OBJECT_pop_free(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_free
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_ASN1_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_ASN1_OBJECT_insert(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_p: (*ASN1_OBJECT)?, arg_where: usize) callconv(.c): usize {
@@ -2433,7 +2435,7 @@ pub fn sk_ASN1_OBJECT_insert(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_p: (*A
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_ASN1_OBJECT_delete(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_where: usize) callconv(.c): (*ASN1_OBJECT)? {
@@ -2441,7 +2443,7 @@ pub fn sk_ASN1_OBJECT_delete(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_where:
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*ASN1_OBJECT)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*ASN1_OBJECT)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_ASN1_OBJECT_delete_ptr(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_p: (*const ASN1_OBJECT)?) callconv(.c): (*ASN1_OBJECT)? {
@@ -2449,7 +2451,7 @@ pub fn sk_ASN1_OBJECT_delete_ptr(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_p:
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*ASN1_OBJECT)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*ASN1_OBJECT)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_ASN1_OBJECT_find(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?, arg_out_index: [*c]usize, arg_p: (*const ASN1_OBJECT)?) callconv(.c): c_int {
@@ -2458,14 +2460,14 @@ pub fn sk_ASN1_OBJECT_find(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?, arg_ou
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_ASN1_OBJECT_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_ASN1_OBJECT_call_cmp_func);
     }
 }
 pub fn sk_ASN1_OBJECT_shift(arg_sk: (*struct_stack_st_ASN1_OBJECT)?) callconv(.c): (*ASN1_OBJECT)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*ASN1_OBJECT)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*ASN1_OBJECT)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_OBJECT_push(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_p: (*ASN1_OBJECT)?) callconv(.c): usize {
@@ -2473,35 +2475,35 @@ pub fn sk_ASN1_OBJECT_push(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_p: (*ASN
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_ASN1_OBJECT_pop(arg_sk: (*struct_stack_st_ASN1_OBJECT)?) callconv(.c): (*ASN1_OBJECT)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*ASN1_OBJECT)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*ASN1_OBJECT)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_OBJECT_dup(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?) callconv(.c): (*struct_stack_st_ASN1_OBJECT)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_ASN1_OBJECT)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_ASN1_OBJECT)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_OBJECT_sort(arg_sk: (*struct_stack_st_ASN1_OBJECT)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_OBJECT_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_ASN1_OBJECT_call_cmp_func);
     }
 }
 pub fn sk_ASN1_OBJECT_is_sorted(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_OBJECT_set_cmp_func(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_comp: sk_ASN1_OBJECT_cmp_func) callconv(.c): sk_ASN1_OBJECT_cmp_func {
@@ -2509,7 +2511,7 @@ pub fn sk_ASN1_OBJECT_set_cmp_func(arg_sk: (*struct_stack_st_ASN1_OBJECT)?, arg_
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_ASN1_OBJECT_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_ASN1_OBJECT_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_ASN1_OBJECT_deep_copy(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?, arg_copy_func: sk_ASN1_OBJECT_copy_func, arg_free_func: sk_ASN1_OBJECT_free_func) callconv(.c): (*struct_stack_st_ASN1_OBJECT)? {
@@ -2518,7 +2520,7 @@ pub fn sk_ASN1_OBJECT_deep_copy(arg_sk: (*const struct_stack_st_ASN1_OBJECT)?, a
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_ASN1_OBJECT)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_OBJECT_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_ASN1_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_ASN1_OBJECT)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_ASN1_OBJECT_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_ASN1_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn ASN1_OBJECT_create(nid: c_int, data: [*c]const u8, len: c_int, sn: [*c]const u8, ln: [*c]const u8): (*ASN1_OBJECT)?;
@@ -2539,7 +2541,7 @@ pub fn sk_ASN1_TYPE_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr:
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_ASN1_TYPE_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]ASN1_TYPE, @ptrCast(@alignCast(ptr))));
+    @as(sk_ASN1_TYPE_free_func, @ptrCast(free_func)).?(@as([*c]ASN1_TYPE, @ptrCast(ptr)));
     }
 }
 pub fn sk_ASN1_TYPE_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -2547,7 +2549,7 @@ pub fn sk_ASN1_TYPE_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr:
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_ASN1_TYPE_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]ASN1_TYPE, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_ASN1_TYPE_copy_func, @ptrCast(copy_func)).?(@as([*c]ASN1_TYPE, @ptrCast(ptr)))));
     }
 }
 pub fn sk_ASN1_TYPE_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -2556,16 +2558,16 @@ pub fn sk_ASN1_TYPE_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const ASN1_TYPE = @as([*c]const ASN1_TYPE, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const ASN1_TYPE = @as([*c]const ASN1_TYPE, @ptrCast(@alignCast(b.*)));
-    return @as(sk_ASN1_TYPE_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const ASN1_TYPE = @as([*c]const ASN1_TYPE, @ptrCast(a.*));
+    let b_ptr: [*c]const ASN1_TYPE = @as([*c]const ASN1_TYPE, @ptrCast(b.*));
+    return @as(sk_ASN1_TYPE_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_ASN1_TYPE_new(arg_comp: sk_ASN1_TYPE_cmp_func) callconv(.c): (*struct_stack_st_ASN1_TYPE)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_ASN1_TYPE)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_ASN1_TYPE)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_ASN1_TYPE_new_null() callconv(.c): (*struct_stack_st_ASN1_TYPE)? {
@@ -2578,14 +2580,14 @@ pub fn sk_ASN1_TYPE_num(arg_sk: (*const struct_stack_st_ASN1_TYPE)?) callconv(.c
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_TYPE_zero(arg_sk: (*struct_stack_st_ASN1_TYPE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_TYPE_value(arg_sk: (*const struct_stack_st_ASN1_TYPE)?, arg_i: usize) callconv(.c): [*c]ASN1_TYPE {
@@ -2593,7 +2595,7 @@ pub fn sk_ASN1_TYPE_value(arg_sk: (*const struct_stack_st_ASN1_TYPE)?, arg_i: us
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]ASN1_TYPE, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]ASN1_TYPE, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_ASN1_TYPE_set(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_i: usize, arg_p: [*c]ASN1_TYPE) callconv(.c): [*c]ASN1_TYPE {
@@ -2602,14 +2604,14 @@ pub fn sk_ASN1_TYPE_set(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_i: usize, arg
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]ASN1_TYPE, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]ASN1_TYPE, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_ASN1_TYPE_free(arg_sk: (*struct_stack_st_ASN1_TYPE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_TYPE_pop_free(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_free_func: sk_ASN1_TYPE_free_func) callconv(.c) {
@@ -2617,7 +2619,7 @@ pub fn sk_ASN1_TYPE_pop_free(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_free_fun
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_TYPE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_ASN1_TYPE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_ASN1_TYPE_insert(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_p: [*c]ASN1_TYPE, arg_where: usize) callconv(.c): usize {
@@ -2626,7 +2628,7 @@ pub fn sk_ASN1_TYPE_insert(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_p: [*c]ASN
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_ASN1_TYPE_delete(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_where: usize) callconv(.c): [*c]ASN1_TYPE {
@@ -2634,7 +2636,7 @@ pub fn sk_ASN1_TYPE_delete(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_where: usi
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]ASN1_TYPE, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]ASN1_TYPE, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_ASN1_TYPE_delete_ptr(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_p: [*c]const ASN1_TYPE) callconv(.c): [*c]ASN1_TYPE {
@@ -2642,7 +2644,7 @@ pub fn sk_ASN1_TYPE_delete_ptr(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_p: [*c
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]ASN1_TYPE, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]ASN1_TYPE, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_ASN1_TYPE_find(arg_sk: (*const struct_stack_st_ASN1_TYPE)?, arg_out_index: [*c]usize, arg_p: [*c]const ASN1_TYPE) callconv(.c): c_int {
@@ -2651,14 +2653,14 @@ pub fn sk_ASN1_TYPE_find(arg_sk: (*const struct_stack_st_ASN1_TYPE)?, arg_out_in
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_ASN1_TYPE_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_ASN1_TYPE_call_cmp_func);
     }
 }
 pub fn sk_ASN1_TYPE_shift(arg_sk: (*struct_stack_st_ASN1_TYPE)?) callconv(.c): [*c]ASN1_TYPE {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]ASN1_TYPE, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]ASN1_TYPE, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_TYPE_push(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_p: [*c]ASN1_TYPE) callconv(.c): usize {
@@ -2666,35 +2668,35 @@ pub fn sk_ASN1_TYPE_push(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_p: [*c]ASN1_
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_ASN1_TYPE_pop(arg_sk: (*struct_stack_st_ASN1_TYPE)?) callconv(.c): [*c]ASN1_TYPE {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]ASN1_TYPE, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]ASN1_TYPE, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_TYPE_dup(arg_sk: (*const struct_stack_st_ASN1_TYPE)?) callconv(.c): (*struct_stack_st_ASN1_TYPE)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_ASN1_TYPE)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_ASN1_TYPE)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_ASN1_TYPE_sort(arg_sk: (*struct_stack_st_ASN1_TYPE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_TYPE_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_ASN1_TYPE_call_cmp_func);
     }
 }
 pub fn sk_ASN1_TYPE_is_sorted(arg_sk: (*const struct_stack_st_ASN1_TYPE)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ASN1_TYPE_set_cmp_func(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_comp: sk_ASN1_TYPE_cmp_func) callconv(.c): sk_ASN1_TYPE_cmp_func {
@@ -2702,7 +2704,7 @@ pub fn sk_ASN1_TYPE_set_cmp_func(arg_sk: (*struct_stack_st_ASN1_TYPE)?, arg_comp
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_ASN1_TYPE_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_ASN1_TYPE_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_ASN1_TYPE_deep_copy(arg_sk: (*const struct_stack_st_ASN1_TYPE)?, arg_copy_func: sk_ASN1_TYPE_copy_func, arg_free_func: sk_ASN1_TYPE_free_func) callconv(.c): (*struct_stack_st_ASN1_TYPE)? {
@@ -2711,7 +2713,7 @@ pub fn sk_ASN1_TYPE_deep_copy(arg_sk: (*const struct_stack_st_ASN1_TYPE)?, arg_c
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_ASN1_TYPE)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_ASN1_TYPE_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_ASN1_TYPE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_ASN1_TYPE)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_ASN1_TYPE_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_ASN1_TYPE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn ASN1_TYPE_new(): [*c]ASN1_TYPE;
@@ -3082,7 +3084,7 @@ pub fn sk_CRYPTO_BUFFER_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_CRYPTO_BUFFER_free_func, @ptrCast(@alignCast(free_func))).?(@as((*CRYPTO_BUFFER)?, @ptrCast(ptr)));
+    @as(sk_CRYPTO_BUFFER_free_func, @ptrCast(free_func)).?(@as((*CRYPTO_BUFFER)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -3090,7 +3092,7 @@ pub fn sk_CRYPTO_BUFFER_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_CRYPTO_BUFFER_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*CRYPTO_BUFFER)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_CRYPTO_BUFFER_copy_func, @ptrCast(copy_func)).?(@as((*CRYPTO_BUFFER)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -3101,14 +3103,14 @@ pub fn sk_CRYPTO_BUFFER_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: 
     const b = arg_b;
     let a_ptr: (*const CRYPTO_BUFFER)? = @as((*const CRYPTO_BUFFER)?, @ptrCast(a.*));
     let b_ptr: (*const CRYPTO_BUFFER)? = @as((*const CRYPTO_BUFFER)?, @ptrCast(b.*));
-    return @as(sk_CRYPTO_BUFFER_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_CRYPTO_BUFFER_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_CRYPTO_BUFFER_new(arg_comp: sk_CRYPTO_BUFFER_cmp_func) callconv(.c): (*struct_stack_st_CRYPTO_BUFFER)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_CRYPTO_BUFFER)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_CRYPTO_BUFFER)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_new_null() callconv(.c): (*struct_stack_st_CRYPTO_BUFFER)? {
@@ -3121,14 +3123,14 @@ pub fn sk_CRYPTO_BUFFER_num(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?) cal
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_zero(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_value(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?, arg_i: usize) callconv(.c): (*CRYPTO_BUFFER)? {
@@ -3136,7 +3138,7 @@ pub fn sk_CRYPTO_BUFFER_value(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?, a
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_set(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_i: usize, arg_p: (*CRYPTO_BUFFER)?) callconv(.c): (*CRYPTO_BUFFER)? {
@@ -3145,14 +3147,14 @@ pub fn sk_CRYPTO_BUFFER_set(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_i: us
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_free(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_pop_free(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_free_func: sk_CRYPTO_BUFFER_free_func) callconv(.c) {
@@ -3160,7 +3162,7 @@ pub fn sk_CRYPTO_BUFFER_pop_free(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_CRYPTO_BUFFER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_CRYPTO_BUFFER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_insert(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_p: (*CRYPTO_BUFFER)?, arg_where: usize) callconv(.c): usize {
@@ -3169,7 +3171,7 @@ pub fn sk_CRYPTO_BUFFER_insert(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_p:
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_CRYPTO_BUFFER_delete(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_where: usize) callconv(.c): (*CRYPTO_BUFFER)? {
@@ -3177,7 +3179,7 @@ pub fn sk_CRYPTO_BUFFER_delete(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_wh
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_delete_ptr(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_p: (*const CRYPTO_BUFFER)?) callconv(.c): (*CRYPTO_BUFFER)? {
@@ -3185,7 +3187,7 @@ pub fn sk_CRYPTO_BUFFER_delete_ptr(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, ar
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_find(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?, arg_out_index: [*c]usize, arg_p: (*const CRYPTO_BUFFER)?) callconv(.c): c_int {
@@ -3194,14 +3196,14 @@ pub fn sk_CRYPTO_BUFFER_find(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?, ar
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_CRYPTO_BUFFER_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_CRYPTO_BUFFER_call_cmp_func);
     }
 }
 pub fn sk_CRYPTO_BUFFER_shift(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?) callconv(.c): (*CRYPTO_BUFFER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_push(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_p: (*CRYPTO_BUFFER)?) callconv(.c): usize {
@@ -3209,35 +3211,35 @@ pub fn sk_CRYPTO_BUFFER_push(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_p: (
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_pop(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?) callconv(.c): (*CRYPTO_BUFFER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*CRYPTO_BUFFER)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_dup(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?) callconv(.c): (*struct_stack_st_CRYPTO_BUFFER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_CRYPTO_BUFFER)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_CRYPTO_BUFFER)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_sort(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_CRYPTO_BUFFER_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_CRYPTO_BUFFER_call_cmp_func);
     }
 }
 pub fn sk_CRYPTO_BUFFER_is_sorted(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_CRYPTO_BUFFER_set_cmp_func(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, arg_comp: sk_CRYPTO_BUFFER_cmp_func) callconv(.c): sk_CRYPTO_BUFFER_cmp_func {
@@ -3245,7 +3247,7 @@ pub fn sk_CRYPTO_BUFFER_set_cmp_func(arg_sk: (*struct_stack_st_CRYPTO_BUFFER)?, 
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_CRYPTO_BUFFER_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_CRYPTO_BUFFER_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_CRYPTO_BUFFER_deep_copy(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)?, arg_copy_func: sk_CRYPTO_BUFFER_copy_func, arg_free_func: sk_CRYPTO_BUFFER_free_func) callconv(.c): (*struct_stack_st_CRYPTO_BUFFER)? {
@@ -3254,7 +3256,7 @@ pub fn sk_CRYPTO_BUFFER_deep_copy(arg_sk: (*const struct_stack_st_CRYPTO_BUFFER)
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_CRYPTO_BUFFER)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_CRYPTO_BUFFER_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_CRYPTO_BUFFER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_CRYPTO_BUFFER)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_CRYPTO_BUFFER_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_CRYPTO_BUFFER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn CRYPTO_BUFFER_POOL_new(): (*CRYPTO_BUFFER_POOL)?;
@@ -3374,7 +3376,7 @@ pub fn sk_X509_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr: *!?)
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509)?, @ptrCast(ptr)));
+    @as(sk_X509_free_func, @ptrCast(free_func)).?(@as((*X509)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -3382,7 +3384,7 @@ pub fn sk_X509_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?)
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_copy_func, @ptrCast(copy_func)).?(@as((*X509)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -3393,14 +3395,14 @@ pub fn sk_X509_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const
     const b = arg_b;
     let a_ptr: (*const X509)? = @as((*const X509)?, @ptrCast(a.*));
     let b_ptr: (*const X509)? = @as((*const X509)?, @ptrCast(b.*));
-    return @as(sk_X509_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_new(arg_comp: sk_X509_cmp_func) callconv(.c): (*struct_stack_st_X509)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_new_null() callconv(.c): (*struct_stack_st_X509)? {
@@ -3413,14 +3415,14 @@ pub fn sk_X509_num(arg_sk: (*const struct_stack_st_X509)?) callconv(.c): usize {
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_zero(arg_sk: (*struct_stack_st_X509)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_value(arg_sk: (*const struct_stack_st_X509)?, arg_i: usize) callconv(.c): (*X509)? {
@@ -3428,7 +3430,7 @@ pub fn sk_X509_value(arg_sk: (*const struct_stack_st_X509)?, arg_i: usize) callc
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_set(arg_sk: (*struct_stack_st_X509)?, arg_i: usize, arg_p: (*X509)?) callconv(.c): (*X509)? {
@@ -3437,14 +3439,14 @@ pub fn sk_X509_set(arg_sk: (*struct_stack_st_X509)?, arg_i: usize, arg_p: (*X509
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_free(arg_sk: (*struct_stack_st_X509)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_pop_free(arg_sk: (*struct_stack_st_X509)?, arg_free_func: sk_X509_free_func) callconv(.c) {
@@ -3452,7 +3454,7 @@ pub fn sk_X509_pop_free(arg_sk: (*struct_stack_st_X509)?, arg_free_func: sk_X509
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_insert(arg_sk: (*struct_stack_st_X509)?, arg_p: (*X509)?, arg_where: usize) callconv(.c): usize {
@@ -3461,7 +3463,7 @@ pub fn sk_X509_insert(arg_sk: (*struct_stack_st_X509)?, arg_p: (*X509)?, arg_whe
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_delete(arg_sk: (*struct_stack_st_X509)?, arg_where: usize) callconv(.c): (*X509)? {
@@ -3469,7 +3471,7 @@ pub fn sk_X509_delete(arg_sk: (*struct_stack_st_X509)?, arg_where: usize) callco
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_delete_ptr(arg_sk: (*struct_stack_st_X509)?, arg_p: (*const X509)?) callconv(.c): (*X509)? {
@@ -3477,7 +3479,7 @@ pub fn sk_X509_delete_ptr(arg_sk: (*struct_stack_st_X509)?, arg_p: (*const X509)
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_find(arg_sk: (*const struct_stack_st_X509)?, arg_out_index: [*c]usize, arg_p: (*const X509)?) callconv(.c): c_int {
@@ -3486,14 +3488,14 @@ pub fn sk_X509_find(arg_sk: (*const struct_stack_st_X509)?, arg_out_index: [*c]u
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_call_cmp_func);
     }
 }
 pub fn sk_X509_shift(arg_sk: (*struct_stack_st_X509)?) callconv(.c): (*X509)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_push(arg_sk: (*struct_stack_st_X509)?, arg_p: (*X509)?) callconv(.c): usize {
@@ -3501,35 +3503,35 @@ pub fn sk_X509_push(arg_sk: (*struct_stack_st_X509)?, arg_p: (*X509)?) callconv(
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_pop(arg_sk: (*struct_stack_st_X509)?) callconv(.c): (*X509)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_dup(arg_sk: (*const struct_stack_st_X509)?) callconv(.c): (*struct_stack_st_X509)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_sort(arg_sk: (*struct_stack_st_X509)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_call_cmp_func);
     }
 }
 pub fn sk_X509_is_sorted(arg_sk: (*const struct_stack_st_X509)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_set_cmp_func(arg_sk: (*struct_stack_st_X509)?, arg_comp: sk_X509_cmp_func) callconv(.c): sk_X509_cmp_func {
@@ -3537,7 +3539,7 @@ pub fn sk_X509_set_cmp_func(arg_sk: (*struct_stack_st_X509)?, arg_comp: sk_X509_
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_deep_copy(arg_sk: (*const struct_stack_st_X509)?, arg_copy_func: sk_X509_copy_func, arg_free_func: sk_X509_free_func) callconv(.c): (*struct_stack_st_X509)? {
@@ -3546,7 +3548,7 @@ pub fn sk_X509_deep_copy(arg_sk: (*const struct_stack_st_X509)?, arg_copy_func: 
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 const stack_free_func__fn = *const fn (_: *!?) callconv(.c) void;
@@ -3618,7 +3620,7 @@ pub fn sk_X509_CRL_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr: 
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_CRL_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_CRL)?, @ptrCast(ptr)));
+    @as(sk_X509_CRL_free_func, @ptrCast(free_func)).?(@as((*X509_CRL)?, @ptrCast(ptr)));
     }
 }
 pub extern fn X509V3_EXT_d2i(ex: (*X509_EXTENSION)?): *!?;
@@ -3633,7 +3635,7 @@ pub fn sk_X509_CRL_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]c
     const b = arg_b;
     let a_ptr: (*const X509_CRL)? = @as((*const X509_CRL)?, @ptrCast(a.*));
     let b_ptr: (*const X509_CRL)? = @as((*const X509_CRL)?, @ptrCast(b.*));
-    return @as(sk_X509_CRL_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_CRL_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 @opaque pub struct struct_stack_st_X509_REVOKED {}
@@ -3692,14 +3694,14 @@ pub fn sk_GENERAL_NAME_num(arg_sk: (*const struct_stack_st_GENERAL_NAME)?) callc
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_GENERAL_NAME_free(arg_sk: (*struct_stack_st_GENERAL_NAME)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 const stack_GENERAL_NAME_free_func__fn = *const fn (_: Opt__struct_stack_st_GENERAL_NAME) callconv(.c) void;
@@ -3710,7 +3712,7 @@ pub fn sk_GENERAL_NAME_call_free_func(arg_free_func: stack_free_func, arg_ptr: *
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(stack_GENERAL_NAME_free_func, @ptrCast(@alignCast(free_func))).?(@as((*struct_stack_st_GENERAL_NAME)?, @ptrCast(ptr)));
+    @as(stack_GENERAL_NAME_free_func, @ptrCast(free_func)).?(@as((*struct_stack_st_GENERAL_NAME)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_GENERAL_NAME_pop_free(arg_sk: (*struct_stack_st_GENERAL_NAME)?, arg_free_func: stack_GENERAL_NAME_free_func) callconv(.c) {
@@ -3718,7 +3720,7 @@ pub fn sk_GENERAL_NAME_pop_free(arg_sk: (*struct_stack_st_GENERAL_NAME)?, arg_fr
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), sk_GENERAL_NAME_call_free_func, @as(stack_free_func, @ptrCast(free_func)));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), sk_GENERAL_NAME_call_free_func, @as(stack_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_GENERAL_NAME_value(arg_sk: (*const struct_stack_st_GENERAL_NAME)?, arg_i: usize) callconv(.c): (*GENERAL_NAME)? {
@@ -3726,7 +3728,7 @@ pub fn sk_GENERAL_NAME_value(arg_sk: (*const struct_stack_st_GENERAL_NAME)?, arg
 
     const sk = arg_sk;
     const i = arg_i;
-    return @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i));
     }
 }
 
@@ -3734,14 +3736,14 @@ pub fn sk_ACCESS_DESCRIPTION_num(arg_sk: (*const AUTHORITY_INFO_ACCESS)?) callco
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_ACCESS_DESCRIPTION_free(arg_sk: (*AUTHORITY_INFO_ACCESS)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 const stack_ACCESS_DESCRIPTION_free_func__fn = *const fn (_: Opt__AUTHORITY_INFO_ACCESS) callconv(.c) void;
@@ -3760,7 +3762,7 @@ pub fn sk_ACCESS_DESCRIPTION_pop_free(arg_sk: (*AUTHORITY_INFO_ACCESS)?, arg_fre
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), sk_ACCESS_DESCRIPTION_call_free_func, @as(stack_free_func, @ptrCast(free_func)));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), sk_ACCESS_DESCRIPTION_call_free_func, @as(stack_free_func, @ptrCast(free_func)));
     }
 }
 pub extern fn X509_get_serialNumber(x509: (*X509)?): [*c]ASN1_INTEGER;
@@ -3769,7 +3771,7 @@ pub fn sk_ACCESS_DESCRIPTION_value(arg_sk: (*const AUTHORITY_INFO_ACCESS)?, arg_
 
     const sk = arg_sk;
     const i = arg_i;
-    return @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i));
     }
 }
 pub const NID_id_on_SmtpUTF8Mailbox = @as(c_int, 1208);
@@ -3808,14 +3810,14 @@ pub fn sk_X509_CRL_num(arg_sk: (*const struct_stack_st_X509_CRL)?) callconv(.c):
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_CRL_zero(arg_sk: (*struct_stack_st_X509_CRL)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_CRL_value(arg_sk: (*const struct_stack_st_X509_CRL)?, arg_i: usize) callconv(.c): (*X509_CRL)? {
@@ -3823,7 +3825,7 @@ pub fn sk_X509_CRL_value(arg_sk: (*const struct_stack_st_X509_CRL)?, arg_i: usiz
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_CRL)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_CRL)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_CRL_set(arg_sk: (*struct_stack_st_X509_CRL)?, arg_i: usize, arg_p: (*X509_CRL)?) callconv(.c): (*X509_CRL)? {
@@ -3832,14 +3834,14 @@ pub fn sk_X509_CRL_set(arg_sk: (*struct_stack_st_X509_CRL)?, arg_i: usize, arg_p
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_CRL)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_CRL)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_CRL_free(arg_sk: (*struct_stack_st_X509_CRL)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_CRL_pop_free(arg_sk: (*struct_stack_st_X509_CRL)?, arg_free_func: sk_X509_CRL_free_func) callconv(.c) {
@@ -3847,7 +3849,7 @@ pub fn sk_X509_CRL_pop_free(arg_sk: (*struct_stack_st_X509_CRL)?, arg_free_func:
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_CRL_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_CRL_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_CRL_insert(arg_sk: (*struct_stack_st_X509_CRL)?, arg_p: (*X509_CRL)?, arg_where: usize) callconv(.c): usize {
@@ -3856,7 +3858,7 @@ pub fn sk_X509_CRL_insert(arg_sk: (*struct_stack_st_X509_CRL)?, arg_p: (*X509_CR
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_CRL_delete(arg_sk: (*struct_stack_st_X509_CRL)?, arg_where: usize) callconv(.c): (*X509_CRL)? {
@@ -3864,7 +3866,7 @@ pub fn sk_X509_CRL_delete(arg_sk: (*struct_stack_st_X509_CRL)?, arg_where: usize
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_CRL)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_CRL)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_CRL_delete_ptr(arg_sk: (*struct_stack_st_X509_CRL)?, arg_p: (*const X509_CRL)?) callconv(.c): (*X509_CRL)? {
@@ -3872,7 +3874,7 @@ pub fn sk_X509_CRL_delete_ptr(arg_sk: (*struct_stack_st_X509_CRL)?, arg_p: (*con
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_CRL)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_CRL)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_CRL_find(arg_sk: (*const struct_stack_st_X509_CRL)?, arg_out_index: [*c]usize, arg_p: (*const X509_CRL)?) callconv(.c): c_int {
@@ -3881,14 +3883,14 @@ pub fn sk_X509_CRL_find(arg_sk: (*const struct_stack_st_X509_CRL)?, arg_out_inde
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_CRL_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_CRL_call_cmp_func);
     }
 }
 pub fn sk_X509_CRL_shift(arg_sk: (*struct_stack_st_X509_CRL)?) callconv(.c): (*X509_CRL)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_CRL)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_CRL)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_CRL_push(arg_sk: (*struct_stack_st_X509_CRL)?, arg_p: (*X509_CRL)?) callconv(.c): usize {
@@ -3896,35 +3898,35 @@ pub fn sk_X509_CRL_push(arg_sk: (*struct_stack_st_X509_CRL)?, arg_p: (*X509_CRL)
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_CRL_pop(arg_sk: (*struct_stack_st_X509_CRL)?) callconv(.c): (*X509_CRL)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_CRL)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_CRL)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_CRL_dup(arg_sk: (*const struct_stack_st_X509_CRL)?) callconv(.c): (*struct_stack_st_X509_CRL)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_CRL)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_CRL)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_CRL_sort(arg_sk: (*struct_stack_st_X509_CRL)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_CRL_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_CRL_call_cmp_func);
     }
 }
 pub fn sk_X509_CRL_is_sorted(arg_sk: (*const struct_stack_st_X509_CRL)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_CRL_set_cmp_func(arg_sk: (*struct_stack_st_X509_CRL)?, arg_comp: sk_X509_CRL_cmp_func) callconv(.c): sk_X509_CRL_cmp_func {
@@ -3932,7 +3934,7 @@ pub fn sk_X509_CRL_set_cmp_func(arg_sk: (*struct_stack_st_X509_CRL)?, arg_comp: 
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_CRL_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_CRL_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_CRL_deep_copy(arg_sk: (*const struct_stack_st_X509_CRL)?, arg_copy_func: sk_X509_CRL_copy_func, arg_free_func: sk_X509_CRL_free_func) callconv(.c): (*struct_stack_st_X509_CRL)? {
@@ -3941,7 +3943,7 @@ pub fn sk_X509_CRL_deep_copy(arg_sk: (*const struct_stack_st_X509_CRL)?, arg_cop
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_CRL)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_CRL_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_CRL_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_CRL)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_CRL_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_CRL_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern const X509_CRL_it: ASN1_ITEM;
@@ -4007,7 +4009,7 @@ pub fn sk_X509_NAME_ENTRY_call_free_func(arg_free_func: OPENSSL_sk_free_func, ar
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_NAME_ENTRY_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_NAME_ENTRY)?, @ptrCast(ptr)));
+    @as(sk_X509_NAME_ENTRY_free_func, @ptrCast(free_func)).?(@as((*X509_NAME_ENTRY)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -4015,7 +4017,7 @@ pub fn sk_X509_NAME_ENTRY_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, ar
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_NAME_ENTRY_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_NAME_ENTRY)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_NAME_ENTRY_copy_func, @ptrCast(copy_func)).?(@as((*X509_NAME_ENTRY)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -4026,14 +4028,14 @@ pub fn sk_X509_NAME_ENTRY_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a
     const b = arg_b;
     let a_ptr: (*const X509_NAME_ENTRY)? = @as((*const X509_NAME_ENTRY)?, @ptrCast(a.*));
     let b_ptr: (*const X509_NAME_ENTRY)? = @as((*const X509_NAME_ENTRY)?, @ptrCast(b.*));
-    return @as(sk_X509_NAME_ENTRY_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_NAME_ENTRY_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_NAME_ENTRY_new(arg_comp: sk_X509_NAME_ENTRY_cmp_func) callconv(.c): (*struct_stack_st_X509_NAME_ENTRY)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_NAME_ENTRY)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_NAME_ENTRY)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_new_null() callconv(.c): (*struct_stack_st_X509_NAME_ENTRY)? {
@@ -4046,14 +4048,14 @@ pub fn sk_X509_NAME_ENTRY_num(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?)
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_zero(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_value(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?, arg_i: usize) callconv(.c): (*X509_NAME_ENTRY)? {
@@ -4061,7 +4063,7 @@ pub fn sk_X509_NAME_ENTRY_value(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_set(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_i: usize, arg_p: (*X509_NAME_ENTRY)?) callconv(.c): (*X509_NAME_ENTRY)? {
@@ -4070,14 +4072,14 @@ pub fn sk_X509_NAME_ENTRY_set(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_i
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_free(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_pop_free(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_free_func: sk_X509_NAME_ENTRY_free_func) callconv(.c) {
@@ -4085,7 +4087,7 @@ pub fn sk_X509_NAME_ENTRY_pop_free(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, 
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_NAME_ENTRY_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_NAME_ENTRY_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_insert(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_p: (*X509_NAME_ENTRY)?, arg_where: usize) callconv(.c): usize {
@@ -4094,7 +4096,7 @@ pub fn sk_X509_NAME_ENTRY_insert(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, ar
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_NAME_ENTRY_delete(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_where: usize) callconv(.c): (*X509_NAME_ENTRY)? {
@@ -4102,7 +4104,7 @@ pub fn sk_X509_NAME_ENTRY_delete(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, ar
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_delete_ptr(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_p: (*const X509_NAME_ENTRY)?) callconv(.c): (*X509_NAME_ENTRY)? {
@@ -4110,7 +4112,7 @@ pub fn sk_X509_NAME_ENTRY_delete_ptr(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_find(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?, arg_out_index: [*c]usize, arg_p: (*const X509_NAME_ENTRY)?) callconv(.c): c_int {
@@ -4119,14 +4121,14 @@ pub fn sk_X509_NAME_ENTRY_find(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_NAME_ENTRY_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_NAME_ENTRY_call_cmp_func);
     }
 }
 pub fn sk_X509_NAME_ENTRY_shift(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?) callconv(.c): (*X509_NAME_ENTRY)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_push(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_p: (*X509_NAME_ENTRY)?) callconv(.c): usize {
@@ -4134,35 +4136,35 @@ pub fn sk_X509_NAME_ENTRY_push(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_pop(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?) callconv(.c): (*X509_NAME_ENTRY)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_NAME_ENTRY)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_dup(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?) callconv(.c): (*struct_stack_st_X509_NAME_ENTRY)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_NAME_ENTRY)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_NAME_ENTRY)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_sort(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_NAME_ENTRY_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_NAME_ENTRY_call_cmp_func);
     }
 }
 pub fn sk_X509_NAME_ENTRY_is_sorted(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_ENTRY_set_cmp_func(arg_sk: (*struct_stack_st_X509_NAME_ENTRY)?, arg_comp: sk_X509_NAME_ENTRY_cmp_func) callconv(.c): sk_X509_NAME_ENTRY_cmp_func {
@@ -4170,7 +4172,7 @@ pub fn sk_X509_NAME_ENTRY_set_cmp_func(arg_sk: (*struct_stack_st_X509_NAME_ENTRY
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_NAME_ENTRY_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_NAME_ENTRY_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_NAME_ENTRY_deep_copy(arg_sk: (*const struct_stack_st_X509_NAME_ENTRY)?, arg_copy_func: sk_X509_NAME_ENTRY_copy_func, arg_free_func: sk_X509_NAME_ENTRY_free_func) callconv(.c): (*struct_stack_st_X509_NAME_ENTRY)? {
@@ -4179,7 +4181,7 @@ pub fn sk_X509_NAME_ENTRY_deep_copy(arg_sk: (*const struct_stack_st_X509_NAME_EN
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_NAME_ENTRY)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_NAME_ENTRY_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_NAME_ENTRY_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_NAME_ENTRY)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_NAME_ENTRY_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_NAME_ENTRY_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 @opaque pub struct struct_stack_st_X509_NAME {}
@@ -4194,7 +4196,7 @@ pub fn sk_X509_NAME_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr:
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_NAME_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_NAME)?, @ptrCast(ptr)));
+    @as(sk_X509_NAME_free_func, @ptrCast(free_func)).?(@as((*X509_NAME)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_NAME_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -4202,7 +4204,7 @@ pub fn sk_X509_NAME_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr:
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_NAME_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_NAME)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_NAME_copy_func, @ptrCast(copy_func)).?(@as((*X509_NAME)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_NAME_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -4213,14 +4215,14 @@ pub fn sk_X509_NAME_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]
     const b = arg_b;
     let a_ptr: (*const X509_NAME)? = @as((*const X509_NAME)?, @ptrCast(a.*));
     let b_ptr: (*const X509_NAME)? = @as((*const X509_NAME)?, @ptrCast(b.*));
-    return @as(sk_X509_NAME_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_NAME_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_NAME_new(arg_comp: sk_X509_NAME_cmp_func) callconv(.c): (*struct_stack_st_X509_NAME)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_NAME)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_NAME)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_NAME_new_null() callconv(.c): (*struct_stack_st_X509_NAME)? {
@@ -4233,14 +4235,14 @@ pub fn sk_X509_NAME_num(arg_sk: (*const struct_stack_st_X509_NAME)?) callconv(.c
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_zero(arg_sk: (*struct_stack_st_X509_NAME)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_value(arg_sk: (*const struct_stack_st_X509_NAME)?, arg_i: usize) callconv(.c): (*X509_NAME)? {
@@ -4248,7 +4250,7 @@ pub fn sk_X509_NAME_value(arg_sk: (*const struct_stack_st_X509_NAME)?, arg_i: us
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_NAME)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_NAME)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_NAME_set(arg_sk: (*struct_stack_st_X509_NAME)?, arg_i: usize, arg_p: (*X509_NAME)?) callconv(.c): (*X509_NAME)? {
@@ -4257,14 +4259,14 @@ pub fn sk_X509_NAME_set(arg_sk: (*struct_stack_st_X509_NAME)?, arg_i: usize, arg
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_NAME)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_NAME)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_NAME_free(arg_sk: (*struct_stack_st_X509_NAME)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_pop_free(arg_sk: (*struct_stack_st_X509_NAME)?, arg_free_func: sk_X509_NAME_free_func) callconv(.c) {
@@ -4272,7 +4274,7 @@ pub fn sk_X509_NAME_pop_free(arg_sk: (*struct_stack_st_X509_NAME)?, arg_free_fun
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_NAME_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_NAME_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_NAME_insert(arg_sk: (*struct_stack_st_X509_NAME)?, arg_p: (*X509_NAME)?, arg_where: usize) callconv(.c): usize {
@@ -4281,7 +4283,7 @@ pub fn sk_X509_NAME_insert(arg_sk: (*struct_stack_st_X509_NAME)?, arg_p: (*X509_
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_NAME_delete(arg_sk: (*struct_stack_st_X509_NAME)?, arg_where: usize) callconv(.c): (*X509_NAME)? {
@@ -4289,7 +4291,7 @@ pub fn sk_X509_NAME_delete(arg_sk: (*struct_stack_st_X509_NAME)?, arg_where: usi
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_NAME)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_NAME)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_NAME_delete_ptr(arg_sk: (*struct_stack_st_X509_NAME)?, arg_p: (*const X509_NAME)?) callconv(.c): (*X509_NAME)? {
@@ -4297,7 +4299,7 @@ pub fn sk_X509_NAME_delete_ptr(arg_sk: (*struct_stack_st_X509_NAME)?, arg_p: (*c
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_NAME)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_NAME)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_NAME_find(arg_sk: (*const struct_stack_st_X509_NAME)?, arg_out_index: [*c]usize, arg_p: (*const X509_NAME)?) callconv(.c): c_int {
@@ -4306,14 +4308,14 @@ pub fn sk_X509_NAME_find(arg_sk: (*const struct_stack_st_X509_NAME)?, arg_out_in
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_NAME_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_NAME_call_cmp_func);
     }
 }
 pub fn sk_X509_NAME_shift(arg_sk: (*struct_stack_st_X509_NAME)?) callconv(.c): (*X509_NAME)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_NAME)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_NAME)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_NAME_push(arg_sk: (*struct_stack_st_X509_NAME)?, arg_p: (*X509_NAME)?) callconv(.c): usize {
@@ -4321,35 +4323,35 @@ pub fn sk_X509_NAME_push(arg_sk: (*struct_stack_st_X509_NAME)?, arg_p: (*X509_NA
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_NAME_pop(arg_sk: (*struct_stack_st_X509_NAME)?) callconv(.c): (*X509_NAME)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_NAME)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_NAME)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_NAME_dup(arg_sk: (*const struct_stack_st_X509_NAME)?) callconv(.c): (*struct_stack_st_X509_NAME)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_NAME)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_NAME)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_NAME_sort(arg_sk: (*struct_stack_st_X509_NAME)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_NAME_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_NAME_call_cmp_func);
     }
 }
 pub fn sk_X509_NAME_is_sorted(arg_sk: (*const struct_stack_st_X509_NAME)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_NAME_set_cmp_func(arg_sk: (*struct_stack_st_X509_NAME)?, arg_comp: sk_X509_NAME_cmp_func) callconv(.c): sk_X509_NAME_cmp_func {
@@ -4357,7 +4359,7 @@ pub fn sk_X509_NAME_set_cmp_func(arg_sk: (*struct_stack_st_X509_NAME)?, arg_comp
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_NAME_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_NAME_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_NAME_deep_copy(arg_sk: (*const struct_stack_st_X509_NAME)?, arg_copy_func: sk_X509_NAME_copy_func, arg_free_func: sk_X509_NAME_free_func) callconv(.c): (*struct_stack_st_X509_NAME)? {
@@ -4366,7 +4368,7 @@ pub fn sk_X509_NAME_deep_copy(arg_sk: (*const struct_stack_st_X509_NAME)?, arg_c
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_NAME)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_NAME_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_NAME_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_NAME)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_NAME_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_NAME_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern const X509_NAME_it: ASN1_ITEM;
@@ -4425,7 +4427,7 @@ pub fn sk_X509_EXTENSION_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_EXTENSION_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_EXTENSION)?, @ptrCast(ptr)));
+    @as(sk_X509_EXTENSION_free_func, @ptrCast(free_func)).?(@as((*X509_EXTENSION)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_EXTENSION_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -4433,7 +4435,7 @@ pub fn sk_X509_EXTENSION_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_EXTENSION_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_EXTENSION)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_EXTENSION_copy_func, @ptrCast(copy_func)).?(@as((*X509_EXTENSION)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_EXTENSION_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -4444,14 +4446,14 @@ pub fn sk_X509_EXTENSION_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a:
     const b = arg_b;
     let a_ptr: (*const X509_EXTENSION)? = @as((*const X509_EXTENSION)?, @ptrCast(a.*));
     let b_ptr: (*const X509_EXTENSION)? = @as((*const X509_EXTENSION)?, @ptrCast(b.*));
-    return @as(sk_X509_EXTENSION_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_EXTENSION_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_EXTENSION_new(arg_comp: sk_X509_EXTENSION_cmp_func) callconv(.c): (*struct_stack_st_X509_EXTENSION)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_EXTENSION)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_EXTENSION)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_EXTENSION_new_null() callconv(.c): (*struct_stack_st_X509_EXTENSION)? {
@@ -4464,14 +4466,14 @@ pub fn sk_X509_EXTENSION_num(arg_sk: (*const struct_stack_st_X509_EXTENSION)?) c
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_EXTENSION_zero(arg_sk: (*struct_stack_st_X509_EXTENSION)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_EXTENSION_value(arg_sk: (*const struct_stack_st_X509_EXTENSION)?, arg_i: usize) callconv(.c): (*X509_EXTENSION)? {
@@ -4479,7 +4481,7 @@ pub fn sk_X509_EXTENSION_value(arg_sk: (*const struct_stack_st_X509_EXTENSION)?,
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_EXTENSION)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_EXTENSION)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_EXTENSION_set(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_i: usize, arg_p: (*X509_EXTENSION)?) callconv(.c): (*X509_EXTENSION)? {
@@ -4488,14 +4490,14 @@ pub fn sk_X509_EXTENSION_set(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_i: 
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_EXTENSION)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_EXTENSION)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_EXTENSION_free(arg_sk: (*struct_stack_st_X509_EXTENSION)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_EXTENSION_pop_free(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_free_func: sk_X509_EXTENSION_free_func) callconv(.c) {
@@ -4503,7 +4505,7 @@ pub fn sk_X509_EXTENSION_pop_free(arg_sk: (*struct_stack_st_X509_EXTENSION)?, ar
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_EXTENSION_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_EXTENSION_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_EXTENSION_insert(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_p: (*X509_EXTENSION)?, arg_where: usize) callconv(.c): usize {
@@ -4512,7 +4514,7 @@ pub fn sk_X509_EXTENSION_insert(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_EXTENSION_delete(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_where: usize) callconv(.c): (*X509_EXTENSION)? {
@@ -4520,7 +4522,7 @@ pub fn sk_X509_EXTENSION_delete(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_EXTENSION)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_EXTENSION)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_EXTENSION_delete_ptr(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_p: (*const X509_EXTENSION)?) callconv(.c): (*X509_EXTENSION)? {
@@ -4528,7 +4530,7 @@ pub fn sk_X509_EXTENSION_delete_ptr(arg_sk: (*struct_stack_st_X509_EXTENSION)?, 
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_EXTENSION)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_EXTENSION)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_EXTENSION_find(arg_sk: (*const struct_stack_st_X509_EXTENSION)?, arg_out_index: [*c]usize, arg_p: (*const X509_EXTENSION)?) callconv(.c): c_int {
@@ -4537,14 +4539,14 @@ pub fn sk_X509_EXTENSION_find(arg_sk: (*const struct_stack_st_X509_EXTENSION)?, 
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_EXTENSION_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_EXTENSION_call_cmp_func);
     }
 }
 pub fn sk_X509_EXTENSION_shift(arg_sk: (*struct_stack_st_X509_EXTENSION)?) callconv(.c): (*X509_EXTENSION)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_EXTENSION)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_EXTENSION)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_EXTENSION_push(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_p: (*X509_EXTENSION)?) callconv(.c): usize {
@@ -4552,35 +4554,35 @@ pub fn sk_X509_EXTENSION_push(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_p:
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_EXTENSION_pop(arg_sk: (*struct_stack_st_X509_EXTENSION)?) callconv(.c): (*X509_EXTENSION)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_EXTENSION)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_EXTENSION)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_EXTENSION_dup(arg_sk: (*const struct_stack_st_X509_EXTENSION)?) callconv(.c): (*struct_stack_st_X509_EXTENSION)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_EXTENSION)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_EXTENSION)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_EXTENSION_sort(arg_sk: (*struct_stack_st_X509_EXTENSION)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_EXTENSION_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_EXTENSION_call_cmp_func);
     }
 }
 pub fn sk_X509_EXTENSION_is_sorted(arg_sk: (*const struct_stack_st_X509_EXTENSION)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_EXTENSION_set_cmp_func(arg_sk: (*struct_stack_st_X509_EXTENSION)?, arg_comp: sk_X509_EXTENSION_cmp_func) callconv(.c): sk_X509_EXTENSION_cmp_func {
@@ -4588,7 +4590,7 @@ pub fn sk_X509_EXTENSION_set_cmp_func(arg_sk: (*struct_stack_st_X509_EXTENSION)?
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_EXTENSION_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_EXTENSION_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_EXTENSION_deep_copy(arg_sk: (*const struct_stack_st_X509_EXTENSION)?, arg_copy_func: sk_X509_EXTENSION_copy_func, arg_free_func: sk_X509_EXTENSION_free_func) callconv(.c): (*struct_stack_st_X509_EXTENSION)? {
@@ -4597,7 +4599,7 @@ pub fn sk_X509_EXTENSION_deep_copy(arg_sk: (*const struct_stack_st_X509_EXTENSIO
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_EXTENSION)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_EXTENSION_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_EXTENSION_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_EXTENSION)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_EXTENSION_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_EXTENSION_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub const X509_EXTENSIONS = struct_stack_st_X509_EXTENSION;
@@ -4623,7 +4625,7 @@ pub fn sk_X509_ALGOR_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_ALGOR_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]X509_ALGOR, @ptrCast(@alignCast(ptr))));
+    @as(sk_X509_ALGOR_free_func, @ptrCast(free_func)).?(@as([*c]X509_ALGOR, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_ALGOR_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -4631,7 +4633,7 @@ pub fn sk_X509_ALGOR_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_ALGOR_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]X509_ALGOR, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_X509_ALGOR_copy_func, @ptrCast(copy_func)).?(@as([*c]X509_ALGOR, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_ALGOR_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -4640,16 +4642,16 @@ pub fn sk_X509_ALGOR_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const X509_ALGOR = @as([*c]const X509_ALGOR, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const X509_ALGOR = @as([*c]const X509_ALGOR, @ptrCast(@alignCast(b.*)));
-    return @as(sk_X509_ALGOR_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const X509_ALGOR = @as([*c]const X509_ALGOR, @ptrCast(a.*));
+    let b_ptr: [*c]const X509_ALGOR = @as([*c]const X509_ALGOR, @ptrCast(b.*));
+    return @as(sk_X509_ALGOR_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_ALGOR_new(arg_comp: sk_X509_ALGOR_cmp_func) callconv(.c): (*struct_stack_st_X509_ALGOR)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_ALGOR)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_ALGOR)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_ALGOR_new_null() callconv(.c): (*struct_stack_st_X509_ALGOR)? {
@@ -4662,14 +4664,14 @@ pub fn sk_X509_ALGOR_num(arg_sk: (*const struct_stack_st_X509_ALGOR)?) callconv(
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ALGOR_zero(arg_sk: (*struct_stack_st_X509_ALGOR)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ALGOR_value(arg_sk: (*const struct_stack_st_X509_ALGOR)?, arg_i: usize) callconv(.c): [*c]X509_ALGOR {
@@ -4677,7 +4679,7 @@ pub fn sk_X509_ALGOR_value(arg_sk: (*const struct_stack_st_X509_ALGOR)?, arg_i: 
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]X509_ALGOR, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]X509_ALGOR, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_ALGOR_set(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_i: usize, arg_p: [*c]X509_ALGOR) callconv(.c): [*c]X509_ALGOR {
@@ -4686,14 +4688,14 @@ pub fn sk_X509_ALGOR_set(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_i: usize, a
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]X509_ALGOR, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]X509_ALGOR, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_ALGOR_free(arg_sk: (*struct_stack_st_X509_ALGOR)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ALGOR_pop_free(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_free_func: sk_X509_ALGOR_free_func) callconv(.c) {
@@ -4701,7 +4703,7 @@ pub fn sk_X509_ALGOR_pop_free(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_free_f
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_ALGOR_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_ALGOR_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_ALGOR_insert(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_p: [*c]X509_ALGOR, arg_where: usize) callconv(.c): usize {
@@ -4710,7 +4712,7 @@ pub fn sk_X509_ALGOR_insert(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_p: [*c]X
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_ALGOR_delete(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_where: usize) callconv(.c): [*c]X509_ALGOR {
@@ -4718,7 +4720,7 @@ pub fn sk_X509_ALGOR_delete(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_where: u
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]X509_ALGOR, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]X509_ALGOR, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_ALGOR_delete_ptr(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_p: [*c]const X509_ALGOR) callconv(.c): [*c]X509_ALGOR {
@@ -4726,7 +4728,7 @@ pub fn sk_X509_ALGOR_delete_ptr(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_p: [
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]X509_ALGOR, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]X509_ALGOR, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_ALGOR_find(arg_sk: (*const struct_stack_st_X509_ALGOR)?, arg_out_index: [*c]usize, arg_p: [*c]const X509_ALGOR) callconv(.c): c_int {
@@ -4735,14 +4737,14 @@ pub fn sk_X509_ALGOR_find(arg_sk: (*const struct_stack_st_X509_ALGOR)?, arg_out_
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_ALGOR_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_ALGOR_call_cmp_func);
     }
 }
 pub fn sk_X509_ALGOR_shift(arg_sk: (*struct_stack_st_X509_ALGOR)?) callconv(.c): [*c]X509_ALGOR {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]X509_ALGOR, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]X509_ALGOR, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_ALGOR_push(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_p: [*c]X509_ALGOR) callconv(.c): usize {
@@ -4750,35 +4752,35 @@ pub fn sk_X509_ALGOR_push(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_p: [*c]X50
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_ALGOR_pop(arg_sk: (*struct_stack_st_X509_ALGOR)?) callconv(.c): [*c]X509_ALGOR {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]X509_ALGOR, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]X509_ALGOR, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_ALGOR_dup(arg_sk: (*const struct_stack_st_X509_ALGOR)?) callconv(.c): (*struct_stack_st_X509_ALGOR)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_ALGOR)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_ALGOR)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_ALGOR_sort(arg_sk: (*struct_stack_st_X509_ALGOR)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_ALGOR_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_ALGOR_call_cmp_func);
     }
 }
 pub fn sk_X509_ALGOR_is_sorted(arg_sk: (*const struct_stack_st_X509_ALGOR)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ALGOR_set_cmp_func(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_comp: sk_X509_ALGOR_cmp_func) callconv(.c): sk_X509_ALGOR_cmp_func {
@@ -4786,7 +4788,7 @@ pub fn sk_X509_ALGOR_set_cmp_func(arg_sk: (*struct_stack_st_X509_ALGOR)?, arg_co
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_ALGOR_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_ALGOR_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_ALGOR_deep_copy(arg_sk: (*const struct_stack_st_X509_ALGOR)?, arg_copy_func: sk_X509_ALGOR_copy_func, arg_free_func: sk_X509_ALGOR_free_func) callconv(.c): (*struct_stack_st_X509_ALGOR)? {
@@ -4795,7 +4797,7 @@ pub fn sk_X509_ALGOR_deep_copy(arg_sk: (*const struct_stack_st_X509_ALGOR)?, arg
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_ALGOR)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_ALGOR_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_ALGOR_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_ALGOR)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_ALGOR_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_ALGOR_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern const X509_ALGOR_it: ASN1_ITEM;
@@ -4889,7 +4891,7 @@ pub fn sk_X509_ATTRIBUTE_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_ATTRIBUTE_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_ATTRIBUTE)?, @ptrCast(ptr)));
+    @as(sk_X509_ATTRIBUTE_free_func, @ptrCast(free_func)).?(@as((*X509_ATTRIBUTE)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -4897,7 +4899,7 @@ pub fn sk_X509_ATTRIBUTE_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_ATTRIBUTE_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_ATTRIBUTE)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_ATTRIBUTE_copy_func, @ptrCast(copy_func)).?(@as((*X509_ATTRIBUTE)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -4908,14 +4910,14 @@ pub fn sk_X509_ATTRIBUTE_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a:
     const b = arg_b;
     let a_ptr: (*const X509_ATTRIBUTE)? = @as((*const X509_ATTRIBUTE)?, @ptrCast(a.*));
     let b_ptr: (*const X509_ATTRIBUTE)? = @as((*const X509_ATTRIBUTE)?, @ptrCast(b.*));
-    return @as(sk_X509_ATTRIBUTE_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_ATTRIBUTE_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_ATTRIBUTE_new(arg_comp: sk_X509_ATTRIBUTE_cmp_func) callconv(.c): (*struct_stack_st_X509_ATTRIBUTE)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_ATTRIBUTE)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_ATTRIBUTE)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_new_null() callconv(.c): (*struct_stack_st_X509_ATTRIBUTE)? {
@@ -4928,14 +4930,14 @@ pub fn sk_X509_ATTRIBUTE_num(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?) c
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_zero(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_value(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?, arg_i: usize) callconv(.c): (*X509_ATTRIBUTE)? {
@@ -4943,7 +4945,7 @@ pub fn sk_X509_ATTRIBUTE_value(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?,
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_set(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_i: usize, arg_p: (*X509_ATTRIBUTE)?) callconv(.c): (*X509_ATTRIBUTE)? {
@@ -4952,14 +4954,14 @@ pub fn sk_X509_ATTRIBUTE_set(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_i: 
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_free(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_pop_free(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_free_func: sk_X509_ATTRIBUTE_free_func) callconv(.c) {
@@ -4967,7 +4969,7 @@ pub fn sk_X509_ATTRIBUTE_pop_free(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, ar
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_ATTRIBUTE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_ATTRIBUTE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_insert(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_p: (*X509_ATTRIBUTE)?, arg_where: usize) callconv(.c): usize {
@@ -4976,7 +4978,7 @@ pub fn sk_X509_ATTRIBUTE_insert(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_ATTRIBUTE_delete(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_where: usize) callconv(.c): (*X509_ATTRIBUTE)? {
@@ -4984,7 +4986,7 @@ pub fn sk_X509_ATTRIBUTE_delete(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_delete_ptr(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_p: (*const X509_ATTRIBUTE)?) callconv(.c): (*X509_ATTRIBUTE)? {
@@ -4992,7 +4994,7 @@ pub fn sk_X509_ATTRIBUTE_delete_ptr(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, 
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_find(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?, arg_out_index: [*c]usize, arg_p: (*const X509_ATTRIBUTE)?) callconv(.c): c_int {
@@ -5001,14 +5003,14 @@ pub fn sk_X509_ATTRIBUTE_find(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?, 
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_ATTRIBUTE_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_ATTRIBUTE_call_cmp_func);
     }
 }
 pub fn sk_X509_ATTRIBUTE_shift(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?) callconv(.c): (*X509_ATTRIBUTE)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_push(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_p: (*X509_ATTRIBUTE)?) callconv(.c): usize {
@@ -5016,35 +5018,35 @@ pub fn sk_X509_ATTRIBUTE_push(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_p:
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_pop(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?) callconv(.c): (*X509_ATTRIBUTE)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_ATTRIBUTE)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_dup(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?) callconv(.c): (*struct_stack_st_X509_ATTRIBUTE)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_ATTRIBUTE)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_ATTRIBUTE)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_sort(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_ATTRIBUTE_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_ATTRIBUTE_call_cmp_func);
     }
 }
 pub fn sk_X509_ATTRIBUTE_is_sorted(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_ATTRIBUTE_set_cmp_func(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?, arg_comp: sk_X509_ATTRIBUTE_cmp_func) callconv(.c): sk_X509_ATTRIBUTE_cmp_func {
@@ -5052,7 +5054,7 @@ pub fn sk_X509_ATTRIBUTE_set_cmp_func(arg_sk: (*struct_stack_st_X509_ATTRIBUTE)?
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_ATTRIBUTE_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_ATTRIBUTE_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_ATTRIBUTE_deep_copy(arg_sk: (*const struct_stack_st_X509_ATTRIBUTE)?, arg_copy_func: sk_X509_ATTRIBUTE_copy_func, arg_free_func: sk_X509_ATTRIBUTE_free_func) callconv(.c): (*struct_stack_st_X509_ATTRIBUTE)? {
@@ -5061,7 +5063,7 @@ pub fn sk_X509_ATTRIBUTE_deep_copy(arg_sk: (*const struct_stack_st_X509_ATTRIBUT
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_ATTRIBUTE)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_ATTRIBUTE_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_ATTRIBUTE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_ATTRIBUTE)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_ATTRIBUTE_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_ATTRIBUTE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 @opaque pub struct struct_stack_st_DIST_POINT {}
@@ -5078,7 +5080,7 @@ pub fn sk_X509_TRUST_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_TRUST_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]X509_TRUST, @ptrCast(@alignCast(ptr))));
+    @as(sk_X509_TRUST_free_func, @ptrCast(free_func)).?(@as([*c]X509_TRUST, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_TRUST_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -5086,7 +5088,7 @@ pub fn sk_X509_TRUST_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_TRUST_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]X509_TRUST, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_X509_TRUST_copy_func, @ptrCast(copy_func)).?(@as([*c]X509_TRUST, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_TRUST_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -5095,16 +5097,16 @@ pub fn sk_X509_TRUST_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const X509_TRUST = @as([*c]const X509_TRUST, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const X509_TRUST = @as([*c]const X509_TRUST, @ptrCast(@alignCast(b.*)));
-    return @as(sk_X509_TRUST_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const X509_TRUST = @as([*c]const X509_TRUST, @ptrCast(a.*));
+    let b_ptr: [*c]const X509_TRUST = @as([*c]const X509_TRUST, @ptrCast(b.*));
+    return @as(sk_X509_TRUST_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_TRUST_new(arg_comp: sk_X509_TRUST_cmp_func) callconv(.c): (*struct_stack_st_X509_TRUST)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_TRUST)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_TRUST)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_TRUST_new_null() callconv(.c): (*struct_stack_st_X509_TRUST)? {
@@ -5117,14 +5119,14 @@ pub fn sk_X509_TRUST_num(arg_sk: (*const struct_stack_st_X509_TRUST)?) callconv(
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_TRUST_zero(arg_sk: (*struct_stack_st_X509_TRUST)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_TRUST_value(arg_sk: (*const struct_stack_st_X509_TRUST)?, arg_i: usize) callconv(.c): [*c]X509_TRUST {
@@ -5132,7 +5134,7 @@ pub fn sk_X509_TRUST_value(arg_sk: (*const struct_stack_st_X509_TRUST)?, arg_i: 
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]X509_TRUST, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]X509_TRUST, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_TRUST_set(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_i: usize, arg_p: [*c]X509_TRUST) callconv(.c): [*c]X509_TRUST {
@@ -5141,14 +5143,14 @@ pub fn sk_X509_TRUST_set(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_i: usize, a
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]X509_TRUST, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]X509_TRUST, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_TRUST_free(arg_sk: (*struct_stack_st_X509_TRUST)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_TRUST_pop_free(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_free_func: sk_X509_TRUST_free_func) callconv(.c) {
@@ -5156,7 +5158,7 @@ pub fn sk_X509_TRUST_pop_free(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_free_f
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_TRUST_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_TRUST_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_TRUST_insert(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_p: [*c]X509_TRUST, arg_where: usize) callconv(.c): usize {
@@ -5165,7 +5167,7 @@ pub fn sk_X509_TRUST_insert(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_p: [*c]X
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_TRUST_delete(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_where: usize) callconv(.c): [*c]X509_TRUST {
@@ -5173,7 +5175,7 @@ pub fn sk_X509_TRUST_delete(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_where: u
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]X509_TRUST, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]X509_TRUST, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_TRUST_delete_ptr(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_p: [*c]const X509_TRUST) callconv(.c): [*c]X509_TRUST {
@@ -5181,7 +5183,7 @@ pub fn sk_X509_TRUST_delete_ptr(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_p: [
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]X509_TRUST, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]X509_TRUST, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_TRUST_find(arg_sk: (*const struct_stack_st_X509_TRUST)?, arg_out_index: [*c]usize, arg_p: [*c]const X509_TRUST) callconv(.c): c_int {
@@ -5190,14 +5192,14 @@ pub fn sk_X509_TRUST_find(arg_sk: (*const struct_stack_st_X509_TRUST)?, arg_out_
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_TRUST_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_TRUST_call_cmp_func);
     }
 }
 pub fn sk_X509_TRUST_shift(arg_sk: (*struct_stack_st_X509_TRUST)?) callconv(.c): [*c]X509_TRUST {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]X509_TRUST, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]X509_TRUST, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_TRUST_push(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_p: [*c]X509_TRUST) callconv(.c): usize {
@@ -5205,35 +5207,35 @@ pub fn sk_X509_TRUST_push(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_p: [*c]X50
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_TRUST_pop(arg_sk: (*struct_stack_st_X509_TRUST)?) callconv(.c): [*c]X509_TRUST {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]X509_TRUST, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]X509_TRUST, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_TRUST_dup(arg_sk: (*const struct_stack_st_X509_TRUST)?) callconv(.c): (*struct_stack_st_X509_TRUST)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_TRUST)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_TRUST)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_TRUST_sort(arg_sk: (*struct_stack_st_X509_TRUST)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_TRUST_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_TRUST_call_cmp_func);
     }
 }
 pub fn sk_X509_TRUST_is_sorted(arg_sk: (*const struct_stack_st_X509_TRUST)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_TRUST_set_cmp_func(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_comp: sk_X509_TRUST_cmp_func) callconv(.c): sk_X509_TRUST_cmp_func {
@@ -5241,7 +5243,7 @@ pub fn sk_X509_TRUST_set_cmp_func(arg_sk: (*struct_stack_st_X509_TRUST)?, arg_co
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_TRUST_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_TRUST_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_TRUST_deep_copy(arg_sk: (*const struct_stack_st_X509_TRUST)?, arg_copy_func: sk_X509_TRUST_copy_func, arg_free_func: sk_X509_TRUST_free_func) callconv(.c): (*struct_stack_st_X509_TRUST)? {
@@ -5250,7 +5252,7 @@ pub fn sk_X509_TRUST_deep_copy(arg_sk: (*const struct_stack_st_X509_TRUST)?, arg
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_TRUST)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_TRUST_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_TRUST_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_TRUST)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_TRUST_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_TRUST_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 const sk_X509_REVOKED_free_func__fn = *const fn (_: Opt__X509_REVOKED) callconv(.c) void;
@@ -5264,7 +5266,7 @@ pub fn sk_X509_REVOKED_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_p
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_REVOKED_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_REVOKED)?, @ptrCast(ptr)));
+    @as(sk_X509_REVOKED_free_func, @ptrCast(free_func)).?(@as((*X509_REVOKED)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_REVOKED_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -5272,7 +5274,7 @@ pub fn sk_X509_REVOKED_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_p
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_REVOKED_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_REVOKED)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_REVOKED_copy_func, @ptrCast(copy_func)).?(@as((*X509_REVOKED)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_REVOKED_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -5283,14 +5285,14 @@ pub fn sk_X509_REVOKED_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [
     const b = arg_b;
     let a_ptr: (*const X509_REVOKED)? = @as((*const X509_REVOKED)?, @ptrCast(a.*));
     let b_ptr: (*const X509_REVOKED)? = @as((*const X509_REVOKED)?, @ptrCast(b.*));
-    return @as(sk_X509_REVOKED_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_REVOKED_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_REVOKED_new(arg_comp: sk_X509_REVOKED_cmp_func) callconv(.c): (*struct_stack_st_X509_REVOKED)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_REVOKED)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_REVOKED)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_REVOKED_new_null() callconv(.c): (*struct_stack_st_X509_REVOKED)? {
@@ -5303,14 +5305,14 @@ pub fn sk_X509_REVOKED_num(arg_sk: (*const struct_stack_st_X509_REVOKED)?) callc
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_REVOKED_zero(arg_sk: (*struct_stack_st_X509_REVOKED)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_REVOKED_value(arg_sk: (*const struct_stack_st_X509_REVOKED)?, arg_i: usize) callconv(.c): (*X509_REVOKED)? {
@@ -5318,7 +5320,7 @@ pub fn sk_X509_REVOKED_value(arg_sk: (*const struct_stack_st_X509_REVOKED)?, arg
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_REVOKED)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_REVOKED)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_REVOKED_set(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_i: usize, arg_p: (*X509_REVOKED)?) callconv(.c): (*X509_REVOKED)? {
@@ -5327,14 +5329,14 @@ pub fn sk_X509_REVOKED_set(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_i: usiz
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_REVOKED)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_REVOKED)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_REVOKED_free(arg_sk: (*struct_stack_st_X509_REVOKED)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_REVOKED_pop_free(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_free_func: sk_X509_REVOKED_free_func) callconv(.c) {
@@ -5342,7 +5344,7 @@ pub fn sk_X509_REVOKED_pop_free(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_fr
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_REVOKED_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_REVOKED_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_REVOKED_insert(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_p: (*X509_REVOKED)?, arg_where: usize) callconv(.c): usize {
@@ -5351,7 +5353,7 @@ pub fn sk_X509_REVOKED_insert(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_p: (
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_REVOKED_delete(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_where: usize) callconv(.c): (*X509_REVOKED)? {
@@ -5359,7 +5361,7 @@ pub fn sk_X509_REVOKED_delete(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_wher
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_REVOKED)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_REVOKED)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_REVOKED_delete_ptr(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_p: (*const X509_REVOKED)?) callconv(.c): (*X509_REVOKED)? {
@@ -5367,7 +5369,7 @@ pub fn sk_X509_REVOKED_delete_ptr(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_REVOKED)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_REVOKED)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_REVOKED_find(arg_sk: (*const struct_stack_st_X509_REVOKED)?, arg_out_index: [*c]usize, arg_p: (*const X509_REVOKED)?) callconv(.c): c_int {
@@ -5376,14 +5378,14 @@ pub fn sk_X509_REVOKED_find(arg_sk: (*const struct_stack_st_X509_REVOKED)?, arg_
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_REVOKED_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_REVOKED_call_cmp_func);
     }
 }
 pub fn sk_X509_REVOKED_shift(arg_sk: (*struct_stack_st_X509_REVOKED)?) callconv(.c): (*X509_REVOKED)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_REVOKED)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_REVOKED)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_REVOKED_push(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_p: (*X509_REVOKED)?) callconv(.c): usize {
@@ -5391,35 +5393,35 @@ pub fn sk_X509_REVOKED_push(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_p: (*X
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_REVOKED_pop(arg_sk: (*struct_stack_st_X509_REVOKED)?) callconv(.c): (*X509_REVOKED)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_REVOKED)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_REVOKED)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_REVOKED_dup(arg_sk: (*const struct_stack_st_X509_REVOKED)?) callconv(.c): (*struct_stack_st_X509_REVOKED)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_REVOKED)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_REVOKED)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_REVOKED_sort(arg_sk: (*struct_stack_st_X509_REVOKED)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_REVOKED_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_REVOKED_call_cmp_func);
     }
 }
 pub fn sk_X509_REVOKED_is_sorted(arg_sk: (*const struct_stack_st_X509_REVOKED)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_REVOKED_set_cmp_func(arg_sk: (*struct_stack_st_X509_REVOKED)?, arg_comp: sk_X509_REVOKED_cmp_func) callconv(.c): sk_X509_REVOKED_cmp_func {
@@ -5427,7 +5429,7 @@ pub fn sk_X509_REVOKED_set_cmp_func(arg_sk: (*struct_stack_st_X509_REVOKED)?, ar
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_REVOKED_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_REVOKED_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_REVOKED_deep_copy(arg_sk: (*const struct_stack_st_X509_REVOKED)?, arg_copy_func: sk_X509_REVOKED_copy_func, arg_free_func: sk_X509_REVOKED_free_func) callconv(.c): (*struct_stack_st_X509_REVOKED)? {
@@ -5436,7 +5438,7 @@ pub fn sk_X509_REVOKED_deep_copy(arg_sk: (*const struct_stack_st_X509_REVOKED)?,
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_REVOKED)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_REVOKED_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_REVOKED_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_REVOKED)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_REVOKED_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_REVOKED_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 @opaque pub struct struct_stack_st_X509_INFO {}
@@ -5451,7 +5453,7 @@ pub fn sk_X509_INFO_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr:
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_INFO_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]X509_INFO, @ptrCast(@alignCast(ptr))));
+    @as(sk_X509_INFO_free_func, @ptrCast(free_func)).?(@as([*c]X509_INFO, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_INFO_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -5459,7 +5461,7 @@ pub fn sk_X509_INFO_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr:
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_INFO_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]X509_INFO, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_X509_INFO_copy_func, @ptrCast(copy_func)).?(@as([*c]X509_INFO, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_INFO_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -5468,16 +5470,16 @@ pub fn sk_X509_INFO_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const X509_INFO = @as([*c]const X509_INFO, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const X509_INFO = @as([*c]const X509_INFO, @ptrCast(@alignCast(b.*)));
-    return @as(sk_X509_INFO_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const X509_INFO = @as([*c]const X509_INFO, @ptrCast(a.*));
+    let b_ptr: [*c]const X509_INFO = @as([*c]const X509_INFO, @ptrCast(b.*));
+    return @as(sk_X509_INFO_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_INFO_new(arg_comp: sk_X509_INFO_cmp_func) callconv(.c): (*struct_stack_st_X509_INFO)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_INFO)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_INFO)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_INFO_new_null() callconv(.c): (*struct_stack_st_X509_INFO)? {
@@ -5490,14 +5492,14 @@ pub fn sk_X509_INFO_num(arg_sk: (*const struct_stack_st_X509_INFO)?) callconv(.c
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_INFO_zero(arg_sk: (*struct_stack_st_X509_INFO)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_INFO_value(arg_sk: (*const struct_stack_st_X509_INFO)?, arg_i: usize) callconv(.c): [*c]X509_INFO {
@@ -5505,7 +5507,7 @@ pub fn sk_X509_INFO_value(arg_sk: (*const struct_stack_st_X509_INFO)?, arg_i: us
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]X509_INFO, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]X509_INFO, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_INFO_set(arg_sk: (*struct_stack_st_X509_INFO)?, arg_i: usize, arg_p: [*c]X509_INFO) callconv(.c): [*c]X509_INFO {
@@ -5514,14 +5516,14 @@ pub fn sk_X509_INFO_set(arg_sk: (*struct_stack_st_X509_INFO)?, arg_i: usize, arg
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]X509_INFO, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]X509_INFO, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_INFO_free(arg_sk: (*struct_stack_st_X509_INFO)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_INFO_pop_free(arg_sk: (*struct_stack_st_X509_INFO)?, arg_free_func: sk_X509_INFO_free_func) callconv(.c) {
@@ -5529,7 +5531,7 @@ pub fn sk_X509_INFO_pop_free(arg_sk: (*struct_stack_st_X509_INFO)?, arg_free_fun
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_INFO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_INFO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_INFO_insert(arg_sk: (*struct_stack_st_X509_INFO)?, arg_p: [*c]X509_INFO, arg_where: usize) callconv(.c): usize {
@@ -5538,7 +5540,7 @@ pub fn sk_X509_INFO_insert(arg_sk: (*struct_stack_st_X509_INFO)?, arg_p: [*c]X50
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_INFO_delete(arg_sk: (*struct_stack_st_X509_INFO)?, arg_where: usize) callconv(.c): [*c]X509_INFO {
@@ -5546,7 +5548,7 @@ pub fn sk_X509_INFO_delete(arg_sk: (*struct_stack_st_X509_INFO)?, arg_where: usi
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]X509_INFO, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]X509_INFO, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_INFO_delete_ptr(arg_sk: (*struct_stack_st_X509_INFO)?, arg_p: [*c]const X509_INFO) callconv(.c): [*c]X509_INFO {
@@ -5554,7 +5556,7 @@ pub fn sk_X509_INFO_delete_ptr(arg_sk: (*struct_stack_st_X509_INFO)?, arg_p: [*c
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]X509_INFO, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]X509_INFO, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_INFO_find(arg_sk: (*const struct_stack_st_X509_INFO)?, arg_out_index: [*c]usize, arg_p: [*c]const X509_INFO) callconv(.c): c_int {
@@ -5563,14 +5565,14 @@ pub fn sk_X509_INFO_find(arg_sk: (*const struct_stack_st_X509_INFO)?, arg_out_in
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_INFO_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_INFO_call_cmp_func);
     }
 }
 pub fn sk_X509_INFO_shift(arg_sk: (*struct_stack_st_X509_INFO)?) callconv(.c): [*c]X509_INFO {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]X509_INFO, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]X509_INFO, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_INFO_push(arg_sk: (*struct_stack_st_X509_INFO)?, arg_p: [*c]X509_INFO) callconv(.c): usize {
@@ -5578,35 +5580,35 @@ pub fn sk_X509_INFO_push(arg_sk: (*struct_stack_st_X509_INFO)?, arg_p: [*c]X509_
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_INFO_pop(arg_sk: (*struct_stack_st_X509_INFO)?) callconv(.c): [*c]X509_INFO {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]X509_INFO, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]X509_INFO, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_INFO_dup(arg_sk: (*const struct_stack_st_X509_INFO)?) callconv(.c): (*struct_stack_st_X509_INFO)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_INFO)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_INFO)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_INFO_sort(arg_sk: (*struct_stack_st_X509_INFO)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_INFO_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_INFO_call_cmp_func);
     }
 }
 pub fn sk_X509_INFO_is_sorted(arg_sk: (*const struct_stack_st_X509_INFO)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_INFO_set_cmp_func(arg_sk: (*struct_stack_st_X509_INFO)?, arg_comp: sk_X509_INFO_cmp_func) callconv(.c): sk_X509_INFO_cmp_func {
@@ -5614,7 +5616,7 @@ pub fn sk_X509_INFO_set_cmp_func(arg_sk: (*struct_stack_st_X509_INFO)?, arg_comp
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_INFO_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_INFO_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_INFO_deep_copy(arg_sk: (*const struct_stack_st_X509_INFO)?, arg_copy_func: sk_X509_INFO_copy_func, arg_free_func: sk_X509_INFO_free_func) callconv(.c): (*struct_stack_st_X509_INFO)? {
@@ -5623,7 +5625,7 @@ pub fn sk_X509_INFO_deep_copy(arg_sk: (*const struct_stack_st_X509_INFO)?, arg_c
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_INFO)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_INFO_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_INFO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_INFO)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_INFO_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_INFO_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn X509_get_notBefore(x509: (*const X509)?): [*c]ASN1_TIME;
@@ -5821,7 +5823,7 @@ pub fn sk_X509_LOOKUP_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_pt
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_LOOKUP_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_LOOKUP)?, @ptrCast(ptr)));
+    @as(sk_X509_LOOKUP_free_func, @ptrCast(free_func)).?(@as((*X509_LOOKUP)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_LOOKUP_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -5829,7 +5831,7 @@ pub fn sk_X509_LOOKUP_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_pt
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_LOOKUP_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_LOOKUP)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_LOOKUP_copy_func, @ptrCast(copy_func)).?(@as((*X509_LOOKUP)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_LOOKUP_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -5840,14 +5842,14 @@ pub fn sk_X509_LOOKUP_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*
     const b = arg_b;
     let a_ptr: (*const X509_LOOKUP)? = @as((*const X509_LOOKUP)?, @ptrCast(a.*));
     let b_ptr: (*const X509_LOOKUP)? = @as((*const X509_LOOKUP)?, @ptrCast(b.*));
-    return @as(sk_X509_LOOKUP_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_LOOKUP_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_LOOKUP_new(arg_comp: sk_X509_LOOKUP_cmp_func) callconv(.c): (*struct_stack_st_X509_LOOKUP)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_LOOKUP)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_LOOKUP)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_LOOKUP_new_null() callconv(.c): (*struct_stack_st_X509_LOOKUP)? {
@@ -5860,14 +5862,14 @@ pub fn sk_X509_LOOKUP_num(arg_sk: (*const struct_stack_st_X509_LOOKUP)?) callcon
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_LOOKUP_zero(arg_sk: (*struct_stack_st_X509_LOOKUP)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_LOOKUP_value(arg_sk: (*const struct_stack_st_X509_LOOKUP)?, arg_i: usize) callconv(.c): (*X509_LOOKUP)? {
@@ -5875,7 +5877,7 @@ pub fn sk_X509_LOOKUP_value(arg_sk: (*const struct_stack_st_X509_LOOKUP)?, arg_i
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_LOOKUP)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_LOOKUP)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_LOOKUP_set(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_i: usize, arg_p: (*X509_LOOKUP)?) callconv(.c): (*X509_LOOKUP)? {
@@ -5884,14 +5886,14 @@ pub fn sk_X509_LOOKUP_set(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_i: usize,
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_LOOKUP)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_LOOKUP)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_LOOKUP_free(arg_sk: (*struct_stack_st_X509_LOOKUP)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_LOOKUP_pop_free(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_free_func: sk_X509_LOOKUP_free_func) callconv(.c) {
@@ -5899,7 +5901,7 @@ pub fn sk_X509_LOOKUP_pop_free(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_free
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_LOOKUP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_LOOKUP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_LOOKUP_insert(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_p: (*X509_LOOKUP)?, arg_where: usize) callconv(.c): usize {
@@ -5908,7 +5910,7 @@ pub fn sk_X509_LOOKUP_insert(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_p: (*X
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_LOOKUP_delete(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_where: usize) callconv(.c): (*X509_LOOKUP)? {
@@ -5916,7 +5918,7 @@ pub fn sk_X509_LOOKUP_delete(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_where:
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_LOOKUP)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_LOOKUP)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_LOOKUP_delete_ptr(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_p: (*const X509_LOOKUP)?) callconv(.c): (*X509_LOOKUP)? {
@@ -5924,7 +5926,7 @@ pub fn sk_X509_LOOKUP_delete_ptr(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_p:
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_LOOKUP)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_LOOKUP)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_LOOKUP_find(arg_sk: (*const struct_stack_st_X509_LOOKUP)?, arg_out_index: [*c]usize, arg_p: (*const X509_LOOKUP)?) callconv(.c): c_int {
@@ -5933,14 +5935,14 @@ pub fn sk_X509_LOOKUP_find(arg_sk: (*const struct_stack_st_X509_LOOKUP)?, arg_ou
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_LOOKUP_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_LOOKUP_call_cmp_func);
     }
 }
 pub fn sk_X509_LOOKUP_shift(arg_sk: (*struct_stack_st_X509_LOOKUP)?) callconv(.c): (*X509_LOOKUP)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_LOOKUP)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_LOOKUP)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_LOOKUP_push(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_p: (*X509_LOOKUP)?) callconv(.c): usize {
@@ -5948,35 +5950,35 @@ pub fn sk_X509_LOOKUP_push(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_p: (*X50
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_LOOKUP_pop(arg_sk: (*struct_stack_st_X509_LOOKUP)?) callconv(.c): (*X509_LOOKUP)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_LOOKUP)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_LOOKUP)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_LOOKUP_dup(arg_sk: (*const struct_stack_st_X509_LOOKUP)?) callconv(.c): (*struct_stack_st_X509_LOOKUP)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_LOOKUP)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_LOOKUP)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_LOOKUP_sort(arg_sk: (*struct_stack_st_X509_LOOKUP)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_LOOKUP_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_LOOKUP_call_cmp_func);
     }
 }
 pub fn sk_X509_LOOKUP_is_sorted(arg_sk: (*const struct_stack_st_X509_LOOKUP)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_LOOKUP_set_cmp_func(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_comp: sk_X509_LOOKUP_cmp_func) callconv(.c): sk_X509_LOOKUP_cmp_func {
@@ -5984,7 +5986,7 @@ pub fn sk_X509_LOOKUP_set_cmp_func(arg_sk: (*struct_stack_st_X509_LOOKUP)?, arg_
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_LOOKUP_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_LOOKUP_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_LOOKUP_deep_copy(arg_sk: (*const struct_stack_st_X509_LOOKUP)?, arg_copy_func: sk_X509_LOOKUP_copy_func, arg_free_func: sk_X509_LOOKUP_free_func) callconv(.c): (*struct_stack_st_X509_LOOKUP)? {
@@ -5993,7 +5995,7 @@ pub fn sk_X509_LOOKUP_deep_copy(arg_sk: (*const struct_stack_st_X509_LOOKUP)?, a
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_LOOKUP)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_LOOKUP_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_LOOKUP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_LOOKUP)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_LOOKUP_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_LOOKUP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 @opaque pub struct struct_stack_st_X509_OBJECT {}
@@ -6008,7 +6010,7 @@ pub fn sk_X509_OBJECT_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_pt
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_OBJECT_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_OBJECT)?, @ptrCast(ptr)));
+    @as(sk_X509_OBJECT_free_func, @ptrCast(free_func)).?(@as((*X509_OBJECT)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_OBJECT_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -6016,7 +6018,7 @@ pub fn sk_X509_OBJECT_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_pt
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_OBJECT_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_OBJECT)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_OBJECT_copy_func, @ptrCast(copy_func)).?(@as((*X509_OBJECT)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_OBJECT_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -6027,14 +6029,14 @@ pub fn sk_X509_OBJECT_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*
     const b = arg_b;
     let a_ptr: (*const X509_OBJECT)? = @as((*const X509_OBJECT)?, @ptrCast(a.*));
     let b_ptr: (*const X509_OBJECT)? = @as((*const X509_OBJECT)?, @ptrCast(b.*));
-    return @as(sk_X509_OBJECT_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_OBJECT_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_OBJECT_new(arg_comp: sk_X509_OBJECT_cmp_func) callconv(.c): (*struct_stack_st_X509_OBJECT)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_OBJECT)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_OBJECT)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_OBJECT_new_null() callconv(.c): (*struct_stack_st_X509_OBJECT)? {
@@ -6047,14 +6049,14 @@ pub fn sk_X509_OBJECT_num(arg_sk: (*const struct_stack_st_X509_OBJECT)?) callcon
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_OBJECT_zero(arg_sk: (*struct_stack_st_X509_OBJECT)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_OBJECT_value(arg_sk: (*const struct_stack_st_X509_OBJECT)?, arg_i: usize) callconv(.c): (*X509_OBJECT)? {
@@ -6062,7 +6064,7 @@ pub fn sk_X509_OBJECT_value(arg_sk: (*const struct_stack_st_X509_OBJECT)?, arg_i
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_OBJECT)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_OBJECT)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_OBJECT_set(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_i: usize, arg_p: (*X509_OBJECT)?) callconv(.c): (*X509_OBJECT)? {
@@ -6071,14 +6073,14 @@ pub fn sk_X509_OBJECT_set(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_i: usize,
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_OBJECT)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_OBJECT)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_OBJECT_free(arg_sk: (*struct_stack_st_X509_OBJECT)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_OBJECT_pop_free(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_free_func: sk_X509_OBJECT_free_func) callconv(.c) {
@@ -6086,7 +6088,7 @@ pub fn sk_X509_OBJECT_pop_free(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_free
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_OBJECT_insert(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_p: (*X509_OBJECT)?, arg_where: usize) callconv(.c): usize {
@@ -6095,7 +6097,7 @@ pub fn sk_X509_OBJECT_insert(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_p: (*X
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_OBJECT_delete(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_where: usize) callconv(.c): (*X509_OBJECT)? {
@@ -6103,7 +6105,7 @@ pub fn sk_X509_OBJECT_delete(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_where:
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_OBJECT)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_OBJECT)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_OBJECT_delete_ptr(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_p: (*const X509_OBJECT)?) callconv(.c): (*X509_OBJECT)? {
@@ -6111,7 +6113,7 @@ pub fn sk_X509_OBJECT_delete_ptr(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_p:
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_OBJECT)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_OBJECT)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_OBJECT_find(arg_sk: (*const struct_stack_st_X509_OBJECT)?, arg_out_index: [*c]usize, arg_p: (*const X509_OBJECT)?) callconv(.c): c_int {
@@ -6120,14 +6122,14 @@ pub fn sk_X509_OBJECT_find(arg_sk: (*const struct_stack_st_X509_OBJECT)?, arg_ou
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_OBJECT_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_OBJECT_call_cmp_func);
     }
 }
 pub fn sk_X509_OBJECT_shift(arg_sk: (*struct_stack_st_X509_OBJECT)?) callconv(.c): (*X509_OBJECT)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_OBJECT)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_OBJECT)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_OBJECT_push(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_p: (*X509_OBJECT)?) callconv(.c): usize {
@@ -6135,35 +6137,35 @@ pub fn sk_X509_OBJECT_push(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_p: (*X50
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_OBJECT_pop(arg_sk: (*struct_stack_st_X509_OBJECT)?) callconv(.c): (*X509_OBJECT)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_OBJECT)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_OBJECT)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_OBJECT_dup(arg_sk: (*const struct_stack_st_X509_OBJECT)?) callconv(.c): (*struct_stack_st_X509_OBJECT)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_OBJECT)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_OBJECT)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_OBJECT_sort(arg_sk: (*struct_stack_st_X509_OBJECT)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_OBJECT_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_OBJECT_call_cmp_func);
     }
 }
 pub fn sk_X509_OBJECT_is_sorted(arg_sk: (*const struct_stack_st_X509_OBJECT)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_OBJECT_set_cmp_func(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_comp: sk_X509_OBJECT_cmp_func) callconv(.c): sk_X509_OBJECT_cmp_func {
@@ -6171,7 +6173,7 @@ pub fn sk_X509_OBJECT_set_cmp_func(arg_sk: (*struct_stack_st_X509_OBJECT)?, arg_
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_OBJECT_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_OBJECT_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_OBJECT_deep_copy(arg_sk: (*const struct_stack_st_X509_OBJECT)?, arg_copy_func: sk_X509_OBJECT_copy_func, arg_free_func: sk_X509_OBJECT_free_func) callconv(.c): (*struct_stack_st_X509_OBJECT)? {
@@ -6180,7 +6182,7 @@ pub fn sk_X509_OBJECT_deep_copy(arg_sk: (*const struct_stack_st_X509_OBJECT)?, a
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_OBJECT)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_OBJECT_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_OBJECT)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_OBJECT_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_OBJECT_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 @opaque pub struct struct_stack_st_X509_VERIFY_PARAM {}
@@ -6195,7 +6197,7 @@ pub fn sk_X509_VERIFY_PARAM_call_free_func(arg_free_func: OPENSSL_sk_free_func, 
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_X509_VERIFY_PARAM_free_func, @ptrCast(@alignCast(free_func))).?(@as((*X509_VERIFY_PARAM)?, @ptrCast(ptr)));
+    @as(sk_X509_VERIFY_PARAM_free_func, @ptrCast(free_func)).?(@as((*X509_VERIFY_PARAM)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -6203,7 +6205,7 @@ pub fn sk_X509_VERIFY_PARAM_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, 
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_X509_VERIFY_PARAM_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*X509_VERIFY_PARAM)?, @ptrCast(ptr)))));
+    return @as(*!?, @ptrCast(@as(sk_X509_VERIFY_PARAM_copy_func, @ptrCast(copy_func)).?(@as((*X509_VERIFY_PARAM)?, @ptrCast(ptr)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -6214,14 +6216,14 @@ pub fn sk_X509_VERIFY_PARAM_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg
     const b = arg_b;
     let a_ptr: (*const X509_VERIFY_PARAM)? = @as((*const X509_VERIFY_PARAM)?, @ptrCast(a.*));
     let b_ptr: (*const X509_VERIFY_PARAM)? = @as((*const X509_VERIFY_PARAM)?, @ptrCast(b.*));
-    return @as(sk_X509_VERIFY_PARAM_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_X509_VERIFY_PARAM_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_X509_VERIFY_PARAM_new(arg_comp: sk_X509_VERIFY_PARAM_cmp_func) callconv(.c): (*struct_stack_st_X509_VERIFY_PARAM)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_X509_VERIFY_PARAM)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_X509_VERIFY_PARAM)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_new_null() callconv(.c): (*struct_stack_st_X509_VERIFY_PARAM)? {
@@ -6234,14 +6236,14 @@ pub fn sk_X509_VERIFY_PARAM_num(arg_sk: (*const struct_stack_st_X509_VERIFY_PARA
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_zero(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_value(arg_sk: (*const struct_stack_st_X509_VERIFY_PARAM)?, arg_i: usize) callconv(.c): (*X509_VERIFY_PARAM)? {
@@ -6249,7 +6251,7 @@ pub fn sk_X509_VERIFY_PARAM_value(arg_sk: (*const struct_stack_st_X509_VERIFY_PA
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_set(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_i: usize, arg_p: (*X509_VERIFY_PARAM)?) callconv(.c): (*X509_VERIFY_PARAM)? {
@@ -6258,14 +6260,14 @@ pub fn sk_X509_VERIFY_PARAM_set(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, a
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p)))));
+    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_free(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_pop_free(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_free_func: sk_X509_VERIFY_PARAM_free_func) callconv(.c) {
@@ -6273,7 +6275,7 @@ pub fn sk_X509_VERIFY_PARAM_pop_free(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_VERIFY_PARAM_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_VERIFY_PARAM_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_insert(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_p: (*X509_VERIFY_PARAM)?, arg_where: usize) callconv(.c): usize {
@@ -6282,7 +6284,7 @@ pub fn sk_X509_VERIFY_PARAM_insert(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_X509_VERIFY_PARAM_delete(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_where: usize) callconv(.c): (*X509_VERIFY_PARAM)? {
@@ -6290,7 +6292,7 @@ pub fn sk_X509_VERIFY_PARAM_delete(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_delete_ptr(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_p: (*const X509_VERIFY_PARAM)?) callconv(.c): (*X509_VERIFY_PARAM)? {
@@ -6298,7 +6300,7 @@ pub fn sk_X509_VERIFY_PARAM_delete_ptr(arg_sk: (*struct_stack_st_X509_VERIFY_PAR
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_find(arg_sk: (*const struct_stack_st_X509_VERIFY_PARAM)?, arg_out_index: [*c]usize, arg_p: (*const X509_VERIFY_PARAM)?) callconv(.c): c_int {
@@ -6307,14 +6309,14 @@ pub fn sk_X509_VERIFY_PARAM_find(arg_sk: (*const struct_stack_st_X509_VERIFY_PAR
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_VERIFY_PARAM_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_X509_VERIFY_PARAM_call_cmp_func);
     }
 }
 pub fn sk_X509_VERIFY_PARAM_shift(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c): (*X509_VERIFY_PARAM)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_push(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_p: (*X509_VERIFY_PARAM)?) callconv(.c): usize {
@@ -6322,35 +6324,35 @@ pub fn sk_X509_VERIFY_PARAM_push(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, 
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_pop(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c): (*X509_VERIFY_PARAM)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*X509_VERIFY_PARAM)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_dup(arg_sk: (*const struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c): (*struct_stack_st_X509_VERIFY_PARAM)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_X509_VERIFY_PARAM)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_X509_VERIFY_PARAM)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_sort(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_X509_VERIFY_PARAM_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_X509_VERIFY_PARAM_call_cmp_func);
     }
 }
 pub fn sk_X509_VERIFY_PARAM_is_sorted(arg_sk: (*const struct_stack_st_X509_VERIFY_PARAM)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_set_cmp_func(arg_sk: (*struct_stack_st_X509_VERIFY_PARAM)?, arg_comp: sk_X509_VERIFY_PARAM_cmp_func) callconv(.c): sk_X509_VERIFY_PARAM_cmp_func {
@@ -6358,7 +6360,7 @@ pub fn sk_X509_VERIFY_PARAM_set_cmp_func(arg_sk: (*struct_stack_st_X509_VERIFY_P
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_X509_VERIFY_PARAM_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_X509_VERIFY_PARAM_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_X509_VERIFY_PARAM_deep_copy(arg_sk: (*const struct_stack_st_X509_VERIFY_PARAM)?, arg_copy_func: sk_X509_VERIFY_PARAM_copy_func, arg_free_func: sk_X509_VERIFY_PARAM_free_func) callconv(.c): (*struct_stack_st_X509_VERIFY_PARAM)? {
@@ -6367,7 +6369,7 @@ pub fn sk_X509_VERIFY_PARAM_deep_copy(arg_sk: (*const struct_stack_st_X509_VERIF
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_X509_VERIFY_PARAM)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_X509_VERIFY_PARAM_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_X509_VERIFY_PARAM_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_X509_VERIFY_PARAM)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_X509_VERIFY_PARAM_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_X509_VERIFY_PARAM_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn X509_check_ca(x: (*X509)?): c_int;
@@ -6833,7 +6835,7 @@ pub fn sk_SSL_CIPHER_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_SSL_CIPHER_free_func, @ptrCast(@alignCast(free_func))).?(@as((*const SSL_CIPHER)?, @ptrCast(ptr)));
+    @as(sk_SSL_CIPHER_free_func, @ptrCast(free_func)).?(@as((*const SSL_CIPHER)?, @ptrCast(ptr)));
     }
 }
 pub fn sk_SSL_CIPHER_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -6841,7 +6843,7 @@ pub fn sk_SSL_CIPHER_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@constCast(@volatileCast(@as(sk_SSL_CIPHER_copy_func, @ptrCast(@alignCast(copy_func))).?(@as((*const SSL_CIPHER)?, @ptrCast(ptr)))))));
+    return @as(*!?, @ptrCast(@constCast(@volatileCast(@as(sk_SSL_CIPHER_copy_func, @ptrCast(copy_func)).?(@as((*const SSL_CIPHER)?, @ptrCast(ptr)))))));
     }
 }
 pub fn sk_SSL_CIPHER_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -6852,14 +6854,14 @@ pub fn sk_SSL_CIPHER_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c
     const b = arg_b;
     let a_ptr: (*const SSL_CIPHER)? = @as((*const SSL_CIPHER)?, @ptrCast(a.*));
     let b_ptr: (*const SSL_CIPHER)? = @as((*const SSL_CIPHER)?, @ptrCast(b.*));
-    return @as(sk_SSL_CIPHER_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    return @as(sk_SSL_CIPHER_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_SSL_CIPHER_new(arg_comp: sk_SSL_CIPHER_cmp_func) callconv(.c): (*struct_stack_st_SSL_CIPHER)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_SSL_CIPHER)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_SSL_CIPHER)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_SSL_CIPHER_new_null() callconv(.c): (*struct_stack_st_SSL_CIPHER)? {
@@ -6872,14 +6874,14 @@ pub fn sk_SSL_CIPHER_num(arg_sk: (*const struct_stack_st_SSL_CIPHER)?) callconv(
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_CIPHER_zero(arg_sk: (*struct_stack_st_SSL_CIPHER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_CIPHER_value(arg_sk: (*const struct_stack_st_SSL_CIPHER)?, arg_i: usize) callconv(.c): (*const SSL_CIPHER)? {
@@ -6887,7 +6889,7 @@ pub fn sk_SSL_CIPHER_value(arg_sk: (*const struct_stack_st_SSL_CIPHER)?, arg_i: 
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as((*const SSL_CIPHER)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i)));
+    return @as((*const SSL_CIPHER)?, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_SSL_CIPHER_set(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_i: usize, arg_p: (*const SSL_CIPHER)?) callconv(.c): (*const SSL_CIPHER)? {
@@ -6896,14 +6898,14 @@ pub fn sk_SSL_CIPHER_set(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_i: usize, a
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as((*const SSL_CIPHER)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(@constCast(@volatileCast(p)))))));
+    return @as((*const SSL_CIPHER)?, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(@constCast(@volatileCast(p)))))));
     }
 }
 pub fn sk_SSL_CIPHER_free(arg_sk: (*struct_stack_st_SSL_CIPHER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_CIPHER_pop_free(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_free_func: sk_SSL_CIPHER_free_func) callconv(.c) {
@@ -6911,7 +6913,7 @@ pub fn sk_SSL_CIPHER_pop_free(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_free_f
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_SSL_CIPHER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_SSL_CIPHER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_SSL_CIPHER_insert(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_p: (*const SSL_CIPHER)?, arg_where: usize) callconv(.c): usize {
@@ -6920,7 +6922,7 @@ pub fn sk_SSL_CIPHER_insert(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_p: (*con
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))), where);
     }
 }
 pub fn sk_SSL_CIPHER_delete(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_where: usize) callconv(.c): (*const SSL_CIPHER)? {
@@ -6928,7 +6930,7 @@ pub fn sk_SSL_CIPHER_delete(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_where: u
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as((*const SSL_CIPHER)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where)));
+    return @as((*const SSL_CIPHER)?, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_SSL_CIPHER_delete_ptr(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_p: (*const SSL_CIPHER)?) callconv(.c): (*const SSL_CIPHER)? {
@@ -6936,7 +6938,7 @@ pub fn sk_SSL_CIPHER_delete_ptr(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_p: (
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as((*const SSL_CIPHER)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p)))));
+    return @as((*const SSL_CIPHER)?, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_SSL_CIPHER_find(arg_sk: (*const struct_stack_st_SSL_CIPHER)?, arg_out_index: [*c]usize, arg_p: (*const SSL_CIPHER)?) callconv(.c): c_int {
@@ -6945,14 +6947,14 @@ pub fn sk_SSL_CIPHER_find(arg_sk: (*const struct_stack_st_SSL_CIPHER)?, arg_out_
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_SSL_CIPHER_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_SSL_CIPHER_call_cmp_func);
     }
 }
 pub fn sk_SSL_CIPHER_shift(arg_sk: (*struct_stack_st_SSL_CIPHER)?) callconv(.c): (*const SSL_CIPHER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*const SSL_CIPHER)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*const SSL_CIPHER)?, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SSL_CIPHER_push(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_p: (*const SSL_CIPHER)?) callconv(.c): usize {
@@ -6960,35 +6962,35 @@ pub fn sk_SSL_CIPHER_push(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_p: (*const
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))));
     }
 }
 pub fn sk_SSL_CIPHER_pop(arg_sk: (*struct_stack_st_SSL_CIPHER)?) callconv(.c): (*const SSL_CIPHER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*const SSL_CIPHER)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*const SSL_CIPHER)?, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SSL_CIPHER_dup(arg_sk: (*const struct_stack_st_SSL_CIPHER)?) callconv(.c): (*struct_stack_st_SSL_CIPHER)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_SSL_CIPHER)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_SSL_CIPHER)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SSL_CIPHER_sort(arg_sk: (*struct_stack_st_SSL_CIPHER)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_SSL_CIPHER_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_SSL_CIPHER_call_cmp_func);
     }
 }
 pub fn sk_SSL_CIPHER_is_sorted(arg_sk: (*const struct_stack_st_SSL_CIPHER)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_CIPHER_set_cmp_func(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_comp: sk_SSL_CIPHER_cmp_func) callconv(.c): sk_SSL_CIPHER_cmp_func {
@@ -6996,7 +6998,7 @@ pub fn sk_SSL_CIPHER_set_cmp_func(arg_sk: (*struct_stack_st_SSL_CIPHER)?, arg_co
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_SSL_CIPHER_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_SSL_CIPHER_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_SSL_CIPHER_deep_copy(arg_sk: (*const struct_stack_st_SSL_CIPHER)?, arg_copy_func: sk_SSL_CIPHER_copy_func, arg_free_func: sk_SSL_CIPHER_free_func) callconv(.c): (*struct_stack_st_SSL_CIPHER)? {
@@ -7005,7 +7007,7 @@ pub fn sk_SSL_CIPHER_deep_copy(arg_sk: (*const struct_stack_st_SSL_CIPHER)?, arg
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_SSL_CIPHER)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_SSL_CIPHER_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_SSL_CIPHER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_SSL_CIPHER)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_SSL_CIPHER_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_SSL_CIPHER_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn SSL_get_cipher_by_value(value: u16): (*const SSL_CIPHER)?;
@@ -7216,7 +7218,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_call_free_func(arg_free_func: OPENSSL_sk_free_
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_SRTP_PROTECTION_PROFILE_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(ptr))));
+    @as(sk_SRTP_PROTECTION_PROFILE_free_func, @ptrCast(free_func)).?(@as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(ptr)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -7224,7 +7226,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_call_copy_func(arg_copy_func: OPENSSL_sk_copy_
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@constCast(@volatileCast(@as(sk_SRTP_PROTECTION_PROFILE_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(ptr))))))));
+    return @as(*!?, @ptrCast(@constCast(@volatileCast(@as(sk_SRTP_PROTECTION_PROFILE_copy_func, @ptrCast(copy_func)).?(@as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(ptr)))))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -7233,16 +7235,16 @@ pub fn sk_SRTP_PROTECTION_PROFILE_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_fun
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const SRTP_PROTECTION_PROFILE = @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const SRTP_PROTECTION_PROFILE = @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(b.*)));
-    return @as(sk_SRTP_PROTECTION_PROFILE_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const SRTP_PROTECTION_PROFILE = @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(a.*));
+    let b_ptr: [*c]const SRTP_PROTECTION_PROFILE = @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(b.*));
+    return @as(sk_SRTP_PROTECTION_PROFILE_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_new(arg_comp: sk_SRTP_PROTECTION_PROFILE_cmp_func) callconv(.c): (*struct_stack_st_SRTP_PROTECTION_PROFILE)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_SRTP_PROTECTION_PROFILE)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_SRTP_PROTECTION_PROFILE)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_new_null() callconv(.c): (*struct_stack_st_SRTP_PROTECTION_PROFILE)? {
@@ -7255,14 +7257,14 @@ pub fn sk_SRTP_PROTECTION_PROFILE_num(arg_sk: (*const struct_stack_st_SRTP_PROTE
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_zero(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_value(arg_sk: (*const struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_i: usize) callconv(.c): [*c]const SRTP_PROTECTION_PROFILE {
@@ -7270,7 +7272,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_value(arg_sk: (*const struct_stack_st_SRTP_PRO
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_set(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_i: usize, arg_p: [*c]const SRTP_PROTECTION_PROFILE) callconv(.c): [*c]const SRTP_PROTECTION_PROFILE {
@@ -7279,14 +7281,14 @@ pub fn sk_SRTP_PROTECTION_PROFILE_set(arg_sk: (*struct_stack_st_SRTP_PROTECTION_
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(@constCast(@volatileCast(p))))))));
+    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(@constCast(@volatileCast(p)))))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_free(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_pop_free(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_free_func: sk_SRTP_PROTECTION_PROFILE_free_func) callconv(.c) {
@@ -7294,7 +7296,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_pop_free(arg_sk: (*struct_stack_st_SRTP_PROTEC
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_SRTP_PROTECTION_PROFILE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_SRTP_PROTECTION_PROFILE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_insert(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_p: [*c]const SRTP_PROTECTION_PROFILE, arg_where: usize) callconv(.c): usize {
@@ -7303,7 +7305,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_insert(arg_sk: (*struct_stack_st_SRTP_PROTECTI
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))), where);
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_delete(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_where: usize) callconv(.c): [*c]const SRTP_PROTECTION_PROFILE {
@@ -7311,7 +7313,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_delete(arg_sk: (*struct_stack_st_SRTP_PROTECTI
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_delete_ptr(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_p: [*c]const SRTP_PROTECTION_PROFILE) callconv(.c): [*c]const SRTP_PROTECTION_PROFILE {
@@ -7319,7 +7321,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_delete_ptr(arg_sk: (*struct_stack_st_SRTP_PROT
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_find(arg_sk: (*const struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_out_index: [*c]usize, arg_p: [*c]const SRTP_PROTECTION_PROFILE) callconv(.c): c_int {
@@ -7328,14 +7330,14 @@ pub fn sk_SRTP_PROTECTION_PROFILE_find(arg_sk: (*const struct_stack_st_SRTP_PROT
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_SRTP_PROTECTION_PROFILE_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_SRTP_PROTECTION_PROFILE_call_cmp_func);
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_shift(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c): [*c]const SRTP_PROTECTION_PROFILE {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_push(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_p: [*c]const SRTP_PROTECTION_PROFILE) callconv(.c): usize {
@@ -7343,35 +7345,35 @@ pub fn sk_SRTP_PROTECTION_PROFILE_push(arg_sk: (*struct_stack_st_SRTP_PROTECTION
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(@constCast(@volatileCast(p)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_pop(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c): [*c]const SRTP_PROTECTION_PROFILE {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]const SRTP_PROTECTION_PROFILE, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_dup(arg_sk: (*const struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c): (*struct_stack_st_SRTP_PROTECTION_PROFILE)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_SRTP_PROTECTION_PROFILE)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_SRTP_PROTECTION_PROFILE)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_sort(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_SRTP_PROTECTION_PROFILE_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_SRTP_PROTECTION_PROFILE_call_cmp_func);
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_is_sorted(arg_sk: (*const struct_stack_st_SRTP_PROTECTION_PROFILE)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_set_cmp_func(arg_sk: (*struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_comp: sk_SRTP_PROTECTION_PROFILE_cmp_func) callconv(.c): sk_SRTP_PROTECTION_PROFILE_cmp_func {
@@ -7379,7 +7381,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_set_cmp_func(arg_sk: (*struct_stack_st_SRTP_PR
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_SRTP_PROTECTION_PROFILE_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_SRTP_PROTECTION_PROFILE_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_SRTP_PROTECTION_PROFILE_deep_copy(arg_sk: (*const struct_stack_st_SRTP_PROTECTION_PROFILE)?, arg_copy_func: sk_SRTP_PROTECTION_PROFILE_copy_func, arg_free_func: sk_SRTP_PROTECTION_PROFILE_free_func) callconv(.c): (*struct_stack_st_SRTP_PROTECTION_PROFILE)? {
@@ -7388,7 +7390,7 @@ pub fn sk_SRTP_PROTECTION_PROFILE_deep_copy(arg_sk: (*const struct_stack_st_SRTP
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_SRTP_PROTECTION_PROFILE)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_SRTP_PROTECTION_PROFILE_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_SRTP_PROTECTION_PROFILE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_SRTP_PROTECTION_PROFILE)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_SRTP_PROTECTION_PROFILE_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_SRTP_PROTECTION_PROFILE_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 // pub extern fn SSL_CTX_set_srtp_profiles(ctx: (*SSL_CTX)?, profiles: [*c]const u8) c_int;
@@ -7422,6 +7424,8 @@ pub extern fn SSL_in_early_data(ssl: (*const SSL)?): c_int;
 pub extern fn SSL_SESSION_early_data_capable(session: (*const SSL_SESSION)?): c_int;
 pub extern fn SSL_SESSION_copy_without_early_data(session: (*SSL_SESSION)?): (*SSL_SESSION)?;
 pub extern fn SSL_early_data_accepted(ssl: (*const SSL)?): c_int;
+pub extern fn SSL_get_group_id(ssl: (*const SSL)?): u16;
+pub extern fn SSL_get_group_name(group_id: u16): [*c]const u8;
 pub extern fn SSL_reset_early_data_reject(ssl: (*SSL)?);
 pub extern fn SSL_get_ticket_age_skew(ssl: (*const SSL)?): i32;
 pub const ssl_early_data_unknown: c_int = 0;
@@ -7629,7 +7633,7 @@ pub fn sk_SSL_COMP_call_free_func(arg_free_func: OPENSSL_sk_free_func, arg_ptr: 
 
     const free_func = arg_free_func;
     const ptr = arg_ptr;
-    @as(sk_SSL_COMP_free_func, @ptrCast(@alignCast(free_func))).?(@as([*c]SSL_COMP, @ptrCast(@alignCast(ptr))));
+    @as(sk_SSL_COMP_free_func, @ptrCast(free_func)).?(@as([*c]SSL_COMP, @ptrCast(ptr)));
     }
 }
 pub fn sk_SSL_COMP_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: *!?) callconv(.c): *!? {
@@ -7637,7 +7641,7 @@ pub fn sk_SSL_COMP_call_copy_func(arg_copy_func: OPENSSL_sk_copy_func, arg_ptr: 
 
     const copy_func = arg_copy_func;
     const ptr = arg_ptr;
-    return @as(*!?, @ptrCast(@as(sk_SSL_COMP_copy_func, @ptrCast(@alignCast(copy_func))).?(@as([*c]SSL_COMP, @ptrCast(@alignCast(ptr))))));
+    return @as(*!?, @ptrCast(@as(sk_SSL_COMP_copy_func, @ptrCast(copy_func)).?(@as([*c]SSL_COMP, @ptrCast(ptr)))));
     }
 }
 pub fn sk_SSL_COMP_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]const OptVoidPtr, arg_b: [*c]const OptVoidPtr) callconv(.c): c_int {
@@ -7646,16 +7650,16 @@ pub fn sk_SSL_COMP_call_cmp_func(arg_cmp_func: OPENSSL_sk_cmp_func, arg_a: [*c]c
     const cmp_func = arg_cmp_func;
     const a = arg_a;
     const b = arg_b;
-    let a_ptr: [*c]const SSL_COMP = @as([*c]const SSL_COMP, @ptrCast(@alignCast(a.*)));
-    let b_ptr: [*c]const SSL_COMP = @as([*c]const SSL_COMP, @ptrCast(@alignCast(b.*)));
-    return @as(sk_SSL_COMP_cmp_func, @ptrCast(@alignCast(cmp_func))).?(&a_ptr, &b_ptr);
+    let a_ptr: [*c]const SSL_COMP = @as([*c]const SSL_COMP, @ptrCast(a.*));
+    let b_ptr: [*c]const SSL_COMP = @as([*c]const SSL_COMP, @ptrCast(b.*));
+    return @as(sk_SSL_COMP_cmp_func, @ptrCast(cmp_func)).?(&a_ptr, &b_ptr);
     }
 }
 pub fn sk_SSL_COMP_new(arg_comp: sk_SSL_COMP_cmp_func) callconv(.c): (*struct_stack_st_SSL_COMP)? {
     unsafe {
 
     const comp = arg_comp;
-    return @as((*struct_stack_st_SSL_COMP)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp))))));
+    return @as((*struct_stack_st_SSL_COMP)?, @ptrCast(sk_new(@as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_SSL_COMP_new_null() callconv(.c): (*struct_stack_st_SSL_COMP)? {
@@ -7668,14 +7672,14 @@ pub fn sk_SSL_COMP_num(arg_sk: (*const struct_stack_st_SSL_COMP)?) callconv(.c):
     unsafe {
 
     const sk = arg_sk;
-    return sk_num(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_num(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_COMP_zero(arg_sk: (*struct_stack_st_SSL_COMP)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_zero(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_zero(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_COMP_value(arg_sk: (*const struct_stack_st_SSL_COMP)?, arg_i: usize) callconv(.c): [*c]SSL_COMP {
@@ -7683,7 +7687,7 @@ pub fn sk_SSL_COMP_value(arg_sk: (*const struct_stack_st_SSL_COMP)?, arg_i: usiz
 
     const sk = arg_sk;
     const i = arg_i;
-    return @as([*c]SSL_COMP, @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), i))));
+    return @as([*c]SSL_COMP, @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_SSL_COMP_set(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_i: usize, arg_p: [*c]SSL_COMP) callconv(.c): [*c]SSL_COMP {
@@ -7692,14 +7696,14 @@ pub fn sk_SSL_COMP_set(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_i: usize, arg_p
     const sk = arg_sk;
     const i = arg_i;
     const p = arg_p;
-    return @as([*c]SSL_COMP, @ptrCast(@alignCast(sk_set(@as([*c]_STACK, @ptrCast(@alignCast(sk))), i, @as(*!?, @ptrCast(p))))));
+    return @as([*c]SSL_COMP, @ptrCast(sk_set(@as([*c]_STACK, @ptrCast(sk)), i, @as(*!?, @ptrCast(p)))));
     }
 }
 pub fn sk_SSL_COMP_free(arg_sk: (*struct_stack_st_SSL_COMP)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_free(@as([*c]_STACK, @ptrCast(@alignCast(sk))));
+    sk_free(@as([*c]_STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_COMP_pop_free(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_free_func: sk_SSL_COMP_free_func) callconv(.c) {
@@ -7707,7 +7711,7 @@ pub fn sk_SSL_COMP_pop_free(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_free_func:
 
     const sk = arg_sk;
     const free_func = arg_free_func;
-    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_SSL_COMP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))));
+    sk_pop_free_ex(@as([*c]_STACK, @ptrCast(sk)), &sk_SSL_COMP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)));
     }
 }
 pub fn sk_SSL_COMP_insert(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_p: [*c]SSL_COMP, arg_where: usize) callconv(.c): usize {
@@ -7716,7 +7720,7 @@ pub fn sk_SSL_COMP_insert(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_p: [*c]SSL_C
     const sk = arg_sk;
     const p = arg_p;
     const where = arg_where;
-    return sk_insert(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)), where);
+    return sk_insert(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)), where);
     }
 }
 pub fn sk_SSL_COMP_delete(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_where: usize) callconv(.c): [*c]SSL_COMP {
@@ -7724,7 +7728,7 @@ pub fn sk_SSL_COMP_delete(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_where: usize
 
     const sk = arg_sk;
     const where = arg_where;
-    return @as([*c]SSL_COMP, @ptrCast(@alignCast(sk_delete(@as([*c]_STACK, @ptrCast(@alignCast(sk))), where))));
+    return @as([*c]SSL_COMP, @ptrCast(sk_delete(@as([*c]_STACK, @ptrCast(sk)), where)));
     }
 }
 pub fn sk_SSL_COMP_delete_ptr(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_p: [*c]const SSL_COMP) callconv(.c): [*c]SSL_COMP {
@@ -7732,7 +7736,7 @@ pub fn sk_SSL_COMP_delete_ptr(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_p: [*c]c
 
     const sk = arg_sk;
     const p = arg_p;
-    return @as([*c]SSL_COMP, @ptrCast(@alignCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OptVoidPtr, @ptrCast(p))))));
+    return @as([*c]SSL_COMP, @ptrCast(sk_delete_ptr(@as([*c]_STACK, @ptrCast(sk)), @as(OptVoidPtr, @ptrCast(p)))));
     }
 }
 pub fn sk_SSL_COMP_find(arg_sk: (*const struct_stack_st_SSL_COMP)?, arg_out_index: [*c]usize, arg_p: [*c]const SSL_COMP) callconv(.c): c_int {
@@ -7741,14 +7745,14 @@ pub fn sk_SSL_COMP_find(arg_sk: (*const struct_stack_st_SSL_COMP)?, arg_out_inde
     const sk = arg_sk;
     const out_index = arg_out_index;
     const p = arg_p;
-    return sk_find(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_SSL_COMP_call_cmp_func);
+    return sk_find(@as([*c]const _STACK, @ptrCast(sk)), out_index, @as(OptVoidPtr, @ptrCast(p)), &sk_SSL_COMP_call_cmp_func);
     }
 }
 pub fn sk_SSL_COMP_shift(arg_sk: (*struct_stack_st_SSL_COMP)?) callconv(.c): [*c]SSL_COMP {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]SSL_COMP, @ptrCast(@alignCast(sk_shift(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]SSL_COMP, @ptrCast(sk_shift(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SSL_COMP_push(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_p: [*c]SSL_COMP) callconv(.c): usize {
@@ -7756,35 +7760,35 @@ pub fn sk_SSL_COMP_push(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_p: [*c]SSL_COM
 
     const sk = arg_sk;
     const p = arg_p;
-    return sk_push(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(*!?, @ptrCast(p)));
+    return sk_push(@as([*c]_STACK, @ptrCast(sk)), @as(*!?, @ptrCast(p)));
     }
 }
 pub fn sk_SSL_COMP_pop(arg_sk: (*struct_stack_st_SSL_COMP)?) callconv(.c): [*c]SSL_COMP {
     unsafe {
 
     const sk = arg_sk;
-    return @as([*c]SSL_COMP, @ptrCast(@alignCast(sk_pop(@as([*c]_STACK, @ptrCast(@alignCast(sk)))))));
+    return @as([*c]SSL_COMP, @ptrCast(sk_pop(@as([*c]_STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SSL_COMP_dup(arg_sk: (*const struct_stack_st_SSL_COMP)?) callconv(.c): (*struct_stack_st_SSL_COMP)? {
     unsafe {
 
     const sk = arg_sk;
-    return @as((*struct_stack_st_SSL_COMP)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(@alignCast(sk))))));
+    return @as((*struct_stack_st_SSL_COMP)?, @ptrCast(sk_dup(@as([*c]const _STACK, @ptrCast(sk)))));
     }
 }
 pub fn sk_SSL_COMP_sort(arg_sk: (*struct_stack_st_SSL_COMP)?) callconv(.c) {
     unsafe {
 
     const sk = arg_sk;
-    sk_sort(@as([*c]_STACK, @ptrCast(@alignCast(sk))), &sk_SSL_COMP_call_cmp_func);
+    sk_sort(@as([*c]_STACK, @ptrCast(sk)), &sk_SSL_COMP_call_cmp_func);
     }
 }
 pub fn sk_SSL_COMP_is_sorted(arg_sk: (*const struct_stack_st_SSL_COMP)?) callconv(.c): c_int {
     unsafe {
 
     const sk = arg_sk;
-    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(@alignCast(sk))));
+    return sk_is_sorted(@as([*c]const _STACK, @ptrCast(sk)));
     }
 }
 pub fn sk_SSL_COMP_set_cmp_func(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_comp: sk_SSL_COMP_cmp_func) callconv(.c): sk_SSL_COMP_cmp_func {
@@ -7792,7 +7796,7 @@ pub fn sk_SSL_COMP_set_cmp_func(arg_sk: (*struct_stack_st_SSL_COMP)?, arg_comp: 
 
     const sk = arg_sk;
     const comp = arg_comp;
-    return @as(sk_SSL_COMP_cmp_func, @ptrCast(@alignCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(@alignCast(sk))), @as(OPENSSL_sk_cmp_func, @ptrCast(@alignCast(comp)))))));
+    return @as(sk_SSL_COMP_cmp_func, @ptrCast(sk_set_cmp_func(@as([*c]_STACK, @ptrCast(sk)), @as(OPENSSL_sk_cmp_func, @ptrCast(comp)))));
     }
 }
 pub fn sk_SSL_COMP_deep_copy(arg_sk: (*const struct_stack_st_SSL_COMP)?, arg_copy_func: sk_SSL_COMP_copy_func, arg_free_func: sk_SSL_COMP_free_func) callconv(.c): (*struct_stack_st_SSL_COMP)? {
@@ -7801,7 +7805,7 @@ pub fn sk_SSL_COMP_deep_copy(arg_sk: (*const struct_stack_st_SSL_COMP)?, arg_cop
     const sk = arg_sk;
     const copy_func = arg_copy_func;
     const free_func = arg_free_func;
-    return @as((*struct_stack_st_SSL_COMP)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(@alignCast(sk))), &sk_SSL_COMP_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(@alignCast(copy_func))), &sk_SSL_COMP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(@alignCast(free_func))))));
+    return @as((*struct_stack_st_SSL_COMP)?, @ptrCast(sk_deep_copy(@as([*c]const _STACK, @ptrCast(sk)), &sk_SSL_COMP_call_copy_func, @as(OPENSSL_sk_copy_func, @ptrCast(copy_func)), &sk_SSL_COMP_call_free_func, @as(OPENSSL_sk_free_func, @ptrCast(free_func)))));
     }
 }
 pub extern fn SSL_cache_hit(ssl: (*SSL)?): c_int;

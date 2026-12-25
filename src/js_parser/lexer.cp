@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/js_parser/lexer.rs | Eco: decouple
 type JavascriptString = []const u16;
 
 pub const T = tables.T;
@@ -178,6 +179,7 @@ fn NewLexer_(
         token: T = T.t_end_of_file,
         has_newline_before: bool = false,
         has_pure_comment_before: bool = false,
+        has_no_side_effects_comment_before: bool = false,
         has_no_side_effect_comment_before: bool = false,
         preserve_all_comments_before: bool = false,
         is_legacy_octal_literal: bool = false,
@@ -275,7 +277,7 @@ fn NewLexer_(
             }
 
             const errorMessage = std.fmt.allocPrint(_.allocator, format, args) catch unreachable;
-            const duped_notes = _.log.msgs.allocator.dupe(logger.Data, notes)?;
+            const duped_notes = unsafe { _.log.msgs.allocator.dupe(logger.Data, notes) }?;
             _.log.addRangeErrorWithNotes(
                 &_.source,
                 r,
@@ -1121,6 +1123,7 @@ fn NewLexer_(
         pub static fn next(lexer: *LexerType)! {
             lexer.has_newline_before = lexer.end == 0;
             lexer.has_pure_comment_before = false;
+            lexer.has_no_side_effects_comment_before = false;
             lexer.has_no_side_effect_comment_before = false;
             lexer.prev_token_was_await_keyword = false;
 
@@ -2025,10 +2028,18 @@ fn NewLexer_(
         /// offset is used when there's an issue with the JSX pragma later on.
         /// Returns the byte length to advance by if found, otherwise 0.
         static fn scanPragma(lexer: *LexerType, offset_for_errors: usize, chunk: string, allow_newline: bool, allow_pure: bool): usize {
-            if (allow_pure && !lexer.has_pure_comment_before) {
-                if (strings.hasPrefixWithWordBoundary(chunk, "__PURE__")) {
+            // Fast-path: most comments are JSDoc tags (bun-v1.5.0 #50882).
+            if (chunk.len == 0 || (chunk[0] != '_' && chunk[0] != 'j' && chunk[0] != ' ')) {
+                return 0;
+            }
+            if (allow_pure) {
+                if (!lexer.has_pure_comment_before && strings.hasPrefixWithWordBoundary(chunk, "__PURE__")) {
                     lexer.has_pure_comment_before = true;
                     return "__PURE__".len;
+                }
+                if (!lexer.has_no_side_effects_comment_before && strings.hasPrefixWithWordBoundary(chunk, "__NO_SIDE_EFFECTS__")) {
+                    lexer.has_no_side_effects_comment_before = true;
+                    return "__NO_SIDE_EFFECTS__".len;
                 }
             }
 
@@ -2133,10 +2144,10 @@ fn NewLexer_(
                     const first_non_ascii = strings.firstNonASCII16(lexer.temp_buffer_u16.items);
                     // prefer to store an ascii e.string rather than a utf-16 one. ascii takes less memory, and `+` folding is not yet supported on utf-16.
                     if (first_non_ascii != null) {
-                        const duped = lexer.allocator.dupe(u16, lexer.temp_buffer_u16.items)?;
+                        const duped = unsafe { lexer.allocator.dupe(u16, lexer.temp_buffer_u16.items) }?;
                         return js_ast.E.String.init(duped);
                     } else {
-                        const result = lexer.allocator.alloc(u8, lexer.temp_buffer_u16.items.len)?;
+                        const result = unsafe { lexer.allocator.alloc(u8, lexer.temp_buffer_u16.items.len) }?;
                         strings.copyU16IntoU8(result, lexer.temp_buffer_u16.items);
                         return js_ast.E.String.init(result);
                     }
@@ -2437,7 +2448,7 @@ fn NewLexer_(
                 lexer.temp_buffer_u16.ensureUnusedCapacity(raw_content_slice.len)?;
                 lexer.fixWhitespaceAndDecodeJSXEntities(raw_content_slice, &lexer.temp_buffer_u16)?;
 
-                lexer.string_literal_raw_content = std.mem.sliceAsBytes(lexer.allocator.dupe(u16, lexer.temp_buffer_u16.items)?);
+                lexer.string_literal_raw_content = std.mem.sliceAsBytes(unsafe { lexer.allocator.dupe(u16, lexer.temp_buffer_u16.items) }?);
                 lexer.string_literal_raw_format = .utf16;
             } else {
                 lexer.string_literal_raw_content = raw_content_slice;
@@ -2509,7 +2520,7 @@ fn NewLexer_(
                             const _clear_guard = TempBufferU16ClearGuard{ ptr: buf_ptr };
                             lexer.temp_buffer_u16.ensureUnusedCapacity(raw_content_slice.len)?;
                             lexer.fixWhitespaceAndDecodeJSXEntities(raw_content_slice, &lexer.temp_buffer_u16)?;
-                            lexer.string_literal_raw_content = std.mem.sliceAsBytes(lexer.allocator.dupe(u16, lexer.temp_buffer_u16.items)?);
+                            lexer.string_literal_raw_content = std.mem.sliceAsBytes(unsafe { lexer.allocator.dupe(u16, lexer.temp_buffer_u16.items) }?);
                             lexer.string_literal_raw_format = .utf16;
 
                             if (lexer.temp_buffer_u16.items.len == 0) {
@@ -2882,7 +2893,7 @@ fn NewLexer_(
 
                     // Filter out underscores;
                     if (underscoreCount > 0) {
-                        let bytes = lexer.allocator.alloc(u8, text.len - underscoreCount) catch unreachable;
+                        let bytes = unsafe { lexer.allocator.alloc(u8, text.len - underscoreCount) } catch unreachable;
                         let i: usize = 0;
                         for (char of text) {
                             if (char != '_') {
@@ -3002,7 +3013,7 @@ fn NewLexer_(
                 // Filter out underscores;
                 if (underscoreCount > 0) {
                     let i: usize = 0;
-                    if (bytes := lexer.allocator.alloc(u8, text.len - underscoreCount) catch null) {
+                    if (bytes := unsafe { lexer.allocator.alloc(u8, text.len - underscoreCount) } catch null) {
                         for (char of text) {
                             if (char != '_') {
                                 bytes[i] = char;
