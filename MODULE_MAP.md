@@ -3608,3 +3608,14 @@
 | `src/aot/modules/exports/tests.cp` | `src/aot/modules/exports/tests.rs` | 新增 | `decouple` | 1418 | 1260 | 0.889x |
 | `src/aot/ir/ssa/tests.cp` | `src/aot/ir/ssa/tests.rs` | 新增 | `decouple` | 1419 | 1693 | 1.193x |
 | `src/aot/builtins/resolve/tests/exposure.cp` | `src/aot/builtins/resolve/tests/exposure.rs` | 新增 | `decouple` | 1462 | 1754 | 1.200x |
+| `src/aot/load/test_runner_names.cp` | `src/aot/load/test_runner_names.rs` | 新增 | `decouple` | 1480 | 1251 | 0.845x |
+| `src/aot/modules/plan/tests.cp` | `src/aot/modules/plan/tests.rs` | 新增 | `decouple` | 1541 | 1562 | 1.014x |
+| `src/aot/load/host/tests.cp` | `src/aot/load/host/tests.rs` | 新增 | `decouple` | 1575 | 1821 | 1.156x |
+| `src/aot/known_helpers/tests.cp` | `src/aot/known_helpers/tests.rs` | 新增 | `decouple` | 1578 | 1842 | 1.167x |
+| `src/aot/modules/imports/tests.cp` | `src/aot/modules/imports/tests.rs` | 新增 | `decouple` | 1607 | 1908 | 1.187x |
+| `src/aot/test_runs/tests.cp` | `src/aot/test_runs/tests.rs` | 新增 | `decouple` | 1722 | 1411 | 0.819x |
+| `src/aot/lower/module/test_run_tests.cp` | `src/aot/lower/module/test_run_tests.rs` | 新增 | `decouple` | 1810 | 1444 | 0.798x |
+| `src/aot/compile/tests.cp` | `src/aot/compile/tests.rs` | 新增 | `decouple` | 1826 | 2136 | 1.170x |
+| `src/aot/modules/commonjs_exports/tests.cp` | `src/aot/modules/commonjs_exports/tests.rs` | 新增 | `decouple` | 2022 | 2200 | 1.088x |
+| `src/aot/report/causes/tests.cp` | `src/aot/report/causes/tests.rs` | 新增 | `decouple` | 2574 | 3057 | 1.188x |
+| `src/aot/load/contents/tests.cp` | `src/aot/load/contents/tests.rs` | 新增 | `decouple` | 2911 | 2415 | 0.830x |
