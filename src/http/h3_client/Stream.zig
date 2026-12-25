@@ -14,8 +14,8 @@ pub const Stream = @This();
 session: *ClientSession,
 client: ?*HTTPClient = null,
 qstream: ?*quic.Stream = null,
-decoded_headers: std.ArrayListUnmanaged(bun.picohttp.Header) = .{},
-body_buffer: std.ArrayListUnmanaged(u8) = .{},
+decoded_headers: std.array_list.Managed(bun.picohttp.Header) = std.array_list.Managed(bun.picohttp.Header).init(bun.default_allocator),
+body_buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 status_code: u16 = 0,
 pending_body: []const u8 = "",
 declared_content_length: ?usize = null,
@@ -29,8 +29,8 @@ peer_rejected: bool = false,
 pending_request_write: bool = false,
 
 pub fn deinit(self: *Stream) void {
-        _ = self.decoded_headers.deinit(bun.default_allocator);
-        _ = self.body_buffer.deinit(bun.default_allocator);
+        _ = self.decoded_headers.deinit();
+        _ = self.body_buffer.deinit();
         _ = bun.http.H3.live_streams.fetchSub(1, .monotonic);
         _ = bun.destroy(self);
 }

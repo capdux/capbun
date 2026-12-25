@@ -2588,6 +2588,8 @@
 - 完成 `md/{parser,line_analysis,links,blocks,inlines,ansi_renderer}`（`DEFAULT_BLOCK_BYTES_LIMIT`/`chargeRefDef` 资源耗尽防护，仅 `ansi_renderer` 即清零 50 处历史违例）及 `resolver/{data_url,dir_info,fs,fs/stat_hash}`（`encodeSvgAsDataURL`/`ByteOrderMark` 与清零 23 处 `raw_alloc`），10/10 全绿，累计 **862/862**（Phase 2 突破 101/683）！
 ## [2026-12-26] Phase 2 Batch 87（10 个 Layer 2 修改文件 `M`，**闭合 `resolver`（8/8）与 `http/h2_client`（5/5）**，累计 **872 文件**！）纪要
 - 完成 5,189 行 `resolver/resolver`（并发 symlink 锁保护、`bustDirCacheOfNewFile`、`rewrittenFileExtensions`）及 `node_fallbacks`/`package_json`/`tsconfig_json`（全部 `ArrayListUnmanaged`/`HashMapUnmanaged` 清零），同时闭合 `http/h2_client/*`（5 项：`ping_cap_armed`/`http1_required`/16KiB HPACK 校验）与 `http/h3_client/AltSvc`，10/10 全绿且 `ratio_ok=True`，累计 **872/872**（Phase 2 111/683）！
+## [2026-12-26] Phase 2 Batch 88（10 个 Layer 2 修改文件 `M`，**闭合 `http/h3_client`（7/7）** + 4 项 `http`，累计 **882 文件**！）纪要
+- 完成 `http/h3_client/*`（6 项收尾：IPv6 去方括号、`tls_props`/`closed_by_us`/`seen_status` 严格防护、全部容器切 `Managed`）与 `http/{ProxyTunnel,SendFile,Signals,ThreadSafeStreamBuffer}`（`live_tunnels`、`writeCopy`、`body_unread`/`holdForConsumer`、`StreamBufferGuard` RAII），10/10 全绿，累计 **882/882**（Phase 2 121/683）！
 
 
 

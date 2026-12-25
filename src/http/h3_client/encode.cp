@@ -1,4 +1,4 @@
-// src/http/h3_client/encode.cp
+// Source: bun-v1.5.0 src/http/h3_client/encode.rs | Eco: standalone
 // Request-side framing for the HTTP/3 client in CP language
 
 import bun from "bun";
@@ -8,8 +8,8 @@ import { ClientSession } from "./ClientSession.cp";
 import { Stream } from "./Stream.cp";
 import { HTTPClient } from "../http.cp";
 
-struct DeinitWithAllocGuard<T> { val: T, alloc: std.mem.Allocator, ~init() { _.val.deinit(_.alloc); } }
-struct FreeGuard<T> { slice: []T, alloc: std.mem.Allocator, ~init() { _.alloc.free(_.slice); } }
+struct DeinitGuard<T> { val: T, ~init() { _.val.deinit(); } }
+struct FreeGuard<T> { slice: []T, alloc: std.mem.Allocator, ~init() { unsafe { _.alloc.free(_.slice); } } }
 
 pub fn writeRequest(session: *ClientSession, stream: *Stream, qs: *quic.Stream): ! {
     if (client := stream.client) {
@@ -19,12 +19,12 @@ pub fn writeRequest(session: *ClientSession, stream: *Stream, qs: *quic.Stream):
 
         let sfa = std.heap.stackFallback(2048, bun.default_allocator);
         const alloc: std.mem.Allocator = sfa.get();
-        let headers_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(bun.uws.quic.Header)>{ val: {}, alloc: alloc };
-        headers_guard.val.ensureTotalCapacityPrecise(alloc, request.headers.len + 4)?;
+        let headers_guard = DeinitGuard<std.array_list.Managed(bun.uws.quic.Header)>{ val: std.array_list.Managed(bun.uws.quic.Header).init(alloc) };
+        headers_guard.val.ensureTotalCapacityPrecise(request.headers.len + 4)?;
 
         let name_bytes: usize = 0;
         for (h of request.headers) name_bytes += h.name.len;
-        const lower_guard = FreeGuard<u8>{ slice: alloc.alloc(u8, name_bytes)?, alloc: alloc };
+        const lower_guard = FreeGuard<u8>{ slice: unsafe { alloc.alloc(u8, name_bytes)? }, alloc: alloc };
         let lower_len: usize = 0;
 
         let authority: string = client.url.host;

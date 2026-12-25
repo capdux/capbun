@@ -1,4 +1,4 @@
-// src/http/h3_client/PendingConnect.cp
+// Source: bun-v1.5.0 src/http/h3_client/PendingConnect.rs | Eco: decouple
 // DNS-pending QUIC connect in CP language
 
 import bun from "bun";
@@ -68,7 +68,7 @@ export @root struct PendingConnect {
     }
 
     static fn failSession(session: *ClientSession, e: anyerror) {
-        session.closed = true;
+        session.markClosed();
         if (ctx := bun.http.H3.ClientContext.get()) {
             ctx.unregister(session);
         }

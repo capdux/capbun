@@ -72,7 +72,9 @@ pub fn FreeDefaultGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = bun.default_allocator.free(self.slice);
+                {
+                    _ = bun.default_allocator.free(self.slice);
+                }
         }
     };
 }
@@ -84,17 +86,36 @@ qsocket: ?*quic.Socket = null,
 hostname: [:0]const u8,
 port: u16,
 reject_unauthorized: bool,
+tls_props: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr = null,
 pool_id: u64 = 0,
 handshake_done: bool = false,
 closed: bool = false,
+closed_by_us: bool = false,
 registry_index: u32 = 4294967295,
-pending: std.ArrayListUnmanaged(*Stream) = .{},
+pending: std.array_list.Managed(*Stream) = std.array_list.Managed(*Stream).init(bun.default_allocator),
 
 pub fn deinit(self: *ClientSession) void {
         _ = bun.debugAssert((self.pending.items.len == 0));
-        _ = self.pending.deinit(bun.default_allocator);
-        _ = bun.default_allocator.free(self.hostname);
+        _ = self.pending.deinit();
+        {
+            _ = bun.default_allocator.free(self.hostname);
+        }
+        if ((self.tls_props != null)) {
+            _ = self.tls_props.?.deinit();
+        }
         _ = bun.destroy(self);
+}
+
+pub fn isClosed(self: ClientSession) bool {
+        return self.closed;
+}
+
+pub fn isClosedByUs(self: ClientSession) bool {
+        return self.closed_by_us;
+}
+
+pub fn markClosed(self: *ClientSession) void {
+        self.closed = true;
 }
 
 pub fn matches(self: ClientSession, hostname: []const u8, port: u16, reject_unauthorized: bool, pool_id: u64) bool {
@@ -108,6 +129,7 @@ pub fn closeIfIdle(self: *ClientSession, pool_id: u64) void {
         if (self.qsocket) |qs| {
             _ = &qs;
             self.closed = true;
+            self.closed_by_us = true;
             _ = qs.close();
         }
 }
@@ -135,7 +157,7 @@ pub fn enqueue(self: *ClientSession, client: *HTTPClient) void {
         _ = &stream;
         _ = bun.http.H3.live_streams.fetchAdd(1, .monotonic);
         client.h3 = stream;
-        _ = bun.handleOom(self.pending.append(bun.default_allocator, stream));
+        _ = bun.handleOom(self.pending.append(stream));
         _ = self.ref();
         if (self.handshake_done) {
             if (self.qsocket) |qs| {
@@ -243,7 +265,10 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
             self.closed = true;
         }
         const port = self.port;
-        const host = bun.handleOom(bun.default_allocator.dupe(u8, self.hostname));
+        const host = bun.handleOom((blk_u_1: {
+        break :blk_u_1 bun.default_allocator.dupe(u8, self.hostname);
+
+}));
         var _host_guard = FreeDefaultGuard(@TypeOf(host)){ .slice = host };
         _ = &_host_guard;
         var ___host_guard_moved = false; _ = &___host_guard_moved;

@@ -3403,6 +3403,9 @@
 ## [2026-12-26] Phase 2 Batch 87（10 个 Layer 2 修改文件 `M`，0.860x，**100% 闭合 `resolver`（8/8）与 `http/h2_client`（5/5）**，`--strict-raii` 10/10 全绿，累计 **872 文件**！）
 - 增量同步 `src/resolver/{node_fallbacks,package_json,tsconfig_json,resolver}.{cp,zig}`、`src/http/h2_client/{ClientSession,PendingConnect,Stream,dispatch,encode}.{cp,zig}` 与 `src/http/h3_client/AltSvc.{cp,zig}`（3 `standalone` + 7 `decouple`，RS 11,973 → CP 10,294）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 88（10 个 Layer 2 修改文件 `M`，0.846x，**100% 闭合 `http/h3_client`（7/7）** + `http` 核心 4 项，`--strict-raii` 全绿，累计 **882 文件**！）
+- 增量同步 `src/http/h3_client/{ClientContext,ClientSession,PendingConnect,Stream,callbacks,encode}.{cp,zig}` 与 `src/http/{ProxyTunnel,SendFile,Signals,ThreadSafeStreamBuffer}.{cp,zig}`（2 `standalone` + 8 `decouple`，RS 2,318 → CP 1,961）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

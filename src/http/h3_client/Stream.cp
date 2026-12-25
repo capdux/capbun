@@ -1,4 +1,4 @@
-// src/http/h3_client/Stream.cp
+// Source: bun-v1.5.0 src/http/h3_client/Stream.rs | Eco: decouple
 // One in-flight HTTP/3 request in CP language
 
 import bun from "bun";
@@ -15,8 +15,8 @@ export @root struct Stream {
     client: (*HTTPClient)? = null,
     qstream: (*quic.Stream)? = null,
 
-    decoded_headers: std.ArrayListUnmanaged(bun.picohttp.Header) = .{},
-    body_buffer: std.ArrayListUnmanaged(u8) = .{},
+    decoded_headers: std.array_list.Managed(bun.picohttp.Header) = std.array_list.Managed(bun.picohttp.Header).init(bun.default_allocator),
+    body_buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     status_code: u16 = 0,
 
     pending_body: string = "",
@@ -31,8 +31,8 @@ export @root struct Stream {
     pending_request_write: bool = false,
 
     fn deinit(*_) {
-        _.decoded_headers.deinit(bun.default_allocator);
-        _.body_buffer.deinit(bun.default_allocator);
+        _.decoded_headers.deinit();
+        _.body_buffer.deinit();
         * = bun.http.H3.live_streams.fetchSub(1, .monotonic);
         bun.destroy(_);
     }

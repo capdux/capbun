@@ -2077,7 +2077,10 @@
   - **主智能体**：收到并锁定全程不停机路线：① 保持 3 路满载并行完成剩余全部 Phase 2 修改文件（当前 101/683 已推送，4 个 `resolver` 已验收，34 个 `http`/`uws_sys` 在飞）；② 全部修改文件闭合后立即解冻并 1:1 迁移 `src/aot/` + `src/codegen/` 全部 502 个非测试 `.rs` 文件；③ AOT 本体完成后紧接着解冻并迁移 AOT 测试文件，全程按每 10 文件汇报+提交+推送推进，绝不中断。
 - **[2026-12-26 03:58] Phase 2 Batch 87（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/resolver/`（8/8）与 `src/http/h2_client/`（5/5）**，累计 **872 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/resolver/{node_fallbacks,package_json,tsconfig_json,resolver}.cp`（4）与 `src/http/h2_client/{ClientSession,PendingConnect,Stream,dispatch,encode}.cp`（5）+ `src/http/h3_client/AltSvc.cp`（1）共 10 个修改文件（3 `standalone` + 7 `decouple`），吸收 `resolver.cp` 5,189 行全部 1.5.0 并发 symlink 锁保护/`bustDirCacheOfNewFile`/`rewrittenFileExtensions`、`package_json`/`tsconfig_json` 通配符与去 `zig_unmanaged`、`h2_client` `ping_cap_armed`/`http1_required`/16KiB HPACK 预检与 `AltSvc.reportUnreachable`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `11,973 RS -> 10,294 CP (0.860x)`；累计 **872/872 文件**全绿（Phase 2 已推进 111/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `11,973 RS -> 10,294 CP (0.860x)`；累计 **872/872 文件**全绿（已推送 `84a39082466`）！
+- **[2026-12-26 04:01] Phase 2 Batch 88（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/http/h3_client/`（7/7）** + 4 个 `src/http/` 核心模块，累计 **882 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/http/h3_client/{ClientContext,ClientSession,PendingConnect,Stream,callbacks,encode}.cp`（6）与 `src/http/{ProxyTunnel,SendFile,Signals,ThreadSafeStreamBuffer}.cp`（4）共 10 个修改文件（2 `standalone` + 8 `decouple`），吸收 `h3_client` IPv6 去方括号/`tls_props`/`closed_by_us`/`seen_status` 防护、`ProxyTunnel` `live_tunnels` 与证书校验挂起期拦截、`SendFile` `writeCopy`/`atEndOfFile`、`Signals` `body_unread`/`holdForConsumer` 与 `StreamBufferGuard` RAII。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,318 RS -> 1,961 CP (0.846x)`；累计 **882/882 文件**全绿（Phase 2 已推进 121/683）！
 
 
 

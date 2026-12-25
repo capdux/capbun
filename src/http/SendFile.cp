@@ -1,9 +1,10 @@
-// src/http/SendFile.cp
+// Source: bun-v1.5.0 src/http/SendFile.rs | Eco: decouple
 // Streaming file upload handler for HTTP client
 
 import bun from "bun";
 
-import { HTTPContext } from "./HTTPContext.cp";
+const COPY_BUFFER_LEN: usize = 256 * 1024;
+@tls let copy_buffer: [COPY_BUFFER_LEN]u8 = undefined;
 
 export enum Status {
     done,
@@ -24,6 +25,52 @@ export @root @value struct SendFile {
         return url.isHTTP() && url.href.len > 0;
     }
 
+    /// Moves the cursor back to the first byte so a redirect or a retry can send the body again.
+    fn rewind(*_) {
+        _.offset -= _.content_size - _.remain;
+        _.remain = _.content_size;
+    }
+
+    /// The head promised `content_size` bytes, and the file can have become shorter since it was measured.
+    fn atEndOfFile(): Status {
+        if (_.remain == 0) {
+            return .done;
+        }
+        return { err: error.RequestBodyLengthMismatch };
+    }
+
+    /// `pread` + `send`, for a connection `sendfile(2)` can't write to (e.g. TLS/proxy).
+    fn writeCopy(*_, send_ctx: auto, send_fn: auto): Status {
+        let chunk: usize = 16 * 1024;
+        while (true) {
+            const want = @min(chunk, _.remain);
+            if (want == 0) {
+                return .done;
+            }
+            const signed_offset: i64 = @intCast(_.offset);
+            const read_n = switch (bun.sys.pread(_.fd, copy_buffer[0..want], signed_offset)) {
+                .result n => n,
+                .err e => return { err: bun.errnoToZigErr(e.getErrno()) },
+            };
+            if (read_n == 0) {
+                return _.atEndOfFile();
+            }
+            const wrote = send_fn(send_ctx, copy_buffer[0..read_n]) catch (e) {
+                return { err: e };
+            };
+            _.offset += wrote;
+            if (_.remain > wrote) {
+                _.remain -= wrote;
+            } else {
+                _.remain = 0;
+            }
+            if (wrote < read_n) {
+                return .again;
+            }
+            chunk = @min(chunk * 2, COPY_BUFFER_LEN);
+        }
+    }
+
     fn write(*_, socket: auto): Status {
         const adjusted_count_temporary = @min(@as(u64, _.remain), @as(u63, std.math.maxInt(u63)));
         const adjusted_count = adjusted_count_temporary as u63;
@@ -35,6 +82,9 @@ export @root @value struct SendFile {
             _.offset = signed_offset as u64;
 
             const errcode = bun.sys.getErrno(val);
+            if (errcode == .AGAIN) {
+                return .again;
+            }
             let diff: usize = 0;
             if (_.offset > begin) {
                 diff = _.offset - begin;
@@ -47,7 +97,7 @@ export @root @value struct SendFile {
 
             if (errcode != .SUCCESS || _.remain == 0 || val == 0) {
                 if (errcode == .SUCCESS) {
-                    return .done;
+                    return _.atEndOfFile();
                 }
                 return { err: bun.errnoToZigErr(errcode) };
             }
@@ -72,7 +122,7 @@ export @root @value struct SendFile {
             }
             if (errcode != .AGAIN || _.remain == 0 || sbytes == 0) {
                 if (errcode == .SUCCESS) {
-                    return .done;
+                    return _.atEndOfFile();
                 }
                 return { err: bun.errnoToZigErr(errcode) };
             }
@@ -96,7 +146,7 @@ export @root @value struct SendFile {
             }
             if (errcode != .AGAIN || _.remain == 0 || sbytes == 0) {
                 if (errcode == .SUCCESS) {
-                    return .done;
+                    return _.atEndOfFile();
                 }
                 return { err: bun.errnoToZigErr(errcode) };
             }

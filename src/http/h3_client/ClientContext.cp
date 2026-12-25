@@ -1,4 +1,4 @@
-// src/http/h3_client/ClientContext.cp
+// Source: bun-v1.5.0 src/http/h3_client/ClientContext.rs | Eco: decouple
 // Process-global lazily-initialised on the HTTP thread in CP language
 
 import bun from "bun";
@@ -30,7 +30,7 @@ pub fn getOrCreate(loop: *uws.Loop): (*ClientContext)? {
     const qctx = maybe_qctx.?;
 
     callbacks.register(qctx);
-    let ctx = bun.handleOom(bun.default_allocator.create(ClientContext));
+    let ctx = bun.handleOom(unsafe { bun.default_allocator.create(ClientContext) });
     ctx.* = ClientContext { qctx: qctx };
     instance = ctx;
     return ctx;
@@ -38,19 +38,23 @@ pub fn getOrCreate(loop: *uws.Loop): (*ClientContext)? {
 
 export @root struct ClientContext {
     qctx: *bun.uws.quic.Context,
-    sessions: std.ArrayListUnmanaged(*ClientSession) = {},
+    sessions: std.array_list.Managed(*ClientSession) = std.array_list.Managed(*ClientSession).init(bun.default_allocator),
 
     fn connect(*_, client: *bun.http.HTTPClient, hostname: string, port: u16): bool {
+        let host = hostname;
+        if (host.len >= 2 && host[0] == '[' && host[host.len - 1] == ']') {
+            host = host[1..host.len - 1];
+        }
         const reject = client.flags.reject_unauthorized;
         const pool_id = client.pool.id;
         for (s of _.sessions.items) {
-            if (s.matches(hostname, port, reject, pool_id) && s.hasHeadroom()) {
+            if (s.matches(host, port, reject, pool_id) && s.hasHeadroom()) {
                 s.enqueue(client);
                 return true;
             }
         }
 
-        const host_z = bun.handleOom(bun.default_allocator.dupeZ(u8, hostname));
+        const host_z = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, host) });
         let session = ClientSession.new({
             qsocket: null,
             hostname: host_z,
@@ -60,7 +64,7 @@ export @root struct ClientContext {
         });
         * = bun.http.H3.live_sessions.fetchAdd(1, .monotonic);
         session.registry_index = @intCast(_.sessions.items.len);
-        bun.handleOom(_.sessions.append(bun.default_allocator, session));
+        bun.handleOom(_.sessions.append(session));
         session.enqueue(client);
 
         switch (_.qctx.connect(host_z.ptr, port, host_z.ptr, reject, session)) {

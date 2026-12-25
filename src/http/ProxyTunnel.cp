@@ -1,4 +1,4 @@
-// src/http/ProxyTunnel.cp
+// Source: bun-v1.5.0 src/http/ProxyTunnel.rs | Eco: decouple
 // Fast HTTP Proxy Tunnel in CP language
 
 import bun from "bun";
@@ -8,6 +8,9 @@ pub const HTTPClient = bun.http.HTTPClient;
 pub type ProxyTunnelWrapper = SSLWrapper(*HTTPClient);
 pub const HTTPSocketTCP = bun.http.NewHTTPContext(false).HTTPSocket;
 pub const HTTPSocketSSL = bun.http.NewHTTPContext(true).HTTPSocket;
+
+/// For the leak test in proxy-stress-concurrent.test.ts, which reads it from the JS thread.
+pub let live_tunnels: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
 
 import { HTTPCertError } from "./HTTPCertError.cp";
 import { HTTPContext } from "./HTTPContext.cp";
@@ -33,7 +36,7 @@ pub struct FreeGuard<T> {
     val: T? = null,
     ~init() {
         if (v := _.val) {
-            bun.default_allocator.free(v);
+            unsafe { bun.default_allocator.free(v); }
         }
     }
 }
@@ -89,7 +92,7 @@ export @root @value struct ProxyTunnel {
                         bun.http.temp_hostname[_hostname.len] = 0;
                         hostname = bun.http.temp_hostname[0.._hostname.len:0];
                     } else {
-                        hostname = bun.handleOom(bun.default_allocator.dupeZ(u8, _hostname));
+                        hostname = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, _hostname) });
                         hostname_guard.val = hostname;
                     }
                 }
@@ -120,7 +123,7 @@ export @root @value struct ProxyTunnel {
                                     * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, &ip_buf);
                                 }
                             } else {
-                                const vh_z = bun.handleOom(bun.default_allocator.dupeZ(u8, verify_host));
+                                const vh_z = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, verify_host) });
                                 const _vh_guard = FreeGuard<[:0]const u8>{ val: vh_z };
                                 * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, vh_z.ptr, verify_host.len);
                             }
@@ -154,6 +157,13 @@ export @root @value struct ProxyTunnel {
         if (proxy := proxy_opt) {
             proxy.ref();
             const _proxy_guard = DerefGuard<ProxyTunnel>{ ptr: unsafe { proxy as *ProxyTunnel! } };
+
+            // While parked waiting for JS `checkServerIdentity` verdict, any decrypted data is unexpected.
+            if (client.flags.is_waiting_cert_verification) {
+                client.state.pending_response = null;
+                proxy.close(error.UnexpectedData);
+                return;
+            }
 
             switch (client.state.response_stage) {
                 .body => {
@@ -281,7 +291,13 @@ export @root @value struct ProxyTunnel {
                     .none => {},
                 }
             } else {
-                if (client.flags.did_have_handshaking_error && handshake_error.error_no != 0) {
+                let peer_sent_cert = false;
+                if (w := proxy.wrapper) {
+                    if (s := w.ssl) {
+                        peer_sent_cert = bun.BoringSSL.c.SSL_get_peer_cert_chain(s) != null;
+                    }
+                }
+                if ((client.flags.did_have_handshaking_error && handshake_error.error_no != 0 && peer_sent_cert) || handshake_error.error_no < 0) {
                     const cert_err = if (handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH || handshake_error.error_no == bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH)
                         error.ERR_TLS_CERT_ALTNAME_INVALID
                     else
@@ -440,6 +456,7 @@ export @root @value struct ProxyTunnel {
     }
 
     static fn start(client: *HTTPClient, comptime is_ssl: bool, socket: auto, ssl_options: auto, start_payload: string) {
+        * = live_tunnels.fetchAdd(1, .monotonic);
         let proxy_tunnel = bun.new(ProxyTunnel, {
             ref_count: RefCount.init(),
         });
@@ -548,10 +565,29 @@ export @root @value struct ProxyTunnel {
         _.deref();
     }
 
-    fn detachOwner(*_, client: *HTTPClient) {
-        _.socket = { none: {} };
+    fn canPool(): bool {
+        if (wrapper := _.wrapper) {
+            return !wrapper.isShutdown() && !wrapper.hasPendingData();
+        }
+        return false;
+    }
+
+    fn holdsRefusedCiphertext(): bool {
+        return _.write_buffer.isNotEmpty();
+    }
+
+    fn closesOverUnsentRequest(): bool {
+        return _.write_buffer.isNotEmpty();
+    }
+
+    fn recordVerification(*_, client: *HTTPClient) {
         _.did_have_handshaking_error = client.flags.did_have_handshaking_error;
         _.verification = _.verification.max(client.targetVerification());
+    }
+
+    fn detachOwner(*_, client: *HTTPClient) {
+        _.socket = { none: {} };
+        _.recordVerification(client);
     }
 
     fn adopt(*_, client: *HTTPClient, comptime is_ssl: bool, socket: auto) {
@@ -574,7 +610,8 @@ export @root @value struct ProxyTunnel {
         client.state.request_sent_len = 0;
     }
 
-    pub fn deinit(*_) {
+    fn deinit(*_) {
+        * = live_tunnels.fetchSub(1, .monotonic);
         _.socket = { none: {} };
         if (*wrapper := _.wrapper) {
             wrapper.deinit();

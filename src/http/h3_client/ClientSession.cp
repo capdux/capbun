@@ -1,4 +1,4 @@
-// src/http/h3_client/ClientSession.cp
+// Source: bun-v1.5.0 src/http/h3_client/ClientSession.rs | Eco: decouple
 // One QUIC connection to an origin in CP language
 
 import bun from "bun";
@@ -16,7 +16,7 @@ import * as encode from "./encode.cp";
 pub struct FreeDefaultGuard<T> {
     slice: T,
     ~init() {
-        bun.default_allocator.free(_.slice);
+        unsafe { bun.default_allocator.free(_.slice); }
     }
 }
 
@@ -36,17 +36,34 @@ export @root struct ClientSession {
     hostname: [:0]const u8,
     port: u16,
     reject_unauthorized: bool,
+    tls_props: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null,
     pool_id: u64 = 0,
     handshake_done: bool = false,
     closed: bool = false,
+    closed_by_us: bool = false,
     registry_index: u32 = 4294967295,
-    pending: std.ArrayListUnmanaged(*Stream) = {},
+    pending: std.array_list.Managed(*Stream) = std.array_list.Managed(*Stream).init(bun.default_allocator),
 
     fn deinit(*_) {
         bun.debugAssert(_.pending.items.len == 0);
-        _.pending.deinit(bun.default_allocator);
-        bun.default_allocator.free(_.hostname);
+        _.pending.deinit();
+        unsafe { bun.default_allocator.free(_.hostname); }
+        if (_.tls_props != null) {
+            _.tls_props.?.deinit();
+        }
         bun.destroy(_);
+    }
+
+    fn isClosed(): bool {
+        return _.closed;
+    }
+
+    fn isClosedByUs(): bool {
+        return _.closed_by_us;
+    }
+
+    fn markClosed(*_) {
+        _.closed = true;
     }
 
     fn matches(hostname: string, port: u16, reject_unauthorized: bool, pool_id: u64): bool {
@@ -60,6 +77,7 @@ export @root struct ClientSession {
         if (_.pool_id != pool_id || _.closed || _.pending.items.len > 0) return;
         if (qs := _.qsocket) {
             _.closed = true;
+            _.closed_by_us = true;
             qs.close();
         }
     }
@@ -82,7 +100,7 @@ export @root struct ClientSession {
         let stream = Stream.new({ session: _, client: client });
         * = bun.http.H3.live_streams.fetchAdd(1, .monotonic);
         client.h3 = stream;
-        bun.handleOom(_.pending.append(bun.default_allocator, stream));
+        bun.handleOom(_.pending.append(stream));
         _.ref();
 
         if (_.handshake_done) {
@@ -163,7 +181,7 @@ export @root struct ClientSession {
             _.closed = true;
         }
         const port = _.port;
-        const host = bun.handleOom(bun.default_allocator.dupe(u8, _.hostname));
+        const host = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, _.hostname) });
         const _host_guard = FreeDefaultGuard<@TypeOf(host)>{ slice: host };
         stream.abort();
         _.detachWith(stream, true);

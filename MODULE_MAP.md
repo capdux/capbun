@@ -2190,3 +2190,13 @@
 | `src/http/h2_client/dispatch.cp` | `src/http/h2_client/dispatch.rs` | 1.5.0-B87 | 修改 | 1.207x | decouple (去Bun桥接后可进生态) |
 | `src/http/h2_client/encode.cp` | `src/http/h2_client/encode.rs` | 1.5.0-B87 | 修改 | 0.698x | standalone (零JSC) |
 | `src/http/h3_client/AltSvc.cp` | `src/http/h3_client/AltSvc.rs` | 1.5.0-B87 | 修改 | 0.574x | standalone (零JSC) |
+| `src/http/h3_client/ClientContext.cp` | `src/http/h3_client/ClientContext.rs` | 1.5.0-B88 | 修改 | 0.570x | decouple (去Bun桥接后可进生态) |
+| `src/http/h3_client/ClientSession.cp` | `src/http/h3_client/ClientSession.rs` | 1.5.0-B88 | 修改 | 0.713x | decouple (去Bun桥接后可进生态) |
+| `src/http/h3_client/PendingConnect.cp` | `src/http/h3_client/PendingConnect.rs` | 1.5.0-B88 | 修改 | 0.735x | decouple (去Bun桥接后可进生态) |
+| `src/http/h3_client/Stream.cp` | `src/http/h3_client/Stream.rs` | 1.5.0-B88 | 修改 | 0.516x | decouple (去Bun桥接后可进生态) |
+| `src/http/h3_client/callbacks.cp` | `src/http/h3_client/callbacks.rs` | 1.5.0-B88 | 修改 | 0.586x | decouple (去Bun桥接后可进生态) |
+| `src/http/h3_client/encode.cp` | `src/http/h3_client/encode.rs` | 1.5.0-B88 | 修改 | 0.716x | standalone (零JSC) |
+| `src/http/ProxyTunnel.cp` | `src/http/ProxyTunnel.rs` | 1.5.0-B88 | 修改 | 1.178x | decouple (去Bun桥接后可进生态) |
+| `src/http/SendFile.cp` | `src/http/SendFile.rs` | 1.5.0-B88 | 修改 | 1.026x | decouple (去Bun桥接后可进生态) |
+| `src/http/Signals.cp` | `src/http/Signals.rs` | 1.5.0-B88 | 修改 | 0.833x | decouple (去Bun桥接后可进生态) |
+| `src/http/ThreadSafeStreamBuffer.cp` | `src/http/ThreadSafeStreamBuffer.rs` | 1.5.0-B88 | 修改 | 3.577x | standalone (零JSC) |
