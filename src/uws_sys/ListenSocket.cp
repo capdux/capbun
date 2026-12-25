@@ -1,3 +1,6 @@
+// Source: bun-v1.5.0 src/uws_sys/ListenSocket.rs | Eco: decouple
+// uSockets listen socket handle with RAII OwnedListenSocket wrapper
+
 import bun from "bun";
 import { SocketGroup } from "./SocketGroup.cp";
 import { us_socket_t } from "./us_socket_t.cp";
@@ -12,10 +15,36 @@ pub type OptOnServerNameCb = OnServerNameFn?;
     fn us_listen_socket_ext(ls: *ListenSocket): *!;
     fn us_listen_socket_get_fd(ls: *ListenSocket): i32;
     fn us_listen_socket_port(ls: *ListenSocket): i32;
+    fn us_listen_socket_set_shared(ls: *ListenSocket);
+    fn us_listen_socket_set_default_ssl_ctx(ls: *ListenSocket, ctx: *!);
     fn us_listen_socket_add_server_name(ls: *ListenSocket, hostname: cstr, ssl_ctx: *!, user: *!?): i32;
     fn us_listen_socket_remove_server_name(ls: *ListenSocket, hostname: cstr);
     fn us_listen_socket_find_server_name_userdata(ls: *ListenSocket, hostname: cstr): *!?;
     fn us_listen_socket_on_server_name(ls: *ListenSocket, cb: OptOnServerNameCb);
+}
+
+/// RAII handle owning a `ListenSocket`; closes it automatically on drop (`~init()`).
+export struct OwnedListenSocket {
+    ptr: (*ListenSocket!)? = null,
+
+    fn get(): (*ListenSocket!)? {
+        return _.ptr;
+    }
+
+    fn take(*_): (*ListenSocket!)? {
+        const p = _.ptr;
+        _.ptr = null;
+        return p;
+    }
+
+    ~init() {
+        if (p := _.ptr) {
+            _.ptr = null;
+            unsafe {
+                us_listen_socket_close(p);
+            }
+        }
+    }
 }
 
 export @opaque class ListenSocket {
@@ -25,6 +54,10 @@ export @opaque class ListenSocket {
 
     pub fn getLocalAddress(*_, buf: anytype): !string {
         return _.getSocket().localAddress(buf);
+    }
+
+    pub fn remoteAddress(*_, buf: anytype): string? {
+        return _.getSocket().remoteAddress(buf) catch null;
     }
 
     pub fn getLocalPort(*_): i32 {
@@ -53,6 +86,16 @@ export @opaque class ListenSocket {
 
     pub fn fd(*_): bun.FD {
         return bun.FD.fromNative(us_listen_socket_get_fd(_));
+    }
+
+    /// Call before another process gets a duplicate of this socket.
+    pub fn setShared(*_) {
+        us_listen_socket_set_shared(_);
+    }
+
+    /// Makes `ctx` the default `SSL_CTX` for sockets accepted from now on.
+    pub fn setDefaultSslCtx(*_, ctx: *!) {
+        us_listen_socket_set_default_ssl_ctx(_, ctx);
     }
 
     pub fn addServerName(*_, hostname: cstr, ssl_ctx: *!, user: *!?): bool {

@@ -1,9 +1,10 @@
+// Source: bun-v1.5.0 src/http/compress_body.rs | Eco: decouple
 //! Automatic request-body compression for `fetch({ compress })`.
 //!
 //! Runs on the HTTP thread inside `HTTPClient` write-time so it can reuse
-//! `LibdeflateState`'s 512 KiB scratch buffer and cached libdeflate handle.
-//! gzip/deflate go through libdeflate; brotli/zstd use their one-shot
-//! encoders. Only buffered bodies reach this.
+//! `LibdeflateState`'s 512 KiB scratch buffer and cached compressor.
+//! gzip/deflate go through one-shot libdeflate with zlib streaming fallback;
+//! brotli/zstd use their one-shot encoders. Only buffered bodies reach this.
 
 import bun from "bun";
 import * as HTTPThread from "./HTTPThread.cp";
@@ -14,7 +15,7 @@ pub enum CompressEncoding {
     br,
     zstd,
 
-    pub fn headerValue(): string {
+    fn headerValue(): string {
         return switch (_) {
             .gzip => "gzip",
             .deflate => "deflate",
@@ -29,8 +30,7 @@ pub struct CompressOption {
     level: i32? = null,
 }
 
-/// libdeflate's default level. Reused for the cached compressor so the common
-/// `compress: true` / `compress: "gzip"` path never allocates a fresh handle.
+/// The level of the cached compressor, so `compress: true` / `compress: "gzip"` reuses its memory.
 pub const DEFAULT_DEFLATE_LEVEL: i32 = 6;
 pub const DEFAULT_BROTLI_QUALITY: i32 = 6;
 pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
@@ -40,8 +40,24 @@ pub enum CompressOutput {
     /// Output is in `LibdeflateState.shared_buffer[0..len]`. Valid only until
     /// the next use of `shared_buffer` (i.e. the current synchronous callback).
     shared: usize,
-    /// Output is in the caller's `spill` ArrayList.
+    /// Output is in the caller's `spill` buffer.
     spilled,
+}
+
+struct TmpCompressorGuard {
+    ptr: (*bun.libdeflate.Compressor!)? = null,
+    ~init() {
+        if (p := _.ptr) {
+            unsafe { p.deinit(); }
+        }
+    }
+}
+
+struct ZStreamEndGuard {
+    strm: *bun.zlib.z_stream!,
+    ~init() {
+        unsafe { * = bun.zlib.deflateEnd(_.strm); }
+    }
 }
 
 /// One-shot body compression. HTTP-thread-only. Writes into
@@ -51,16 +67,15 @@ pub fn compressInto(
     state: *HTTPThread.LibdeflateState!,
     input: []const u8,
     opt: CompressOption,
-    spill: *std.ArrayListUnmanaged(u8),
+    spill: auto,
 ): CompressOutput! {
     spill.clearRetainingCapacity();
     switch (opt.encoding) {
         .gzip, .deflate => {
             const gzip = opt.encoding == .gzip;
-            // HTTP "deflate" is the zlib-wrapped DEFLATE stream (RFC 9110
-            // §8.4.1.2); libdeflate's `.deflate` is the raw stream.
+            // HTTP "deflate" is the zlib-wrapped DEFLATE stream (RFC 9110 §8.4.1.2).
             const enc: bun.libdeflate.Encoding = if (gzip) .gzip else .zlib;
-            if (n := compressLibdeflateFast(state, input, enc, opt.level)) {
+            if (n := deflateToSharedBuffer(state, input, enc, opt.level)) {
                 return .{ .shared = n };
             }
             compressZlibStreaming(input, gzip, opt.level, spill)?;
@@ -71,9 +86,9 @@ pub fn compressInto(
     }
 }
 
-/// libdeflate one-shot fast path into `state.shared_buffer`. Returns `null`
-/// when the worst-case bound exceeds the shared buffer.
-fn compressLibdeflateFast(
+/// One-shot fast path into `state.shared_buffer`. Returns `null` when the
+/// worst-case bound exceeds the shared buffer.
+fn deflateToSharedBuffer(
     state: *HTTPThread.LibdeflateState!,
     input: []const u8,
     enc: bun.libdeflate.Encoding,
@@ -84,18 +99,12 @@ fn compressLibdeflateFast(
         return null;
     }
 
-    let tmp: (*Compressor!)? = null;
-    defer {
-        if (t := tmp) {
-            t.deinit();
-        }
-    }
-
+    let tmp_guard = TmpCompressorGuard{};
     let compressor: *Compressor! = state.compressorMut();
     if (l := level_opt) {
         if (l != DEFAULT_DEFLATE_LEVEL) {
             const alloc_comp = Compressor.alloc(l) ?? bun.outOfMemory();
-            tmp = alloc_comp;
+            tmp_guard.ptr = alloc_comp;
             compressor = alloc_comp;
         }
     }
@@ -104,14 +113,13 @@ fn compressLibdeflateFast(
     return res.written;
 }
 
-/// Slow path for gzip/deflate when the libdeflate one-shot bound exceeds the
-/// shared buffer: streaming zlib `deflate(Z_FINISH)` into an ArrayList that
-/// grows in 64 KiB steps.
+/// Slow path for gzip/deflate when the one-shot bound exceeds the shared buffer:
+/// streaming zlib `deflate(Z_FINISH)` into `out` growing in 64 KiB steps.
 fn compressZlibStreaming(
     input: []const u8,
     gzip: bool,
     level_opt: i32?,
-    out: *std.ArrayListUnmanaged(u8),
+    out: auto,
 ): ! {
     let remaining = input;
     const first_n = @min(remaining.len, std.math.maxInt(u32));
@@ -124,7 +132,7 @@ fn compressZlibStreaming(
 
     // gzip wrapper: +16; HTTP "deflate" is the zlib-wrapped stream: plain 15.
     const window_bits: c_int = if (gzip) 15 + 16 else 15;
-    // libdeflate accepts 0..=12; zlib only 0..=9.
+    // one_shot accepts 0..=12; zlib only 0..=9.
     const raw_level = level_opt ?? DEFAULT_DEFLATE_LEVEL;
     const level: c_int = @intCast(@min(raw_level, 9));
 
@@ -141,7 +149,7 @@ fn compressZlibStreaming(
     if (init_rc != .Ok) {
         return error.CompressionFailed;
     }
-    defer * = bun.zlib.deflateEnd(&strm);
+    const _end_guard = ZStreamEndGuard{ strm: unsafe { &strm } };
 
     while (true) {
         if (strm.avail_in == 0 && remaining.len > 0) {
@@ -177,7 +185,7 @@ fn compressBrotli(
     state: *HTTPThread.LibdeflateState!,
     input: []const u8,
     level_opt: i32?,
-    spill: *std.ArrayListUnmanaged(u8),
+    spill: auto,
 ): CompressOutput! {
     const quality: c_int = @intCast(level_opt ?? DEFAULT_BROTLI_QUALITY);
     const bound = bun.brotli.c.BrotliEncoderMaxCompressedSize(input.len);
@@ -222,7 +230,7 @@ fn compressZstd(
     state: *HTTPThread.LibdeflateState!,
     input: []const u8,
     level_opt: i32?,
-    spill: *std.ArrayListUnmanaged(u8),
+    spill: auto,
 ): CompressOutput! {
     const bound = bun.zstd.compressBound(input.len);
     if (bun.c.ZSTD_isError(bound) != 0) {

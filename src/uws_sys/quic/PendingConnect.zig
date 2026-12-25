@@ -20,6 +20,38 @@ pub fn cancel(self: *PendingConnect) void {
     }
 };
 
+pub const OwnedPendingConnect = struct {
+    raw: ?*PendingConnect = null,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *OwnedPendingConnect) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.raw) |pc| {
+                _ = &pc;
+                self.raw = null;
+                _ = us_quic_pending_connect_cancel(pc);
+            }
+    }
+
+pub fn fromRaw(pc: *PendingConnect) OwnedPendingConnect {
+            return OwnedPendingConnect{ .raw = pc };
+    }
+
+pub fn addrinfo(self: *const OwnedPendingConnect) *anyopaque {
+            return us_quic_pending_connect_addrinfo(self.raw.?);
+    }
+
+pub fn resolved(self: *OwnedPendingConnect) ?*Socket {
+            if (self.raw) |pc| {
+                _ = &pc;
+                self.raw = null;
+                return us_quic_pending_connect_resolved(pc);
+            }
+            return null;
+    }
+};
+
 
 extern "c" fn us_quic_pending_connect_addrinfo(pc: *PendingConnect) callconv(.c) *anyopaque;
 

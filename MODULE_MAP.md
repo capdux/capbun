@@ -2210,3 +2210,13 @@
 | `src/http/HeaderValueIterator.cp` | `src/http/HeaderValueIterator.rs` | 1.5.0-B89 | 修改 | 1.442x | standalone (零JSC) |
 | `src/http/Headers.cp` | `src/http/Headers.rs` | 1.5.0-B89 | 修改 | 10.409x | decouple (去Bun桥接后可进生态) |
 | `src/http/InternalState.cp` | `src/http/InternalState.rs` | 1.5.0-B89 | 修改 | 0.904x | decouple (去Bun桥接后可进生态) |
+| `src/http/compress_body.cp` | `src/http/compress_body.rs` | 1.5.0-B90 | 修改 | 1.285x | decouple (去Bun桥接后可进生态) |
+| `src/http/session_cache.cp` | `src/http/session_cache.rs` | 1.5.0-B90 | 修改 | 1.176x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/App.cp` | `src/uws_sys/App.rs` | 1.5.0-B90 | 修改 | 0.854x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/BodyReaderMixin.cp` | `src/uws_sys/BodyReaderMixin.rs` | 1.5.0-B90 | 修改 | 1.153x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/ConnectingSocket.cp` | `src/uws_sys/ConnectingSocket.rs` | 1.5.0-B90 | 修改 | 1.080x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/InternalLoopData.cp` | `src/uws_sys/InternalLoopData.rs` | 1.5.0-B90 | 修改 | 0.923x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/ListenSocket.cp` | `src/uws_sys/ListenSocket.rs` | 1.5.0-B90 | 修改 | 2.000x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/Loop.cp` | `src/uws_sys/Loop.rs` | 1.5.0-B90 | 修改 | 0.924x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/quic/Context.cp` | `src/uws_sys/quic/Context.rs` | 1.5.0-B90 | 修改 | 0.762x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/quic/PendingConnect.cp` | `src/uws_sys/quic/PendingConnect.rs` | 1.5.0-B90 | 修改 | 1.441x | decouple (去Bun桥接后可进生态) |

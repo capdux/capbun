@@ -1,7 +1,8 @@
+// Source: bun-v1.5.0 src/http/session_cache.rs | Eco: decouple
 //! Client-side TLS session cache for `fetch()`.
 //!
-//! Keyed on the keep-alive pool tuple `(hostname, port, proxy_auth_hash)` and
-//! scoped to one `HTTPContext(true)` per interned `SSLConfig`. A sink is
+//! Keyed on the keep-alive pool tuple `(hostname, port, proxy_auth_hash, unix_socket_hash)`
+//! and scoped to one `HTTPContext(true)` per interned `SSLConfig`. A sink is
 //! installed before the handshake and armed only after `checkServerIdentity`
 //! passes, so an unverified handshake never inserts. HTTP-thread-only.
 
@@ -18,37 +19,67 @@ const MAX_KEEPALIVE_HOSTNAME: usize = 128;
 const SESSION_CACHE_CAPACITY: usize = 32;
 
 struct CacheEntry {
-    hostname: []u8,
-    port: u16,
-    proxy_auth_hash: u64,
-    unix_socket_hash: u64,
-    session: (*SSL_SESSION)?,
+    hostname_buf: [MAX_KEEPALIVE_HOSTNAME]u8 = undefined,
+    hostname_len: usize = 0,
+    port: u16 = 0,
+    proxy_auth_hash: u64 = 0,
+    unix_socket_hash: u64 = 0,
+    session: (*SSL_SESSION)? = null,
+
+    fn matches(
+        hostname: []const u8,
+        port: u16,
+        proxy_auth_hash: u64,
+        unix_socket_hash: u64,
+    ): bool {
+        if (_.port != port || _.proxy_auth_hash != proxy_auth_hash || _.unix_socket_hash != unix_socket_hash || _.hostname_len != hostname.len) {
+            return false;
+        }
+        return bun.strings.eqlLong(_.hostname_buf[0.._.hostname_len], hostname, true);
+    }
 
     fn deinit(*_) {
         if (s := _.session) {
             BoringSSL.SSL_SESSION_free(s);
             _.session = null;
         }
-        if (_.hostname.len > 0) {
-            bun.default_allocator.free(_.hostname);
-            _.hostname = "";
-        }
+        _.hostname_len = 0;
+    }
+
+    ~init() {
+        _.deinit();
     }
 }
 
 pub struct SessionCache {
-    entries: std.ArrayListUnmanaged(CacheEntry) = .{},
+    entries: [SESSION_CACHE_CAPACITY]CacheEntry = undefined,
+    len: usize = 0,
 
-    pub fn deinit(*_) {
-        for (*entry of _.entries.items) {
-            entry.deinit();
+    fn deinit(*_) {
+        let i: usize = 0;
+        while (i < _.len) : (i += 1) {
+            _.entries[i].deinit();
         }
-        _.entries.deinit(bun.default_allocator);
+        _.len = 0;
+    }
+
+    ~init() {
+        _.deinit();
+    }
+
+    fn removeAt(*_, idx: usize): CacheEntry {
+        const removed = _.entries[idx];
+        let i = idx;
+        while (i + 1 < _.len) : (i += 1) {
+            _.entries[i] = _.entries[i + 1];
+        }
+        _.len -= 1;
+        return removed;
     }
 
     /// Remove and return the matching session (+1 ref). TLS 1.3 tickets are
     /// single-use, so a hit consumes the entry.
-    pub fn take(
+    fn take(
         *_,
         hostname: []const u8,
         port: u16,
@@ -59,17 +90,11 @@ pub struct SessionCache {
             return null;
         }
         let idx: usize = 0;
-        while (idx < _.entries.items.len) : (idx += 1) {
-            const e = _.entries.items[idx];
-            if (e.port == port &&
-                e.proxy_auth_hash == proxy_auth_hash &&
-                e.unix_socket_hash == unix_socket_hash &&
-                bun.strings.eqlLong(e.hostname, hostname, true))
-            {
-                let removed = _.entries.orderedRemove(idx);
+        while (idx < _.len) : (idx += 1) {
+            if (_.entries[idx].matches(hostname, port, proxy_auth_hash, unix_socket_hash)) {
+                let removed = _.removeAt(idx);
                 const sess = removed.session;
                 removed.session = null;
-                removed.deinit();
                 return sess;
             }
         }
@@ -77,7 +102,7 @@ pub struct SessionCache {
     }
 
     /// Takes ownership of `session` (+1 ref).
-    pub fn insert(
+    fn insert(
         *_,
         hostname: []const u8,
         port: u16,
@@ -91,59 +116,54 @@ pub struct SessionCache {
         }
         let idx: usize = 0;
         let found = false;
-        while (idx < _.entries.items.len) : (idx += 1) {
-            const e = _.entries.items[idx];
-            if (e.port == port &&
-                e.proxy_auth_hash == proxy_auth_hash &&
-                e.unix_socket_hash == unix_socket_hash &&
-                bun.strings.eqlLong(e.hostname, hostname, true))
-            {
-                let removed = _.entries.orderedRemove(idx);
+        while (idx < _.len) : (idx += 1) {
+            if (_.entries[idx].matches(hostname, port, proxy_auth_hash, unix_socket_hash)) {
+                let removed = _.removeAt(idx);
                 removed.deinit();
                 found = true;
                 break;
             }
         }
-        if (!found && _.entries.items.len >= SESSION_CACHE_CAPACITY) {
-            let evicted = _.entries.orderedRemove(0);
+        if (!found && _.len >= SESSION_CACHE_CAPACITY) {
+            let evicted = _.removeAt(0);
             evicted.deinit();
         }
-        const host_copy = bun.default_allocator.dupe(u8, hostname) catch {
-            BoringSSL.SSL_SESSION_free(session);
-            return;
-        };
-        _.entries.append(bun.default_allocator, CacheEntry{
-            hostname: host_copy,
+        let entry = CacheEntry{
+            hostname_len: hostname.len,
             port: port,
             proxy_auth_hash: proxy_auth_hash,
             unix_socket_hash: unix_socket_hash,
             session: session,
-        }) catch {
-            bun.default_allocator.free(host_copy);
-            BoringSSL.SSL_SESSION_free(session);
         };
+        @memcpy(entry.hostname_buf[0..hostname.len], hostname);
+        _.entries[_.len] = entry;
+        _.len += 1;
     }
 }
 
 pub struct SessionSink {
     ctx: *HTTPContextMod.NewHTTPContext(true)!,
-    hostname: []u8,
+    hostname_buf: [MAX_KEEPALIVE_HOSTNAME]u8 = undefined,
+    hostname_len: usize = 0,
     port: u16,
     proxy_auth_hash: u64,
     unix_socket_hash: u64,
     armed: bool = false,
     pending: (*SSL_SESSION)? = null,
 
+    fn hostnameSlice(): []const u8 {
+        return _.hostname_buf[0.._.hostname_len];
+    }
+
     fn deinit(*_) {
         if (p := _.pending) {
             BoringSSL.SSL_SESSION_free(p);
             _.pending = null;
         }
-        if (_.hostname.len > 0) {
-            bun.default_allocator.free(_.hostname);
-            _.hostname = "";
+        _.hostname_len = 0;
+        unsafe {
+            bun.default_allocator.destroy(_);
         }
-        bun.default_allocator.destroy(_);
     }
 }
 
@@ -168,7 +188,7 @@ fn sinkOnNewSession(owner: *!?, session_opt: (*SSL_SESSION)?) callconv(.c) {
     let sink: *SessionSink! = unsafe { @ptrCast(@alignCast(owner_ptr)) };
     if (sink.armed) {
         sink.ctx.session_cache.insert(
-            sink.hostname,
+            sink.hostnameSlice(),
             sink.port,
             sink.proxy_auth_hash,
             sink.unix_socket_hash,
@@ -204,24 +224,24 @@ pub fn install(
     proxy_auth_hash: u64,
     unix_socket_hash: u64,
 ) {
+    if (hostname.len > MAX_KEEPALIVE_HOSTNAME) {
+        return;
+    }
     if (session := ctx.session_cache.take(hostname, port, proxy_auth_hash, unix_socket_hash)) {
         * = BoringSSL.SSL_set_session(ssl, session);
         BoringSSL.SSL_SESSION_free(session);
     }
-    const host_copy = bun.default_allocator.dupe(u8, hostname) catch return;
-    const sink = bun.default_allocator.create(SessionSink) catch {
-        bun.default_allocator.free(host_copy);
-        return;
-    };
+    const sink = unsafe { bun.default_allocator.create(SessionSink) } catch return;
     sink.* = SessionSink{
         ctx: ctx,
-        hostname: host_copy,
+        hostname_len: hostname.len,
         port: port,
         proxy_auth_hash: proxy_auth_hash,
         unix_socket_hash: unix_socket_hash,
         armed: false,
         pending: null,
     };
+    @memcpy(sink.hostname_buf[0..hostname.len], hostname);
     us_ssl_set_session_sink(ssl, sink, sinkOnNewSession, sinkOnFree);
 }
 
@@ -237,7 +257,7 @@ pub fn arm(ssl_opt: (*SSL!)?) {
     if (session := sink.pending) {
         sink.pending = null;
         sink.ctx.session_cache.insert(
-            sink.hostname,
+            sink.hostnameSlice(),
             sink.port,
             sink.proxy_auth_hash,
             sink.unix_socket_hash,

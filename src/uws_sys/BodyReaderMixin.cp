@@ -1,5 +1,11 @@
+// Source: bun-v1.5.0 src/uws_sys/BodyReaderMixin.rs | Eco: decouple
+// Reads an entire HTTP request body into memory and invokes a callback
+
 import bun from "bun";
 const uws = bun.uws;
+
+/// Maximum buffered request body size (128 MiB), matching Bun 1.5.0 BodyReaderMixin.
+pub const MAX_BODY_SIZE: usize = 1024 * 1024 * 128;
 
 pub struct DeinitGuard<T> {
     val: T,
@@ -40,9 +46,14 @@ pub fn BodyReaderMixin(comptime Wrap: type, comptime field: []const u8, comptime
         fn onData(*_, resp: uws.AnyResponse, chunk: []const u8, last: bool)! {
             const ctx = _;
             if (last) {
+                resp.clearOnData();
+            }
+            if (chunk.len > MAX_BODY_SIZE || ctx.body.items.len > MAX_BODY_SIZE - chunk.len) {
+                return error.RequestBodyTooLarge;
+            }
+            if (last) {
                 let body_guard = DeinitGuard<@TypeOf(ctx.body)>{ val: ctx.body };
                 ctx.body = std.array_list.Managed(u8).init(ctx.body.allocator);
-                resp.clearOnData();
                 if (body_guard.val.items.len > 0) {
                     body_guard.val.appendSlice(chunk)?;
                     onBody(@fieldParentPtr(field, ctx), body_guard.val.items, resp)?;
@@ -64,7 +75,7 @@ pub fn BodyReaderMixin(comptime Wrap: type, comptime field: []const u8, comptime
             r.clearOnWritable();
 
             r.writeStatus(status);
-            r.endWithoutBody(false);
+            r.endWithoutBody(true);
 
             onError(@fieldParentPtr(field, ctx));
         }

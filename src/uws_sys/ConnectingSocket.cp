@@ -1,3 +1,6 @@
+// Source: bun-v1.5.0 src/uws_sys/ConnectingSocket.rs | Eco: decouple
+// `us_connecting_socket_t` — a connect in flight (DNS / non-blocking connect / happy-eyeballs)
+
 import { SocketGroup } from "./SocketGroup.cp";
 import { SocketKind } from "./SocketKind.cp";
 import { Loop } from "./Loop.cp";
@@ -24,6 +27,7 @@ export @opaque class ConnectingSocket {
         us_connecting_socket_close(_);
     }
 
+    /// Returns the owning `SocketGroup` (shared by every socket it owns).
     pub fn group(*_): *SocketGroup {
         return us_connecting_socket_group(_);
     }
@@ -46,10 +50,17 @@ export @opaque class ConnectingSocket {
         }
     }
 
+    pub fn extPtr(*_, comptime T: type): *T! {
+        unsafe {
+            return us_connecting_socket_ext(_) as *T!;
+        }
+    }
+
     pub fn getError(*_): i32 {
         return us_connecting_socket_get_error(_);
     }
 
+    /// Raw `getaddrinfo(3)` return code when name lookup failed; 0 for a connect failure past DNS.
     pub fn getDnsError(*_): i32 {
         return us_connecting_socket_get_dns_error(_);
     }

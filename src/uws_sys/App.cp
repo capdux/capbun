@@ -1,5 +1,5 @@
-// src/uws_sys/App.cp
-// Zig bindings for µWebSockets App class in CP language
+// Source: bun-v1.5.0 src/uws_sys/App.rs | Eco: decouple
+// CP bindings for µWebSockets App class
 
 import bun from "bun";
 import * as ListenSocketMod from "./ListenSocket.cp";
@@ -14,8 +14,16 @@ pub struct FreeCStrGuard {
     slice: [:0]const u8,
 
     ~init() {
-        bun.default_allocator.free(_.slice);
+        unsafe {
+            bun.default_allocator.free(_.slice);
+        }
     }
+}
+
+/// The two out-params of a listen or UDP bind that returned null.
+pub struct ListenError {
+    err_code: i32 = 0,
+    dns_error: i32 = 0,
 }
 
 const UwsListenSocket = ListenSocketMod.ListenSocket;
@@ -72,7 +80,9 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
     fn uws_app_run(ssl: i32, app: *uws_app_t);
     fn uws_app_domain(ssl: i32, app: *uws_app_t, domain_str: [*:0]const u8);
     fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, strict_method: bool, lenient_headers: bool, lenient_te: bool);
+    fn uws_app_set_idle_timeout(ssl: i32, app: *uws_app_t, seconds: u8);
     fn uws_app_set_max_http_header_size(ssl: i32, app: *uws_app_t, max_sz: u64);
+    fn uws_app_set_max_request_body_size(ssl: i32, app: *uws_app_t, max_sz: u64);
     fn uws_app_set_max_headers_count(ssl: i32, app: *uws_app_t, max_count: u64);
     fn uws_app_listen(ssl: i32, app: *uws_app_t, host: [*:0]const u8?, port: i32, options: i32, handler: ListenHandler, user_data: *!?);
     fn uws_app_listen_with_config(ssl: i32, app: *uws_app_t, host: [*:0]const u8?, port: u16, options: i32, handler: ListenConfigHandler, user_data: *!?);
@@ -178,6 +188,10 @@ pub fn NewApp(comptime ssl: bool): type {
             uws_app_close(ssl_flag, bun.cast(*uws_app_s, _));
         }
 
+        fn closeAsThreadEnds(*_) {
+            uws_app_close(ssl_flag, bun.cast(*uws_app_s, _));
+        }
+
         fn closeIdleConnections(*_, close_when_idle: bool): u32 {
             return uws_app_close_idle(ssl_flag, bun.cast(*uws_app_s, _), close_when_idle);
         }
@@ -198,8 +212,16 @@ pub fn NewApp(comptime ssl: bool): type {
             uws_app_set_flags(ssl_flag, bun.cast(*uws_app_t, _), require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
         }
 
+        fn setIdleTimeout(*_, seconds: u8) {
+            uws_app_set_idle_timeout(ssl_flag, bun.cast(*uws_app_t, _), seconds);
+        }
+
         fn setMaxHTTPHeaderSize(*_, max_header_size: u64) {
             uws_app_set_max_http_header_size(ssl_flag, bun.cast(*uws_app_t, _), max_header_size);
+        }
+
+        fn setMaxRequestBodySize(*_, max_request_body_size: u64) {
+            uws_app_set_max_request_body_size(ssl_flag, bun.cast(*uws_app_t, _), max_request_body_size);
         }
 
         fn setMaxHeadersCount(*_, max_headers_count: u64) {
@@ -395,7 +417,7 @@ pub fn NewApp(comptime ssl: bool): type {
             domain_name: string,
             flags: i32,
         ) {
-            const domainZ: [:0]const u8 = bun.handleOom(bun.default_allocator.dupeZ(u8, domain_name));
+            const domainZ: [:0]const u8 = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, domain_name) });
             let domain_guard = FreeCStrGuard{ slice: domainZ };
             uws_app_listen_domain_with_options(
                 ssl_flag,

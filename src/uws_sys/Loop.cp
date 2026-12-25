@@ -1,8 +1,11 @@
-// src/uws_sys/Loop.cp
+// Source: bun-v1.5.0 src/uws_sys/Loop.rs | Eco: decouple
 // CP port of Loop (PosixLoop and WindowsLoop)
 
 import bun from "bun";
 import { InternalLoopData } from "./InternalLoopData.cp";
+
+/// A `now_ns` sentinel when the caller has no CLOCK_MONOTONIC reading to share.
+pub const NOW_NS_UNKNOWN: u64 = 0;
 
 pub type LoopVoidCbFn = @c fn (*Loop);
 pub type OptLoopVoidCb = LoopVoidCbFn?;
@@ -30,13 +33,22 @@ pub type OptLoopVoidCb = LoopVoidCbFn?;
     fn uws_loop_removePreHandler(loop: *Loop, ctx: *!, cb: @c fn (*!, *Loop));
     fn us_loop_run_bun_tick(loop: (*Loop)?, timeout_ms: (*const bun.timespec)?);
     fn us_internal_free_closed_sockets(loop: *Loop);
+    fn us_internal_timer_sweep(loop: *Loop);
     fn us_loop_close_all_groups(loop: *Loop): i32;
+    fn us_loop_listens_on(loop: *Loop, listen_fd: i32): i32;
     fn uws_get_loop(): *Loop;
+    fn uws_try_get_loop(): (*Loop)?;
     fn uws_get_loop_with_native(native: *!): *WindowsLoop;
     fn uws_loop_defer(loop: *Loop, ctx: *!, cb: @c fn (*!));
     fn uws_res_clear_corked_socket(loop: *Loop);
     fn uws_loop_date_header_timer_update(loop: *Loop);
     fn uws_loop_flush(loop: *Loop);
+    fn bun_free_loop_at_thread_exit();
+}
+
+/// Frees this thread's uws loop. Call after everything registered on it is gone.
+pub fn freeThreadLoop() {
+    bun_free_loop_at_thread_exit();
 }
 
 export struct LoopHandler {
@@ -87,6 +99,29 @@ export @c struct PosixLoop {
         return _.internal_loop_data.iteration_nr;
     }
 
+    /// The epoll / kqueue descriptor.
+    fn fdValue(): i32 {
+        return _.fd;
+    }
+
+    /// Copy out the ready-poll event at `current_ready_poll`.
+    fn currentReadyEvent(): PosixEventType {
+        const idx: usize = @intCast(_.current_ready_poll);
+        return _.ready_polls[idx];
+    }
+
+    fn pollCount(): i32 {
+        return _.num_polls;
+    }
+
+    fn activeCount(): u32 {
+        return _.active;
+    }
+
+    fn hasQuic(): bool {
+        return _.internal_loop_data.hasQuic();
+    }
+
     fn inc(*_) {
         _.num_polls += 1;
     }
@@ -133,6 +168,10 @@ export @c struct PosixLoop {
 
     static fn get(): *Loop {
         return uws_get_loop();
+    }
+
+    static fn tryGet(): (*Loop)? {
+        return uws_try_get_loop();
     }
 
     fn drainQuicIfNecessary(*_) {
@@ -184,6 +223,16 @@ export @c struct PosixLoop {
 
     fn closeAllGroups(*_): bool {
         return us_loop_close_all_groups(_ as *Loop) != 0;
+    }
+
+    /// Whether `listen_fd` is the descriptor of a listen socket of this loop.
+    fn listensOn(*_, listen_fd: i32): bool {
+        return us_loop_listens_on(_ as *Loop, listen_fd) != 0;
+    }
+
+    /// One pass of the socket timeout sweep. Must not run recursively.
+    fn timerSweep(*_) {
+        us_internal_timer_sweep(_ as *Loop);
     }
 
     fn nextTick(*_, comptime UserType: type, user_data: UserType, comptime deferCallback: auto) {
@@ -242,6 +291,14 @@ export @c struct WindowsLoop {
 
     fn iterationNumber(): u64 {
         return _.internal_loop_data.iteration_nr;
+    }
+
+    fn hasQuic(): bool {
+        return _.internal_loop_data.hasQuic();
+    }
+
+    fn timerSweep(*_) {
+        us_internal_timer_sweep(_ as *Loop);
     }
 
     fn addActive(*_, val: u32) {
