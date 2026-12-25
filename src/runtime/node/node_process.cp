@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_process.rs | Eco: bun-only
 //! Process information and control APIs (`globalThis.process` / `node:process`)
 comptime {
     @export(&getTitle, { name: "Bun__Process__getTitle" });
@@ -37,7 +38,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: ([]T)? = null,
     ~init() {
-        if (s := _.slice) _.alloc.free(s);
+        if (s := _.slice) unsafe { _.alloc.free(s); }
     }
 }
 
@@ -67,7 +68,7 @@ struct MutexGuard {
         return;
     };
 
-    if (slice := bun.cli.Bun__Node__ProcessTitle) bun.default_allocator.free(slice);
+    if (slice := bun.cli.Bun__Node__ProcessTitle) unsafe { bun.default_allocator.free(slice); }
     bun.cli.Bun__Node__ProcessTitle = new_title;
 }
 
@@ -208,29 +209,31 @@ fn createExecArgv(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         args_count = worker.argv.len;
     }
 
-    const args = allocator.alloc(
-        bun.String,
-        // argv omits "bun" because it could be "bun run" or "bun" and it's kind of ambiguous
-        // argv also omits the script name
-        args_count + 2,
-    ) catch e => bun.handleOom(e);
+    let args = unsafe {
+        allocator.alloc(
+            bun.String,
+            // argv omits "bun" because it could be "bun run" or "bun" and it's kind of ambiguous
+            // argv also omits the script name
+            args_count + 2,
+        )
+    } catch e => bun.handleOom(e);
     const _args_guard = FreeGuard<bun.String>{ alloc: allocator, slice: args };
 
-    let args_list: std.ArrayListUnmanaged(bun.String) = .initBuffer(args);
+    let args_len: usize = 0;
 
     if (vm.standalone_module_graph != null) {
         // Don't break user's code because they did process.argv.slice(2)
         // Even if they didn't type "bun", we still want to add it as argv[0]
-        args_list.appendAssumeCapacity(
-            bun.String.static("bun"),
-        );
+        args[args_len] = bun.String.static("bun");
+        args_len += 1;
     } else {
         const exe_path = bun.selfExePath() catch null;
         let argv0_str = bun.String.static("bun");
         if (str := exe_path) {
             argv0_str = bun.String.borrowUTF8(str);
         }
-        args_list.appendAssumeCapacity(argv0_str);
+        args[args_len] = argv0_str;
+        args_len += 1;
     }
 
     if (vm.main.len > 0 &&
@@ -238,25 +241,28 @@ fn createExecArgv(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         !strings.endsWithComptime(vm.main, bun.pathLiteral("/[stdin]")))
     {
         if (vm.worker != null && vm.worker.?.eval_mode) {
-            args_list.appendAssumeCapacity(bun.String.static("[worker eval]"));
+            args[args_len] = bun.String.static("[worker eval]");
         } else {
-            args_list.appendAssumeCapacity(bun.String.borrowUTF8(vm.main));
+            args[args_len] = bun.String.borrowUTF8(vm.main);
         }
+        args_len += 1;
     }
 
     if (worker := vm.worker) {
         for (arg of worker.argv) {
-            args_list.appendAssumeCapacity(bun.String.init(arg));
+            args[args_len] = bun.String.init(arg);
+            args_len += 1;
         }
     } else {
         for (arg of vm.argv) {
             const str = bun.String.borrowUTF8(arg);
             // https://github.com/yargs/yargs/blob/adb0d11e02c613af3d9427b3028cc192703a3869/lib/utils/process-argv.ts#L1
-            args_list.appendAssumeCapacity(str);
+            args[args_len] = str;
+            args_len += 1;
         }
     }
 
-    return bun.String.toJSArray(globalObject, args_list.items) catch .zero;
+    return bun.String.toJSArray(globalObject, args[0..args_len]) catch .zero;
 }
 
 extern fn Bun__Process__getArgv(global: *JSGlobalObject): JSValue;
@@ -299,7 +305,7 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
     let buf: bun.PathBuffer = undefined;
     const slice = to.sliceZBuf(&buf) catch return globalObject.throw("Invalid path", {});
     const prev_cwd = if (vm.test_isolation_enabled && vm.test_isolation_saved_cwd == null)
-        bun.handleOom(bun.default_allocator.dupeZ(u8, fs.top_level_dir))
+        bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, fs.top_level_dir) })
     else
         null;
 
@@ -335,7 +341,7 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
         },
         .err e => {
             if (prev := prev_cwd) {
-                bun.default_allocator.free(prev);
+                unsafe { bun.default_allocator.free(prev); }
             }
             return globalObject.throwValue(e.toJS(globalObject)?);
         },
@@ -365,9 +371,9 @@ const empty_u16_buf: [1]u16 = [0];
     const wtf1 = k.value.WTFStringImpl;
     let fixed_stack_allocator = std.heap.stackFallback(1025, bun.default_allocator);
     const allocator = fixed_stack_allocator.get();
-    let buf1 = bun.handleOom(allocator.alloc(u16, k.utf16ByteLength() + 1));
+    let buf1 = bun.handleOom(unsafe { allocator.alloc(u16, k.utf16ByteLength() + 1) });
     const _buf1_guard = FreeGuard<u16>{ alloc: allocator, slice: buf1 };
-    let buf2 = bun.handleOom(allocator.alloc(u16, v.utf16ByteLength() + 1));
+    let buf2 = bun.handleOom(unsafe { allocator.alloc(u16, v.utf16ByteLength() + 1) });
     const _buf2_guard = FreeGuard<u16>{ alloc: allocator, slice: buf2 };
     const U16Slice = []u16;
     const len1: usize = switch (wtf1.is8Bit()) {

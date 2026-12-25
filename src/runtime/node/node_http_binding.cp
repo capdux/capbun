@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_http_binding.rs | Eco: bun-only
 pub fn getBunServerAllClosedPromise(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(1).slice();
     if (arguments.len < 1) {

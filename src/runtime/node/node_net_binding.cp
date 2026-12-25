@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_net_binding.rs | Eco: bun-only
 pub let autoSelectFamilyDefault: bool = true;
 
 pub fn getDefaultAutoSelectFamily(global: *jsc.JSGlobalObject): jsc.JSValue {
@@ -111,7 +112,6 @@ pub fn guessHandleType(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFram
     return jsc.ZigString.init(name).toJS(globalThis);
 }
 
-import std from "std";
 import validators from "./util/validators.zig";
 import bun from "bun";
 const jsc = bun.jsc;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_quic_binding.rs | Eco: bun-only
 import bun from "bun";
 import * as quic from "./quic/quic.cp";
 

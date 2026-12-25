@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_fs_binding.rs | Eco: bun-only
 import bun from "bun";
 const jsc = bun.jsc;
 const node = bun.api.node;
@@ -6,24 +7,14 @@ const ArgumentsSlice = jsc.CallFrame.ArgumentsSlice;
 pub struct DeinitGuard<T> {
     val: T,
     armed: bool = true,
-
-    ~init() {
-        if (_.armed) {
-            _.val.deinit();
-        }
-    }
+    ~init() { if (_.armed) _.val.deinit(); }
 }
 
 pub struct OptionalDeinitGuard<T> {
     val: T,
     armed: bool = true,
-
     ~init() {
-        if (comptime T != void && @hasDecl(T, "deinit")) {
-            if (_.armed) {
-                _.val.deinit();
-            }
-        }
+        if (comptime T != void && @hasDecl(T, "deinit")) { if (_.armed) _.val.deinit(); }
     }
 }
 
@@ -153,22 +144,12 @@ pub struct Binding {
     pub const new = bun.TrivialNew(@This());
 
     fn finalize(*_) {
-        if (vm := _.node_fs.vm) {
-            if (vm.node_fs == &_.node_fs) {
-                return;
-            }
-        }
-
+        if (vm := _.node_fs.vm) { if (vm.node_fs == &_.node_fs) return; }
         bun.destroy(_);
     }
 
-    fn getDirent(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
-        return jsc.Node.Dirent.getConstructor(globalThis);
-    }
-
-    fn getStats(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
-        return jsc.Node.StatsSmall.getConstructor(globalThis);
-    }
+    fn getDirent(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue { return jsc.Node.Dirent.getConstructor(globalThis); }
+    fn getStats(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue { return jsc.Node.StatsSmall.getConstructor(globalThis); }
 
     pub const access = callAsync(.access);
     pub const appendFile = callAsync(.appendFile);
@@ -257,16 +238,11 @@ pub struct Binding {
     pub const watch = callSync(.watch);
     pub const watchFile = callSync(.watchFile);
     pub const unwatchFile = callSync(.unwatchFile);
-    // pub const statfs = callAsync(.statfs);
-    // pub const statfsSync = callSync(.statfs);
 }
 
 pub fn createBinding(globalObject: *jsc.JSGlobalObject): jsc.JSValue {
     const module = Binding.new(.{});
-
-    const vm = globalObject.bunVM();
-    module.node_fs.vm = vm;
-
+    module.node_fs.vm = globalObject.bunVM();
     return module.toJS(globalObject);
 }
 

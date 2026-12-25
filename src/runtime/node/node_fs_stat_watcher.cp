@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_fs_stat_watcher.rs | Eco: bun-only
 const log = bun.Output.scoped(.StatWatcher, .visible);
 
 pub struct DerefGuard<T> {
@@ -24,7 +25,7 @@ pub struct PathBufferGuard<T> {
 pub struct FreeSliceGuard {
     ptr: ([:0]u8)?,
     ~init() {
-        if (p := _.ptr) bun.default_allocator.free(p);
+        if (p := _.ptr) unsafe { bun.default_allocator.free(p); }
     }
 }
 
@@ -416,8 +417,10 @@ pub struct StatWatcher {
         _.closed = true;
         _.this_value.deinit();
 
-        bun.default_allocator.free(_.path);
-        bun.default_allocator.destroy(_);
+        unsafe {
+            bun.default_allocator.free(_.path);
+            bun.default_allocator.destroy(_);
+        }
     }
 
     fn doRef(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -602,11 +605,11 @@ pub struct StatWatcher {
             .auto,
         );
 
-        const alloc_file_path = bun.default_allocator.allocSentinel(u8, file_path.len, 0)?;
+        const alloc_file_path = unsafe { bun.default_allocator.allocSentinel(u8, file_path.len, 0) }?;
         let _path_guard = FreeSliceGuard{ ptr: alloc_file_path };
         @memcpy(alloc_file_path, file_path);
 
-        let watcher = bun.default_allocator.create(StatWatcher)?;
+        let watcher = unsafe { bun.default_allocator.create(StatWatcher) }?;
         const vm = args.global_this.bunVM();
         watcher.* = .{
             .ctx = vm,

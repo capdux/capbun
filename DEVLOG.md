@@ -2691,3 +2691,5 @@
 - 闭合 `src/runtime/server/` 13/13（3,230L `RequestContext` + 1,448L `NodeHTTPResponse` + `ServerConfig`/`ServerWebSocket`/`StaticRoute`/`FileRoute` 等，清零 43 处 `raw_alloc` + 6 处 `zig_unmanaged`），Phase 2 突破 **601/683 = 88.0%**！
 ## [2026-12-26] Phase 2 Batch 137（10 个 `src/runtime/node/` 修改文件 `M`，累计 **1,372 文件**！）纪要
 - 完成 `Stat`/`StatFS`（`StatsKind`）/`myers_diff`/`memory_pressure`/`BlockList`/`time_like`/`parse_args_utils`/`fs_events`/`node_cluster_binding` 10 项，整批 `0.826x`，10/10 全绿，累计 **1,372/1,372**（Phase 2 **611/683 = 89.5%**）！
+## [2026-12-26] Phase 2 Batch 138（10 个 `src/runtime/node/` 修改文件 `M`，累计 **1,382 文件**！）纪要
+- 完成 `node_crypto_binding`/`node_fs_*`/`node_http_binding`/`node_net_binding`/`node_os`/`node_process`/`node_quic_binding`/`node_util_binding` 10 项（清零 26 处 `raw_alloc` + 2 处 `zig_unmanaged`），整批 `0.844x`，Phase 2 正式突破 **90.9% (621/683)**！

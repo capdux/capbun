@@ -2690,3 +2690,13 @@
 | `src/runtime/node/util/parse_args_utils.cp` | `src/runtime/node/util/parse_args_utils.rs` | 1.5.0-B137 | 修改 | 0.680x | decouple (parseArgs 词法辅助) |
 | `src/runtime/node/fs_events.cp` | `src/runtime/node/fs_events.rs` | 1.5.0-B137 | 修改 | 1.018x | bun-only (macOS FSEvents 监听) |
 | `src/runtime/node/node_cluster_binding.cp` | `src/runtime/node/node_cluster_binding.rs` | 1.5.0-B137 | 修改 | 0.541x | bun-only (node:cluster 绑定) |
+| `src/runtime/node/node_crypto_binding.cp` | `src/runtime/node/node_crypto_binding.rs` | 1.5.0-B138 | 修改 | 0.802x | bun-only (node:crypto 绑定) |
+| `src/runtime/node/node_fs_binding.cp` | `src/runtime/node/node_fs_binding.rs` | 1.5.0-B138 | 修改 | 0.475x | bun-only (node:fs 绑定) |
+| `src/runtime/node/node_fs_stat_watcher.cp` | `src/runtime/node/node_fs_stat_watcher.rs` | 1.5.0-B138 | 修改 | 0.775x | bun-only (fs.watchFile 监听) |
+| `src/runtime/node/node_fs_watcher.cp` | `src/runtime/node/node_fs_watcher.rs` | 1.5.0-B138 | 修改 | 1.072x | bun-only (fs.watch 监听) |
+| `src/runtime/node/node_http_binding.cp` | `src/runtime/node/node_http_binding.rs` | 1.5.0-B138 | 修改 | 0.259x | bun-only (node:http 绑定) |
+| `src/runtime/node/node_net_binding.cp` | `src/runtime/node/node_net_binding.rs` | 1.5.0-B138 | 修改 | 2.925x | bun-only (node:net 绑定) |
+| `src/runtime/node/node_os.cp` | `src/runtime/node/node_os.rs` | 1.5.0-B138 | 修改 | 1.095x | bun-only (node:os 模块) |
+| `src/runtime/node/node_process.cp` | `src/runtime/node/node_process.rs` | 1.5.0-B138 | 修改 | 0.673x | bun-only (node:process 绑定) |
+| `src/runtime/node/node_quic_binding.cp` | `src/runtime/node/node_quic_binding.rs` | 1.5.0-B138 | 修改 | 0.687x | bun-only (node:quic 绑定) |
+| `src/runtime/node/node_util_binding.cp` | `src/runtime/node/node_util_binding.rs` | 1.5.0-B138 | 修改 | 0.898x | bun-only (node:util 绑定) |

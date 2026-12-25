@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_fs_watcher.rs | Eco: bun-only
 import Path from "../../paths/resolve_path.zig";
 import bun from "bun";
 import WinWatcher from "./win_watcher.zig";
@@ -87,7 +88,7 @@ pub union(enum) _StringOrBytesToDecode {
         switch (_.*) {
             .string => _.string.deref(),
             .bytes_to_free => {
-                bun.default_allocator.free(_.bytes_to_free);
+                unsafe { bun.default_allocator.free(_.bytes_to_free); }
                 _.bytes_to_free = "";
             },
         }
@@ -118,8 +119,8 @@ pub union(_EventType) _Event {
 
     static fn dupe(event: _Event): _Event! {
         return switch (event) {
-            .rename path => .{ .rename = (bun.default_allocator.dupe(u8, path)?) },
-            .change path => .{ .change = (bun.default_allocator.dupe(u8, path)?) },
+            .rename path => .{ .rename = (unsafe { bun.default_allocator.dupe(u8, path) }?) },
+            .change path => .{ .change = (unsafe { bun.default_allocator.dupe(u8, path) }?) },
             .@"error" ev => .{ .@"error" = .{ .err = ev.err.clone(bun.default_allocator), .close = ev.close } },
             .no_filename event_type => .{ .no_filename = event_type },
             .abort => .abort,
@@ -130,11 +131,11 @@ pub union(_EventType) _Event {
     static fn deinit(event: *_Event) {
         switch (event.*) {
             .rename => switch (Environment.os) {
-                else => bun.default_allocator.free(event.rename),
+                else => unsafe { bun.default_allocator.free(event.rename); },
                 .windows => event.rename.deinit(),
             },
             .change => switch (Environment.os) {
-                else => bun.default_allocator.free(event.change),
+                else => unsafe { bun.default_allocator.free(event.change); },
                 .windows => event.change.deinit(),
             },
             .@"error" => event.@"error".err.deinit(),
@@ -280,7 +281,7 @@ pub struct _FSWatchTaskWindows {
                     const bytes = _.event.rename.bytes_to_free;
                     _.event.rename.bytes_to_free = "";
                     watcher.emit(bytes, .rename);
-                    bun.default_allocator.free(bytes);
+                    unsafe { bun.default_allocator.free(bytes); }
                 }
             },
             .change => {
@@ -291,7 +292,7 @@ pub struct _FSWatchTaskWindows {
                     const bytes = _.event.change.bytes_to_free;
                     _.event.change.bytes_to_free = "";
                     watcher.emit(bytes, .change);
-                    bun.default_allocator.free(bytes);
+                    unsafe { bun.default_allocator.free(bytes); }
                 }
             },
             .@"error" ev => {

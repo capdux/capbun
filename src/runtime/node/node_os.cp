@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_os.rs | Eco: bun-only
 import bun from "bun";
 const Environment = bun.Environment;
 const c = bun.c;
@@ -45,7 +46,7 @@ struct DerefGuard<T> {
 struct FreeGuard<T> {
     slice: []T,
     ~init() {
-        bun.default_allocator.free(_.slice);
+        unsafe { bun.default_allocator.free(_.slice); }
     }
 }
 
@@ -322,7 +323,7 @@ fn cpusImplFreeBSD(globalThis: *jsc.JSGlobalObject): !jsc.JSValue {
     * = std.posix.sysctlbynameZ("hw.clockrate", &speed_mhz, &speed_len, null, 0) catch {};
 
     const cpu_states = 5; // user, nice, sys, intr, idle
-    const times_buf = bun.default_allocator.alloc(c_long, @as(usize, ncpu) * cpu_states)?;
+    const times_buf = unsafe { bun.default_allocator.alloc(c_long, @as(usize, ncpu) * cpu_states) }?;
     const _guard_times_buf = FreeGuard<c_long>{ slice: times_buf };
     let times_len: usize = times_buf.len * @sizeOf(c_long);
     std.posix.sysctlbynameZ("kern.cp_times", times_buf.ptr, &times_len, null, 0)?;
@@ -526,10 +527,10 @@ pub fn homedir(global: *jsc.JSGlobalObject): !bun.String {
             if (ret == @intFromEnum(bun.sys.E.RANGE)) {
                 const len = string_bytes.len;
                 if (string_bytes.ptr != &stack_string_bytes) {
-                    bun.default_allocator.free(string_bytes);
+                    unsafe { bun.default_allocator.free(string_bytes); }
                 }
                 string_bytes = [];
-                string_bytes = bun.default_allocator.alloc(u8, len * 2)?;
+                string_bytes = unsafe { bun.default_allocator.alloc(u8, len * 2) }?;
                 continue;
             }
 

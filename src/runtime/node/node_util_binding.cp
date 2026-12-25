@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_util_binding.rs | Eco: bun-only
 import bun from "bun";
 import envloader from "../../dotenv/env_loader.zig";
 import validators from "./util/validators.zig";
@@ -32,13 +33,12 @@ struct DeinitGuard<T> {
 }
 
 struct StringListGuard {
-    lines: std.ArrayListUnmanaged(bun.String),
-    alloc: Allocator,
+    lines: std.array_list.Managed(bun.String),
     ~init() {
         for (out of _.lines.items) {
             out.deref();
         }
-        _.lines.deinit(_.alloc);
+        _.lines.deinit();
     }
 }
 
@@ -198,12 +198,9 @@ fn split(
         .utf16 => u16,
     };
 
-    let lines_guard = StringListGuard{ lines: {}, alloc: alloc };
+    let lines_guard = StringListGuard{ lines: std.array_list.Managed(bun.String).init(alloc) };
 
-    const buffer: []const Char = if (encoding == .utf16)
-        str.utf16()
-    else
-        str.byteSlice();
+    const buffer: []const Char = if (encoding == .utf16) str.utf16() else str.byteSlice();
     let it: SplitNewlineIterator(Char) = { buffer: buffer, index: 0 };
     while (line := it.next()) {
         const encoded_line = switch (encoding) {
@@ -212,7 +209,7 @@ fn split(
             inline .utf16 => bun.String.borrowUTF16(line),
         };
         let line_guard = OptDerefGuard<bun.String>{ val: encoded_line };
-        lines_guard.lines.append(alloc, encoded_line)?;
+        lines_guard.lines.append(encoded_line)?;
         line_guard.val = null;
     }
 

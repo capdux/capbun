@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_crypto_binding.rs | Eco: bun-only
 import validators from "./util/validators.zig";
 import bun from "bun";
 import Argon2 from "../crypto/Argon2.zig";
@@ -276,7 +277,7 @@ pub struct RandomJobCtx {
     length: usize,
     size_unspecified: bool = false,
     result: void = undefined,
-    fn init(*_, _: *JSGlobalObject)! { _.value.protect(); _.temp_buf = bun.default_allocator.alloc(u8, _.length)?; }
+    fn init(*_, _: *JSGlobalObject)! { _.value.protect(); _.temp_buf = unsafe { bun.default_allocator.alloc(u8, _.length) }?; }
     fn runTask(*_, _: void) { if (buf := _.temp_buf) bun.csprng(buf); }
     fn runFromJS(global: *JSGlobalObject, callback: JSValue) {
         const vm = global.bunVM();
@@ -299,7 +300,7 @@ pub struct RandomJobCtx {
         }
         vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ global.ERR(.CRYPTO_OPERATION_FAILED, "Failed to fill buffer with random bytes", .{}).toJS() });
     }
-    fn deinit(*_) { if (buf := _.temp_buf) { bun.default_allocator.free(buf); _.temp_buf = null; } _.value.unprotect(); }
+    fn deinit(*_) { if (buf := _.temp_buf) { unsafe { bun.default_allocator.free(buf); } _.temp_buf = null; } _.value.unprotect(); }
 }
 
 pub struct random {
@@ -762,7 +763,7 @@ pub struct Scrypt {
         let password = password_opt.?;
         let _pw_guard = StringOrBufferGuard{ ptr: unsafe { &password }, is_async: is_async };
         if (is_async && password == .buffer) {
-            const owned = bun.default_allocator.dupe(u8, password.slice()) catch return error.OutOfMemory;
+            const owned = unsafe { bun.default_allocator.dupe(u8, password.slice()) } catch return error.OutOfMemory;
             password.buffer.buffer.value.unprotect();
             password = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, owned) };
         }
@@ -774,7 +775,7 @@ pub struct Scrypt {
         let salt = salt_opt.?;
         let _salt_guard = StringOrBufferGuard{ ptr: unsafe { &salt }, is_async: is_async };
         if (is_async && salt == .buffer) {
-            const owned = bun.default_allocator.dupe(u8, salt.slice()) catch return error.OutOfMemory;
+            const owned = unsafe { bun.default_allocator.dupe(u8, salt.slice()) } catch return error.OutOfMemory;
             salt.buffer.buffer.value.unprotect();
             salt = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, owned) };
         }
