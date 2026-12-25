@@ -3163,6 +3163,10 @@
 - 新增 `src/crash_handler/{build_id,compiled_frames,fault_registers,packed_text,program_file,stopped_builds}.{cp,zig}`（6 文件，RS 1,219 → CP 1,262, 1.035x，闭合 `src/crash_handler/` 全部新增）。
 - 新增 `src/ast/{number_literal,trivia,known_value,simplify}.{cp,zig}`（4 文件，RS 1,523 → CP 1,792, 1.177x，闭合 `src/ast/` 全部新增）。
 - 10/10 严格落入 `[0.80x, 1.20x]`（`0.848x~1.200x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 14（10 文件，1.036x，`--strict-raii` 全绿，`trim/removable_features` 闭合，累计 140 文件）
+- 新增 `src/trim/removable_features/{trap,build,requirement,feature_set,state,entry_point,mod}.{cp,zig}`（7 文件，RS 1,545 → CP 1,572, 1.017x，闭合 `removable_features` 7/7）。
+- 新增 `src/trim/{edges,settings,summary}.{cp,zig}`（3 文件，RS 607 → CP 657, 1.082x）。
+- 10/10 严格落入 `[0.80x, 1.20x]`（`0.832x~1.191x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

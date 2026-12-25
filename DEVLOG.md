@@ -2421,6 +2421,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 13（10 文件，`crash_handler`/`ast` 新增模块闭合）纪要
 - **`src/crash_handler`（6/6 新增闭合）**：完整迁移跨平台 `build_id` 抽取、`compiled_frames` VLQ 解码与 RAII `DecodedReport`、`fault_registers` 零分配寄存器/指令格式化、`packed_text` 纯栈 RFC 1950/1951 固定霍夫曼压缩、`program_file` 私有映射页覆写监测及 `stopped_builds` 信号安全构建状态汇报与 `BuildUnderWay` RAII 守卫。
 - **`src/ast`（4/4 新增闭合）**：完整迁移 `number_literal`、`trivia`（`ByteBuf` RAII）、`known_value` 常量折叠与 `simplify`（20+ 布尔/无用表达式/逗号链/模板/展开混淆变换 + `OwnedBuf<T>`/`AstStore` RAII）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 14（10 文件，`trim/removable_features` 闭合）纪要
+- **`src/trim/removable_features`（7/7 闭合）**：完整迁移 `trap`/`build`/`requirement`/`feature_set`（纯栈 512-bit 位集）/`state`（`@assertLayout` 536B/16B C-ABI 守护）/`entry_point`（24B 入口表 RAII）/`mod`（全特性元信息表与二分查找）。
+- **`src/trim/{edges,settings,summary}`**：完成依赖边图 `FeatureEdges`（`OwnedVec<T>` `move` 接管原地去重排序）、构建配置需求收集 `OptionRequirementList` 及半入兆字节裁剪摘要与警告格式化 `LineList`（对接 `exe_format/cut_model.cp`）。
 
 
 

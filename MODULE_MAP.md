@@ -1448,3 +1448,13 @@
 | `src/ast/trivia.cp` | `src/ast/trivia.rs` | 1.5.0-B13 | 新增 | 1.155x | standalone (零JSC) |
 | `src/ast/known_value.cp` | `src/ast/known_value.rs` | 1.5.0-B13 | 新增 | 1.190x | decouple (去Bun桥接后可进生态) |
 | `src/ast/simplify.cp` | `src/ast/simplify.rs` | 1.5.0-B13 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |
+| `src/trim/removable_features/trap.cp` | `src/trim/removable_features/trap.rs` | 1.5.0-B14 | 新增 | 1.000x | standalone (零JSC) |
+| `src/trim/removable_features/build.cp` | `src/trim/removable_features/build.rs` | 1.5.0-B14 | 新增 | 1.094x | standalone (零JSC) |
+| `src/trim/removable_features/requirement.cp` | `src/trim/removable_features/requirement.rs` | 1.5.0-B14 | 新增 | 1.044x | decouple (去Bun桥接后可进生态) |
+| `src/trim/removable_features/feature_set.cp` | `src/trim/removable_features/feature_set.rs` | 1.5.0-B14 | 新增 | 1.191x | decouple (去Bun桥接后可进生态) |
+| `src/trim/removable_features/state.cp` | `src/trim/removable_features/state.rs` | 1.5.0-B14 | 新增 | 0.832x | decouple (去Bun桥接后可进生态) |
+| `src/trim/removable_features/entry_point.cp` | `src/trim/removable_features/entry_point.rs` | 1.5.0-B14 | 新增 | 0.959x | decouple (去Bun桥接后可进生态) |
+| `src/trim/removable_features/mod.cp` | `src/trim/removable_features/lib.rs` | 1.5.0-B14 | 新增 | 1.182x | decouple (去Bun桥接后可进生态) |
+| `src/trim/edges.cp` | `src/trim/edges.rs` | 1.5.0-B14 | 新增 | 1.133x | decouple (去Bun桥接后可进生态) |
+| `src/trim/settings.cp` | `src/trim/settings.rs` | 1.5.0-B14 | 新增 | 1.093x | decouple (去Bun桥接后可进生态) |
+| `src/trim/summary.cp` | `src/trim/summary.rs` | 1.5.0-B14 | 新增 | 1.037x | decouple (去Bun桥接后可进生态) |

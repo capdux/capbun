@@ -1836,6 +1836,9 @@
 - **[2026-12-25 17:59] Bun 1.5.0 自底向上 Layer 1 Batch 13（10 文件，闭合 `crash_handler` / `ast` 全部新增模块，累计 130 文件）里程碑完成与提交**：
   - 三线并行完成 `src/crash_handler/{build_id,compiled_frames,fault_registers,packed_text,program_file,stopped_builds}.cp`（6 文件）与 `src/ast/{number_literal,trivia,known_value,simplify}.cp`（4 文件）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,742 RS -> 3,054 CP (1.114x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.848x~1.200x`）；累计 **130/130 文件**全绿。
+- **[2026-12-25 18:04] Bun 1.5.0 自底向上 Layer 1 Batch 14（10 文件，闭合 `src/trim/removable_features/` 7/7 + `trim` 基础 3 文件，累计 140 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/trim/removable_features/{trap,build,requirement,feature_set,state,entry_point,mod}.cp`（7 文件）与 `src/trim/{edges,settings,summary}.cp`（3 文件）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,152 RS -> 2,229 CP (1.036x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.832x~1.191x`）；累计 **140/140 文件**全绿。
 
 
 
