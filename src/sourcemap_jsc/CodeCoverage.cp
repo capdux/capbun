@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sourcemap_jsc/CodeCoverage.rs | Eco: bun-only
 // Code coverage reporting and byte range mapping for JSC.
 import std from "std";
 import bun from "bun";
@@ -6,8 +7,8 @@ const LinesHits = bun.collections.BabyList(u32);
 const Bitset = bun.bit_set.DynamicBitSetUnmanaged;
 const LineOffsetTable = bun.SourceMap.LineOffsetTable;
 const LineOffsetList = LineOffsetTable.List;
-const BlockList = std.ArrayListUnmanaged(Block);
-const SourceIDList = std.ArrayListUnmanaged(i32);
+const BlockList = std.array_list.Aligned(Block, null);
+const SourceIDList = std.array_list.Aligned(i32, null);
 const Output = bun.Output;
 const prettyFmt = Output.prettyFmt;
 const ByteRangeMappingHashMap = std.HashMap(u64, ByteRangeMapping, bun.IdentityContext(u64), std.hash_map.default_max_load_percentage);
@@ -55,6 +56,19 @@ pub struct DerefOptGuard<T> {
     endOffset: c_int = 0,
     hasExecuted: bool = false,
     executionCount: usize = 0,
+}
+
+pub struct FreeSliceGuard<T> {
+    slice: []T,
+    allocator: std.mem.Allocator,
+    ~init() {
+        unsafe { _.allocator.free(_.slice); }
+    }
+}
+
+pub struct ByteRange {
+    start: u32,
+    end: u32,
 }
 
 pub struct Fraction {
@@ -474,7 +488,7 @@ pub struct ByteRangeMapping {
     @c pub static fn generate(str: bun.String, source_contents_str: bun.String, source_id: i32) {
         if (map == null) {
             const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
-            let created = bun.handleOom(vm.allocator.create(HashMap));
+            let created = unsafe { bun.handleOom(vm.allocator.create(HashMap)) };
             unsafe {
                 created.* = HashMap.init(vm.allocator);
             }
@@ -515,6 +529,17 @@ pub struct ByteRangeMapping {
 
     @c pub fn getSourceID(*_): i32 {
         return _.source_id;
+    }
+
+    @c pub static fn addSourceID(source_url: bun.String, source_contents_str: bun.String, source_id: i32) {
+        if (entry_ptr := find(source_url)) {
+            let source_contents = source_contents_str.toUTF8(bun.default_allocator);
+            const _guard_sc = DeinitGuard<bun.jsc.ZigString.Slice>{ ptr: &source_contents };
+            const hash = bun.hash(source_contents.slice());
+            if (entry_ptr.content_hash == hash) {
+                bun.handleOom(entry_ptr.source_ids.append(bun.default_allocator, source_id));
+            }
+        }
     }
 
     @c pub static fn find(path: bun.String): (*ByteRangeMapping)? {
@@ -784,8 +809,8 @@ pub struct ByteRangeMapping {
         let _guard_lines_exec = ErrDeinitWithAllocGuard<Bitset>{ ptr: &lines_which_have_executed, allocator: allocator };
         let line_count: u32 = 0;
 
-        let sorted_indices = allocator.alloc(usize, blocks.len)?;
-        defer allocator.free(sorted_indices);
+        let sorted_indices = unsafe { allocator.alloc(usize, blocks.len)? };
+        const _guard_sorted_indices = FreeSliceGuard<usize>{ slice: sorted_indices, allocator: allocator };
         let idx: usize = 0;
         while (idx < blocks.len) : (idx += 1) sorted_indices[idx] = idx;
         std.sort.pdq(usize, sorted_indices, blocks, blockLenLessThan);
@@ -1177,6 +1202,7 @@ pub struct ByteRangeMapping {
 comptime {
     if (bun.Environment.isNative) {
         @export(&ByteRangeMapping.generate, { name: "ByteRangeMapping__generate" });
+        @export(&ByteRangeMapping.addSourceID, { name: "ByteRangeMapping__addSourceID" });
         @export(&ByteRangeMapping.findExecutedLines, { name: "ByteRangeMapping__findExecutedLines" });
         @export(&ByteRangeMapping.find, { name: "ByteRangeMapping__find" });
         @export(&ByteRangeMapping.getSourceID, { name: "ByteRangeMapping__getSourceID" });

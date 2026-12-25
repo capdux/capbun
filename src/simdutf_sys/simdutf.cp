@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/simdutf_sys/simdutf.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 const jsc = bun.jsc;
@@ -42,6 +43,7 @@ pub extern fn simdutf__convert_utf8_to_utf16le(buf: [*]const u8, len: usize, utf
 pub extern fn simdutf__convert_utf8_to_utf16be(buf: [*]const u8, len: usize, utf16_output: [*]u16): usize;
 pub extern fn simdutf__convert_utf8_to_utf16le_with_errors(buf: [*]const u8, len: usize, utf16_output: [*]u16): SIMDUTFResult;
 pub extern fn simdutf__convert_utf8_to_utf16be_with_errors(buf: [*]const u8, len: usize, utf16_output: [*]u16): SIMDUTFResult;
+pub extern fn simdutf__convert_utf8_to_latin1_with_errors(buf: [*]const u8, len: usize, latin1_output: [*]u8): SIMDUTFResult;
 pub extern fn simdutf__convert_valid_utf8_to_utf16be(buf: [*]const u8, len: usize, utf16_buffer: [*]u16): usize;
 pub extern fn simdutf__convert_utf8_to_utf32(buf: [*]const u8, len: usize, utf32_output: [*]u32): usize;
 pub extern fn simdutf__convert_utf8_to_utf32_with_errors(buf: [*]const u8, len: usize, utf32_output: [*]u32): SIMDUTFResult;
@@ -73,6 +75,7 @@ pub extern fn simdutf__count_utf16le(buf: [*]const u16, length: usize): usize;
 pub extern fn simdutf__count_utf16be(buf: [*]const u16, length: usize): usize;
 pub extern fn simdutf__count_utf8(buf: [*]const u8, length: usize): usize;
 pub extern fn simdutf__utf8_length_from_utf16le(input: [*]const u16, length: usize): usize;
+pub extern fn simdutf__utf8_length_from_utf16le_with_replacement(input: [*]const u16, length: usize): usize;
 pub extern fn simdutf__utf8_length_from_utf16be(input: [*]const u16, length: usize): usize;
 pub extern fn simdutf__utf32_length_from_utf16le(input: [*]const u16, length: usize): usize;
 pub extern fn simdutf__utf32_length_from_utf16be(input: [*]const u16, length: usize): usize;
@@ -164,9 +167,65 @@ static struct convert_utf8_to_utf32 {
         unsafe { return simdutf__convert_valid_utf8_to_utf32(input.ptr, input.len, output.ptr); }
     }
 }
+/// UTF-16 text with an upper bound of UTF-8 bytes that simdutf writes for it.
+pub struct WithUtf8LenU16 {
+    slice: []const u16,
+    utf8_len: usize,
+
+    static fn utf16(slice: []const u16): WithUtf8LenU16 {
+        return WithUtf8LenU16{ slice: slice, utf8_len: length.utf8.from.utf16.le(slice) };
+    }
+    static fn utf16WithReplacement(slice: []const u16): WithUtf8LenU16 {
+        return WithUtf8LenU16{ slice: slice, utf8_len: length.utf8.from.utf16.le_with_replacement(slice) };
+    }
+    static fn utf16WorstCase(slice: []const u16, capacity: usize): WithUtf8LenU16? {
+        const utf8_len = slice.len * 3;
+        if (utf8_len <= capacity) return WithUtf8LenU16{ slice: slice, utf8_len: utf8_len };
+        return null;
+    }
+}
+
+/// Latin-1 text with an upper bound of UTF-8 bytes that simdutf writes for it.
+pub struct WithUtf8LenLatin1 {
+    slice: []const u8,
+    utf8_len: usize,
+
+    static fn latin1(slice: []const u8): WithUtf8LenLatin1 {
+        return WithUtf8LenLatin1{ slice: slice, utf8_len: length.utf8.from.latin1(slice) };
+    }
+    static fn latin1WorstCase(slice: []const u8, capacity: usize): WithUtf8LenLatin1? {
+        const utf8_len = slice.len * 2;
+        if (utf8_len <= capacity) return WithUtf8LenLatin1{ slice: slice, utf8_len: utf8_len };
+        return null;
+    }
+}
+
+/// UTF-8 text with an upper bound of UTF-16 units that simdutf writes for it.
+pub struct WithUtf16Len {
+    slice: []const u8,
+    utf16_len: usize,
+
+    static fn utf8(slice: []const u8): WithUtf16Len {
+        return WithUtf16Len{ slice: slice, utf16_len: length.utf16.from.utf8(slice) };
+    }
+    static fn utf8WorstCase(slice: []const u8, capacity: usize): WithUtf16Len? {
+        if (slice.len <= capacity) return WithUtf16Len{ slice: slice, utf16_len: slice.len };
+        return null;
+    }
+}
+
+/// RFC 4648 base64 alphabet.
+pub enum Base64Alphabet {
+    standard,
+    url_safe,
+}
+
 static struct convert_utf8_to {
     pub const utf16 = convert_utf8_to_utf16;
     pub const utf32 = convert_utf8_to_utf32;
+    pub fn latin1_with_errors(input: []const u8, output: []u8): SIMDUTFResult {
+        unsafe { return simdutf__convert_utf8_to_latin1_with_errors(input.ptr, input.len, output.ptr); }
+    }
 }
 static struct convert_utf8 {
     pub const to = convert_utf8_to;
@@ -267,6 +326,9 @@ static struct length_utf8_from_utf16 {
     pub fn le(input: []const u16): usize {
         jsc.markBinding(@src());
         unsafe { return simdutf__utf8_length_from_utf16le(input.ptr, input.len); }
+    }
+    pub fn le_with_replacement(input: []const u16): usize {
+        unsafe { return simdutf__utf8_length_from_utf16le_with_replacement(input.ptr, input.len); }
     }
     pub fn be(input: []const u16): usize {
         jsc.markBinding(@src());
@@ -396,6 +458,8 @@ pub static struct trim {
 }
 
 pub static struct base64 {
+    pub const Alphabet = Base64Alphabet;
+
     pub fn encode(input: []const u8, output: []u8, is_urlsafe: bool): usize {
         unsafe { return simdutf__base64_encode(input.ptr, input.len, output.ptr, @intFromBool(is_urlsafe)); }
     }

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/text_diff/lines.rs | Eco: standalone
 import std from "std";
 import * as vec_mod from "./vec.cp";
 import * as core_mod from "./core.cp";

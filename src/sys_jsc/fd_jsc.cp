@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys_jsc/fd_jsc.rs | Eco: bun-only
 // JSC bridge for `bun.FD`. Keeps `src/sys/` free of JSC types.
 import std from "std";
 import bun from "bun";
@@ -15,6 +16,7 @@ pub fn fromJS(value: JSValue): FD? {
         return null;
     }
     const fd: i32 = @intCast(fd64);
+    // On Windows, JS-visible fds are CRT/libuv descriptors (see `toJS`); 0/1/2 already map to stdio.
     return FD.fromUV(fd);
 }
 
@@ -42,7 +44,7 @@ pub fn toJS(any_fd: FD, global: *jsc.JSGlobalObject): JSValue {
     if (!any_fd.isValid()) {
         return JSValue.jsNumberFromInt32(-1);
     }
-    const uv_owned_fd = any_fd.makeLibUVOwned() catch {
+    const crt_fd = any_fd.makeLibUVOwned() catch {
         any_fd.close();
         const sys_err = jsc.SystemError{
             message: bun.String.static("EMFILE, too many open files"),
@@ -51,11 +53,15 @@ pub fn toJS(any_fd: FD, global: *jsc.JSGlobalObject): JSValue {
         const err_instance = sys_err.toErrorInstance(global);
         return global.vm().throwError(global, err_instance) catch .zero;
     };
-    return JSValue.jsNumberFromInt32(uv_owned_fd.uv());
+    return JSValue.jsNumberFromInt32(crt_fd.uv());
 }
 
-/// Convert an FD to a JavaScript number without transferring ownership to libuv.
-pub fn toJSWithoutMakingLibUVOwned(any_fd: FD): JSValue {
+/// Convert an FD to a JavaScript number without transferring ownership to the CRT.
+/// Unlike toJS(), this does not call makeLibUVOwned() on Windows, so the caller
+/// retains ownership and must close the FD themselves.
+/// Returns -1 for invalid file descriptors.
+/// On Windows: returns Uint64 for system handles, Int32 for CRT/uv descriptors.
+pub fn toJSWithoutMakingCrtOwned(any_fd: FD): JSValue {
     if (!any_fd.isValid()) {
         return JSValue.jsNumberFromInt32(-1);
     }
@@ -66,4 +72,9 @@ pub fn toJSWithoutMakingLibUVOwned(any_fd: FD): JSValue {
         };
     }
     return JSValue.jsNumberFromInt32(any_fd.value.as_system);
+}
+
+/// Compat alias for `toJSWithoutMakingCrtOwned` (bun-v1.4.5 name).
+pub fn toJSWithoutMakingLibUVOwned(any_fd: FD): JSValue {
+    return toJSWithoutMakingCrtOwned(any_fd);
 }

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolve_builtins/HardcodedModule.rs | Eco: decouple
 import bun from "bun";
 import options from "../bundler/options.zig";
 import std from "std";
@@ -9,6 +10,13 @@ pub struct HardcodedModuleAliasCfg {
     rewrite_jest_for_tests: bool = false,
 }
 
+pub enum Provider {
+    bun,
+    node,
+    /// Resolves only with the `node:` prefix.
+    node_with_prefix_only,
+}
+
 pub struct HardcodedModuleAlias {
     path: cstring,
     tag: ImportRecord.Tag = .builtin,
@@ -16,6 +24,12 @@ pub struct HardcodedModuleAlias {
     node_only_prefix: bool = false,
 
     pub const Cfg = HardcodedModuleAliasCfg;
+
+    fn provider(): Provider {
+        if (_.node_only_prefix) return .node_with_prefix_only;
+        if (_.node_builtin) return .node;
+        return .bun;
+    }
 
     static fn nodeEntry(comptime path: cstring): [string, HardcodedModuleAlias] {
         @setEvalBranchQuota(1000000);
@@ -229,9 +243,10 @@ const common_alias_kvs: [[string, HardcodedModuleAlias]; 143] = [
     ["_tls_common", HardcodedModuleAlias{ path: "node:_tls_common", node_builtin: true }],
 ];
 
-const bun_extra_alias_kvs: [[string, HardcodedModuleAlias]; 22] = [
+const bun_extra_alias_kvs: [[string, HardcodedModuleAlias]; 23] = [
     ["bun", HardcodedModuleAlias{ path: "bun", tag: .bun }],
     ["bun:test", HardcodedModuleAlias{ path: "bun:test" }],
+    ["bun:test/vitest", HardcodedModuleAlias{ path: "bun:test/vitest" }],
     ["bun:app", HardcodedModuleAlias{ path: "bun:app" }],
     ["bun:ffi", HardcodedModuleAlias{ path: "bun:ffi" }],
     ["bun:jsc", HardcodedModuleAlias{ path: "bun:jsc" }],
@@ -262,10 +277,10 @@ const bun_extra_alias_kvs: [[string, HardcodedModuleAlias]; 22] = [
 
 const bun_test_extra_alias_kvs: [[string, HardcodedModuleAlias]; 2] = [
     ["@jest/globals", HardcodedModuleAlias{ path: "bun:test" }],
-    ["vitest", HardcodedModuleAlias{ path: "bun:test" }],
+    ["vitest", HardcodedModuleAlias{ path: "bun:test/vitest" }],
 ];
 
-const hardcoded_module_map_kvs: [[string, HardcodedModule]; 87] = [
+const hardcoded_module_map_kvs: [[string, HardcodedModule]; 88] = [
     // Bun
     ["bun", .bun],
     ["bun:app", .@"bun:app"],
@@ -273,6 +288,7 @@ const hardcoded_module_map_kvs: [[string, HardcodedModule]; 87] = [
     ["bun:jsc", .@"bun:jsc"],
     ["bun:main", .@"bun:main"],
     ["bun:test", .@"bun:test"],
+    ["bun:test/vitest", .@"bun:test/vitest"],
     ["bun:sqlite", .@"bun:sqlite"],
     ["bun:wrap", .@"bun:wrap"],
     ["bun:internal-for-testing", .@"bun:internal-for-testing"],
@@ -366,6 +382,7 @@ pub enum HardcodedModule {
     @"bun:jsc",
     @"bun:main",
     @"bun:test",
+    @"bun:test/vitest",
     @"bun:wrap",
     @"bun:sqlite",
     @"node:assert",

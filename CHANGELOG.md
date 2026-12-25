@@ -3520,3 +3520,6 @@
 ## [2026-12-26] Phase 2 Batch 125（10 个独立 crate 核心大模块修改文件 `M`，`--strict-raii` 全绿，累计 **1,252 文件**！）
 - 增量同步 `src/{js_parser_jsc/expr_jsc,perf/system_timer,semver_jsc/SemverObject,sys_jsc/error_jsc,boringssl_sys/boringssl,js_parser/{lexer,parser},js_printer/renamer,resolver/package_json,standalone_graph/StandaloneModuleGraph}.{cp,zig}`（`standalone` ×2 + `decouple` ×4 + `bun-only` ×4），RS 14,708 → CP 32,000（去 `boringssl` 为 0.792x）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,252/1,252**（Phase 2 **491/683 = 71.9%**）！
+## [2026-12-26] Phase 2 Batch 126（10 个独立 crate 修改文件 `M`，1.066x，`--strict-raii` 全绿，累计 **1,262 文件**！）
+- 增量同步 `src/{resolve_builtins/HardcodedModule,shell_parser/braces,simdutf_sys/simdutf,sourcemap_jsc/{CodeCoverage,internal_jsc},sys_jsc/fd_jsc,tcc_sys/tcc,text_diff/{bit_rows,lines,patch}}.{cp,zig}`（`standalone` ×5 + `decouple` ×2 + `bun-only` ×3），RS 6,647 → CP 7,087。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **501/683 (73.4%)**！

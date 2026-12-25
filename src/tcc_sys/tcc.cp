@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/tcc_sys/tcc.rs | Eco: standalone
 import std from "std";
 import builtin from "builtin";
 const Allocator = std.mem.Allocator;
@@ -12,6 +13,24 @@ pub struct StateErrGuard {
 
     ~errinit() {
         unsafe { _.state.deinit(); }
+    }
+}
+
+/// Owns the relocated TinyCC `State` with RAII cleanup (bun-v1.5.0).
+pub struct CompiledCode {
+    state: *State!?,
+    ~init() { if (s := _.state) { unsafe { tcc_delete(s); } _.state = null; } }
+    fn leak(*_) { _.state = null; }
+}
+
+/// RAII wrapper around an active TinyCC `State` compilation context (bun-v1.5.0).
+pub struct CompilationContext {
+    state: *State!?,
+    ~init() { if (s := _.state) { unsafe { tcc_delete(s); } _.state = null; } }
+    fn intoCompiledCode(*_): CompiledCode {
+        const s = _.state;
+        _.state = null;
+        return CompiledCode{ state: s };
     }
 }
 

@@ -2667,3 +2667,5 @@
 - 完成 `css_jsc`/`http_jsc`（`isForbidden`）/`install_jsc`（`ini_jsc` 栈存储化、`install_binding` 改 `Managed`）/`install_types/NodeLinker`/`js_parser_jsc/Macro`（清零 8 处 `raw_alloc` + `AutoHashMap`）10 项，10/10 全绿，Phase 2 突破 **70.4% (481/683)**，`src/runtime/webcore/` 已正式开跑！
 ## [2026-12-26] Phase 2 Batch 125（10 个独立 crate 核心大模块，累计 **1,252 文件**！）纪要
 - 完成 `boringssl`（21,409L，清零 449 处冗余 `@alignCast`）+ `js_parser/{lexer,parser}`（#50882/#50717 `ImportPhase`）+ `js_printer/renamer`（#51072）+ `resolver/package_json`（#51100 `isSameAs`）+ `StandaloneModuleGraph`（清零 12 处 `raw_alloc`）等 10 项，10/10 全绿，累计 **1,252/1,252**（Phase 2 **491/683 = 71.9%**）！
+## [2026-12-26] Phase 2 Batch 126（10 个独立 crate 修改文件 `M`，累计 **1,262 文件**！）纪要
+- 完成 `HardcodedModule`（`bun:test/vitest` + `Provider`）+ `simdutf` + `CodeCoverage`/`internal_jsc` + `fd_jsc` + `tcc`（`CompiledCode` RAII）+ `text_diff/{bit_rows,lines,patch}` 10 项，整批 `1.066x`，10/10 全绿，Phase 2 突破 **501/683 = 73.4%**，全仓 39 个独立 crate 全部验证闭合！

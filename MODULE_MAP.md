@@ -2570,3 +2570,13 @@
 | `src/js_printer/renamer.cp` | `src/js_printer/renamer.rs` | 1.5.0-B125 | 修改 | 0.764x | decouple (JS 标识符重命名器) |
 | `src/resolver/package_json.cp` | `src/resolver/package_json.rs` | 1.5.0-B125 | 修改 | 1.067x | decouple (package.json 解析) |
 | `src/standalone_graph/StandaloneModuleGraph.cp` | `src/standalone_graph/StandaloneModuleGraph.rs` | 1.5.0-B125 | 修改 | 0.462x | bun-only (单文件可执行模块图) |
+| `src/resolve_builtins/HardcodedModule.cp` | `src/resolve_builtins/HardcodedModule.rs` | 1.5.0-B126 | 修改 | 0.515x | decouple (内置模块注册表) |
+| `src/shell_parser/braces.cp` | `src/shell_parser/braces.rs` | 1.5.0-B126 | 修改 | 0.668x | decouple (Shell 花括号展开) |
+| `src/simdutf_sys/simdutf.cp` | `src/simdutf_sys/simdutf.rs` | 1.5.0-B126 | 修改 | 1.129x | standalone (simdutf FFI 封装) |
+| `src/sourcemap_jsc/CodeCoverage.cp` | `src/sourcemap_jsc/CodeCoverage.rs` | 1.5.0-B126 | 修改 | 0.840x | bun-only (代码覆盖率桥接) |
+| `src/sourcemap_jsc/internal_jsc.cp` | `src/sourcemap_jsc/internal_jsc.rs` | 1.5.0-B126 | 修改 | 1.127x | bun-only (内部 SourceMap 桥接) |
+| `src/sys_jsc/fd_jsc.cp` | `src/sys_jsc/fd_jsc.rs` | 1.5.0-B126 | 修改 | 0.721x | bun-only (文件描述符 JSC 桥接) |
+| `src/tcc_sys/tcc.cp` | `src/tcc_sys/tcc.rs` | 1.5.0-B126 | 修改 | 0.979x | standalone (TinyCC FFI 封装) |
+| `src/text_diff/bit_rows.cp` | `src/text_diff/bit_rows.rs` | 1.5.0-B126 | 修改 | 1.234x | standalone (文本 Diff 位矩阵) |
+| `src/text_diff/lines.cp` | `src/text_diff/lines.rs` | 1.5.0-B126 | 修改 | 1.315x | standalone (文本行 Diff) |
+| `src/text_diff/patch.cp` | `src/text_diff/patch.rs` | 1.5.0-B126 | 修改 | 1.945x | standalone (Unified Patch 生成) |

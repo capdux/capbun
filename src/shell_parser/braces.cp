@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/shell_parser/braces.rs | Eco: decouple
 const log = bun.Output.scoped(.BRACES, .visible);
 
 pub struct DeinitWithAllocGuard<T> {
