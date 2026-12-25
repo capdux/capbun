@@ -2099,3 +2099,13 @@
 | `src/errno/freebsd_errno.cp` | `src/errno/freebsd_errno.rs` | 1.5.0-B78 | 修改 | 1.335x | standalone (零JSC) |
 | `src/collections/multi_array_list.cp` | `src/collections/multi_array_list.rs` | 1.5.0-B78 | 修改 | 0.612x | standalone (零JSC) |
 | `src/collections/pool.cp` | `src/collections/pool.rs` | 1.5.0-B78 | 修改 | 0.483x | standalone (零JSC) |
+| `src/http_types/ETag.cp` | `src/http_types/ETag.rs` | 1.5.0-B79 | 修改 | 0.224x | standalone (零JSC) |
+| `src/http_types/Method.cp` | `src/http_types/Method.rs` | 1.5.0-B79 | 修改 | 0.551x | standalone (零JSC) |
+| `src/http_types/MimeType.cp` | `src/http_types/MimeType.rs` | 1.5.0-B79 | 修改 | 1.057x | standalone (零JSC) |
+| `src/http_types/URLPath.cp` | `src/http_types/URLPath.rs` | 1.5.0-B79 | 修改 | 1.851x | standalone (零JSC) |
+| `src/io/MaxBuf.cp` | `src/io/MaxBuf.rs` | 1.5.0-B79 | 修改 | 1.881x | standalone (零JSC) |
+| `src/io/heap.cp` | `src/io/heap.rs` | 1.5.0-B79 | 修改 | 0.777x | standalone (零JSC) |
+| `src/io/openForWriting.cp` | `src/io/openForWriting.rs` | 1.5.0-B79 | 修改 | 0.988x | standalone (零JSC) |
+| `src/io/pipes.cp` | `src/io/pipes.rs` | 1.5.0-B79 | 修改 | 1.081x | standalone (零JSC) |
+| `src/errno/windows_errno.cp` | `src/errno/windows_errno.rs` | 1.5.0-B79 | 修改 | 2.317x | standalone (零JSC) |
+| `src/dotenv/env_loader.cp` | `src/dotenv/env_loader.rs` | 1.5.0-B79 | 修改 | 1.043x | standalone (零JSC) |

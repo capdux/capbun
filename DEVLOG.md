@@ -2570,6 +2570,8 @@
 - 正式进入 Phase 2（1.4.5→1.5.0 修改文件增量同步），闭合 `bun_alloc/{MimallocArena,basic,heap_breakdown}`（新增 `BlockChunk`/`discardWholePages`/`FreeInProgress` RAII）与 `bun_core/{Global,Progress,env,env_var,feature_flags,ip_address,result}`（CA Store、`NodeId` 进度条、12 项新环境变量、`inet_aton` 安全修复、`coreutils_error_map`），同时根除 `Global.cp` 历史 `ArrayListUnmanaged` 违例，累计 **771/771** 全绿！
 ## [2026-12-26] Phase 2 Batch 78（10 个 Layer 0 修改文件 `M`，**闭合 `src/collections/` 全部 7 项**，累计 781 文件）纪要
 - 完成 `bun_core/tty`（`RawModeGuard` `~init()`）、`collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}`（`HiveSlot`/`HiveRef`/`PoolGuard`/`sortByColumn`/`appendWith`/`fromBytes` padding 清零并清除所有历史 `raw_alloc`）与 `errno/{darwin_errno,freebsd_errno}`，累计 **781/781** 全绿！
+## [2026-12-26] Phase 2 Batch 79（10 个 Layer 0-1 修改文件 `M`，**闭合 `http_types`/`errno`/`dotenv` 全部项**，累计 791 文件）纪要
+- 完成 `http_types/{ETag,Method,MimeType,URLPath}`（全套 RFC/WHATWG 映射与 `MimeType` 去 `raw_alloc`）、`io/{MaxBuf,heap,openForWriting,pipes}`、`errno/windows_errno`（Win32 错误码表补齐）与 `dotenv/env_loader`（去除历史 `ArrayListUnmanaged`），10/10 全绿，累计 **791/791**（Phase 2 30/683）！
 
 
 

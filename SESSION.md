@@ -2048,7 +2048,9 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,310 RS -> 3,458 CP (0.802x)`；累计 **771/771 文件**全绿！
 - **[2026-12-26 03:18] Phase 2 Batch 78（10 个 Layer 0 修改文件 `M`，**100% 闭合 `src/collections/` 全部 7 个修改文件** + `tty` + `errno` 2，累计 781 文件）里程碑完成与提交**：
   - 子智能体并行同步 `src/bun_core/tty.cp`、`src/collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}.cp` 与 `src/errno/{darwin_errno,freebsd_errno}.cp` 共 10 个纯零 JSC `standalone` 修改文件，完整吸收 `RawModeGuard`/`HiveSlot`/`HiveRef`/`PoolGuard`/`sortByColumn`/`appendWith`/`fromBytes` padding 清零等 1.5.0 语义。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,514 RS -> 5,009 CP (0.908x)`；累计 **781/781 文件**全绿！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,514 RS -> 5,009 CP (0.908x)`；累计 **781/781 文件**全绿（已推送 `c6e48a96c03`）！
+- **[2026-12-26 03:20] Phase 2 Batch 79（10 个 Layer 0-1 修改文件 `M`，**100% 闭合 `src/http_types/`、`src/errno/` 与 `src/dotenv/` 全部修改文件**，累计 791 文件）里程碑完成与提交**：
+  - 子智能体并行同步 `src/http_types/{ETag,Method,MimeType,URLPath}.cp`、`src/io/{MaxBuf,heap,openForWriting,pipes}.cp`、`src/errno/windows_errno.cp` 与 `src/dotenv/env_loader.cp` 共 10 个纯零 JSC `standalone` 修改文件，根除历史 `raw_alloc`/`ArrayListUnmanaged` 违例；独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,609 RS -> 6,239 CP (1.112x)`；累计 **791/791 文件**全绿（Phase 2 已推进 30/683）！
 
 
 

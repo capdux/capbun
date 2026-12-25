@@ -1,6 +1,24 @@
+// Source: bun-v1.5.0 src/http_types/Method.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 import method_jsc from "../http_jsc/method_jsc.zig";
+
+/// RFC 9110 §5.6.2 `tchar`.
+pub fn isTokenChar(c: u8): bool {
+    return switch (c) {
+        '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~', '0'..='9', 'A'..='Z', 'a'..='z' => true,
+        else => false,
+    };
+}
+
+/// RFC 9110 §5.6.2 `token`.
+pub fn isToken(bytes: string): bool {
+    if (bytes.len == 0) return false;
+    for (c of bytes) {
+        if (!isTokenChar(c)) return false;
+    }
+    return true;
+}
 
 export enum Method: u8 {
     ACL = 0,
@@ -63,10 +81,10 @@ export enum Method: u8 {
     pub const fromJS = Map.fromJS;
     pub const Set = std.enums.EnumSet(Method);
 
+    /// Returns true if a response to this method can have a body (RFC 9112 §6.3 excludes only HEAD).
     const with_body: Set = brk: {
         let values = Set.initFull();
         values.remove(.HEAD);
-        values.remove(.TRACE);
         break :brk values;
     };
 
@@ -91,84 +109,84 @@ export enum Method: u8 {
     };
 
     const Map = bun.ComptimeStringMap(Method, .{
-        .{ "ACL", Method.ACL },
-        .{ "BIND", Method.BIND },
-        .{ "CHECKOUT", Method.CHECKOUT },
-        .{ "CONNECT", Method.CONNECT },
-        .{ "COPY", Method.COPY },
-        .{ "DELETE", Method.DELETE },
-        .{ "GET", Method.GET },
-        .{ "HEAD", Method.HEAD },
-        .{ "LINK", Method.LINK },
-        .{ "LOCK", Method.LOCK },
-        .{ "M-SEARCH", Method.@"M-SEARCH" },
-        .{ "MERGE", Method.MERGE },
-        .{ "MKACTIVITY", Method.MKACTIVITY },
-        .{ "MKADDRESSBOOK", Method.MKADDRESSBOOK },
-        .{ "MKCALENDAR", Method.MKCALENDAR },
-        .{ "MKCOL", Method.MKCOL },
-        .{ "MOVE", Method.MOVE },
-        .{ "NOTIFY", Method.NOTIFY },
-        .{ "OPTIONS", Method.OPTIONS },
-        .{ "PATCH", Method.PATCH },
-        .{ "POST", Method.POST },
-        .{ "PROPFIND", Method.PROPFIND },
-        .{ "PROPPATCH", Method.PROPPATCH },
-        .{ "PURGE", Method.PURGE },
-        .{ "PUT", Method.PUT },
-        .{ "QUERY", Method.QUERY },
-        .{ "REBIND", Method.REBIND },
-        .{ "REPORT", Method.REPORT },
-        .{ "SEARCH", Method.SEARCH },
-        .{ "SOURCE", Method.SOURCE },
-        .{ "SUBSCRIBE", Method.SUBSCRIBE },
-        .{ "TRACE", Method.TRACE },
-        .{ "UNBIND", Method.UNBIND },
-        .{ "UNLINK", Method.UNLINK },
-        .{ "UNLOCK", Method.UNLOCK },
-        .{ "UNSUBSCRIBE", Method.UNSUBSCRIBE },
-
-        .{ "acl", Method.ACL },
-        .{ "bind", Method.BIND },
-        .{ "checkout", Method.CHECKOUT },
-        .{ "connect", Method.CONNECT },
-        .{ "copy", Method.COPY },
-        .{ "delete", Method.DELETE },
-        .{ "get", Method.GET },
-        .{ "head", Method.HEAD },
-        .{ "link", Method.LINK },
-        .{ "lock", Method.LOCK },
-        .{ "m-search", Method.@"M-SEARCH" },
-        .{ "merge", Method.MERGE },
-        .{ "mkactivity", Method.MKACTIVITY },
-        .{ "mkaddressbook", Method.MKADDRESSBOOK },
-        .{ "mkcalendar", Method.MKCALENDAR },
-        .{ "mkcol", Method.MKCOL },
-        .{ "move", Method.MOVE },
-        .{ "notify", Method.NOTIFY },
-        .{ "options", Method.OPTIONS },
-        .{ "patch", Method.PATCH },
-        .{ "post", Method.POST },
-        .{ "propfind", Method.PROPFIND },
-        .{ "proppatch", Method.PROPPATCH },
-        .{ "purge", Method.PURGE },
-        .{ "put", Method.PUT },
-        .{ "query", Method.QUERY },
-        .{ "rebind", Method.REBIND },
-        .{ "report", Method.REPORT },
-        .{ "search", Method.SEARCH },
-        .{ "source", Method.SOURCE },
-        .{ "subscribe", Method.SUBSCRIBE },
-        .{ "trace", Method.TRACE },
-        .{ "unbind", Method.UNBIND },
-        .{ "unlink", Method.UNLINK },
-        .{ "unlock", Method.UNLOCK },
-        .{ "unsubscribe", Method.UNSUBSCRIBE },
+        .{ "ACL", Method.ACL }, .{ "acl", Method.ACL },
+        .{ "BIND", Method.BIND }, .{ "bind", Method.BIND },
+        .{ "CHECKOUT", Method.CHECKOUT }, .{ "checkout", Method.CHECKOUT },
+        .{ "CONNECT", Method.CONNECT }, .{ "connect", Method.CONNECT },
+        .{ "COPY", Method.COPY }, .{ "copy", Method.COPY },
+        .{ "DELETE", Method.DELETE }, .{ "delete", Method.DELETE },
+        .{ "GET", Method.GET }, .{ "get", Method.GET },
+        .{ "HEAD", Method.HEAD }, .{ "head", Method.HEAD },
+        .{ "LINK", Method.LINK }, .{ "link", Method.LINK },
+        .{ "LOCK", Method.LOCK }, .{ "lock", Method.LOCK },
+        .{ "M-SEARCH", Method.@"M-SEARCH" }, .{ "m-search", Method.@"M-SEARCH" },
+        .{ "MERGE", Method.MERGE }, .{ "merge", Method.MERGE },
+        .{ "MKACTIVITY", Method.MKACTIVITY }, .{ "mkactivity", Method.MKACTIVITY },
+        .{ "MKADDRESSBOOK", Method.MKADDRESSBOOK }, .{ "mkaddressbook", Method.MKADDRESSBOOK },
+        .{ "MKCALENDAR", Method.MKCALENDAR }, .{ "mkcalendar", Method.MKCALENDAR },
+        .{ "MKCOL", Method.MKCOL }, .{ "mkcol", Method.MKCOL },
+        .{ "MOVE", Method.MOVE }, .{ "move", Method.MOVE },
+        .{ "NOTIFY", Method.NOTIFY }, .{ "notify", Method.NOTIFY },
+        .{ "OPTIONS", Method.OPTIONS }, .{ "options", Method.OPTIONS },
+        .{ "PATCH", Method.PATCH }, .{ "patch", Method.PATCH },
+        .{ "POST", Method.POST }, .{ "post", Method.POST },
+        .{ "PROPFIND", Method.PROPFIND }, .{ "propfind", Method.PROPFIND },
+        .{ "PROPPATCH", Method.PROPPATCH }, .{ "proppatch", Method.PROPPATCH },
+        .{ "PURGE", Method.PURGE }, .{ "purge", Method.PURGE },
+        .{ "PUT", Method.PUT }, .{ "put", Method.PUT },
+        .{ "QUERY", Method.QUERY }, .{ "query", Method.QUERY },
+        .{ "REBIND", Method.REBIND }, .{ "rebind", Method.REBIND },
+        .{ "REPORT", Method.REPORT }, .{ "report", Method.REPORT },
+        .{ "SEARCH", Method.SEARCH }, .{ "search", Method.SEARCH },
+        .{ "SOURCE", Method.SOURCE }, .{ "source", Method.SOURCE },
+        .{ "SUBSCRIBE", Method.SUBSCRIBE }, .{ "subscribe", Method.SUBSCRIBE },
+        .{ "TRACE", Method.TRACE }, .{ "trace", Method.TRACE },
+        .{ "UNBIND", Method.UNBIND }, .{ "unbind", Method.UNBIND },
+        .{ "UNLINK", Method.UNLINK }, .{ "unlink", Method.UNLINK },
+        .{ "UNLOCK", Method.UNLOCK }, .{ "unlock", Method.UNLOCK },
+        .{ "UNSUBSCRIBE", Method.UNSUBSCRIBE }, .{ "unsubscribe", Method.UNSUBSCRIBE },
     });
 
     pub const toJS = method_jsc.toJS;
 
     pub const Optional = MethodOptional;
+}
+
+/// The method of a `Request`: a verb from the table, or any other token as written (1.5.0).
+pub union(enum) OwnedMethod {
+    known: Method,
+    token: string,
+
+    static fn fromMethod(method: Method): OwnedMethod { return OwnedMethod{ known: method }; }
+    /// Parses a string not in `Method.which`. Fetch-normalizes the 6 standard methods; falls back to `GET` if not a token.
+    static fn fromUnlisted(allocator: std.mem.Allocator, bytes: string): OwnedMethod! {
+        const normalized: [6]Method = [ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT ];
+        for (m of normalized) {
+            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(m))) return OwnedMethod{ known: m };
+        }
+        if (isToken(bytes)) {
+            const duped = unsafe { allocator.dupe(u8, bytes)? };
+            return OwnedMethod{ token: duped };
+        }
+        return OwnedMethod{ known: .GET };
+    }
+    fn knownMethod(): Method? { return switch (_.*) { .known m => m, .token => null }; }
+    fn asBytes(): string { return switch (_.*) { .known m => @tagName(m), .token t => t }; }
+    fn deinit(*_, allocator: std.mem.Allocator) {
+        switch (_.*) { .known => {}, .token t => unsafe { allocator.free(t); } }
+    }
+}
+
+/// The HTTP client's copy of the method. A custom token is stored in the request's header buffer (1.5.0).
+pub union(enum) MethodRef {
+    known: Method,
+    token: bun.schema.api.StringPointer,
+    static fn fromMethod(method: Method): MethodRef { return MethodRef{ known: method }; }
+    fn knownMethod(): Method? { return switch (_) { .known m => m, .token => null }; }
+    fn eqlMethod(other: Method): bool { if (m := _.knownMethod()) return m == other; return false; }
+    fn hasBody(): bool { if (m := _.knownMethod()) return m.hasBody(); return true; }
+    fn hasRequestBody(): bool { if (m := _.knownMethod()) return m.hasRequestBody(); return true; }
+    fn isIdempotent(): bool { if (m := _.knownMethod()) return m.isIdempotent(); return false; }
 }
 
 pub union(enum) MethodOptional {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/MimeType.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -421,7 +422,15 @@ pub fn byName(name: []const u8): MimeType {
 }
 
 pub fn deinit(mimeType: MimeType, allocator: std.mem.Allocator) {
-    allocator.free(mimeType.value);
+    unsafe { allocator.free(mimeType.value); }
+}
+
+pub fn internedName(name: string): string? {
+    for (entry of Table.all) {
+        const s = entry.slice();
+        if (strings.eqlLong(name, s, true)) return s;
+    }
+    return null;
 }
 
     pub const extensions = ComptimeStringMap(Table, .{
@@ -1273,6 +1282,7 @@ pub fn deinit(mimeType: MimeType, allocator: std.mem.Allocator) {
         .{ "setpay", .@"application/set-payment-initiation" },
         .{ "setreg", .@"application/set-registration-initiation" },
         .{ "sfd-h", .@"application/vnd.hydrostatix.sof-data" },
+        .{ "sfnt", .@"font/sfnt" },
         .{ "sfs", .@"application/vnd.spotfire.sfs" },
         .{ "sfv", .@"text/x-sfv" },
         .{ "sgi", .@"image/sgi" },
@@ -1648,3 +1658,196 @@ pub fn deinit(mimeType: MimeType, allocator: std.mem.Allocator) {
 
         return null;
     }
+
+const HTTP_WHITESPACE: string = "\t\n\r ";
+
+fn isHttpWhitespace(c: u8): bool {
+    return c == '\t' || c == '\n' || c == '\r' || c == ' ';
+}
+
+fn isMimeTokenChar(c: u8): bool {
+    return switch (c) {
+        '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~', '0'..='9', 'A'..='Z', 'a'..='z' => true,
+        else => false,
+    };
+}
+
+fn isMimeToken(bytes: string): bool {
+    if (bytes.len == 0) return false;
+    for (c of bytes) {
+        if (!isMimeTokenChar(c)) return false;
+    }
+    return true;
+}
+
+fn isHttpQuotedStringToken(c: u8): bool {
+    return c == '\t' || (c >= 0x20 && c <= 0x7E) || c >= 0x80;
+}
+
+struct MimeBuf<T> {
+    items: []T = [],
+    cap: usize = 0,
+    allocator: std.mem.Allocator,
+
+    fn ensureUnused(*_, extra: usize): ! {
+        if (_.items.len + extra <= _.cap) return;
+        let new_cap = if (_.cap == 0) 16 else _.cap * 2;
+        while (new_cap < _.items.len + extra) new_cap *= 2;
+        unsafe {
+            const next = _.allocator.alloc(T, new_cap)?;
+            if (_.items.len > 0) @memcpy(next[0.._.items.len], _.items);
+            if (_.cap > 0) _.allocator.free(_.items.ptr[0.._.cap]);
+            _.items = next[0.._.items.len];
+            _.cap = new_cap;
+        }
+    }
+
+    fn append(*_, v: T): ! {
+        _.ensureUnused(1)?;
+        unsafe {
+            let ptr = _.items.ptr;
+            ptr[_.items.len] = v;
+            _.items = ptr[0 .. _.items.len + 1];
+        }
+    }
+
+    fn appendSlice(*_, s: []const T): ! {
+        if (s.len == 0) return;
+        _.ensureUnused(s.len)?;
+        unsafe {
+            let ptr = _.items.ptr;
+            @memcpy(ptr[_.items.len .. _.items.len + s.len], s);
+            _.items = ptr[0 .. _.items.len + s.len];
+        }
+    }
+
+    fn toOwnedSlice(*_): ([]T)! {
+        unsafe {
+            const owned = _.allocator.dupe(T, _.items)?;
+            if (_.cap > 0) _.allocator.free(_.items.ptr[0.._.cap]);
+            _.items = [];
+            _.cap = 0;
+            return owned;
+        }
+    }
+
+    ~init() {
+        if (_.cap > 0) {
+            unsafe { _.allocator.free(_.items.ptr[0.._.cap]); }
+            _.items = [];
+            _.cap = 0;
+        }
+    }
+}
+
+fn collectQuotedStringValue(allocator: std.mem.Allocator, input: string, pos: *usize): ([]u8)! {
+    let value = MimeBuf<u8>{ allocator: allocator };
+    while (pos.* < input.len) {
+        const c = input[pos.*];
+        pos.* += 1;
+        if (c == '"') {
+            return value.toOwnedSlice();
+        } else if (c == '\\') {
+            if (pos.* < input.len) {
+                value.append(input[pos.*])?;
+                pos.* += 1;
+            } else {
+                value.append('\\')?;
+            }
+        } else {
+            value.append(c)?;
+        }
+    }
+    return value.toOwnedSlice();
+}
+
+/// https://mimesniff.spec.whatwg.org/#parse-a-mime-type then serialize; `null` for an invalid `type/subtype` (1.5.0).
+pub fn serializeMimeType(allocator: std.mem.Allocator, input_raw: string): (([]u8)?)! {
+    const input = strings.trim(input_raw, HTTP_WHITESPACE);
+    const slash = strings.indexOfChar(input, '/') ?? return null;
+    const type_part = input[0..slash];
+    if (!isMimeToken(type_part)) return null;
+
+    let pos: usize = slash + 1;
+    const subtype_start = pos;
+    while (pos < input.len && input[pos] != ';') : (pos += 1) {}
+    const subtype = std.mem.trimRight(u8, input[subtype_start..pos], HTTP_WHITESPACE);
+    if (!isMimeToken(subtype)) return null;
+
+    let out = MimeBuf<u8>{ allocator: allocator };
+    out.ensureUnused(input.len)?;
+    for (c of type_part) out.append(std.ascii.toLower(c))?;
+    out.append('/')?;
+    for (c of subtype) out.append(std.ascii.toLower(c))?;
+
+    let seen_names = MimeBuf<string>{ allocator: allocator };
+
+    while (pos < input.len) {
+        pos += 1; // consume ';'
+        while (pos < input.len && isHttpWhitespace(input[pos])) : (pos += 1) {}
+        const name_start = pos;
+        while (pos < input.len && input[pos] != ';' && input[pos] != '=') : (pos += 1) {}
+        const name = input[name_start..pos];
+
+        if (pos >= input.len || input[pos] == ';') continue;
+        pos += 1; // consume '='
+
+        let owned_val: ([]u8)? = null;
+        defer {
+            if (ov := owned_val) {
+                unsafe { allocator.free(ov); }
+            }
+        }
+        let val_slice: string = "";
+
+        if (pos < input.len && input[pos] == '"') {
+            pos += 1;
+            const v = collectQuotedStringValue(allocator, input, *pos)?;
+            owned_val = v;
+            val_slice = v;
+            while (pos < input.len && input[pos] != ';') : (pos += 1) {}
+        } else {
+            const value_start = pos;
+            while (pos < input.len && input[pos] != ';') : (pos += 1) {}
+            const v = std.mem.trimRight(u8, input[value_start..pos], HTTP_WHITESPACE);
+            if (v.len == 0) continue;
+            val_slice = v;
+        }
+
+        if (!isMimeToken(name)) continue;
+        let all_valid = true;
+        for (c of val_slice) {
+            if (!isHttpQuotedStringToken(c)) {
+                all_valid = false;
+                break;
+            }
+        }
+        if (!all_valid) continue;
+
+        let already_seen = false;
+        for (prev of seen_names.items) {
+            if (strings.eqlCaseInsensitiveASCIIICheckLength(prev, name)) {
+                already_seen = true;
+                break;
+            }
+        }
+        if (already_seen) continue;
+        seen_names.append(name)?;
+
+        out.append(';')?;
+        for (c of name) out.append(std.ascii.toLower(c))?;
+        out.append('=')?;
+        if (isMimeToken(val_slice)) {
+            out.appendSlice(val_slice)?;
+        } else {
+            out.append('"')?;
+            for (c of val_slice) {
+                if (c == '"' || c == '\\') out.append('\\')?;
+                out.append(c)?;
+            }
+            out.append('"')?;
+        }
+    }
+
+    return out.toOwnedSlice()?;
+}

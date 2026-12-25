@@ -3376,6 +3376,9 @@
 ## [2026-12-26] Phase 2 Batch 78（10 个 Layer 0 修改文件 `M`，0.908x，**100% 闭合 `src/collections/` 修改同步**，`--strict-raii` 全绿，累计 781 文件）
 - 增量同步 `src/bun_core/tty.{cp,zig}`、`src/collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}.{cp,zig}` 与 `src/errno/{darwin_errno,freebsd_errno}.{cp,zig}`（10 文件全 `standalone`，RS 5,514 → CP 5,009）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 79（10 个 Layer 0-1 修改文件 `M`，1.112x，**100% 闭合 `http_types`/`errno`/`dotenv` 修改同步**，`--strict-raii` 全绿，累计 791 文件）
+- 增量同步 `src/http_types/{ETag,Method,MimeType,URLPath}.{cp,zig}`、`src/io/{MaxBuf,heap,openForWriting,pipes}.{cp,zig}`、`src/errno/windows_errno.{cp,zig}` 与 `src/dotenv/env_loader.{cp,zig}`（10 文件全 `standalone`，RS 5,609 → CP 6,239）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

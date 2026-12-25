@@ -53,25 +53,42 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const Strength = enum {
+    Strong,
+    Weak,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const ParsedETag = struct {
     tag: []const u8,
     is_weak: bool,
+
+pub fn strength(self: ParsedETag) Strength {
+            return (if (self.is_weak) .Weak else .Strong);
+    }
 };
 
 
 pub fn parse(tag_str: []const u8) ParsedETag {
         var str = std.mem.trim(u8, tag_str, " \t");
         _ = &str;
-        var is_weak = false;
-        _ = &is_weak;
+        var strength = Strength.Strong;
+        _ = &strength;
         if (bun.strings.hasPrefix(str, "W/")) {
-            is_weak = true;
+            strength = .Weak;
             str = std.mem.trimLeft(u8, str[2..], " \t");
         }
         if ((((str.len >= 2) and (str[0] == 34)) and (str[@as(usize, @intCast((str.len - 1)))] == 34))) {
             str = str[1..(str.len - 1)];
         }
-        return ParsedETag{ .tag = str, .is_weak = is_weak };
+        return ParsedETag{ .tag = str, .is_weak = (strength == .Weak) };
+}
+
+pub fn weakMatch(tag1: []const u8, tag2: []const u8) bool {
+        return std.mem.eql(u8, tag1, tag2);
 }
 
 pub fn findCommaOutsideQuotes(rest: []const u8) ?usize {
@@ -105,7 +122,7 @@ pub fn ifRange(etag_opt: ?[]const u8, if_range_hdr: []const u8) bool {
         const etag = ((etag_opt) orelse { return false; });
         const ours = parse(etag);
         const theirs = parse(if_range_hdr);
-        return (((!ours.is_weak) and (!theirs.is_weak)) and std.mem.eql(u8, ours.tag, theirs.tag));
+        return (((ours.strength() == .Strong) and (theirs.strength() == .Strong)) and std.mem.eql(u8, ours.tag, theirs.tag));
 }
 
 pub fn ifNoneMatch(etag: []const u8, if_none_match: []const u8) bool {
@@ -118,7 +135,7 @@ pub fn ifNoneMatch(etag: []const u8, if_none_match: []const u8) bool {
         while (true) {
             const split_idx = findCommaOutsideQuotes(rest);
             const parsed = parse((if (split_idx) |si| rest[0..si] else rest));
-            if (std.mem.eql(u8, our_parsed.tag, parsed.tag)) {
+            if (weakMatch(our_parsed.tag, parsed.tag)) {
                 return true;
             }
             if (split_idx) |si| {
@@ -140,7 +157,7 @@ pub fn ifMatch(etag_opt: ?[]const u8, if_match: []const u8) bool {
             return false;
         }
         const ours = parse(our_etag);
-        if (ours.is_weak) {
+        if ((ours.strength() == .Weak)) {
             return false;
         }
         var rest = if_match;
@@ -148,7 +165,7 @@ pub fn ifMatch(etag_opt: ?[]const u8, if_match: []const u8) bool {
         while (true) {
             const split_idx = findCommaOutsideQuotes(rest);
             const parsed = parse((if (split_idx) |si| rest[0..si] else rest));
-            if (((!parsed.is_weak) and std.mem.eql(u8, parsed.tag, ours.tag))) {
+            if (((parsed.strength() == .Strong) and std.mem.eql(u8, parsed.tag, ours.tag))) {
                 return true;
             }
             if (split_idx) |si| {

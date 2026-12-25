@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/io/heap.rs | Eco: standalone
 // An intrusive heap implementation backed by a pairing heap.
 
 import bun from "bun";
@@ -8,6 +9,50 @@ pub fn IntrusiveField(comptime T: type): type {
         child: (*T)? = null,
         prev: (*T)? = null,
         next: (*T)? = null,
+
+        fn clear(*_) {
+            _.child = null;
+            _.prev = null;
+            _.next = null;
+        }
+    };
+}
+
+/// Depth-first, non-recursive iterator over an intrusive pairing heap.
+pub fn IntrusiveIterator(comptime T: type): type {
+    return struct {
+        current: (*T)? = null,
+
+        /// Depth first, without recursion: a heap can degenerate into a single chain.
+        static fn visitedAfter(start_node: *T): (*T)? {
+            let node = start_node;
+            if (child := node.heap.child) {
+                return child;
+            }
+            while (true) {
+                if (next_sib := node.heap.next) {
+                    return next_sib;
+                }
+                // `prev` is the left sibling, or the parent for the leftmost child.
+                let prev = node.heap.prev;
+                while (prev != null && prev.?.heap.child != node) {
+                    node = prev.?;
+                    prev = node.heap.prev;
+                }
+                if (prev == null) {
+                    return null;
+                }
+                node = prev.?;
+            }
+        }
+
+        fn next(*_): (*T)? {
+            if (node := _.current) {
+                _.current = visitedAfter(node);
+                return node;
+            }
+            return null;
+        }
     };
 }
 
@@ -20,7 +65,7 @@ pub fn Intrusive(
         root: (*T)? = null,
         context: Context,
 
-        pub fn insert(*_, v: *T) {
+        fn insert(*_, v: *T) {
             if (root := _.root) {
                 _.root = _.meld(v, root);
             } else {
@@ -28,69 +73,59 @@ pub fn Intrusive(
             }
         }
 
-        pub fn peek(): (*T)? {
+        fn peek(): (*T)? {
             return _.root;
         }
 
-        pub fn count(): usize {
-            return countInternal(_.root);
+        fn iter(): IntrusiveIterator(T) {
+            return IntrusiveIterator(T){ current: _.root };
         }
 
-        static fn countInternal(node: (*T)?): usize {
-            if (current := node) {
-                let result: usize = 1;
-
-                result += countInternal(current.heap.child);
-                result += countInternal(current.heap.next);
-
-                return result;
+        fn count(): usize {
+            let result: usize = 0;
+            let it = _.iter();
+            while (it.next() != null) {
+                result += 1;
             }
-            return 0;
+            return result;
         }
 
-        pub fn findMax(): (*T)? {
+        fn findMax(): (*T)? {
             if (root := _.root) {
-                return findMaxInternal(_.context, root, root);
+                let max_so_far = root;
+                let it = _.iter();
+                while (node := it.next()) {
+                    if (less(_.context, max_so_far, node)) {
+                        max_so_far = node;
+                    }
+                }
+                return max_so_far;
             }
             return null;
         }
 
-        static fn findMaxInternal(ctx: Context, node: *T, current_max: *T): *T {
-            let max_so_far = current_max;
-
-            if (less(ctx, max_so_far, node)) {
-                max_so_far = node;
+        fn unlinkRoot(*_, root: *T) {
+            if (child := root.heap.child) {
+                _.root = _.combine_siblings(child);
+            } else {
+                _.root = null;
             }
-
-            if (child := node.heap.child) {
-                max_so_far = findMaxInternal(ctx, child, max_so_far);
-            }
-
-            if (next_sibling := node.heap.next) {
-                max_so_far = findMaxInternal(ctx, next_sibling, max_so_far);
-            }
-
-            return max_so_far;
+            root.heap.clear();
         }
 
-        pub fn deleteMin(*_): (*T)? {
+        fn deleteMin(*_): (*T)? {
             if (root := _.root) {
-                if (child := root.heap.child) {
-                    _.root = _.combine_siblings(child);
-                } else {
-                    _.root = null;
-                }
-
-                root.heap = .{};
+                _.unlinkRoot(root);
                 return root;
             }
             return null;
         }
 
-        pub fn remove(*_, v: *T) {
+        fn remove(*_, v: *T) {
             if (v.heap.prev == null) {
                 assert(_.root.? == v);
-                * = _.deleteMin();
+                // Through `v`: its owner may be dropping it, which the stored pointer must not alias.
+                _.unlinkRoot(v);
                 return;
             }
             const prev = v.heap.prev.?;

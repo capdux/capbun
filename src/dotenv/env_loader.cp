@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/dotenv/env_loader.rs | Eco: standalone
 import Fs from "../resolver/fs.zig";
 import * as url_mod from "../url/url.zig";
 import * as which_mod from "../which/which.zig";
@@ -15,6 +16,17 @@ const strings = bun.strings;
 const api = bun.schema.api;
 
 let empty_u8: [0]u8 = undefined;
+let empty_files: [0][]const u8 = undefined;
+
+fn isEmptyish(value: []const u8): bool { return value.len == 0 || strings.eqlComptime(value, "\"\"") || strings.eqlComptime(value, "''"); }
+
+fn s3EndpointWithoutHost(allocator: std.mem.Allocator, name: []const u8, value: []const u8): []const u8 {
+    if (strings.indexOfChar(value, '@') != null) return bun.handleOom(std.fmt.allocPrint(allocator, "Invalid S3 endpoint. {s} has no host", .{name}));
+    const line = value[0..(strings.indexOfAny(value, "\r\n") ?? value.len)];
+    const shown = if (line.len > 28) line[0..25] else line;
+    const cut: []const u8 = if (shown.len < value.len) "..." else "";
+    return bun.handleOom(std.fmt.allocPrint(allocator, "Invalid S3 endpoint. {s} \"{s}\"{s} has no host", .{ name, shown, cut }));
+}
 
 enum DotEnvFileSuffix {
     development,
@@ -75,11 +87,13 @@ pub struct Loader {
     custom_files_loaded: bun.StringArrayHashMap(logger.Source),
 
     quiet: bool = false,
+    quiet_loaded_files: bool = false,
 
     did_load_process: bool = false,
     reject_unauthorized: bool? = null,
 
     aws_credentials: (s3.S3Credentials)? = null,
+    s3_endpoint_error: ([]const u8)? = null,
 
     fn iterator(): EnvMap.HashTable.Iterator {
         return _.map.iterator();
@@ -93,6 +107,11 @@ pub struct Loader {
 
         return !strings.eqlComptime(value, "\"\"") && !strings.eqlComptime(value, "''") && !strings.eqlComptime(value, "0") && !strings.eqlComptime(value, "false");
     }
+
+    /// As if the process had started with this `NODE_ENV` and `BUN_ENV` (1.5.0).
+    fn setNodeEnv(*_, value: []const u8)! { _.loadProcess()?; _.map.put("NODE_ENV", value)?; _.map.put("BUN_ENV", value)?; }
+    fn s3EndpointError(): ([]const u8)? { return _.s3_endpoint_error; }
+    fn filesOfVariable(name: []const u8): []const []const u8 { * = name; return empty_files[0..0]; }
 
     fn isProduction(): bool {
         const maybe_env = _.get("BUN_ENV") ?? _.get("NODE_ENV");
@@ -175,19 +194,21 @@ pub struct Loader {
             if (parsed := s3.S3Credentials.parseEndpoint(_.allocator, endpoint_) catch null) {
                 endpoint = parsed.host_with_path;
                 insecure_http = parsed.insecure_http;
-            } else {
+            } else if (!isEmptyish(endpoint_)) {
                 const url = bun.URL.parse(endpoint_);
                 endpoint = url.hostWithPath();
                 insecure_http = url.isHTTP();
+                if (endpoint.len == 0) _.s3_endpoint_error = s3EndpointWithoutHost(_.allocator, "S3_ENDPOINT", endpoint_);
             }
         } else if (endpoint_ := _.get("AWS_ENDPOINT")) {
             if (parsed := s3.S3Credentials.parseEndpoint(_.allocator, endpoint_) catch null) {
                 endpoint = parsed.host_with_path;
                 insecure_http = parsed.insecure_http;
-            } else {
+            } else if (!isEmptyish(endpoint_)) {
                 const url = bun.URL.parse(endpoint_);
                 endpoint = url.hostWithPath();
                 insecure_http = url.isHTTP();
+                if (endpoint.len == 0) _.s3_endpoint_error = s3EndpointWithoutHost(_.allocator, "AWS_ENDPOINT", endpoint_);
             }
         }
         if (bucket_ := _.get("S3_BUCKET")) {
@@ -392,17 +413,17 @@ pub struct Loader {
         if (ccache_path.len > 0) {
             const cxx_gop = _.map.getOrPutWithoutValue("CMAKE_CXX_COMPILER_LAUNCHER")?;
             if (!cxx_gop.found_existing) {
-                cxx_gop.key_ptr.* = _.allocator.dupe(u8, cxx_gop.key_ptr.*)?;
+                cxx_gop.key_ptr.* = unsafe { _.allocator.dupe(u8, cxx_gop.key_ptr.*) }?;
                 cxx_gop.value_ptr.* = .{
-                    .value = _.allocator.dupe(u8, ccache_path)?,
+                    .value = unsafe { _.allocator.dupe(u8, ccache_path) }?,
                     .conditional = false,
                 };
             }
             const c_gop = _.map.getOrPutWithoutValue("CMAKE_C_COMPILER_LAUNCHER")?;
             if (!c_gop.found_existing) {
-                c_gop.key_ptr.* = _.allocator.dupe(u8, c_gop.key_ptr.*)?;
+                c_gop.key_ptr.* = unsafe { _.allocator.dupe(u8, c_gop.key_ptr.*) }?;
                 c_gop.value_ptr.* = .{
-                    .value = _.allocator.dupe(u8, ccache_path)?,
+                    .value = unsafe { _.allocator.dupe(u8, ccache_path) }?,
                     .conditional = false,
                 };
             }
@@ -493,7 +514,7 @@ pub struct Loader {
     )! {
         let iter = _.map.iterator();
         let key_count: usize = 0;
-        let string_map_hashes = allocator.alloc(u64, framework_defaults.keys.len)?;
+        let string_map_hashes = unsafe { allocator.alloc(u64, framework_defaults.keys.len) }?;
         const _hashes_guard = U64SliceGuard{ slice: string_map_hashes, allocator: allocator };
         const invalid_hash = std.math.maxInt(u64) - 1;
         @memset(string_map_hashes, invalid_hash);
@@ -540,11 +561,11 @@ pub struct Loader {
 
             if (key_buf_len > 0) {
                 iter.reset();
-                key_buf = allocator.alloc(u8, key_buf_len + key_count * "process.env.".len)?;
+                key_buf = unsafe { allocator.alloc(u8, key_buf_len + key_count * "process.env.".len) }?;
                 let key_writer = std.Io.Writer.fixed(key_buf);
                 const js_ast = bun.ast;
 
-                let e_strings = allocator.alloc(js_ast.E.String, e_strings_to_allocate * 2)?;
+                let e_strings = unsafe { allocator.alloc(js_ast.E.String, e_strings_to_allocate * 2) }?;
                 const _e_strings_guard = ErrFreeEStringSliceGuard{ slice: e_strings, allocator: allocator };
                 const _key_buf_guard = ErrFreeU8SliceGuard{ slice: key_buf, allocator: allocator };
 
@@ -559,7 +580,7 @@ pub struct Loader {
 
                             let str_data: []u8 = empty_u8[0..0];
                             if (value.len > 0) {
-                                str_data = allocator.dupe(u8, value)?;
+                                str_data = unsafe { allocator.dupe(u8, value) }?;
                             }
                             e_strings[0] = js_ast.E.String{
                                 .data = str_data,
@@ -583,7 +604,7 @@ pub struct Loader {
                             if (key_i := std.mem.indexOfScalar(u64, string_map_hashes, hash)) {
                                 let str_data: []u8 = empty_u8[0..0];
                             if (value.len > 0) {
-                                str_data = allocator.dupe(u8, value)?;
+                                str_data = unsafe { allocator.dupe(u8, value) }?;
                             }
                                 e_strings[0] = js_ast.E.String{
                                     .data = str_data,
@@ -613,7 +634,7 @@ pub struct Loader {
 
                         let str_data: []u8 = empty_u8[0..0];
                         if (value.len > 0) {
-                            str_data = allocator.dupe(u8, value)?;
+                            str_data = unsafe { allocator.dupe(u8, value) }?;
                         }
                         e_strings[0] = js_ast.E.String{
                             .data = str_data,
@@ -711,7 +732,27 @@ pub struct Loader {
                 _.loadDefaultFiles(dir, suffix, &value_buffer)?;
         }
 
-        if (!_.quiet) _.printLoaded(start);
+        if (!_.quiet && !_.quiet_loaded_files) _.printLoaded(start);
+    }
+
+    /// Loads default and explicit env files from cwd without listing the directory (1.5.0).
+    fn loadFromCwd(*_, env_files: []const []const u8, skips_default_files: bool): !bool {
+        let found = DirEntryKeys{};
+        if (!skips_default_files) {
+            const cwd_fd = bun.FD.cwd();
+            found.has_env = bun.sys.existsAt(cwd_fd, ".env");
+            found.has_env_local = bun.sys.existsAt(cwd_fd, ".env.local");
+            found.has_env_dev = bun.sys.existsAt(cwd_fd, ".env.development");
+            found.has_env_dev_local = bun.sys.existsAt(cwd_fd, ".env.development.local");
+            found.has_env_prod = bun.sys.existsAt(cwd_fd, ".env.production");
+            found.has_env_prod_local = bun.sys.existsAt(cwd_fd, ".env.production.local");
+            found.has_env_test = bun.sys.existsAt(cwd_fd, ".env.test");
+            found.has_env_test_local = bun.sys.existsAt(cwd_fd, ".env.test.local");
+        }
+        const any_default = found.has_env || found.has_env_local || found.has_env_dev || found.has_env_dev_local || found.has_env_prod || found.has_env_prod_local || found.has_env_test || found.has_env_test_local;
+        if (!any_default && env_files.len == 0) return false;
+        if (_.isTest()) { _.load(found, env_files, .@"test", skips_default_files)?; } else if (_.isProduction()) { _.load(found, env_files, .production, skips_default_files)?; } else { _.load(found, env_files, .development, skips_default_files)?; }
+        return true;
     }
 
     fn loadExplicitFiles(
@@ -938,7 +979,7 @@ pub struct Loader {
             break :brk stat.size;
         };
 
-        let buf = _.allocator.alloc(u8, end + 1)?;
+        let buf = unsafe { _.allocator.alloc(u8, end + 1) }?;
         const _buf_guard = ErrFreeU8SliceGuard{ slice: buf, allocator: _.allocator };
         const amount_read = file.readAll(buf[0..end]) catch e => {
             if (e == error.Unexpected || e == error.SystemResources || e == error.OperationAborted || e == error.BrokenPipe || e == error.AccessDenied || e == error.IsDir) {
@@ -948,7 +989,7 @@ pub struct Loader {
 
                 // prevent retrying
                 @field(_, base) = logger.Source.initPathString(base, "");
-                _.allocator.free(buf);
+                unsafe { _.allocator.free(buf); }
                 return;
             } else {
                 return e;
@@ -1018,7 +1059,7 @@ pub struct Loader {
                 return;
             }
 
-            buf = _.allocator.alloc(u8, regular_end + 1)?;
+            buf = unsafe { _.allocator.alloc(u8, regular_end + 1) }?;
             const _buf_guard = ErrFreeU8SliceGuard{ slice: buf, allocator: _.allocator };
             amount_read = file.readAll(buf[0..regular_end]) catch e => {
                 if (e == error.Unexpected || e == error.SystemResources || e == error.OperationAborted || e == error.BrokenPipe || e == error.AccessDenied || e == error.IsDir) {
@@ -1028,7 +1069,7 @@ pub struct Loader {
 
                     // prevent retrying
                     _.custom_files_loaded.put(file_path, logger.Source.initPathString(file_path, ""))?;
-                    _.allocator.free(buf);
+                    unsafe { _.allocator.free(buf); }
                     return;
                 } else {
                     return e;
@@ -1361,11 +1402,11 @@ struct Parser {
                     // https://github.com/oven-sh/bun/issues/1262
                     if (comptime !override) continue;
                 } else {
-                    allocator.free(entry.value_ptr.value);
+                    unsafe { allocator.free(entry.value_ptr.value); }
                 }
             }
             entry.value_ptr.* = .{
-                .value = allocator.dupe(u8, value)?,
+                .value = unsafe { allocator.dupe(u8, value) }?,
                 .conditional = false,
             };
         }
@@ -1375,9 +1416,9 @@ struct Parser {
                 if (count > 0) {
                     count -= 1;
                 } else if (value := _.expandValue(map, entry.value_ptr.value)?) {
-                    allocator.free(entry.value_ptr.value);
+                    unsafe { allocator.free(entry.value_ptr.value); }
                     entry.value_ptr.* = .{
-                        .value = allocator.dupe(u8, value)?,
+                        .value = unsafe { allocator.dupe(u8, value) }?,
                         .conditional = false,
                     };
                 }
@@ -1407,6 +1448,7 @@ struct Parser {
 pub struct _MapHashTableValue {
     value: string,
     conditional: bool,
+    files: u32? = null,
 }
 
 pub struct _StdEnvMapWrapper {
@@ -1430,12 +1472,12 @@ pub struct EnvMap {
         let env_map = &_.map;
 
         const envp_count = env_map.count();
-        let envp_buf = arena.allocSentinel(OptCStrPtr, envp_count, null)?;
+        let envp_buf = unsafe { arena.allocSentinel(OptCStrPtr, envp_count, null) }?;
         {
             let it = env_map.iterator();
             let i: usize = 0;
             while (pair := it.next()) : (i += 1) {
-                let env_buf = arena.allocSentinel(u8, pair.key_ptr.len + pair.value_ptr.value.len + 1, 0)?;
+                let env_buf = unsafe { arena.allocSentinel(u8, pair.key_ptr.len + pair.value_ptr.value.len + 1, 0) }?;
                 bun.copy(u8, env_buf, pair.key_ptr.*);
                 env_buf[pair.key_ptr.len] = '=';
                 bun.copy(u8, env_buf[pair.key_ptr.len + 1 ..], pair.value_ptr.value);
@@ -1479,7 +1521,7 @@ pub struct EnvMap {
             }
         }
 
-        let result = allocator.alloc(u16, capacity)?;
+        let result = unsafe { allocator.alloc(u16, capacity) }?;
         let i: usize = 0;
         {
             let it = _.map.iterator();
@@ -1536,11 +1578,11 @@ pub struct EnvMap {
     inline fn putAllocKeyAndValue(*_, allocator: std.mem.Allocator, key: string, value: string)! {
         const gop = _.map.getOrPut(key)?;
         gop.value_ptr.* = .{
-            .value = allocator.dupe(u8, value)?,
+            .value = unsafe { allocator.dupe(u8, value) }?,
             .conditional = false,
         };
         if (!gop.found_existing) {
-            gop.key_ptr.* = allocator.dupe(u8, key)?;
+            gop.key_ptr.* = unsafe { allocator.dupe(u8, key) }?;
         }
     }
 
@@ -1551,13 +1593,13 @@ pub struct EnvMap {
             .conditional = false,
         };
         if (!gop.found_existing) {
-            gop.key_ptr.* = allocator.dupe(u8, key)?;
+            gop.key_ptr.* = unsafe { allocator.dupe(u8, key) }?;
         }
     }
 
     inline fn putAllocValue(*_, allocator: std.mem.Allocator, key: string, value: string)! {
         _.map.put(key, .{
-            .value = allocator.dupe(u8, value)?,
+            .value = unsafe { allocator.dupe(u8, value) }?,
             .conditional = false,
         })?;
     }
@@ -1634,7 +1676,7 @@ pub struct U64SliceGuard {
     slice: []u64,
     allocator: std.mem.Allocator,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -1642,7 +1684,7 @@ pub struct ErrFreeEStringSliceGuard {
     slice: []bun.ast.E.String,
     allocator: std.mem.Allocator,
     ~errinit() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -1650,7 +1692,7 @@ pub struct ErrFreeU8SliceGuard {
     slice: []u8,
     allocator: std.mem.Allocator,
     ~errinit() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 

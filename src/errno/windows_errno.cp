@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/errno/windows_errno.rs | Eco: standalone
 import * as bun from "bun";
 import * as std from "std";
 
@@ -1177,5 +1178,153 @@ pub struct UV_E {
     pub const NODATA = 0 - uv.UV_ENODATA;
     pub const UNATCH = 0 - uv.UV_EUNATCH;
     pub const NOEXEC = 0 - uv.UV_ENOEXEC;
+}
+
+/// Maps a negative libuv error code to `E` (1.5.0 `uv_to_errno`).
+pub fn uvToErrno(code: c_int): E? {
+    if (code >= 0) return null;
+    const neg: i64 = -@as(i64, code);
+    if (neg <= 0 || neg > std.math.maxInt(u16)) return null;
+    if (sys_err := SystemErrno.init(neg)) {
+        return @enumFromInt(@intFromEnum(sys_err));
+    }
+    if (code == uv.UV_EOF) return E.EOF;
+    if (code == uv.UV_UNKNOWN) return E.UNKNOWN;
+    return null;
+}
+
+/// The libuv code that Node.js reports in `err.errno`, such as -4058 for `ENOENT` (1.5.0 `try_errno_to_uv`).
+pub fn tryErrnoToUv(errno: E): c_int? {
+    return match (errno) {
+        .@"2BIG" => uv.UV_E2BIG,
+        .ACCES => uv.UV_EACCES,
+        .ADDRINUSE => uv.UV_EADDRINUSE,
+        .ADDRNOTAVAIL => uv.UV_EADDRNOTAVAIL,
+        .AFNOSUPPORT => uv.UV_EAFNOSUPPORT,
+        .AGAIN => uv.UV_EAGAIN,
+        .ALREADY => uv.UV_EALREADY,
+        .BADF => uv.UV_EBADF,
+        .BUSY => uv.UV_EBUSY,
+        .CANCELED => uv.UV_ECANCELED,
+        .CHARSET => uv.UV_ECHARSET,
+        .CONNABORTED => uv.UV_ECONNABORTED,
+        .CONNREFUSED => uv.UV_ECONNREFUSED,
+        .CONNRESET => uv.UV_ECONNRESET,
+        .DESTADDRREQ => uv.UV_EDESTADDRREQ,
+        .EXIST => uv.UV_EEXIST,
+        .FAULT => uv.UV_EFAULT,
+        .HOSTUNREACH => uv.UV_EHOSTUNREACH,
+        .INTR => uv.UV_EINTR,
+        .INVAL => uv.UV_EINVAL,
+        .IO => uv.UV_EIO,
+        .ISCONN => uv.UV_EISCONN,
+        .ISDIR => uv.UV_EISDIR,
+        .LOOP => uv.UV_ELOOP,
+        .MFILE => uv.UV_EMFILE,
+        .MSGSIZE => uv.UV_EMSGSIZE,
+        .NAMETOOLONG => uv.UV_ENAMETOOLONG,
+        .NETDOWN => uv.UV_ENETDOWN,
+        .NETUNREACH => uv.UV_ENETUNREACH,
+        .NFILE => uv.UV_ENFILE,
+        .NOBUFS => uv.UV_ENOBUFS,
+        .NODEV => uv.UV_ENODEV,
+        .NOENT => uv.UV_ENOENT,
+        .NOMEM => uv.UV_ENOMEM,
+        .NONET => uv.UV_ENONET,
+        .NOSPC => uv.UV_ENOSPC,
+        .NOSYS => uv.UV_ENOSYS,
+        .NOTCONN => uv.UV_ENOTCONN,
+        .NOTDIR => uv.UV_ENOTDIR,
+        .NOTEMPTY => uv.UV_ENOTEMPTY,
+        .NOTSOCK => uv.UV_ENOTSOCK,
+        .NOTSUP => uv.UV_ENOTSUP,
+        .PERM => uv.UV_EPERM,
+        .PIPE => uv.UV_EPIPE,
+        .PROTO => uv.UV_EPROTO,
+        .PROTONOSUPPORT => uv.UV_EPROTONOSUPPORT,
+        .PROTOTYPE => uv.UV_EPROTOTYPE,
+        .ROFS => uv.UV_EROFS,
+        .SHUTDOWN => uv.UV_ESHUTDOWN,
+        .SPIPE => uv.UV_ESPIPE,
+        .SRCH => uv.UV_ESRCH,
+        .TIMEDOUT => uv.UV_ETIMEDOUT,
+        .TXTBSY => uv.UV_ETXTBSY,
+        .XDEV => uv.UV_EXDEV,
+        .FBIG => uv.UV_EFBIG,
+        .NOPROTOOPT => uv.UV_ENOPROTOOPT,
+        .RANGE => uv.UV_ERANGE,
+        .NXIO => uv.UV_ENXIO,
+        .MLINK => uv.UV_EMLINK,
+        .HOSTDOWN => uv.UV_EHOSTDOWN,
+        .REMOTEIO => uv.UV_EREMOTEIO,
+        .NOTTY => uv.UV_ENOTTY,
+        .FTYPE => uv.UV_EFTYPE,
+        .ILSEQ => uv.UV_EILSEQ,
+        .OVERFLOW => uv.UV_EOVERFLOW,
+        .SOCKTNOSUPPORT => uv.UV_ESOCKTNOSUPPORT,
+        .NODATA => uv.UV_ENODATA,
+        .UNATCH => uv.UV_EUNATCH,
+        .NOEXEC => uv.UV_ENOEXEC,
+        .EOF => uv.UV_EOF,
+        .UNKNOWN => uv.UV_UNKNOWN,
+        else => null,
+    };
+}
+
+/// Converts `E` to a libuv error code, falling back to `UV_UNKNOWN` (1.5.0 `errno_to_uv`).
+pub fn errnoToUv(errno: E): c_int {
+    return tryErrnoToUv(errno) ?? uv.UV_UNKNOWN;
+}
+
+/// Like `SystemErrno.init(err)`, but follows Node.js where its mapping differs (1.5.0 `to_node_errno`).
+pub fn win32ToNodeErrno(err: Win32Error): E {
+    return match (err) {
+        .BROKEN_PIPE => E.EOF,
+        .BUFFER_OVERFLOW => E.NAMETOOLONG,
+        .DIRECTORY => E.NOENT,
+        .NO_DATA => E.AGAIN,
+        .NOACCESS => E.FAULT,
+        .DELETE_PENDING, .WSAEOPNOTSUPP => E.UNKNOWN,
+        else => if (sys_err := SystemErrno.init(err)) @enumFromInt(@intFromEnum(sys_err)) else E.UNKNOWN,
+    };
+}
+
+/// Maps a Win32 or Winsock error code to a libuv code. Values <= 0 are already libuv codes (1.5.0 `uv_translate_sys_error`).
+pub fn uvTranslateSysError(code: c_int): c_int {
+    if (code <= 0) {
+        return code;
+    }
+    const errno: E = if (code <= std.math.maxInt(u16))
+        win32ToNodeErrno(@enumFromInt(@as(u16, @intCast(code))))
+    else
+        E.UNKNOWN;
+    return errnoToUv(errno);
+}
+
+/// Translates an NTSTATUS code to `E` (1.5.0 `translate_ntstatus_to_errno`).
+pub fn translateNtstatusToErrno(err: bun.windows.NTSTATUS): E {
+    return match (err) {
+        .SUCCESS => E.SUCCESS,
+        .ACCESS_DENIED => E.PERM,
+        .INVALID_HANDLE => E.BADF,
+        .INVALID_PARAMETER => E.INVAL,
+        .OBJECT_NAME_COLLISION => E.EXIST,
+        .FILE_IS_A_DIRECTORY => E.ISDIR,
+        .OBJECT_PATH_NOT_FOUND, .OBJECT_NAME_NOT_FOUND => E.NOENT,
+        .NOT_A_DIRECTORY => E.NOTDIR,
+        .RETRY => E.AGAIN,
+        .DIRECTORY_NOT_EMPTY => E.NOTEMPTY,
+        .FILE_TOO_LARGE => E.@"2BIG",
+        .NOT_SAME_DEVICE => E.XDEV,
+        .DELETE_PENDING, .SHARING_VIOLATION => E.BUSY,
+        .OBJECT_NAME_INVALID => E.INVAL,
+        .NAME_TOO_LONG => E.NAMETOOLONG,
+        .CANNOT_DELETE => E.PERM,
+        else => brk: {
+            const win32 = Win32Error.fromNTStatus(err);
+            const mapped: E = if (sys_err := SystemErrno.init(win32)) @enumFromInt(@intFromEnum(sys_err)) else E.UNKNOWN;
+            break :brk if (mapped == E.ISDIR) E.NOTSUP else mapped;
+        },
+    };
 }
 

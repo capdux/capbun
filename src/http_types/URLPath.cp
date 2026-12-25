@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/URLPath.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -47,6 +48,105 @@ export @root struct URLPath {
 @tls let temp_path_buf: [1024]u8 = undefined;
 @tls let big_temp_path_buf: [16384]u8 = undefined;
 
+/// Percent-decodes `pathname` for `parseDecoded`. Returns `null` if it has no `%` (1.5.0).
+pub fn decode(allocator: std.mem.Allocator, pathname: string): (([]u8)?)! {
+    if (!strings.containsChar(pathname, '%')) return null;
+    const capped = pathname[0..@min(pathname.len, 16384)];
+    let buf = unsafe { allocator.alloc(u8, capped.len)? };
+    errdefer unsafe { allocator.free(buf); }
+    let fbs = std.io.fixedBufferStream(buf);
+    let writer = fbs.writer();
+    let needs_redirect = false;
+    const n = PercentEncoding.decodeFaultTolerant(@TypeOf(writer), writer, capped, *needs_redirect, true)?;
+    if (n < buf.len) {
+        buf = unsafe { allocator.realloc(buf, n)? };
+    }
+    return buf;
+}
+
+/// Parses an already-decoded pathname without allocating (1.5.0).
+pub fn parseDecoded(decoded_pathname_: string): URLPath {
+    let decoded_pathname = decoded_pathname_;
+    if (decoded_pathname.len == 0) {
+        decoded_pathname = "/";
+    }
+
+    let question_mark_i: usize? = null;
+    let period_i: usize? = null;
+    let first_segment_end: usize = decoded_pathname.len;
+    let last_slash: usize? = null;
+
+    let i: usize = decoded_pathname.len;
+    while (i > 0) {
+        i -= 1;
+        const c = decoded_pathname[i];
+        match (c) {
+            '?' => {
+                if (qm := question_mark_i) {
+                    if (i > qm) question_mark_i = i;
+                } else {
+                    question_mark_i = i;
+                }
+                if (p := period_i) {
+                    if (question_mark_i.? < p) period_i = null;
+                }
+                if (ls := last_slash) {
+                    if (ls > question_mark_i.?) last_slash = null;
+                }
+            },
+            '.' => {
+                if (p := period_i) {
+                    if (i > p) period_i = i;
+                } else {
+                    period_i = i;
+                }
+            },
+            '/' => {
+                if (ls := last_slash) {
+                    if (i > ls) last_slash = i;
+                } else {
+                    last_slash = i;
+                }
+                if (i > 0 && i < first_segment_end) {
+                    first_segment_end = i;
+                }
+            },
+            else => {},
+        }
+    }
+
+    if (ls := last_slash) {
+        if (p := period_i) {
+            if (ls > p) period_i = null;
+        }
+    }
+
+    const path_end: usize = question_mark_i ?? decoded_pathname.len;
+    const extname: string = if (p := period_i) decoded_pathname[p + 1 .. path_end] else "";
+    let path = decoded_pathname[@min(1, path_end)..path_end];
+    const first_segment = decoded_pathname[@min(1, first_segment_end)..first_segment_end];
+
+    let is_source_map = strings.eqlComptime(extname, "map");
+    let backup_extname: string = extname;
+    if (is_source_map && path.len > ".map".len) {
+        if (j := std.mem.lastIndexOfScalar(u8, path[0..path.len - ".map".len], '.')) {
+            backup_extname = path[j + 1..];
+            backup_extname = backup_extname[0..backup_extname.len - ".map".len];
+            path = path[0..j + backup_extname.len + 1];
+        }
+    }
+
+    return URLPath {
+        extname: if (!is_source_map) extname else backup_extname,
+        is_source_map: is_source_map,
+        pathname: decoded_pathname,
+        first_segment: first_segment,
+        path: if (decoded_pathname.len == 1) "." else path,
+        query_string: decoded_pathname[path_end..],
+        needs_redirect: false,
+    };
+}
+
 pub fn parse(possibly_encoded_pathname_: string): !URLPath {
     let decoded_pathname = possibly_encoded_pathname_;
     let needs_redirect = false;
@@ -68,80 +168,7 @@ pub fn parse(possibly_encoded_pathname_: string): !URLPath {
         decoded_pathname = @as(string, possibly_encoded_pathname[0..PercentEncoding.decodeFaultTolerant(@TypeOf(writer), writer, input, *needs_redirect, true)?]);
     }
 
-    if (decoded_pathname.len == 0) {
-        decoded_pathname = "/";
-    }
-
-    let question_mark_i: isize = -1;
-    let period_i: isize = -1;
-
-    let first_segment_end: isize = std.math.maxInt(isize);
-    let last_slash: isize = -1;
-
-    let i: isize = @as(isize, @intCast(decoded_pathname.len)) - 1;
-
-    while (i >= 0) {
-        let c = decoded_pathname[@as(usize, @intCast(i))];
-
-        match (c) {
-            '?' => {
-                question_mark_i = @max(question_mark_i, i);
-                if (question_mark_i < period_i) {
-                    period_i = -1;
-                }
-
-                if (last_slash > question_mark_i) {
-                    last_slash = -1;
-                }
-            },
-            '.' => {
-                period_i = @max(period_i, i);
-            },
-            '/' => {
-                last_slash = @max(last_slash, i);
-
-                if (i > 0) {
-                    first_segment_end = @min(first_segment_end, i);
-                }
-            },
-            else => {},
-        }
-        i -= 1;
-    }
-
-    if (last_slash > period_i) {
-        period_i = -1;
-    }
-
-    let extname: string = if (question_mark_i > -1 && period_i > -1)
-        decoded_pathname[@as(usize, @intCast(period_i + 1))..@as(usize, @intCast(question_mark_i))]
-    else if (period_i > -1)
-        decoded_pathname[@as(usize, @intCast(period_i + 1))..]
-    else
-        "";
-
-    const path_end: usize = if (question_mark_i < 0) decoded_pathname.len else @as(usize, @intCast(question_mark_i));
-    let path = decoded_pathname[@min(1, path_end)..path_end];
-
-    const first_segment_end_u = @min(@as(usize, @intCast(first_segment_end)), decoded_pathname.len);
-    let first_segment = decoded_pathname[@min(1, first_segment_end_u)..first_segment_end_u];
-    let is_source_map = strings.eqlComptime(extname, "map");
-    let backup_extname: string = extname;
-    if (is_source_map && path.len > ".map".len) {
-        if (j := std.mem.lastIndexOfScalar(u8, path[0..path.len - ".map".len], '.')) {
-            backup_extname = path[j + 1..];
-            backup_extname = backup_extname[0..backup_extname.len - ".map".len];
-            path = path[0..j + backup_extname.len + 1];
-        }
-    }
-
-    return URLPath {
-        extname: if (!is_source_map) extname else backup_extname,
-        is_source_map: is_source_map,
-        pathname: decoded_pathname,
-        first_segment: first_segment,
-        path: if (decoded_pathname.len == 1) "." else path,
-        query_string: if (question_mark_i > -1) decoded_pathname[@as(usize, @intCast(question_mark_i))..@as(usize, @intCast(decoded_pathname.len))] else "",
-        needs_redirect: needs_redirect,
-    };
+    let parsed = parseDecoded(decoded_pathname);
+    parsed.needs_redirect = needs_redirect;
+    return parsed;
 }
