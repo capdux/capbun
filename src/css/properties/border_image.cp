@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/border_image.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const SmallList = css.SmallList;
@@ -139,7 +140,8 @@ pub struct BorderImage {
     }
 
     fn toCss(dest: *css.Printer): PrintErr!void {
-        return toCssInternal(&_.source, &_.slice, &_.width, &_.outset, &_.repeat, dest);
+        const s = _;
+        return toCssInternal(&s.source, &s.slice, &s.width, &s.outset, &s.repeat, dest);
     }
 
     static fn toCssInternal(
@@ -150,7 +152,8 @@ pub struct BorderImage {
         repeat: *const BorderImageRepeat,
         dest: *css.Printer,
     ): PrintErr!void {
-        if (!css.generic.eql(Image, source, &Image.default())) {
+        const has_source = !css.generic.eql(Image, source, &Image.default());
+        if (has_source) {
             source.toCss(dest)?;
         }
         const has_slice = !css.generic.eql(BorderImageSlice, slice, &BorderImageSlice.default());
@@ -170,6 +173,10 @@ pub struct BorderImage {
                 dest.delim('/', true)?;
                 outset.toCss(dest)?;
             }
+        }
+
+        if (!(has_source || has_slice || has_width || has_outset)) {
+            dest.writeStr("none")?;
         }
 
         if (!css.generic.eql(BorderImageRepeat, repeat, &BorderImageRepeat.default())) {
@@ -200,7 +207,8 @@ pub struct BorderImage {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const BorderImage): bool {
@@ -264,7 +272,8 @@ pub struct BorderImageRepeat {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -293,7 +302,8 @@ pub union(enum) BorderImageSideWidth {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const BorderImageSideWidth): bool {
@@ -396,7 +406,8 @@ pub struct BorderImageSlice {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -426,7 +437,7 @@ pub struct BorderImageSlice {
         return @as(u8, @bitCast(_)) == 0;
     }
 
-    pub fn tryFromPropertyId(property_id: css.PropertyIdTag): BorderImageProperty? {
+    static fn tryFromPropertyId(property_id: css.PropertyIdTag): BorderImageProperty? {
         inline for (field of std.@"meta".fields(BorderImageProperty)) {
             if (comptime std.mem.eql(u8, field.name, "__unused")) continue;
             const desired = comptime @field(css.PropertyIdTag, "border-image-" ++ field.name);
@@ -480,21 +491,39 @@ pub struct BorderImageHandler {
     fn handleProperty(*_, property: *const css.Property, dest: *css.DeclarationList, context: *css.PropertyHandlerContext): bool {
         const allocator = context.allocator;
 
+        if (_.willFlush(property, context.targets)) {
+            _.flush(dest, context);
+        }
+
         switch (property.*) {
-            .@"border-image-source" => |*val| _.propertyHelper("source", Image, val, dest, context),
-            .@"border-image-slice" => |*val| _.propertyHelper("slice", BorderImageSlice, val, dest, context),
-            .@"border-image-width" => |*val| _.propertyHelper("width", Rect(BorderImageSideWidth), val, dest, context),
-            .@"border-image-outset" => |*val| _.propertyHelper("outset", Rect(LengthOrNumber), val, dest, context),
-            .@"border-image-repeat" => |*val| _.propertyHelper("repeat", BorderImageRepeat, val, dest, context),
+            .@"border-image-source" => |*val| {
+                _.vendor_prefix = VendorPrefix{ .none = true };
+                _.source = val.deepClone(allocator);
+                _.has_any = true;
+            },
+            .@"border-image-slice" => |*val| {
+                _.vendor_prefix = VendorPrefix{ .none = true };
+                _.slice = val.deepClone(allocator);
+                _.has_any = true;
+            },
+            .@"border-image-width" => |*val| {
+                _.vendor_prefix = VendorPrefix{ .none = true };
+                _.width = val.deepClone(allocator);
+                _.has_any = true;
+            },
+            .@"border-image-outset" => |*val| {
+                _.vendor_prefix = VendorPrefix{ .none = true };
+                _.outset = val.deepClone(allocator);
+                _.has_any = true;
+            },
+            .@"border-image-repeat" => |*val| {
+                _.vendor_prefix = VendorPrefix{ .none = true };
+                _.repeat = val.deepClone(allocator);
+                _.has_any = true;
+            },
             .@"border-image" => |_val| {
                 const val = &_val[0];
                 const vp = _val[1];
-
-                _.flushHelper(dest, context, "source", &val.source);
-                _.flushHelper(dest, context, "slice", &val.slice);
-                _.flushHelper(dest, context, "width", &val.width);
-                _.flushHelper(dest, context, "outset", &val.outset);
-                _.flushHelper(dest, context, "repeat", &val.repeat);
 
                 _.source = val.source.deepClone(allocator);
                 _.slice = val.slice.deepClone(allocator);
@@ -505,9 +534,7 @@ pub struct BorderImageHandler {
                 _.has_any = true;
             },
             .unparsed => |unparsed| {
-                if (isBorderImageProperty(unparsed.property_id)) {
-                    _.flush(dest, context);
-
+                if (flag := BorderImageProperty.tryFromPropertyId(unparsed.property_id)) {
                     // Even if we weren't able to parse the value (e.g. due to var() references),
                     // we can still add vendor prefixes to the property itself.
                     let unparsed_clone = if (unparsed.property_id == .@"border-image")
@@ -515,8 +542,8 @@ pub struct BorderImageHandler {
                     else
                         unparsed.deepClone(allocator);
 
-                    context.addUnparsedFallbacks(&unparsed_clone);
-                    bun.bits.insert(BorderImageProperty, &_.flushed_properties, BorderImageProperty.tryFromPropertyId(unparsed_clone.property_id).?);
+                    context.addUnparsedFallbacksAt(&unparsed_clone, dest.items.len);
+                    bun.bits.insert(BorderImageProperty, &_.flushed_properties, flag);
                     bun.handleOom(dest.append(allocator, Property{ .unparsed = unparsed_clone }));
                 } else return false;
             },
@@ -544,14 +571,49 @@ pub struct BorderImageHandler {
         _.repeat = null;
     }
 
-    fn willFlush(property: *const Property): bool {
+    /// Whether a complete `border-image` is held, with none of it written before.
+    fn willFlushShorthand(): bool {
+        return _.flushed_properties.isEmpty() &&
+            _.vendor_prefix.none &&
+            _.source != null &&
+            _.slice != null &&
+            _.width != null &&
+            _.outset != null &&
+            _.repeat != null;
+    }
+
+    fn isFallback(comptime field: []const u8, val: auto, prefixed: bool, targets: css.targets.Targets): bool {
+        if (held := @field(_, field)) {
+            if (!held.eql(val)) {
+                if (prefixed) return true;
+                if (b := targets.browsers) {
+                    if (!val.isCompatible(b)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Whether `handleProperty` writes what it holds before it takes `property`.
+    fn willFlush(property: *const Property, targets: css.targets.Targets): bool {
+        const prefixed = switch (property.*) {
+            .@"border-image-source" => |*val| val.hasVendorPrefix(),
+            .@"border-image" => |*val| !val[1].none || val[0].source.hasVendorPrefix(),
+            else => false,
+        };
+        const has_prefix = _.vendor_prefix != VendorPrefix{ .none = true };
         return switch (property.*) {
-            .@"border-image-source",
-            .@"border-image-slice",
-            .@"border-image-width",
-            .@"border-image-outset",
-            .@"border-image-repeat" => _.vendor_prefix != VendorPrefix{ .none = true },
-            .unparsed val => isBorderImageProperty(val.property_id),
+            .@"border-image-source" => |*val| has_prefix || _.isFallback("source", val, prefixed, targets),
+            .@"border-image-slice" => |*val| has_prefix || _.isFallback("slice", val, prefixed, targets),
+            .@"border-image-width" => |*val| has_prefix || _.isFallback("width", val, prefixed, targets),
+            .@"border-image-outset" => |*val| has_prefix || _.isFallback("outset", val, prefixed, targets),
+            .@"border-image-repeat" => |*val| has_prefix || _.isFallback("repeat", val, prefixed, targets),
+            .@"border-image" => |*val| _.isFallback("source", &val[0].source, prefixed, targets) ||
+                _.isFallback("slice", &val[0].slice, prefixed, targets) ||
+                _.isFallback("width", &val[0].width, prefixed, targets) ||
+                _.isFallback("outset", &val[0].outset, prefixed, targets) ||
+                _.isFallback("repeat", &val[0].repeat, prefixed, targets),
+            .unparsed => |val| isBorderImageProperty(val.property_id),
             else => false,
         };
     }

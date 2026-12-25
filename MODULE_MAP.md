@@ -2320,3 +2320,13 @@
 | `src/css/rules/supports.cp` | `src/css/rules/supports.rs` | 1.5.0-B100 | 修改 | 1.030x | standalone (零JSC) |
 | `src/css/rules/unknown.cp` | `src/css/rules/unknown.rs` | 1.5.0-B100 | 修改 | 1.083x | standalone (零JSC) |
 | `src/css/rules/viewport.cp` | `src/css/rules/viewport.rs` | 1.5.0-B100 | 修改 | 1.000x | standalone (零JSC) |
+| `src/css/properties/align.cp` | `src/css/properties/align.rs` | 1.5.0-B101 | 修改 | 0.990x | standalone (零JSC) |
+| `src/css/properties/background.cp` | `src/css/properties/background.rs` | 1.5.0-B101 | 修改 | 0.928x | standalone (零JSC) |
+| `src/css/properties/border.cp` | `src/css/properties/border.rs` | 1.5.0-B101 | 修改 | 0.906x | standalone (零JSC) |
+| `src/css/properties/border_image.cp` | `src/css/properties/border_image.rs` | 1.5.0-B101 | 修改 | 0.979x | standalone (零JSC) |
+| `src/css/properties/css_modules.cp` | `src/css/properties/css_modules.rs` | 1.5.0-B101 | 修改 | 0.840x | standalone (零JSC) |
+| `src/css/properties/custom.cp` | `src/css/properties/custom.rs` | 1.5.0-B101 | 修改 | 1.179x | standalone (零JSC) |
+| `src/css/properties/display.cp` | `src/css/properties/display.rs` | 1.5.0-B101 | 修改 | 0.993x | standalone (零JSC) |
+| `src/css/properties/flex.cp` | `src/css/properties/flex.rs` | 1.5.0-B101 | 修改 | 0.999x | standalone (零JSC) |
+| `src/css/properties/font.cp` | `src/css/properties/font.rs` | 1.5.0-B101 | 修改 | 1.060x | standalone (零JSC) |
+| `src/css/properties/margin_padding.cp` | `src/css/properties/margin_padding.rs` | 1.5.0-B101 | 修改 | 0.720x | standalone (零JSC) |

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/font.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 pub struct DeinitGuard<T> {
@@ -325,9 +326,22 @@ fn parseFontFamily(input: *css.Parser): css.Result(FontFamily) {
         }
     }
 
+    // On its own, a css-wide keyword is the whole declaration's value, not a name.
+    if (str_buf == null && isReservedFontFamilyIdent(value)) {
+        return { err: input.newCustomError(css.ParserError.invalid_value) };
+    }
     const final_value = if (str_buf != null) str_buf.?.items else value;
 
     return { result: FontFamily{ family_name: final_value } };
+}
+
+fn isReservedFontFamilyIdent(ident: []const u8): bool {
+    return bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "initial") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "inherit") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "unset") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "default") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "revert") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "revert-layer");
 }
 
 fn toCssFontFamily(this_ff: *const FontFamily, dest: *Printer): PrintErr!void {
@@ -339,12 +353,14 @@ fn toCssFontFamily(this_ff: *const FontFamily, dest: *Printer): PrintErr!void {
             // Generic family names such as sans-serif must be quoted if parsed as a string.
             // CSS wide keywords, as well as "default", must also be quoted.
             // https://www.w3.org/TR/css-fonts-4/#family-name-syntax
-
+            // Browsers read a leading generic name as the keyword, whatever follows it.
+            const word = std.mem.sliceTo(val, ' ');
             if (val.len > 0 &&
+                !isReservedFontFamilyIdent(val) &&
                 !css.parse_utility.parseString(
                     dest.allocator,
                     GenericFontFamily,
-                    val,
+                    word,
                     GenericFontFamily.parse,
                 ).isOk())
             {
@@ -353,6 +369,10 @@ fn toCssFontFamily(this_ff: *const FontFamily, dest: *Printer): PrintErr!void {
                 let first = true;
                 let split_iter = std.mem.splitScalar(u8, val, ' ');
                 while (slice := split_iter.next()) {
+                    // Without quotes, a run of blanks reads back as one.
+                    if (slice.len == 0) {
+                        return css.serializer.serializeString(val, dest) catch return dest.addFmtError();
+                    }
                     if (first) {
                         first = false;
                     } else {
@@ -384,7 +404,7 @@ pub struct FontFamilyHashMapContext {
 }
 
 pub fn FontFamilyHashMap(comptime V: type): type {
-    return std.ArrayHashMapUnmanaged(FontFamily, V, FontFamilyHashMapContext, false);
+    return std.array_hash_map.ArrayHashMap(FontFamily, V, FontFamilyHashMapContext, false).Unmanaged;
 }
 
 pub union(enum) FontFamily {
@@ -439,21 +459,6 @@ pub enum GenericFontFamily {
     @"ui-sans-serif",
     @"ui-monospace",
     @"ui-rounded",
-
-    // CSS wide keywords. These must be parsed as identifiers so they
-    // don't get serialized as strings.
-    // https://www.w3.org/TR/css-values-4/#common-keywords
-    initial,
-    inherit,
-    unset,
-    // Default is also reserved by the <custom-ident> type.
-    // https://www.w3.org/TR/css-values-4/#custom-idents
-    default,
-
-    // CSS defaulting keywords
-    // https://drafts.csswg.org/css-cascade-5/#defaulting-keywords
-    revert,
-    @"revert-layer",
 
     const css_impl = css.DefineEnumProperty(@This());
     pub const eql = css_impl.eql;
@@ -688,7 +693,7 @@ pub struct Font {
                 }
             }
 
-            if (variant_caps != null) {
+            if (variant_caps == null) {
                 if (value := input.tryParse(FontVariantCaps.parseCss2, {}).asValue()) {
                     variant_caps = value;
                     count += 1;
@@ -752,8 +757,9 @@ pub struct Font {
             dest.writeChar(' ')?;
         }
 
-        if (!_.stretch.eql(&FontStretch.default())) {
-            _.stretch.toCss(dest)?;
+        // `font` takes no percentage, which is what `FontStretch.toCss` minifies a keyword to.
+        if (_.stretch == .keyword && !_.stretch.keyword.eql(&FontStretchKeyword.default())) {
+            _.stretch.keyword.toCss(dest)?;
             dest.writeChar(' ')?;
         }
 
@@ -872,6 +878,8 @@ pub struct FontHandler {
     variant_caps: FontVariantCaps? = null,
     flushed_properties: FontProperty = {},
     has_any: bool = false,
+    /// `flush` writes `font` only if the rule did: it also resets longhands with no field here.
+    has_shorthand: bool = false,
 
     fn handleProperty(
         *_,
@@ -904,7 +912,17 @@ pub struct FontHandler {
                 _.line_height = val.line_height.deepClone(context.allocator);
                 _.variant_caps = css.generic.deepClone(FontVariantCaps, &val.variant_caps, context.allocator);
                 _.has_any = true;
-                // TODO: reset other properties
+                _.has_shorthand = true;
+            },
+            .custom => |*val| {
+                // `font` resets `font-kerning` and the like, so they stay behind a buffered `font`.
+                if (_.has_shorthand) {
+                    const stripped = stripVendorPrefixName(val.name.asStr());
+                    if (bun.strings.startsWithCaseInsensitiveASCII(stripped, "font-")) {
+                        _.flush(dest, context);
+                    }
+                }
+                return false;
             },
             .unparsed => |*val| {
                 if (isFontProperty(val.property_id)) {
@@ -965,6 +983,8 @@ pub struct FontHandler {
         }
 
         _.has_any = false;
+        const has_shorthand = _.has_shorthand;
+        _.has_shorthand = false;
 
         let family: bun.BabyList(FontFamily)? = bun.take(&_.family);
         if (!_.flushed_properties.@"font-family") {
@@ -998,7 +1018,7 @@ pub struct FontHandler {
             }
         }
 
-        if (family != null && size != null && style != null && weight != null && stretch != null && line_height != null && variant_caps != null) {
+        if (has_shorthand && family != null && size != null && style != null && weight != null && stretch != null && line_height != null && variant_caps != null) {
             const caps = variant_caps.?;
             _.push(decls, context, "font", Font{
                 family: family.?,
@@ -1102,7 +1122,17 @@ inline fn isFontProperty(property_id: css.PropertyId): bool {
     };
 }
 
+fn stripVendorPrefixName(name: []const u8): []const u8 {
+    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-webkit-")) return name[8..];
+    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-moz-")) return name[5..];
+    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-ms-")) return name[4..];
+    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-o-")) return name[3..];
+    return name;
+}
+
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+fn ArrayList(comptime T: type): type {
+    return std.array_list.Aligned(T, null);
+}
 const Allocator = std.mem.Allocator;

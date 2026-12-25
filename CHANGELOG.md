@@ -3442,6 +3442,9 @@
 ## [2026-12-26] 🎉 Phase 2 Batch 100（10 个 Layer 2 `css/rules` 修改文件 `M`，0.900x，**100% 闭合 `css/rules`（20/20）**，**历史性突破 1,002 文件全绿！**）
 - 增量同步 `src/css/rules/{namespace,nesting,page,property,scope,starting_style,style,supports,unknown,viewport}.{cp,zig}`（10 文件全 `standalone`，RS 1,923 → CP 1,731）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计达成 **1,002 / 1,002** 全绿！
+## [2026-12-26] Phase 2 Batch 101（10 个 Layer 2 `css/properties` 修改文件 `M`，0.969x，`--strict-raii` 10/10 全绿，累计 **1,012 文件**！）
+- 增量同步 `src/css/properties/{align,background,border,border_image,css_modules,custom,display,flex,font,margin_padding}.{cp,zig}`（10 文件全 `standalone`，RS 10,373 → CP 10,054）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/display.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -14,7 +15,8 @@ pub union(enum) Display {
     pub const toCss = css.DeriveToCss(@This()).toCss;
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {

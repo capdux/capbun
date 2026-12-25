@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/margin_padding.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Property = css.Property;
 const PropertyIdTag = css.PropertyIdTag;
@@ -508,7 +509,7 @@ pub const InsetHandler = NewSizeHandler(
     },
 );
 
-pub pub struct ShorthandExtra {
+pub struct ShorthandExtra {
     feature: css.compat.Feature,
     shorthand_feature: css.compat.Feature,
 }
@@ -528,6 +529,17 @@ fn NewSizeHandler(
     comptime shorthand_category: css.logical.PropertyCategory,
     comptime shorthand_extra: ShorthandExtra?,
 ): type {
+    const top_tag = @tagName(top_prop);
+    const bottom_tag = @tagName(bottom_prop);
+    const left_tag = @tagName(left_prop);
+    const right_tag = @tagName(right_prop);
+    const block_start_tag = @tagName(block_start_prop);
+    const block_end_tag = @tagName(block_end_prop);
+    const inline_start_tag = @tagName(inline_start_prop);
+    const inline_end_tag = @tagName(inline_end_prop);
+    const shorthand_tag = @tagName(shorthand_prop);
+    const block_shorthand_tag = @tagName(block_shorthand);
+    const inline_shorthand_tag = @tagName(inline_shorthand);
     return struct {
         top: LengthPercentageOrAuto? = null,
         bottom: LengthPercentageOrAuto? = null,
@@ -568,17 +580,17 @@ fn NewSizeHandler(
                 _.flushHelper("inline_end", inline_end_prop.valueType(), &@field(property, @tagName(inline_end_prop)), PropertyCategory.logical, dest, context);
                 _.logicalPropertyHelper("inline_end", property.deepClone(context.allocator), dest, context);
             } else if (tag == block_shorthand) {
-                const val = &@field(property, @tagName(block_shorthand));
+                const val = &@field(property, block_shorthand_tag);
                 _.flushHelper("block_start", block_start_prop.valueType(), &val.block_start, .logical, dest, context);
                 _.flushHelper("block_end", block_end_prop.valueType(), &val.block_end, .logical, dest, context);
-                _.logicalPropertyHelper("block_start", @unionInit(Property, @tagName(block_start_prop), val.block_start.deepClone(context.allocator)), dest, context);
-                _.logicalPropertyHelper("block_end", @unionInit(Property, @tagName(block_end_prop), val.block_end.deepClone(context.allocator)), dest, context);
+                _.logicalPropertyHelper("block_start", @unionInit(Property, block_start_tag, val.block_start.deepClone(context.allocator)), dest, context);
+                _.logicalPropertyHelper("block_end", @unionInit(Property, block_end_tag, val.block_end.deepClone(context.allocator)), dest, context);
             } else if (tag == inline_shorthand) {
-                const val = &@field(property, @tagName(inline_shorthand));
+                const val = &@field(property, inline_shorthand_tag);
                 _.flushHelper("inline_start", inline_start_prop.valueType(), &val.inline_start, .logical, dest, context);
                 _.flushHelper("inline_end", inline_end_prop.valueType(), &val.inline_end, .logical, dest, context);
-                _.logicalPropertyHelper("inline_start", @unionInit(Property, @tagName(inline_start_prop), val.inline_start.deepClone(context.allocator)), dest, context);
-                _.logicalPropertyHelper("inline_end", @unionInit(Property, @tagName(inline_end_prop), val.inline_end.deepClone(context.allocator)), dest, context);
+                _.logicalPropertyHelper("inline_start", @unionInit(Property, inline_start_tag, val.inline_start.deepClone(context.allocator)), dest, context);
+                _.logicalPropertyHelper("inline_end", @unionInit(Property, inline_end_tag, val.inline_end.deepClone(context.allocator)), dest, context);
             } else if (tag == shorthand_prop) {
                 const val = &@field(property, @tagName(shorthand_prop));
                 _.flushHelper("top", top_prop.valueType(), &val.top, shorthand_category, dest, context);
@@ -686,12 +698,12 @@ fn NewSizeHandler(
             const right = bun.take(&_.right);
             const logical_supported = if (comptime shorthand_extra != null) !context.shouldCompileLogical(shorthand_extra.?.feature) else true;
 
-            if ((shorthand_category != .logical || logical_supported) && top != null && bottom != null && left != null && right != null) {
+            if ((shorthand_prop != .inset || logical_supported) && top != null && bottom != null && left != null && right != null) {
                 dest.append(
                     context.allocator,
                     @unionInit(
                         Property,
-                        @tagName(shorthand_prop),
+                        shorthand_tag,
                         {
                             top: top.?,
                             bottom: bottom.?,
@@ -704,28 +716,28 @@ fn NewSizeHandler(
                 if (t := top) {
                     dest.append(
                         context.allocator,
-                        @unionInit(Property, @tagName(top_prop), t),
+                        @unionInit(Property, top_tag, t),
                     ) catch e => bun.handleOom(e);
                 }
 
                 if (b := bottom) {
                     dest.append(
                         context.allocator,
-                        @unionInit(Property, @tagName(bottom_prop), b),
+                        @unionInit(Property, bottom_tag, b),
                     ) catch e => bun.handleOom(e);
                 }
 
                 if (b := left) {
                     dest.append(
                         context.allocator,
-                        @unionInit(Property, @tagName(left_prop), b),
+                        @unionInit(Property, left_tag, b),
                     ) catch e => bun.handleOom(e);
                 }
 
                 if (b := right) {
                     dest.append(
                         context.allocator,
-                        @unionInit(Property, @tagName(right_prop), b),
+                        @unionInit(Property, right_tag, b),
                     ) catch e => bun.handleOom(e);
                 }
             }
@@ -768,10 +780,12 @@ fn NewSizeHandler(
                 const _v = &val.*.?;
                 if (std.meta.activeTag(_v.*) == logical) {
                     const v = &@field(_v, @tagName(logical));
+                    const ltr_tag = @tagName(ltr);
+                    const rtl_tag = @tagName(rtl);
                     context.addLogicalRule(
                         context.allocator,
-                        @unionInit(Property, @tagName(ltr), v.deepClone(context.allocator)),
-                        @unionInit(Property, @tagName(rtl), v.deepClone(context.allocator)),
+                        @unionInit(Property, ltr_tag, v.deepClone(context.allocator)),
+                        @unionInit(Property, rtl_tag, v.deepClone(context.allocator)),
                     );
                 } else if (_v.* == .unparsed) {
                     const v = &_v.unparsed;
@@ -816,9 +830,10 @@ fn NewSizeHandler(
                     @compileError(@typeName(ValueType) ++ " has more than two fields. This could cause undefined memory.");
                 }
 
+                const shorthand_prop_tag = @tagName(shorthand_property);
                 dest.append(context.allocator, @unionInit(
                     Property,
-                    @tagName(shorthand_property),
+                    shorthand_prop_tag,
                     value,
                 )) catch e => bun.handleOom(e);
             } else {
@@ -841,11 +856,12 @@ fn NewSizeHandler(
             if (val.* != null) {
                 const v = &val.*.?;
                 if (std.@"meta".activeTag(v.*) == logical) {
+                    const physical_tag = @tagName(physical);
                     dest.append(
                         context.allocator,
                         @unionInit(
                             Property,
-                            @tagName(physical),
+                            physical_tag,
                             @field(v, @tagName(logical)),
                         ),
                     ) catch e => bun.handleOom(e);

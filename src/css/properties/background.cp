@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/background.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Property = css.Property;
@@ -246,8 +247,8 @@ pub struct Background {
         }
     }
 
-    fn getImage(): *const Image {
-        return &_.image;
+    static fn getImage(this_bg: *const @This()): *const Image {
+        return &this_bg.image;
     }
 
     fn withImage(allocator: Allocator, image: Image): @This() {
@@ -298,7 +299,8 @@ pub struct BackgroundSizeExplicit {
     }
 
     pub inline fn deepClone(allocator: Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -359,7 +361,8 @@ pub union(enum) BackgroundSize {
     }
 
     pub inline fn deepClone(allocator: Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -486,7 +489,8 @@ pub struct BackgroundRepeat {
     }
 
     fn deepClone(allocator: Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -664,8 +668,8 @@ pub struct BackgroundHandler {
                 _.color = val.deepClone(allocator);
             },
             .@"background-image" => |*val| {
-                _.backgroundHelper(allocator, SmallList(Image, 1), val, property, dest, context);
-                _.images = val.deepClone(allocator);
+                _.flushHelper(allocator, "images", SmallList(Image, 1), val, dest, context);
+                _.setImages(allocator, val.deepClone(allocator), property, context);
             },
             .@"background-position" => |val| {
                 let x_positions = _.initSmallListHelper(HorizontalPosition, 1, "x_positions", allocator, val.len());
@@ -729,7 +733,7 @@ pub struct BackgroundHandler {
                 for (*b of val.slice()) {
                     bg_images.appendAssumeCapacity(b.image.deepClone(allocator));
                 }
-                _.backgroundHelper(allocator, SmallList(Image, 1), &bg_images, property, dest, context);
+                _.flushHelper(allocator, "images", SmallList(Image, 1), &bg_images, dest, context);
                 const color = val.last().?.color.deepClone(allocator);
                 _.flushHelper(allocator, "color", CssColor, &color, dest, context);
                 let clips = SmallList(BackgroundClip, 1).initCapacity(allocator, val.len());
@@ -748,8 +752,7 @@ pub struct BackgroundHandler {
 
                 if (*c := _.color) c.deinit(allocator);
                 _.color = color;
-                if (*i := _.images) i.deinit(allocator);
-                _.images = bg_images;
+                _.setImages(allocator, bg_images, property, context);
                 let x_positions = _.initSmallListHelper(HorizontalPosition, 1, "x_positions", allocator, val.len());
                 let y_positions = _.initSmallListHelper(VerticalPosition, 1, "y_positions", allocator, val.len());
                 let repeats = _.initSmallListHelper(BackgroundRepeat, 1, "repeats", allocator, val.len());
@@ -774,7 +777,7 @@ pub struct BackgroundHandler {
                 if (isBackgroundProperty(val.property_id)) {
                     _.flush(allocator, dest, context);
                     let unparsed = val.deepClone(allocator);
-                    context.addUnparsedFallbacks(&unparsed);
+                    context.addUnparsedFallbacksAt(&unparsed, dest.items.len);
                     if (prop := BackgroundProperty.tryFromPropertyId(val.property_id)) {
                         bun.bits.insert(BackgroundProperty, &_.flushed_properties, prop);
                     }
@@ -810,20 +813,17 @@ pub struct BackgroundHandler {
         }
     }
 
-    fn backgroundHelper(
+    /// Call it after every flush of the arm: to `flush`, the last of `_.decls` is `_.images`.
+    fn setImages(
         *_,
         allocator: Allocator,
-        comptime T: type,
-        val: *const T,
+        images: SmallList(Image, 1),
         property: *const Property,
-        dest: *css.DeclarationList,
         context: *css.PropertyHandlerContext,
     ) {
-        _.flushHelper(allocator, "images", T, val, dest, context);
-
         // Store prefixed properties. Clear if we hit an unprefixed property and we have
         // targets. In this case, the necessary prefixes will be generated.
-        _.has_prefix = val.any(struct {
+        _.has_prefix = images.any(struct {
             static fn predicate(item: *const Image): bool {
                 return item.hasVendorPrefix();
             }
@@ -833,6 +833,8 @@ pub struct BackgroundHandler {
         } else if (context.targets.browsers != null) {
             _.decls.clearRetainingCapacity();
         }
+        if (*i := _.images) i.deinit(allocator);
+        _.images = images;
     }
 
     fn flushHelper(
@@ -861,6 +863,18 @@ pub struct BackgroundHandler {
     fn flush(*_, allocator: Allocator, dest: *css.DeclarationList, context: *css.PropertyHandlerContext) {
         if (!_.has_any) return;
         _.has_any = false;
+
+        // If the last declaration is prefixed, pop the last value
+        // so it isn't duplicated when we flush.
+        if (_.has_prefix) {
+            let maybe_prop = _.decls.pop();
+            if (*prop := maybe_prop) {
+                prop.deinit(allocator);
+            }
+            _.has_prefix = false;
+        }
+        bun.handleOom(dest.appendSlice(allocator, _.decls.items));
+        _.decls.clearRetainingCapacity();
 
         let maybe_color_guard = OptValDeinitWithAllocGuard<CssColor>{ val: bun.take(&_.color), alloc: allocator };
         let maybe_images_guard = OptValDeinitWithAllocGuard<css.SmallList(Image, 1)>{ val: bun.take(&_.images), alloc: allocator };
@@ -1056,18 +1070,6 @@ pub struct BackgroundHandler {
 
     fn finalize(*_, dest: *css.DeclarationList, context: *css.PropertyHandlerContext) {
         const allocator = context.allocator;
-        // If the last declaration is prefixed, pop the last value
-        // so it isn't duplicated when we flush.
-        if (_.has_prefix) {
-            let maybe_prop = _.decls.pop();
-            if (*prop := maybe_prop) {
-                prop.deinit(allocator);
-            }
-        }
-
-        bun.handleOom(dest.appendSlice(allocator, _.decls.items));
-        _.decls.clearRetainingCapacity();
-
         _.flush(allocator, dest, context);
         _.flushed_properties = BackgroundProperty{};
     }
@@ -1092,5 +1094,7 @@ fn isBackgroundProperty(property_id: css.PropertyId): bool {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+fn ArrayList(comptime T: type): type {
+    return std.array_list.Aligned(T, null);
+}
 const Allocator = std.mem.Allocator;

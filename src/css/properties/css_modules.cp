@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/css_modules.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -34,6 +35,10 @@ pub struct Composes {
             const spec_res = Specifier.parse(input);
             if (spec_res == .err) return { err: spec_res.err };
             from_val = spec_res.result;
+        } else if (comptime @hasField(@TypeOf(input.flags), "local_scope")) {
+            if (input.flags.css_modules && !input.flags.local_scope) {
+                from_val = .global;
+            }
         }
 
         return {

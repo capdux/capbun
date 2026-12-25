@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/border.rs | Eco: standalone
 import css from "../css_parser.zig";
 import border_image from "./border_image.zig";
 import border_radius from "./border_radius.zig";
@@ -232,7 +233,8 @@ pub union(enum) BorderSideWidth {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     static fn default(): BorderSideWidth {
@@ -793,6 +795,7 @@ struct BorderFlushContext {
     ctx: *css.PropertyHandlerContext,
     logical_supported: bool,
     logical_shorthand_supported: bool,
+    has_border_shorthand: bool,
 
     static inline fn logicalProp(f: *BorderFlushContext, comptime ltr: []const u8, comptime rtl: []const u8, val: auto) {
         const cloned = if (comptime @typeInfo(@TypeOf(val)) == .pointer)
@@ -999,7 +1002,9 @@ struct BorderFlushContext {
             inline_end: inline_end,
         };
 
-        if (block_start.isValid() && block_end.isValid() && inline_start.isValid() && inline_end.isValid()) {
+        const all_valid = block_start.isValid() && block_end.isValid() && inline_start.isValid() && inline_end.isValid();
+
+        if (all_valid && f.has_border_shorthand) {
             const top_eq_bottom = block_start.eql(block_end);
             const left_eq_right = inline_start.eql(inline_end);
             const top_eq_left = block_start.eql(inline_start);
@@ -1098,17 +1103,36 @@ struct BorderFlushContext {
             } else {
                 state.prop_diff(block_start, struct {
                     static fn fallback(s: *State) {
-                        s.f.prop(block_start_prop, s.block_start.toBorder(s.f.ctx.allocator));
                         s.f.prop(block_end_prop, s.block_end.toBorder(s.f.ctx.allocator));
-                        s.f.prop(inline_start_prop, s.inline_start.toBorder(s.f.ctx.allocator));
-                        s.f.prop(inline_end_prop, s.inline_end.toBorder(s.f.ctx.allocator));
+                        if (!s.block_start.eql(s.inline_start)) {
+                            s.f.prop(inline_start_prop, s.inline_start.toBorder(s.f.ctx.allocator));
+                        }
+                        if (!s.block_start.eql(s.inline_end)) {
+                            s.f.prop(inline_end_prop, s.inline_end.toBorder(s.f.ctx.allocator));
+                        }
                     }
-                }.fallback, false, is_logical);
+                }.fallback, true, is_logical);
             }
+        } else if (all_valid &&
+            !is_logical &&
+            !(state.is_eq("width") || state.is_eq("style") || state.is_eq("color")) &&
+            !(block_start.eql(block_end) && inline_start.eql(inline_end)))
+        {
+            // Shorter than `border-style`, `border-width` and `border-color` of several values.
+            state.f.prop(block_start_prop, block_start.toBorder(f.ctx.allocator));
+            state.f.prop(block_end_prop, block_end.toBorder(f.ctx.allocator));
+            state.f.prop(inline_start_prop, inline_start.toBorder(f.ctx.allocator));
+            state.f.prop(inline_end_prop, inline_end.toBorder(f.ctx.allocator));
         } else {
-            state.shorthand(BorderStyle, "border-style", "style", is_logical);
-            state.shorthand(BorderWidth, "border-width", "width", is_logical);
-            state.shorthand(BorderColor, "border-color", "color", is_logical);
+            // Complete logical sides that differ are shorter as `border-block` and `border-inline`.
+            if (!is_logical ||
+                !all_valid ||
+                (block_start.eql(block_end) && block_start.eql(inline_start) && block_start.eql(inline_end)))
+            {
+                state.shorthand(BorderStyle, "border-style", "style", is_logical);
+                state.shorthand(BorderWidth, "border-width", "width", is_logical);
+                state.shorthand(BorderColor, "border-color", "color", is_logical);
+            }
 
             if (is_logical && block_start.eql(block_end) && block_start.isValid()) {
                 if (f.logical_supported) {
@@ -1180,6 +1204,8 @@ pub struct BorderHandler {
     border_radius_handler: BorderRadiusHandler = {},
     flushed_properties: BorderProperty = {},
     has_any: bool = false,
+    /// `border` also resets `border-image`, so `flush` writes one only if the rule did.
+    has_border_shorthand: bool = false,
 
     inline fn flushHelper(*_, d: *css.DeclarationList, c: *css.PropertyHandlerContext, comptime key: []const u8, comptime prop: []const u8, val: auto, category: PropertyCategory) {
         if (category != _.category) {
@@ -1331,20 +1357,28 @@ pub struct BorderHandler {
                 // Setting the `border` property resets `border-image`
                 _.border_image_handler.reset(allocator);
                 _.has_any = true;
+                _.has_border_shorthand = true;
             },
             .unparsed => |*val| {
                 if (isBorderProperty(val.property_id)) {
                     _.flush(dest, context);
+                    if (val.property_id == .border) {
+                        if (val.isAlwaysValid()) {
+                            _.border_image_handler.reset(allocator);
+                        } else {
+                            _.border_image_handler.flush(dest, context);
+                        }
+                    }
                     _.flushUnparsed(val, dest, context);
                 } else {
-                    if (_.border_image_handler.willFlush(property)) {
+                    if (_.border_image_handler.willFlush(property, context.targets)) {
                         _.flush(dest, context);
                     }
                     return _.border_image_handler.handleProperty(property, dest, context) || _.border_radius_handler.handleProperty(property, dest, context);
                 }
             },
             else => {
-                if (_.border_image_handler.willFlush(property)) {
+                if (_.border_image_handler.willFlush(property, context.targets)) {
                     _.flush(dest, context);
                 }
                 return _.border_image_handler.handleProperty(property, dest, context) || _.border_radius_handler.handleProperty(property, dest, context);
@@ -1371,12 +1405,17 @@ pub struct BorderHandler {
         const logical_supported = !context.shouldCompileLogical(css.Feature.logical_borders);
         const logical_shorthand_supported = !context.shouldCompileLogical(css.Feature.logical_border_shorthand);
 
+        // A whole `border-image` behind it undoes the reset.
+        const has_border_shorthand = _.has_border_shorthand || _.border_image_handler.willFlushShorthand();
+        _.has_border_shorthand = false;
+
         let flctx = FlushContext{
             self: _,
             dest: dest,
             ctx: context,
             logical_supported: logical_supported,
             logical_shorthand_supported: logical_shorthand_supported,
+            has_border_shorthand: has_border_shorthand,
         };
 
         flctx.flushCategory(
@@ -1445,10 +1484,11 @@ pub struct BorderHandler {
         _.border_inline_end.reset(context.allocator);
     }
 
-    inline fn unparsedProp(*_, c: *css.PropertyHandlerContext, up: *const UnparsedProperty, comptime id: []const u8) {
-        let upppppppppp = up.withPropertyId(c.allocator, @unionInit(css.PropertyId, id, undefined));
-        c.addUnparsedFallbacks(&upppppppppp);
+    inline fn unparsedProp(*_, dest: *css.DeclarationList, c: *css.PropertyHandlerContext, up: *const UnparsedProperty, comptime id: []const u8) {
+        let up_clone = up.withPropertyId(c.allocator, @unionInit(css.PropertyId, id, undefined));
+        c.addUnparsedFallbacksAt(&up_clone, dest.items.len);
         bun.bits.insert(BorderProperty, &_.flushed_properties, @field(BorderProperty, id));
+        bun.handleOom(dest.append(c.allocator, { unparsed: up_clone }));
     }
 
     static inline fn unparsedLogicalProp(
@@ -1478,7 +1518,7 @@ pub struct BorderHandler {
         const logical_supported = !context.shouldCompileLogical(css.Feature.logical_borders);
         if (logical_supported) {
             let up = unparsed.deepClone(context.allocator);
-            context.addUnparsedFallbacks(&up);
+            context.addUnparsedFallbacksAt(&up, dest.items.len);
             bun.bits.insert(BorderProperty, &_.flushed_properties, BorderProperty.tryFromPropertyId(up.property_id).?);
             bun.handleOom(dest.append(context.allocator, { unparsed: up }));
             return;
@@ -1493,17 +1533,17 @@ pub struct BorderHandler {
             .@"border-inline-end-width" => unparsedLogicalProp(context, unparsed, "border-right-width", "border-left-width"),
             .@"border-inline-end-color" => unparsedLogicalProp(context, unparsed, "border-right-color", "border-left-color"),
             .@"border-inline-end-style" => unparsedLogicalProp(context, unparsed, "border-right-style", "border-left-style"),
-            .@"border-block-start" => _.unparsedProp(context, unparsed, "border-top"),
-            .@"border-block-start-width" => _.unparsedProp(context, unparsed, "border-top-width"),
-            .@"border-block-start-color" => _.unparsedProp(context, unparsed, "border-top-color"),
-            .@"border-block-start-style" => _.unparsedProp(context, unparsed, "border-top-style"),
-            .@"border-block-end" => _.unparsedProp(context, unparsed, "border-bottom"),
-            .@"border-block-end-width" => _.unparsedProp(context, unparsed, "border-bottom-width"),
-            .@"border-block-end-color" => _.unparsedProp(context, unparsed, "border-bottom-color"),
-            .@"border-block-end-style" => _.unparsedProp(context, unparsed, "border-bottom-style"),
+            .@"border-block-start" => _.unparsedProp(dest, context, unparsed, "border-top"),
+            .@"border-block-start-width" => _.unparsedProp(dest, context, unparsed, "border-top-width"),
+            .@"border-block-start-color" => _.unparsedProp(dest, context, unparsed, "border-top-color"),
+            .@"border-block-start-style" => _.unparsedProp(dest, context, unparsed, "border-top-style"),
+            .@"border-block-end" => _.unparsedProp(dest, context, unparsed, "border-bottom"),
+            .@"border-block-end-width" => _.unparsedProp(dest, context, unparsed, "border-bottom-width"),
+            .@"border-block-end-color" => _.unparsedProp(dest, context, unparsed, "border-bottom-color"),
+            .@"border-block-end-style" => _.unparsedProp(dest, context, unparsed, "border-bottom-style"),
             else => {
                 let up = unparsed.deepClone(context.allocator);
-                context.addUnparsedFallbacks(&up);
+                context.addUnparsedFallbacksAt(&up, dest.items.len);
                 bun.bits.insert(BorderProperty, &_.flushed_properties, BorderProperty.tryFromPropertyId(up.property_id).?);
                 bun.handleOom(dest.append(context.allocator, { unparsed: up }));
             },

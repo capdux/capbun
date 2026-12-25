@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/custom.rs | Eco: standalone
 import css from "../css_parser.zig";
 import css_values from "../values/values.zig";
 pub const Printer = css.Printer;
@@ -253,7 +254,7 @@ const ColorFallbackKind = css.ColorFallbackKind;
 
 /// PERF: nullable optimization
 pub struct TokenList {
-    v: std.ArrayListUnmanaged(TokenOrValue) = {},
+    v: ArrayList(TokenOrValue) = {},
 
     const This = @This();
 
@@ -783,7 +784,9 @@ pub struct TokenList {
                     bun.bits.insert(ColorFallbackKind, &fallbacks, color.getPossibleFallbacks(targets));
                 },
                 .function => |f| {
-                    bun.bits.insert(ColorFallbackKind, &fallbacks, f.arguments.getNecessaryFallbacks(targets));
+                    if (!f.isRelativeColor()) {
+                        bun.bits.insert(ColorFallbackKind, &fallbacks, f.arguments.getNecessaryFallbacks(targets));
+                    }
                 },
                 .@"var" => |v| {
                     if (*fallback := v.fallback) {
@@ -800,6 +803,30 @@ pub struct TokenList {
         }
 
         return fallbacks;
+    }
+
+    fn hasVarOrEnv(): bool {
+        for (tok of _.v.items) {
+            switch (tok) {
+                .@"var", .env => return true,
+                .function => |f| {
+                    if (f.arguments.hasVarOrEnv()) return true;
+                },
+                else => {},
+            }
+        }
+        return false;
+    }
+
+    fn isAnyKeyword(keywords: []const []const u8): bool {
+        if (_.v.items.len != 1) return false;
+        if (_.v.items[0] != .token) return false;
+        if (_.v.items[0].token != .ident) return false;
+        const ident = _.v.items[0].token.ident;
+        for (kw of keywords) {
+            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, kw)) return true;
+        }
+        return false;
     }
 
     static fn eql(lhs: *const TokenList, rhs: *const TokenList): bool {
@@ -1356,6 +1383,29 @@ pub struct Function {
     /// The function arguments.
     arguments: TokenList,
 
+    fn isRelativeColor(): bool {
+        const n = _.name.v;
+        const is_color_fn = bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "rgb") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "rgba") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "hsl") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "hsla") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "hwb") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "lab") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "lch") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "oklab") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "oklch") ||
+            bun.strings.eqlCaseInsensitiveASCIIICheckLength(n, "color");
+        if (!is_color_fn) return false;
+        for (tok of _.arguments.v.items) {
+            if (tok.isWhitespace()) continue;
+            if (tok == .token && tok.token == .ident) {
+                return bun.strings.eqlCaseInsensitiveASCIIICheckLength(tok.token.ident, "from");
+            }
+            return false;
+        }
+        return false;
+    }
+
     const This = @This();
 
     fn deinit(*_, allocator: Allocator) {
@@ -1520,6 +1570,17 @@ pub struct UnparsedProperty {
     property_id: css.PropertyId,
     /// The property value, stored as a raw token list.
     value: TokenList,
+
+    /// A browser drops a value that it cannot parse, and uses the declaration before it.
+    fn isAlwaysValid(): bool {
+        const common_kws: [3][]const u8 = [ "initial", "inherit", "unset" ];
+        if (_.value.hasVarOrEnv() || _.value.isAnyKeyword(&common_kws)) return true;
+        if (_.property_id == .@"text-shadow" || _.property_id == .@"box-shadow") {
+            const none_kws: [1][]const u8 = [ "none" ];
+            return _.value.isAnyKeyword(&none_kws);
+        }
+        return false;
+    }
 
     static fn parse(property_id: css.PropertyId, input: *css.Parser, options: *const css.ParserOptions): Result(UnparsedProperty) {
         const value = switch (input.parseUntilBefore(css.Delimiters{ .bang = true, .semicolon = true }, TokenList, &UnparsedPropertyClosure{ options: options }, UnparsedPropertyClosure.parseFn)) {
@@ -1711,5 +1772,7 @@ pub fn tryParseColorToken(f: []const u8, state: *const css.ParserState, input: *
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+fn ArrayList(comptime T: type): type {
+    return std.array_list.Aligned(T, null);
+}
 const Allocator = std.mem.Allocator;

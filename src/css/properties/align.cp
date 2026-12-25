@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/align.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -39,7 +40,8 @@ pub struct AlignContentPosition {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -61,7 +63,8 @@ pub struct JustifyContentPosition {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -74,7 +77,8 @@ pub struct AlignOverflowPosition {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -112,7 +116,8 @@ pub struct AlignSelfPosition {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -134,7 +139,8 @@ pub struct JustifySelfPosition {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -157,7 +163,8 @@ pub union(enum) AlignContent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -314,7 +321,8 @@ pub union(enum) JustifyContent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -335,7 +343,8 @@ pub union(enum) AlignSelf {
     pub const toCss = css.DeriveToCss(@This()).toCss;
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -433,7 +442,8 @@ pub union(enum) JustifySelf {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -456,7 +466,8 @@ pub union(enum) AlignItems {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -550,7 +561,8 @@ pub union(enum) JustifyItems {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -642,7 +654,8 @@ pub union(enum) GapValue {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -1055,28 +1068,37 @@ pub struct AlignHandler {
     fn handleProperty(*_, property: *const Property, dest: *css.DeclarationList, context: *css.PropertyHandlerContext): bool {
         switch (property.*) {
             .@"align-content" => |*val| {
-                _.flex_line_pack = null;
+                // Only targets can tell that a legacy property the author wrote is not needed.
+                if (context.targets.browsers != null) {
+                    _.flex_line_pack = null;
+                }
                 _.handlePropertyHelper(dest, context, "align_content", &val.*[0], val.*[1]);
             },
             .@"flex-line-pack" => |*val| _.handlePropertyHelper(dest, context, "flex_line_pack", &val.*[0], val.*[1]),
             .@"justify-content" => |*val| {
-                _.box_pack = null;
-                _.flex_pack = null;
+                if (context.targets.browsers != null) {
+                    _.box_pack = null;
+                    _.flex_pack = null;
+                }
                 _.handlePropertyHelper(dest, context, "justify_content", &val.*[0], val.*[1]);
             },
             .@"box-pack" => |*val| _.handlePropertyHelper(dest, context, "box_pack", &val.*[0], val.*[1]),
             .@"flex-pack" => |*val| _.handlePropertyHelper(dest, context, "flex_pack", &val.*[0], val.*[1]),
             .@"place-content" => |*val| {
-                _.flex_line_pack = null;
-                _.box_pack = null;
-                _.flex_pack = null;
+                if (context.targets.browsers != null) {
+                    _.flex_line_pack = null;
+                    _.box_pack = null;
+                    _.flex_pack = null;
+                }
                 _.handlePropertyMaybeFlush(dest, context, "align_content", &val.@"align", VendorPrefix.NONE);
                 _.handlePropertyMaybeFlush(dest, context, "justify_content", &val.justify, VendorPrefix.NONE);
                 _.handlePropertyHelper(dest, context, "align_content", &val.@"align", VendorPrefix.NONE);
                 _.handlePropertyHelper(dest, context, "justify_content", &val.justify, VendorPrefix.NONE);
             },
             .@"align-self" => |*val| {
-                _.flex_item_align = null;
+                if (context.targets.browsers != null) {
+                    _.flex_item_align = null;
+                }
                 _.handlePropertyHelper(dest, context, "align_self", &val.*[0], val.*[1]);
             },
             .@"flex-item-align" => |*val| _.handlePropertyHelper(dest, context, "flex_item_align", &val.*[0], val.*[1]),
@@ -1085,13 +1107,17 @@ pub struct AlignHandler {
                 _.has_any = true;
             },
             .@"place-self" => |*val| {
-                _.flex_item_align = null;
+                if (context.targets.browsers != null) {
+                    _.flex_item_align = null;
+                }
                 _.handlePropertyHelper(dest, context, "align_self", &val.@"align", VendorPrefix.NONE);
                 _.justify_self = css.generic.deepClone(@TypeOf(val.justify), &val.justify, context.allocator);
             },
             .@"align-items" => |*val| {
-                _.box_align = null;
-                _.flex_align = null;
+                if (context.targets.browsers != null) {
+                    _.box_align = null;
+                    _.flex_align = null;
+                }
                 _.handlePropertyHelper(dest, context, "align_items", &val.*[0], val.*[1]);
             },
             .@"box-align" => |*val| _.handlePropertyHelper(dest, context, "box_align", &val.*[0], val.*[1]),
@@ -1101,8 +1127,10 @@ pub struct AlignHandler {
                 _.has_any = true;
             },
             .@"place-items" => |*val| {
-                _.box_align = null;
-                _.flex_align = null;
+                if (context.targets.browsers != null) {
+                    _.box_align = null;
+                    _.flex_align = null;
+                }
                 _.handlePropertyHelper(dest, context, "align_items", &val.@"align", VendorPrefix.NONE);
                 _.justify_items = css.generic.deepClone(@TypeOf(val.justify), &val.justify, context.allocator);
             },

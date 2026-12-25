@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/properties/flex.rs | Eco: standalone
 import css from "../css_parser.zig";
 
 const Printer = css.Printer;
@@ -627,9 +628,12 @@ pub struct FlexHandler {
     ): bool {
         switch (property.*) {
             .@"flex-direction" => |*val| {
-                if (context.targets.browsers != null) {
-                    _.box_direction = null;
-                    _.box_orient = null;
+                // `display: -webkit-box` reads these two: drop them only if `flush` adds its own.
+                if (browsers := context.targets.browsers) {
+                    if (css.prefixes.Feature.isFlex2009(browsers)) {
+                        _.box_direction = null;
+                        _.box_orient = null;
+                    }
                 }
                 _.propertyHelper(context, dest, "direction", &val[0], &val[1]);
             },
@@ -643,9 +647,11 @@ pub struct FlexHandler {
             },
             .@"box-lines" => |*val| _.propertyHelper(context, dest, "box_lines", &val[0], &val[1]),
             .@"flex-flow" => |*val| {
-                if (context.targets.browsers != null) {
-                    _.box_direction = null;
-                    _.box_orient = null;
+                if (browsers := context.targets.browsers) {
+                    if (css.prefixes.Feature.isFlex2009(browsers)) {
+                        _.box_direction = null;
+                        _.box_orient = null;
+                    }
                 }
                 _.propertyHelper(context, dest, "direction", &val[0].direction, &val[1]);
                 _.propertyHelper(context, dest, "wrap", &val[0].wrap, &val[1]);
