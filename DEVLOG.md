@@ -2550,6 +2550,8 @@
 - 完成 `program/{code_barrels,code_file}`、`driver/{compile/{threads,load,effects},incremental}`、`check/aot/query_writer`、`fold/{known_to_bun_run,known_sets}` 与 `resolve/code/memory_host`，10/10 全数控制在 `1.016x ~ 1.191x`（总计 8,003 RS → 9,040 CP），累计达 **670/670** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 8 个外仅剩 21 个）！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 68（10 文件，`src/sema/`，**连续第 4 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.111x`，累计 680 文件）纪要
 - 完成 `program/{code_walk/imported_constants,code_test_host}`、`check/{aot/{class_shape,written_type},errors_declaration_emit/publish}`、`bind/runtime/queries`、`resolve/code/{computed,search}`、`hir/stretch` 与 `erasure/type_ranges`，10/10 全数控制在 `0.965x ~ 1.192x`（总计 9,453 RS → 10,500 CP），累计达 **680/680** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 6 个外仅剩最后 15 个）！
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 69（10 文件，`src/sema/`，**连续第 5 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，单批 12,812 行 CP，`1.095x`，累计 690 文件）纪要
+- 完成 `check/aot/{constructor_function_parents,prototype_links}`、`driver/declaration_imports`、`standalone/questions`、`program/{code_walk/only_imported,surface,code_imports}`、`fold/string_affixes`、`resolve/code/manifest` 与 `import_sites/changed_files`，10/10 全数控制在 `0.981x ~ 1.192x`，累计达 **690/690** 文件全绿（1.5.0 新增 `src/sema/` 除在飞 5 个外仅剩最后 7 个巨型文件）！
 
 
 

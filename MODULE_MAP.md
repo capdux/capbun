@@ -1998,3 +1998,13 @@
 | `src/sema/check/errors_declaration_emit/publish.cp` | `src/sema/check/errors_declaration_emit/publish.rs` | 1.5.0-B68 | 新增 | 1.192x | standalone (零JSC) |
 | `src/sema/resolve/code/search.cp` | `src/sema/resolve/code/search.rs` | 1.5.0-B68 | 新增 | 1.123x | standalone (零JSC) |
 | `src/sema/program/code_test_host.cp` | `src/sema/program/code_test_host.rs` | 1.5.0-B68 | 新增 | 1.144x | standalone (零JSC) |
+| `src/sema/check/aot/constructor_function_parents.cp` | `src/sema/check/aot/constructor_function_parents.rs` | 1.5.0-B69 | 新增 | 1.170x | standalone (零JSC) |
+| `src/sema/driver/declaration_imports.cp` | `src/sema/driver/declaration_imports.rs` | 1.5.0-B69 | 新增 | 1.185x | standalone (零JSC) |
+| `src/sema/standalone/questions.cp` | `src/sema/standalone/questions.rs` | 1.5.0-B69 | 新增 | 0.981x | standalone (零JSC) |
+| `src/sema/program/code_walk/only_imported.cp` | `src/sema/program/code_walk/only_imported.rs` | 1.5.0-B69 | 新增 | 1.116x | standalone (零JSC) |
+| `src/sema/fold/string_affixes.cp` | `src/sema/fold/string_affixes.rs` | 1.5.0-B69 | 新增 | 1.192x | standalone (零JSC) |
+| `src/sema/check/aot/prototype_links.cp` | `src/sema/check/aot/prototype_links.rs` | 1.5.0-B69 | 新增 | 0.985x | standalone (零JSC) |
+| `src/sema/program/surface.cp` | `src/sema/program/surface.rs` | 1.5.0-B69 | 新增 | 1.047x | standalone (零JSC) |
+| `src/sema/program/code_imports.cp` | `src/sema/program/code_imports.rs` | 1.5.0-B69 | 新增 | 1.137x | standalone (零JSC) |
+| `src/sema/resolve/code/manifest.cp` | `src/sema/resolve/code/manifest.rs` | 1.5.0-B69 | 新增 | 1.007x | standalone (零JSC) |
+| `src/sema/import_sites/changed_files.cp` | `src/sema/import_sites/changed_files.rs` | 1.5.0-B69 | 新增 | 1.134x | standalone (零JSC) |
