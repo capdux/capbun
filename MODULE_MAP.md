@@ -1818,3 +1818,13 @@
 | `src/sema/check/order.cp` | `src/sema/check/order.rs` | 1.5.0-B50 | 新增 | 0.966x | standalone (零JSC) |
 | `src/sema/messages.cp` | `src/sema/messages.rs` | 1.5.0-B50 | 新增 | 1.118x | standalone (零JSC) |
 | `src/sema/check/infer_traces.cp` | `src/sema/check/infer_traces.rs` | 1.5.0-B50 | 新增 | 1.097x | standalone (零JSC) |
+| `src/sema/check/aot/type_identity/lanes.cp` | `src/sema/check/aot/type_identity/lanes.rs` | 1.5.0-B51 | 新增 | 1.161x | standalone (零JSC) |
+| `src/sema/check/aot/type_identity.cp` | `src/sema/check/aot/type_identity.rs` | 1.5.0-B51 | 新增 | 1.103x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors.cp` | `src/sema/check/aot/early_errors.rs` | 1.5.0-B51 | 新增 | 1.372x | standalone (零JSC) |
+| `src/sema/check/aot/diagnostic_location.cp` | `src/sema/check/aot/diagnostic_location.rs` | 1.5.0-B51 | 新增 | 1.816x | standalone (零JSC) |
+| `src/sema/check/aot/alias_mentions.cp` | `src/sema/check/aot/alias_mentions.rs` | 1.5.0-B51 | 新增 | 1.641x | standalone (零JSC) |
+| `src/sema/check/aot/diagnostic_subject.cp` | `src/sema/check/aot/diagnostic_subject.rs` | 1.5.0-B51 | 新增 | 1.676x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/syntax_class.cp` | `src/sema/check/aot/early_errors/syntax_class.rs` | 1.5.0-B51 | 新增 | 1.295x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/primitives.cp` | `src/sema/check/aot/type_shape/primitives.rs` | 1.5.0-B51 | 新增 | 1.750x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/sink.cp` | `src/sema/check/aot/early_errors/sink.rs` | 1.5.0-B51 | 新增 | 0.959x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/unions.cp` | `src/sema/check/aot/type_shape/unions.rs` | 1.5.0-B51 | 新增 | 1.061x | standalone (零JSC) |
