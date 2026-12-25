@@ -2841,3 +2841,5 @@
 - **Phase 4 Batch 211 (四阶段全面闭环收官)**: 完成最后 11 个 1,480L~2,911L 超大型 AOT 测试模块 1:1 纯安全 CP 迁移（合集 1.019x）。全量脚本审计确认 `src/aot/**/*.rs` **680 / 680（100.0%）** 已 1:1 迁移（320,466L RS -> 341,958L CP，1.067x），无任何缺失 `.cp`/`.zig` 或残留 `.zig.map`；Phase 1（725 新增）+ Phase 2（全量实质修改）+ Phase 3（479 AOT 非测试）+ Phase 4（201 AOT 测试）四阶段 **100.0% 闭环**！
 
 - **DNS Batch 212 (`src/dns/` 解冻 10/16)**: 完成 DNS Client 底层原语（`error`/`name`/`sort`/`hosts`/`cache`/`system`/`config`）与 OS 适配层（`os/macos`/`os/windows`/`os`）1:1 纯安全 CP 迁移，全部标注 `standalone` 可直接回馈 CP 标准生态；`system.cp` 提供通用 RAII 容器 `OwnedList(T)` / `ByteBuf`。
+
+- **DNS Batch 213 (`src/dns/` 16/16 全面闭环)**: 完成 `servers`/`message`/`lib`/`client`/`lookup`/`transport` 1:1 纯安全 CP 迁移（6/6 严格在 `[1.025x, 1.191x]`），完整覆盖 A/AAAA 并行查询、rcode failover、UDP/TCP 帧收发、拥塞流控、双代 `RecentIds` 与指数退避抖动；16 个核心模块总计 RS 4,232L -> CP 4,868L（1.150x），全部 `standalone`。

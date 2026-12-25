@@ -3629,3 +3629,9 @@
 | `src/dns/os/windows.cp` | `src/dns/os/windows.rs` | 新增 | `standalone` | 269 | 317 | 1.178x |
 | `src/dns/os.cp` | `src/dns/os.rs` | 新增 | `standalone` | 335 | 364 | 1.087x |
 | `src/dns/client/config.cp` | `src/dns/client/config.rs` | 新增 | `standalone` | 228 | 269 | 1.180x |
+| `src/dns/client/servers.cp` | `src/dns/client/servers.rs` | 新增 | `standalone` | 285 | 292 | 1.025x |
+| `src/dns/client/message.cp` | `src/dns/client/message.rs` | 新增 | `standalone` | 581 | 676 | 1.164x |
+| `src/dns/client/lib.cp` | `src/dns/client/lib.rs` | 新增 | `standalone` | 39 | 42 | 1.077x |
+| `src/dns/client/client.cp` | `src/dns/client/client.rs` | 新增 | `standalone` | 280 | 332 | 1.186x |
+| `src/dns/client/lookup.cp` | `src/dns/client/lookup.rs` | 新增 | `standalone` | 367 | 437 | 1.191x |
+| `src/dns/client/transport.cp` | `src/dns/client/transport.rs` | 新增 | `standalone` | 1099 | 1306 | 1.188x |

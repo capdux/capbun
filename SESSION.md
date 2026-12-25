@@ -2364,3 +2364,5 @@
 - **主智能体回应**：立即盘点 `/data/dev/bun-ref/src/dns/`（16 个新增非测试核心文件共 4,232L Rust，另含 1 个修改文件 `src/dns/lib.rs` 与 13 个 `client/tests/client/` 测试文件），按依赖自底向上拆分为 3 路满载并发子智能体（`DnsCore1` 6 文件、`DnsOsProto2` 6 文件、`DnsClient3` 4 文件）即刻启动 1:1 纯安全 CP 迁移，并核查 `src/dns/lib.rs` 与现有 `src/dns/dns.cp` 的对应关系。
 
 - **[DNS Unfreeze · Batch 212]** 验收并提交 `src/dns/` 解冻第 1 批 10 个核心模块（RS 1,581L -> CP 1,783L，1.128x，全部 `standalone`，10/10 0 静态违例 + `ast-check` 0 报错）；累计 **2,119 / 2,119 PASS**，`src/dns/` 进度 **10 / 16（62.5%）**（另 2 个已验收暂存，`DnsClient3` 4 文件在途）。
+
+- **[DNS Unfreeze · Batch 213 · 16/16 闭环！]** 验收并提交 `src/dns/` 解冻最后 6 个核心模块（RS 2,651L -> CP 3,085L，1.164x，6/6 全部严格在 `[1.025x, 1.191x]` 且 `standalone`、0 静态违例 + `ast-check` 0 报错）；`src/dns/` 16 个新增核心文件 **16 / 16（100.0%）** 全面闭环（RS 4,232L -> CP 4,868L，1.150x，0 遗漏、0 残留 `.zig.map`），全仓累计 **2,125 / 2,125 PASS** 并推送至 `origin/main`！
