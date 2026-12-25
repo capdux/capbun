@@ -3286,6 +3286,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 48（10 文件，3.982x，`--strict-raii` 全绿，`src/sema/` 10 个 `standalone` 模块，累计 480 文件）
 - 新增 `src/sema/{bind/{runtime/bits,closed_module},driver/compile/{parts,runtime_json,disk,queue,locator},util/helpers,resolve/{project_resolvers,code/declarations}}.{cp,zig}`（10 文件全 `standalone`，RS 608 → CP 2,421）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 49（10 文件，2.931x，`--strict-raii` 全绿，`src/sema/` 10 个 `standalone` 模块，累计 490 文件）
+- 新增 `src/sema/{check/{shared_indexes,symbol_ids},hir_from_data,import_sites/{encoders,exported_paths},driver/incremental/moved,parser/summarize/compile,file_analysis/top_level_await,bind/runtime/{type_only_code,namespace_exports}}.{cp,zig}`（10 文件全 `standalone`，RS 838 → CP 2,456）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

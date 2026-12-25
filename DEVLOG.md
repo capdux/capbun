@@ -2510,6 +2510,8 @@
 - **正式切入 `src/sema/`（纯 `standalone`）**：完成 `erasure`、`module_format/{esm_syntax,main_module}` + `module_format` 与 `bind/property_place`（4-inline `SmallAtomVec` RAII）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 48（10 文件，`src/sema/` 10 个 `standalone` 模块，累计 480 文件）纪要
 - 完成 `bind/{runtime/bits,closed_module}`、`driver/compile/{parts,runtime_json,disk,queue,locator}`、`util/helpers`、`resolve/{project_resolvers,code/declarations}` 共 10 个纯零 JSC `standalone` 语义分析基础模块；全部以 `~init()` RAII 与只读/独占借用收窄落盘，累计达 **480/480** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 49（10 文件，`src/sema/` 10 个 `standalone` 模块，累计 490 文件）纪要
+- 完成 `check/{shared_indexes,symbol_ids}`、`hir_from_data`、`import_sites/{encoders,exported_paths}`、`driver/incremental/moved`、`parser/summarize/compile`、`file_analysis/top_level_await` 与 `bind/runtime/{type_only_code,namespace_exports}` 共 10 个 `standalone` 语义分析模块，累计达 **490/490** 文件全绿，逼近 500 文件大关！
 
 
 

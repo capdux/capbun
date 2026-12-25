@@ -1798,3 +1798,13 @@
 | `src/sema/driver/compile/disk.cp` | `src/sema/driver/compile/disk.rs` | 1.5.0-B48 | 新增 | 2.071x | standalone (零JSC) |
 | `src/sema/driver/compile/queue.cp` | `src/sema/driver/compile/queue.rs` | 1.5.0-B48 | 新增 | 2.274x | standalone (零JSC) |
 | `src/sema/driver/compile/locator.cp` | `src/sema/driver/compile/locator.rs` | 1.5.0-B48 | 新增 | 2.931x | standalone (零JSC) |
+| `src/sema/check/shared_indexes.cp` | `src/sema/check/shared_indexes.rs` | 1.5.0-B49 | 新增 | 2.493x | standalone (零JSC) |
+| `src/sema/hir_from_data.cp` | `src/sema/hir_from_data.rs` | 1.5.0-B49 | 新增 | 2.347x | standalone (零JSC) |
+| `src/sema/import_sites/encoders.cp` | `src/sema/import_sites/encoders.rs` | 1.5.0-B49 | 新增 | 2.724x | standalone (零JSC) |
+| `src/sema/driver/incremental/moved.cp` | `src/sema/driver/incremental/moved.rs` | 1.5.0-B49 | 新增 | 3.057x | standalone (零JSC) |
+| `src/sema/parser/summarize/compile.cp` | `src/sema/parser/summarize/compile.rs` | 1.5.0-B49 | 新增 | 2.456x | standalone (零JSC) |
+| `src/sema/file_analysis/top_level_await.cp` | `src/sema/file_analysis/top_level_await.rs` | 1.5.0-B49 | 新增 | 3.547x | standalone (零JSC) |
+| `src/sema/bind/runtime/type_only_code.cp` | `src/sema/bind/runtime/type_only_code.rs` | 1.5.0-B49 | 新增 | 3.323x | standalone (零JSC) |
+| `src/sema/import_sites/exported_paths.cp` | `src/sema/import_sites/exported_paths.rs` | 1.5.0-B49 | 新增 | 2.930x | standalone (零JSC) |
+| `src/sema/bind/runtime/namespace_exports.cp` | `src/sema/bind/runtime/namespace_exports.rs` | 1.5.0-B49 | 新增 | 3.731x | standalone (零JSC) |
+| `src/sema/check/symbol_ids.cp` | `src/sema/check/symbol_ids.rs` | 1.5.0-B49 | 新增 | 1.361x | standalone (零JSC) |
