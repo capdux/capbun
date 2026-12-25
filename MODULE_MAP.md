@@ -3337,3 +3337,16 @@
 | `src/aot/engine.cp` | `src/aot/engine.rs` | 新增 | `decouple` | 510 | 440 | 0.863x |
 | `src/aot/module_keys.cp` | `src/aot/module_keys.rs` | 新增 | `standalone` | 522 | 480 | 0.920x |
 | `src/aot/statistics.cp` | `src/aot/statistics.rs` | 新增 | `decouple` | 538 | 446 | 0.829x |
+
+### Phase 3 · Batch 191（**Phase 3 AOT 全部 479/479 = 100.0% 圆满收官！** 累计 1,908 / 1,908）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/compile.cp` | `src/aot/compile.rs` | 新增 | `decouple` | 911 | 851 | 0.934x |
+| `src/aot/compile/program_reach/loaded_objects.cp` | `src/aot/compile/program_reach/loaded_objects.rs` | 新增 | `decouple` | 1,096 | 1,216 | 1.109x |
+| `src/aot/compile/removable.cp` | `src/aot/compile/removable.rs` | 新增 | `decouple` | 1,222 | 1,338 | 1.095x |
+| `src/aot/compile/lower_stage.cp` | `src/aot/compile/lower_stage.rs` | 新增 | `decouple` | 1,519 | 1,727 | 1.137x |
+| `src/aot/compile/runtime_reach.cp` | `src/aot/compile/runtime_reach.rs` | 新增 | `decouple` | 1,789 | 2,036 | 1.138x |
+| `src/aot/compile/load_stage.cp` | `src/aot/compile/load_stage.rs` | 新增 | `decouple` | 1,903 | 2,229 | 1.171x |
+| `src/aot/compile/bind_stage.cp` | `src/aot/compile/bind_stage.rs` | 新增 | `decouple` | 2,119 | 2,468 | 1.165x |
+| `src/aot/modules/commonjs_exports.cp` | `src/aot/modules/commonjs_exports.rs` | 新增 | `decouple` | 4,795 | 5,987 | 1.249x |
+| `src/aot/compile/program_reach.cp` | `src/aot/compile/program_reach.rs` | 新增 | `decouple` | 4,976 | 5,913 | 1.188x |
