@@ -2031,6 +2031,9 @@
 - **[2026-12-26 01:51] Bun 1.5.0 自底向上 Layer 2 Batch 74（10 文件，**100% 闭合整个 `src/bundler/` 新增树！**，**连续第 2 批 10/10 满贯落入 `[0.80x, 1.20x]`**，整批 `1.023x`，累计 740 文件）里程碑完成与提交**：
   - 子智能体并行完成 `src/bundler/aot/{output,metafile,defines,page_bundles,data_values,data_loaders,options,assets,plugins,services}.cp` 共 10 个 `decouple` 新增文件（17/17 全部闭合 `src/bundler/aot/`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `6,634 RS -> 6,786 CP (1.023x)`，**10/10 零超标**；累计 **740/740 文件**全绿！
+- **[2026-12-26 01:54] Bun 1.5.0 自底向上 Layer 0-2 Batch 75（10 文件，7 个 `*_jsc/generated_bindgen` + `executable`/`websocket`/`icu_macros` 入口闭合，**连续第 3 批 10/10 满贯落入 `[0.80x, 1.20x]`**，累计 **750 / 750** 文件里程碑！）完成与提交**：
+  - 子智能体完成 `src/{executable/lib,{css,http,install,js_parser,patch,sourcemap,sys}_jsc/generated_bindgen,websocket/lib,icu_macros/lib}.cp` 共 10 个新增文件（3 `standalone` + 7 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `67 RS -> 68 CP (1.015x)`，**10/10 零超标**；累计达 **750/750 文件**全绿！
 
 
 

@@ -3364,6 +3364,9 @@
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 74（10 文件，1.023x，**连续第 2 批 10/10 落入 ±20%**，**100% 闭合 `src/bundler/` 新增**，`--strict-raii` 全绿，累计 740 文件）
 - 新增 `src/bundler/aot/{output,metafile,defines,page_bundles,data_values,data_loaders,options,assets,plugins,services}.{cp,zig}`（10 文件全 `decouple`，RS 6,634 → CP 6,786）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 0-2 Batch 75（10 文件，1.015x，**连续第 3 批 10/10 落入 ±20%**，`--strict-raii` 全绿，累计 **750 文件**！）
+- 新增 `src/{executable/lib,{css,http,install,js_parser,patch,sourcemap,sys}_jsc/generated_bindgen,websocket/lib,icu_macros/lib}.{cp,zig}`（3 `standalone` + 7 `bun-only`，RS 67 → CP 68），闭合全部 7 个 `*_jsc` bindgen 壳与 3 个 crate 入口。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

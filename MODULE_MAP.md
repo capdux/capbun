@@ -2058,3 +2058,13 @@
 | `src/bundler/aot/assets.cp` | `src/bundler/aot/assets.rs` | 1.5.0-B74 | 新增 | 0.898x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/aot/plugins.cp` | `src/bundler/aot/plugins.rs` | 1.5.0-B74 | 新增 | 0.832x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/aot/services.cp` | `src/bundler/aot/services.rs` | 1.5.0-B74 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |
+| `src/executable/lib.cp` | `src/executable/lib.rs` | 1.5.0-B75 | 新增 | 1.000x | standalone (零JSC) |
+| `src/css_jsc/generated_bindgen.cp` | `src/css_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/http_jsc/generated_bindgen.cp` | `src/http_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/install_jsc/generated_bindgen.cp` | `src/install_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/js_parser_jsc/generated_bindgen.cp` | `src/js_parser_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/patch_jsc/generated_bindgen.cp` | `src/patch_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/sourcemap_jsc/generated_bindgen.cp` | `src/sourcemap_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/sys_jsc/generated_bindgen.cp` | `src/sys_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
+| `src/websocket/lib.cp` | `src/websocket/lib.rs` | 1.5.0-B75 | 新增 | 0.889x | standalone (零JSC) |
+| `src/icu_macros/lib.cp` | `src/icu_macros/lib.rs` | 1.5.0-B75 | 新增 | 1.167x | standalone (零JSC) |
