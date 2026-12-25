@@ -1983,6 +1983,9 @@
 - **[2026-12-25 22:45] Bun 1.5.0 自底向上 Layer 2 Batch 59（10 文件，`src/sema/` 10 个 `standalone` 模块，9/10 落入 `[0.80x, 1.20x]`，整批 `1.123x`，累计 590 文件）里程碑完成与提交**：
   - 子智能体并行完成 `src/sema/{check/{aot/{early_errors/declarations,dead_code,trust},services/visited},parser/pragmas,hir/trimmable,bind/runtime/storage,program/code_order,file_analysis,fold/children}.cp` 共 10 个纯零 JSC `standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,571 RS -> 2,888 CP (1.123x)`；累计 **590/590 文件**全绿！
+- **[2026-12-25 22:53] Bun 1.5.0 自底向上 Layer 2 Batch 60（10 文件，`src/sema/` 10 个 `standalone` 模块，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.107x`，正式突破 **600 / 600** 文件里程碑！）完成与提交**：
+  - 子智能体并行完成 `src/sema/{program/code_types,check/{aot/{type_shape/builtin_subtypes,type_identity/description,early_errors/typescript_syntax},creation_order},file_analysis/analyze,resolve/code,parser/parser/{ahead,runtime_syntax},fold/run_order}.cp` 共 10 个纯零 JSC `standalone` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,941 RS -> 3,257 CP (1.107x)`，**10/10 零超标**；累计突破 **600/600 文件**全绿！
 
 
 

@@ -1908,3 +1908,13 @@
 | `src/sema/program/code_order.cp` | `src/sema/program/code_order.rs` | 1.5.0-B59 | 新增 | 1.151x | standalone (零JSC) |
 | `src/sema/file_analysis.cp` | `src/sema/file_analysis.rs` | 1.5.0-B59 | 新增 | 1.133x | standalone (零JSC) |
 | `src/sema/fold/children.cp` | `src/sema/fold/children.rs` | 1.5.0-B59 | 新增 | 0.982x | standalone (零JSC) |
+| `src/sema/program/code_types.cp` | `src/sema/program/code_types.rs` | 1.5.0-B60 | 新增 | 1.049x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/builtin_subtypes.cp` | `src/sema/check/aot/type_shape/builtin_subtypes.rs` | 1.5.0-B60 | 新增 | 1.073x | standalone (零JSC) |
+| `src/sema/file_analysis/analyze.cp` | `src/sema/file_analysis/analyze.rs` | 1.5.0-B60 | 新增 | 1.094x | standalone (零JSC) |
+| `src/sema/resolve/code.cp` | `src/sema/resolve/code.rs` | 1.5.0-B60 | 新增 | 1.014x | standalone (零JSC) |
+| `src/sema/check/creation_order.cp` | `src/sema/check/creation_order.rs` | 1.5.0-B60 | 新增 | 1.190x | standalone (零JSC) |
+| `src/sema/parser/parser/ahead.cp` | `src/sema/parser/parser/ahead.rs` | 1.5.0-B60 | 新增 | 1.172x | standalone (零JSC) |
+| `src/sema/parser/parser/runtime_syntax.cp` | `src/sema/parser/parser/runtime_syntax.rs` | 1.5.0-B60 | 新增 | 1.114x | standalone (零JSC) |
+| `src/sema/check/aot/type_identity/description.cp` | `src/sema/check/aot/type_identity/description.rs` | 1.5.0-B60 | 新增 | 1.017x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/typescript_syntax.cp` | `src/sema/check/aot/early_errors/typescript_syntax.rs` | 1.5.0-B60 | 新增 | 1.189x | standalone (零JSC) |
+| `src/sema/fold/run_order.cp` | `src/sema/fold/run_order.rs` | 1.5.0-B60 | 新增 | 1.156x | standalone (零JSC) |
