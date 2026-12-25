@@ -4,6 +4,7 @@
 #include "quic.h"
 #include "Http3ResponseData.h"
 #include "HttpResponseData.h"
+#include "Utilities.h"
 
 #include <charconv>
 #include <optional>
@@ -24,6 +25,7 @@ struct Http3Response {
         Http3ResponseData *d = getHttpResponseData();
         if (d->state & Http3ResponseData::HTTP_STATUS_CALLED) return this;
         d->state |= Http3ResponseData::HTTP_STATUS_CALLED;
+        d->statusWithoutBody = utils::isStatusWithoutBody(status);
         /* Zig hands us "200 OK"; HTTP/3 wants only the 3-digit code. */
         std::string_view code = status.size() >= 3 ? status.substr(0, 3) : std::string_view{"200"};
         appendHeader(d, ":status", code);
@@ -36,12 +38,21 @@ struct Http3Response {
         Http3ResponseData *d = getHttpResponseData();
         if (iequalsAscii(key, "date")) {
             d->state |= Http3ResponseData::HTTP_WROTE_DATE_HEADER;
+        } else if (iequalsAscii(key, "content-length")) {
+            d->state |= Http3ResponseData::HTTP_WROTE_CONTENT_LENGTH_HEADER;
+            if (d->statusWithoutBody) return this;
         }
         appendHeader(d, key, value);
         return this;
     }
 
     Http3Response *writeHeader(std::string_view key, uint64_t value) {
+        writeStatus("200 OK");
+        Http3ResponseData *d = getHttpResponseData();
+        if (iequalsAscii(key, "content-length")) {
+            d->state |= Http3ResponseData::HTTP_WROTE_CONTENT_LENGTH_HEADER;
+            if (d->statusWithoutBody) return this;
+        }
         char buf[24];
         auto r = std::to_chars(buf, buf + sizeof(buf), value);
         return writeHeader(key, std::string_view{buf, (size_t)(r.ptr - buf)});

@@ -2447,8 +2447,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                 const rc: i32 = -1;
                                 const code = Sys.getErrno(rc);
                                 if (code == bun.sys.E.ACCES) {
+                                    const host_str: []const u8 = if (h := tcp.hostname) std.mem.span(h) else "0.0.0.0";
+                                    let eacces_msg: []const u8 = "Failed to start server";
+                                    if (s := std.fmt.bufPrint(&output_buf, "permission denied {s}:{d}", .{ host_str, tcp.port }) catch null) {
+                                        eacces_msg = s;
+                                    }
                                     error_instance = (jsc.SystemError{
-                                        .message = bun.String.init(std.fmt.bufPrint(&output_buf, "permission denied {s}:{d}", .{ tcp.hostname ?? "0.0.0.0", tcp.port }) catch "Failed to start server"),
+                                        .message = bun.String.init(eacces_msg),
                                         .code = bun.String.static("EACCES"),
                                         .syscall = bun.String.static("listen"),
                                     }).toErrorInstance(globalThis);
@@ -2460,8 +2465,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     break :error_set;
                                 }
                             }
+                            let addr_msg: []const u8 = "Failed to start server";
+                            if (s := std.fmt.bufPrint(&output_buf, "Failed to start server. Is port {d} in use?", .{tcp.port}) catch null) {
+                                addr_msg = s;
+                            }
                             error_instance = (jsc.SystemError{
-                                .message = bun.String.init(std.fmt.bufPrint(&output_buf, "Failed to start server. Is port {d} in use?", .{tcp.port}) catch "Failed to start server"),
+                                .message = bun.String.init(addr_msg),
                                 .code = bun.String.static("EADDRINUSE"),
                                 .syscall = bun.String.static("listen"),
                             }).toErrorInstance(globalThis);
@@ -2470,8 +2479,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     .unix => |unix| {
                         switch (bun.sys.getErrno(@as(i32, -1))) {
                             .SUCCESS => {
+                                let unix_msg: []const u8 = "Failed to start server";
+                                if (s := std.fmt.bufPrint(&output_buf, "Failed to listen on unix socket {f}", .{bun.fmt.QuotedFormatter{ .text = unix }}) catch null) {
+                                    unix_msg = s;
+                                }
                                 error_instance = (jsc.SystemError{
-                                    .message = bun.String.init(std.fmt.bufPrint(&output_buf, "Failed to listen on unix socket {f}", .{bun.fmt.QuotedFormatter{ .text = unix }}) catch "Failed to start server"),
+                                    .message = bun.String.init(unix_msg),
                                     .code = bun.String.static("EADDRINUSE"),
                                     .syscall = bun.String.static("listen"),
                                 }).toErrorInstance(globalThis);
@@ -3215,7 +3228,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 // HTTP/3 (RFC 9114 §4.2.2): Content-Length is optional and
                 // Transfer-Encoding is forbidden; the body is terminated by
                 // the QUIC stream FIN, so always arm onData for body methods.
-                if (req_len > 0 || ctx.flags.is_transfer_encoding || comptime Ctx.is_h3) {
+                if (req_len > 0 || ctx.flags.is_transfer_encoding || (comptime Ctx.is_h3 && req.header("content-length") == null)) {
                     // we defer pre-allocating the body until we receive the first chunk
                     // that way if the client is lying about how big the body is or the client aborts
                     // we don't waste memory

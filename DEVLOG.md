@@ -2374,6 +2374,10 @@
 3. **1.5.0 Wave 0/1A 核心移植**：
    - **RFC 8305 Happy Eyeballs (`#48781`)**：将上游 C++ `context.cpp` 与新 `sweep_next_tick_ns` 机制手工回移植到本地纯 C `context.c` 与独立 `us_internal_connect_timeout_ns` / `us_internal_connect_sweep_if_due`，并在 `dns.cp` 补齐 `last_address`、`BUN_CONFIG_CONNECT_ATTEMPT_DELAY_MS` 与 `processResults` 首族保留交替；发现并向 `cp_agy` 提单 `task-bun-20261225-comptime-field-name`。
    - **`Bun.cron` 1.5.0 全量对齐**：保留本地零 WebKit 1.5 依赖的 ICU 时区桥接，将 `cron_parser.cp` 改为 wall-clock 步进 + `resolveMatch` 修复 Santiago/Lord Howe DST；`cron.cp` 用 2 元 JSArray `tick=[promise, job]` + `StrongRootGuard` 替代原生 `pending_ref` 根除 `stop()`/`--hot` 泄漏，补齐 Linux OS 任务串行队列与 `URL`/`file://`/相对 `TMPDIR` 处理。
+## [2026-12-25] `Bun.diff` 纯 CP `--strict-raii` 落地与编译器反馈
+1. **`DiffVec<T>` 隔离分配与 `Vec<T>` 命名冲突规避**：`cpc` 将内置标识符 `Vec<T>` 降级为切片 `[]T`，在 `src/text_diff/vec.cp` 中改为 `DiffVec<T>` 并将底层 `alloc`/`realloc`/`free` 全部隔离在 `unsafe {}` 与 `~init()` 中，实现 8 个新增 `.cp` 文件 `raw_alloc=0, zig_unmanaged=0` 零违例通过 `cpc brief --strict-raii`。
+2. **跨 AGY 提单 `task-bun-20261225-generic-struct-move-leak`**：发现 `cpc` 在泛型 `struct` 相邻成员函数间未隔离 `moved` 集合导致同名局部变量 `move` 误报 `E0203`，已提炼 8 行最小复现投递 `cp_agy`。
+3. **跨宽度滚动哈希与 Unicode 折叠**：`patch.cp` `rollHash` 统一复用 `core.hashCodeUnits` 消除 Latin-1 与 UTF-16 混合匹配时哈希不一致；`tokens.cp` 补齐 U+212A (`K`) 与 Deseret/Osage 代理对大小写折叠；实证 `diff.test.ts` `words splits every code unit` 为预编译 WebKit 1.3.14 YARR `/v` 正则引擎对 `U+F82F..U+FFC3 + lone surrogate` 的既有缺陷。
 
 
 

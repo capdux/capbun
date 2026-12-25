@@ -1275,7 +1275,7 @@ pub struct InternalKey {
     port: u16 = 0,
     hash: u64,
 
-    pub fn init(name: ([:0]const u8)?, port: u16): @This() {
+    pub static fn init(name: ([:0]const u8)?, port: u16): @This() {
         const hash = if (name != null) generateHash(name.?) else 0;
         return .{
             .host = name,
@@ -1784,12 +1784,46 @@ pub struct internal {
         return object;
     }
 
-    static fn isLocalhostName(host: []const u8): bool {
+    pub static fn isLocalhostName(host: []const u8): bool {
         const dot_localhost: []const u8 = ".localhost";
         const trimmed = if (host.len > 0 && host[host.len - 1] == '.') host[0..host.len - 1] else host;
         return strings.eqlCaseInsensitiveASCII(trimmed, "localhost", true) ||
             (trimmed.len >= dot_localhost.len &&
                 strings.eqlCaseInsensitiveASCII(trimmed[trimmed.len - dot_localhost.len..], dot_localhost, true));
+    }
+
+    static fn familyOfLoopback(addr: *const std.c.sockaddr.storage): c_int? {
+        if (addr.family == std.c.AF.INET) {
+            const in4: *const std.c.sockaddr.in = unsafe { @ptrCast(@alignCast(addr)) };
+            const octets = std.mem.asBytes(&in4.addr);
+            if (octets[0] == 127) return std.c.AF.INET;
+            return null;
+        }
+        if (addr.family == std.c.AF.INET6) {
+            const in6: *const std.c.sockaddr.in6 = unsafe { @ptrCast(@alignCast(addr)) };
+            const bytes = &in6.addr;
+            let k: usize = 0;
+            while (k < 15) : (k += 1) {
+                if (bytes[k] != 0) return null;
+            }
+            if (bytes[15] == 1) return std.c.AF.INET6;
+            return null;
+        }
+        return null;
+    }
+
+    pub static fn isAllLoopbackOfOneFamily(addrs: []const std.c.sockaddr.storage): bool {
+        if (addrs.len == 0) return false;
+        const first_opt = familyOfLoopback(&addrs[0]);
+        if (first_opt == null) return false;
+        const first = first_opt.?;
+        let idx: usize = 1;
+        while (idx < addrs.len) : (idx += 1) {
+            const fam_opt = familyOfLoopback(&addrs[idx]);
+            if (fam_opt == null) return false;
+            if (fam_opt.? != first) return false;
+        }
+        return true;
     }
 
     static fn localhostResults(port: u16): ([*]InternalResultEntry)? {
@@ -3670,6 +3704,132 @@ pub struct TestingAPIs {
         const dns_name = bun.String.static("DNSException").toJS(globalThis) catch e => return e;
         instance.put(globalThis, "name", dns_name);
         return instance;
+    }
+
+    const MAX_ADDRESSES_FOR_TESTING: usize = 64;
+
+    static fn addressesForTesting(
+        globalThis: *jsc.JSGlobalObject,
+        val: jsc.JSValue,
+        out: *[MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage,
+    ): bun.JSError!usize {
+        if (!val.isArray()) {
+            return globalThis.throwInvalidArguments("expected addresses: string[]", .{});
+        }
+        const raw_len = val.getLength(globalThis) catch e => return e;
+        if (raw_len > MAX_ADDRESSES_FOR_TESTING) {
+            return globalThis.throwInvalidArguments("addresses must have at most 64 entries", .{});
+        }
+        const count: usize = @intCast(raw_len);
+        let i: usize = 0;
+        while (i < count) : (i += 1) {
+            const elem = val.getIndex(globalThis, @intCast(i)) catch e => return e;
+            let elem_slice = elem.toSlice(globalThis, bun.default_allocator) catch e => return e;
+            const _elem_guard = DeinitGuard<*jsc.ZigString.Slice>{ val: &elem_slice };
+            const parsed = std.net.Address.parseIp(elem_slice.slice(), 0) catch {
+                return globalThis.throwInvalidArguments("addresses[{d}] is not an IPv4 or IPv6 literal", .{i});
+            };
+            out[i] = std.mem.zeroes(std.c.sockaddr.storage);
+            if (parsed.any.family == std.posix.AF.INET) {
+                unsafe {
+                    let dst4: *std.c.sockaddr.in = @ptrCast(@alignCast(&out[i]));
+                    dst4.family = std.c.AF.INET;
+                    dst4.port = parsed.in.sa.port;
+                    dst4.addr = parsed.in.sa.addr;
+                }
+            } else if (parsed.any.family == std.posix.AF.INET6) {
+                unsafe {
+                    let dst6: *std.c.sockaddr.in6 = @ptrCast(@alignCast(&out[i]));
+                    dst6.family = std.c.AF.INET6;
+                    dst6.port = parsed.in6.sa.port;
+                    dst6.flowinfo = parsed.in6.sa.flowinfo;
+                    dst6.addr = parsed.in6.sa.addr;
+                    dst6.scope_id = parsed.in6.sa.scope_id;
+                }
+            } else {
+                return globalThis.throwInvalidArguments("addresses[{d}] is not an IPv4 or IPv6 literal", .{i});
+            }
+        }
+        return count;
+    }
+
+    pub static fn dnsIsLocalhostName(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const arguments = callframe.arguments();
+        if (arguments.len < 1) {
+            return globalThis.throwNotEnoughArguments("dnsIsLocalhostName", 1, arguments.len);
+        }
+        let host_slice = arguments[0].toSlice(globalThis, bun.default_allocator) catch e => return e;
+        const _host_guard = DeinitGuard<*jsc.ZigString.Slice>{ val: &host_slice };
+        return jsc.JSValue.jsBoolean(internal.isLocalhostName(host_slice.slice()));
+    }
+
+    pub static fn dnsIsAllLoopbackOfOneFamily(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const arguments = callframe.arguments();
+        if (arguments.len < 1) {
+            return globalThis.throwNotEnoughArguments("dnsIsAllLoopbackOfOneFamily", 1, arguments.len);
+        }
+        let addrs: [MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage = undefined;
+        const count = addressesForTesting(globalThis, arguments[0], &addrs) catch e => return e;
+        return jsc.JSValue.jsBoolean(internal.isAllLoopbackOfOneFamily(addrs[0..count]));
+    }
+
+    pub static fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const arguments = callframe.arguments();
+        if (arguments.len < 2) {
+            return globalThis.throwNotEnoughArguments("dnsCacheSeed", 2, arguments.len);
+        }
+        let host_slice = arguments[0].toSlice(globalThis, bun.default_allocator) catch e => return e;
+        const _host_guard = DeinitGuard<*jsc.ZigString.Slice>{ val: &host_slice };
+
+        let addrs: [MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage = undefined;
+        const count = addressesForTesting(globalThis, arguments[1], &addrs) catch e => return e;
+        if (count == 0) {
+            return globalThis.throwInvalidArguments("addresses must not be empty", .{});
+        }
+
+        let infos: [MAX_ADDRESSES_FOR_TESTING]std.c.addrinfo = undefined;
+        let idx: usize = 0;
+        while (idx < count) : (idx += 1) {
+            infos[idx] = std.mem.zeroes(std.c.addrinfo);
+            infos[idx].family = addrs[idx].family;
+            infos[idx].socktype = std.c.SOCK.STREAM;
+            infos[idx].addrlen = if (addrs[idx].family == std.c.AF.INET6)
+                @sizeOf(std.c.sockaddr.in6)
+            else
+                @sizeOf(std.c.sockaddr.in);
+            infos[idx].addr = unsafe { @ptrCast(@alignCast(&addrs[idx])) };
+            infos[idx].next = if (idx + 1 < count) &infos[idx + 1] else null;
+        }
+
+        const results = internal.processResults(&infos[0]);
+        const host_z = bun.handleOom(bun.default_allocator.dupeZ(u8, host_slice.slice()));
+        let req = InternalRequest.new(.{
+            .key = InternalKey.init(host_z, 0),
+            .refcount = 0,
+            .created_at = InternalGlobalCache.getCacheTimestamp(),
+            .valid = true,
+            .result = .{
+                .info = results.ptr,
+                .err = 0,
+            },
+        });
+
+        global_cache.lock.lock();
+        if (!global_cache.tryPush(req)) {
+            global_cache.lock.unlock();
+            req.deinit();
+            return globalThis.throwInvalidArguments("DNS cache is full", .{});
+        }
+        dns_cache_size = global_cache.len;
+        global_cache.lock.unlock();
+
+        const arr = jsc.JSValue.createEmptyArray(globalThis, results.len) catch e => return e;
+        let j: usize = 0;
+        while (j < results.len) : (j += 1) {
+            const fam: i32 = if (results[j].info.family == std.c.AF.INET6) 6 else 4;
+            arr.putIndex(globalThis, @intCast(j), jsc.JSValue.jsNumber(fam)) catch e => return e;
+        }
+        return arr;
     }
 }
 

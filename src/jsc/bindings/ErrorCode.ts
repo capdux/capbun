@@ -342,5 +342,6 @@ const errors: ErrorCodeMapping = [
   ["ERR_SQLITE_ERROR", Error],
   ["ERR_CRYPTO_ARGON2_NOT_SUPPORTED", Error],
   ["HPE_INVALID_URL", Error],
+  ["ERR_PATCH_DOES_NOT_APPLY", Error],
 ];
 export default errors;

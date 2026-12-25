@@ -1613,6 +1613,15 @@ fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, pat
     const caller_utf8_guard = ZigSliceGuard{ slice: srcloc_guard.str.toUTF8(bun.default_allocator) };
     const raw_dir = bun.path.dirname(caller_utf8_guard.slice.slice(), .auto);
     const source_dir = if (raw_dir.len == 0) "." else raw_dir;
+    if (comptime !bun.Environment.isWindows) {
+        if (std.mem.indexOfScalar(u8, path, '\\') != null) {
+            if (path.len > 0 && path[0] == '/') {
+                return bun.default_allocator.dupeZ(u8, path);
+            }
+            const joined = std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/{s}", .{ source_dir, path }, 0) catch return error.OutOfMemory;
+            return joined;
+        }
+    }
     let resolved = vm.transpiler.resolver.resolve(source_dir, path, .entry_point_run) catch return error.ModuleNotFound;
     const entry_path_opt = resolved.path();
     if (entry_path_opt == null) return error.ModuleNotFound;

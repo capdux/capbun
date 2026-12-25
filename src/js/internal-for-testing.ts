@@ -368,6 +368,24 @@ export const dnsGetaddrinfoError: (code: string, hostname: string) => Error = $n
   2,
 );
 
+export const dnsCacheSeed: (hostname: string, addresses: string[]) => number[] = $newZigFunction(
+  "runtime/dns_jsc/dns.zig",
+  "TestingAPIs.dnsCacheSeed",
+  2,
+);
+
+export const dnsIsLocalhostName: (hostname: string) => boolean = $newZigFunction(
+  "runtime/dns_jsc/dns.zig",
+  "TestingAPIs.dnsIsLocalhostName",
+  1,
+);
+
+export const dnsIsAllLoopbackOfOneFamily: (addresses: string[]) => boolean = $newZigFunction(
+  "runtime/dns_jsc/dns.zig",
+  "TestingAPIs.dnsIsAllLoopbackOfOneFamily",
+  1,
+);
+
 export const lowercaseHeaderNameSIMD: (name: string) => string = $newCppFunction(
   "InternalForTesting.cpp",
   "jsFunction_lowercaseHeaderNameSIMD",

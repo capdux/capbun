@@ -38,6 +38,7 @@ import http from "./http/http.zig";
 import ptr from "./ptr/ptr.zig";
 import memory from "./bun_alloc/memory.zig";
 import allocators from "./bun_alloc/bun_alloc.zig";
+pub import text_diff from "./text_diff/mod.zig";
 
 pub struct FdChdirCloseGuard {
     prev_fd: std.posix.fd_t,
@@ -2565,7 +2566,7 @@ pub struct MakePath {
         let nt_name = w.UNICODE_STRING{
             Length: path_len_bytes,
             MaximumLength: path_len_bytes,
-            Buffer: @constCast(sub_path_w),
+            Buffer: unsafe { @constCast(sub_path_w) },
         };
         let attr = w.OBJECT_ATTRIBUTES{
             Length: @sizeOf(w.OBJECT_ATTRIBUTES),

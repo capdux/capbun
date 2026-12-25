@@ -21,9 +21,16 @@
 /* Various common utilities */
 
 #include <cstdint>
+#include <string_view>
 
 namespace uWS {
 namespace utils {
+
+/* RFC 9110 §8.6: 1xx informational and 204 No Content must not include Content-Length. */
+inline bool isStatusWithoutBody(std::string_view status) {
+    if (status.size() < 3) return false;
+    return status[0] == '1' || (status[0] == '2' && status[1] == '0' && status[2] == '4');
+}
 
 inline int u32toaHex(uint32_t value, char *dst) {
     char palette[] = "0123456789abcdef";

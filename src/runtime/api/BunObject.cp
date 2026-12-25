@@ -28,6 +28,7 @@ const SemverObject = bun.Semver.SemverObject;
 const gen = bun.gen.BunObject;
 
 const api = bun.api;
+const DiffObject = bun.api.DiffObject;
 const FFIObject = bun.api.FFIObject;
 const HashObject = bun.api.HashObject;
 const JSON5Object = bun.api.JSON5Object;
@@ -238,6 +239,7 @@ pub struct BunObject {
     pub const argv = toJSLazyPropertyCallback(Bun.getArgv);
     pub const cron = toJSLazyPropertyCallback(cron_mod.getCronObject);
     pub const cwd = toJSLazyPropertyCallback(Bun.getCWD);
+    pub const diff = toJSLazyPropertyCallback(Bun.getDiffObject);
     pub const embeddedFiles = toJSLazyPropertyCallback(Bun.getEmbeddedFiles);
     pub const enableANSIColors = toJSLazyPropertyCallback(Bun.enableANSIColors);
     pub const hash = toJSLazyPropertyCallback(Bun.getHashObject);
@@ -321,6 +323,7 @@ pub struct BunObject {
         @export(&@field(BunObject, "argv"), { name: lazyPropertyCallbackName("argv") });
         @export(&@field(BunObject, "cron"), { name: lazyPropertyCallbackName("cron") });
         @export(&@field(BunObject, "cwd"), { name: lazyPropertyCallbackName("cwd") });
+        @export(&@field(BunObject, "diff"), { name: lazyPropertyCallbackName("diff") });
         @export(&@field(BunObject, "enableANSIColors"), { name: lazyPropertyCallbackName("enableANSIColors") });
         @export(&@field(BunObject, "hash"), { name: lazyPropertyCallbackName("hash") });
         @export(&@field(BunObject, "inspect"), { name: lazyPropertyCallbackName("inspect") });
@@ -1645,6 +1648,10 @@ pub fn getJSON5Object(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JS
 
 pub fn getXMLObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSValue {
     return XMLObject.create(globalThis);
+}
+
+pub fn getDiffObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSValue {
+    return DiffObject.create(globalThis);
 }
 
 pub fn getYAMLObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSValue {

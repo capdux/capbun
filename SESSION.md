@@ -1777,6 +1777,13 @@
 - **[2026-12-25 15:23] 用户指令 <-> 主智能体回应（会话交接与固化归档）**：
   - **用户完整指令**：会话接近 2 万行需切换新 AGY，暂停开发，审计 `SESSION.md`/`SESSION_H.md` 交互完整性，更新文档与 `GEMINI.md`，归档旧 `PROGRESS.md` 为 `PROGRESS_H1.md` 并按 4.1–4.6 撰写新 `PROGRESS.md`，提交并推送。
   - **主智能体执行**：完成 `cron.cp` 等已改代码编译验收（`cpc_brief.py` + `zig:check`），补齐今日全部交互成对留痕，归档 `PROGRESS_H1.md`，撰写新 `PROGRESS.md`，更新 `GEMINI.md`/`CHANGELOG.md`/`DEVLOG.md` 并原子提交推送。
+- **[2026-12-25 15:31] 用户指令 <-> 主智能体回应（新会话接手：编译验收 `Bun.cron`/`node-tls-cert` 并推进 `Bun.diff` 与 1.5.0 吸收）**：
+  - **用户完整指令**：「读取GEMINI.md, 和 PROGRESS.md 第 4.4 节即可立刻编译验收 Bun.cron / node-tls-cert 并推进 Bun.diff。将 rust版本的 bun 1.5 同步吸收到 当前 capbun项目.」
+  - **主智能体执行**：已核查 `GEMINI.md`、`PROGRESS.md`、`UPSTREAM_SYNC.md` 与 `agy-comm` 队列（`unacked=[]`），已完成 `bun bd -p 'Bun.version'`（`1.5.0-debug`, 1m16s）并运行 `cron/`、`node-tls-cert` 验收；双路只读调研交付 `Bun.diff` 架构规格与 DNS/1.5.0 网络修复清单；已落地 `src/text_diff/vec.cp`（`cpc brief --strict-raii` PASS）并派发双路写手落地 `Bun.diff`。
+  - **跨 AGY 提单（`bun_agy -> cp_agy`）**：`task-bun-20261225-generic-struct-move-leak`，复现 `/data/dev/cp/temp/repro_generic_struct_move_leak.cp`——泛型 `struct` 成员函数间 `moved` 状态未隔离，导致相邻方法声明同名局部变量 `let v` 并 `return move v` 误报 `E0203`；已通过方法内改名绕过推进。
+- **[2026-12-25 16:02] 用户指令 <-> 主智能体回应（明确 1.4.5..1.5.0 精确文件统计与自底向上 ±20% 行数、10 文件/批里程碑铁律）**：
+  - **用户完整指令**：质询为何一开始就启动测试与执行计划；要求精确统计 `bun 1.4.5..1.5.0` 修改/新增/删除文件数；确立自底向上按依赖迁移、100% 迁移 Rust 所有权与借用规则不偷工减料、CP 与对应 RS 行数严格控制在 `[0.80x, 1.20x]`（超出需详述原因）、每完成 10 个文件出对比表汇报 + 更新文档 + `git commit && push`、迁移与测试解耦（后置或独立并行路不耽搁迁移）；随后补充「你可以开启两路子智能体协助主智能体一起并行工作」。
+  - **主智能体回应与执行**：如实说明首轮测试系按 `PROGRESS.md` 第 4.4 节执行；已用 `git -C ../bun-ref diff --name-status bun-v1.4.5..bun-v1.5.0` 输出精确统计并将 5 项新规固化为 `GEMINI.md` 第 19 条；先行完成当前已验证成果（`Bun.diff` 482/513、`cron` 2 文件全绿 + 反斜杠修复、DNS 3 内测钩子、`#50441`/`#50452`/`#50451`）的原子提交推送，并即刻以「主智能体 + 2 路子智能体」并行启动自底向上 Layer 0 第 1 批（10 文件）严格对标迁移。
 
 
 

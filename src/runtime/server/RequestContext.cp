@@ -3816,6 +3816,7 @@ fn getContentType(headers: (*WebCore.FetchHeaders)?, blob: *const WebCore.Blob.A
     let content_type_needs_free = false;
 
     if (headers_ := headers) {
+        needs_content_type = !headers_.fastHas(.ContentType);
         if (content := headers_.fastGet(.ContentType)) {
             needs_content_type = false;
             let content_slice = content.toSlice(allocator);

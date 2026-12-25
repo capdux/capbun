@@ -3101,6 +3101,11 @@
 - 移植 RFC 8305 Happy Eyeballs（`#48781`：`packages/bun-usockets/src/{loop_data.h,internal.h,loop.c,epoll_kqueue.c,socket.c,context.c}`、`src/uws_sys/InternalLoopData.{cp,zig}`、`src/bun_core/env_var.{cp,zig}`、`src/runtime/dns_jsc/dns.{cp,zig}`）与 eMudhra 8 枚吊销 CA 拦截（`#49797`：`packages/bun-usockets/src/crypto/blocked_spkis.cpp`）。
 - 完成 `Bun.cron` 1.5.0 全部 4 簇修复：`src/runtime/api/cron_parser.{cp,zig}`（wall-clock DST 与 `resolveMatch`）、`src/runtime/api/cron.{cp,zig}`（进程内 `{ tz }`、`StrongRootGuard`、`tick` 数组 unroot、OS 并发队列、`URL`/`file://`/相对 `TMPDIR`/路径字符校验）、`src/jsc/rare_data.{cp,zig}`、`src/bun.js.{cp,zig}`（`default.scheduled` `this` 绑定）。
 - 归档旧 `PROGRESS.md` 为 `PROGRESS_H1.md`，撰写新交接文档 `PROGRESS.md`。
+## [2026-12-25] `Bun.diff` (`#49291`) 纯 CP 落地 + DNS 钩子 (`#36295`) + HTTP/H3 修复 (`#50441`/`#50452`/`#50451`) + 1.5.0 自底向上迁移铁律固化
+- 新增 `Bun.diff` (`#49291`) 纯 CP `--strict-raii` 实现：`src/text_diff/{vec,core,bit_rows,lines,tokens,patch,mod}.{cp,zig}`、`src/runtime/api/DiffObject.{cp,zig}`；接入 `src/jsc/bindings/ErrorCode.ts` (`ERR_PATCH_DOES_NOT_APPLY`)、`src/bun.{cp,zig}`、`src/runtime/api.{cp,zig}`、`src/runtime/api/BunObject.{cp,zig}`、`src/jsc/bindings/BunObject+exports.h`、`src/jsc/bindings/BunObject.cpp`（实测 `diff.test.ts` 482 pass / 29 skip / 2 fail）。
+- 补齐 `dns-interleave.test.ts` 3 个 `bun:internal-for-testing` 钩子（`#36295`：`src/js/internal-for-testing.ts`、`src/runtime/dns_jsc/dns.{cp,zig}`）；修复 `src/runtime/api/cron.{cp,zig}` POSIX 反斜杠路径保留；入库 `cron-parse.test.ts` (26/0) 与 `cron-local-time.test.ts` (30/0) 至 `test/stats.db`。
+- 回移植 `#50441`/`#50452`/`#50451`：`src/runtime/server/{RequestContext,server}.{cp,zig}`、`packages/bun-uws/src/{Utilities.h,Http3ResponseData.h,Http3Response.h}`、`packages/bun-usockets/src/quic.c`、`src/http/h3_client/{AltSvc,ClientSession}.{cp,zig}`、`src/http/http.{cp,zig}`。
+- 在 `GEMINI.md` 第 19 条固化 1.5.0 自底向上按依赖迁移、`[0.80x, 1.20x]` 双向行数红线、每 10 文件对比表提交推送与测试解耦铁律。
 
 
 

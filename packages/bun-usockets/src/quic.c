@@ -853,7 +853,10 @@ us_quic_socket_context_t *us_create_quic_socket_context(
      * 9218 scheduler and the patched determine_bpt short-circuits the O(N)
      * stream-hash walk on every write. */
     ctx->settings.es_ext_http_prio = 0;
-    if (idle_timeout_s) ctx->settings.es_idle_timeout = idle_timeout_s > 600 ? 600 : idle_timeout_s;
+    ctx->settings.es_idle_timeout = idle_timeout_s > 600 ? 600 : idle_timeout_s;
+    if (!ctx->settings.es_idle_timeout || ctx->settings.es_idle_timeout > ctx->settings.es_noprogress_timeout) {
+        ctx->settings.es_noprogress_timeout = ctx->settings.es_idle_timeout;
+    }
 
     struct lsquic_engine_api api;
     memset(&api, 0, sizeof(api));

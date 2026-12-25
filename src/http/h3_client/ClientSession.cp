@@ -202,12 +202,12 @@ export @root struct ClientSession {
                 return _.fail(stream, e);
             };
             if (client.state.flags.is_redirect_pending) {
-                _.detach(stream);
+                _.detachWith(stream, true);
                 return client.doRedirectH3();
             }
             if (result == .finished || (done && stream.body_buffer.items.len == 0)) {
                 if (client.state.flags.is_redirect_pending) {
-                    _.detach(stream);
+                    _.detachWith(stream, true);
                     return client.doRedirectH3();
                 }
                 client.cloneMetadata();

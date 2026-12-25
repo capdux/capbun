@@ -1883,7 +1883,16 @@ pub fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame,
         defer if (!__caller_utf8_guard_moved) { __caller_utf8_guard_moved = true; const __T = @TypeOf(caller_utf8_guard); if (@typeInfo(__T) == .optional) { if (caller_utf8_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { caller_utf8_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = caller_utf8_guard; _drop_val.__cp_deinit(); } };
         const raw_dir = bun.path.dirname(caller_utf8_guard.slice.slice(), .auto);
         const source_dir = (if ((raw_dir.len == 0)) "." else raw_dir);
-        var resolved = (blk_catch_60: { break :blk_catch_60 ((vm.transpiler.resolver.resolve(source_dir, path, .entry_point_run)) catch |__ce_60| { _ = &__ce_60; return error.ModuleNotFound; }); });
+        if (comptime (!bun.Environment.isWindows)) {
+            if ((std.mem.indexOfScalar(u8, path, 92) != null)) {
+                if (((path.len > 0) and (path[0] == 47))) {
+                    return bun.default_allocator.dupeZ(u8, path);
+                }
+                const joined = (blk_catch_60: { break :blk_catch_60 ((std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/{s}", .{ source_dir, path }, 0)) catch |__ce_60| { _ = &__ce_60; return error.OutOfMemory; }); });
+                return joined;
+            }
+        }
+        var resolved = (blk_catch_61: { break :blk_catch_61 ((vm.transpiler.resolver.resolve(source_dir, path, .entry_point_run)) catch |__ce_61| { _ = &__ce_61; return error.ModuleNotFound; }); });
         _ = &resolved;
         const entry_path_opt = resolved.path();
         if ((entry_path_opt == null)) {
@@ -1975,7 +1984,7 @@ pub fn cronToCalendarInterval(schedule: []const u8) ![]const u8 {
                 var parts = std.mem.splitScalar(u8, field, 44);
                 _ = &parts;
                 while (parts.next()) |part| {
-                    const val = (blk_catch_61: { break :blk_catch_61 ((std.fmt.parseInt(i32, part, 10)) catch |__ce_61| { _ = &__ce_61; return error.InvalidCron; }); });
+                    const val = (blk_catch_62: { break :blk_catch_62 ((std.fmt.parseInt(i32, part, 10)) catch |__ce_62| { _ = &__ce_62; return error.InvalidCron; }); });
                     _ = try vals_guard.list.append(val);
                 }
                 const owned_vals = try vals_guard.list.toOwnedSlice();
@@ -2125,24 +2134,24 @@ pub fn cronToTaskXml(cron: CronExpression, bun_exe: []const u8, title: []const u
             const first_hour: u32 = @ctz(cron.hours);
             var sb_buf: [32]u8 = undefined;
             _ = &sb_buf;
-            const sb = (blk_catch_62: { break :blk_catch_62 ((std.fmt.bufPrint((&sb_buf), "2000-01-01T{d:0>2}:{d:0>2}:00", .{ first_hour, first_min })) catch |__ce_62| { _ = &__ce_62; return error.InvalidCron; }); });
+            const sb = (blk_catch_63: { break :blk_catch_63 ((std.fmt.bufPrint((&sb_buf), "2000-01-01T{d:0>2}:{d:0>2}:00", .{ first_hour, first_min })) catch |__ce_63| { _ = &__ce_63; return error.InvalidCron; }); });
             _ = try xml_guard.list.appendSlice("    <CalendarTrigger>\n");
             var line_buf: [128]u8 = undefined;
             _ = &line_buf;
-            const sb_line = (blk_catch_63: { break :blk_catch_63 ((std.fmt.bufPrint((&line_buf), "      <StartBoundary>{s}</StartBoundary>\n", .{ sb })) catch |__ce_63| { _ = &__ce_63; return error.InvalidCron; }); });
+            const sb_line = (blk_catch_64: { break :blk_catch_64 ((std.fmt.bufPrint((&line_buf), "      <StartBoundary>{s}</StartBoundary>\n", .{ sb })) catch |__ce_64| { _ = &__ce_64; return error.InvalidCron; }); });
             _ = try xml_guard.list.appendSlice(sb_line);
             if ((hours_count == 24)) {
                 const m = minute_interval.?;
                 if ((m == 1)) {
                     _ = try xml_guard.list.appendSlice("      <Repetition><Interval>PT1M</Interval></Repetition>\n");
                 } else {
-                    const rep = (blk_catch_64: { break :blk_catch_64 ((std.fmt.bufPrint((&line_buf), "      <Repetition><Interval>PT{d}M</Interval></Repetition>\n", .{ m })) catch |__ce_64| { _ = &__ce_64; return error.InvalidCron; }); });
+                    const rep = (blk_catch_65: { break :blk_catch_65 ((std.fmt.bufPrint((&line_buf), "      <Repetition><Interval>PT{d}M</Interval></Repetition>\n", .{ m })) catch |__ce_65| { _ = &__ce_65; return error.InvalidCron; }); });
                     _ = try xml_guard.list.appendSlice(rep);
                 }
             } else {
                 const h = hour_interval.?;
                 if ((h > 1)) {
-                    const rep = (blk_catch_65: { break :blk_catch_65 ((std.fmt.bufPrint((&line_buf), "      <Repetition><Interval>PT{d}H</Interval></Repetition>\n", .{ h })) catch |__ce_65| { _ = &__ce_65; return error.InvalidCron; }); });
+                    const rep = (blk_catch_66: { break :blk_catch_66 ((std.fmt.bufPrint((&line_buf), "      <Repetition><Interval>PT{d}H</Interval></Repetition>\n", .{ h })) catch |__ce_66| { _ = &__ce_66; return error.InvalidCron; }); });
                     _ = try xml_guard.list.appendSlice(rep);
                 }
             }
@@ -2167,7 +2176,7 @@ pub fn cronToTaskXml(cron: CronExpression, bun_exe: []const u8, title: []const u
                     mins_bits = (mins_bits & (mins_bits - 1));
                     var sb_buf: [32]u8 = undefined;
                     _ = &sb_buf;
-                    const sb = (blk_catch_66: { break :blk_catch_66 ((std.fmt.bufPrint((&sb_buf), "2000-01-01T{d:0>2}:{d:0>2}:00", .{ h, m })) catch |__ce_66| { _ = &__ce_66; return error.InvalidCron; }); });
+                    const sb = (blk_catch_67: { break :blk_catch_67 ((std.fmt.bufPrint((&sb_buf), "2000-01-01T{d:0>2}:{d:0>2}:00", .{ h, m })) catch |__ce_67| { _ = &__ce_67; return error.InvalidCron; }); });
                     if ((!days_is_wild)) {
                         _ = try appendCalendarTriggerWithSchedule((&xml_guard.list), allocator, sb, .{ .by_month = .{ .cron = cron, .months_is_wild = months_is_wild } });
                     }
@@ -2224,7 +2233,7 @@ pub fn appendDaysOfMonthXml(xml: *std.array_list.Managed(u8), days: u32) !void {
             const __end_18 = 32;
             while (day < __end_18) : (day += 1) {
                 if (((days & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), @as(u5, @intCast(day)))) != 0)) {
-                    const line = (blk_catch_67: { break :blk_catch_67 ((std.fmt.bufPrint((&buf), "          <Day>{d}</Day>\n", .{ day })) catch |__ce_67| { _ = &__ce_67; return error.InvalidCron; }); });
+                    const line = (blk_catch_68: { break :blk_catch_68 ((std.fmt.bufPrint((&buf), "          <Day>{d}</Day>\n", .{ day })) catch |__ce_68| { _ = &__ce_68; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
                 }
             }
@@ -2243,7 +2252,7 @@ pub fn appendMonthsXml(xml: *std.array_list.Managed(u8), months: u16) !void {
             const __end_19 = 13;
             while (mo < __end_19) : (mo += 1) {
                 if (((months & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u16, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(1)) else cp_cast_int(u16, 1)), @as(u4, @intCast(mo)))) != 0)) {
-                    const line = (blk_catch_68: { break :blk_catch_68 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ month_names[@as(usize, @intCast(mo))] })) catch |__ce_68| { _ = &__ce_68; return error.InvalidCron; }); });
+                    const line = (blk_catch_69: { break :blk_catch_69 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ month_names[@as(usize, @intCast(mo))] })) catch |__ce_69| { _ = &__ce_69; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
                 }
             }
@@ -2262,7 +2271,7 @@ pub fn appendDaysOfWeekXml(xml: *std.array_list.Managed(u8), weekdays: u8) !void
             const __end_20 = 7;
             while (d < __end_20) : (d += 1) {
                 if (((weekdays & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(1)) else cp_cast_int(u8, 1)), @as(u3, @intCast(d)))) != 0)) {
-                    const line = (blk_catch_69: { break :blk_catch_69 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ day_names[@as(usize, @intCast(d))] })) catch |__ce_69| { _ = &__ce_69; return error.InvalidCron; }); });
+                    const line = (blk_catch_70: { break :blk_catch_70 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ day_names[@as(usize, @intCast(d))] })) catch |__ce_70| { _ = &__ce_70; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
                 }
             }
@@ -2274,7 +2283,7 @@ pub fn appendCalendarTriggerWithSchedule(xml: *std.array_list.Managed(u8), _: st
         _ = try xml.appendSlice("    <CalendarTrigger>\n");
         var sb_buf: [80]u8 = undefined;
         _ = &sb_buf;
-        const sb_line = (blk_catch_70: { break :blk_catch_70 ((std.fmt.bufPrint((&sb_buf), "      <StartBoundary>{s}</StartBoundary>\n", .{ start_boundary })) catch |__ce_70| { _ = &__ce_70; return error.OutOfMemory; }); });
+        const sb_line = (blk_catch_71: { break :blk_catch_71 ((std.fmt.bufPrint((&sb_buf), "      <StartBoundary>{s}</StartBoundary>\n", .{ start_boundary })) catch |__ce_71| { _ = &__ce_71; return error.OutOfMemory; }); });
         _ = try xml.appendSlice(sb_line);
         switch (sched) {
 .by_day => {
@@ -2344,7 +2353,7 @@ pub fn allocPrintZ(allocator: std.mem.Allocator, comptime fmt: []const u8, args:
 pub fn makeTempPath(comptime prefix: []const u8) ![:0]const u8 {
         var name_buf: bun.PathBuffer = undefined;
         _ = &name_buf;
-        const name = (blk_catch_71: { break :blk_catch_71 ((bun.fs.FileSystem.tmpname((prefix ++ "tmp"), (&name_buf), bun.fastRandom())) catch |__ce_71| { _ = &__ce_71; return error.OutOfMemory; }); });
+        const name = (blk_catch_72: { break :blk_catch_72 ((bun.fs.FileSystem.tmpname((prefix ++ "tmp"), (&name_buf), bun.fastRandom())) catch |__ce_72| { _ = &__ce_72; return error.OutOfMemory; }); });
         const dir = bun.fs.FileSystem.RealFS.platformTempDir();
         const parts: [2][]const u8 = [2][]const u8{ dir, name };
         return bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, (&parts), .auto));

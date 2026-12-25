@@ -33,6 +33,7 @@
     macro(assetPrefix) \
     macro(cron) \
     macro(cwd) \
+    macro(diff) \
     macro(embeddedFiles) \
     macro(enableANSIColors) \
     macro(hash) \

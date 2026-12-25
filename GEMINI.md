@@ -407,5 +407,11 @@
     - **(b) 多版本测试单一事实源 `test/stats.db`**：所有版本测试结果统一记录在 SQLite `test/stats.db`（`versions` / `test_files` / `test_cases`），通过 `python3 scripts/stats_db.py` 完成新版本增量建账（`seed-version`）、执行入库（`run`/`record`）、跨版本回归对比（`diff`）与 `test/stats.md` 自动生成（`report`）；`scripts/upstream_sync.py sync-tests` 已永久 `--exclude=stats.md --exclude=stats.db* --exclude=stats_v*.md`。
     - **(c) Safe CP `--strict-raii` 门禁（`syntax-20261221-safe-cp-strict-raii`）**：新增与重构的 `.cp` 模块优先采用 CP 原生 RAII（`OwnedBytes`/`OwnedStr`/`ManagedVec<T>`/`~init()`/`@arena`），使用 `/data/dev/cp/cap/bin/cpc brief --strict-raii` 校验 `raw_alloc=0, zig_unmanaged=0`；底层内存原语隔离在 `unsafe {}` 内并对外封装 `~init()`。
     - **(d) 反哺 `cp_agy` 顺序铁律 & 新 `cpc` 避坑固化**：所有 1.5+ 新增通用能力必须先在 `capbun` 通过完整测试后再提单沉淀至 CP 生态；提交 `test/stats.db` 前先执行 `PRAGMA wal_checkpoint(TRUNCATE)` 避免 WAL 残留；`cpc` 语法避坑：`from` 为保留字（参数勿命名 `from`）、`if (comptime ...)` 内访问 `field.name` 先提前绑定 `const fname = field.name;`（已提单 `task-bun-20261225-comptime-field-name`）、只读 `union(enum)` 方法省去 `*_` 接收者、禁止 `for (item, i of ...)` 双变量遍历（改用外部 `let i: usize = 0;`）。
+19. **2026-12-25 用户确立 Rust→CP 1.5.0 自底向上严格迁移铁律（必须 100% 遵守）**：
+    - **(a) 自底向上按依赖拓扑迁移**：按依赖层级从最底层基础库（`bun_alloc`/`ptr`/`threading`/`paths`/`collections`/`bun_core`/`sys`/`io`/`http_types`/`http1`/`hpack`/`deflate`/`zlib`/`zstd`/`brotli`/`tar`/`zip`/`archive`/`dns`/`websocket`/`png`/`jpeg`/`webp`/`histogram`/`sort`/`exe_format`）逐层向上推进至 `http`/`sql`/`js_parser`/`css`/`bundler`/`resolver`/`install`/`jsc`/`runtime`/`cli`，严禁跨层跳着迁。
+    - **(b) Rust 所有权与借用规则 100% 迁移，严禁偷工减料**：Rust 的所有权（`move`/`own`/`~init()`/`drop`）、只读/独占可变借用（`_`/`v: T` vs `*_`/`v: *T`）与生命周期约束必须完整迁移到 Safe CP（强制 `cpc brief --strict-raii` `raw_alloc=0, zig_unmanaged=0`）。
+    - **(c) 双向 ±20% 行数对标红线（`0.80x <= CP / RS <= 1.20x`）**：每个修改或新增的 `.cp` 文件必须与上游对应 `.rs` 文件对比行数，既不得膨胀超过 `+20%`（`> 1.20x`），也不得缩水超过 `-20%`（`< 0.80x`，防偷工减料）；凡超出该区间者，必须在汇报表格中**详细说明原因**。
+    - **(d) 每 10 个文件作为一个阶段性里程碑**：每完成 10 个 `.cp` 文件的迁移/修改，必须：① 输出 10 文件对比表格（CP 文件、对应 RS 文件、RS 行数、CP 行数、比例、是否达标、超标原因、门禁状态）；② 向用户汇报一次；③ 更新 `SESSION.md`/`CHANGELOG.md`/`DEVLOG.md`；④ 执行一次原子 `git commit && git push`。
+    - **(e) 迁移与测试解耦**：吸收迁移阶段优先保证高吞吐迁移进度（单文件 `cpc brief --strict-raii` + 阶段 `bun run zig:check`），不因频繁 `bun bd` / 单测打断迁移；测试统一后置，或单独开一路并行测试子智能体不耽搁迁移。
 
 

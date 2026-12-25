@@ -1765,6 +1765,62 @@ pub fn isLocalhostName(host: []const u8) bool {
             return (strings.eqlCaseInsensitiveASCII(trimmed, "localhost", true) or ((trimmed.len >= dot_localhost.len) and strings.eqlCaseInsensitiveASCII(trimmed[(trimmed.len - dot_localhost.len)..], dot_localhost, true)));
     }
 
+pub fn familyOfLoopback(addr: *const std.c.sockaddr.storage) ?c_int {
+            if ((addr.family == std.c.AF.INET)) {
+                const in4: *const std.c.sockaddr.in = (blk_u_19: {
+                break :blk_u_19 @ptrCast(@alignCast(addr));
+
+});
+                const octets = std.mem.asBytes((&in4.addr));
+                if ((octets[0] == 127)) {
+                    return std.c.AF.INET;
+                }
+                return null;
+            }
+            if ((addr.family == std.c.AF.INET6)) {
+                const in6: *const std.c.sockaddr.in6 = (blk_u_20: {
+                break :blk_u_20 @ptrCast(@alignCast(addr));
+
+});
+                const bytes = (&in6.addr);
+                var k: usize = 0;
+                _ = &k;
+                while ((k < 15)) : (k = (k + 1)) {
+                    if ((bytes[@as(usize, @intCast(k))] != 0)) {
+                        return null;
+                    }
+                }
+                if ((bytes[15] == 1)) {
+                    return std.c.AF.INET6;
+                }
+                return null;
+            }
+            return null;
+    }
+
+pub fn isAllLoopbackOfOneFamily(addrs: []const std.c.sockaddr.storage) bool {
+            if ((addrs.len == 0)) {
+                return false;
+            }
+            const first_opt = familyOfLoopback((&addrs[0]));
+            if ((first_opt == null)) {
+                return false;
+            }
+            const first = first_opt.?;
+            var idx: usize = 1;
+            _ = &idx;
+            while ((idx < addrs.len)) : (idx = (idx + 1)) {
+                const fam_opt = familyOfLoopback((&addrs[@as(usize, @intCast(idx))]));
+                if ((fam_opt == null)) {
+                    return false;
+                }
+                if ((fam_opt.? != first)) {
+                    return false;
+                }
+            }
+            return true;
+    }
+
 pub fn localhostResults(port: u16) ?[*]InternalResultEntry {
             const family: c_int = (if (Environment.isWindows) std.c.AF.UNSPEC else getHints().family);
             const include_v6 = ((family == std.c.AF.UNSPEC) or (family == std.c.AF.INET6));
@@ -1825,8 +1881,8 @@ pub fn localhostResults(port: u16) ?[*]InternalResultEntry {
                 } else {
                     (entry.*).info.next = null;
                 }
-                (entry.*).info.addr = (blk_u_20: {
-                break :blk_u_20 @ptrCast(@alignCast((&(entry.*).addr)));
+                (entry.*).info.addr = (blk_u_22: {
+                break :blk_u_22 @ptrCast(@alignCast((&(entry.*).addr)));
 
 });
             }
@@ -1936,8 +1992,8 @@ pub fn us_getaddrinfo(loop: *bun.uws.Loop, _host: ?[*:0]u8, port: u16, socket: *
             _ = &is_cache_hit;
             var req = (getaddrinfo(loop, host, port, (&is_cache_hit))).?;
             _ = &req;
-            socket.* = (blk_u_21: {
-            break :blk_u_21 @ptrCast(req);
+            socket.* = (blk_u_23: {
+            break :blk_u_23 @ptrCast(req);
 
 });
             return (if (is_cache_hit) 0 else 1);
@@ -2532,8 +2588,8 @@ pub fn onDNSPollUv(watcher: [*c]bun.windows.libuv.uv_poll_t, status: c_int, even
     }
 
 pub fn onCloseUv(watcher: *anyopaque) callconv(.c) void {
-            const poll = UvDnsPoll.fromPoll((blk_u_23: {
-            break :blk_u_23 @ptrCast(@alignCast(watcher));
+            const poll = UvDnsPoll.fromPoll((blk_u_25: {
+            break :blk_u_25 @ptrCast(@alignCast(watcher));
 
 }));
             _ = poll.destroy();
@@ -2568,8 +2624,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 if (((!readable) and (!writable))) {
                     if (self.polls.fetchOrderedRemove(fd)) |entry| {
                         _ = &entry;
-                        _ = uv.uv_close((blk_u_24: {
-                        break :blk_u_24 @ptrCast((&(if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).poll));
+                        _ = uv.uv_close((blk_u_26: {
+                        break :blk_u_26 @ptrCast((&(if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).poll));
 
 }), onCloseUv);
                     }
@@ -2578,8 +2634,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 const poll_entry = bun.handleOom(self.polls.getOrPut(fd));
                 if ((!poll_entry.found_existing)) {
                     const poll = UvDnsPoll.new(.{ .parent = self, .socket = fd, .poll = undefined });
-                    if ((uv.uv_poll_init_socket(bun.uws.Loop.get().uv_loop, (&poll.poll), (blk_u_25: {
-                    break :blk_u_25 @ptrCast(fd);
+                    if ((uv.uv_poll_init_socket(bun.uws.Loop.get().uv_loop, (&poll.poll), (blk_u_27: {
+                    break :blk_u_27 @ptrCast(fd);
 
 })) < 0)) {
                         _ = poll.destroy();
@@ -2593,8 +2649,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 const uv_events = ((if (readable) uv.UV_READABLE else 0) | (if (writable) uv.UV_WRITABLE else 0));
                 if ((uv.uv_poll_start((&poll.poll), uv_events, onDNSPollUv) < 0)) {
                     _ = self.polls.swapRemove(fd);
-                    _ = uv.uv_close((blk_u_26: {
-                    break :blk_u_26 @ptrCast((&poll.poll));
+                    _ = uv.uv_close((blk_u_28: {
+                    break :blk_u_28 @ptrCast((&poll.poll));
 
 }), onCloseUv);
                 }
@@ -3141,11 +3197,11 @@ pub fn getChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObje
                 var buf: [128]u8 = undefined;
                 _ = &buf;
                 const family = current.family;
-                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_27: {
-                break :blk_u_27 @ptrCast((&current.addr.addr6));
+                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_29: {
+                break :blk_u_29 @ptrCast((&current.addr.addr6));
 
-}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_28: {
-                break :blk_u_28 @ptrCast((&current.addr.addr4));
+}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_30: {
+                break :blk_u_30 @ptrCast((&current.addr.addr4));
 
 }), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)));
                 if ((ip == null)) {
@@ -3370,23 +3426,23 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             const port: u16 = try port_value.toPortNumber(globalThis);
             var sa: std.posix.sockaddr.storage = std.mem.zeroes(std.posix.sockaddr.storage);
             _ = &sa;
-            if ((c_ares.getSockaddr(addr_s, port, (blk_u_29: {
-            break :blk_u_29 @ptrCast((&sa));
+            if ((c_ares.getSockaddr(addr_s, port, (blk_u_31: {
+            break :blk_u_31 @ptrCast((&sa));
 
 })) != 0)) {
                 return globalThis.throwInvalidArgumentValue("address", addr_value);
             }
             if ((sa.family == std.posix.AF.INET6)) {
-                const in6: *const std.posix.sockaddr.in6 = (blk_u_30: {
-                break :blk_u_30 @ptrCast(@alignCast((&sa)));
+                const in6: *const std.posix.sockaddr.in6 = (blk_u_32: {
+                break :blk_u_32 @ptrCast(@alignCast((&sa)));
 
 });
                 const v4_mapped_prefix: [12]u8 = [12]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255 };
                 if (std.mem.eql(u8, in6.addr[0..12], (&v4_mapped_prefix))) {
                     const v4_bytes: [4]u8 = (in6.addr[12..16]).*;
                     sa = std.mem.zeroes(std.posix.sockaddr.storage);
-                    var in4: *std.posix.sockaddr.in = (blk_u_31: {
-                    break :blk_u_31 @ptrCast(@alignCast((&sa)));
+                    var in4: *std.posix.sockaddr.in = (blk_u_33: {
+                    break :blk_u_33 @ptrCast(@alignCast((&sa)));
 
 });
                     _ = &in4;
@@ -3417,8 +3473,8 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             if ((!request.cache.pending_cache)) {
                 resolver.untracked_requests = (resolver.untracked_requests + 1);
             }
-            _ = name_chan.getNameInfo((blk_u_32: {
-            break :blk_u_32 @ptrCast((&sa));
+            _ = name_chan.getNameInfo((blk_u_34: {
+            break :blk_u_34 @ptrCast((&sa));
 
 }), GetNameInfoRequest, request, GetNameInfoRequest.onCaresComplete);
             _ = resolver.requestSent(globalThis.bunVM());
@@ -3493,6 +3549,134 @@ pub fn dnsGetaddrinfoError(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             _ = instance.put(globalThis, "name", dns_name);
             return instance;
     }
+
+pub fn addressesForTesting(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, out: *[MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage) bun.JSError!usize {
+            if ((!val.isArray())) {
+                return globalThis.throwInvalidArguments("expected addresses: string[]", .{});
+            }
+            const raw_len = (blk_catch_36: { break :blk_catch_36 ((val.getLength(globalThis)) catch |e| { _ = &e; return e; }); });
+            if ((raw_len > MAX_ADDRESSES_FOR_TESTING)) {
+                return globalThis.throwInvalidArguments("addresses must have at most 64 entries", .{});
+            }
+            const count: usize = @intCast(raw_len);
+            var i: usize = 0;
+            _ = &i;
+            while ((i < count)) : (i = (i + 1)) {
+                const elem = (blk_catch_37: { break :blk_catch_37 ((val.getIndex(globalThis, @intCast(i))) catch |e| { _ = &e; return e; }); });
+                var elem_slice = (blk_catch_38: { break :blk_catch_38 ((elem.toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+                _ = &elem_slice;
+                var _elem_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&elem_slice) };
+                _ = &_elem_guard;
+                var ___elem_guard_moved = false; _ = &___elem_guard_moved;
+                defer if (!___elem_guard_moved) { ___elem_guard_moved = true; const __T = @TypeOf(_elem_guard); if (@typeInfo(__T) == .optional) { if (_elem_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _elem_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _elem_guard; _drop_val.__cp_deinit(); } };
+                const parsed = (blk_catch_39: { break :blk_catch_39 ((std.net.Address.parseIp(elem_slice.slice(), 0)) catch |__ce_39| { _ = &__ce_39; return globalThis.throwInvalidArguments("addresses[{d}] is not an IPv4 or IPv6 literal", .{ i }); }); });
+                out[cp_cast_int(usize, i)] = std.mem.zeroes(std.c.sockaddr.storage);
+                if ((parsed.any.family == std.posix.AF.INET)) {
+                    {
+                        var dst4: *std.c.sockaddr.in = @ptrCast(@alignCast((&out[@as(usize, @intCast(i))])));
+                        _ = &dst4;
+                        dst4.family = std.c.AF.INET;
+                        dst4.port = parsed.in.sa.port;
+                        dst4.addr = parsed.in.sa.addr;
+                    }
+                } else {
+                    if ((parsed.any.family == std.posix.AF.INET6)) {
+                        {
+                            var dst6: *std.c.sockaddr.in6 = @ptrCast(@alignCast((&out[@as(usize, @intCast(i))])));
+                            _ = &dst6;
+                            dst6.family = std.c.AF.INET6;
+                            dst6.port = parsed.in6.sa.port;
+                            dst6.flowinfo = parsed.in6.sa.flowinfo;
+                            dst6.addr = parsed.in6.sa.addr;
+                            dst6.scope_id = parsed.in6.sa.scope_id;
+                        }
+                    } else {
+                        return globalThis.throwInvalidArguments("addresses[{d}] is not an IPv4 or IPv6 literal", .{ i });
+                    }
+                }
+            }
+            return count;
+    }
+
+pub fn dnsIsLocalhostName(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const arguments = callframe.arguments();
+            if ((arguments.len < 1)) {
+                return globalThis.throwNotEnoughArguments("dnsIsLocalhostName", 1, arguments.len);
+            }
+            var host_slice = (blk_catch_40: { break :blk_catch_40 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            _ = &host_slice;
+            var _host_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&host_slice) };
+            _ = &_host_guard;
+            var ___host_guard_moved = false; _ = &___host_guard_moved;
+            defer if (!___host_guard_moved) { ___host_guard_moved = true; const __T = @TypeOf(_host_guard); if (@typeInfo(__T) == .optional) { if (_host_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _host_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _host_guard; _drop_val.__cp_deinit(); } };
+            return jsc.JSValue.jsBoolean(internal.isLocalhostName(host_slice.slice()));
+    }
+
+pub fn dnsIsAllLoopbackOfOneFamily(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const arguments = callframe.arguments();
+            if ((arguments.len < 1)) {
+                return globalThis.throwNotEnoughArguments("dnsIsAllLoopbackOfOneFamily", 1, arguments.len);
+            }
+            var addrs: [MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage = undefined;
+            _ = &addrs;
+            const count = (blk_catch_41: { break :blk_catch_41 ((addressesForTesting(globalThis, arguments[0], (&addrs))) catch |e| { _ = &e; return e; }); });
+            return jsc.JSValue.jsBoolean(internal.isAllLoopbackOfOneFamily(addrs[0..count]));
+    }
+
+pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const arguments = callframe.arguments();
+            if ((arguments.len < 2)) {
+                return globalThis.throwNotEnoughArguments("dnsCacheSeed", 2, arguments.len);
+            }
+            var host_slice = (blk_catch_42: { break :blk_catch_42 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            _ = &host_slice;
+            var _host_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&host_slice) };
+            _ = &_host_guard;
+            var ___host_guard_moved = false; _ = &___host_guard_moved;
+            defer if (!___host_guard_moved) { ___host_guard_moved = true; const __T = @TypeOf(_host_guard); if (@typeInfo(__T) == .optional) { if (_host_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _host_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _host_guard; _drop_val.__cp_deinit(); } };
+            var addrs: [MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage = undefined;
+            _ = &addrs;
+            const count = (blk_catch_43: { break :blk_catch_43 ((addressesForTesting(globalThis, arguments[1], (&addrs))) catch |e| { _ = &e; return e; }); });
+            if ((count == 0)) {
+                return globalThis.throwInvalidArguments("addresses must not be empty", .{});
+            }
+            var infos: [MAX_ADDRESSES_FOR_TESTING]std.c.addrinfo = undefined;
+            _ = &infos;
+            var idx: usize = 0;
+            _ = &idx;
+            while ((idx < count)) : (idx = (idx + 1)) {
+                infos[cp_cast_int(usize, idx)] = std.mem.zeroes(std.c.addrinfo);
+                infos[@as(usize, @intCast(idx))].family = addrs[@as(usize, @intCast(idx))].family;
+                infos[@as(usize, @intCast(idx))].socktype = std.c.SOCK.STREAM;
+                infos[@as(usize, @intCast(idx))].addrlen = (if ((addrs[@as(usize, @intCast(idx))].family == std.c.AF.INET6)) @sizeOf(std.c.sockaddr.in6) else @sizeOf(std.c.sockaddr.in));
+                infos[@as(usize, @intCast(idx))].addr = (blk_u_35: {
+                break :blk_u_35 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
+
+});
+                infos[@as(usize, @intCast(idx))].next = (if (((idx + 1) < count)) (&infos[@as(usize, @intCast((idx + 1)))]) else null);
+            }
+            const results = internal.processResults((&infos[0]));
+            const host_z = bun.handleOom(bun.default_allocator.dupeZ(u8, host_slice.slice()));
+            var req = InternalRequest.new(.{ .key = InternalKey.init(host_z, 0), .refcount = 0, .created_at = InternalGlobalCache.getCacheTimestamp(), .valid = true, .result = .{ .info = results.ptr, .err = 0 } });
+            _ = &req;
+            _ = global_cache.lock.lock();
+            if ((!global_cache.tryPush(req))) {
+                _ = global_cache.lock.unlock();
+                _ = req.deinit();
+                return globalThis.throwInvalidArguments("DNS cache is full", .{});
+            }
+            dns_cache_size = global_cache.len;
+            _ = global_cache.lock.unlock();
+            const arr = (blk_catch_44: { break :blk_catch_44 ((jsc.JSValue.createEmptyArray(globalThis, results.len)) catch |e| { _ = &e; return e; }); });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < results.len)) : (j = (j + 1)) {
+                const fam: i32 = (if ((results[@as(usize, @intCast(j))].info.family == std.c.AF.INET6)) @as(i32, 6) else 4);
+                if (arr.putIndex(globalThis, @intCast(j), jsc.JSValue.jsNumber(fam))) |_| {} else |e| { _ = &e; return e; }
+            }
+            return arr;
+    }
+    const MAX_ADDRESSES_FOR_TESTING: usize = 64;
 };
 
 pub const GetAddrInfoAsyncCallback = *const fn (i32, ?*std.c.addrinfo, ?*anyopaque) callconv(.c) void;

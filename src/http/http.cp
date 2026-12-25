@@ -3138,6 +3138,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             let pretend_304 = false;
             let is_server_sent_events = false;
             let has_keep_alive_token = false;
+            let saw_alt_svc = false;
+            let kept_h3 = false;
             let header_i: usize = 0;
             while (header_i < response.headers.list.len) : (header_i += 1) {
                 const header = response.headers.list[header_i];
@@ -3256,9 +3258,16 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     // request to the same origin may be h3-eligible even if this
                     // one was pinned/proxied/sendfile.
                     if (_.isHTTPS() && _.unix_socket_path.length() == 0 && !is_connect_reply && h3AltSvcEnabled()) {
-                        H3.AltSvc.record(_.url.hostname, _.url.getPortAuto(), header.value);
+                        saw_alt_svc = true;
+                        if (H3.AltSvc.record(_.url.hostname, _.url.getPortAuto(), header.value)) {
+                            kept_h3 = true;
+                        }
                     }
                 }
+            }
+
+            if (saw_alt_svc && !kept_h3) {
+                H3.AltSvc.forget(_.url.hostname, _.url.getPortAuto());
             }
 
             if (_.verbose != .none) {
