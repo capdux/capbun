@@ -2460,6 +2460,8 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 25（10 文件，闭合 `src/format/` 28/28 + `sys/windows_format` 首批 8 模块，突破 250 文件）纪要
 - **`src/format/js/settled/` 彻底闭合（28/28）**：`lexer.cp`（1,307L, `1.147x`）完整迁移完美哈希关键词表、64B 块位掩码扫描、`Stops` RAII 停顿表、Prettier 数字规范化与全部回溯重扫；`parser/expression.cp`（1,660L, `1.151x`）完整迁移运算符优先级、解构/箭头函数/模板/类型实参前瞻。
 - **`src/sys/windows_format/` 首批 8 个纯 `standalone` 无系统调用编解码器**：`wtf16`、`addr_info`、`priority_class`、`crt_descriptors`、`icon`、`directory_changes`、`cpu_time`（`@c` + `@assertLayout`）、`environment`（稳定排序 + 二分查找 + 双 NUL 块），均采用 `~init()` RAII 容器并有 7 个额外通过 `zig test` 运行时单测。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 26（10 文件，`sys/windows_format` 10 核心纯编解码器，累计 260 文件）纪要
+- 完成 `product_name`、`file_time`（1601↔Unix 溢出安全换算）、`version_info`（`VS_VERSIONINFO` 树解析/序列化/版本设置，RAII `OwnedVec<T>`/`StringTable`）、`open_flags`、`ipc_frame`（定长栈头 + 流式 `Decoder`）、`path_syntax`（零分配 Win32/NT 词法）、`key_input`（`@assertLayout(InputRecord, 20)` + UTF-16 代理对）、`reparse`/`command_line`/`adapter_addresses`（复用 `wtf16`/`addr_info`，并通过 `zig test --test-no-exec` 布局断言），合计 `0.996x`。
 
 
 

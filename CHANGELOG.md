@@ -3213,6 +3213,9 @@
 - 新增 `src/format/js/settled/{lexer,parser/expression}.{cp,zig}`（2 文件 `standalone`，RS 2,581 → CP 2,967, 1.150x，闭合全部 28/28 `src/format/` 新增）。
 - 新增 `src/sys/windows_format/{wtf16,addr_info,priority_class,crt_descriptors,icon,directory_changes,cpu_time,environment}.{cp,zig}`（8 文件 `standalone`，RS 709 → CP 1,100）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 26（10 文件，0.996x，`--strict-raii` 全绿，`sys/windows_format` 10 核心模块，累计 260 文件）
+- 新增 `src/sys/windows_format/{product_name,file_time,version_info,open_flags,ipc_frame,path_syntax,key_input,reparse,command_line,adapter_addresses}.{cp,zig}`（10 文件 `standalone`，RS 2,714 → CP 2,703, 0.996x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

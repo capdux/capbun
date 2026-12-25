@@ -1568,3 +1568,13 @@
 | `src/sys/windows_format/directory_changes.cp` | `src/sys/windows_format/directory_changes.rs` | 1.5.0-B25 | 新增 | 1.361x | standalone (零JSC) |
 | `src/sys/windows_format/cpu_time.cp` | `src/sys/windows_format/cpu_time.rs` | 1.5.0-B25 | 新增 | 0.723x | standalone (零JSC) |
 | `src/sys/windows_format/environment.cp` | `src/sys/windows_format/environment.rs` | 1.5.0-B25 | 新增 | 1.944x | standalone (零JSC) |
+| `src/sys/windows_format/product_name.cp` | `src/sys/windows_format/product_name.rs` | 1.5.0-B26 | 新增 | 2.205x | standalone (零JSC) |
+| `src/sys/windows_format/file_time.cp` | `src/sys/windows_format/file_time.rs` | 1.5.0-B26 | 新增 | 0.841x | standalone (零JSC) |
+| `src/sys/windows_format/version_info.cp` | `src/sys/windows_format/version_info.rs` | 1.5.0-B26 | 新增 | 1.091x | standalone (零JSC) |
+| `src/sys/windows_format/open_flags.cp` | `src/sys/windows_format/open_flags.rs` | 1.5.0-B26 | 新增 | 1.018x | standalone (零JSC) |
+| `src/sys/windows_format/ipc_frame.cp` | `src/sys/windows_format/ipc_frame.rs` | 1.5.0-B26 | 新增 | 0.766x | standalone (零JSC) |
+| `src/sys/windows_format/path_syntax.cp` | `src/sys/windows_format/path_syntax.rs` | 1.5.0-B26 | 新增 | 1.127x | standalone (零JSC) |
+| `src/sys/windows_format/key_input.cp` | `src/sys/windows_format/key_input.rs` | 1.5.0-B26 | 新增 | 1.026x | standalone (零JSC) |
+| `src/sys/windows_format/reparse.cp` | `src/sys/windows_format/reparse.rs` | 1.5.0-B26 | 新增 | 1.125x | standalone (零JSC) |
+| `src/sys/windows_format/command_line.cp` | `src/sys/windows_format/command_line.rs` | 1.5.0-B26 | 新增 | 1.011x | standalone (零JSC) |
+| `src/sys/windows_format/adapter_addresses.cp` | `src/sys/windows_format/adapter_addresses.rs` | 1.5.0-B26 | 新增 | 0.697x | standalone (零JSC) |
