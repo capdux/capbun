@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSArrayIterator.rs | Eco: bun-only
 import bun from "bun";
 import js_object_mod from "./JSObject.zig";
 
@@ -29,6 +30,17 @@ pub struct JSArrayIterator {
             array: value,
             global: global,
             len: @truncate(value.getLength(global)?),
+        };
+    }
+
+    /// Goes on from the `i` and `len` of an earlier iterator of `array`.
+    pub static fn @"resume"(array: JSValue, global: *JSGlobalObject, i: u32, len: u32): JSArrayIterator {
+        return {
+            i: i,
+            len: len,
+            array: array,
+            global: global,
+            fast: null,
         };
     }
 

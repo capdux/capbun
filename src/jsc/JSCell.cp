@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSCell.rs | Eco: bun-only
 import bun from "bun";
 import custom_getter_setter_mod from "./CustomGetterSetter.zig";
 import getter_setter_mod from "./GetterSetter.zig";

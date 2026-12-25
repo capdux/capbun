@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/HTTPServerAgent.rs | Eco: bun-only
 import bun from "bun";
 
 const BunString = bun.String;
@@ -59,10 +60,14 @@ struct RoutesGuard {
     }
 
     pub fn deinit(*_) {
-        for (*param_name of _.params()) {
+        const param_slice = _.params();
+        for (*param_name of param_slice) {
             param_name.deref();
         }
-        bun.default_allocator.free(_.params());
+        if (param_slice.len > 0) {
+            let owned = std.array_list.Managed(BunString).fromOwnedSlice(bun.default_allocator, param_slice);
+            owned.deinit();
+        }
         _.path.deref();
         _.file_path.deref();
         _.script_id.deref();

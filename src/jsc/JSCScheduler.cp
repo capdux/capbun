@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSCScheduler.rs | Eco: bun-only
 // JavaScriptCore Scheduler and deferred work bindings in CP
 import bun from "bun";
 const jsc = bun.jsc;
@@ -15,6 +16,12 @@ pub struct DeinitGuard<T> {
 @opaque
 pub struct JSCDeferredWorkTask {
     extern fn Bun__runDeferredWork(task: *JSCDeferredWorkTask);
+    extern fn Bun__deleteDeferredWorkTask(task: *JSCDeferredWorkTask);
+
+    /// Delete the C++ job without running it (e.g. during VM teardown).
+    pub fn destroy(*_) {
+        Bun__deleteDeferredWorkTask(_);
+    }
 
     pub fn run(*_): bun.JSTerminated!void {
         const globalThis = bun.jsc.VirtualMachine.get().global;

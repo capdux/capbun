@@ -2632,6 +2632,8 @@
 - 收官 `bundler` 全部 9 项大中模块（`ParseTask`/`options`/`transpiler`/`LinkerContext` 3,120L/`bundle_v2` 4,969L 等，吸收 Source Phase Imports/`loaderFromHashbang`/`ImportSuffix`/`omit_css_sourcemaps` 并清零 70+ 处违例）并开启 `src/jsc/AnyPromise`，10/10 全绿且 `ratio_ok=True`，累计 **1,082/1,082**（Phase 2 321/683）！
 ## [2026-12-26] Phase 2 Batch 109（10 个 Layer 2 `jsc` 修改文件 `M`，累计 **1,092 文件**！）纪要
 - 完成 `jsc` 10 项核心模块（`GeneratedBytecode` RAII/`generateHeapSnapshotV8`/`CommonStrings`/`CountersSnapshot`/`Debugger` 清零 `raw_alloc`），10/10 全绿，累计 **1,092/1,092**（Phase 2 331/683）！
+## [2026-12-26] 🎉 Phase 2 Batch 110（10 个 Layer 2 `jsc` 修改文件 `M`，**Phase 2 过半 341/683 (50.0%)**，累计 **1,102 文件**！）纪要
+- 完成 `jsc` 10 项核心绑定（`JSArray` 14 FFI、`JSGlobalObject` `AsyncContext`、`JSSet`/`JSMapOrSetIterator`、`JSBigInt`、`ErrorCode.withMessage`），10/10 全绿，**Phase 2 修改同步正式过半（50.0%）**，累计 **1,102/1,102**！
 
 
 

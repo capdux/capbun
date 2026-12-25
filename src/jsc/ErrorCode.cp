@@ -1,4 +1,11 @@
+// Source: bun-v1.5.0 src/jsc/ErrorCode.rs | Eco: bun-only
+import bun from "bun";
+
 const ErrorCodeInt = u16;
+
+@c {
+    fn Bun__createErrorWithCode(global: *bun.jsc.JSGlobalObject, code: ErrorCode, message: *const bun.String): bun.jsc.JSValue;
+}
 
 pub enum ErrorCode: ErrorCodeInt {
     _,
@@ -9,6 +16,11 @@ pub enum ErrorCode: ErrorCodeInt {
 
     fn toError(): anyerror {
         return @errorFromInt(@intFromEnum(_));
+    }
+
+    /// bun-v1.5.0: construct JS Error with pre-built bun.String message (preserves unpaired surrogates).
+    fn withMessage(global: *bun.jsc.JSGlobalObject, message: *const bun.String): bun.jsc.JSValue {
+        return Bun__createErrorWithCode(global, _, message);
     }
 
     pub const ParserError = @intFromEnum(ErrorCode.@"from"(error.ParserError));

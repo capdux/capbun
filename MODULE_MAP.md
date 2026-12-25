@@ -2410,3 +2410,13 @@
 | `src/jsc/Counters.cp` | `src/jsc/Counters.rs` | 1.5.0-B109 | 修改 | 0.921x | bun-only (强绑JSC) |
 | `src/jsc/CppTask.cp` | `src/jsc/CppTask.rs` | 1.5.0-B109 | 修改 | 0.941x | bun-only (强绑JSC) |
 | `src/jsc/Debugger.cp` | `src/jsc/Debugger.rs` | 1.5.0-B109 | 修改 | 0.614x | bun-only (强绑JSC) |
+| `src/jsc/ErrorCode.cp` | `src/jsc/ErrorCode.rs` | 1.5.0-B110 | 修改 | 0.301x | bun-only (强绑JSC) |
+| `src/jsc/GarbageCollectionController.cp` | `src/jsc/GarbageCollectionController.rs` | 1.5.0-B110 | 修改 | 1.088x | bun-only (强绑JSC) |
+| `src/jsc/HTTPServerAgent.cp` | `src/jsc/HTTPServerAgent.rs` | 1.5.0-B110 | 修改 | 1.136x | bun-only (强绑JSC) |
+| `src/jsc/JSArray.cp` | `src/jsc/JSArray.rs` | 1.5.0-B110 | 修改 | 0.557x | bun-only (强绑JSC) |
+| `src/jsc/JSArrayIterator.cp` | `src/jsc/JSArrayIterator.rs` | 1.5.0-B110 | 修改 | 0.800x | bun-only (强绑JSC) |
+| `src/jsc/JSBigInt.cp` | `src/jsc/JSBigInt.rs` | 1.5.0-B110 | 修改 | 0.625x | bun-only (强绑JSC) |
+| `src/jsc/JSCScheduler.cp` | `src/jsc/JSCScheduler.rs` | 1.5.0-B110 | 修改 | 1.208x | bun-only (强绑JSC) |
+| `src/jsc/JSCell.cp` | `src/jsc/JSCell.rs` | 1.5.0-B110 | 修改 | 6.500x | bun-only (强绑JSC) |
+| `src/jsc/JSGlobalObject.cp` | `src/jsc/JSGlobalObject.rs` | 1.5.0-B110 | 修改 | 0.710x | bun-only (强绑JSC) |
+| `src/jsc/JSMap.cp` | `src/jsc/JSMap.rs` | 1.5.0-B110 | 修改 | 0.234x | bun-only (强绑JSC) |

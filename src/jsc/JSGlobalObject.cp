@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSGlobalObject.rs | Eco: bun-only
 import bun from "bun";
 import napi from "../napi/napi.zig";
 import ErrorCode from "ErrorCode";
@@ -46,7 +47,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -137,6 +138,11 @@ pub struct ValidateObjectOptions {
     fn JSGlobalObject__clearTerminationException(global: *JSGlobalObject);
     fn JSGlobalObject__hasException(global: *JSGlobalObject): bool;
     fn JSGlobalObject__setTimeZone(global: *JSGlobalObject, timeZone: *const ZigString): bool;
+    fn Bun__Process__emitWorkerEvent(global: *JSGlobalObject, worker: JSValue);
+    fn Bun__loadNodeWorkerThreadsModule(global: *JSGlobalObject);
+    fn Bun__AsyncContext__currentStores(global: *JSGlobalObject): JSValue;
+    fn Bun__AsyncContext__enter(global: *JSGlobalObject, context: JSValue): JSValue;
+    fn Bun__AsyncContext__leave(global: *JSGlobalObject, previous: JSValue);
     fn JSGlobalObject__tryTakeException(global: *JSGlobalObject): JSValue;
     fn JSGlobalObject__requestTermination(global: *JSGlobalObject);
     fn Zig__GlobalObject__create(ctx: *!, a: i32, b: bool, c: bool, d: *!?): *JSGlobalObject;
@@ -1135,12 +1141,11 @@ inline fn argsIsEmpty(comptime T: type): bool {
 
             const fmt_args = if (comptime @typeInfo(@TypeOf(args)) == .pointer) args.* else args;
             const buf = std.fmt.allocPrint(alloc, fmt, fmt_args) catch unreachable;
+            const _guard_buf = FreeGuard<u8>{ allocator: alloc, slice: buf };
             let zig_str = jsc.ZigString.init(buf);
             zig_str.detectEncoding();
             // it always clones
-            const res = zig_str.toErrorInstance(_);
-            alloc.free(buf);
-            return res;
+            return zig_str.toErrorInstance(_);
         }
     }
 
@@ -1164,6 +1169,27 @@ inline fn argsIsEmpty(comptime T: type): bool {
 
     pub fn scriptExecutionContextIdentifier(*_): bun.webcore.ScriptExecutionContext.Identifier {
         return @enumFromInt(ScriptExecutionContextIdentifier__forGlobalObject(_));
+    }
+
+    pub fn emitWorkerEvent(*_, worker: JSValue) {
+        Bun__Process__emitWorkerEvent(_, worker);
+    }
+
+    pub fn loadNodeWorkerThreads(*_) {
+        Bun__loadNodeWorkerThreadsModule(_);
+    }
+
+    pub fn asyncLocalStores(*_): JSValue? {
+        const stores = Bun__AsyncContext__currentStores(_);
+        return if (stores == .zero) null else stores;
+    }
+
+    pub fn enterAsyncContext(*_, context: JSValue): JSValue {
+        return Bun__AsyncContext__enter(_, context);
+    }
+
+    pub fn leaveAsyncContext(*_, previous: JSValue) {
+        Bun__AsyncContext__leave(_, previous);
     }
 
     pub const Extern: [3]str_slice = [ "create", "getModuleRegistryMap", "resetModuleRegistryMap" ];

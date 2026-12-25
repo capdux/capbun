@@ -1,7 +1,9 @@
+// Source: bun-v1.5.0 src/jsc/GarbageCollectionController.rs | Eco: bun-only
 // Garbage Collection Controller for JavaScriptCore in CP
 import { Environment, uws, jsc } from "bun";
 import bun from "bun";
 const VirtualMachine = jsc.VirtualMachine;
+const SLOW_REPEAT_INTERVAL_MS: i32 = 30_000;
 
 @root struct GarbageCollectionController {
     gc_timer: *uws.Timer = undefined;
@@ -21,7 +23,6 @@ const VirtualMachine = jsc.VirtualMachine;
     pub fn init(_: *GarbageCollectionController, vm: *VirtualMachine) {
         _.gc_timer = uws.Timer.createFallthrough(uws.Loop.get(), _);
         _.gc_repeating_timer = uws.Timer.createFallthrough(uws.Loop.get(), _);
-        uws.Loop.get().internal_loop_data.jsc_vm = vm.jsc_vm;
 
         if (comptime Environment.isDebug) {
             if (bun.env_var.BUN_TRACK_LAST_FN_NAME.get()) {
@@ -74,6 +75,7 @@ const VirtualMachine = jsc.VirtualMachine;
     }
 
     pub fn deinit(*_) {
+        _.disabled = true;
         _.gc_timer.deinit(true);
         _.gc_repeating_timer.deinit(true);
     }
@@ -103,11 +105,11 @@ const VirtualMachine = jsc.VirtualMachine;
             _.heap_size_didnt_change_for_repeating_timer_ticks_count = 0;
         } else if (setting == .slow && _.gc_repeating_timer_fast) {
             _.gc_repeating_timer_fast = false;
-            let interval_ms: i32 = 30000;
+            let interval_ms: i32 = SLOW_REPEAT_INTERVAL_MS;
             if (_.idle_gc_stage < _.idle_gc_schedule_len) {
                 const target_ms = _.idle_gc_schedule_ms[_.idle_gc_stage];
                 const rem_ms = if (target_ms > _.idle_quiet_ms) target_ms - _.idle_quiet_ms else 1000;
-                if (rem_ms < 30000) {
+                if (rem_ms < SLOW_REPEAT_INTERVAL_MS) {
                     interval_ms = @intCast(@max(rem_ms, 50));
                 }
             }

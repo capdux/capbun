@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSMap.rs | Eco: bun-only
 /// Opaque type for working with JavaScript `Map` objects.
 @opaque pub struct JSMap {
     pub const create = bun.cpp.JSC__JSMap__create;
@@ -32,6 +33,34 @@
         return null;
     }
 }
+
+@c {
+    fn JSC__JSSet__create(global: *jsc.JSGlobalObject): *JSSet;
+    fn JSC__JSMap__tryCopy(map: *const JSMap, global: *jsc.JSGlobalObject): (*JSMap)?;
+    fn JSC__JSSet__tryCopy(set: *const JSSet, global: *jsc.JSGlobalObject): (*JSSet)?;
+    fn JSC__JSMap__entries(map: *const JSMap, global: *jsc.JSGlobalObject): *JSMapOrSetIterator;
+    fn JSC__JSMap__keys(map: *const JSMap, global: *jsc.JSGlobalObject): *JSMapOrSetIterator;
+    fn JSC__JSMap__values(map: *const JSMap, global: *jsc.JSGlobalObject): *JSMapOrSetIterator;
+    fn JSC__JSSet__keys(set: *const JSSet, global: *jsc.JSGlobalObject): *JSMapOrSetIterator;
+}
+
+/// Opaque type for working with JavaScript `Set` objects.
+@opaque pub struct JSSet {
+    static fn create(global: *jsc.JSGlobalObject): *JSSet {
+        return JSC__JSSet__create(global);
+    }
+
+    fn tryCopy(global: *jsc.JSGlobalObject): (*JSSet)? {
+        return JSC__JSSet__tryCopy(_, global);
+    }
+
+    fn keys(global: *jsc.JSGlobalObject): *JSMapOrSetIterator {
+        return JSC__JSSet__keys(_, global);
+    }
+}
+
+/// A `JSC::JSMapIterator` or a `JSC::JSSetIterator`.
+@opaque pub struct JSMapOrSetIterator {}
 
 import bun from "bun";
 

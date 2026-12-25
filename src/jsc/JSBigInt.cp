@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSBigInt.rs | Eco: bun-only
 @c {
     fn JSC__JSBigInt__fromJS(val: JSValue): (*JSBigInt)?;
     fn JSC__JSBigInt__orderDouble(val: *JSBigInt, num: f64): i8;
@@ -6,6 +7,9 @@
     fn JSC__JSBigInt__toInt64(val: *JSBigInt): i64;
     fn JSC__JSBigInt__toString(val: *JSBigInt, global: *JSGlobalObject): bun.String;
     fn JSC__JSBigInt__fromDecimalString(global: *JSGlobalObject, ptr: [*]const u8!, len: usize): JSValue;
+    fn JSC__JSBigInt__sign(val: *const JSBigInt): bool;
+    fn JSC__JSBigInt__length(val: *const JSBigInt): u32;
+    fn JSC__JSBigInt__digit(val: *const JSBigInt, index: u32): u64;
 }
 
 @opaque pub struct JSBigInt {
@@ -37,6 +41,18 @@
 
     fn toString(*_, global: *JSGlobalObject): JSError!bun.String {
         return bun.jsc.fromJSHostCallGeneric(global, @src(), JSC__JSBigInt__toString, .{ _, global });
+    }
+
+    fn isNegative(): bool {
+        return JSC__JSBigInt__sign(_);
+    }
+
+    fn length(): u32 {
+        return JSC__JSBigInt__length(_);
+    }
+
+    fn digit(index: u32): u64 {
+        return JSC__JSBigInt__digit(_, index);
     }
 }
 
