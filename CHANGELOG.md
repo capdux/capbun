@@ -3220,6 +3220,9 @@
 - 新增 `src/sys/windows_format/mod.{cp,zig}`（`standalone`，闭合全部 19/19 `windows_format/`）。
 - 新增 `src/sys/windows/{user,console_title,pseudo_console,pipe_readers,cpu,network_interfaces,startup,system,nt}.{cp,zig}`（9 文件 `decouple`，RS 888 → CP 1,726）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 28（10 文件，1.616x，`--strict-raii` 全绿，`sys/windows` 10 核心模块，累计 280 文件）
+- 新增 `src/sys/windows/{interrupt,crash_dump,registry,process_info,resolver,pipe,named_pipe,sync_io,console,rescle}.{cp,zig}`（10 文件 `decouple`，RS 2,235 → CP 3,611, 1.616x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

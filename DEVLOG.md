@@ -2465,6 +2465,8 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 27（10 文件，闭合 `sys/windows_format` 19/19 + `sys/windows` 首批 9 模块，累计 270 文件）纪要
 - `windows_format/mod.cp` 统一重导出 18 个纯数据子模块，闭合 `src/sys/windows_format/` 19/19。
 - `src/sys/windows/{user,console_title,pseudo_console,pipe_readers,cpu,network_interfaces,startup,system,nt}.cp` 完整内联 Win32/NT `@c` FFI 声明，封装 `OwnedHandle`/`PseudoConsole`/`SharedPipeReaders`/`RegKey`/`NtPath`（`~init()` 确定性释放 `ClosePseudoConsole`/`CloseHandle`/`RegCloseKey`/`RtlReleaseRelativeName`+`RtlFreeUnicodeString`），全部复用 `../windows_format/` 编解码器。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 28（10 文件，`sys/windows` 10 核心 Win32/NT 模块，累计 280 文件）纪要
+- 完成 `interrupt`、`crash_dump`（`CoTaskMemFree` + 失败删除标记）、`registry`、`process_info`（`@assertLayout(ResourceUsage, 48)`）、`resolver`（`AddrInfoList.~init()`）、`pipe`/`named_pipe`/`sync_io`（`@tls spare_event` + 原子 `StatusBlock` + 64KB 远程管道降级 + 无锁 `writeAfterCrash`）、`console`（PEB 句柄规避 + Wine 回退 + 代理对分块）与 `rescle`（`Module`/`Update`/`OwnedFile` 确定性回滚/解除映射），全部复用 `../windows_format/`。
 
 
 

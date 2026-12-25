@@ -1588,3 +1588,13 @@
 | `src/sys/windows/startup.cp` | `src/sys/windows/startup.rs` | 1.5.0-B27 | 新增 | 1.732x | decouple (去Bun桥接后可进生态) |
 | `src/sys/windows/system.cp` | `src/sys/windows/system.rs` | 1.5.0-B27 | 新增 | 1.674x | decouple (去Bun桥接后可进生态) |
 | `src/sys/windows/nt.cp` | `src/sys/windows/nt.rs` | 1.5.0-B27 | 新增 | 1.270x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/interrupt.cp` | `src/sys/windows/interrupt.rs` | 1.5.0-B28 | 新增 | 1.577x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/crash_dump.cp` | `src/sys/windows/crash_dump.rs` | 1.5.0-B28 | 新增 | 2.182x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/registry.cp` | `src/sys/windows/registry.rs` | 1.5.0-B28 | 新增 | 2.000x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/process_info.cp` | `src/sys/windows/process_info.rs` | 1.5.0-B28 | 新增 | 2.470x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/resolver.cp` | `src/sys/windows/resolver.rs` | 1.5.0-B28 | 新增 | 1.018x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/pipe.cp` | `src/sys/windows/pipe.rs` | 1.5.0-B28 | 新增 | 1.229x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/named_pipe.cp` | `src/sys/windows/named_pipe.rs` | 1.5.0-B28 | 新增 | 2.381x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/sync_io.cp` | `src/sys/windows/sync_io.rs` | 1.5.0-B28 | 新增 | 1.953x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/console.cp` | `src/sys/windows/console.rs` | 1.5.0-B28 | 新增 | 1.170x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/rescle.cp` | `src/sys/windows/rescle.rs` | 1.5.0-B28 | 新增 | 1.221x | decouple (去Bun桥接后可进生态) |
