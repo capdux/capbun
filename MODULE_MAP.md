@@ -3183,3 +3183,17 @@
 | `src/aot/lower/scope/identifiers.cp` | `src/aot/lower/scope/identifiers.rs` | 新增 | `decouple` | 362 | 364 | 1.006x |
 | `src/aot/lower/function/header.cp` | `src/aot/lower/function/header.rs` | 新增 | `decouple` | 456 | 530 | 1.162x |
 | `src/aot/lower/module/body.cp` | `src/aot/lower/module/body.rs` | 新增 | `decouple` | 458 | 541 | 1.181x |
+
+### Phase 3 · Batch 180（`src/aot/lower/` 10 个中型子模块，累计 1,799 / 1,799，AOT 370 / 479 = 77.2%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/positions/functions.cp` | `src/aot/lower/positions/functions.rs` | 新增 | `decouple` | 458 | 546 | 1.192x |
+| `src/aot/lower/call/callee.cp` | `src/aot/lower/call/callee.rs` | 新增 | `decouple` | 466 | 538 | 1.155x |
+| `src/aot/lower/object/emitted_enum.cp` | `src/aot/lower/object/emitted_enum.rs` | 新增 | `decouple` | 469 | 544 | 1.160x |
+| `src/aot/lower/class/fields.cp` | `src/aot/lower/class/fields.rs` | 新增 | `decouple` | 475 | 470 | 0.989x |
+| `src/aot/lower/scope/bindings.cp` | `src/aot/lower/scope/bindings.rs` | 新增 | `decouple` | 478 | 574 | 1.201x |
+| `src/aot/lower/scope/environments.cp` | `src/aot/lower/scope/environments.rs` | 新增 | `decouple` | 480 | 570 | 1.188x |
+| `src/aot/lower/types/memo.cp` | `src/aot/lower/types/memo.rs` | 新增 | `decouple` | 483 | 503 | 1.041x |
+| `src/aot/lower/scope/eval.cp` | `src/aot/lower/scope/eval.rs` | 新增 | `decouple` | 484 | 548 | 1.132x |
+| `src/aot/lower/positions/written.cp` | `src/aot/lower/positions/written.rs` | 新增 | `decouple` | 516 | 467 | 0.905x |
+| `src/aot/lower/scope/analysis.cp` | `src/aot/lower/scope/analysis.rs` | 新增 | `decouple` | 517 | 577 | 1.116x |
