@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/gradient.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const VendorPrefix = css.VendorPrefix;
@@ -41,11 +42,13 @@ pub struct LineDirectionCorner {
     vertical: VerticalPositionKeyword,
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const @This()): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -56,11 +59,13 @@ pub struct EllipseSize {
     y: LengthPercentage,
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const @This()): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -298,11 +303,13 @@ pub union(enum) Gradient {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const Gradient): bool {
-        return css.implementEql(Gradient, &_, other);
+        const s = _;
+        return css.implementEql(Gradient, &s, other);
     }
 
     /// Returns the vendor prefix of the gradient.
@@ -335,16 +342,8 @@ pub union(enum) Gradient {
     /// Returns a copy of the gradient with the given vendor prefix.
     fn getPrefixed(allocator: Allocator, prefix: css.VendorPrefix): Gradient {
         return switch (_) {
-            .linear => brk: {
-                let x = _.linear.deepClone(allocator);
-                x.vendor_prefix = prefix;
-                break :brk Gradient{ linear: x };
-            },
-            .repeating_linear => brk: {
-                let x = _.repeating_linear.deepClone(allocator);
-                x.vendor_prefix = prefix;
-                break :brk Gradient{ repeating_linear: x };
-            },
+            .linear => Gradient{ linear: _.linear.getPrefixed(allocator, prefix) },
+            .repeating_linear => Gradient{ repeating_linear: _.repeating_linear.getPrefixed(allocator, prefix) },
             .radial => brk: {
                 let x = _.radial.deepClone(allocator);
                 x.vendor_prefix = prefix;
@@ -422,7 +421,7 @@ pub struct LinearGradient {
     items: ArrayList(GradientItem(LengthPercentage)),
 
     static fn parse(input: *css.Parser, vendor_prefix: VendorPrefix): Result(LinearGradient) {
-        let direction: LineDirection = { vertical: .bottom };
+        let direction = LineDirection.default(vendor_prefix != VendorPrefix{ .none = true });
         if (dir := input.tryParse(LineDirection.parse, .{vendor_prefix != VendorPrefix{ .none = true }}).asValue()) {
             if (e := input.expectComma().asErr()) return .{ .err = e };
             direction = dir;
@@ -434,76 +433,22 @@ pub struct LinearGradient {
         return .{ .result = LinearGradient{ .direction = direction, .items = items, .vendor_prefix = vendor_prefix } };
     }
 
+    fn getPrefixed(allocator: Allocator, prefix: css.VendorPrefix): LinearGradient {
+        let x = _.deepClone(allocator);
+        if (_.vendor_prefix == VendorPrefix{ .none = true }) {
+            x.direction = _.direction.toPrefixed();
+        }
+        x.vendor_prefix = prefix;
+        return x;
+    }
+
     fn toCss(dest: *Printer, is_prefixed: bool): PrintErr!void {
-        const angle: f32 = switch (_.direction) {
-            .vertical => |v| switch (v) {
-                .bottom => 180.0,
-                .top => 0.0,
-            },
-            .angle => |a| a.toDegrees(),
-            else => -1.0,
-        };
-
-        // We can omit `to bottom` or `180deg` because it is the default.
-        if (angle == 180.0) {
-            // todo_stuff.depth
-            serializeItems(LengthPercentage, &_.items, dest)?;
+        if (!_.direction.isDefault(is_prefixed)) {
+            _.direction.toCss(dest, is_prefixed)?;
+            dest.delim(',', false)?;
         }
-        // If we have `to top` or `0deg`, and all of the positions and hints are percentages,
-        // we can flip the gradient the other direction and omit the direction.
-        else if (angle == 0.0 && dest.minify && brk: {
-            for (*item of _.items.items) {
-                if (item == .hint && item.hint != .percentage) break :brk false;
-                if (item == .color_stop && item.color_stop.position != null && item.color_stop.position.? != .percentage) break :brk false;
-            }
-            break :brk true;
-        }) {
-            let flipped_items = ArrayList(GradientItem(LengthPercentage)).initCapacity(
-                dest.allocator,
-                _.items.items.len,
-            ) catch e => bun.handleOom(e);
-            const flipped_guard = DeinitAllocGuard<@TypeOf(flipped_items)>{ ptr: unsafe { &flipped_items }, allocator: dest.allocator };
-            * = flipped_guard;
-
-            let i: usize = _.items.items.len;
-            while (i > 0) {
-                i -= 1;
-                const item = &_.items.items[i];
-                switch (item.*) {
-                    .hint => |*h| switch (h.*) {
-                        .percentage => |p| bun.handleOom(flipped_items.append(dest.allocator, { hint: { percentage: { v: 1.0 - p.v } } })),
-                        else => unreachable,
-                    },
-                    .color_stop => |*cs| {
-                        let pos: LengthPercentage? = null;
-                        if (cs.position != null) {
-                            const p = &cs.position.?;
-                            pos = switch (p.*) {
-                                .percentage => |perc| LengthPercentage{ .percentage = Percentage{ .v = 1.0 - perc.v } },
-                                else => unreachable,
-                            };
-                        }
-                        flipped_items.append(dest.allocator, {
-                            color_stop: {
-                                color: cs.color,
-                                position: pos,
-                            },
-                        }) catch e => bun.handleOom(e);
-                    },
-                }
-            }
-
-            serializeItems(LengthPercentage, &flipped_items, dest) catch return dest.addFmtError();
-        } else {
-            if (!_.direction.eql(&LineDirection{ .vertical = .bottom }) &&
-                !_.direction.eql(&LineDirection{ .angle = Angle{ .deg = 180.0 } }))
-            {
-                _.direction.toCss(dest, is_prefixed)?;
-                dest.delim(',', false)?;
-            }
-
-            serializeItems(LengthPercentage, &_.items, dest) catch return dest.addFmtError();
-        }
+        // todo_stuff.depth
+        serializeItems(LengthPercentage, &_.items, dest)?;
     }
 
     fn isCompatible(browsers: css.targets.Browsers): bool {
@@ -514,11 +459,13 @@ pub struct LinearGradient {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const LinearGradient): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 
     fn getFallback(allocator: Allocator, kind: css.ColorFallbackKind): LinearGradient {
@@ -626,11 +573,13 @@ pub struct RadialGradient {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const RadialGradient): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -719,11 +668,13 @@ pub struct ConicGradient {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const ConicGradient): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -742,11 +693,13 @@ pub struct WebKitGradientLinear {
     stops: ArrayList(WebKitColorStop),
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const @This()): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -764,11 +717,13 @@ pub struct WebKitGradientRadial {
     stops: ArrayList(WebKitColorStop),
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const @This()): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -1000,11 +955,13 @@ pub union(enum) WebKitGradient {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const WebKitGradient): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -1022,11 +979,13 @@ pub union(enum) LineDirection {
     corner: LineDirectionCorner,
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const LineDirection): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 
     static fn parse(input: *css.Parser, is_prefixed: bool): Result(LineDirection) {
@@ -1063,11 +1022,62 @@ pub union(enum) LineDirection {
         return { result: LineDirection{ vertical: y } };
     }
 
+    /// `to bottom`. The prefixed syntax names the side a gradient starts from: there it is `top`.
+    static fn default(is_prefixed: bool): LineDirection {
+        return LineDirection{
+            vertical: if (is_prefixed) VerticalPositionKeyword.top else VerticalPositionKeyword.bottom,
+        };
+    }
+
+    /// Whether the direction can be left out. A prefixed angle stays as written.
+    fn isDefault(is_prefixed: bool): bool {
+        return switch (_) {
+            .angle angle => !is_prefixed && angle.toDegrees() == 180.0,
+            else => {
+                const def = LineDirection.default(is_prefixed);
+                return _.eql(&def);
+            },
+        };
+    }
+
+    /// A standard direction in the prefixed syntax: the opposite side, or the angle measured
+    /// counterclockwise from `to right`.
+    fn toPrefixed(): LineDirection {
+        if (_.isDefault(false)) return LineDirection.default(true);
+        return switch (_) {
+            .angle angle => LineDirection{ angle: Angle{ deg: @mod(90.0 - angle.toDegrees(), 360.0) } },
+            .horizontal x => LineDirection{
+                horizontal: switch (x) {
+                    .left => HorizontalPositionKeyword.right,
+                    .right => HorizontalPositionKeyword.left,
+                },
+            },
+            .vertical y => LineDirection{
+                vertical: switch (y) {
+                    .top => VerticalPositionKeyword.bottom,
+                    .bottom => VerticalPositionKeyword.top,
+                },
+            },
+            .corner c => LineDirection{
+                corner: LineDirectionCorner{
+                    horizontal: switch (c.horizontal) {
+                        .left => HorizontalPositionKeyword.right,
+                        .right => HorizontalPositionKeyword.left,
+                    },
+                    vertical: switch (c.vertical) {
+                        .top => VerticalPositionKeyword.bottom,
+                        .bottom => VerticalPositionKeyword.top,
+                    },
+                },
+            },
+        };
+    }
+
     fn toCss(dest: *Printer, is_prefixed: bool): PrintErr!void {
         switch (_) {
             .angle angle => angle.toCss(dest)?,
             .horizontal k => {
-                if (dest.minify) {
+                if (dest.minify && !is_prefixed) {
                     dest.writeStr(switch (k) {
                         .left => "270deg",
                         .right => "90deg",
@@ -1080,7 +1090,7 @@ pub union(enum) LineDirection {
                 }
             },
             .vertical k => {
-                if (dest.minify) {
+                if (dest.minify && !is_prefixed) {
                     dest.writeStr(switch (k) {
                         .top => "0deg",
                         .bottom => "180deg",
@@ -1123,11 +1133,13 @@ pub fn GradientItem(comptime D: type): type {
         }
 
         pub fn eql(other: *const GradientItem(D)): bool {
-            return css.implementEql(@This(), &_, other);
+            const s = _;
+        return css.implementEql(@This(), &s, other);
         }
 
         pub fn deepClone(allocator: std.mem.Allocator): @This() {
-            return css.implementDeepClone(@This(), &_, allocator);
+            const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
         }
 
         pub fn isCompatible(browsers: css.targets.Browsers): bool {
@@ -1183,11 +1195,13 @@ pub union(enum) EndingShape {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const EndingShape): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -1217,11 +1231,13 @@ pub struct WebKitGradientPoint {
     }
 
     fn eql(other: *const WebKitGradientPoint): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 
@@ -1305,7 +1321,8 @@ pub fn WebKitGradientPointComponent(comptime S: type): type {
         }
 
         pub fn eql(other: *const This): bool {
-            return css.implementEql(@This(), &_, other);
+            const s = _;
+        return css.implementEql(@This(), &s, other);
         }
     };
 }
@@ -1380,11 +1397,13 @@ pub struct WebKitColorStop {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const WebKitColorStop): bool {
-        return css.implementEql(WebKitColorStop, &_, other);
+        const s = _;
+        return css.implementEql(WebKitColorStop, &s, other);
     }
 }
 
@@ -1423,11 +1442,13 @@ pub fn ColorStop(comptime D: type): type {
         }
 
         pub fn deepClone(allocator: std.mem.Allocator): @This() {
-            return css.implementDeepClone(@This(), &_, allocator);
+            const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
         }
 
         pub fn eql(other: *const This): bool {
-            return css.implementEql(@This(), &_, other);
+            const s = _;
+        return css.implementEql(@This(), &s, other);
         }
     };
 }
@@ -1495,11 +1516,13 @@ pub union(enum) Ellipse {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const Ellipse): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -1518,7 +1541,8 @@ pub enum ShapeExtent {
     }
 
     fn asStr(): []const u8 {
-        return css.enum_property_util.asStr(@This(), &_);
+        const s = _;
+        return css.enum_property_util.asStr(@This(), &s);
     }
 
     static fn parse(input: *css.Parser): Result(@This()) {
@@ -1526,11 +1550,13 @@ pub enum ShapeExtent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn toCss(dest: *Printer): PrintErr!void {
-        return css.enum_property_util.toCss(@This(), &_, dest);
+        const s = _;
+        return css.enum_property_util.toCss(@This(), &s, dest);
     }
 }
 
@@ -1587,11 +1613,13 @@ pub union(enum) Circle {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const Circle): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 }
 
@@ -1664,10 +1692,6 @@ pub fn serializeItems(
     let i: usize = 0;
     while (i < items.items.len) : (i += 1) {
         const item = &items.items[i];
-        // Skip useless hints
-        if (item.* == .hint && item.hint == .percentage && item.hint.percentage.v == 0.5) {
-            continue;
-        }
 
         // Use double position stop if the last stop is the same color and all targets support it.
         if (prev := last) {
@@ -1734,5 +1758,5 @@ pub fn convertStopsToWebkit(allocator: Allocator, items: *const ArrayList(Gradie
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

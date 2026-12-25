@@ -2360,3 +2360,13 @@
 | `src/bundler/LinkerGraph.cp` | `src/bundler/LinkerGraph.rs` | 1.5.0-B104 | 修改 | 0.627x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/OutputFile.cp` | `src/bundler/OutputFile.rs` | 1.5.0-B104 | 修改 | 1.136x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/PathToSourceIndexMap.cp` | `src/bundler/PathToSourceIndexMap.rs` | 1.5.0-B104 | 修改 | 0.713x | standalone (零JSC) |
+| `src/css/values/calc.cp` | `src/css/values/calc.rs` | 1.5.0-B105 | 修改 | 1.129x | standalone (零JSC) |
+| `src/css/values/color.cp` | `src/css/values/color.rs` | 1.5.0-B105 | 修改 | 1.398x | standalone (零JSC) |
+| `src/css/values/gradient.cp` | `src/css/values/gradient.rs` | 1.5.0-B105 | 修改 | 1.161x | standalone (零JSC) |
+| `src/bundler/ServerComponentParseTask.cp` | `src/bundler/ServerComponentParseTask.rs` | 1.5.0-B105 | 修改 | 0.790x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/ThreadPool.cp` | `src/bundler/ThreadPool.rs` | 1.5.0-B105 | 修改 | 1.060x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/analyze_transpiled_module.cp` | `src/bundler/analyze_transpiled_module.rs` | 1.5.0-B105 | 修改 | 0.861x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/findAllImportedPartsInJSOrder.cp` | `src/bundler/linker_context/findAllImportedPartsInJSOrder.rs` | 1.5.0-B105 | 修改 | 0.165x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/findImportedFilesInCSSOrder.cp` | `src/bundler/linker_context/findImportedFilesInCSSOrder.rs` | 1.5.0-B105 | 修改 | 0.768x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/generateChunksInParallel.cp` | `src/bundler/linker_context/generateChunksInParallel.rs` | 1.5.0-B105 | 修改 | 0.507x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/generateCodeForFileInChunkJS.cp` | `src/bundler/linker_context/generateCodeForFileInChunkJS.rs` | 1.5.0-B105 | 修改 | 0.682x | decouple (去Bun桥接后可进生态) |

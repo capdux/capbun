@@ -1,6 +1,28 @@
+// Source: bun-v1.5.0 src/bundler/analyze_transpiled_module.rs | Eco: decouple
 import bun from "bun";
 import std from "std";
 import analyze_jsc from "../bundler_jsc/analyze_jsc.zig";
+
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
+const ArrayHashMapUnmanaged = unsafe { std.ArrayHashMapUnmanaged };
+const AutoArrayHashMapUnmanaged = unsafe { std.AutoArrayHashMapUnmanaged };
+
+/// Wire format version for serialized module info bodies (Bun 1.5.0).
+pub const BODY_VERSION: u8 = 1;
+
+pub const RequestedTag = struct {
+    phase: u8,
+    fetch_kind: u8,
+};
+
+pub fn requestedTag(tag: u8): RequestedTag! {
+    const phase = tag & 0b11;
+    if (phase > 2) return error.BadModuleInfo;
+    return RequestedTag{
+        phase: phase,
+        fetch_kind: tag >> 2,
+    };
+}
 
 struct DeinitGuard<T> {
     ptr: *T!,
@@ -10,7 +32,7 @@ struct DeinitGuard<T> {
 struct ErrFreeGuard<T> {
     gpa: std.mem.Allocator,
     slice: T?,
-    ~init() { if (s := _.slice) _.gpa.free(s); }
+    ~init() { if (s := _.slice) unsafe { _.gpa.free(s); } }
 }
 
 struct ErrDestroyGuard<T> {
@@ -107,17 +129,19 @@ pub struct ModuleInfoDeserialized {
                 mi.destroy();
             },
             .allocated_slice alloc_slice => {
-                alloc_slice.allocator.free(alloc_slice.slice);
-                alloc_slice.allocator.destroy(_);
+                unsafe {
+                    alloc_slice.allocator.free(alloc_slice.slice);
+                    alloc_slice.allocator.destroy(_);
+                }
             },
         }
     }
 
     static fn create(source: []const u8, gpa: std.mem.Allocator): (*ModuleInfoDeserialized)! {
-        const duped = gpa.dupe(u8, source)?;
+        const duped = unsafe { gpa.dupe(u8, source)? };
         let duped_guard = ErrFreeGuard<[]u8>{ gpa: gpa, slice: duped };
         let reader = RemReader{ rem: duped };
-        const res = gpa.create(ModuleInfoDeserialized)?;
+        const res = unsafe { gpa.create(ModuleInfoDeserialized)? };
         let res_guard = ErrDestroyGuard<ModuleInfoDeserialized>{ gpa: gpa, ptr: unsafe { res } };
 
         const record_kinds_len = std.mem.readInt(u32, reader.eatC(4)?, .little);
@@ -230,14 +254,14 @@ pub enum ModuleInfoVarKind { declared, lexical }
 pub struct ModuleInfo {
     /// all strings in wtf-8. index in hashmap = StringID
     gpa: std.mem.Allocator,
-    strings_map: std.ArrayHashMapUnmanaged(StringMapKey, void, void, true),
-    strings_buf: std.ArrayListUnmanaged(u8),
-    strings_lens: std.ArrayListUnmanaged(u32),
+    strings_map: ArrayHashMapUnmanaged(StringMapKey, void, void, true),
+    strings_buf: ArrayListUnmanaged(u8),
+    strings_lens: ArrayListUnmanaged(u32),
     requested_modules: std.AutoArrayHashMap(StringID, FetchParameters),
-    buffer: std.ArrayListUnmanaged(StringID),
-    record_kinds: std.ArrayListUnmanaged(RecordKind),
+    buffer: ArrayListUnmanaged(StringID),
+    record_kinds: ArrayListUnmanaged(RecordKind),
     flags: Flags,
-    exported_names: std.AutoArrayHashMapUnmanaged(StringID, void),
+    exported_names: AutoArrayHashMapUnmanaged(StringID, void),
     finalized: bool = false,
 
     /// only initialized after .finalize() is called
@@ -306,7 +330,7 @@ pub struct ModuleInfo {
     }
 
     static fn create(gpa: std.mem.Allocator, is_typescript: bool): (*ModuleInfo)! {
-        const res = gpa.create(ModuleInfo)?;
+        const res = unsafe { gpa.create(ModuleInfo)? };
         res.* = ModuleInfo.init(gpa, is_typescript);
         return res;
     }
@@ -339,7 +363,7 @@ pub struct ModuleInfo {
     fn destroy(*_) {
         const alloc = _.gpa;
         _.deinit();
-        alloc.destroy(_);
+        unsafe { alloc.destroy(_); }
     }
 
     fn str(*_, value: []const u8): StringID! {
@@ -450,6 +474,7 @@ pub struct ModuleInfo {
 pub enum StringID: u32 {
     star_default = std.math.maxInt(u32),
     star_namespace = std.math.maxInt(u32) - 1,
+    star_source = std.math.maxInt(u32) - 2,
     _,
 }
 

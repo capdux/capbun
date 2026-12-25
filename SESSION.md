@@ -2128,7 +2128,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `7,139 RS -> 7,263 CP (1.017x)`；累计 **1,032/1,032 文件**全绿（已推送 `73a1f37c6ed`）！
 - **[2026-12-26 05:09] Phase 2 Batch 104（10 个 Layer 2 修改文件 `M`：8,013 行 `css_parser.cp` + `src/bundler/` 前 9 项，累计 **1,042 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 8,013 行 `src/css/css_parser.cp`（1）与 `src/bundler/{AstBuilder,Chunk,DeferredBatchTask,Graph,HTMLImportManifest,HTMLScanner,LinkerGraph,OutputFile,PathToSourceIndexMap}.cp`（9）共 10 个修改文件（5 `standalone` + 5 `decouple`），吸收 `css_parser` 裸 `:global {}`/`ErrorRecovery`/`layers_pre_import`/`asciiNameLen` LUT、`AstBuilder.hmrNamespace`、`Chunk.id_key`、`DeferredBatch`、`LinkerGraph` 非递归异步依赖传播与 `NamespaceTable`，并清零全部违例。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `10,937 RS -> 11,592 CP (1.060x)`；累计 **1,042/1,042 文件**全绿（Phase 2 已推进 281/683，突破 41%！）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `10,937 RS -> 11,592 CP (1.060x)`；累计 **1,042/1,042 文件**全绿（已推送 `af4eb38fffb`）！
+- **[2026-12-26 05:15] Phase 2 Batch 105（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/css/`（68/68）！** + 7 个 `src/bundler/`，累计 **1,052 文件**）里程碑完成与提交**：
+  - 子智能体并行同步 `src/css/values/{calc,color,gradient}.cp`（3，共 8,958 行）与 `src/bundler/{ServerComponentParseTask,ThreadPool,analyze_transpiled_module,linker_context/{findAllImportedPartsInJSOrder,findImportedFilesInCSSOrder,generateChunksInParallel,generateCodeForFileInChunkJS}}.cp`（7）共 10 个修改文件（3 `standalone` + 7 `decouple`），吸收 `Calc.quotient`/`parseOrKeepAsWritten`、#47025/#50114/#50133 全套色彩空间数学与 `LinearGradient.getPrefixed`、`ThreadPool` `@tls` 无锁 `getWorker`、`StringID.star_source` 并清零全部 `raw_alloc`/`zig_unmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、9/10 `ratio_ok=True`）及 `ast-check`，总行数 `13,916 RS -> 12,875 CP (0.925x)`；**整个 `src/css/`（68/68）100% 闭合**，累计 **1,052/1,052 文件**全绿（Phase 2 已推进 291/683）！
 
 
 

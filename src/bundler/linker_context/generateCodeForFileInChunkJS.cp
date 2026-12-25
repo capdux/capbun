@@ -1,3 +1,6 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/generateCodeForFileInChunkJS.rs | Eco: decouple
+fn ArrayList(comptime T: type): type { return std.array_list.Aligned(T, null); }
+
 pub fn generateCodeForFileInChunkJS(
     c: *LinkerContext,
     writer: *js_printer.BufferWriter,
@@ -72,7 +75,7 @@ pub fn generateCodeForFileInChunkJS(
         }
 
         stmts.all_stmts.appendAssumeCapacity(Stmt.allocateExpr(temp_allocator, Expr.init(E.Function, { func: {
-            args: bun.handleOom(temp_allocator.dupe(G.Arg, clousure_args.slice())),
+            args: bun.handleOom(unsafe { temp_allocator.dupe(G.Arg, clousure_args.slice()) }),
             body: {
                 stmts: inner,
                 loc: Logger.Loc.Empty,
@@ -355,7 +358,7 @@ pub fn generateCodeForFileInChunkJS(
                 }
 
                 // TODO: variants of the runtime functions
-                let cjs_args = temp_allocator.alloc(Expr, 1) catch unreachable;
+                let cjs_args = unsafe { temp_allocator.alloc(Expr, 1) } catch unreachable;
                 cjs_args[0] = Expr.init(
                     E.Function,
                     E.Function{
@@ -387,7 +390,7 @@ pub fn generateCodeForFileInChunkJS(
 
                 // "var require_foo = __commonJS(...);"
                 {
-                    let decls = temp_allocator.alloc(G.Decl, 1) catch unreachable;
+                    let decls = unsafe { temp_allocator.alloc(G.Decl, 1) } catch unreachable;
                     decls[0] = G.Decl{
                         binding: Binding.alloc(
                             temp_allocator,
@@ -518,7 +521,7 @@ pub fn generateCodeForFileInChunkJS(
                     bun.assert(!ast.wrapper_ref.isEmpty()); // js_parser's needsWrapperRef thought wrapper was not needed
 
                     // "__esm(() => { ... })"
-                    let esm_args = bun.handleOom(temp_allocator.alloc(Expr, 1));
+                    let esm_args = bun.handleOom(unsafe { temp_allocator.alloc(Expr, 1) });
                     esm_args[0] = Expr.init(E.Arrow, {
                         args: [],
                         is_async: is_async,
@@ -534,7 +537,7 @@ pub fn generateCodeForFileInChunkJS(
                         args: bun.BabyList(Expr).fromOwnedSlice(esm_args),
                     }, Logger.Loc.Empty);
 
-                    let decls = bun.handleOom(temp_allocator.alloc(G.Decl, 1));
+                    let decls = bun.handleOom(unsafe { temp_allocator.alloc(G.Decl, 1) });
                     decls[0] = G.Decl{
                         binding: Binding.alloc(
                             temp_allocator,
@@ -638,7 +641,7 @@ pub fn generateCodeForFileInChunkJS(
 }
 
 pub struct ExportHoist {
-    decls: std.ArrayListUnmanaged(G.Decl) = .{},
+    decls: ArrayList(G.Decl) = .{},
     allocator: std.mem.Allocator,
 
     pub fn wrapIdentifier(*_, loc: Logger.Loc, sym_ref: Ref): Expr {
@@ -661,7 +664,7 @@ pub struct ExportHoist {
 }
 
 pub struct DeclCollector {
-    decls: std.ArrayListUnmanaged(CompileResult.DeclInfo) = {},
+    decls: ArrayList(CompileResult.DeclInfo) = {},
     allocator: std.mem.Allocator,
 
     const CompileResult = bun.bundle_v2.CompileResult;
@@ -731,7 +734,7 @@ pub struct DeclCollector {
     }
 }
 
-fn mergeAdjacentLocalStmts(stmts: *std.ArrayListUnmanaged(Stmt), allocator: std.mem.Allocator) {
+fn mergeAdjacentLocalStmts(stmts: *ArrayList(Stmt), allocator: std.mem.Allocator) {
     if (stmts.items.len == 0)
         return;
 

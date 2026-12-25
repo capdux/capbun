@@ -2622,6 +2622,8 @@
 - 完成 `css/values` 9 项（`<string>` 语法、`Length` 拒 `calc(0)`、`Position.toCss` 6 处修复、`Size2D.eql` 修复）及 4,092 行 `css/selectors/parser`（裸 `:global`/`:local` 作用域切换、`PseudoElement.isElementBacked`），10/10 全绿且 `ratio_ok=True`（整批 `1.017x`），累计 **1,032/1,032**（Phase 2 271/683）！
 ## [2026-12-26] Phase 2 Batch 104（10 个 Layer 2 修改文件 `M`，8,013 行 `css_parser` + `bundler` 前 9 项，累计 **1,042 文件**！）纪要
 - 完成 8,013 行 `css/css_parser`（裸 `:global {}`/`ErrorRecovery`/`layers_pre_import`/`asciiNameLen` LUT/`writeShortDecimal`）并正式切入 `bundler` 前 9 项（`AstBuilder.hmrNamespace`/`Chunk.id_key`/`DeferredBatch`/`LinkerGraph` 非递归工作队列/`NamespaceTable`），10/10 全绿，累计 **1,042/1,042**（Phase 2 281/683，突破 41%）！
+## [2026-12-26] Phase 2 Batch 105（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/css/`（68/68）** + `bundler` 7 项，累计 **1,052 文件**！）纪要
+- 完成 `css/values/{calc,color,gradient}`（8,958 行收官：`Calc.quotient`/色彩空间数学/`LinearGradient.getPrefixed`）及 `bundler` 7 项（`@tls` `getWorker`/`star_source`/`generateChunksInParallel` 去 `zig_unmanaged`），**`src/css/` 68/68 闭合**，累计 **1,052/1,052**（Phase 2 291/683）！
 
 
 

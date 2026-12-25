@@ -1,39 +1,9 @@
-struct EndGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.end(); }
-    }
-}
-
-struct FreeGuard<T> {
-    allocator: std.mem.Allocator,
-    slice: []const T,
-    ~init() {
-        _.allocator.free(_.slice);
-    }
-}
-
-struct DeinitGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deinit(); }
-    }
-}
-
-struct DeinitWithAllocGuard<T> {
-    ptr: *T!,
-    allocator: std.mem.Allocator,
-    ~init() {
-        unsafe { _.ptr.deinit(_.allocator); }
-    }
-}
-
-struct DerefGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deref(); }
-    }
-}
+// Source: bun-v1.5.0 src/bundler/linker_context/generateChunksInParallel.rs | Eco: decouple
+struct EndGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.end(); } } }
+struct FreeGuard<T> { allocator: std.mem.Allocator, slice: []const T, ~init() { unsafe { _.allocator.free(_.slice); } } }
+struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
+struct DeinitWithAllocGuard<T> { ptr: *T!, allocator: std.mem.Allocator, ~init() { unsafe { _.ptr.deinit(_.allocator); } } }
+struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
 
 struct StandaloneChunkContentsGuard {
     scc: *([]string?)?!,
@@ -41,10 +11,7 @@ struct StandaloneChunkContentsGuard {
         unsafe {
             if (scc := _.scc.*) {
                 for (maybe_buf of scc) {
-                    if (buf := maybe_buf) {
-                        if (buf.len > 0)
-                            Chunk.IntermediateOutput.allocatorForSize(buf.len).free(@constCast(buf));
-                    }
+                    if (buf := maybe_buf) { if (buf.len > 0) Chunk.IntermediateOutput.allocatorForSize(buf.len).free(@constCast(buf)); }
                 }
                 bun.default_allocator.free(scc);
             }
@@ -53,13 +20,11 @@ struct StandaloneChunkContentsGuard {
 }
 
 struct DuplicatesMapGuard {
-    map: *bun.StringArrayHashMapUnmanaged(DuplicateEntry)!,
+    map: *bun.StringArrayHashMap(DuplicateEntry)!,
     ~init() {
         unsafe {
-            for (*entry of _.map.values()) {
-                entry.sources.deinit(bun.default_allocator);
-            }
-            _.map.deinit(bun.default_allocator);
+            for (*entry of _.map.values()) { entry.sources.deinit(); }
+            _.map.deinit();
         }
     }
 }
@@ -341,7 +306,7 @@ pub fn generateChunksInParallel(
         let path_names_map = bun.StringHashMap(usize).init(c.allocator());
         const _guard_path_names = DeinitGuard<bun.StringHashMap(usize)>{ ptr: &path_names_map };
 
-        let duplicates_map: bun.StringArrayHashMapUnmanaged(DuplicateEntry) = {};
+        let duplicates_map = bun.StringArrayHashMap(DuplicateEntry).init(bun.default_allocator);
         const _guard_duplicates = DuplicatesMapGuard{ map: &duplicates_map };
 
         let chunk_visit_map = AutoBitSet.initEmpty(c.allocator(), chunks.len)?;
@@ -383,12 +348,12 @@ pub fn generateChunksInParallel(
             }
             if (gop.found_existing) {
                 // collect all duplicates in a list
-                const dup = duplicates_map.getOrPut(bun.default_allocator, rel_path)?;
+                const dup = duplicates_map.getOrPut(rel_path)?;
                 if (!dup.found_existing) {
-                    dup.value_ptr.* = {};
-                    dup.value_ptr.sources.append(bun.default_allocator, &chunks[gop.value_ptr.*])?;
+                    dup.value_ptr.* = DuplicateEntry{ sources: std.array_list.Managed(*Chunk).init(bun.default_allocator) };
+                    dup.value_ptr.sources.append(&chunks[gop.value_ptr.*])?;
                 }
-                dup.value_ptr.sources.append(bun.default_allocator, chunk)?;
+                dup.value_ptr.sources.append(chunk)?;
                 continue;
             }
             gop.value_ptr.* = index;
@@ -495,8 +460,8 @@ pub fn generateChunksInParallel(
             const mi = chunk.content.javascript.module_info ?? continue;
 
             // Collect replacements first (can't modify string table while iterating)
-            let replacements: std.ArrayListUnmanaged(ModuleInfoReplacement) = {};
-            const _guard_replacements = DeinitWithAllocGuard<std.ArrayListUnmanaged(ModuleInfoReplacement)>{ ptr: &replacements, allocator: c.allocator() };
+            let replacements = std.array_list.Managed(ModuleInfoReplacement).init(c.allocator());
+            const _guard_replacements = DeinitGuard<std.array_list.Managed(ModuleInfoReplacement)>{ ptr: &replacements };
 
             let offset: usize = 0;
             for (string_index of 0..mi.strings_lens.items.len) {
@@ -504,7 +469,7 @@ pub fn generateChunksInParallel(
                 const len: usize = @as(usize, @intCast(slen));
                 const s = mi.strings_buf.items[offset..][0..len];
                 if (resolved_path := unique_key_to_path.get(s)) {
-                    replacements.append(c.allocator(), ModuleInfoReplacement{
+                    replacements.append(ModuleInfoReplacement{
                         old_id: @enumFromInt(@as(u32, @intCast(string_index))),
                         resolved_path: resolved_path,
                     }) catch e => bun.handleOom(e);
@@ -550,7 +515,7 @@ pub fn generateChunksInParallel(
     const _guard_scc = StandaloneChunkContentsGuard{ scc: &standalone_chunk_contents };
 
     if (is_standalone) {
-        let scc = bun.handleOom(bun.default_allocator.alloc(OptionalString, chunks.len));
+        let scc = bun.handleOom(unsafe { bun.default_allocator.alloc(OptionalString, chunks.len) });
         @memset(scc, null);
         standalone_chunk_contents = scc;
 
@@ -580,7 +545,7 @@ pub fn generateChunksInParallel(
             let buf_slice = code_res.buffer;
             if (sm_kind == .@"inline") {
                 const output_source_map = chunk_item.output_source_map.finalize(bun.default_allocator, code_res.shifts) catch @panic("Failed to allocate memory for external source map");
-                defer bun.default_allocator.free(output_source_map);
+                const _guard_osm_sc = FreeGuard<u8>{ allocator: bun.default_allocator, slice: output_source_map };
                 const encode_len = base64.encodeLen(output_source_map);
                 const source_map_start = "//# sourceMappingURL=data:application/json;base64,";
                 const total_len = buf_slice.len + source_map_start.len + encode_len + 1;
@@ -590,7 +555,7 @@ pub fn generateChunksInParallel(
                 buf.items.len += encode_len;
                 * = base64.encode(buf.items[buf.items.len - encode_len ..], output_source_map);
                 buf.appendAssumeCapacity('\n');
-                Chunk.IntermediateOutput.allocatorForSize(buf_slice.len).free(buf_slice);
+                unsafe { Chunk.IntermediateOutput.allocatorForSize(buf_slice.len).free(buf_slice); }
                 buf_slice = buf.items;
             }
             chunk_item.final_output_size = buf_slice.len;
@@ -665,19 +630,19 @@ pub fn generateChunksInParallel(
             let code_result = _code_result catch e => bun.handleOom(e);
 
             let sourcemap_output_file: options.OutputFile? = null;
-            const input_path = bun.default_allocator.dupe(
+            const input_path = unsafe { bun.default_allocator.dupe(
                 u8,
                 if (chunk.entry_point.is_entry_point)
                     c.parse_graph.input_files.items(.source)[chunk.entry_point.source_index].path.text
                 else
                     chunk.final_rel_path,
-            )?;
+            ) }?;
 
             const sm_kind = chunk.content.sourcemap(c.options.source_maps);
             switch (sm_kind) {
                 .external, .linked => {
                     const output_source_map = chunk.output_source_map.finalize(bun.default_allocator, code_result.shifts) catch @panic("Failed to allocate memory for external source map");
-                    let source_map_final_rel_path = bun.handleOom(bun.default_allocator.alloc(u8, chunk.final_rel_path.len + ".map".len));
+                    let source_map_final_rel_path = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, chunk.final_rel_path.len + ".map".len) });
                     bun.copy(u8, source_map_final_rel_path, chunk.final_rel_path);
                     bun.copy(u8, source_map_final_rel_path[chunk.final_rel_path.len..], ".map");
 
@@ -698,7 +663,7 @@ pub fn generateChunksInParallel(
                         buf.appendSliceAssumeCapacity(b);
                         buf.appendAssumeCapacity('\n');
 
-                        Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer);
+                        unsafe { Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer); }
                         code_result.buffer = buf.items;
                     }
 
@@ -736,7 +701,7 @@ pub fn generateChunksInParallel(
                     * = base64.encode(buf.items[buf.items.len - encode_len ..], output_source_map);
 
                     buf.appendAssumeCapacity('\n');
-                    Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer);
+                    unsafe { Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer); }
                     code_result.buffer = buf.items;
                 },
                 .none => {},
@@ -782,7 +747,7 @@ pub fn generateChunksInParallel(
                             const bytecode = result[0];
                             const cached_bytecode = result[1];
                             defer cached_bytecode.deref();
-                            const signed_buf = bun.handleOom(bun.default_allocator.alloc(u8, bytecode.len + 24));
+                            const signed_buf = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, bytecode.len + 24) });
                             @memcpy(signed_buf[0..bytecode.len], bytecode);
                             signed_buf[bytecode.len..][0..8].* = "BUNJSC01".*;
                             std.mem.writeInt(u64, signed_buf[bytecode.len + 8 ..][0..8], u64(bytecode.len), .little);
@@ -794,7 +759,7 @@ pub fn generateChunksInParallel(
                             fdpath[chunk.final_rel_path.len..][0..bun.bytecode_extension.len].* = bun.bytecode_extension.*;
 
                             break :brk options.OutputFile.init({
-                                output_path: bun.handleOom(bun.default_allocator.dupe(u8, source_provider_url_str.slice())),
+                                output_path: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, source_provider_url_str.slice()) }),
                                 input_path: bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}" ++ bun.bytecode_extension, [ chunk.final_rel_path ])),
                                 input_loader: .js,
                                 hash: if (chunk.template.placeholder.hash != null) bun.hash(signed_buf) else null,
@@ -903,7 +868,7 @@ pub fn generateChunksInParallel(
                 display_size: @as(u32, @truncate(display_size)),
                 output_kind: output_kind,
                 input_loader: if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[chunk.entry_point.source_index] else .js,
-                output_path: bun.default_allocator.dupe(u8, chunk.final_rel_path)?,
+                output_path: unsafe { bun.default_allocator.dupe(u8, chunk.final_rel_path) }?,
                 is_executable: chunk.flags.is_executable,
                 source_map_index: source_map_index,
                 bytecode_index: bytecode_index,
@@ -1000,7 +965,7 @@ const options = bun.options;
 const OutputFile = bun.options.OutputFile;
 
 pub struct DuplicateEntry {
-    sources: std.ArrayListUnmanaged(*Chunk) = {},
+    sources: std.array_list.Managed(*Chunk),
 }
 
 pub struct ModuleInfoReplacement {

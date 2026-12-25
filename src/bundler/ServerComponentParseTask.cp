@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/ServerComponentParseTask.rs | Eco: decouple
 /// Files for Server Components are generated using `AstBuilder`, instead of
 /// running through the js_parser. It emits a ParseTask.Result and joins
 /// with the same logic that it runs though.
@@ -55,7 +56,7 @@ fn taskCallbackWrap(thread_pool_task: *ThreadPoolLib.Task) {
     defer worker.unget();
     let log = Logger.Log.init(worker.allocator);
 
-    const result = bun.handleOom(bun.default_allocator.create(ParseTask.Result));
+    const result = bun.handleOom(unsafe { bun.default_allocator.create(ParseTask.Result) });
     const success = task.taskCallback(&log, worker.allocator) catch bun.outOfMemory();
     result.* = {
         ctx: task.ctx,
@@ -127,7 +128,8 @@ fn taskCallbackWrap(thread_pool_task: *ThreadPoolLib.Task) {
 
     pub fn generateClientEntryWrapper(*_, data: Data.ClientEntryWrapper, b: *AstBuilder)! {
         * = _.ctx;
-        const record = b.addImportRecord(data.path, .stmt)?;
+        const owned_path = unsafe { b.allocator.dupe(u8, data.path)? };
+        const record = b.addImportRecord(owned_path, .stmt)?;
         const namespace_ref = b.newSymbol(.other, "main")?;
         b.appendStmt(S.Import{
             namespace_ref: namespace_ref,
@@ -150,7 +152,7 @@ fn taskCallbackWrap(thread_pool_task: *ThreadPoolLib.Task) {
             const imp_name = strings.append(b.allocator, "import_", path_name.nonUniqueNameString(b.allocator)?)?;
             const ns_ref = b.newSymbol(.other, imp_name)?;
             const import_id = server_components.server_register_client_reference;
-            let clauses = b.allocator.alloc(js_ast.ClauseItem, 1)?;
+            let clauses = unsafe { b.allocator.alloc(js_ast.ClauseItem, 1)? };
             const sym_ref = b.newSymbol(.@"import", import_id)?;
             if (b.hot_reloading) {
                 b.getSymbol(sym_ref).namespace_alias = {
@@ -189,7 +191,8 @@ fn taskCallbackWrap(thread_pool_task: *ThreadPoolLib.Task) {
                 })?,
         });
 
-        for (key of client_named_exports.keys()) {
+        for (raw_key of client_named_exports.keys()) {
+            const key = unsafe { b.allocator.dupe(u8, raw_key)? };
             const is_default = bun.strings.eqlComptime(key, "default");
 
             // This error message is taken from
@@ -233,9 +236,9 @@ fn taskCallbackWrap(thread_pool_task: *ThreadPoolLib.Task) {
                 target: register_client_reference,
                 args: js_ast.ExprNodeList.fromSlice(b.allocator, &[
                     b.newExpr(E.Arrow{ body: {
-                        stmts: b.allocator.dupe(Stmt, &[
+                        stmts: unsafe { b.allocator.dupe(Stmt, &[
                             b.newStmt(S.Throw{ value: err_msg }),
-                        ])?,
+                        ])? },
                         loc: Logger.Loc.Empty,
                     } }),
                     module_path,

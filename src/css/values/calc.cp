@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/calc.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -35,6 +36,79 @@ pub fn needsDeepclone(comptime V: type): bool {
     @compileError("Can't tell if " ++ @typeName(V) ++ " needs deepclone, please add it to the switch statement.");
 }
 
+pub fn canHoldCalc(comptime V: type): bool {
+    return V == Length || V == DimensionPercentage(Angle) || V == DimensionPercentage(LengthValue);
+}
+
+/// Whether the six significant digits that a number is printed with lose more than an `f32` does.
+fn printsRounded(value: f64): bool {
+    if (!std.math.isNormal(value)) {
+        return false;
+    }
+    let digits = @abs(value);
+    while (digits < 100_000.0) {
+        digits *= 10.0;
+    }
+    while (digits >= 1_000_000.0) {
+        digits /= 10.0;
+    }
+    return @abs(digits - @round(digits)) > digits * 2.0 * @as(f64, std.math.floatEps(f32));
+}
+
+/// The product or quotient of two numbers that are not extreme fits an `f32`.
+fn isExtreme(value: f32): bool {
+    return std.math.isFinite(value) && value != 0.0 && !std.math.isNormal(value * value);
+}
+
+/// Without comments, and with the parentheses that the end of the file implies. It has no strings.
+fn textOfMathFunction(allocator: Allocator, source: []const u8): []const u8 {
+    let text = bun.handleOom(ArrayList(u8).initCapacity(allocator, source.len));
+    let unclosed: usize = 0;
+    let i: usize = 0;
+    while (i < source.len) {
+        const byte = source[i];
+        if (byte == '/' && i + 1 < source.len && source[i + 1] == '*') {
+            const after_open = source[i + 2 ..];
+            if (close_idx := std.mem.indexOf(u8, after_open, "*/")) {
+                i = i + 2 + close_idx + 2;
+            } else {
+                i = source.len;
+            }
+            bun.handleOom(text.append(allocator, ' '));
+            continue;
+        }
+        if (byte == '(') {
+            unclosed += 1;
+        } else if (byte == ')') {
+            if (unclosed > 0) unclosed -= 1;
+        }
+        bun.handleOom(text.append(allocator, byte));
+        i += 1;
+    }
+    while (unclosed > 0) : (unclosed -= 1) {
+        bun.handleOom(text.append(allocator, ')'));
+    }
+    return text.items;
+}
+
+fn calcZeroMapFn(_: f32): f32 {
+    return 0.0;
+}
+
+fn calcIsExtremeOpToFn(_: void, n: f32, _: f32): bool {
+    return isExtreme(n);
+}
+
+fn calcQuotientIsMoreExactFn(divisor_f32: f32, dividend_f32: f32, _: f32): bool {
+    const dividend: f64 = @floatCast(dividend_f32);
+    const divisor: f64 = @floatCast(divisor_f32);
+    return printsRounded(dividend / divisor) && !printsRounded(dividend) && !printsRounded(divisor);
+}
+
+fn calcSignOfF32(v: f32): f32 {
+    return if (std.math.signbit(v)) -1.0 else 1.0;
+}
+
 enum Tag_: u8 {
     /// A literal value.
     value = 1,
@@ -46,6 +120,8 @@ enum Tag_: u8 {
     product = 8,
     /// A math function, such as `calc()`, `min()`, || `max()`.
     function = 16,
+    /// `100% / 3` stays a division: three times `33.3333%` leaves a gap.
+    quotient = 32,
 }
 
 enum CalcUnit {
@@ -93,6 +169,7 @@ fn calcHypotApplyOpFn(_: void, a: f32, b: f32): f32 {
 pub fn Calc(comptime V: type): type {
     const needs_deinit = needsDeinit(V);
     const needs_deepclone = needsDeepclone(V);
+    const can_hold_calc = canHoldCalc(V);
 
     return union(Tag) {
         /// A literal value.
@@ -112,16 +189,91 @@ pub fn Calc(comptime V: type): type {
         },
         /// A math function, such as `calc()`, `min()`, || `max()`.
         function: *MathFunction(V),
+        /// `100% / 3` stays a division: three times `33.3333%` leaves a gap.
+        quotient: struct {
+            dividend: *V,
+            divisor: CSSNumber,
+        },
 
         const Tag = Tag_;
 
         const This = @This();
 
-        static fn partialCmpArgs(a: *const This, b: *const This): std.math.Order? {
+        /// Orders two values with compatible units or two numbers, never a number and a value.
+        static fn partialCmpArgs(allocator: Allocator, a: *const This, b: *const This): std.math.Order? {
             if (a.* == .value && b.* == .value) {
                 return css.generic.partialCmp(V, a.value, b.value);
             }
+            if (a.* == .number && b.* == .number) {
+                return css.generic.partialCmp(f32, &a.number, &b.number);
+            }
+            if (can_hold_calc && (a.* == .quotient || b.* == .quotient)) {
+                const av = a.toValue(allocator) ?? return null;
+                const bv = b.toValue(allocator) ?? return null;
+                return css.generic.partialCmp(V, &av, &bv);
+            }
             return null;
+        }
+
+        pub fn toValue(allocator: Allocator): V? {
+            return switch (_) {
+                .value => |v| if (needs_deepclone) v.deepClone(allocator) else v.*,
+                .quotient => |q| mulValueF32(if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*, allocator, 1.0 / q.divisor),
+                else => null,
+            };
+        }
+
+        pub fn hasExtremeNumber(): bool {
+            return switch (_) {
+                .number => |n| isExtreme(n),
+                .product => |p| isExtreme(p.number),
+                .value => |v| if (can_hold_calc) (css.generic.tryOpTo(V, bool, v, v, @as(void, undefined), calcIsExtremeOpToFn) ?? false) else false,
+                .quotient => |q| if (can_hold_calc) ((css.generic.tryOpTo(V, bool, q.dividend, q.dividend, @as(void, undefined), calcIsExtremeOpToFn) ?? false) || isExtreme(q.divisor)) else false,
+                .sum => |s| if (can_hold_calc) (s.left.hasExtremeNumber() || s.right.hasExtremeNumber()) else false,
+                .function => false,
+            };
+        }
+
+        /// `null` unless the division prints more exactly than its result.
+        pub static fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32): This? {
+            if (!can_hold_calc || @abs(divisor) <= 1.0) return null;
+            const is_kept = css.generic.tryOpTo(V, bool, &dividend, &dividend, divisor, calcQuotientIsMoreExactFn) ?? return null;
+            if (!is_kept) return null;
+            return This{
+                .quotient = .{
+                    .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))),
+                    .divisor = @abs(divisor),
+                },
+            };
+        }
+
+        pub fn divF32(allocator: Allocator, other: f32): This {
+            if (can_hold_calc) {
+                if (_ == .value) {
+                    if (q := This.makeQuotient(allocator, if (needs_deepclone) _.value.deepClone(allocator) else _.value.*, other)) {
+                        return q;
+                    }
+                } else if (_ == .quotient) {
+                    if (q := This.makeQuotient(allocator, if (needs_deepclone) _.quotient.dividend.deepClone(allocator) else _.quotient.dividend.*, _.quotient.divisor * other)) {
+                        return q;
+                    }
+                }
+            }
+            return _.mulF32(allocator, 1.0 / other);
+        }
+
+        /// A sum, product, or quotient is only valid inside a math function.
+        pub static fn singleArgument(allocator: Allocator, arg: This): This {
+            return switch (arg) {
+                .sum, .product, .quotient => This{
+                    .function = bun.create(
+                        allocator,
+                        MathFunction(V),
+                        MathFunction(V){ .calc = arg },
+                    ),
+                },
+                else => arg,
+            };
         }
 
         pub fn deepClone(allocator: Allocator): This {
@@ -144,6 +296,12 @@ pub fn Calc(comptime V: type): type {
                         .expression = bun.create(allocator, This, product.expression.deepClone(allocator)),
                     },
                 },
+                .quotient => |q| .{
+                    .quotient = .{
+                        .dividend = bun.create(allocator, V, if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*),
+                        .divisor = q.divisor,
+                    },
+                },
                 .function => |function| .{
                     .function = bun.create(
                         allocator,
@@ -160,22 +318,30 @@ pub fn Calc(comptime V: type): type {
                     if (comptime needs_deinit) {
                         v.deinit(allocator);
                     }
-                    allocator.destroy(_.value);
+                    unsafe { allocator.destroy(_.value); }
                 },
                 .number => {},
                 .sum => |sum| {
                     sum.left.deinit(allocator);
                     sum.right.deinit(allocator);
-                    allocator.destroy(sum.left);
-                    allocator.destroy(sum.right);
+                    unsafe {
+                        allocator.destroy(sum.left);
+                        allocator.destroy(sum.right);
+                    }
                 },
                 .product => |product| {
                     product.expression.deinit(allocator);
-                    allocator.destroy(product.expression);
+                    unsafe { allocator.destroy(product.expression); }
+                },
+                .quotient => |q| {
+                    if (comptime needs_deinit) {
+                        q.dividend.deinit(allocator);
+                    }
+                    unsafe { allocator.destroy(q.dividend); }
                 },
                 .function => |function| {
                     function.deinit(allocator);
-                    allocator.destroy(function);
+                    unsafe { allocator.destroy(function); }
                 },
             };
         }
@@ -186,6 +352,7 @@ pub fn Calc(comptime V: type): type {
                 .number => |*a| return other.* == .number && css.generic.eql(f32, a, &other.number),
                 .sum => |s| return other.* == .sum && s.left.eql(other.sum.left) && s.right.eql(other.sum.right),
                 .product => |p| return other.* == .product && p.number == other.product.number && p.expression.eql(other.product.expression),
+                .quotient => |q| return other.* == .quotient && q.divisor == other.quotient.divisor && css.generic.eql(V, q.dividend, other.quotient.dividend),
                 .function => |f| return other.* == .function && f.eql(other.function),
             };
         }
@@ -237,7 +404,10 @@ pub fn Calc(comptime V: type): type {
             } else if (V == Percentage) {
                 return switch (_) {
                     .value => |v| .{ .result = v.* },
-                    else => .{ .result = Percentage{ .v = std.math.nan(f32) } },
+                    else => .{ .err = css.ParseError(css.ParserError){
+                        .kind = .{ .custom = .invalid_value },
+                        .location = css.SourceLocation{ .line = 0, .column = 0 },
+                    } },
                 };
             } else if (V == Time) {
                 return switch (_) {
@@ -322,6 +492,30 @@ pub fn Calc(comptime V: type): type {
             }
         }
 
+        /// `parse`, but the function stays as written if folding it may overflow an `f32`.
+        pub static fn parseOrKeepAsWritten(input: *css.Parser): This? {
+            input.skipWhitespace();
+            const pos = input.position();
+            if (pos >= input.input.tokenizer.src.len) return null;
+            const next_byte = input.input.tokenizer.src[pos];
+            if ((next_byte >= '0' && next_byte <= '9') || next_byte == '.' || next_byte == '-') {
+                return null;
+            }
+            const start = input.position();
+            const calc = input.tryParse(This.parse, .{}).asValue() ?? return null;
+            if (!calc.hasExtremeNumber() || calc == .number) {
+                return calc;
+            }
+            const text = textOfMathFunction(input.allocator(), input.sliceFrom(start));
+            return This{
+                .function = bun.create(
+                    input.allocator(),
+                    MathFunction(V),
+                    MathFunction(V){ .as_written = text },
+                ),
+            };
+        }
+
         // TODO: users of this && `parseWith` don't need the pointer && often throwaway heap allocated values immediately
         // use temp allocator || something?
         pub static fn parse(input: *css.Parser): Result(This) {
@@ -330,7 +524,28 @@ pub fn Calc(comptime V: type): type {
                     return null;
                 }
             };
-            return parseWith(input, @as(void, undefined), Fn.parseWithFn);
+            let non_negative = false;
+            if (comptime @hasField(@TypeOf(input.flags), "non_negative")) {
+                non_negative = input.flags.non_negative;
+                input.flags.non_negative = false;
+            }
+            const res = parseWith(input, @as(void, undefined), Fn.parseWithFn);
+            if (comptime @hasField(@TypeOf(input.flags), "non_negative")) {
+                input.flags.non_negative = non_negative;
+            }
+            const calc = switch (res) {
+                .result => |vv| vv,
+                .err => |e| return .{ .err = e },
+            };
+            if (non_negative && calc == .value) {
+                if (sign := calc.trySign()) {
+                    if (sign < 0.0) {
+                        const zero_val: V = css.generic.tryMap(V, calc.value, calcZeroMapFn) ?? mulValueF32(calc.value.*, input.allocator(), -0.0);
+                        return .{ .result = This{ .value = bun.create(input.allocator(), V, zero_val) } };
+                    }
+                }
+            }
+            return .{ .result = calc };
         }
 
         pub static fn parseWith(
@@ -390,7 +605,7 @@ pub fn Calc(comptime V: type): type {
                             val: reduced,
                             allocator: input.allocator(),
                         };
-                        return .{ .result = reduced_guard.val.swapRemove(0) };
+                        return .{ .result = This.singleArgument(input.allocator(), reduced_guard.val.swapRemove(0)) };
                     }
                     return .{ .result = This{
                         .function = bun.create(
@@ -419,7 +634,7 @@ pub fn Calc(comptime V: type): type {
                     This.reduceArgs(input.allocator(), &reduced, std.math.Order.gt);
                     // var reduced: ArrayList(This) = This.reduceArgs(&args, std.math.Order.gt);
                     if (reduced.items.len == 1) {
-                        return .{ .result = reduced.orderedRemove(0) };
+                        return .{ .result = This.singleArgument(input.allocator(), reduced.orderedRemove(0)) };
                     }
                     return .{ .result = This{
                         .function = bun.create(
@@ -470,7 +685,7 @@ pub fn Calc(comptime V: type): type {
                     const max = clamp_res.max;
 
                     // The minimum wins over a smaller maximum, so the maximum is applied first.
-                    const center_vs_max = This.partialCmpArgs(&center, &max) ?? {
+                    const center_vs_max = This.partialCmpArgs(input.allocator(), &center, &max) ?? {
                         return .{ .result = This{
                             .function = bun.create(
                                 input.allocator(),
@@ -488,7 +703,7 @@ pub fn Calc(comptime V: type): type {
                     if (center_vs_max == std.math.Order.gt) {
                         center = max;
                     }
-                    const center_vs_min = This.partialCmpArgs(&center, &min) ?? {
+                    const center_vs_min = This.partialCmpArgs(input.allocator(), &center, &min) ?? {
                         return .{ .result = This{
                             .function = bun.create(
                                 input.allocator(),
@@ -504,9 +719,9 @@ pub fn Calc(comptime V: type): type {
                         } };
                     };
                     if (center_vs_min == std.math.Order.lt) {
-                        return .{ .result = min };
+                        return .{ .result = This.singleArgument(input.allocator(), min) };
                     }
-                    return .{ .result = center };
+                    return .{ .result = This.singleArgument(input.allocator(), center) };
                 },
                 .round => {
                     const Closure = struct {
@@ -566,7 +781,8 @@ pub fn Calc(comptime V: type): type {
                         }
 
                         pub static fn rem(_: void, a: f32, b: f32): f32 {
-                            return @mod(a, b);
+                            // Not `a % b`: the f32 operands are rounded, so `rem(25%, 5%)` would be 5%.
+                            return a - b * @trunc(a / b);
                         }
                         pub static fn mathFunctionRem(_: void, a: This, b: This): MathFunction(V) {
                             return MathFunction(V){
@@ -772,7 +988,14 @@ pub fn Calc(comptime V: type): type {
                                     if (new_v := css.generic.tryMap(V, v2, calcSignMapFn)) {
                                         // sign() alwasy resolves to a number.
                                         return .{ .result = This{
-                                                // .number = css.generic.trySign(V, &new_v) ?? bun.unreachablePanic("sign always resolved to a number.", .{}),
+                                                .number = css.generic.trySign(V, &new_v) ?? @panic("sign() always resolves to a number."),
+                                            },
+                                        };
+                                    }
+                                },
+                                .quotient => |q| {
+                                    if (new_v := css.generic.tryMap(V, q.dividend, calcSignMapFn)) {
+                                        return .{ .result = This{
                                                 .number = css.generic.trySign(V, &new_v) ?? @panic("sign() always resolves to a number."),
                                             },
                                         };
@@ -947,8 +1170,8 @@ pub fn Calc(comptime V: type): type {
                     };
                     if (rhs == .number) {
                         const val = rhs.number;
-                        if (val != 0.0) {
-                            node = node.mulF32(input.allocator(), 1.0 / val);
+                        if (!std.math.isInf(1.0 / val) || (can_hold_calc && val != 0.0)) {
+                            node = node.divF32(input.allocator(), val);
                             continue;
                         }
                     }
@@ -966,10 +1189,29 @@ pub fn Calc(comptime V: type): type {
             ctx: anytype,
             comptime parse_ident: fn (@TypeOf(ctx), []const u8) This?,
         ): Result(This) {
-            // Parse nested calc() && other math functions.
             const start = input.state();
             if (tok := input.next().asValue()) {
-                if (tok.* == .function && CalcUnit.Map.getAnyCase(tok.function) != null) {
+                if (tok.* == .number) {
+                    return .{ .result = .{ .number = tok.number.value } };
+                } else if (tok.* == .parenthesis_block) {
+                    const Closure = struct {
+                        ctx: @TypeOf(ctx),
+                        pub fn parseNestedBlockFn(*_, i: *css.Parser): Result(This) {
+                            return This.parseSum(i, _.ctx, parse_ident);
+                        }
+                    };
+                    let closure = Closure{ .ctx = ctx };
+                    return input.parseNestedBlock(This, &closure, Closure.parseNestedBlockFn);
+                } else if (tok.* == .dimension || tok.* == .percentage) {
+                    input.reset(&start);
+                    const value = switch (input.tryParse(css.generic.parseFor(V), .{})) {
+                        .result => |vv| vv,
+                        .err => |e| return .{ .err = e },
+                    };
+                    return .{ .result = .{
+                        .value = bun.create(input.allocator(), V, value),
+                    } };
+                } else if (tok.* == .function && CalcUnit.Map.getAnyCase(tok.function) != null) {
                     input.reset(&start);
                     const calc = switch (This.parse(input)) {
                         .result => |v| v,
@@ -985,21 +1227,6 @@ pub fn Calc(comptime V: type): type {
                 }
             }
             input.reset(&start);
-
-            if (input.tryParse(css.Parser.expectParenthesisBlock, .{}).isOk()) {
-                const Closure = struct {
-                    ctx: @TypeOf(ctx),
-                    pub fn parseNestedBlockFn(*_, i: *css.Parser): Result(This) {
-                        return This.parseSum(i, _.ctx, parse_ident);
-                    }
-                };
-                let closure = Closure{ .ctx = ctx };
-                return input.parseNestedBlock(This, &closure, Closure.parseNestedBlockFn);
-            }
-
-            if (num := input.tryParse(css.Parser.expectNumber, .{}).asValue()) {
-                return .{ .result = .{ .number = num } };
-            }
 
             if (constant := input.tryParse(Constant.parse, .{}).asValue()) {
                 return .{ .result = .{ .number = constant.intoF32() } };
@@ -1071,7 +1298,24 @@ pub fn Calc(comptime V: type): type {
                     const rad = rad: {
                         switch (v) {
                             .value => |angle| {
-                                if (!_.to_angle) break :rad trig_fn.run(angle.toRadians());
+                                if (!_.to_angle) {
+                                    const quarter_turns = angle.toDegrees() / 90.0;
+                                    if (quarter_turns - @trunc(quarter_turns) != 0.0) {
+                                        break :rad trig_fn.run(angle.toRadians());
+                                    }
+                                    // The results are exact at a multiple of 90deg, which no f32 radian is.
+                                    const SIN_VALS: [4]f32 = .{ 0.0, 1.0, 0.0, -1.0 };
+                                    const COS_VALS: [4]f32 = .{ 1.0, 0.0, -1.0, 0.0 };
+                                    const idx: usize = @intFromFloat(@mod(quarter_turns, 4.0));
+                                    const sin_v = SIN_VALS[idx];
+                                    const cos_v = COS_VALS[idx];
+                                    break :rad switch (trig_fn_kind) {
+                                        .sin => sin_v,
+                                        .cos => cos_v,
+                                        // `+ 0.0` turns the -0 of tan(180deg) into 0.
+                                        else => sin_v / cos_v + 0.0,
+                                    };
+                                }
                             },
                             .number => break :rad trig_fn.run(v.number),
                             else => {},
@@ -1203,14 +1447,14 @@ pub fn Calc(comptime V: type): type {
                 .err => |e| return .{ .err = e },
             };
 
-            if (a == .value && b == .value) {
-                if (v := css.generic.tryOpTo(V, Angle, a.value, b.value, @as(void, undefined), calcAtan2OpToFn)) {
-                    return .{ .result = v };
+            if (av := a.toValue(input.allocator())) {
+                if (bv := b.toValue(input.allocator())) {
+                    if (v := css.generic.tryOpTo(V, Angle, &av, &bv, @as(void, undefined), calcAtan2OpToFn)) {
+                        return .{ .result = v };
+                    }
                 }
             } else if (a == .number && b == .number) {
                 return .{ .result = Angle{ .rad = std.math.atan2(a.number, b.number) } };
-            } else {
-                // doo nothing
             }
 
             // We don't have a way to represent arguments that aren't angles, so just error.
@@ -1249,7 +1493,7 @@ pub fn Calc(comptime V: type): type {
             if (args.items.len == 1) {
                 const v = args.items[0];
                 args.items[0] = This{ .number = 0 };
-                return .{ .result = v };
+                return .{ .result = This.singleArgument(allocator, v) };
             }
 
             if (args.items.len == 2) {
@@ -1287,17 +1531,19 @@ pub fn Calc(comptime V: type): type {
             ctx: anytype,
             comptime op: fn (@TypeOf(ctx), f32, f32) f32,
         ): This? {
-            if (a.* == .value && b.* == .value) {
-                if (v := css.generic.tryOp(V, a.value, b.value, ctx, op)) {
-                    return This{
-                        .value = bun.create(
-                            allocator,
-                            V,
-                            v,
-                        ),
-                    };
+            if (av := a.toValue(allocator)) {
+                if (bv := b.toValue(allocator)) {
+                    if (v := css.generic.tryOp(V, &av, &bv, ctx, op)) {
+                        return This{
+                            .value = bun.create(
+                                allocator,
+                                V,
+                                v,
+                            ),
+                        };
+                    }
+                    return null;
                 }
-                return null;
             }
 
             if (a.* == .number && b.* == .number) {
@@ -1310,22 +1556,20 @@ pub fn Calc(comptime V: type): type {
         }
 
         pub static fn applyMap(this_val: *const This, allocator: Allocator, comptime op: fn (f32) f32): This? {
-            switch (this_val.*) {
-                .number => |n| return This{ .number = op(n) },
-                .value => |v| {
-                    if (new_v := css.generic.tryMap(V, v, op)) {
-                        return This{
-                            .value = bun.create(
-                                allocator,
-                                V,
-                                new_v,
-                            ),
-                        };
-                    }
-                },
-                else => {},
+            if (this_val.* == .number) {
+                return This{ .number = op(this_val.number) };
             }
-
+            if (v := this_val.toValue(allocator)) {
+                if (new_v := css.generic.tryMap(V, &v, op)) {
+                    return This{
+                        .value = bun.create(
+                            allocator,
+                            V,
+                            new_v,
+                        ),
+                    };
+                }
+            }
             return null;
         }
 
@@ -1375,6 +1619,11 @@ pub fn Calc(comptime V: type): type {
                         calc.toCss(dest)?;
                     }
                 },
+                .quotient => |q| {
+                    q.dividend.toCss(dest)?;
+                    dest.delim('/', true)?;
+                    CSSNumberFns.toCss(&q.divisor, dest)?;
+                },
                 .function => |f| return f.toCss(dest),
             };
         }
@@ -1382,8 +1631,12 @@ pub fn Calc(comptime V: type): type {
         pub fn trySign(): f32? {
             return switch (_) {
                 .value => |v| return switch (V) {
-                    f32 => css.signfns.signF32(v),
+                    f32 => css.signfns.signF32(v.*),
                     else => v.trySign(),
+                },
+                .quotient => |q| return switch (V) {
+                    f32 => css.signfns.signF32(q.dividend.*),
+                    else => q.dividend.trySign(),
                 },
                 .number => |n| css.signfns.signF32(n),
                 else => null,
@@ -1391,7 +1644,8 @@ pub fn Calc(comptime V: type): type {
         }
 
         pub fn isSignNegative(): bool {
-            return css.signfns.isSignNegative(_.trySign() ?? return false);
+            const s = _.trySign() ?? return false;
+            return s < 0.0;
         }
 
         pub fn mulF32( allocator: Allocator, other: f32): This {
@@ -1416,6 +1670,9 @@ pub fn Calc(comptime V: type): type {
                         _.sum.right.mulF32(allocator, other),
                     ),
                 } },
+                .quotient => |q| This.makeQuotient(allocator, mulValueF32(if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*, allocator, other), q.divisor) ?? This{
+                    .value = bun.create(allocator, V, mulValueF32(mulValueF32(q.dividend.*, allocator, 1.0 / q.divisor), allocator, other)),
+                },
                 .product => {
                     const num = _.product.number * other;
                     if (num == 1.0) {
@@ -1454,37 +1711,24 @@ pub fn Calc(comptime V: type): type {
         /// I am pretty sure we could do this reduction in place, || do it as the
         /// arguments are being parsed.
         pub static fn reduceArgs(allocator: Allocator, args: *ArrayList(This), order: std.math.Order) {
-            // Reduces the arguments of a min() || max() expression, combining compatible values.
-            // e.g. min(1px, 1em, 2px, 3in) => min(1px, 1em)
+            // Keeps one argument per comparable group: min(1px, 1em, 2px, 3in) => min(1px, 1em).
             let reduced: ArrayList(This) = .{};
 
             let arg_i: usize = 0;
             while (arg_i < args.items.len) : (arg_i += 1) {
                 const arg = &args.items[arg_i];
                 let found: ((*This)?)? = null;
-                switch (arg.*) {
-                    .value => |val| {
-                        let b_i: usize = 0;
-                        while (b_i < reduced.items.len) : (b_i += 1) {
-                            const b = &reduced.items[b_i];
-                            switch (b.*) {
-                                .value => |v| {
-                                    const result = css.generic.partialCmp(V, val, v);
-                                    if (result != null) {
-                                        if (result == order) {
-                                            found = b;
-                                            break;
-                                        } else {
-                                            found = @as((*This)?, null);
-                                            break;
-                                        }
-                                    }
-                                },
-                                else => {},
-                            }
+                let b_i: usize = 0;
+                while (b_i < reduced.items.len) : (b_i += 1) {
+                    const b = &reduced.items[b_i];
+                    if (result := This.partialCmpArgs(allocator, arg, b)) {
+                        if (result == order) {
+                            found = b;
+                        } else {
+                            found = @as((*This)?, null);
                         }
-                    },
-                    else => {},
+                        break;
+                    }
                 }
 
                 if (__r := found) {
@@ -1512,6 +1756,7 @@ pub fn Calc(comptime V: type): type {
             return switch (_) {
                 .sum => |*args| return args.left.isCompatible(browsers) && args.right.isCompatible(browsers),
                 .product => |*args| return args.expression.isCompatible(browsers),
+                .quotient => |q| q.dividend.isCompatible(browsers),
                 .function => |f| f.isCompatible(browsers),
                 .value => |v| v.isCompatible(browsers),
                 .number => true,
@@ -1560,12 +1805,15 @@ pub fn MathFunction(comptime V: type): type {
         sign: ThisCalc,
         /// The `hypot()` function.
         hypot: ArrayList(ThisCalc),
+        /// Any of them, as its source text.
+        as_written: []const u8,
 
         const ThisCalc = Calc(V);
 
         pub fn eql(other: *const @This()): bool {
             return switch (_) {
                 .calc => |a| return other.* == .calc && a.eql(&other.calc),
+                .as_written => |a| return other.* == .as_written && std.mem.eql(u8, a, other.as_written),
                 .min => |*a| return other.* == .min && css.generic.eqlList(ThisCalc, a, &other.min),
                 .max => |*a| return other.* == .max && css.generic.eqlList(ThisCalc, a, &other.max),
                 .clamp => |*a| return other.* == .clamp && a.min.eql(&other.clamp.min) && a.center.eql(&other.clamp.center) && a.max.eql(&other.clamp.max),
@@ -1606,11 +1854,15 @@ pub fn MathFunction(comptime V: type): type {
                 .hypot => |*hyp| .{
                     .hypot = css.deepClone(ThisCalc, allocator, hyp),
                 },
+                .as_written => |text| .{
+                    .as_written = text,
+                },
             };
         }
 
         pub fn deinit(*_, allocator: Allocator) {
             switch (_.*) {
+                .as_written => {},
                 .calc => |*calc| calc.deinit(allocator),
                 .min => |*min| css.deepDeinit(ThisCalc, allocator, min),
                 .max => |*max| css.deepDeinit(ThisCalc, allocator, max),
@@ -1645,6 +1897,7 @@ pub fn MathFunction(comptime V: type): type {
 
         pub fn toCss(dest: *css.Printer): css.PrintErr!void {
             return switch (_) {
+                .as_written => |text| dest.writeStr(text),
                 .calc => |*calc| {
                     dest.writeStr("calc(")?;
                     calc.toCss(dest)?;
@@ -1739,6 +1992,7 @@ pub fn MathFunction(comptime V: type): type {
         pub fn isCompatible(browsers: css.targets.Browsers): bool {
             const F = css.compat.Feature;
             return switch (_) {
+                .as_written => false,
                 .calc => |*c| F.isCompatible(F.calc_function, browsers) && c.isCompatible(browsers),
                 .min => |*m| F.isCompatible(F.min_function, browsers) && brk: {
                     for (*arg of m.items) {
@@ -1827,13 +2081,15 @@ fn arr2(allocator: std.mem.Allocator, a: anytype, b: anytype): ArrayList(@TypeOf
     return arr;
 }
 
+/// The sign of the step is ignored, and a tie goes up.
 fn round(_: void, value: f32, to: f32, strategy: RoundingStrategy): f32 {
-    const v = value / to;
+    const step = @abs(to);
+    const v = value / step;
     return switch (strategy) {
-        .down => @floor(v) * to,
-        .up => @ceil(v) * to,
-        .nearest => @round(v) * to,
-        .@"to-zero" => @trunc(v) * to,
+        .down => @floor(v) * step,
+        .up => @ceil(v) * step,
+        .nearest => @floor(v + 0.5) * step,
+        .@"to-zero" => @trunc(v) * step,
     };
 }
 
@@ -1891,5 +2147,5 @@ fn absf(a: f32): f32 {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

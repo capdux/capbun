@@ -33,39 +33,59 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -73,9 +93,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -91,12 +115,29 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const css = @import("../css_parser.zig");
 pub const color_js = @import("../../css_jsc/color_js.zig");
 pub const color_generated = @import("./color_generated.zig");
 pub const bun = @import("bun");
+pub const ChannelKind = enum {
+    red,
+    green,
+    blue,
+    lightness,
+    colorfulness,
+    hue,
+    opponent_a,
+    opponent_b,
+    whiteness,
+    blackness,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const ColorFunctions = enum {
     lab,
     oklab,
@@ -188,7 +229,7 @@ pub const PredefinedColorVariants = enum {
     srgb,
     @"srgb-linear",
     @"display-p3",
-    @"a99-rgb",
+    @"a98-rgb",
     @"prophoto-rgb",
     rec2020,
     @"xyz-d50",
@@ -246,7 +287,16 @@ pub fn asStr(self: HueInterpolationMethod) []const u8 {
     }
 
 pub fn parse(input: *css.Parser) Result(@This()) {
-            return css.enum_property_util.parse(@This(), input);
+            const res = (switch (css.enum_property_util.parse(@This(), input)) {
+.result => |v| v,
+.err => |e| {
+return .{ .err = e };
+},
+});
+            if ((res == .specified)) {
+                return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
+            }
+            return .{ .result = res };
     }
 
 pub fn toCss(self: HueInterpolationMethod, dest: *Printer) PrintErr!void {
@@ -254,14 +304,17 @@ pub fn toCss(self: HueInterpolationMethod, dest: *Printer) PrintErr!void {
     }
 
 pub fn interpolate(self: HueInterpolationMethod, a: *f32, b: *f32) void {
-            if ((self == .specified)) {
-                a.* = @mod((@mod(a.*, 360.0) + 360.0), 360.0);
-                b.* = @mod((@mod(b.*, 360.0) + 360.0), 360.0);
+            const err_val = @max(constrainHue(a), constrainHue(b));
+            var delta = (b.* - a.*);
+            _ = &delta;
+            const nearest_half_turn = (@round((delta / 180.0)) * 180.0);
+            if ((@abs((delta - nearest_half_turn)) < err_val)) {
+                delta = @rem(nearest_half_turn, 360.0);
+                b.* = (a.* + delta);
             }
             switch (self) {
 .shorter => {
-const delta = (b.* - a.*);
-            if ((delta > 180.0)) {
+if ((delta > 180.0)) {
                 a.* = (a.* + 360.0);
             } else {
                 if ((delta < -180.0)) {
@@ -270,22 +323,21 @@ const delta = (b.* - a.*);
             }
 },
 .longer => {
-const delta = (b.* - a.*);
-            if (((0.0 < delta) and (delta < 180.0))) {
+if (((0.0 < delta) and (delta < 180.0))) {
                 a.* = (a.* + 360.0);
             } else {
-                if (((-180.0 < delta) and (delta < 0.0))) {
+                if (((-180.0 < delta) and (delta <= 0.0))) {
                     b.* = (b.* + 360.0);
                 }
             }
 },
 .increasing => {
-if ((b.* < a.*)) {
+if ((delta < 0.0)) {
                 b.* = (b.* + 360.0);
             }
 },
 .decreasing => {
-if ((a.* < b.*)) {
+if ((delta > 0.0)) {
                 a.* = (a.* + 360.0);
             }
 },
@@ -364,8 +416,8 @@ pub fn takeLightFreeDark(self: *const CssColorLightDark, allocator: Allocator) *
             const ret = self.light;
             {
                 _ = self.dark.deinit(allocator);
+                _ = allocator.destroy(self.dark);
             }
-            _ = allocator.destroy(self.dark);
             return ret;
     }
 
@@ -373,8 +425,8 @@ pub fn takeDarkFreeLight(self: *const CssColorLightDark, allocator: Allocator) *
             const ret = self.dark;
             {
                 _ = self.light.deinit(allocator);
+                _ = allocator.destroy(self.light);
             }
-            _ = allocator.destroy(self.light);
             return ret;
     }
 
@@ -394,15 +446,15 @@ pub const CssColor = union(enum) {
 pub fn isCompatible(self: CssColor, browsers: css.targets.Browsers) bool {
             return (switch (self) {
 .current_color, .rgba, .float => true,
-.lab => |lab| (switch ((blk: {
-            break :blk lab.*;
+.lab => |lab| (switch ((blk_u_0: {
+            break :blk_u_0 lab.*;
 
 })) {
 .lab, .lch => css.Feature.isCompatible(.lab_colors, browsers),
 .oklab, .oklch => css.Feature.isCompatible(.oklab_colors, browsers),
 }),
-.predefined => |predefined| (switch ((blk: {
-            break :blk predefined.*;
+.predefined => |predefined| (switch ((blk_u_1: {
+            break :blk_u_1 predefined.*;
 
 })) {
 .display_p3 => css.Feature.isCompatible(.p3_colors, browsers),
@@ -420,7 +472,7 @@ _ = try dest.writeStr("currentColor");
 },
 .rgba => |color| {
 if ((color.alpha == 255)) {
-                const hex: u32 = ((cp_shl((if (comptime @typeInfo(@TypeOf(color.red)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.red)) else cp_cast_int(u32, color.red)), 16) | cp_shl((if (comptime @typeInfo(@TypeOf(color.green)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.green)) else cp_cast_int(u32, color.green)), 8)) | (if (comptime @typeInfo(@TypeOf(color.blue)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.blue)) else cp_cast_int(u32, color.blue)));
+                const hex: u32 = ((cp_shl((if (comptime @typeInfo(@TypeOf(color.red)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.red)) else if (comptime @typeInfo(@TypeOf(color.red)) == .pointer and @typeInfo(@TypeOf(color.red)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.red)) else cp_cast_int(u32, color.red)), 16) | cp_shl((if (comptime @typeInfo(@TypeOf(color.green)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.green)) else if (comptime @typeInfo(@TypeOf(color.green)) == .pointer and @typeInfo(@TypeOf(color.green)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.green)) else cp_cast_int(u32, color.green)), 8)) | (if (comptime @typeInfo(@TypeOf(color.blue)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.blue)) else if (comptime @typeInfo(@TypeOf(color.blue)) == .pointer and @typeInfo(@TypeOf(color.blue)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.blue)) else cp_cast_int(u32, color.blue)));
                 if (shortColorName(hex)) |name| {
                     _ = &name;
                     return dest.writeStr(name);
@@ -444,7 +496,7 @@ if ((color.alpha == 255)) {
                         _ = try dest.delim(44, false);
                         var rounded_alpha = (@round((color.alphaF32() * 100.0)) / 100.0);
                         _ = &rounded_alpha;
-                        const clamped = (if (comptime @typeInfo(@TypeOf(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))) == .@"enum") cp_cast_int(u8, @intFromEnum(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))) else cp_cast_int(u8, bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0))));
+                        const clamped = (if (comptime @typeInfo(@TypeOf(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))) == .@"enum") cp_cast_int(u8, @intFromEnum(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))) else if (comptime @typeInfo(@TypeOf(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))) == .pointer and @typeInfo(@TypeOf(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0)))) else cp_cast_int(u8, bun.intFromFloat(u8, @min(@max(@round((rounded_alpha * 255.0)), 0.0), 255.0))));
                         if ((clamped != color.alpha)) {
                             rounded_alpha = (@round((color.alphaF32() * 1000.0)) / 1000.0);
                         }
@@ -453,7 +505,7 @@ if ((color.alpha == 255)) {
                         return;
                     }
                 }
-                const hex: u32 = (((cp_shl((if (comptime @typeInfo(@TypeOf(color.red)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.red)) else cp_cast_int(u32, color.red)), 24) | cp_shl((if (comptime @typeInfo(@TypeOf(color.green)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.green)) else cp_cast_int(u32, color.green)), 16)) | cp_shl((if (comptime @typeInfo(@TypeOf(color.blue)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.blue)) else cp_cast_int(u32, color.blue)), 8)) | (if (comptime @typeInfo(@TypeOf(color.alpha)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.alpha)) else cp_cast_int(u32, color.alpha)));
+                const hex: u32 = (((cp_shl((if (comptime @typeInfo(@TypeOf(color.red)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.red)) else if (comptime @typeInfo(@TypeOf(color.red)) == .pointer and @typeInfo(@TypeOf(color.red)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.red)) else cp_cast_int(u32, color.red)), 24) | cp_shl((if (comptime @typeInfo(@TypeOf(color.green)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.green)) else if (comptime @typeInfo(@TypeOf(color.green)) == .pointer and @typeInfo(@TypeOf(color.green)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.green)) else cp_cast_int(u32, color.green)), 16)) | cp_shl((if (comptime @typeInfo(@TypeOf(color.blue)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.blue)) else if (comptime @typeInfo(@TypeOf(color.blue)) == .pointer and @typeInfo(@TypeOf(color.blue)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.blue)) else cp_cast_int(u32, color.blue)), 8)) | (if (comptime @typeInfo(@TypeOf(color.alpha)) == .@"enum") cp_cast_int(u32, @intFromEnum(color.alpha)) else if (comptime @typeInfo(@TypeOf(color.alpha)) == .pointer and @typeInfo(@TypeOf(color.alpha)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(color.alpha)) else cp_cast_int(u32, color.alpha)));
                 const compact = compactHex(hex);
                 if ((hex == expandHex(compact))) {
                     _ = try dest.writeFmt("#{x:0>4}", .{ compact });
@@ -464,8 +516,8 @@ if ((color.alpha == 255)) {
             return;
 },
 .lab => |_lab| {
-return (switch ((blk: {
-            break :blk _lab.*;
+return (switch ((blk_u_2: {
+            break :blk_u_2 _lab.*;
 
 })) {
 .lab => |lab| writeComponents("lab", lab.l, lab.a, lab.b, lab.alpha, dest),
@@ -478,7 +530,7 @@ return (switch ((blk: {
 return writePredefined(predefined, dest);
 },
 .float => |float| {
-const srgb = SRGB.fromFloatColor(float);
+const srgb = SRGB.fromFloatColor(float).resolveMissing();
             const as_css_color = srgb.intoCssColor(dest.allocator);
             var _guard = CssColorDeinitGuard{ .color = as_css_color, .allocator = dest.allocator };
             _ = &_guard;
@@ -487,7 +539,7 @@ const srgb = SRGB.fromFloatColor(float);
             _ = try as_css_color.toCss(dest);
 },
 .light_dark => |ld| {
-if ((!dest.targets.isCompatible(css.compat.Feature.light_dark))) {
+if (dest.targets.shouldCompileSame(css.compat.Feature.light_dark)) {
                 _ = try dest.writeStr("var(--buncss-light");
                 _ = try dest.delim(44, false);
                 _ = try ld.light.toCss(dest);
@@ -574,19 +626,30 @@ pub fn deinit(self: CssColor, allocator: Allocator) void {
 
 },
 .lab => {
-_ = allocator.destroy(self.lab);
+_ = (blk_u_3: {
+            break :blk_u_3 allocator.destroy(self.lab);
+
+});
 },
 .predefined => {
-_ = allocator.destroy(self.predefined);
+_ = (blk_u_4: {
+            break :blk_u_4 allocator.destroy(self.predefined);
+
+});
 },
 .float => {
-_ = allocator.destroy(self.float);
+_ = (blk_u_5: {
+            break :blk_u_5 allocator.destroy(self.float);
+
+});
 },
 .light_dark => {
-_ = self.light_dark.light.deinit(allocator);
-            _ = self.light_dark.dark.deinit(allocator);
-            _ = allocator.destroy(self.light_dark.light);
-            _ = allocator.destroy(self.light_dark.dark);
+{
+                _ = self.light_dark.light.deinit(allocator);
+                _ = self.light_dark.dark.deinit(allocator);
+                _ = allocator.destroy(self.light_dark.light);
+                _ = allocator.destroy(self.light_dark.dark);
+            }
 },
 .system => {
 
@@ -598,16 +661,16 @@ pub fn deepClone(self: *const CssColor, allocator: Allocator) CssColor {
             return (switch (self.*) {
 .current_color => .current_color,
 .rgba => |rgba| CssColor{ .rgba = rgba },
-.lab => |lab| CssColor{ .lab = bun.create(allocator, LABColor, (blk: {
-            break :blk lab.*;
+.lab => |lab| CssColor{ .lab = bun.create(allocator, LABColor, (blk_u_6: {
+            break :blk_u_6 lab.*;
 
 })) },
-.predefined => |pre| CssColor{ .predefined = bun.create(allocator, PredefinedColor, (blk: {
-            break :blk pre.*;
+.predefined => |pre| CssColor{ .predefined = bun.create(allocator, PredefinedColor, (blk_u_7: {
+            break :blk_u_7 pre.*;
 
 })) },
-.float => |float| CssColor{ .float = bun.create(allocator, FloatColor, (blk: {
-            break :blk float.*;
+.float => |float| CssColor{ .float = bun.create(allocator, FloatColor, (blk_u_8: {
+            break :blk_u_8 float.*;
 
 })) },
 .light_dark => CssColor{ .light_dark = CssColorLightDark{ .light = bun.create(allocator, CssColor, self.light_dark.light.deepClone(allocator)), .dark = bun.create(allocator, CssColor, self.light_dark.dark.deepClone(allocator)) } },
@@ -622,12 +685,111 @@ else => CssColor{ .light_dark = CssColorLightDark{ .light = bun.create(allocator
 });
     }
 
+pub fn toSpace(self: CssColor, comptime T: type, clip: bool) ?T {
+            if (((T == HSL) or (T == HWB))) {
+                const srgb = ((SRGB.tryFromCssColor(self)) orelse { return null; });
+                if ((!srgb.isNearlyInGamut())) {
+                    if (clip) {
+                        const clipped = srgb.clip();
+                        return clipped.into(ConvertTo.fromType(T));
+                    }
+                    return null;
+                }
+            }
+            return T.tryFromCssColor(self);
+    }
+
+pub fn toInterpolationSpace(self: CssColor, comptime T: type, clip: bool) ?T {
+            var converted = ((self.toSpace(T, clip)) orelse { return null; });
+            _ = &converted;
+            var src_kinds: [3]ChannelKind = undefined;
+            _ = &src_kinds;
+            var src_comps: [4]f32 = undefined;
+            _ = &src_comps;
+            switch (self) {
+.lab => |color| {
+src_kinds = (blk_u_9: {
+            break :blk_u_9 color.channelKinds();
+
+});
+            src_comps = (blk_u_10: {
+            break :blk_u_10 color.components();
+
+});
+},
+.predefined => |color| {
+src_kinds = (blk_u_11: {
+            break :blk_u_11 color.channelKinds();
+
+});
+            src_comps = (blk_u_12: {
+            break :blk_u_12 color.components();
+
+});
+},
+.float => |color| {
+src_kinds = (blk_u_13: {
+            break :blk_u_13 color.channelKinds();
+
+});
+            src_comps = (blk_u_14: {
+            break :blk_u_14 color.components();
+
+});
+},
+else => {
+return converted;
+},
+}
+            const dst_kinds = T.channel_kinds;
+            const fields: []const std.builtin.Type.StructField = @typeInfo(T).@"struct".fields;
+            _ = &fields;
+            {
+                var si: usize = 0;
+                _ = &si;
+                while ((si < 3)) : (si = (si + 1)) {
+                    if (((src_kinds[@as(usize, @intCast(si))] == dst_kinds[0]) and std.math.isNan(src_comps[@as(usize, @intCast(si))]))) {
+                        @field(converted, (if (@typeInfo(@TypeOf(fields[0])) == .@"enum" or @typeInfo(@TypeOf(fields[0])) == .@"union") @tagName(fields[0]) else if (@typeInfo(@TypeOf(fields[0])) == .pointer and @typeInfo(@TypeOf(fields[0])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[0])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[0])).pointer.child) == .@"union")) @tagName(fields[0].*) else fields[0].name)) = std.math.nan(f32);
+                        break;
+                    }
+                }
+            }
+            {
+                var si: usize = 0;
+                _ = &si;
+                while ((si < 3)) : (si = (si + 1)) {
+                    if (((src_kinds[@as(usize, @intCast(si))] == dst_kinds[1]) and std.math.isNan(src_comps[@as(usize, @intCast(si))]))) {
+                        @field(converted, (if (@typeInfo(@TypeOf(fields[1])) == .@"enum" or @typeInfo(@TypeOf(fields[1])) == .@"union") @tagName(fields[1]) else if (@typeInfo(@TypeOf(fields[1])) == .pointer and @typeInfo(@TypeOf(fields[1])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[1])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[1])).pointer.child) == .@"union")) @tagName(fields[1].*) else fields[1].name)) = std.math.nan(f32);
+                        break;
+                    }
+                }
+            }
+            {
+                var si: usize = 0;
+                _ = &si;
+                while ((si < 3)) : (si = (si + 1)) {
+                    if (((src_kinds[@as(usize, @intCast(si))] == dst_kinds[2]) and std.math.isNan(src_comps[@as(usize, @intCast(si))]))) {
+                        @field(converted, (if (@typeInfo(@TypeOf(fields[2])) == .@"enum" or @typeInfo(@TypeOf(fields[2])) == .@"union") @tagName(fields[2]) else if (@typeInfo(@TypeOf(fields[2])) == .pointer and @typeInfo(@TypeOf(fields[2])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[2])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[2])).pointer.child) == .@"union")) @tagName(fields[2].*) else fields[2].name)) = std.math.nan(f32);
+                        break;
+                    }
+                }
+            }
+            if (std.math.isNan(src_comps[3])) {
+                converted.alpha = std.math.nan(f32);
+            }
+            return converted;
+    }
+
 pub fn interpolate(self: *const CssColor, allocator: Allocator, comptime T: type, p1_: f32, other: *const CssColor, p2_: f32, method: HueInterpolationMethod) ?CssColor {
+            return self.interpolateWithClip(allocator, T, p1_, other, p2_, method, false);
+    }
+
+pub fn interpolateWithClip(self: *const CssColor, allocator: Allocator, comptime T: type, p1_: f32, other: *const CssColor, p2_: f32, method: HueInterpolationMethod, clip: bool) ?CssColor {
             var p1 = p1_;
             _ = &p1;
             var p2 = p2_;
             _ = &p2;
-            if (((self.* == .current_color) or (other.* == .current_color))) {
+            if (((((self.* == .current_color) or (self.* == .system)) or (other.* == .current_color)) or (other.* == .system))) {
                 return null;
             }
             if (((self.* == .light_dark) or (other.* == .light_dark))) {
@@ -637,9 +799,9 @@ pub fn interpolate(self: *const CssColor, allocator: Allocator, comptime T: type
                 const ad = this_light_dark.light_dark.dark;
                 const bl = other_light_dark.light_dark.light;
                 const bd = other_light_dark.light_dark.dark;
-                if (al.interpolate(allocator, T, p1, bl, p2, method)) |l_res| {
+                if (al.interpolateWithClip(allocator, T, p1, bl, p2, method, clip)) |l_res| {
                     _ = &l_res;
-                    if (ad.interpolate(allocator, T, p1, bd, p2, method)) |d_res| {
+                    if (ad.interpolateWithClip(allocator, T, p1, bd, p2, method, clip)) |d_res| {
                         _ = &d_res;
                         return CssColor{ .light_dark = CssColorLightDark{ .light = bun.create(allocator, CssColor, l_res), .dark = bun.create(allocator, CssColor, d_res) } };
                     } else {
@@ -649,21 +811,9 @@ pub fn interpolate(self: *const CssColor, allocator: Allocator, comptime T: type
                     return null;
                 }
             }
-            const converted_first = (switch (checkColorConverted(T, self)) {
-.result => |v| v,
-.err => {
-return null;
-},
-});
-            const converted_second = (switch (checkColorConverted(T, other)) {
-.result => |v| v,
-.err => {
-return null;
-},
-});
             var first_color: T = undefined;
             _ = &first_color;
-            if (T.tryFromCssColor(self)) |c| {
+            if (self.toInterpolationSpace(T, clip)) |c| {
                 _ = &c;
                 first_color = c;
             } else {
@@ -671,34 +821,22 @@ return null;
             }
             var second_color: T = undefined;
             _ = &second_color;
-            if (T.tryFromCssColor(other)) |c| {
+            if (other.toInterpolationSpace(T, clip)) |c| {
                 _ = &c;
                 second_color = c;
             } else {
                 return null;
             }
-            if ((converted_first and (!first_color.inGamut()))) {
-                first_color = mapGamut(T, first_color);
-            }
-            if ((converted_second and (!second_color.inGamut()))) {
-                second_color = mapGamut(T, second_color);
-            }
-            if (converted_first) {
-                _ = first_color.adjustPowerlessComponents();
-            }
-            if (converted_second) {
-                _ = second_color.adjustPowerlessComponents();
-            }
-            _ = first_color.fillMissingComponents((blk: {
-            break :blk (&second_color);
+            _ = first_color.fillMissingComponents((blk_u_15: {
+            break :blk_u_15 (&second_color);
 
 }));
-            _ = second_color.fillMissingComponents((blk: {
-            break :blk (&first_color);
+            _ = second_color.fillMissingComponents((blk_u_16: {
+            break :blk_u_16 (&first_color);
 
 }));
-            _ = first_color.adjustHue((blk: {
-            break :blk (&second_color);
+            _ = first_color.adjustHue((blk_u_17: {
+            break :blk_u_17 (&second_color);
 
 }), method);
             _ = first_color.premultiply();
@@ -712,8 +850,8 @@ return null;
                     alpha_multiplier = 1.0;
                 }
             }
-            var result_color = first_color.interpolate(p1, (blk: {
-            break :blk (&second_color);
+            var result_color = first_color.interpolate(p1, (blk_u_18: {
+            break :blk_u_18 (&second_color);
 
 }), p2);
             _ = &result_color;
@@ -726,7 +864,7 @@ pub fn lightDarkOwned(allocator: Allocator, light: CssColor, dark: CssColor) Css
     }
 
 pub fn getFallback(self: *const CssColor, allocator: Allocator, kind: ColorFallbackKind) CssColor {
-            if ((self.* == .rgba)) {
+            if (((self.* == .rgba) or (self.* == .float))) {
                 return self.deepClone(allocator);
             }
             const kind_bits = kind.asBits();
@@ -771,8 +909,8 @@ pub fn getPossibleFallbacks(self: CssColor, targets: css.targets.Targets) ColorF
 return ColorFallbackKind{  };
 },
 .lab => |lab| brk: {
-            const lv = (blk: {
-            break :blk lab.*;
+            const lv = (blk_u_19: {
+            break :blk_u_19 lab.*;
 
 });
             if ((((lv == .lab) or (lv == .lch)) and targets.shouldCompileSame(.lab_colors))) {
@@ -784,11 +922,14 @@ return ColorFallbackKind{  };
             return ColorFallbackKind{  };
 },
 .predefined => |predefined| brk: {
-            if ((((blk: {
-            break :blk predefined.*;
+            if (((blk_u_20: {
+            break :blk_u_20 predefined.*;
 
-}) == .display_p3) and targets.shouldCompileSame(.p3_colors))) {
-                break :brk ColorFallbackKind.andBelow(.{ .p3 = true });
+}) == .display_p3)) {
+                if (targets.shouldCompileSame(.p3_colors)) {
+                    break :brk ColorFallbackKind.andBelow(.{ .p3 = true });
+                }
+                return ColorFallbackKind{  };
             }
             if (targets.shouldCompileSame(.color_function)) {
                 break :brk ColorFallbackKind.andBelow(.{ .lab = true });
@@ -837,35 +978,26 @@ pub fn eql(self: CssColor, other: *const This) bool {
             return (switch (self) {
 .current_color => true,
 .rgba => std.meta.eql(self.rgba, other.rgba),
-.lab => std.meta.eql((blk: {
-            break :blk self.lab.*;
+.lab => (blk_u_21: {
+            break :blk_u_21 self.lab.eql(other.lab);
 
-}), (blk: {
-            break :blk other.lab.*;
+}),
+.predefined => (blk_u_22: {
+            break :blk_u_22 self.predefined.eql(other.predefined);
 
-})),
-.predefined => std.meta.eql((blk: {
-            break :blk self.predefined.*;
+}),
+.float => (blk_u_23: {
+            break :blk_u_23 self.float.eql(other.float);
 
-}), (blk: {
-            break :blk other.predefined.*;
-
-})),
-.float => std.meta.eql((blk: {
-            break :blk self.float.*;
-
-}), (blk: {
-            break :blk other.float.*;
-
-})),
+}),
 .light_dark => (self.light_dark.light.eql(other.light_dark.light) and self.light_dark.dark.eql(other.light_dark.dark)),
 .system => (self.system == other.system),
 });
     }
 
 pub fn hash(self: CssColor, hasher: *std.hash.Wyhash) void {
-            return css.implementHash(@This(), (blk: {
-            break :blk (&self);
+            return css.implementHash(@This(), (blk_u_24: {
+            break :blk_u_24 (&self);
 
 }), hasher);
     }
@@ -1015,19 +1147,19 @@ pub fn transparent() RGBA {
     }
 
 pub fn redF32(self: RGBA) f32 {
-            return (@as(f32, @floatFromInt(self.red)) / 255.0);
+            return (cp_cast_float(f32, self.red) / 255.0);
     }
 
 pub fn greenF32(self: RGBA) f32 {
-            return (@as(f32, @floatFromInt(self.green)) / 255.0);
+            return (cp_cast_float(f32, self.green) / 255.0);
     }
 
 pub fn blueF32(self: RGBA) f32 {
-            return (@as(f32, @floatFromInt(self.blue)) / 255.0);
+            return (cp_cast_float(f32, self.blue) / 255.0);
     }
 
 pub fn alphaF32(self: RGBA) f32 {
-            return (@as(f32, @floatFromInt(self.alpha)) / 255.0);
+            return (cp_cast_float(f32, self.alpha) / 255.0);
     }
 
 pub fn intoSRGB(rgb: *const RGBA) SRGB {
@@ -1065,10 +1197,38 @@ pub fn newOKLCH(l: f32, a: f32, b: f32, alpha: f32) LABColor {
     }
 
 pub fn hash(self: LABColor, hasher: *std.hash.Wyhash) void {
-            return css.implementHash(@This(), (blk: {
-            break :blk (&self);
+            return css.implementHash(@This(), (blk_u_25: {
+            break :blk_u_25 (&self);
 
 }), hasher);
+    }
+
+pub fn channelKinds(self: LABColor) [3]ChannelKind {
+            return (switch (self) {
+.lab => LAB.channel_kinds,
+.lch => LCH.channel_kinds,
+.oklab => OKLAB.channel_kinds,
+.oklch => OKLCH.channel_kinds,
+});
+    }
+
+pub fn components(self: LABColor) [4]f32 {
+            const t = (switch (self) {
+.lab => |v| v.components(),
+.lch => |v| v.components(),
+.oklab => |v| v.components(),
+.oklch => |v| v.components(),
+});
+            return .{ t[0], t[1], t[2], t[3] };
+    }
+
+pub fn eql(self: LABColor, other: *const LABColor) bool {
+            if ((@intFromEnum(self) != @intFromEnum(other.*))) {
+                return false;
+            }
+            const a = self.components();
+            const b = other.components();
+            return (((channelEq(a[0], b[0]) and channelEq(a[1], b[1])) and channelEq(a[2], b[2])) and channelEq(a[3], b[3]));
     }
 };
 
@@ -1083,10 +1243,46 @@ pub const PredefinedColor = union(enum) {
     xyz_d65: XYZd65,
 
 pub fn hash(self: PredefinedColor, hasher: *std.hash.Wyhash) void {
-            return css.implementHash(@This(), (blk: {
-            break :blk (&self);
+            return css.implementHash(@This(), (blk_u_26: {
+            break :blk_u_26 (&self);
 
 }), hasher);
+    }
+
+pub fn channelKinds(self: PredefinedColor) [3]ChannelKind {
+            return (switch (self) {
+.srgb => SRGB.channel_kinds,
+.srgb_linear => SRGBLinear.channel_kinds,
+.display_p3 => P3.channel_kinds,
+.a98 => A98.channel_kinds,
+.prophoto => ProPhoto.channel_kinds,
+.rec2020 => Rec2020.channel_kinds,
+.xyz_d50 => XYZd50.channel_kinds,
+.xyz_d65 => XYZd65.channel_kinds,
+});
+    }
+
+pub fn components(self: PredefinedColor) [4]f32 {
+            const t = (switch (self) {
+.srgb => |v| v.components(),
+.srgb_linear => |v| v.components(),
+.display_p3 => |v| v.components(),
+.a98 => |v| v.components(),
+.prophoto => |v| v.components(),
+.rec2020 => |v| v.components(),
+.xyz_d50 => |v| v.components(),
+.xyz_d65 => |v| v.components(),
+});
+            return .{ t[0], t[1], t[2], t[3] };
+    }
+
+pub fn eql(self: PredefinedColor, other: *const PredefinedColor) bool {
+            if ((@intFromEnum(self) != @intFromEnum(other.*))) {
+                return false;
+            }
+            const a = self.components();
+            const b = other.components();
+            return (((channelEq(a[0], b[0]) and channelEq(a[1], b[1])) and channelEq(a[2], b[2])) and channelEq(a[3], b[3]));
     }
 };
 
@@ -1096,10 +1292,36 @@ pub const FloatColor = union(enum) {
     hwb: HWB,
 
 pub fn hash(self: FloatColor, hasher: *std.hash.Wyhash) void {
-            return css.implementHash(@This(), (blk: {
-            break :blk (&self);
+            return css.implementHash(@This(), (blk_u_27: {
+            break :blk_u_27 (&self);
 
 }), hasher);
+    }
+
+pub fn channelKinds(self: FloatColor) [3]ChannelKind {
+            return (switch (self) {
+.rgb => SRGB.channel_kinds,
+.hsl => HSL.channel_kinds,
+.hwb => HWB.channel_kinds,
+});
+    }
+
+pub fn components(self: FloatColor) [4]f32 {
+            const t = (switch (self) {
+.rgb => |v| v.components(),
+.hsl => |v| v.components(),
+.hwb => |v| v.components(),
+});
+            return .{ t[0], t[1], t[2], t[3] };
+    }
+
+pub fn eql(self: FloatColor, other: *const FloatColor) bool {
+            if ((@intFromEnum(self) != @intFromEnum(other.*))) {
+                return false;
+            }
+            const a = self.components();
+            const b = other.components();
+            return (((channelEq(a[0], b[0]) and channelEq(a[1], b[1])) and channelEq(a[2], b[2])) and channelEq(a[3], b[3]));
     }
 };
 
@@ -1148,6 +1370,7 @@ pub fn adjustHue(self: *LAB, _: *@This(), _: HueInterpolationMethod) void {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .LAB).into;
     pub const ChannelTypeMap = .{ .l = ChannelType{ .percentage = true }, .a = ChannelType{ .number = true }, .b = ChannelType{ .number = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .opponent_a, .opponent_b };
 };
 
 pub const SRGB = struct {
@@ -1168,6 +1391,10 @@ pub fn intoCssColor(self: *const SRGB, allocator: Allocator) CssColor {
             return ImplementIntoCssColor(SRGB, .SRGB)(self, allocator);
     }
 
+pub fn isNearlyInGamut(self: SRGB) bool {
+            return ((isNearlyUnit(self.r) and isNearlyUnit(self.g)) and isNearlyUnit(self.b));
+    }
+
 pub fn adjustPowerlessComponents(self: *SRGB) void {
         _ = self;
     }
@@ -1184,6 +1411,7 @@ pub fn intoRGBA(_rgb: *const SRGB) RGBA {
     pub const components = colorspace_impl.components;
     pub const channels = colorspace_impl.channels;
     pub const types = colorspace_impl.types;
+    pub const hasMissing = colorspace_impl.hasMissing;
     pub const resolveMissing = colorspace_impl.resolveMissing;
     pub const resolve = colorspace_impl.resolve;
     const conversions_impl = ColorspaceConversions(@This());
@@ -1200,6 +1428,7 @@ pub fn intoRGBA(_rgb: *const SRGB) RGBA {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .SRGB).into;
     pub const ChannelTypeMap = .{ .r = ChannelType{ .percentage = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const HSL = struct {
@@ -1239,6 +1468,7 @@ pub fn adjustHue(self: *HSL, other: *HSL, method: HueInterpolationMethod) void {
     pub const components = colorspace_impl.components;
     pub const channels = colorspace_impl.channels;
     pub const types = colorspace_impl.types;
+    pub const hasMissing = colorspace_impl.hasMissing;
     pub const resolveMissing = colorspace_impl.resolveMissing;
     pub const resolve = colorspace_impl.resolve;
     const conversions_impl = ColorspaceConversions(@This());
@@ -1255,6 +1485,7 @@ pub fn adjustHue(self: *HSL, other: *HSL, method: HueInterpolationMethod) void {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .HSL).into;
     pub const ChannelTypeMap = .{ .h = ChannelType{ .angle = true }, .s = ChannelType{ .percentage = true }, .l = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .hue, .colorfulness, .lightness };
 };
 
 pub const HWB = struct {
@@ -1290,6 +1521,7 @@ pub fn adjustHue(self: *HWB, other: *HWB, method: HueInterpolationMethod) void {
     pub const components = colorspace_impl.components;
     pub const channels = colorspace_impl.channels;
     pub const types = colorspace_impl.types;
+    pub const hasMissing = colorspace_impl.hasMissing;
     pub const resolveMissing = colorspace_impl.resolveMissing;
     pub const resolve = colorspace_impl.resolve;
     const conversions_impl = ColorspaceConversions(@This());
@@ -1306,6 +1538,7 @@ pub fn adjustHue(self: *HWB, other: *HWB, method: HueInterpolationMethod) void {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .HWB).into;
     pub const ChannelTypeMap = .{ .h = ChannelType{ .angle = true }, .w = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .hue, .whiteness, .blackness };
 };
 
 pub const SRGBLinear = struct {
@@ -1352,7 +1585,8 @@ pub fn adjustHue(self: *SRGBLinear, _: *@This(), _: HueInterpolationMethod) void
     pub const fillMissingComponents = interpolate_impl.fillMissingComponents;
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .SRGBLinear).into;
-    pub const ChannelTypeMap = .{ .r = ChannelType{ .angle = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const ChannelTypeMap = .{ .r = ChannelType{ .percentage = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const P3 = struct {
@@ -1381,6 +1615,7 @@ pub fn intoCssColor(self: *const P3, allocator: Allocator) CssColor {
     pub const inGamut = gamut_impl.inGamut;
     pub const into = ColorIntoMixin(@This(), .P3).into;
     pub const ChannelTypeMap = .{ .r = ChannelType{ .percentage = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const A98 = struct {
@@ -1409,6 +1644,7 @@ pub fn intoCssColor(self: *const A98, allocator: Allocator) CssColor {
     pub const inGamut = gamut_impl.inGamut;
     pub const into = ColorIntoMixin(@This(), .A98).into;
     pub const ChannelTypeMap = .{ .r = ChannelType{ .percentage = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const ProPhoto = struct {
@@ -1437,6 +1673,7 @@ pub fn intoCssColor(self: *const ProPhoto, allocator: Allocator) CssColor {
     pub const inGamut = gamut_impl.inGamut;
     pub const into = ColorIntoMixin(@This(), .ProPhoto).into;
     pub const ChannelTypeMap = .{ .r = ChannelType{ .percentage = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const Rec2020 = struct {
@@ -1465,6 +1702,7 @@ pub fn intoCssColor(self: *const Rec2020, allocator: Allocator) CssColor {
     pub const inGamut = gamut_impl.inGamut;
     pub const into = ColorIntoMixin(@This(), .Rec2020).into;
     pub const ChannelTypeMap = .{ .r = ChannelType{ .percentage = true }, .g = ChannelType{ .percentage = true }, .b = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const XYZd50 = struct {
@@ -1475,6 +1713,14 @@ pub const XYZd50 = struct {
 
 pub fn intoCssColor(self: *const XYZd50, allocator: Allocator) CssColor {
             return ImplementIntoCssColor(XYZd50, .XYZd50)(self, allocator);
+    }
+
+pub fn adjustPowerlessComponents(self: *XYZd50) void {
+        _ = self;
+    }
+
+pub fn adjustHue(self: *XYZd50, _: *@This(), _: HueInterpolationMethod) void {
+        _ = self;
     }
     const colorspace_impl = DefineColorspace(@This(), ChannelTypeMap);
     pub const components = colorspace_impl.components;
@@ -1499,6 +1745,7 @@ pub fn intoCssColor(self: *const XYZd50, allocator: Allocator) CssColor {
     pub const unpremultiply = recangular_impl.unpremultiply;
     pub const into = ColorIntoMixin(@This(), .XYZd50).into;
     pub const ChannelTypeMap = .{ .x = ChannelType{ .percentage = true }, .y = ChannelType{ .percentage = true }, .z = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const XYZd65 = struct {
@@ -1546,6 +1793,7 @@ pub fn adjustHue(self: *XYZd65, _: *@This(), _: HueInterpolationMethod) void {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .XYZd65).into;
     pub const ChannelTypeMap = .{ .x = ChannelType{ .percentage = true }, .y = ChannelType{ .percentage = true }, .z = ChannelType{ .percentage = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 };
 
 pub const LCH = struct {
@@ -1563,11 +1811,11 @@ pub fn adjustHue(self: *LCH, other: *LCH, method: HueInterpolationMethod) void {
     }
 
 pub fn premultiply(self: *LCH) void {
-            _ = RecangularPremultiply(LCH, "l", "c", "h").premultiply(self);
+            _ = PolarPremultiply(LCH, "l", "c").premultiply(self);
     }
 
 pub fn unpremultiply(self: *LCH, a: f32) void {
-            _ = RecangularPremultiply(LCH, "l", "c", "h").unpremultiply(self, a);
+            _ = PolarPremultiply(LCH, "l", "c").unpremultiply(self, a);
     }
 
 pub fn intoCssColor(self: *const LCH, allocator: Allocator) CssColor {
@@ -1593,6 +1841,7 @@ pub fn intoCssColor(self: *const LCH, allocator: Allocator) CssColor {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .LCH).into;
     pub const ChannelTypeMap = .{ .l = ChannelType{ .percentage = true }, .c = ChannelType{ .number = true }, .h = ChannelType{ .angle = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .colorfulness, .hue };
 };
 
 pub const OKLAB = struct {
@@ -1640,6 +1889,7 @@ pub fn adjustHue(self: *OKLAB, _: *@This(), _: HueInterpolationMethod) void {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .OKLAB).into;
     pub const ChannelTypeMap = .{ .l = ChannelType{ .percentage = true }, .a = ChannelType{ .number = true }, .b = ChannelType{ .number = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .opponent_a, .opponent_b };
 };
 
 pub const OKLCH = struct {
@@ -1657,11 +1907,11 @@ pub fn adjustHue(self: *OKLCH, other: *OKLCH, method: HueInterpolationMethod) vo
     }
 
 pub fn premultiply(self: *OKLCH) void {
-            _ = RecangularPremultiply(OKLCH, "l", "c", "h").premultiply(self);
+            _ = PolarPremultiply(OKLCH, "l", "c").premultiply(self);
     }
 
 pub fn unpremultiply(self: *OKLCH, a: f32) void {
-            _ = RecangularPremultiply(OKLCH, "l", "c", "h").unpremultiply(self, a);
+            _ = PolarPremultiply(OKLCH, "l", "c").unpremultiply(self, a);
     }
 
 pub fn intoCssColor(self: *const OKLCH, allocator: Allocator) CssColor {
@@ -1687,6 +1937,7 @@ pub fn intoCssColor(self: *const OKLCH, allocator: Allocator) CssColor {
     pub const interpolate = interpolate_impl.interpolate;
     pub const into = ColorIntoMixin(@This(), .OKLCH).into;
     pub const ChannelTypeMap = .{ .l = ChannelType{ .percentage = true }, .c = ChannelType{ .number = true }, .h = ChannelType{ .angle = true } };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .colorfulness, .hue };
 };
 
 pub const ComponentParser = struct {
@@ -1714,8 +1965,8 @@ return .{ .err = e };
 pub fn parseFrom(self: *ComponentParser, from_val: CssColor, input: *css.Parser, comptime T: type, comptime C: type, comptime func: anytype, args_: anytype) Result(C) {
             if ((from_val == .light_dark)) {
                 const state = input.state();
-                const light = (switch (self.parseFrom((blk: {
-                break :blk from_val.light_dark.light.*;
+                const light = (switch (self.parseFrom((blk_u_28: {
+                break :blk_u_28 from_val.light_dark.light.*;
 
 }), input, T, C, func, args_)) {
 .result => |vv| vv,
@@ -1724,8 +1975,8 @@ return .{ .err = e };
 },
 });
                 _ = input.reset((&state));
-                const dark = (switch (self.parseFrom((blk: {
-                break :blk from_val.light_dark.dark.*;
+                const dark = (switch (self.parseFrom((blk_u_29: {
+                break :blk_u_29 from_val.light_dark.dark.*;
 
 }), input, T, C, func, args_)) {
 .result => |vv| vv,
@@ -1735,14 +1986,25 @@ return .{ .err = e };
 });
                 return .{ .result = C.lightDarkOwned(input.allocator(), light, dark) };
             }
-            const opt_from = T.tryFromCssColor((&from_val));
+            const opt_from = from_val.toSpace(T, shouldClipColors(input));
             if ((opt_from == null)) {
                 return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
             }
-            const new_from = opt_from.?.resolve();
+            const new_from = opt_from.?.resolveMissing();
             self.@"from" = RelativeComponentParser.new((&new_from));
             const args = bun.@"meta".ConcatArgs2(func, input, self, args_);
             return @call(.auto, func, args);
+    }
+
+pub fn clampUnit(self: ComponentParser, input: *const css.Parser, value: f32) Result(f32) {
+            if ((((self.@"from" != null) and (!shouldClipColors(input))) and (!isNearlyUnit(value)))) {
+                return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
+            }
+            return .{ .result = bun.clamp(value, 0.0, 1.0) };
+    }
+
+pub fn parseNone(self: ComponentParser, input: *css.Parser) bool {
+            return (self.allow_none and input.tryParse(css.Parser.expectIdentMatching, .{ "none" }).isOk());
     }
 
 pub fn parseNumberOrPercentage(self: ComponentParser, input: *css.Parser) Result(NumberOrPercentage) {
@@ -1754,17 +2016,13 @@ pub fn parseNumberOrPercentage(self: ComponentParser, input: *css.Parser) Result
             }
             if (input.tryParse(CSSNumberFns.parse, .{}).asValue()) |value| {
                 _ = &value;
-                return .{ .result = NumberOrPercentage{ .number = .{ .value = value } } };
+                return .{ .result = NumberOrPercentage{ .number = .{ .value = nanAsZero(value) } } };
             } else {
                 if (input.tryParse(Percentage.parse, .{}).asValue()) |value| {
                     _ = &value;
-                    return .{ .result = NumberOrPercentage{ .percentage = .{ .unit_value = value.v } } };
+                    return .{ .result = NumberOrPercentage{ .percentage = .{ .unit_value = nanAsZero(value.v) } } };
                 } else {
-                    if (self.allow_none) {
-                        if (input.expectIdentMatching("none").asErr()) |e| {
-                            _ = &e;
-                            return .{ .err = e };
-                        }
+                    if (self.parseNone(input)) {
                         return .{ .result = NumberOrPercentage{ .number = .{ .value = std.math.nan(f32) } } };
                     } else {
                         return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
@@ -1788,35 +2046,17 @@ pub fn parseAngleOrNumber(self: ComponentParser, input: *css.Parser) Result(css.
                     _ = &value;
                     return .{ .result = .{ .number = .{ .value = value } } };
                 } else {
-                    if (self.allow_none) {
-                        if (input.expectIdentMatching("none").asErr()) |e| {
-                            _ = &e;
-                            return .{ .err = e };
-                        }
-                        return .{ .result = .{ .number = .{ .value = std.math.nan(f32) } } };
-                    } else {
-                        return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
-                    }
+                    return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
                 }
             }
     }
 
 pub fn parsePercentage(self: ComponentParser, input: *css.Parser) Result(f32) {
-            if ((self.@"from" != null)) {
-                if (input.tryParse(RelativeComponentParser.parsePercentage, .{ (&self.@"from".?) }).asValue()) |res| {
-                    _ = &res;
-                    return .{ .result = res };
-                }
-            }
             if (input.tryParse(Percentage.parse, .{}).asValue()) |val| {
                 _ = &val;
-                return .{ .result = val.v };
+                return .{ .result = nanAsZero(val.v) };
             } else {
-                if (self.allow_none) {
-                    if (input.expectIdentMatching("none").asErr()) |e| {
-                        _ = &e;
-                        return .{ .err = e };
-                    }
+                if (self.parseNone(input)) {
                     return .{ .result = std.math.nan(f32) };
                 } else {
                     return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
@@ -1825,21 +2065,11 @@ pub fn parsePercentage(self: ComponentParser, input: *css.Parser) Result(f32) {
     }
 
 pub fn parseNumber(self: ComponentParser, input: *css.Parser) Result(f32) {
-            if ((self.@"from" != null)) {
-                if (input.tryParse(RelativeComponentParser.parseNumber, .{ (&self.@"from".?) }).asValue()) |res| {
-                    _ = &res;
-                    return .{ .result = res };
-                }
-            }
             if (input.tryParse(CSSNumberFns.parse, .{}).asValue()) |val| {
                 _ = &val;
-                return .{ .result = val };
+                return .{ .result = nanAsZero(val) };
             } else {
-                if (self.allow_none) {
-                    if (input.expectIdentMatching("none").asErr()) |e| {
-                        _ = &e;
-                        return .{ .err = e };
-                    }
+                if (self.parseNone(input)) {
                     return .{ .result = std.math.nan(f32) };
                 } else {
                     return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
@@ -1861,16 +2091,24 @@ pub const NumberOrPercentage = union(enum) {
     percentage: NumberOrPercentagePercentage,
 
 pub fn unitValue(self: NumberOrPercentage) f32 {
+            return self.unitValueWithBasis(1.0);
+    }
+
+pub fn unitValueWithBasis(self: NumberOrPercentage, basis: f32) f32 {
             return (switch (self) {
-.number => |v| (if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value),
+.number => |v| ((if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value) / basis),
 .percentage => |v| v.unit_value,
 });
     }
 
 pub fn value(self: NumberOrPercentage, percentage_basis: f32) f32 {
+            return self.numberWithBasis(percentage_basis);
+    }
+
+pub fn numberWithBasis(self: NumberOrPercentage, basis: f32) f32 {
             return (switch (self) {
 .number => |v| (if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value),
-.percentage => |v| (v.unit_value * percentage_basis),
+.percentage => |v| (v.unit_value * basis),
 });
     }
 };
@@ -1890,9 +2128,9 @@ pub fn tryParseFn(i: *css.Parser, t: *RelAngleClosure) Result(Angle) {
     }
 
 pub fn calcParseIdentFn(t: *RelAngleClosure, ident: []const u8) ?Calc(Angle) {
-            if (t.parser.getIdent(ident, ChannelType{ .angle = true, .number = true })) |value| {
-                _ = &value;
-                t.angle = .{ .deg = value };
+            if (t.parser.getIdentWithScale(ident, ChannelType{ .angle = true, .number = true })) |pair| {
+                _ = &pair;
+                t.angle = .{ .deg = pair[0] };
                 const CalcAngle = Calc(Angle);
                 return CalcAngle{ .value = (&t.angle) };
             } else {
@@ -1916,9 +2154,9 @@ pub fn parsefn(i: *css.Parser, c: *RelNumOrPercClosure) Result(Percentage) {
     }
 
 pub fn calcparseident(c: *RelNumOrPercClosure, ident: []const u8) ?Calc(Percentage) {
-            if (c.parser.getIdent(ident, ChannelType{ .percentage = true, .number = true })) |v| {
-                _ = &v;
-                c.percentage = .{ .v = v };
+            if (c.parser.getIdentWithScale(ident, ChannelType{ .percentage = true })) |pair| {
+                _ = &pair;
+                c.percentage = .{ .v = pair[0] };
                 return .{ .value = (&c.percentage) };
             } else {
                 return null;
@@ -1936,7 +2174,7 @@ pub const RelCalcClosure = struct {
     allowed_types: ChannelType,
 
 pub fn parseIdentFn(c: *RelCalcClosure, ident: []const u8) ?Calc(f32) {
-            if (c.p.getIdent(ident, c.allowed_types)) |v| {
+            if (c.p.getNumber(ident, c.allowed_types)) |v| {
                 _ = &v;
                 return .{ .number = v };
             } else {
@@ -1953,10 +2191,11 @@ pub const RelativeComponentParser = struct {
     names: struct { []const u8, []const u8, []const u8 },
     components: [4]f32,
     types: struct { ChannelType, ChannelType, ChannelType },
+    scale: [3]f32,
 
 pub fn new(color: anytype) RelativeComponentParser {
             const c = color.components();
-            return RelativeComponentParser{ .names = color.channels(), .components = .{ c[0], c[1], c[2], c[3] }, .types = color.types() };
+            return RelativeComponentParser{ .names = color.channels(), .components = [4]f32{ c[0], c[1], c[2], c[3] }, .types = color.types(), .scale = [3]f32{ 1.0, 1.0, 1.0 } };
     }
 
 pub fn parseAngleOrNumber(input: *css.Parser, parser: *const RelativeComponentParser) Result(css.color.AngleOrNumber) {
@@ -1980,18 +2219,18 @@ pub fn parseAngleOrNumber(input: *css.Parser, parser: *const RelativeComponentPa
 pub fn parseNumberOrPercentage(input: *css.Parser, parser: *const RelativeComponentParser) Result(NumberOrPercentage) {
             if (input.tryParse(RelativeComponentParser.parseIdent, .{ parser, ChannelType{ .percentage = true, .number = true } }).asValue()) |value| {
                 _ = &value;
-                return .{ .result = NumberOrPercentage{ .percentage = .{ .unit_value = value } } };
+                return .{ .result = NumberOrPercentage{ .number = .{ .value = value } } };
             }
             if (input.tryParse(RelativeComponentParser.parseCalc, .{ parser, ChannelType{ .percentage = true, .number = true } }).asValue()) |value| {
                 _ = &value;
-                return .{ .result = NumberOrPercentage{ .percentage = .{ .unit_value = value } } };
+                return .{ .result = NumberOrPercentage{ .number = .{ .value = nanAsZero(value) } } };
             }
             {
                 var closure = RelNumOrPercClosure{ .parser = parser };
                 _ = &closure;
                 if (input.tryParse(RelNumOrPercClosure.parsefn, .{ (&closure) }).asValue()) |value| {
                     _ = &value;
-                    return .{ .result = NumberOrPercentage{ .percentage = .{ .unit_value = value.v } } };
+                    return .{ .result = NumberOrPercentage{ .percentage = .{ .unit_value = nanAsZero(value.v) } } };
                 }
             }
             return .{ .err = input.newErrorForNextToken() };
@@ -2055,7 +2294,7 @@ pub fn parseIdent(input: *css.Parser, parser: *const RelativeComponentParser, al
 return .{ .err = e };
 },
 });
-            if (parser.getIdent(ident_str, allowed_types)) |v| {
+            if (parser.getNumber(ident_str, allowed_types)) |v| {
                 _ = &v;
                 return .{ .result = v };
             } else {
@@ -2078,18 +2317,34 @@ pub fn parseCalc(input: *css.Parser, parser: *const RelativeComponentParser, all
             return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
     }
 
+pub fn getNumber(self: RelativeComponentParser, ident: []const u8, allowed_types: ChannelType) ?f32 {
+            if (self.getIdentWithScale(ident, allowed_types)) |pair| {
+                _ = &pair;
+                return (pair[0] * pair[1]);
+            }
+            return null;
+    }
+
 pub fn getIdent(self: RelativeComponentParser, ident: []const u8, allowed_types: ChannelType) ?f32 {
+            if (self.getIdentWithScale(ident, allowed_types)) |pair| {
+                _ = &pair;
+                return pair[0];
+            }
+            return null;
+    }
+
+pub fn getIdentWithScale(self: RelativeComponentParser, ident: []const u8, allowed_types: ChannelType) ?[2]f32 {
             if ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, self.names[0]) and bits.intersects(ChannelType, allowed_types, self.types[0]))) {
-                return self.components[0];
+                return .{ self.components[0], self.scale[0] };
             }
             if ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, self.names[1]) and bits.intersects(ChannelType, allowed_types, self.types[1]))) {
-                return self.components[1];
+                return .{ self.components[1], self.scale[1] };
             }
             if ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, self.names[2]) and bits.intersects(ChannelType, allowed_types, self.types[2]))) {
-                return self.components[2];
+                return .{ self.components[2], self.scale[2] };
             }
             if ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "alpha") and allowed_types.percentage)) {
-                return self.components[3];
+                return .{ self.components[3], 1.0 };
             }
             return null;
     }
@@ -2117,8 +2372,8 @@ pub fn highest(self: ColorFallbackKind) ColorFallbackKind {
             if (self.isEmpty()) {
                 return ColorFallbackKind{  };
             }
-            const zeroes: u3 = @intCast(((if (comptime @typeInfo(@TypeOf(7)) == .@"enum") cp_cast_int(u4, @intFromEnum(7)) else cp_cast_int(u4, 7)) - bun.bits.leadingZeros(ColorFallbackKind, self)));
-            return ColorFallbackKind.fromBitsTruncate(cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else cp_cast_int(u8, 1)), zeroes));
+            const zeroes: u3 = @intCast(((if (comptime @typeInfo(@TypeOf(7)) == .@"enum") cp_cast_int(u4, @intFromEnum(7)) else if (comptime @typeInfo(@TypeOf(7)) == .pointer and @typeInfo(@TypeOf(7)).pointer.size != .slice) cp_cast_int(u4, @intFromPtr(7)) else cp_cast_int(u4, 7)) - bun.bits.leadingZeros(ColorFallbackKind, self)));
+            return ColorFallbackKind.fromBitsTruncate(cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(1)) else cp_cast_int(u8, 1)), zeroes));
     }
 
 pub fn difference(left: @This(), right: @This()) ColorFallbackKind {
@@ -2179,7 +2434,7 @@ pub fn intoCssColor(c: *const LAB, allocator: Allocator) CssColor {
 
 pub fn intoLCH(_lab: *const LAB) LCH {
             const lab = _lab.resolveMissing();
-            const _t5 = rectangularToPolar(lab.l, lab.a, lab.b);
+            const _t5 = rectangularToPolar(lab.l, lab.a, lab.b, LCH_POWERLESS_HUE_EPSILON);
             const l = _t5[0];
             const c = _t5[1];
             const h = _t5[2];
@@ -2187,8 +2442,8 @@ pub fn intoLCH(_lab: *const LAB) LCH {
     }
 
 pub fn intoXYZd50(_lab: *const LAB) XYZd50 {
-            const K: f32 = @floatCast((@as(f64, @floatCast(24389.0)) / @as(f64, @floatCast(27.0))));
-            const E: f32 = @floatCast((@as(f64, @floatCast(216.0)) / @as(f64, @floatCast(24389.0))));
+            const K: f32 = @floatCast((cp_cast_float(f64, 24389.0) / cp_cast_float(f64, 27.0)));
+            const E: f32 = @floatCast((cp_cast_float(f64, 216.0) / cp_cast_float(f64, 24389.0)));
             const lab = _lab.resolveMissing();
             const l = (lab.l * 100.0);
             const a = lab.a;
@@ -2198,7 +2453,7 @@ pub fn intoXYZd50(_lab: *const LAB) XYZd50 {
             const f2: f32 = (f1 - (b / 200.0));
             const x = (if ((bun.powf(f0, 3) > E)) bun.powf(f0, 3) else (((116.0 * f0) - 16.0) / K));
             const y = (if ((l > (K * E))) bun.powf(((l + 16.0) / 116.0), 3) else (l / K));
-            const z = (if ((bun.powf(f2, 3) > E)) bun.powf(f2, 3) else (((@as(f32, @floatCast(116.0)) * f2) - 16.0) / K));
+            const z = (if ((bun.powf(f2, 3) > E)) bun.powf(f2, 3) else (((cp_cast_float(f32, 116.0) * f2) - 16.0) / K));
             const final_x = (x * D50[0]);
             const final_y = (y * D50[1]);
             const final_z = (z * D50[2]);
@@ -2208,8 +2463,16 @@ pub fn intoXYZd50(_lab: *const LAB) XYZd50 {
 
 pub const _convert_SRGB = struct {
 
-pub fn intoCssColor(srgb: *const SRGB, _: Allocator) CssColor {
-            return CssColor{ .rgba = srgb.into(.RGBA) };
+pub fn intoCssColor(srgb: *const SRGB, allocator: Allocator) CssColor {
+            if ((!srgb.isNearlyInGamut())) {
+                return CssColor{ .predefined = bun.create(allocator, PredefinedColor, PredefinedColor{ .srgb = srgb.* }) };
+            } else {
+                if (srgb.hasMissing()) {
+                    return CssColor{ .float = bun.create(allocator, FloatColor, FloatColor{ .rgb = srgb.* }) };
+                } else {
+                    return CssColor{ .rgba = srgb.into(.RGBA) };
+                }
+            }
     }
 
 pub fn intoSRGBLinear(rgb: *const SRGB) SRGBLinear {
@@ -2234,10 +2497,11 @@ pub fn intoHSL(_rgb: *const SRGB) HSL {
             _ = &s;
             const l = ((min + max) / 2.0);
             const d = (max - min);
-            if ((d != 0.0)) {
+            const ACHROMATIC_NOISE_FLOOR: f32 = 0.000001;
+            if ((d > ACHROMATIC_NOISE_FLOOR)) {
                 s = (if (((l == 0.0) or (l == 1.0))) 0.0 else ((max - l) / @min(l, (1.0 - l))));
                 if ((max == r)) {
-                    h = (((g - b) / d) + (if ((g < b)) @as(f32, @floatCast(6.0)) else @as(f32, @floatCast(0.0))));
+                    h = (((g - b) / d) + (if ((g < b)) cp_cast_float(f32, 6.0) else cp_cast_float(f32, 0.0)));
                 } else {
                     if ((max == g)) {
                         h = (((b - r) / d) + 2.0);
@@ -2248,6 +2512,10 @@ pub fn intoHSL(_rgb: *const SRGB) HSL {
                     }
                 }
                 h = (h * 60.0);
+            }
+            if ((s <= HSL_POWERLESS_HUE_EPSILON)) {
+                h = std.math.nan(f32);
+                s = 0.0;
             }
             return HSL{ .h = h, .s = s, .l = l, .alpha = rgb.alpha };
     }
@@ -2260,13 +2528,16 @@ pub fn intoHWB(_rgb: *const SRGB) HWB {
             const _b = rgb.b;
             const w = @min(@min(r, g), _b);
             const b = (1.0 - @max(@max(r, g), _b));
-            return HWB{ .h = hsl.h, .w = w, .b = b, .alpha = rgb.alpha };
+            return HWB{ .h = (if (((w + b) >= (1.0 - HWB_POWERLESS_HUE_EPSILON))) std.math.nan(f32) else hsl.h), .w = w, .b = b, .alpha = rgb.alpha };
     }
 };
 
 pub const _convert_HSL = struct {
 
-pub fn intoCssColor(c: *const HSL, _: Allocator) CssColor {
+pub fn intoCssColor(c: *const HSL, allocator: Allocator) CssColor {
+            if (c.hasMissing()) {
+                return CssColor{ .float = bun.create(allocator, FloatColor, FloatColor{ .hsl = c.* }) };
+            }
             return CssColor{ .rgba = c.into(.RGBA) };
     }
 
@@ -2283,7 +2554,10 @@ pub fn intoSRGB(hsl_: *const HSL) SRGB {
 
 pub const _convert_HWB = struct {
 
-pub fn intoCssColor(c: *const HWB, _: Allocator) CssColor {
+pub fn intoCssColor(c: *const HWB, allocator: Allocator) CssColor {
+            if (c.hasMissing()) {
+                return CssColor{ .float = bun.create(allocator, FloatColor, FloatColor{ .hwb = c.* }) };
+            }
             return CssColor{ .rgba = c.into(.RGBA) };
     }
 
@@ -2599,7 +2873,7 @@ pub fn intoOKLAB(labb: *const OKLAB) OKLAB {
 
 pub fn intoOKLCH(labb: *const OKLAB) OKLCH {
             const lab = labb.resolveMissing();
-            const _t26 = rectangularToPolar(lab.l, lab.a, lab.b);
+            const _t26 = rectangularToPolar(lab.l, lab.a, lab.b, OKLCH_POWERLESS_HUE_EPSILON);
             const l = _t26[0];
             const c = _t26[1];
             const h = _t26[2];
@@ -2687,10 +2961,45 @@ const Calc = css.css_values.calc.Calc;
 const Angle = css.css_values.angle.Angle;
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
-const D50: []const f32 = (&.{ @floatCast((@as(f64, @floatCast(0.3457)) / @as(f64, @floatCast(0.3585)))), 1.0, @floatCast((((@as(f64, @floatCast(1.0)) - @as(f64, @floatCast(0.3457))) - @as(f64, @floatCast(0.3585))) / @as(f64, @floatCast(0.3585)))) });
+const LCH_POWERLESS_HUE_EPSILON: f32 = 0.0015;
+const OKLCH_POWERLESS_HUE_EPSILON: f32 = 0.000004;
+const HSL_POWERLESS_HUE_EPSILON: f32 = 0.00001;
+const HWB_POWERLESS_HUE_EPSILON: f32 = 0.00001;
+const D50: [3]f32 = .{ (cp_cast_float(f32, 0.3457) / cp_cast_float(f32, 0.3585)), 1.0, (((cp_cast_float(f32, 1.0) - cp_cast_float(f32, 0.3457)) - cp_cast_float(f32, 0.3585)) / cp_cast_float(f32, 0.3585)) };
 const generated_color_conversions = color_generated.generated_color_conversions;
 const Allocator = std.mem.Allocator;
 const bits = bun.bits;
+
+pub fn shouldClipColors(input: *const css.Parser) bool {
+        if (comptime @hasField(@TypeOf(input.flags), "clip_colors")) {
+            return input.flags.clip_colors;
+        }
+        return false;
+}
+
+pub fn channelEq(a: f32, b: f32) bool {
+        return ((a == b) or (std.math.isNan(a) and std.math.isNan(b)));
+}
+
+pub fn isNearlyUnit(value: f32) bool {
+        const TOLERANCE: f32 = 0.0001;
+        return (std.math.isNan(value) or ((value >= (-TOLERANCE)) and (value <= (1.0 + TOLERANCE))));
+}
+
+pub fn nanAsZero(value: f32) f32 {
+        return (if (std.math.isNan(value)) 0.0 else value);
+}
+
+pub fn constrainHue(hue: *f32) f32 {
+        if (((hue.* >= 0.0) and (hue.* < 360.0))) {
+            return 0.0;
+        }
+        const MAX_ERROR: f32 = 0.001;
+        const err_val = @min(((@max(@abs(hue.*), 360.0) * 2.0) * std.math.floatEps(f32)), MAX_ERROR);
+        const m = @mod(hue.*, 360.0);
+        hue.* = (if ((m >= 360.0)) 0.0 else m);
+        return err_val;
+}
 
 pub fn UnboundedColorGamut(comptime T: type) type {
         return struct {
@@ -2731,8 +3040,8 @@ pub fn checkColorConverted(comptime T: type, color: *const CssColor) css.Result(
         _ = bun.debugAssert(((color.* != .light_dark) and (color.* != .current_color)));
         return (switch (color.*) {
 .rgba => Res{ .result = (T == RGBA) },
-.lab => |lab| Res{ .result = (switch ((blk: {
-        break :blk lab.*;
+.lab => |lab| Res{ .result = (switch ((blk_u_30: {
+        break :blk_u_30 lab.*;
 
 })) {
 .lab => (T == LAB),
@@ -2740,8 +3049,8 @@ pub fn checkColorConverted(comptime T: type, color: *const CssColor) css.Result(
 .oklab => (T == OKLAB),
 .oklch => (T == OKLCH),
 }) },
-.predefined => |pre| Res{ .result = (switch ((blk: {
-        break :blk pre.*;
+.predefined => |pre| Res{ .result = (switch ((blk_u_31: {
+        break :blk_u_31 pre.*;
 
 })) {
 .srgb => (T == SRGB),
@@ -2753,8 +3062,8 @@ pub fn checkColorConverted(comptime T: type, color: *const CssColor) css.Result(
 .xyz_d50 => (T == XYZd50),
 .xyz_d65 => (T == XYZd65),
 }) },
-.float => |f| Res{ .result = (switch ((blk: {
-        break :blk f.*;
+.float => |f| Res{ .result = (switch ((blk_u_32: {
+        break :blk_u_32 f.*;
 
 })) {
 .rgb => (T == SRGB),
@@ -2773,25 +3082,25 @@ pub fn parseColorFunction(location: css.SourceLocation, function: []const u8, in
         if (Map.getASCIIICaseInsensitive(function)) |val| {
             _ = &val;
             return (switch (val) {
-.lab => parseLab(LAB, input, (&parser), (struct {
+.lab => parseLabWithBasis(LAB, input, (&parser), 100.0, 125.0, (struct {
 
 pub fn callback(l: f32, a: f32, b: f32, alpha: f32) LABColor {
             return .{ .lab = .{ .l = l, .a = a, .b = b, .alpha = alpha } };
     }
 }).callback),
-.oklab => parseLab(OKLAB, input, (&parser), (struct {
+.oklab => parseLabWithBasis(OKLAB, input, (&parser), 1.0, 0.4, (struct {
 
 pub fn callback(l: f32, a: f32, b: f32, alpha: f32) LABColor {
             return .{ .oklab = .{ .l = l, .a = a, .b = b, .alpha = alpha } };
     }
 }).callback),
-.lch => parseLch(LCH, input, (&parser), (struct {
+.lch => parseLchWithBasis(LCH, input, (&parser), 100.0, 150.0, (struct {
 
 pub fn callback(l: f32, c: f32, h: f32, alpha: f32) LABColor {
             return .{ .lch = .{ .l = l, .c = c, .h = h, .alpha = alpha } };
     }
 }).callback),
-.oklch => parseLch(OKLCH, input, (&parser), (struct {
+.oklch => parseLchWithBasis(OKLCH, input, (&parser), 1.0, 0.4, (struct {
 
 pub fn callback(l: f32, c: f32, h: f32, alpha: f32) LABColor {
             return .{ .oklch = .{ .l = l, .c = c, .h = h, .alpha = alpha } };
@@ -2802,22 +3111,14 @@ pub fn callback(l: f32, c: f32, h: f32, alpha: f32) LABColor {
 
 pub fn callback(allocator: Allocator, h: f32, s: f32, l: f32, a: f32) CssColor {
             const hsl = HSL{ .h = h, .s = s, .l = l, .alpha = a };
-            if (((((!std.math.isNan(h)) and (!std.math.isNan(s))) and (!std.math.isNan(l))) and (!std.math.isNan(a)))) {
-                return CssColor{ .rgba = hsl.into(.RGBA) };
-            } else {
-                return CssColor{ .float = bun.create(allocator, FloatColor, .{ .hsl = hsl }) };
-            }
+            return hsl.intoCssColor(allocator);
     }
 }).callback),
 .hwb => parseHslHwb(HWB, input, (&parser), false, (struct {
 
 pub fn callback(allocator: Allocator, h: f32, w: f32, b: f32, a: f32) CssColor {
             const hwb = HWB{ .h = h, .w = w, .b = b, .alpha = a };
-            if (((((!std.math.isNan(h)) and (!std.math.isNan(w))) and (!std.math.isNan(b))) and (!std.math.isNan(a)))) {
-                return CssColor{ .rgba = hwb.into(.RGBA) };
-            } else {
-                return CssColor{ .float = bun.create(allocator, FloatColor, .{ .hwb = hwb }) };
-            }
+            return hwb.intoCssColor(allocator);
     }
 }).callback),
 .rgb, .rgba => parseRgb(input, (&parser)),
@@ -2867,14 +3168,26 @@ pub fn getRGBComponent(value: NumberOrPercentage) f32 {
 });
 }
 
+pub fn getRGBComponentChecked(parser: *const ComponentParser, input: *css.Parser, value: NumberOrPercentage) Result(f32) {
+        const unit_value: f32 = (switch (value) {
+.number => |v| (@round((if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value)) / 255.0),
+.percentage => |v| v.unit_value,
+});
+        return parser.clampUnit(input, unit_value);
+}
+
 pub fn parseRGBComponents(input: *css.Parser, parser: *ComponentParser) Result(struct { f32, f32, f32, bool }) {
+        if (parser.@"from") |*@"from"| {
+            _ = &@"from";
+            @"from".scale = .{ 255.0, 255.0, 255.0 };
+        }
         const red = (switch (parser.parseNumberOrPercentage(input)) {
 .err => |e| {
 return .{ .err = e };
 },
 .result => |v| v,
 });
-        const is_legacy_syntax = (((parser.@"from" == null) and (!std.math.isNan(red.unitValue()))) and input.tryParse(css.Parser.expectComma, .{}).isOk());
+        const is_legacy_syntax = (((parser.@"from" == null) and (!std.math.isNan(red.unitValueWithBasis(255.0)))) and input.tryParse(css.Parser.expectComma, .{}).isOk());
         const rgb_tup = (if (is_legacy_syntax) (switch (red) {
 .number => |v| brk: {
         const r = bun.clamp(@round((if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value)), 0.0, 255.0);
@@ -2917,19 +3230,36 @@ return .{ .err = e };
         break :brk .{ r, g, b };
 },
 }) else blk: {
-        const r = getRGBComponent(red);
-        const g = getRGBComponent((switch (parser.parseNumberOrPercentage(input)) {
+        const green = (switch (parser.parseNumberOrPercentage(input)) {
 .err => |e| {
 return .{ .err = e };
 },
 .result => |v| v,
-}));
-        const b = getRGBComponent((switch (parser.parseNumberOrPercentage(input)) {
+});
+        const blue = (switch (parser.parseNumberOrPercentage(input)) {
 .err => |e| {
 return .{ .err = e };
 },
 .result => |v| v,
-}));
+});
+        const r = (switch (getRGBComponentChecked(parser, input, red)) {
+.err => |e| {
+return .{ .err = e };
+},
+.result => |v| v,
+});
+        const g = (switch (getRGBComponentChecked(parser, input, green)) {
+.err => |e| {
+return .{ .err = e };
+},
+.result => |v| v,
+});
+        const b = (switch (getRGBComponentChecked(parser, input, blue)) {
+.err => |e| {
+return .{ .err = e };
+},
+.result => |v| v,
+});
         break :blk .{ r, g, b };
 });
         const r = rgb_tup[0];
@@ -2942,36 +3272,7 @@ return .{ .err = e };
 }
 
 pub fn parseHSLHWBComponents(comptime T: type, input: *css.Parser, parser: *ComponentParser, allows_legacy: bool) Result(struct { f32, f32, f32, bool }) {
-        _ = @sizeOf(T);
-        const h = (switch (parseAngleOrNumber(input, parser)) {
-.result => |v| v,
-.err => |e| {
-return .{ .err = e };
-},
-});
-        const is_legacy_syntax = (((allows_legacy and (parser.@"from" == null)) and (!std.math.isNan(h))) and input.tryParse(css.Parser.expectComma, .{}).isOk());
-        const a = (switch (parser.parsePercentage(input)) {
-.result => |v| bun.clamp(v, 0.0, 1.0),
-.err => |e| {
-return .{ .err = e };
-},
-});
-        if (is_legacy_syntax) {
-            if (input.expectColon().asErr()) |e| {
-                _ = &e;
-                return .{ .err = e };
-            }
-        }
-        const b = (switch (parser.parsePercentage(input)) {
-.result => |v| bun.clamp(v, 0.0, 1.0),
-.err => |e| {
-return .{ .err = e };
-},
-});
-        if ((is_legacy_syntax and (std.math.isNan(a) or std.math.isNan(b)))) {
-            return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
-        }
-        return .{ .result = .{ h, a, b, is_legacy_syntax } };
+        return parseHslHwbComponents(T, input, parser, allows_legacy);
 }
 
 pub fn mapGamut(comptime T: type, color: T) T {
@@ -3024,32 +3325,47 @@ pub fn deltaEok(comptime T: type, _a: T, _b: OKLCH) f32 {
 }
 
 pub fn parseLab(comptime T: type, input: *css.Parser, parser: *ComponentParser, comptime func: *const fn (f32, f32, f32, f32) LABColor) Result(CssColor) {
+        const l_basis: f32 = (if ((T == LAB)) @as(f32, 100.0) else 1.0);
+        const ab_basis: f32 = (if ((T == LAB)) @as(f32, 125.0) else 0.4);
+        return parseLabWithBasis(T, input, parser, l_basis, ab_basis, func);
+}
+
+pub fn parseLabWithBasis(comptime T: type, input: *css.Parser, parser: *ComponentParser, l_basis: f32, ab_basis: f32, comptime func: *const fn (f32, f32, f32, f32) LABColor) Result(CssColor) {
         const Closure = struct {
     parser: *ComponentParser,
+    l_basis: f32,
+    ab_basis: f32,
 
 pub fn parsefn(self: *@This(), i: *css.Parser) Result(CssColor) {
-            return self.parser.parseRelative(i, T, CssColor, @This().innerfn, .{});
+            return self.parser.parseRelative(i, T, CssColor, @This().innerfn, .{ self });
     }
 
-pub fn innerfn(i: *css.Parser, p: *ComponentParser) Result(CssColor) {
-            const l = bun.clamp((switch (p.parsePercentage(i)) {
+pub fn innerfn(i: *css.Parser, p: *ComponentParser, _p_closure: *@This()) Result(CssColor) {
+            if (p.@"from") |*@"from"| {
+                _ = &@"from";
+                @"from".scale[cp_cast_int(usize, 0)] = _p_closure.l_basis;
+            }
+            const l_nop = (switch (p.parseNumberOrPercentage(i)) {
 .result => |v| v,
 .err => |e| {
 return .{ .err = e };
 },
-}), 0.0, std.math.floatMax(f32));
-            const a = (switch (p.parseNumber(i)) {
+});
+            const l = bun.clamp(l_nop.unitValueWithBasis(_p_closure.l_basis), 0.0, std.math.floatMax(f32));
+            const a_nop = (switch (p.parseNumberOrPercentage(i)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
 });
-            const b = (switch (p.parseNumber(i)) {
+            const a = a_nop.numberWithBasis(_p_closure.ab_basis);
+            const b_nop = (switch (p.parseNumberOrPercentage(i)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
 });
+            const b = b_nop.numberWithBasis(_p_closure.ab_basis);
             const alpha = (switch (parseAlpha(i, p)) {
 .result => |vv| vv,
 .err => |e| {
@@ -3061,14 +3377,22 @@ return .{ .err = e };
             return .{ .result = CssColor{ .lab = heap_lab } };
     }
 };
-        var closure = Closure{ .parser = parser };
+        var closure = Closure{ .parser = parser, .l_basis = l_basis, .ab_basis = ab_basis };
         _ = &closure;
         return input.parseNestedBlock(CssColor, (&closure), Closure.parsefn);
 }
 
 pub fn parseLch(comptime T: type, input: *css.Parser, parser: *ComponentParser, comptime func: *const fn (f32, f32, f32, f32) LABColor) Result(CssColor) {
+        const l_basis: f32 = (if ((T == LCH)) @as(f32, 100.0) else 1.0);
+        const c_basis: f32 = (if ((T == LCH)) @as(f32, 150.0) else 0.4);
+        return parseLchWithBasis(T, input, parser, l_basis, c_basis, func);
+}
+
+pub fn parseLchWithBasis(comptime T: type, input: *css.Parser, parser: *ComponentParser, l_basis: f32, c_basis: f32, comptime func: *const fn (f32, f32, f32, f32) LABColor) Result(CssColor) {
         const Closure = struct {
     parser: *ComponentParser,
+    l_basis: f32,
+    c_basis: f32,
 
 pub fn parseNestedBlockFn(self: *@This(), i: *css.Parser) Result(CssColor) {
             return self.parser.parseRelative(i, T, CssColor, @This().parseRelativeFn, .{ self });
@@ -3078,23 +3402,23 @@ pub fn parseRelativeFn(i: *css.Parser, p: *ComponentParser, _p_closure: *@This()
             _ = _p_closure.parser;
             if (p.@"from") |*@"from"| {
                 _ = &@"from";
-                @"from".components[cp_cast_int(usize, 2)] = @mod(@"from".components[2], 360.0);
-                if ((@"from".components[2] < 0.0)) {
-                    @"from".components[cp_cast_int(usize, 2)] = (@"from".components[2] + 360.0);
-                }
+                @"from".scale[cp_cast_int(usize, 0)] = _p_closure.l_basis;
+                _ = constrainHue((&@"from".components[2]));
             }
-            const l = bun.clamp((switch (p.parsePercentage(i)) {
+            const l_nop = (switch (p.parseNumberOrPercentage(i)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
-}), 0.0, std.math.floatMax(f32));
-            const c = bun.clamp((switch (p.parseNumber(i)) {
+});
+            const l = bun.clamp(l_nop.unitValueWithBasis(_p_closure.l_basis), 0.0, std.math.floatMax(f32));
+            const c_nop = (switch (p.parseNumberOrPercentage(i)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
-}), 0.0, std.math.floatMax(f32));
+});
+            const c = bun.clamp(c_nop.numberWithBasis(_p_closure.c_basis), 0.0, std.math.floatMax(f32));
             const h = (switch (parseAngleOrNumber(i, p)) {
 .result => |vv| vv,
 .err => |e| {
@@ -3111,7 +3435,7 @@ return .{ .err = e };
             return .{ .result = .{ .lab = bun.create(i.allocator(), LABColor, lab) } };
     }
 };
-        var closure = Closure{ .parser = parser };
+        var closure = Closure{ .parser = parser, .l_basis = l_basis, .c_basis = c_basis };
         _ = &closure;
         return input.parseNestedBlock(CssColor, (&closure), Closure.parseNestedBlockFn);
 }
@@ -3152,6 +3476,11 @@ return .{ .err = e };
 
 pub fn parseHslHwbComponents(comptime T: type, input: *css.Parser, parser: *ComponentParser, allows_legacy: bool) Result(struct { f32, f32, f32, bool }) {
         _ = @sizeOf(T);
+        if (parser.@"from") |*@"from"| {
+            _ = &@"from";
+            @"from".scale = .{ 1.0, 100.0, 100.0 };
+            _ = constrainHue((&@"from".components[0]));
+        }
         const h = (switch (parseAngleOrNumber(input, parser)) {
 .result => |vv| vv,
 .err => |e| {
@@ -3159,24 +3488,46 @@ return .{ .err = e };
 },
 });
         const is_legacy_syntax = (((allows_legacy and (parser.@"from" == null)) and (!std.math.isNan(h))) and input.tryParse(css.Parser.expectComma, .{}).isOk());
-        const a = bun.clamp((switch (parser.parsePercentage(input)) {
+        const a_unit: f32 = (if (is_legacy_syntax) (switch (parser.parsePercentage(input)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
-}), 0.0, 1.0);
+}) else (switch (parser.parseNumberOrPercentage(input)) {
+.result => |vv| vv.unitValueWithBasis(100.0),
+.err => |e| {
+return .{ .err = e };
+},
+}));
+        const a = (switch (parser.clampUnit(input, a_unit)) {
+.result => |vv| vv,
+.err => |e| {
+return .{ .err = e };
+},
+});
         if (is_legacy_syntax) {
             if (input.expectComma().asErr()) |e| {
                 _ = &e;
                 return .{ .err = e };
             }
         }
-        const b = bun.clamp((switch (parser.parsePercentage(input)) {
+        const b_unit: f32 = (if (is_legacy_syntax) (switch (parser.parsePercentage(input)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
-}), 0.0, 1.0);
+}) else (switch (parser.parseNumberOrPercentage(input)) {
+.result => |vv| vv.unitValueWithBasis(100.0),
+.err => |e| {
+return .{ .err = e };
+},
+}));
+        const b = (switch (parser.clampUnit(input, b_unit)) {
+.result => |vv| vv,
+.err => |e| {
+return .{ .err = e };
+},
+});
         if ((is_legacy_syntax and (std.math.isNan(a) or std.math.isNan(b)))) {
             return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
         }
@@ -3184,16 +3535,20 @@ return .{ .err = e };
 }
 
 pub fn parseAngleOrNumber(input: *css.Parser, parser: *const ComponentParser) Result(f32) {
+        if (parser.parseNone(input)) {
+            return .{ .result = std.math.nan(f32) };
+        }
         const result = (switch (parser.parseAngleOrNumber(input)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
 });
-        return .{ .result = (switch (result) {
+        const hue: f32 = (switch (result) {
 .number => |v| (if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value),
 .angle => |v| v.degrees,
-}) };
+});
+        return .{ .result = (if (std.math.isFinite(hue)) hue else 0.0) };
 }
 
 pub fn parseRgb(input: *css.Parser, parser: *ComponentParser) Result(CssColor) {
@@ -3219,13 +3574,19 @@ return .{ .err = e };
 }
 
 pub fn parseAlpha(input: *css.Parser, parser: *const ComponentParser) Result(f32) {
-        const res = (if (input.tryParse(css.Parser.expectDelim, .{ 47 }).isOk()) bun.clamp((switch (parseNumberOrPercentage(input, parser)) {
+        if (input.tryParse(css.Parser.expectDelim, .{ 47 }).isOk()) {
+            return .{ .result = bun.clamp((switch (parseNumberOrPercentage(input, parser)) {
 .result => |v| v,
 .err => |e| {
 return .{ .err = e };
 },
-}), 0.0, 1.0) else 1.0);
-        return .{ .result = res };
+}), 0.0, 1.0) };
+        }
+        if (parser.@"from") |f| {
+            _ = &f;
+            return .{ .result = f.components[3] };
+        }
+        return .{ .result = 1.0 };
 }
 
 pub fn parseNumberOrPercentage(input: *css.Parser, parser: *const ComponentParser) Result(f32) {
@@ -3413,7 +3774,7 @@ return .{ .err = e };
 .srgb => PredefinedColor{ .srgb = SRGB{ .r = a, .g = b, .b = c, .alpha = alpha } },
 .@"srgb-linear" => PredefinedColor{ .srgb_linear = SRGBLinear{ .r = a, .g = b, .b = c, .alpha = alpha } },
 .@"display-p3" => PredefinedColor{ .display_p3 = P3{ .r = a, .g = b, .b = c, .alpha = alpha } },
-.@"a99-rgb" => PredefinedColor{ .a98 = A98{ .r = a, .g = b, .b = c, .alpha = alpha } },
+.@"a98-rgb" => PredefinedColor{ .a98 = A98{ .r = a, .g = b, .b = c, .alpha = alpha } },
 .@"prophoto-rgb" => PredefinedColor{ .prophoto = ProPhoto{ .r = a, .g = b, .b = c, .alpha = alpha } },
 .rec2020 => PredefinedColor{ .rec2020 = Rec2020{ .r = a, .g = b, .b = c, .alpha = alpha } },
 .@"xyz-d50" => PredefinedColor{ .xyz_d50 = XYZd50{ .x = a, .y = b, .z = c, .alpha = alpha } },
@@ -3499,9 +3860,9 @@ return .{ .err = e };
                 return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
             }
         }
-        const p_tup = (if (((first_percent == null) and (second_percent == null))) .{ @as(f32, @floatCast(0.5)), @as(f32, @floatCast(0.5)) } else brk: {
-        const p2 = ((second_percent) orelse ((@as(f32, @floatCast(1.0)) - first_percent.?)));
-        const p1 = ((first_percent) orelse ((@as(f32, @floatCast(1.0)) - second_percent.?)));
+        const p_tup = (if (((first_percent == null) and (second_percent == null))) .{ cp_cast_float(f32, 0.5), cp_cast_float(f32, 0.5) } else brk: {
+        const p2 = ((second_percent) orelse ((cp_cast_float(f32, 1.0) - first_percent.?)));
+        const p1 = ((first_percent) orelse ((cp_cast_float(f32, 1.0) - second_percent.?)));
         break :brk .{ p1, p2 };
 });
         const p1 = p_tup[0];
@@ -3509,17 +3870,18 @@ return .{ .err = e };
         if (((p1 + p2) == 0.0)) {
             return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
         }
+        const clip = shouldClipColors(input);
         const res_opt = (switch (method) {
-.srgb => first_color.interpolate(input.allocator(), SRGB, p1, (&second_color), p2, hue_method),
-.@"srgb-linear" => first_color.interpolate(input.allocator(), SRGBLinear, p1, (&second_color), p2, hue_method),
-.hsl => first_color.interpolate(input.allocator(), HSL, p1, (&second_color), p2, hue_method),
-.hwb => first_color.interpolate(input.allocator(), HWB, p1, (&second_color), p2, hue_method),
-.lab => first_color.interpolate(input.allocator(), LAB, p1, (&second_color), p2, hue_method),
-.lch => first_color.interpolate(input.allocator(), LCH, p1, (&second_color), p2, hue_method),
-.oklab => first_color.interpolate(input.allocator(), OKLAB, p1, (&second_color), p2, hue_method),
-.oklch => first_color.interpolate(input.allocator(), OKLCH, p1, (&second_color), p2, hue_method),
-.xyz, .@"xyz-d65" => first_color.interpolate(input.allocator(), XYZd65, p1, (&second_color), p2, hue_method),
-.@"xyz-d50" => first_color.interpolate(input.allocator(), XYZd65, p1, (&second_color), p2, hue_method),
+.srgb => first_color.interpolateWithClip(input.allocator(), SRGB, p1, (&second_color), p2, hue_method, clip),
+.@"srgb-linear" => first_color.interpolateWithClip(input.allocator(), SRGBLinear, p1, (&second_color), p2, hue_method, clip),
+.hsl => first_color.interpolateWithClip(input.allocator(), HSL, p1, (&second_color), p2, hue_method, clip),
+.hwb => first_color.interpolateWithClip(input.allocator(), HWB, p1, (&second_color), p2, hue_method, clip),
+.lab => first_color.interpolateWithClip(input.allocator(), LAB, p1, (&second_color), p2, hue_method, clip),
+.lch => first_color.interpolateWithClip(input.allocator(), LCH, p1, (&second_color), p2, hue_method, clip),
+.oklab => first_color.interpolateWithClip(input.allocator(), OKLAB, p1, (&second_color), p2, hue_method, clip),
+.oklch => first_color.interpolateWithClip(input.allocator(), OKLCH, p1, (&second_color), p2, hue_method, clip),
+.xyz, .@"xyz-d65" => first_color.interpolateWithClip(input.allocator(), XYZd65, p1, (&second_color), p2, hue_method, clip),
+.@"xyz-d50" => first_color.interpolateWithClip(input.allocator(), XYZd50, p1, (&second_color), p2, hue_method, clip),
 });
         if ((res_opt == null)) {
             return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
@@ -3528,13 +3890,16 @@ return .{ .err = e };
         return .{ .result = result };
 }
 
-pub fn rectangularToPolar(l: f32, a: f32, b: f32) F32x3 {
+pub fn rectangularToPolar(l: f32, a: f32, b: f32, powerless_hue_epsilon: f32) F32x3 {
+        const c = @sqrt((bun.powf(a, 2) + bun.powf(b, 2)));
+        if ((c <= powerless_hue_epsilon)) {
+            return .{ l, 0.0, std.math.nan(f32) };
+        }
         var h = ((std.math.atan2(b, a) * 180.0) / std.math.pi);
         _ = &h;
         if ((h < 0.0)) {
             h = (h + 360.0);
         }
-        const c = @sqrt((bun.powf(a, 2) + bun.powf(b, 2)));
         h = @mod(h, 360.0);
         return .{ l, c, h };
 }
@@ -3581,9 +3946,9 @@ pub fn hash(color_val: *const T, hasher: *std.hash.Wyhash) void {
 
 pub fn DefineColorspace(comptime T: type, comptime ChannelTypeMap: anytype) type {
         const fields: []const std.builtin.Type.StructField = @typeInfo(T).@"struct".fields;
-        const a = (if (@typeInfo(@TypeOf(fields[0])) == .@"enum" or @typeInfo(@TypeOf(fields[0])) == .@"union") @tagName(fields[0]) else fields[0].name);
-        const b = (if (@typeInfo(@TypeOf(fields[1])) == .@"enum" or @typeInfo(@TypeOf(fields[1])) == .@"union") @tagName(fields[1]) else fields[1].name);
-        const c = (if (@typeInfo(@TypeOf(fields[2])) == .@"enum" or @typeInfo(@TypeOf(fields[2])) == .@"union") @tagName(fields[2]) else fields[2].name);
+        const a = (if (@typeInfo(@TypeOf(fields[0])) == .@"enum" or @typeInfo(@TypeOf(fields[0])) == .@"union") @tagName(fields[0]) else if (@typeInfo(@TypeOf(fields[0])) == .pointer and @typeInfo(@TypeOf(fields[0])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[0])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[0])).pointer.child) == .@"union")) @tagName(fields[0].*) else fields[0].name);
+        const b = (if (@typeInfo(@TypeOf(fields[1])) == .@"enum" or @typeInfo(@TypeOf(fields[1])) == .@"union") @tagName(fields[1]) else if (@typeInfo(@TypeOf(fields[1])) == .pointer and @typeInfo(@TypeOf(fields[1])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[1])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[1])).pointer.child) == .@"union")) @tagName(fields[1].*) else fields[1].name);
+        const c = (if (@typeInfo(@TypeOf(fields[2])) == .@"enum" or @typeInfo(@TypeOf(fields[2])) == .@"union") @tagName(fields[2]) else if (@typeInfo(@TypeOf(fields[2])) == .pointer and @typeInfo(@TypeOf(fields[2])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[2])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[2])).pointer.child) == .@"union")) @tagName(fields[2].*) else fields[2].name);
         const alpha: []const u8 = "alpha";
         if ((!@hasField(T, "alpha"))) {
             _ = @compileError("A Colorspace must define an alpha field");
@@ -3611,6 +3976,10 @@ pub fn types(_: *const T) struct { ChannelType, ChannelType, ChannelType } {
             return .{ @field(ChannelTypeMap, a), @field(ChannelTypeMap, b), @field(ChannelTypeMap, c) };
     }
 
+pub fn hasMissing(color_val: *const T) bool {
+            return (((std.math.isNan(@field(color_val, a)) or std.math.isNan(@field(color_val, b))) or std.math.isNan(@field(color_val, c))) or std.math.isNan(@field(color_val, alpha)));
+    }
+
 pub fn resolveMissing(color_val: *const T) T {
             var result: T = color_val.*;
             _ = &result;
@@ -3634,9 +4003,9 @@ pub fn resolve(color_val: *const T) T {
 
 pub fn BoundedColorGamut(comptime T: type) type {
         const fields: []const std.builtin.Type.StructField = std.@"meta".fields(T);
-        const a = (if (@typeInfo(@TypeOf(fields[0])) == .@"enum" or @typeInfo(@TypeOf(fields[0])) == .@"union") @tagName(fields[0]) else fields[0].name);
-        const b = (if (@typeInfo(@TypeOf(fields[1])) == .@"enum" or @typeInfo(@TypeOf(fields[1])) == .@"union") @tagName(fields[1]) else fields[1].name);
-        const c = (if (@typeInfo(@TypeOf(fields[2])) == .@"enum" or @typeInfo(@TypeOf(fields[2])) == .@"union") @tagName(fields[2]) else fields[2].name);
+        const a = (if (@typeInfo(@TypeOf(fields[0])) == .@"enum" or @typeInfo(@TypeOf(fields[0])) == .@"union") @tagName(fields[0]) else if (@typeInfo(@TypeOf(fields[0])) == .pointer and @typeInfo(@TypeOf(fields[0])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[0])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[0])).pointer.child) == .@"union")) @tagName(fields[0].*) else fields[0].name);
+        const b = (if (@typeInfo(@TypeOf(fields[1])) == .@"enum" or @typeInfo(@TypeOf(fields[1])) == .@"union") @tagName(fields[1]) else if (@typeInfo(@TypeOf(fields[1])) == .pointer and @typeInfo(@TypeOf(fields[1])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[1])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[1])).pointer.child) == .@"union")) @tagName(fields[1].*) else fields[1].name);
+        const c = (if (@typeInfo(@TypeOf(fields[2])) == .@"enum" or @typeInfo(@TypeOf(fields[2])) == .@"union") @tagName(fields[2]) else if (@typeInfo(@TypeOf(fields[2])) == .pointer and @typeInfo(@TypeOf(fields[2])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fields[2])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fields[2])).pointer.child) == .@"union")) @tagName(fields[2].*) else fields[2].name);
         return struct {
 
 pub fn inGamut(color_val: *const T) bool {
@@ -3743,7 +4112,7 @@ pub fn premultiply(col: *T) void {
 
 pub fn unpremultiply(col: *T, alpha_multiplier: f32) void {
             col.h = @mod(col.h, 360.0);
-            if ((!std.math.isNan(col.alpha))) {
+            if (((!std.math.isNan(col.alpha)) and (col.alpha != 0.0))) {
                 @field(col, a) = (@field(col, a) / col.alpha);
                 @field(col, b) = (@field(col, b) / col.alpha);
                 col.alpha = (col.alpha * alpha_multiplier);
@@ -3916,7 +4285,7 @@ pub fn linSrgb(r: f32, g: f32, b: f32) F32x3 {
 pub fn gamSrgbComponent(c: f32) f32 {
         const abs = @abs(c);
         if ((abs > 0.0031308)) {
-            const sign: f32 = (if ((c < 0.0)) @as(f32, @floatCast(-1.0)) else @as(f32, @floatCast(1.0)));
+            const sign: f32 = (if ((c < 0.0)) cp_cast_float(f32, -1.0) else cp_cast_float(f32, 1.0));
             const x: f32 = powf(abs, (1.0 / 2.4));
             const y: f32 = (1.055 * x);
             const z: f32 = (y - 0.055);
@@ -3930,12 +4299,12 @@ pub fn linSrgbComponent(c: f32) f32 {
         if ((abs < 0.04045)) {
             return (c / 12.92);
         }
-        const sign: f32 = (if ((c < 0.0)) -1.0 else 1.0);
+        const sign: f32 = (if ((c < 0.0)) @as(f32, -1.0) else 1.0);
         return (sign * bun.powf(((abs + 0.055) / 1.055), 2.4));
 }
 
 pub fn linA98rgbComponent(c: f32) f32 {
-        const sign: f32 = (if ((c < 0.0)) @as(f32, @floatCast(-1.0)) else @as(f32, @floatCast(1.0)));
+        const sign: f32 = (if ((c < 0.0)) cp_cast_float(f32, -1.0) else cp_cast_float(f32, 1.0));
         return (sign * bun.powf(@abs(c), (563.0 / 256.0)));
 }
 
@@ -3945,7 +4314,7 @@ pub fn linProPhotoComponent(c: f32) f32 {
         if ((abs <= ET2)) {
             return (c / 16.0);
         }
-        const sign: f32 = (if ((c < 0.0)) -1.0 else 1.0);
+        const sign: f32 = (if ((c < 0.0)) @as(f32, -1.0) else 1.0);
         return (sign * bun.powf(abs, 1.8));
 }
 
@@ -3956,7 +4325,7 @@ pub fn linRec2020Component(c: f32) f32 {
         if ((abs < (B * 4.5))) {
             return (c / 4.5);
         }
-        const sign: f32 = (if ((c < 0.0)) -1.0 else 1.0);
+        const sign: f32 = (if ((c < 0.0)) @as(f32, -1.0) else 1.0);
         return (sign * bun.powf((((abs + A) - 1.0) / A), (1.0 / 0.45)));
 }
 
@@ -3964,14 +4333,14 @@ pub fn gamProPhotoComponent(c: f32) f32 {
         const ET: f32 = (1.0 / 512.0);
         const abs = @abs(c);
         if ((abs >= ET)) {
-            const sign: f32 = (if ((c < 0.0)) -1.0 else 1.0);
+            const sign: f32 = (if ((c < 0.0)) @as(f32, -1.0) else 1.0);
             return (sign * bun.powf(abs, (1.0 / 1.8)));
         }
         return (16.0 * c);
 }
 
 pub fn gamA98Component(c: f32) f32 {
-        const sign: f32 = (if ((c < 0.0)) -1.0 else 1.0);
+        const sign: f32 = (if ((c < 0.0)) @as(f32, -1.0) else 1.0);
         return (sign * bun.powf(@abs(c), (256.0 / 563.0)));
 }
 
@@ -3980,7 +4349,7 @@ pub fn gamRec2020Component(c: f32) f32 {
         const B: f32 = 0.018053968510807;
         const abs = @abs(c);
         if ((abs > B)) {
-            const sign: f32 = (if ((c < 0.0)) -1.0 else 1.0);
+            const sign: f32 = (if ((c < 0.0)) @as(f32, -1.0) else 1.0);
             return (sign * ((A * bun.powf(abs, 0.45)) - (A - 1.0)));
         }
         return (4.5 * c);
@@ -3999,7 +4368,11 @@ pub fn polarToRectangular(l: f32, c: f32, h: f32) F32x3 {
         return .{ l, a, b };
 }
 
-pub fn ColorIntoMixin(T: type, space: ConvertTo) type {
+pub fn ColorIntoMixin(comptime T: type, comptime space: ConvertTo) type {
+        const space_tag = @tagName(space);
+        const ns = ("convert_" ++ space_tag);
+        const handwritten_conversions = @field(color_conversions, ns);
+        const generated_conversions = @field(generated_color_conversions, ns);
         return struct {
 
 pub fn into(color: *const T, comptime target_space: ConvertTo) target_space.Type() {
@@ -4007,13 +4380,10 @@ pub fn into(color: *const T, comptime target_space: ConvertTo) target_space.Type
                 return color.*;
             }
             const name = @field(into_names, @tagName(target_space));
-            const function = (if (@hasDecl(handwritten_conversions, name)) @field(handwritten_conversions, name) else (if (@hasDecl(generated_conversions, name)) @field(generated_conversions, name) else (if (@hasDecl(T, name)) @field(T, name) else @compileError(((("No conversion from " ++ @tagName(space)) ++ " to ") ++ @tagName(target_space))))));
+            const function = (if (@hasDecl(handwritten_conversions, name)) @field(handwritten_conversions, name) else (if (@hasDecl(generated_conversions, name)) @field(generated_conversions, name) else (if (@hasDecl(T, name)) @field(T, name) else @compileError(((("No conversion from " ++ space_tag) ++ " to ") ++ @tagName(target_space))))));
             return function(color);
     }
     pub const into_names = ColorIntoNames;
-    const ns = ("convert_" ++ @tagName(space));
-    const handwritten_conversions = @field(color_conversions, ns);
-    const generated_conversions = @field(generated_color_conversions, ns);
 };
 }
 

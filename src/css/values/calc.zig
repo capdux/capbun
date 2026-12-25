@@ -33,37 +33,55 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const css = @import("../css_parser.zig");
 pub const bun = @import("bun");
@@ -73,6 +91,7 @@ pub const Tag_ = enum(u8) {
     sum = 4,
     product = 8,
     function = 16,
+    quotient = 32,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -199,7 +218,10 @@ const CSSNumber = css.css_values.number.CSSNumber;
 const CSSNumberFns = css.css_values.number.CSSNumberFns;
 const eql = css.generic.eql;
 const deepClone = css.deepClone;
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = (blk_u_0: {
+    break :blk_u_0 std.ArrayListUnmanaged;
+
+});
 const Allocator = std.mem.Allocator;
 
 pub fn needsDeinit(comptime V: type) bool {
@@ -222,6 +244,85 @@ pub fn needsDeepclone(comptime V: type) bool {
         _ = @compileError((("Can't tell if " ++ @typeName(V)) ++ " needs deepclone, please add it to the switch statement."));
 }
 
+pub fn canHoldCalc(comptime V: type) bool {
+        return (((V == Length) or (V == DimensionPercentage(Angle))) or (V == DimensionPercentage(LengthValue)));
+}
+
+pub fn printsRounded(value: f64) bool {
+        if ((!std.math.isNormal(value))) {
+            return false;
+        }
+        var digits = @abs(value);
+        _ = &digits;
+        while ((digits < 100000.0)) {
+            digits = (digits * 10.0);
+        }
+        while ((digits >= 1000000.0)) {
+            digits = (digits / 10.0);
+        }
+        return (@abs((digits - @round(digits))) > ((digits * 2.0) * cp_cast_float(f64, std.math.floatEps(f32))));
+}
+
+pub fn isExtreme(value: f32) bool {
+        return ((std.math.isFinite(value) and (value != 0.0)) and (!std.math.isNormal((value * value))));
+}
+
+pub fn textOfMathFunction(allocator: Allocator, source: []const u8) []const u8 {
+        var text = bun.handleOom(ArrayList(u8).initCapacity(allocator, source.len));
+        _ = &text;
+        var unclosed: usize = 0;
+        _ = &unclosed;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < source.len)) {
+            const byte = source[@as(usize, @intCast(i))];
+            if ((((byte == 47) and ((i + 1) < source.len)) and (source[@as(usize, @intCast((i + 1)))] == 42))) {
+                const after_open = source[(i + 2)..];
+                if (std.mem.indexOf(u8, after_open, "*/")) |close_idx| {
+                    _ = &close_idx;
+                    i = (((i + 2) + close_idx) + 2);
+                } else {
+                    i = source.len;
+                }
+                _ = bun.handleOom(text.append(allocator, 32));
+                continue;
+            }
+            if ((byte == 40)) {
+                unclosed = (unclosed + 1);
+            } else {
+                if ((byte == 41)) {
+                    if ((unclosed > 0)) {
+                        unclosed = (unclosed - 1);
+                    }
+                }
+            }
+            _ = bun.handleOom(text.append(allocator, byte));
+            i = (i + 1);
+        }
+        while ((unclosed > 0)) : (unclosed = (unclosed - 1)) {
+            _ = bun.handleOom(text.append(allocator, 41));
+        }
+        return text.items;
+}
+
+pub fn calcZeroMapFn(_: f32) f32 {
+        return 0.0;
+}
+
+pub fn calcIsExtremeOpToFn(_: void, n: f32, _: f32) bool {
+        return isExtreme(n);
+}
+
+pub fn calcQuotientIsMoreExactFn(divisor_f32: f32, dividend_f32: f32, _: f32) bool {
+        const dividend: f64 = @floatCast(dividend_f32);
+        const divisor: f64 = @floatCast(divisor_f32);
+        return ((printsRounded((dividend / divisor)) and (!printsRounded(dividend))) and (!printsRounded(divisor)));
+}
+
+pub fn calcSignOfF32(v: f32) f32 {
+        return (if (std.math.signbit(v)) -1.0 else 1.0);
+}
+
 pub fn calcSignMapFn(s: f32) f32 {
         return std.math.sign(s);
 }
@@ -237,6 +338,7 @@ pub fn calcHypotApplyOpFn(_: void, a: f32, b: f32) f32 {
 pub fn Calc(comptime V: type) type {
         const needs_deinit = needsDeinit(V);
         const needs_deepclone = needsDeepclone(V);
+        const can_hold_calc = canHoldCalc(V);
         return union(Tag) {
     value: *V,
     number: CSSNumber,
@@ -249,12 +351,80 @@ pub fn Calc(comptime V: type) type {
             expression: *This,
         },
     function: *MathFunction(V),
+    quotient: struct {
+            dividend: *V,
+            divisor: CSSNumber,
+        },
 
-pub fn partialCmpArgs(a: *const This, b: *const This) ?std.math.Order {
+pub fn partialCmpArgs(allocator: Allocator, a: *const This, b: *const This) ?std.math.Order {
             if (((a.* == .value) and (b.* == .value))) {
                 return css.generic.partialCmp(V, (if (@typeInfo(@TypeOf(a)) == .@"enum") @intFromEnum(a) else a.value), (if (@typeInfo(@TypeOf(b)) == .@"enum") @intFromEnum(b) else b.value));
             }
+            if (((a.* == .number) and (b.* == .number))) {
+                return css.generic.partialCmp(f32, (&a.number), (&b.number));
+            }
+            if ((can_hold_calc and ((a.* == .quotient) or (b.* == .quotient)))) {
+                const av = ((a.toValue(allocator)) orelse { return null; });
+                const bv = ((b.toValue(allocator)) orelse { return null; });
+                return css.generic.partialCmp(V, (&av), (&bv));
+            }
             return null;
+    }
+
+pub fn toValue(self: @This(), allocator: Allocator) ?V {
+            return (switch (self) {
+.value => |v| (if (needs_deepclone) v.deepClone(allocator) else v.*),
+.quotient => |q| mulValueF32((if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*), allocator, (1.0 / q.divisor)),
+else => null,
+});
+    }
+
+pub fn hasExtremeNumber(self: @This()) bool {
+            return (switch (self) {
+.number => |n| isExtreme(n),
+.product => |p| isExtreme(p.number),
+.value => |v| (if (can_hold_calc) ((css.generic.tryOpTo(V, bool, v, v, @as(void, undefined), calcIsExtremeOpToFn)) orelse (false)) else false),
+.quotient => |q| (if (can_hold_calc) (((css.generic.tryOpTo(V, bool, q.dividend, q.dividend, @as(void, undefined), calcIsExtremeOpToFn)) orelse (false)) or isExtreme(q.divisor)) else false),
+.sum => |s| (if (can_hold_calc) (s.left.hasExtremeNumber() or s.right.hasExtremeNumber()) else false),
+.function => false,
+});
+    }
+
+pub fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32) ?This {
+            if (((!can_hold_calc) or (@abs(divisor) <= 1.0))) {
+                return null;
+            }
+            const is_kept = ((css.generic.tryOpTo(V, bool, (&dividend), (&dividend), divisor, calcQuotientIsMoreExactFn)) orelse { return null; });
+            if ((!is_kept)) {
+                return null;
+            }
+            return This{ .quotient = .{ .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))), .divisor = @abs(divisor) } };
+    }
+
+pub fn divF32(self: *const @This(), allocator: Allocator, other: f32) This {
+            if (can_hold_calc) {
+                if ((self.* == .value)) {
+                    if (This.makeQuotient(allocator, (if (needs_deepclone) self.value.deepClone(allocator) else self.value.*), other)) |q| {
+                        _ = &q;
+                        return q;
+                    }
+                } else {
+                    if ((self.* == .quotient)) {
+                        if (This.makeQuotient(allocator, (if (needs_deepclone) self.quotient.dividend.deepClone(allocator) else self.quotient.dividend.*), (self.quotient.divisor * other))) |q| {
+                            _ = &q;
+                            return q;
+                        }
+                    }
+                }
+            }
+            return self.mulF32(allocator, (1.0 / other));
+    }
+
+pub fn singleArgument(allocator: Allocator, arg: This) This {
+            return (switch (arg) {
+.sum, .product, .quotient => This{ .function = bun.create(allocator, MathFunction(V), MathFunction(V){ .calc = arg }) },
+else => arg,
+});
     }
 
 pub fn deepClone(self: *const @This(), allocator: Allocator) This {
@@ -263,6 +433,7 @@ pub fn deepClone(self: *const @This(), allocator: Allocator) This {
 .number => self.*,
 .sum => |*sum| .{ .sum = .{ .left = bun.create(allocator, This, sum.left.deepClone(allocator)), .right = bun.create(allocator, This, sum.right.deepClone(allocator)) } },
 .product => |*product| .{ .product = .{ .number = product.number, .expression = bun.create(allocator, This, product.expression.deepClone(allocator)) } },
+.quotient => |*q| .{ .quotient = .{ .dividend = bun.create(allocator, V, (if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*)), .divisor = q.divisor } },
 .function => |function| .{ .function = bun.create(allocator, MathFunction(V), function.deepClone(allocator)) },
 });
     }
@@ -270,34 +441,41 @@ pub fn deepClone(self: *const @This(), allocator: Allocator) This {
 pub fn deinit(self: *@This(), allocator: Allocator) void {
             return (switch (self.*) {
 .value => |v| {
-{
-                if (comptime needs_deinit) {
-                    _ = v.deinit(allocator);
-                }
+if (comptime needs_deinit) {
+                _ = v.deinit(allocator);
+            }
+            {
                 _ = allocator.destroy(self.value);
             }
 },
 .number => {
-{
-            }
+
 },
 .sum => |sum| {
-{
-                _ = sum.left.deinit(allocator);
-                _ = sum.right.deinit(allocator);
+_ = sum.left.deinit(allocator);
+            _ = sum.right.deinit(allocator);
+            {
                 _ = allocator.destroy(sum.left);
                 _ = allocator.destroy(sum.right);
             }
 },
 .product => |product| {
-{
-                _ = product.expression.deinit(allocator);
+_ = product.expression.deinit(allocator);
+            {
                 _ = allocator.destroy(product.expression);
             }
 },
+.quotient => |q| {
+if (comptime needs_deinit) {
+                _ = q.dividend.deinit(allocator);
+            }
+            {
+                _ = allocator.destroy(q.dividend);
+            }
+},
 .function => |function| {
-{
-                _ = function.deinit(allocator);
+_ = function.deinit(allocator);
+            {
                 _ = allocator.destroy(function);
             }
 },
@@ -317,6 +495,9 @@ return (((other.* == .sum) and s.left.eql(other.sum.left)) and s.right.eql(other
 },
 .product => |p| {
 return (((other.* == .product) and (p.number == other.product.number)) and p.expression.eql(other.product.expression));
+},
+.quotient => |q| {
+return (((other.* == .quotient) and (q.divisor == other.quotient.divisor)) and css.generic.eql(V, q.dividend, other.quotient.dividend));
 },
 .function => |f| {
 return ((other.* == .function) and f.eql(other.function));
@@ -354,7 +535,7 @@ else => .{ .err = css.ParseError(css.ParserError){ .kind = .{ .custom = .{ .unex
                         if ((V == Percentage)) {
                             return (switch (self) {
 .value => |v| .{ .result = v.* },
-else => .{ .result = Percentage{ .v = std.math.nan(f32) } },
+else => .{ .err = css.ParseError(css.ParserError){ .kind = .{ .custom = .invalid_value }, .location = css.SourceLocation{ .line = 0, .column = 0 } } },
 });
                         } else {
                             if ((V == Time)) {
@@ -435,6 +616,25 @@ return .{ .err = e };
             }
     }
 
+pub fn parseOrKeepAsWritten(input: *css.Parser) ?This {
+            _ = input.skipWhitespace();
+            const pos = input.position();
+            if ((pos >= input.input.tokenizer.src.len)) {
+                return null;
+            }
+            const next_byte = input.input.tokenizer.src[@as(usize, @intCast(pos))];
+            if (((((next_byte >= 48) and (next_byte <= 57)) or (next_byte == 46)) or (next_byte == 45))) {
+                return null;
+            }
+            const start = input.position();
+            const calc = ((input.tryParse(This.parse, .{}).asValue()) orelse { return null; });
+            if (((!calc.hasExtremeNumber()) or (calc == .number))) {
+                return calc;
+            }
+            const text = textOfMathFunction(input.allocator(), input.sliceFrom(start));
+            return This{ .function = bun.create(input.allocator(), MathFunction(V), MathFunction(V){ .as_written = text }) };
+    }
+
 pub fn parse(input: *css.Parser) Result(This) {
             const Fn = struct {
 
@@ -442,7 +642,32 @@ pub fn parseWithFn(_: void, _: []const u8) ?This {
             return null;
     }
 };
-            return parseWith(input, @as(void, undefined), Fn.parseWithFn);
+            var non_negative = false;
+            _ = &non_negative;
+            if (comptime @hasField(@TypeOf(input.flags), "non_negative")) {
+                non_negative = input.flags.non_negative;
+                input.flags.non_negative = false;
+            }
+            const res = parseWith(input, @as(void, undefined), Fn.parseWithFn);
+            if (comptime @hasField(@TypeOf(input.flags), "non_negative")) {
+                input.flags.non_negative = non_negative;
+            }
+            const calc = (switch (res) {
+.result => |vv| vv,
+.err => |e| {
+return .{ .err = e };
+},
+});
+            if ((non_negative and (calc == .value))) {
+                if (calc.trySign()) |sign| {
+                    _ = &sign;
+                    if ((sign < 0.0)) {
+                        const zero_val: V = ((css.generic.tryMap(V, (if (@typeInfo(@TypeOf(calc)) == .@"enum") @intFromEnum(calc) else calc.value), calcZeroMapFn)) orelse (mulValueF32((if (@typeInfo(@TypeOf(calc)) == .@"enum") @intFromEnum(calc) else calc.value).*, input.allocator(), -0.0)));
+                        return .{ .result = This{ .value = bun.create(input.allocator(), V, zero_val) } };
+                    }
+                }
+            }
+            return .{ .result = calc };
     }
 
 pub fn parseWith(input: *css.Parser, ctx: anytype, comptime parseIdent: anytype) Result(This) {
@@ -502,7 +727,7 @@ return .{ .err = e };
                 _ = &reduced_guard;
                 var __reduced_guard_moved = false; _ = &__reduced_guard_moved;
                 defer if (!__reduced_guard_moved) { __reduced_guard_moved = true; const __T = @TypeOf(reduced_guard); if (@typeInfo(__T) == .optional) { if (reduced_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { reduced_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = reduced_guard; _drop_val.__cp_deinit(); } };
-                return .{ .result = reduced_guard.val.swapRemove(0) };
+                return .{ .result = This.singleArgument(input.allocator(), reduced_guard.val.swapRemove(0)) };
             }
             return .{ .result = This{ .function = bun.create(input.allocator(), MathFunction(V), MathFunction(V){ .min = reduced }) } };
 },
@@ -529,7 +754,7 @@ return .{ .err = e };
             _ = &reduced;
             _ = This.reduceArgs(input.allocator(), (&reduced), std.math.Order.gt);
             if ((reduced.items.len == 1)) {
-                return .{ .result = reduced.orderedRemove(0) };
+                return .{ .result = This.singleArgument(input.allocator(), reduced.orderedRemove(0)) };
             }
             return .{ .result = This{ .function = bun.create(input.allocator(), MathFunction(V), MathFunction(V){ .max = reduced }) } };
 },
@@ -588,19 +813,19 @@ return .{ .err = e };
             var center = clamp_res.center;
             _ = &center;
             const max = clamp_res.max;
-            const center_vs_max = ((This.partialCmpArgs((&center), (&max))) orelse {
+            const center_vs_max = ((This.partialCmpArgs(input.allocator(), (&center), (&max))) orelse {
             return .{ .result = This{ .function = bun.create(input.allocator(), MathFunction(V), MathFunction(V){ .clamp = .{ .min = min, .center = center, .max = max } }) } };
 });
             if ((center_vs_max == std.math.Order.gt)) {
                 center = max;
             }
-            const center_vs_min = ((This.partialCmpArgs((&center), (&min))) orelse {
+            const center_vs_min = ((This.partialCmpArgs(input.allocator(), (&center), (&min))) orelse {
             return .{ .result = This{ .function = bun.create(input.allocator(), MathFunction(V), MathFunction(V){ .max = arr2(input.allocator(), min, center) }) } };
 });
             if ((center_vs_min == std.math.Order.lt)) {
-                return .{ .result = min };
+                return .{ .result = This.singleArgument(input.allocator(), min) };
             }
-            return .{ .result = center };
+            return .{ .result = This.singleArgument(input.allocator(), center) };
 },
 .round => {
 const Closure = struct {
@@ -643,7 +868,7 @@ pub fn parseNestedBlockFn(self: *@This(), i: *css.Parser) Result(This) {
     }
 
 pub fn rem(_: void, a: f32, b: f32) f32 {
-            return @mod(a, b);
+            return (a - (b * @trunc((a / b))));
     }
 
 pub fn mathFunctionRem(_: void, a: This, b: This) MathFunction(V) {
@@ -847,6 +1072,12 @@ if (css.generic.tryMap(V, v2, calcSignMapFn)) |new_v| {
                 return .{ .result = This{ .number = ((css.generic.trySign(V, (&new_v))) orelse (@panic("sign() always resolves to a number."))) } };
             }
 },
+.quotient => |q| {
+if (css.generic.tryMap(V, q.dividend, calcSignMapFn)) |new_v| {
+                _ = &new_v;
+                return .{ .result = This{ .number = ((css.generic.trySign(V, (&new_v))) orelse (@panic("sign() always resolves to a number."))) } };
+            }
+},
 else => {
 
 },
@@ -917,10 +1148,8 @@ return .{ .err = e };
                 const tok = (switch (input.nextIncludingWhitespace()) {
 .result => |vv| vv,
 .err => {
-{
-                    _ = input.reset((&start));
-                    break;
-                }
+_ = input.reset((&start));
+                break;
 },
 });
                 if ((tok.* == .whitespace)) {
@@ -987,10 +1216,8 @@ return .{ .err = e };
                 const tok = (switch (input.next()) {
 .result => |vv| vv,
 .err => {
-{
-                    _ = input.reset((&start));
-                    break;
-                }
+_ = input.reset((&start));
+                break;
 },
 });
                 if (((tok.* == .delim) and (tok.delim == 42))) {
@@ -1021,8 +1248,8 @@ return .{ .err = e };
 });
                         if ((rhs == .number)) {
                             const val = rhs.number;
-                            if ((val != 0.0)) {
-                                node = node.mulF32(input.allocator(), (1.0 / val));
+                            if (((!std.math.isInf((1.0 / val))) or (can_hold_calc and (val != 0.0)))) {
+                                node = node.divF32(input.allocator(), val);
                                 continue;
                             }
                         }
@@ -1040,15 +1267,40 @@ pub fn parseValue(input: *css.Parser, ctx: anytype, comptime parse_ident: *const
             const start = input.state();
             if (input.next().asValue()) |tok| {
                 _ = &tok;
-                if (((tok.* == .function) and (CalcUnit.Map.getAnyCase(tok.function) != null))) {
-                    _ = input.reset((&start));
-                    const calc = (switch (This.parse(input)) {
+                if ((tok.* == .number)) {
+                    return .{ .result = .{ .number = (if (@typeInfo(@TypeOf(tok.number)) == .@"enum") @intFromEnum(tok.number) else tok.number.value) } };
+                } else {
+                    if ((tok.* == .parenthesis_block)) {
+                        const Closure = struct {
+    ctx: @TypeOf(ctx),
+
+pub fn parseNestedBlockFn(self: *@This(), i: *css.Parser) Result(This) {
+            return This.parseSum(i, self.ctx, parse_ident);
+    }
+};
+                        var closure = Closure{ .ctx = ctx };
+                        _ = &closure;
+                        return input.parseNestedBlock(This, (&closure), Closure.parseNestedBlockFn);
+                    } else {
+                        if (((tok.* == .dimension) or (tok.* == .percentage))) {
+                            _ = input.reset((&start));
+                            const value = (switch (input.tryParse(css.generic.parseFor(V), .{})) {
+.result => |vv| vv,
+.err => |e| {
+return .{ .err = e };
+},
+});
+                            return .{ .result = .{ .value = bun.create(input.allocator(), V, value) } };
+                        } else {
+                            if (((tok.* == .function) and (CalcUnit.Map.getAnyCase(tok.function) != null))) {
+                                _ = input.reset((&start));
+                                const calc = (switch (This.parse(input)) {
 .result => |v| v,
 .err => |e| {
 return .{ .err = e };
 },
 });
-                    switch (calc) {
+                                switch (calc) {
 .function => |f| {
 return (switch (f.*) {
 .calc => |c| .{ .result = c },
@@ -1059,25 +1311,12 @@ else => {
 return .{ .result = calc };
 },
 }
+                            }
+                        }
+                    }
                 }
             }
             _ = input.reset((&start));
-            if (input.tryParse(css.Parser.expectParenthesisBlock, .{}).isOk()) {
-                const Closure = struct {
-    ctx: @TypeOf(ctx),
-
-pub fn parseNestedBlockFn(self: *@This(), i: *css.Parser) Result(This) {
-            return This.parseSum(i, self.ctx, parse_ident);
-    }
-};
-                var closure = Closure{ .ctx = ctx };
-                _ = &closure;
-                return input.parseNestedBlock(This, (&closure), Closure.parseNestedBlockFn);
-            }
-            if (input.tryParse(css.Parser.expectNumber, .{}).asValue()) |num| {
-                _ = &num;
-                return .{ .result = .{ .number = num } };
-            }
             if (input.tryParse(Constant.parse, .{}).asValue()) |constant| {
                 _ = &constant;
                 return .{ .result = .{ .number = constant.intoF32() } };
@@ -1137,7 +1376,20 @@ return .{ .err = e };
             switch (v) {
 .value => |angle| {
 if ((!self.to_angle)) {
-                break :rad trig_fn.run(angle.toRadians());
+                const quarter_turns = (angle.toDegrees() / 90.0);
+                if (((quarter_turns - @trunc(quarter_turns)) != 0.0)) {
+                    break :rad trig_fn.run(angle.toRadians());
+                }
+                const SIN_VALS: [4]f32 = .{ 0.0, 1.0, 0.0, -1.0 };
+                const COS_VALS: [4]f32 = .{ 1.0, 0.0, -1.0, 0.0 };
+                const idx: usize = @intFromFloat(@mod(quarter_turns, 4.0));
+                const sin_v = SIN_VALS[@as(usize, @intCast(idx))];
+                const cos_v = COS_VALS[@as(usize, @intCast(idx))];
+                break :rad (switch (trig_fn_kind) {
+.sin => sin_v,
+.cos => cos_v,
+else => ((sin_v / cos_v) + 0.0),
+});
             }
 },
 .number => {
@@ -1274,15 +1526,18 @@ return .{ .err = e };
 return .{ .err = e };
 },
 });
-            if (((a == .value) and (b == .value))) {
-                if (css.generic.tryOpTo(V, Angle, (if (@typeInfo(@TypeOf(a)) == .@"enum") @intFromEnum(a) else a.value), (if (@typeInfo(@TypeOf(b)) == .@"enum") @intFromEnum(b) else b.value), @as(void, undefined), calcAtan2OpToFn)) |v| {
-                    _ = &v;
-                    return .{ .result = v };
+            if (a.toValue(input.allocator())) |av| {
+                _ = &av;
+                if (b.toValue(input.allocator())) |bv| {
+                    _ = &bv;
+                    if (css.generic.tryOpTo(V, Angle, (&av), (&bv), @as(void, undefined), calcAtan2OpToFn)) |v| {
+                        _ = &v;
+                        return .{ .result = v };
+                    }
                 }
             } else {
                 if (((a == .number) and (b == .number))) {
                     return .{ .result = Angle{ .rad = std.math.atan2(a.number, b.number) } };
-                } else {
                 }
             }
             return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
@@ -1322,7 +1577,7 @@ pub fn parseHypot(allocator: Allocator, args: *ArrayList(This)) Result(?This) {
             if ((args.items.len == 1)) {
                 const v = args.items[0];
                 args.items[cp_cast_int(usize, 0)] = This{ .number = 0 };
-                return .{ .result = v };
+                return .{ .result = This.singleArgument(allocator, v) };
             }
             if ((args.items.len == 2)) {
                 return .{ .result = This.applyOp((&args.items[0]), (&args.items[1]), allocator, @as(void, undefined), hypot) };
@@ -1352,12 +1607,16 @@ pub fn parseHypot(allocator: Allocator, args: *ArrayList(This)) Result(?This) {
     }
 
 pub fn applyOp(a: *const This, b: *const This, allocator: std.mem.Allocator, ctx: anytype, comptime op: *const fn (@TypeOf(ctx), f32, f32) f32) ?This {
-            if (((a.* == .value) and (b.* == .value))) {
-                if (css.generic.tryOp(V, (if (@typeInfo(@TypeOf(a)) == .@"enum") @intFromEnum(a) else a.value), (if (@typeInfo(@TypeOf(b)) == .@"enum") @intFromEnum(b) else b.value), ctx, op)) |v| {
-                    _ = &v;
-                    return This{ .value = bun.create(allocator, V, v) };
+            if (a.toValue(allocator)) |av| {
+                _ = &av;
+                if (b.toValue(allocator)) |bv| {
+                    _ = &bv;
+                    if (css.generic.tryOp(V, (&av), (&bv), ctx, op)) |v| {
+                        _ = &v;
+                        return This{ .value = bun.create(allocator, V, v) };
+                    }
+                    return null;
                 }
-                return null;
             }
             if (((a.* == .number) and (b.* == .number))) {
                 return This{ .number = op(ctx, a.number, b.number) };
@@ -1366,20 +1625,16 @@ pub fn applyOp(a: *const This, b: *const This, allocator: std.mem.Allocator, ctx
     }
 
 pub fn applyMap(this_val: *const This, allocator: Allocator, comptime op: *const fn (f32) f32) ?This {
-            switch (this_val.*) {
-.number => |n| {
-return This{ .number = op(n) };
-},
-.value => |v| {
-if (css.generic.tryMap(V, v, op)) |new_v| {
-                _ = &new_v;
-                return This{ .value = bun.create(allocator, V, new_v) };
+            if ((this_val.* == .number)) {
+                return This{ .number = op(this_val.number) };
             }
-},
-else => {
-
-},
-}
+            if (this_val.toValue(allocator)) |v| {
+                _ = &v;
+                if (css.generic.tryMap(V, (&v), op)) |new_v| {
+                    _ = &new_v;
+                    return This{ .value = bun.create(allocator, V, new_v) };
+                }
+            }
             return null;
     }
 
@@ -1396,39 +1651,40 @@ pub fn toCssImpl(self: @This(), dest: *css.Printer) css.PrintErr!void {
 .value => |v| v.toCss(dest),
 .number => |n| CSSNumberFns.toCss((&n), dest),
 .sum => |sum| {
-{
-                const a = sum.left;
-                const b = sum.right;
-                _ = try a.toCss(dest);
-                if (b.isSignNegative()) {
-                    _ = try dest.writeStr(" - ");
-                    var b2_guard = AllocDeinitGuard(This){ .val = b.deepClone(dest.allocator).mulF32(dest.allocator, -1.0), .allocator = dest.allocator };
-                    _ = &b2_guard;
-                    var __b2_guard_moved = false; _ = &__b2_guard_moved;
-                    defer if (!__b2_guard_moved) { __b2_guard_moved = true; const __T = @TypeOf(b2_guard); if (@typeInfo(__T) == .optional) { if (b2_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { b2_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = b2_guard; _drop_val.__cp_deinit(); } };
-                    _ = try b2_guard.val.toCss(dest);
-                } else {
-                    _ = try dest.writeStr(" + ");
-                    _ = try b.toCss(dest);
-                }
-                return;
+const a = sum.left;
+            const b = sum.right;
+            _ = try a.toCss(dest);
+            if (b.isSignNegative()) {
+                _ = try dest.writeStr(" - ");
+                var b2_guard = AllocDeinitGuard(This){ .val = b.deepClone(dest.allocator).mulF32(dest.allocator, -1.0), .allocator = dest.allocator };
+                _ = &b2_guard;
+                var __b2_guard_moved = false; _ = &__b2_guard_moved;
+                defer if (!__b2_guard_moved) { __b2_guard_moved = true; const __T = @TypeOf(b2_guard); if (@typeInfo(__T) == .optional) { if (b2_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { b2_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = b2_guard; _drop_val.__cp_deinit(); } };
+                _ = try b2_guard.val.toCss(dest);
+            } else {
+                _ = try dest.writeStr(" + ");
+                _ = try b.toCss(dest);
             }
+            return;
 },
 .product => {
-{
-                const num = self.product.number;
-                const calc = self.product.expression;
-                if ((@abs(num) < 1.0)) {
-                    const div = (1.0 / num);
-                    _ = try calc.toCss(dest);
-                    _ = try dest.delim(47, true);
-                    _ = try CSSNumberFns.toCss((&div), dest);
-                } else {
-                    _ = try CSSNumberFns.toCss((&num), dest);
-                    _ = try dest.delim(42, true);
-                    _ = try calc.toCss(dest);
-                }
+const num = self.product.number;
+            const calc = self.product.expression;
+            if ((@abs(num) < 1.0)) {
+                const div = (1.0 / num);
+                _ = try calc.toCss(dest);
+                _ = try dest.delim(47, true);
+                _ = try CSSNumberFns.toCss((&div), dest);
+            } else {
+                _ = try CSSNumberFns.toCss((&num), dest);
+                _ = try dest.delim(42, true);
+                _ = try calc.toCss(dest);
             }
+},
+.quotient => |q| blk_sw_arm_1: {
+_ = try q.dividend.toCss(dest);
+            _ = try dest.delim(47, true);
+            break :blk_sw_arm_1 try CSSNumberFns.toCss((&q.divisor), dest);
 },
 .function => |f| {
 return f.toCss(dest);
@@ -1439,7 +1695,10 @@ return f.toCss(dest);
 pub fn trySign(self: @This()) ?f32 {
             return (switch (self) {
 .value => |v| {
-return (if (V == f32) css.signfns.signF32(v) else v.trySign());
+return (if (V == f32) css.signfns.signF32(v.*) else v.trySign());
+},
+.quotient => |q| {
+return (if (V == f32) css.signfns.signF32(q.dividend.*) else q.dividend.trySign());
 },
 .number => |n| css.signfns.signF32(n),
 else => null,
@@ -1447,7 +1706,8 @@ else => null,
     }
 
 pub fn isSignNegative(self: @This()) bool {
-            return css.signfns.isSignNegative(((self.trySign()) orelse { return false; }));
+            const s = ((self.trySign()) orelse { return false; });
+            return (s < 0.0);
     }
 
 pub fn mulF32(self: *const @This(), allocator: Allocator, other: f32) This {
@@ -1458,14 +1718,13 @@ pub fn mulF32(self: *const @This(), allocator: Allocator, other: f32) This {
 .value => This{ .value = bun.create(allocator, V, mulValueF32(self.value.*, allocator, other)) },
 .number => This{ .number = (self.number * other) },
 .sum => This{ .sum = .{ .left = bun.create(allocator, This, self.sum.left.mulF32(allocator, other)), .right = bun.create(allocator, This, self.sum.right.mulF32(allocator, other)) } },
+.quotient => |*q| ((This.makeQuotient(allocator, mulValueF32((if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*), allocator, other), q.divisor)) orelse (This{ .value = bun.create(allocator, V, mulValueF32(mulValueF32(q.dividend.*, allocator, (1.0 / q.divisor)), allocator, other)) })),
 .product => {
-{
-                const num = (self.product.number * other);
-                if ((num == 1.0)) {
-                    return self.product.expression.*;
-                }
-                return This{ .product = .{ .number = num, .expression = self.product.expression } };
+const num = (self.product.number * other);
+            if ((num == 1.0)) {
+                return self.product.expression.*;
             }
+            return This{ .product = .{ .number = num, .expression = self.product.expression } };
 },
 .function => (switch (self.function.*) {
 .calc => This{ .function = bun.create(allocator, MathFunction(V), MathFunction(V){ .calc = self.function.calc.mulF32(allocator, other) }) },
@@ -1483,35 +1742,20 @@ pub fn reduceArgs(allocator: Allocator, args: *ArrayList(This), order: std.math.
                 const arg = (&args.items[@as(usize, @intCast(arg_i))]);
                 var found: ??*This = null;
                 _ = &found;
-                switch (arg.*) {
-.value => |val| {
-var b_i: usize = 0;
+                var b_i: usize = 0;
                 _ = &b_i;
                 while ((b_i < reduced.items.len)) : (b_i = (b_i + 1)) {
                     const b = (&reduced.items[@as(usize, @intCast(b_i))]);
-                    switch (b.*) {
-.value => |v| {
-const result = css.generic.partialCmp(V, val, v);
-                    if ((result != null)) {
-                        if (((result.?) == order)) {
+                    if (This.partialCmpArgs(allocator, arg, b)) |result| {
+                        _ = &result;
+                        if ((result == order)) {
                             found = b;
-                            break;
                         } else {
                             found = @as(?*This, null);
-                            break;
                         }
+                        break;
                     }
-},
-else => {
-
-},
-}
                 }
-},
-else => {
-
-},
-}
                 if (found) |__r| {
                     _ = &__r;
                     if (__r) |r| {
@@ -1540,6 +1784,7 @@ return (args.left.isCompatible(browsers) and args.right.isCompatible(browsers));
 .product => |*args| {
 return args.expression.isCompatible(browsers);
 },
+.quotient => |q| q.dividend.isCompatible(browsers),
 .function => |f| f.isCompatible(browsers),
 .value => |v| v.isCompatible(browsers),
 .number => true,
@@ -1576,11 +1821,15 @@ pub fn MathFunction(comptime V: type) type {
     abs: ThisCalc,
     sign: ThisCalc,
     hypot: ArrayList(ThisCalc),
+    as_written: []const u8,
 
 pub fn eql(self: @This(), other: *const @This()) bool {
             return (switch (self) {
 .calc => |a| {
 return ((other.* == .calc) and a.eql((&other.calc)));
+},
+.as_written => |a| {
+return ((other.* == .as_written) and std.mem.eql(u8, a, other.as_written));
 },
 .min => |*a| {
 return ((other.* == .min) and css.generic.eqlList(ThisCalc, a, (&other.min)));
@@ -1612,8 +1861,8 @@ return ((other.* == .hypot) and css.generic.eqlList(ThisCalc, a, (&other.hypot))
 });
     }
 
-pub fn deepClone(self: @This(), allocator: Allocator) @This() {
-            return (switch (self) {
+pub fn deepClone(self: *const @This(), allocator: Allocator) @This() {
+            return (switch (self.*) {
 .calc => |*calc| .{ .calc = calc.deepClone(allocator) },
 .min => |*min| .{ .min = css.deepClone(ThisCalc, allocator, min) },
 .max => |*max| .{ .max = css.deepClone(ThisCalc, allocator, max) },
@@ -1624,11 +1873,15 @@ pub fn deepClone(self: @This(), allocator: Allocator) @This() {
 .abs => |*abs| .{ .abs = abs.deepClone(allocator) },
 .sign => |*sign| .{ .sign = sign.deepClone(allocator) },
 .hypot => |*hyp| .{ .hypot = css.deepClone(ThisCalc, allocator, hyp) },
+.as_written => |text| .{ .as_written = text },
 });
     }
 
 pub fn deinit(self: *@This(), allocator: Allocator) void {
             switch (self.*) {
+.as_written => {
+
+},
 .calc => |*calc| {
 _ = calc.deinit(allocator);
 },
@@ -1669,119 +1922,100 @@ _ = css.deepDeinit(ThisCalc, allocator, hyp);
 
 pub fn toCss(self: @This(), dest: *css.Printer) css.PrintErr!void {
             return (switch (self) {
-.calc => |*calc| {
-{
-                _ = try dest.writeStr("calc(");
-                _ = try calc.toCss(dest);
-                _ = try dest.writeChar(41);
-            }
+.as_written => |text| dest.writeStr(text),
+.calc => |*calc| blk_sw_arm_0: {
+_ = try dest.writeStr("calc(");
+            _ = try calc.toCss(dest);
+            break :blk_sw_arm_0 try dest.writeChar(41);
 },
-.min => |*args| {
-{
-                _ = try dest.writeStr("min(");
-                var first = true;
-                _ = &first;
-                for (args.items) |*arg| {
-                    _ = &arg;
-                    if (first) {
-                        first = false;
-                    } else {
-                        _ = try dest.delim(44, false);
-                    }
-                    _ = try (arg.*).toCss(dest);
-                }
-                _ = try dest.writeChar(41);
-            }
-},
-.max => |*args| {
-{
-                _ = try dest.writeStr("max(");
-                var first = true;
-                _ = &first;
-                for (args.items) |*arg| {
-                    _ = &arg;
-                    if (first) {
-                        first = false;
-                    } else {
-                        _ = try dest.delim(44, false);
-                    }
-                    _ = try (arg.*).toCss(dest);
-                }
-                _ = try dest.writeChar(41);
-            }
-},
-.clamp => |*clamp| {
-{
-                _ = try dest.writeStr("clamp(");
-                _ = try clamp.min.toCss(dest);
-                _ = try dest.delim(44, false);
-                _ = try clamp.center.toCss(dest);
-                _ = try dest.delim(44, false);
-                _ = try clamp.max.toCss(dest);
-                _ = try dest.writeChar(41);
-            }
-},
-.round => |*rnd| {
-{
-                _ = try dest.writeStr("round(");
-                if ((rnd.strategy != RoundingStrategy.default())) {
-                    _ = try rnd.strategy.toCss(dest);
+.min => |*args| blk_sw_arm_1: {
+_ = try dest.writeStr("min(");
+            var first = true;
+            _ = &first;
+            for (args.items) |*arg| {
+                _ = &arg;
+                if (first) {
+                    first = false;
+                } else {
                     _ = try dest.delim(44, false);
                 }
-                _ = try (if (@typeInfo(@TypeOf(rnd)) == .@"enum") @intFromEnum(rnd) else rnd.value).toCss(dest);
-                _ = try dest.delim(44, false);
-                _ = try rnd.interval.toCss(dest);
-                _ = try dest.writeChar(41);
+                _ = try (arg.*).toCss(dest);
             }
+            break :blk_sw_arm_1 try dest.writeChar(41);
 },
-.rem => |*rem| {
-{
-                _ = try dest.writeStr("rem(");
-                _ = try rem.dividend.toCss(dest);
-                _ = try dest.delim(44, false);
-                _ = try rem.divisor.toCss(dest);
-                _ = try dest.writeChar(41);
-            }
-},
-.mod_ => |*mod_| {
-{
-                _ = try dest.writeStr("mod(");
-                _ = try mod_.dividend.toCss(dest);
-                _ = try dest.delim(44, false);
-                _ = try mod_.divisor.toCss(dest);
-                _ = try dest.writeChar(41);
-            }
-},
-.abs => |*v| {
-{
-                _ = try dest.writeStr("abs(");
-                _ = try v.toCss(dest);
-                _ = try dest.writeChar(41);
-            }
-},
-.sign => |*v| {
-{
-                _ = try dest.writeStr("sign(");
-                _ = try v.toCss(dest);
-                _ = try dest.writeChar(41);
-            }
-},
-.hypot => |*args| {
-{
-                _ = try dest.writeStr("hypot(");
-                var first = true;
-                _ = &first;
-                for (args.items) |*arg| {
-                    _ = &arg;
-                    if (first) {
-                        first = false;
-                    } else {
-                        _ = try dest.delim(44, false);
-                    }
-                    _ = try (arg.*).toCss(dest);
+.max => |*args| blk_sw_arm_3: {
+_ = try dest.writeStr("max(");
+            var first = true;
+            _ = &first;
+            for (args.items) |*arg| {
+                _ = &arg;
+                if (first) {
+                    first = false;
+                } else {
+                    _ = try dest.delim(44, false);
                 }
-                _ = try dest.writeChar(41);
+                _ = try (arg.*).toCss(dest);
             }
+            break :blk_sw_arm_3 try dest.writeChar(41);
+},
+.clamp => |*clamp| blk_sw_arm_5: {
+_ = try dest.writeStr("clamp(");
+            _ = try clamp.min.toCss(dest);
+            _ = try dest.delim(44, false);
+            _ = try clamp.center.toCss(dest);
+            _ = try dest.delim(44, false);
+            _ = try clamp.max.toCss(dest);
+            break :blk_sw_arm_5 try dest.writeChar(41);
+},
+.round => |*rnd| blk_sw_arm_6: {
+_ = try dest.writeStr("round(");
+            if ((rnd.strategy != RoundingStrategy.default())) {
+                _ = try rnd.strategy.toCss(dest);
+                _ = try dest.delim(44, false);
+            }
+            _ = try (if (@typeInfo(@TypeOf(rnd)) == .@"enum") @intFromEnum(rnd) else rnd.value).toCss(dest);
+            _ = try dest.delim(44, false);
+            _ = try rnd.interval.toCss(dest);
+            break :blk_sw_arm_6 try dest.writeChar(41);
+},
+.rem => |*rem| blk_sw_arm_7: {
+_ = try dest.writeStr("rem(");
+            _ = try rem.dividend.toCss(dest);
+            _ = try dest.delim(44, false);
+            _ = try rem.divisor.toCss(dest);
+            break :blk_sw_arm_7 try dest.writeChar(41);
+},
+.mod_ => |*mod_| blk_sw_arm_8: {
+_ = try dest.writeStr("mod(");
+            _ = try mod_.dividend.toCss(dest);
+            _ = try dest.delim(44, false);
+            _ = try mod_.divisor.toCss(dest);
+            break :blk_sw_arm_8 try dest.writeChar(41);
+},
+.abs => |*v| blk_sw_arm_9: {
+_ = try dest.writeStr("abs(");
+            _ = try v.toCss(dest);
+            break :blk_sw_arm_9 try dest.writeChar(41);
+},
+.sign => |*v| blk_sw_arm_10: {
+_ = try dest.writeStr("sign(");
+            _ = try v.toCss(dest);
+            break :blk_sw_arm_10 try dest.writeChar(41);
+},
+.hypot => |*args| blk_sw_arm_11: {
+_ = try dest.writeStr("hypot(");
+            var first = true;
+            _ = &first;
+            for (args.items) |*arg| {
+                _ = &arg;
+                if (first) {
+                    first = false;
+                } else {
+                    _ = try dest.delim(44, false);
+                }
+                _ = try (arg.*).toCss(dest);
+            }
+            break :blk_sw_arm_11 try dest.writeChar(41);
 },
 });
     }
@@ -1789,6 +2023,7 @@ pub fn toCss(self: @This(), dest: *css.Printer) css.PrintErr!void {
 pub fn isCompatible(self: @This(), browsers: css.targets.Browsers) bool {
             const F = css.compat.Feature;
             return (switch (self) {
+.as_written => false,
 .calc => |*c| (F.isCompatible(F.calc_function, browsers) and c.isCompatible(browsers)),
 .min => |*m| (F.isCompatible(F.min_function, browsers) and brk: {
             for (m.items) |*arg| {
@@ -1836,18 +2071,19 @@ pub fn arr2(allocator: std.mem.Allocator, a: anytype, b: anytype) ArrayList(@Typ
         }
         var arr: ArrayList(T) = .{};
         _ = &arr;
-        const items: [2]T = .{ a, b };
+        const items: [2]T = [2]T{ a, b };
         _ = bun.handleOom(arr.appendSlice(allocator, (&items)));
         return arr;
 }
 
 pub fn round(_: void, value: f32, to: f32, strategy: RoundingStrategy) f32 {
-        const v = (value / to);
+        const step = @abs(to);
+        const v = (value / step);
         return (switch (strategy) {
-.down => (@floor(v) * to),
-.up => (@ceil(v) * to),
-.nearest => (@round(v) * to),
-.@"to-zero" => (@trunc(v) * to),
+.down => (@floor(v) * step),
+.up => (@ceil(v) * step),
+.nearest => (@floor((v + 0.5)) * step),
+.@"to-zero" => (@trunc(v) * step),
 });
 }
 

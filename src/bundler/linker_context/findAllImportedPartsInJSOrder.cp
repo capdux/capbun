@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/findAllImportedPartsInJSOrder.rs | Eco: decouple
 pub struct EndGuard<T> {
     ptr: *T!,
     ~init() {

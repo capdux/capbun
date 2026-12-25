@@ -3454,6 +3454,9 @@
 ## [2026-12-26] Phase 2 Batch 104（10 个 Layer 2 修改文件 `M`，1.060x，8,013 行 `css_parser` + `bundler` 前 9 项，`--strict-raii` 全绿，累计 **1,042 文件**！）
 - 增量同步 `src/css/css_parser.{cp,zig}` 与 `src/bundler/{AstBuilder,Chunk,DeferredBatchTask,Graph,HTMLImportManifest,HTMLScanner,LinkerGraph,OutputFile,PathToSourceIndexMap}.{cp,zig}`（5 `standalone` + 5 `decouple`，RS 10,937 → CP 11,592）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 推进至 **281/683（41.1%）**！
+## [2026-12-26] Phase 2 Batch 105（10 个 Layer 2 修改文件 `M`，0.925x，**100% 闭合整个 `src/css/`（68/68）** + 7 项 `bundler`，`--strict-raii` 全绿，累计 **1,052 文件**！）
+- 增量同步 `src/css/values/{calc,color,gradient}.{cp,zig}` 与 `src/bundler/{ServerComponentParseTask,ThreadPool,analyze_transpiled_module,linker_context/{findAllImportedPartsInJSOrder,findImportedFilesInCSSOrder,generateChunksInParallel,generateCodeForFileInChunkJS}}.{cp,zig}`（3 `standalone` + 7 `decouple`，RS 13,916 → CP 12,875）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，整个 `src/css/` 68/68 闭合！
 
 
 

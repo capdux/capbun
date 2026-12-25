@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/color.rs | Eco: standalone
 import css from "../css_parser.zig";
 import color_js from "../../css_jsc/color_js.zig";
 import color_generated from "./color_generated.zig";
@@ -10,6 +11,56 @@ const Angle = css.css_values.angle.Angle;
 
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
+
+pub enum ChannelKind {
+    red,
+    green,
+    blue,
+    lightness,
+    colorfulness,
+    hue,
+    opponent_a,
+    opponent_b,
+    whiteness,
+    blackness,
+}
+
+fn shouldClipColors(input: *const css.Parser): bool {
+    if (comptime @hasField(@TypeOf(input.flags), "clip_colors")) {
+        return input.flags.clip_colors;
+    }
+    return false;
+}
+
+/// A missing channel (`none`, NaN) equals a missing channel.
+fn channelEq(a: f32, b: f32): bool {
+    return a == b || (std.math.isNan(a) && std.math.isNan(b));
+}
+
+/// Whether a channel is `none` or in 0..=1, with room for the noise of a conversion.
+fn isNearlyUnit(value: f32): bool {
+    const TOLERANCE: f32 = 1e-4;
+    return std.math.isNan(value) || (value >= -TOLERANCE && value <= 1.0 + TOLERANCE);
+}
+
+/// A channel holds `none` as NaN. The NaN of a `calc()` is 0:
+/// https://drafts.csswg.org/css-values-4/#calc-ieee
+fn nanAsZero(value: f32): f32 {
+    return if (std.math.isNan(value)) 0.0 else value;
+}
+
+/// Constrains a hue to [0, 360) and bounds the rounding error: as an f32, 370.1 gives 10.100006.
+fn constrainHue(hue: *f32): f32 {
+    if (hue.* >= 0.0 && hue.* < 360.0) {
+        return 0.0;
+    }
+    const MAX_ERROR: f32 = 0.001;
+    const err_val = @min(@max(@abs(hue.*), 360.0) * 2.0 * std.math.floatEps(f32), MAX_ERROR);
+    // `@mod` can round a hue just below 0 up to 360.
+    const m = @mod(hue.*, 360.0);
+    hue.* = if (m >= 360.0) 0.0 else m;
+    return err_val;
+}
 
 pub fn UnboundedColorGamut(comptime T: type): type {
     return struct {
@@ -66,15 +117,19 @@ pub struct CssColorLightDark {
 
     fn takeLightFreeDark(allocator: Allocator): *CssColor! {
         const ret = _.light;
-        unsafe { _.dark.deinit(allocator); }
-        allocator.destroy(_.dark);
+        unsafe {
+            _.dark.deinit(allocator);
+            allocator.destroy(_.dark);
+        }
         return ret;
     }
 
     fn takeDarkFreeLight(allocator: Allocator): *CssColor! {
         const ret = _.dark;
-        unsafe { _.light.deinit(allocator); }
-        allocator.destroy(_.light);
+        unsafe {
+            _.light.deinit(allocator);
+            allocator.destroy(_.light);
+        }
         return ret;
     }
 
@@ -230,13 +285,13 @@ pub union(enum) CssColor {
             },
             .predefined predefined => return writePredefined(predefined, dest),
             .float float => {
-                const srgb = SRGB.fromFloatColor(float);
+                const srgb = SRGB.fromFloatColor(float).resolveMissing();
                 const as_css_color = srgb.intoCssColor(dest.allocator);
                 const _guard = CssColorDeinitGuard{ color: as_css_color, allocator: dest.allocator };
                 as_css_color.toCss(dest)?;
             },
             .light_dark ld => {
-                if (!dest.targets.isCompatible(css.compat.Feature.light_dark)) {
+                if (dest.targets.shouldCompileSame(css.compat.Feature.light_dark)) {
                     dest.writeStr("var(--buncss-light")?;
                     dest.delim(',', false)?;
                     ld.light.toCss(dest)?;
@@ -299,14 +354,16 @@ pub union(enum) CssColor {
         switch (_) {
             .current_color => {},
             .rgba => {},
-            .lab => allocator.destroy(_.lab),
-            .predefined => allocator.destroy(_.predefined),
-            .float => allocator.destroy(_.float),
+            .lab => unsafe { allocator.destroy(_.lab); },
+            .predefined => unsafe { allocator.destroy(_.predefined); },
+            .float => unsafe { allocator.destroy(_.float); },
             .light_dark => {
-                _.light_dark.light.deinit(allocator);
-                _.light_dark.dark.deinit(allocator);
-                allocator.destroy(_.light_dark.light);
-                allocator.destroy(_.light_dark.dark);
+                unsafe {
+                    _.light_dark.light.deinit(allocator);
+                    _.light_dark.dark.deinit(allocator);
+                    allocator.destroy(_.light_dark.light);
+                    allocator.destroy(_.light_dark.dark);
+                }
             },
             .system => {},
         }
@@ -341,6 +398,78 @@ pub union(enum) CssColor {
         };
     }
 
+    /// Converts to `T`. A color outside sRGB that `T` cannot hold is clipped, or `null`: no browser maps it.
+    fn toSpace(comptime T: type, clip: bool): T? {
+        if (T == HSL || T == HWB) {
+            const srgb = SRGB.tryFromCssColor(_) ?? return null;
+            if (!srgb.isNearlyInGamut()) {
+                if (clip) {
+                    const clipped = srgb.clip();
+                    return clipped.into(ConvertTo.fromType(T));
+                }
+                return null;
+            }
+        }
+        return T.tryFromCssColor(_);
+    }
+
+    /// Converts to `T`, where a channel is missing if its analog in this color is.
+    /// https://drafts.csswg.org/css-color-4/#interpolation-missing
+    fn toInterpolationSpace(comptime T: type, clip: bool): T? {
+        let converted = _.toSpace(T, clip) ?? return null;
+        let src_kinds: [3]ChannelKind = undefined;
+        let src_comps: [4]f32 = undefined;
+        switch (_) {
+            .lab color => {
+                src_kinds = unsafe { color.channelKinds() };
+                src_comps = unsafe { color.components() };
+            },
+            .predefined color => {
+                src_kinds = unsafe { color.channelKinds() };
+                src_comps = unsafe { color.components() };
+            },
+            .float color => {
+                src_kinds = unsafe { color.channelKinds() };
+                src_comps = unsafe { color.components() };
+            },
+            else => return converted,
+        }
+
+        const dst_kinds = T.channel_kinds;
+        const fields: []const std.builtin.Type.StructField = @typeInfo(T).@"struct".fields;
+        {
+            let si: usize = 0;
+            while (si < 3) : (si += 1) {
+                if (src_kinds[si] == dst_kinds[0] && std.math.isNan(src_comps[si])) {
+                    @field(converted, fields[0].name) = std.math.nan(f32);
+                    break;
+                }
+            }
+        }
+        {
+            let si: usize = 0;
+            while (si < 3) : (si += 1) {
+                if (src_kinds[si] == dst_kinds[1] && std.math.isNan(src_comps[si])) {
+                    @field(converted, fields[1].name) = std.math.nan(f32);
+                    break;
+                }
+            }
+        }
+        {
+            let si: usize = 0;
+            while (si < 3) : (si += 1) {
+                if (src_kinds[si] == dst_kinds[2] && std.math.isNan(src_comps[si])) {
+                    @field(converted, fields[2].name) = std.math.nan(f32);
+                    break;
+                }
+            }
+        }
+        if (std.math.isNan(src_comps[3])) {
+            converted.alpha = std.math.nan(f32);
+        }
+        return converted;
+    }
+
     fn interpolate(
         allocator: Allocator,
         comptime T: type,
@@ -349,10 +478,22 @@ pub union(enum) CssColor {
         p2_: f32,
         method: HueInterpolationMethod,
     ): CssColor? {
+        return _.interpolateWithClip(allocator, T, p1_, other, p2_, method, false);
+    }
+
+    fn interpolateWithClip(
+        allocator: Allocator,
+        comptime T: type,
+        p1_: f32,
+        other: *const CssColor,
+        p2_: f32,
+        method: HueInterpolationMethod,
+        clip: bool,
+    ): CssColor? {
         let p1 = p1_;
         let p2 = p2_;
 
-        if (_ == .current_color || other.* == .current_color) {
+        if (_ == .current_color || _ == .system || other.* == .current_color || other.* == .system) {
             return null;
         }
 
@@ -365,8 +506,8 @@ pub union(enum) CssColor {
             const bl = other_light_dark.light_dark.light;
             const bd = other_light_dark.light_dark.dark;
 
-            if (l_res := al.interpolate(allocator, T, p1, bl, p2, method)) {
-                if (d_res := ad.interpolate(allocator, T, p1, bd, p2, method)) {
+            if (l_res := al.interpolateWithClip(allocator, T, p1, bl, p2, method, clip)) {
+                if (d_res := ad.interpolateWithClip(allocator, T, p1, bd, p2, method, clip)) {
                     return CssColor{
                         light_dark: CssColorLightDark{
                             light: bun.create(allocator, CssColor, l_res),
@@ -377,29 +518,11 @@ pub union(enum) CssColor {
             } else return null;
         }
 
-        const converted_first = switch (checkColorConverted(T, _)) {
-            .result v => v,
-            .err => return null,
-        };
-        const converted_second = switch (checkColorConverted(T, other)) {
-            .result v => v,
-            .err => return null,
-        };
-
+        // https://drafts.csswg.org/css-color-5/#color-mix-result
         let first_color: T = undefined;
-        if (c := T.tryFromCssColor(_)) { first_color = c; } else return null;
+        if (c := _.toInterpolationSpace(T, clip)) { first_color = c; } else return null;
         let second_color: T = undefined;
-        if (c := T.tryFromCssColor(other)) { second_color = c; } else return null;
-
-        if (converted_first && !first_color.inGamut()) {
-            first_color = mapGamut(T, first_color);
-        }
-        if (converted_second && !second_color.inGamut()) {
-            second_color = mapGamut(T, second_color);
-        }
-
-        if (converted_first) first_color.adjustPowerlessComponents();
-        if (converted_second) second_color.adjustPowerlessComponents();
+        if (c := other.toInterpolationSpace(T, clip)) { second_color = c; } else return null;
 
         first_color.fillMissingComponents(unsafe { &second_color });
         second_color.fillMissingComponents(unsafe { &first_color });
@@ -433,7 +556,7 @@ pub union(enum) CssColor {
     }
 
     fn getFallback(allocator: Allocator, kind: ColorFallbackKind): CssColor {
-        if (_ == .rgba) return _.deepClone(allocator);
+        if (_ == .rgba || _ == .float) return _.deepClone(allocator);
 
         const kind_bits = kind.asBits();
         const converted: CssColor? = if (kind_bits == ColorFallbackKind.RGB.asBits())
@@ -487,7 +610,10 @@ pub union(enum) CssColor {
                 return ColorFallbackKind{};
             },
             .predefined predefined => brk: {
-                if (unsafe { predefined.* } == .display_p3 && targets.shouldCompileSame(.p3_colors)) break :brk ColorFallbackKind.andBelow(.{ .p3 = true });
+                if (unsafe { predefined.* } == .display_p3) {
+                    if (targets.shouldCompileSame(.p3_colors)) break :brk ColorFallbackKind.andBelow(.{ .p3 = true });
+                    return ColorFallbackKind{};
+                }
                 if (targets.shouldCompileSame(.color_function)) break :brk ColorFallbackKind.andBelow(.{ .lab = true });
                 return ColorFallbackKind{};
             },
@@ -533,9 +659,9 @@ pub union(enum) CssColor {
         return switch (_) {
             .current_color => true,
             .rgba => std.meta.eql(_.rgba, other.rgba),
-            .lab => std.meta.eql(unsafe { _.lab.* }, unsafe { other.lab.* }),
-            .predefined => std.meta.eql(unsafe { _.predefined.* }, unsafe { other.predefined.* }),
-            .float => std.meta.eql(unsafe { _.float.* }, unsafe { other.float.* }),
+            .lab => unsafe { _.lab.eql(other.lab) },
+            .predefined => unsafe { _.predefined.eql(other.predefined) },
+            .float => unsafe { _.float.eql(other.float) },
             .light_dark => _.light_dark.light.eql(other.light_dark.light) && _.light_dark.dark.eql(other.light_dark.dark),
             .system => _.system == other.system,
         };
@@ -617,22 +743,22 @@ pub fn parseColorFunction(location: css.SourceLocation, function: []const u8, in
 
     if (val := Map.getASCIIICaseInsensitive(function)) {
         return switch (val) {
-            .lab => parseLab(LAB, input, &parser, struct {
+            .lab => parseLabWithBasis(LAB, input, &parser, 100.0, 125.0, struct {
                 static fn callback(l: f32, a: f32, b: f32, alpha: f32): LABColor {
                     return { lab: { l: l, a: a, b: b, alpha: alpha } };
                 }
             }.callback),
-            .oklab => parseLab(OKLAB, input, &parser, struct {
+            .oklab => parseLabWithBasis(OKLAB, input, &parser, 1.0, 0.4, struct {
                 static fn callback(l: f32, a: f32, b: f32, alpha: f32): LABColor {
                     return { oklab: { l: l, a: a, b: b, alpha: alpha } };
                 }
             }.callback),
-            .lch => parseLch(LCH, input, &parser, struct {
+            .lch => parseLchWithBasis(LCH, input, &parser, 100.0, 150.0, struct {
                 static fn callback(l: f32, c: f32, h: f32, alpha: f32): LABColor {
                     return { lch: { l: l, c: c, h: h, alpha: alpha } };
                 }
             }.callback),
-            .oklch => parseLch(OKLCH, input, &parser, struct {
+            .oklch => parseLchWithBasis(OKLCH, input, &parser, 1.0, 0.4, struct {
                 static fn callback(l: f32, c: f32, h: f32, alpha: f32): LABColor {
                     return { oklch: { l: l, c: c, h: h, alpha: alpha } };
                 }
@@ -641,21 +767,13 @@ pub fn parseColorFunction(location: css.SourceLocation, function: []const u8, in
             .hsl, .hsla => parseHslHwb(HSL, input, &parser, true, struct {
                 static fn callback(allocator: Allocator, h: f32, s: f32, l: f32, a: f32): CssColor {
                     const hsl = HSL{ .h = h, .s = s, .l = l, .alpha = a };
-                    if (!std.math.isNan(h) && !std.math.isNan(s) && !std.math.isNan(l) && !std.math.isNan(a)) {
-                        return CssColor{ .rgba = hsl.into(.RGBA) };
-                    } else {
-                        return CssColor{ .float = bun.create(allocator, FloatColor, { hsl: hsl }) };
-                    }
+                    return hsl.intoCssColor(allocator);
                 }
             }.callback),
             .hwb => parseHslHwb(HWB, input, &parser, false, struct {
                 static fn callback(allocator: Allocator, h: f32, w: f32, b: f32, a: f32): CssColor {
                     const hwb = HWB{ .h = h, .w = w, .b = b, .alpha = a };
-                    if (!std.math.isNan(h) && !std.math.isNan(w) && !std.math.isNan(b) && !std.math.isNan(a)) {
-                        return CssColor{ .rgba = hwb.into(.RGBA) };
-                    } else {
-                        return CssColor{ .float = bun.create(allocator, FloatColor, { hwb: hwb }) };
-                    }
+                    return hwb.intoCssColor(allocator);
                 }
             }.callback),
             .rgb, .rgba => parseRgb(input, &parser),
@@ -701,14 +819,26 @@ fn getRGBComponent(value: NumberOrPercentage): f32 {
     };
 }
 
+fn getRGBComponentChecked(parser: *const ComponentParser, input: *css.Parser, value: NumberOrPercentage): Result(f32) {
+    const unit_value: f32 = switch (value) {
+        .number => |v| @round(v.value) / 255.0,
+        .percentage => |v| v.unit_value,
+    };
+    return parser.clampUnit(input, unit_value);
+}
+
 pub fn parseRGBComponents(input: *css.Parser, parser: *ComponentParser): Result(struct { f32, f32, f32, bool }) {
+    if (*@"from" := parser.@"from") {
+        @"from".scale = .{ 255.0, 255.0, 255.0 };
+    }
+
     const red = switch (parser.parseNumberOrPercentage(input)) {
         .err => |e| return { err: e },
         .result => |v| v,
     };
 
     const is_legacy_syntax = parser.@"from" == null &&
-        !std.math.isNan(red.unitValue()) &&
+        !std.math.isNan(red.unitValueWithBasis(255.0)) &&
         input.tryParse(css.Parser.expectComma, {}).isOk();
 
     const rgb_tup = if (is_legacy_syntax) switch (red) {
@@ -739,15 +869,26 @@ pub fn parseRGBComponents(input: *css.Parser, parser: *ComponentParser): Result(
             break :brk .{ r, g, b };
         },
     } else blk: {
-        const r = getRGBComponent(red);
-        const g = getRGBComponent(switch (parser.parseNumberOrPercentage(input)) {
+        const green = switch (parser.parseNumberOrPercentage(input)) {
             .err => |e| return { err: e },
             .result => |v| v,
-        });
-        const b = getRGBComponent(switch (parser.parseNumberOrPercentage(input)) {
+        };
+        const blue = switch (parser.parseNumberOrPercentage(input)) {
             .err => |e| return { err: e },
             .result => |v| v,
-        });
+        };
+        const r = switch (getRGBComponentChecked(parser, input, red)) {
+            .err => |e| return { err: e },
+            .result => |v| v,
+        };
+        const g = switch (getRGBComponentChecked(parser, input, green)) {
+            .err => |e| return { err: e },
+            .result => |v| v,
+        };
+        const b = switch (getRGBComponentChecked(parser, input, blue)) {
+            .err => |e| return { err: e },
+            .result => |v| v,
+        };
         break :blk .{ r, g, b };
     };
     const r = rgb_tup[0];
@@ -761,30 +902,7 @@ pub fn parseRGBComponents(input: *css.Parser, parser: *ComponentParser): Result(
 }
 
 pub fn parseHSLHWBComponents(comptime T: type, input: *css.Parser, parser: *ComponentParser, allows_legacy: bool): Result(struct { f32, f32, f32, bool }) {
-    * = @sizeOf(T);
-    const h = switch (parseAngleOrNumber(input, parser)) {
-        .result => |v| v,
-        .err => |e| return { err: e },
-    };
-    const is_legacy_syntax = allows_legacy &&
-        parser.@"from" == null &&
-        !std.math.isNan(h) &&
-        input.tryParse(css.Parser.expectComma, {}).isOk();
-    const a = switch (parser.parsePercentage(input)) {
-        .result => |v| bun.clamp(v, 0.0, 1.0),
-        .err => |e| return { err: e },
-    };
-    if (is_legacy_syntax) {
-        if (e := input.expectColon().asErr()) return { err: e };
-    }
-    const b = switch (parser.parsePercentage(input)) {
-        .result => |v| bun.clamp(v, 0.0, 1.0),
-        .err => |e| return { err: e },
-    };
-    if (is_legacy_syntax && (std.math.isNan(a) || std.math.isNan(b))) {
-        return { err: input.newCustomError(css.ParserError.invalid_value) };
-    }
-    return { result: .{ h, a, b, is_legacy_syntax } };
+    return parseHslHwbComponents(T, input, parser, allows_legacy);
 }
 
 pub fn mapGamut(comptime T: type, color: T): T {
@@ -869,31 +987,49 @@ pub fn parseLab(
     parser: *ComponentParser,
     comptime func: *const fn (f32, f32, f32, f32) LABColor,
 ): Result(CssColor) {
+    const l_basis: f32 = if (T == LAB) 100.0 else 1.0;
+    const ab_basis: f32 = if (T == LAB) 125.0 else 0.4;
+    return parseLabWithBasis(T, input, parser, l_basis, ab_basis, func);
+}
+
+pub fn parseLabWithBasis(
+    comptime T: type,
+    input: *css.Parser,
+    parser: *ComponentParser,
+    l_basis: f32,
+    ab_basis: f32,
+    comptime func: *const fn (f32, f32, f32, f32) LABColor,
+): Result(CssColor) {
     const Closure = struct {
         parser: *ComponentParser,
+        l_basis: f32,
+        ab_basis: f32,
 
         fn parsefn(*_, i: *css.Parser): Result(CssColor) {
-            return _.parser.parseRelative(i, T, CssColor, @This().innerfn, {});
+            return _.parser.parseRelative(i, T, CssColor, @This().innerfn, .{_});
         }
 
-        pub static fn innerfn(i: *css.Parser, p: *ComponentParser): Result(CssColor) {
+        pub static fn innerfn(i: *css.Parser, p: *ComponentParser, closure: *@This()): Result(CssColor) {
+            if (*@"from" := p.@"from") {
+                @"from".scale[0] = closure.l_basis;
+            }
+
             // f32::max() does not propagate NaN, so use clamp for now until f32::maximum() is stable.
-            const l = bun.clamp(
-                switch (p.parsePercentage(i)) {
-                    .result => |v| v,
-                    .err => |e| return { err: e },
-                },
-                0.0,
-                std.math.floatMax(f32),
-            );
-            const a = switch (p.parseNumber(i)) {
+            const l_nop = switch (p.parseNumberOrPercentage(i)) {
+                .result => |v| v,
+                .err => |e| return { err: e },
+            };
+            const l = bun.clamp(l_nop.unitValueWithBasis(closure.l_basis), 0.0, std.math.floatMax(f32));
+            const a_nop = switch (p.parseNumberOrPercentage(i)) {
                 .result => |vv| vv,
                 .err => |e| return { err: e },
             };
-            const b = switch (p.parseNumber(i)) {
+            const a = a_nop.numberWithBasis(closure.ab_basis);
+            const b_nop = switch (p.parseNumberOrPercentage(i)) {
                 .result => |vv| vv,
                 .err => |e| return { err: e },
             };
+            const b = b_nop.numberWithBasis(closure.ab_basis);
             const alpha = switch (parseAlpha(i, p)) {
                 .result => |vv| vv,
                 .err => |e| return { err: e },
@@ -905,6 +1041,8 @@ pub fn parseLab(
     };
     let closure = Closure{
         parser: parser,
+        l_basis: l_basis,
+        ab_basis: ab_basis,
     };
     // https://www.w3.org/TR/css-color-4/#funcdef-lab
     return input.parseNestedBlock(
@@ -925,8 +1063,28 @@ pub fn parseLch(
         f32,
     ) LABColor,
 ): Result(CssColor) {
+    const l_basis: f32 = if (T == LCH) 100.0 else 1.0;
+    const c_basis: f32 = if (T == LCH) 150.0 else 0.4;
+    return parseLchWithBasis(T, input, parser, l_basis, c_basis, func);
+}
+
+pub fn parseLchWithBasis(
+    comptime T: type,
+    input: *css.Parser,
+    parser: *ComponentParser,
+    l_basis: f32,
+    c_basis: f32,
+    comptime func: *const fn (
+        f32,
+        f32,
+        f32,
+        f32,
+    ) LABColor,
+): Result(CssColor) {
     const Closure = struct {
         parser: *ComponentParser,
+        l_basis: f32,
+        c_basis: f32,
 
         fn parseNestedBlockFn(*_, i: *css.Parser): Result(CssColor) {
             return _.parser.parseRelative(i, T, CssColor, @This().parseRelativeFn, .{_});
@@ -935,31 +1093,20 @@ pub fn parseLch(
         pub static fn parseRelativeFn(i: *css.Parser, p: *ComponentParser, closure: *@This()): Result(CssColor) {
             * = closure.parser;
             if (*@"from" := p.@"from") {
-                // Relative angles should be normalized.
-                // https://www.w3.org/TR/css-color-5/#relative-LCH
-                // from.components[2] %= 360.0;
-                @"from".components[2] = @mod(@"from".components[2], 360.0);
-                if (@"from".components[2] < 0.0) {
-                    @"from".components[2] += 360.0;
-                }
+                @"from".scale[0] = closure.l_basis;
+                * = constrainHue(&@"from".components[2]);
             }
 
-            const l = bun.clamp(
-                switch (p.parsePercentage(i)) {
-                    .result => |vv| vv,
-                    .err => |e| return { err: e },
-                },
-                0.0,
-                std.math.floatMax(f32),
-            );
-            const c = bun.clamp(
-                switch (p.parseNumber(i)) {
-                    .result => |vv| vv,
-                    .err => |e| return { err: e },
-                },
-                0.0,
-                std.math.floatMax(f32),
-            );
+            const l_nop = switch (p.parseNumberOrPercentage(i)) {
+                .result => |vv| vv,
+                .err => |e| return { err: e },
+            };
+            const l = bun.clamp(l_nop.unitValueWithBasis(closure.l_basis), 0.0, std.math.floatMax(f32));
+            const c_nop = switch (p.parseNumberOrPercentage(i)) {
+                .result => |vv| vv,
+                .err => |e| return { err: e },
+            };
+            const c = bun.clamp(c_nop.numberWithBasis(closure.c_basis), 0.0, std.math.floatMax(f32));
             const h = switch (parseAngleOrNumber(i, p)) {
                 .result => |vv| vv,
                 .err => |e| return { err: e },
@@ -979,6 +1126,8 @@ pub fn parseLch(
 
     let closure = Closure{
         parser: parser,
+        l_basis: l_basis,
+        c_basis: c_basis,
     };
 
     return input.parseNestedBlock(CssColor, &closure, Closure.parseNestedBlockFn);
@@ -1037,6 +1186,11 @@ pub fn parseHslHwbComponents(
     allows_legacy: bool,
 ): Result(struct { f32, f32, f32, bool }) {
     * = @sizeOf(T);
+    if (*@"from" := parser.@"from") {
+        @"from".scale = .{ 1.0, 100.0, 100.0 };
+        * = constrainHue(&@"from".components[0]);
+    }
+
     const h = switch (parseAngleOrNumber(input, parser)) {
         .result => |vv| vv,
         .err => |e| return { err: e },
@@ -1046,27 +1200,34 @@ pub fn parseHslHwbComponents(
         !std.math.isNan(h) &&
         input.tryParse(css.Parser.expectComma, {}).isOk();
 
-    const a = bun.clamp(
-        switch (parser.parsePercentage(input)) {
-            .result => |vv| vv,
-            .err => |e| return { err: e },
-        },
-        0.0,
-        1.0,
-    );
+    // The legacy syntax takes no number: `hsl(120, 50, 40)` is invalid.
+    const a_unit: f32 = if (is_legacy_syntax) switch (parser.parsePercentage(input)) {
+        .result => |vv| vv,
+        .err => |e| return { err: e },
+    } else switch (parser.parseNumberOrPercentage(input)) {
+        .result => |vv| vv.unitValueWithBasis(100.0),
+        .err => |e| return { err: e },
+    };
+    const a = switch (parser.clampUnit(input, a_unit)) {
+        .result => |vv| vv,
+        .err => |e| return { err: e },
+    };
 
     if (is_legacy_syntax) {
         if (e := input.expectComma().asErr()) return { err: e };
     }
 
-    const b = bun.clamp(
-        switch (parser.parsePercentage(input)) {
-            .result => |vv| vv,
-            .err => |e| return { err: e },
-        },
-        0.0,
-        1.0,
-    );
+    const b_unit: f32 = if (is_legacy_syntax) switch (parser.parsePercentage(input)) {
+        .result => |vv| vv,
+        .err => |e| return { err: e },
+    } else switch (parser.parseNumberOrPercentage(input)) {
+        .result => |vv| vv.unitValueWithBasis(100.0),
+        .err => |e| return { err: e },
+    };
+    const b = switch (parser.clampUnit(input, b_unit)) {
+        .result => |vv| vv,
+        .err => |e| return { err: e },
+    };
 
     if (is_legacy_syntax && (std.math.isNan(a) || std.math.isNan(b))) {
         return { err: input.newCustomError(css.ParserError.invalid_value) };
@@ -1076,16 +1237,19 @@ pub fn parseHslHwbComponents(
 }
 
 pub fn parseAngleOrNumber(input: *css.Parser, parser: *const ComponentParser): Result(f32) {
+    if (parser.parseNone(input)) {
+        return { result: std.math.nan(f32) };
+    }
     const result = switch (parser.parseAngleOrNumber(input)) {
         .result => |vv| vv,
         .err => |e| return { err: e },
     };
-    return {
-        result: switch (result) {
-            .number => |v| v.value,
-            .angle => |v| v.degrees,
-        },
+    const hue: f32 = switch (result) {
+        .number => |v| v.value,
+        .angle => |v| v.degrees,
     };
+    // https://drafts.csswg.org/css-color-4/#example-hue-normalization
+    return { result: if (std.math.isFinite(hue)) hue else 0.0 };
 }
 
 struct ParseRgbClosure {
@@ -1277,15 +1441,17 @@ fn parseLegacyAlpha(input: *css.Parser, parser: *const ComponentParser): Result(
 }
 
 fn parseAlpha(input: *css.Parser, parser: *const ComponentParser): Result(f32) {
-    const res = if (input.tryParse(css.Parser.expectDelim, .{'/'}).isOk())
-        bun.clamp(switch (parseNumberOrPercentage(input, parser)) {
+    if (input.tryParse(css.Parser.expectDelim, .{'/'}).isOk()) {
+        return { result: bun.clamp(switch (parseNumberOrPercentage(input, parser)) {
             .result => |v| v,
             .err => |e| return { err: e },
-        }, 0.0, 1.0)
-    else
-        1.0;
-
-    return { result: res };
+        }, 0.0, 1.0) };
+    }
+    // A relative color without an alpha takes the alpha of its origin.
+    if (f := parser.@"from") {
+        return { result: f.components[3] };
+    }
+    return { result: 1.0 };
 }
 
 pub fn parseNumberOrPercentage(input: *css.Parser, parser: *const ComponentParser): Result(f32) {
@@ -1438,6 +1604,32 @@ pub union(enum) LABColor {
     fn hash(hasher: *std.hash.Wyhash) {
         return css.implementHash(@This(), unsafe { &_ }, hasher);
     }
+
+    fn channelKinds(): [3]ChannelKind {
+        return switch (_) {
+            .lab => LAB.channel_kinds,
+            .lch => LCH.channel_kinds,
+            .oklab => OKLAB.channel_kinds,
+            .oklch => OKLCH.channel_kinds,
+        };
+    }
+
+    fn components(): [4]f32 {
+        const t = switch (_) {
+            .lab v => v.components(),
+            .lch v => v.components(),
+            .oklab v => v.components(),
+            .oklch v => v.components(),
+        };
+        return .{ t[0], t[1], t[2], t[3] };
+    }
+
+    fn eql(other: *const LABColor): bool {
+        if (@intFromEnum(_) != @intFromEnum(other.*)) return false;
+        const a = _.components();
+        const b = other.components();
+        return channelEq(a[0], b[0]) && channelEq(a[1], b[1]) && channelEq(a[2], b[2]) && channelEq(a[3], b[3]);
+    }
 }
 
 /// A color in a predefined color space, e.g. `display-p3`.
@@ -1462,6 +1654,40 @@ pub union(enum) PredefinedColor {
     fn hash(hasher: *std.hash.Wyhash) {
         return css.implementHash(@This(), unsafe { &_ }, hasher);
     }
+
+    fn channelKinds(): [3]ChannelKind {
+        return switch (_) {
+            .srgb => SRGB.channel_kinds,
+            .srgb_linear => SRGBLinear.channel_kinds,
+            .display_p3 => P3.channel_kinds,
+            .a98 => A98.channel_kinds,
+            .prophoto => ProPhoto.channel_kinds,
+            .rec2020 => Rec2020.channel_kinds,
+            .xyz_d50 => XYZd50.channel_kinds,
+            .xyz_d65 => XYZd65.channel_kinds,
+        };
+    }
+
+    fn components(): [4]f32 {
+        const t = switch (_) {
+            .srgb v => v.components(),
+            .srgb_linear v => v.components(),
+            .display_p3 v => v.components(),
+            .a98 v => v.components(),
+            .prophoto v => v.components(),
+            .rec2020 v => v.components(),
+            .xyz_d50 v => v.components(),
+            .xyz_d65 v => v.components(),
+        };
+        return .{ t[0], t[1], t[2], t[3] };
+    }
+
+    fn eql(other: *const PredefinedColor): bool {
+        if (@intFromEnum(_) != @intFromEnum(other.*)) return false;
+        const a = _.components();
+        const b = other.components();
+        return channelEq(a[0], b[0]) && channelEq(a[1], b[1]) && channelEq(a[2], b[2]) && channelEq(a[3], b[3]);
+    }
 }
 
 /// A floating point representation of color types that
@@ -1477,6 +1703,30 @@ pub union(enum) FloatColor {
 
     fn hash(hasher: *std.hash.Wyhash) {
         return css.implementHash(@This(), unsafe { &_ }, hasher);
+    }
+
+    fn channelKinds(): [3]ChannelKind {
+        return switch (_) {
+            .rgb => SRGB.channel_kinds,
+            .hsl => HSL.channel_kinds,
+            .hwb => HWB.channel_kinds,
+        };
+    }
+
+    fn components(): [4]f32 {
+        const t = switch (_) {
+            .rgb v => v.components(),
+            .hsl v => v.components(),
+            .hwb v => v.components(),
+        };
+        return .{ t[0], t[1], t[2], t[3] };
+    }
+
+    fn eql(other: *const FloatColor): bool {
+        if (@intFromEnum(_) != @intFromEnum(other.*)) return false;
+        const a = _.components();
+        const b = other.components();
+        return channelEq(a[0], b[0]) && channelEq(a[1], b[1]) && channelEq(a[2], b[2]) && channelEq(a[3], b[3]);
     }
 }
 
@@ -1634,6 +1884,7 @@ pub struct LAB {
         a: ChannelType{ .number = true },
         b: ChannelType{ .number = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .opponent_a, .opponent_b };
 
     fn adjustHue(_: *@This(), _: *@This(), _: HueInterpolationMethod)  {}
 }
@@ -1653,6 +1904,7 @@ pub struct SRGB {
     pub const components = colorspace_impl.components;
     pub const channels = colorspace_impl.channels;
     pub const types = colorspace_impl.types;
+    pub const hasMissing = colorspace_impl.hasMissing;
     pub const resolveMissing = colorspace_impl.resolveMissing;
     pub const resolve = colorspace_impl.resolve;
     const conversions_impl = ColorspaceConversions(@This());
@@ -1680,6 +1932,11 @@ pub struct SRGB {
         g: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
+
+    fn isNearlyInGamut(): bool {
+        return isNearlyUnit(_.r) && isNearlyUnit(_.g) && isNearlyUnit(_.b);
+    }
 
     fn adjustPowerlessComponents(_: *@This())  {}
     fn adjustHue(_: *@This(), _: *@This(), _: HueInterpolationMethod)  {}
@@ -1710,6 +1967,7 @@ pub struct HSL {
     pub const components = colorspace_impl.components;
     pub const channels = colorspace_impl.channels;
     pub const types = colorspace_impl.types;
+    pub const hasMissing = colorspace_impl.hasMissing;
     pub const resolveMissing = colorspace_impl.resolveMissing;
     pub const resolve = colorspace_impl.resolve;
     const conversions_impl = ColorspaceConversions(@This());
@@ -1737,6 +1995,7 @@ pub struct HSL {
         s: ChannelType{ .percentage = true },
         l: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .hue, .colorfulness, .lightness };
 
     fn adjustPowerlessComponents(*_) {
         // If the saturation of an HSL color is 0%, then the hue component is powerless.
@@ -1772,6 +2031,7 @@ pub struct HWB {
     pub const components = colorspace_impl.components;
     pub const channels = colorspace_impl.channels;
     pub const types = colorspace_impl.types;
+    pub const hasMissing = colorspace_impl.hasMissing;
     pub const resolveMissing = colorspace_impl.resolveMissing;
     pub const resolve = colorspace_impl.resolve;
     const conversions_impl = ColorspaceConversions(@This());
@@ -1799,6 +2059,7 @@ pub struct HWB {
         w: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .hue, .whiteness, .blackness };
 
     fn adjustPowerlessComponents(*_) {
         // If white+black is equal to 100% (after normalization), it defines an achromatic color,
@@ -1852,10 +2113,11 @@ pub struct SRGBLinear {
     fn intoCssColor(allocator: Allocator): CssColor { return ImplementIntoCssColor(SRGBLinear, .SRGBLinear)(_, allocator); }
 
     pub const ChannelTypeMap = {
-        r: ChannelType{ .angle = true },
+        r: ChannelType{ .percentage = true },
         g: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 
     fn adjustPowerlessComponents(_: *@This())  {}
     fn adjustHue(_: *@This(), _: *@This(), _: HueInterpolationMethod)  {}
@@ -1897,6 +2159,7 @@ pub struct P3 {
         g: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 }
 
 /// A color in the [`a98-rgb`](https://www.w3.org/TR/css-color-4/#predefined-a98-rgb) color space.
@@ -1935,6 +2198,7 @@ pub struct A98 {
         g: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 }
 
 /// A color in the [`prophoto-rgb`](https://www.w3.org/TR/css-color-4/#predefined-prophoto-rgb) color space.
@@ -1973,6 +2237,7 @@ pub struct ProPhoto {
         g: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 }
 
 /// A color in the [`rec2020`](https://www.w3.org/TR/css-color-4/#predefined-rec2020) color space.
@@ -2011,6 +2276,7 @@ pub struct Rec2020 {
         g: ChannelType{ .percentage = true },
         b: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 }
 
 /// A color in the [`xyz-d50`](https://www.w3.org/TR/css-color-4/#predefined-xyz) color space.
@@ -2056,6 +2322,10 @@ pub struct XYZd50 {
         y: ChannelType{ .percentage = true },
         z: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
+
+    fn adjustPowerlessComponents(_: *@This())  {}
+    fn adjustHue(_: *@This(), _: *@This(), _: HueInterpolationMethod)  {}
 }
 
 /// A color in the [`xyz-d65`](https://www.w3.org/TR/css-color-4/#predefined-xyz) color space.
@@ -2100,6 +2370,7 @@ pub struct XYZd65 {
         y: ChannelType{ .percentage = true },
         z: ChannelType{ .percentage = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .red, .green, .blue };
 
     fn adjustPowerlessComponents(_: *@This())  {}
     fn adjustHue(_: *@This(), _: *@This(), _: HueInterpolationMethod)  {}
@@ -2137,8 +2408,8 @@ pub struct LCH {
     const interpolate_impl = DeriveInterpolate(@This(), "l", "c", "h");
     pub const fillMissingComponents = interpolate_impl.fillMissingComponents;
     pub const interpolate = interpolate_impl.interpolate;
-    fn premultiply(*_) { RecangularPremultiply(LCH, "l", "c", "h").premultiply(_); }
-    fn unpremultiply(*_, a: f32) { RecangularPremultiply(LCH, "l", "c", "h").unpremultiply(_, a); }
+    fn premultiply(*_) { PolarPremultiply(LCH, "l", "c").premultiply(_); }
+    fn unpremultiply(*_, a: f32) { PolarPremultiply(LCH, "l", "c").unpremultiply(_, a); }
 
     /// Convert this color into another color format.
     pub const into = ColorIntoMixin(@This(), .LCH).into;
@@ -2149,6 +2420,7 @@ pub struct LCH {
         c: ChannelType{ .number = true },
         h: ChannelType{ .angle = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .colorfulness, .hue };
 }
 
 /// A color in the [OKLab](https://www.w3.org/TR/css-color-4/#ok-lab) color space.
@@ -2194,6 +2466,7 @@ pub struct OKLAB {
         a: ChannelType{ .number = true },
         b: ChannelType{ .number = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .opponent_a, .opponent_b };
 
     fn adjustHue(_: *@This(), _: *@This(), _: HueInterpolationMethod)  {}
 }
@@ -2231,8 +2504,8 @@ pub struct OKLCH {
     pub const fillMissingComponents = interpolate_impl.fillMissingComponents;
     pub const interpolate = interpolate_impl.interpolate;
 
-    fn premultiply(*_) { RecangularPremultiply(OKLCH, "l", "c", "h").premultiply(_); }
-    fn unpremultiply(*_, a: f32) { RecangularPremultiply(OKLCH, "l", "c", "h").unpremultiply(_, a); }
+    fn premultiply(*_) { PolarPremultiply(OKLCH, "l", "c").premultiply(_); }
+    fn unpremultiply(*_, a: f32) { PolarPremultiply(OKLCH, "l", "c").unpremultiply(_, a); }
 
     /// Convert this color into another color format.
     pub const into = ColorIntoMixin(@This(), .OKLCH).into;
@@ -2243,6 +2516,7 @@ pub struct OKLCH {
         c: ChannelType{ .number = true },
         h: ChannelType{ .angle = true },
     };
+    pub const channel_kinds: [3]ChannelKind = .{ .lightness, .colorfulness, .hue };
 }
 
 pub struct ComponentParser {
@@ -2301,14 +2575,27 @@ pub struct ComponentParser {
             return { result: C.lightDarkOwned(input.allocator(), light, dark) };
         }
 
-        const opt_from = T.tryFromCssColor(&from_val);
+        const opt_from = from_val.toSpace(T, shouldClipColors(input));
         if (opt_from == null) return { err: input.newCustomError(css.ParserError.invalid_value) };
-        const new_from = opt_from.?.resolve();
+        const new_from = opt_from.?.resolveMissing();
 
         _.@"from" = RelativeComponentParser.new(&new_from);
 
         const args = bun.@"meta".ConcatArgs2(func, input, _, args_);
         return @call(.auto, func, args);
+    }
+
+    /// Clamps a channel of `rgb()`, `hsl()` or `hwb()`. A relative color out of range does not
+    /// parse: no browser clamps it.
+    fn clampUnit(input: *const css.Parser, value: f32): Result(f32) {
+        if (_.@"from" != null && !shouldClipColors(input) && !isNearlyUnit(value)) {
+            return { err: input.newCustomError(css.ParserError.invalid_value) };
+        }
+        return { result: bun.clamp(value, 0.0, 1.0) };
+    }
+
+    fn parseNone(input: *css.Parser): bool {
+        return _.allow_none && input.tryParse(css.Parser.expectIdentMatching, .{"none"}).isOk();
     }
 
     fn parseNumberOrPercentage(input: *css.Parser): Result(NumberOrPercentage) {
@@ -2319,15 +2606,14 @@ pub struct ComponentParser {
         }
 
         if (value := input.tryParse(CSSNumberFns.parse, {}).asValue()) {
-            return { result: NumberOrPercentage{ .number = { value: value } } };
+            return { result: NumberOrPercentage{ .number = { value: nanAsZero(value) } } };
         } else if (value := input.tryParse(Percentage.parse, {}).asValue()) {
             return {
                 result: NumberOrPercentage{
-                    percentage: { unit_value: value.v },
+                    percentage: { unit_value: nanAsZero(value.v) },
                 },
             };
-        } else if (_.allow_none) {
-            if (e := input.expectIdentMatching("none").asErr()) return { err: e };
+        } else if (_.parseNone(input)) {
             return { result: NumberOrPercentage{
                 number: {
                     value: std.math.nan(f32),
@@ -2361,31 +2647,15 @@ pub struct ComponentParser {
                     },
                 },
             };
-        } else if (_.allow_none) {
-            if (e := input.expectIdentMatching("none").asErr()) return { err: e };
-            return {
-                result: {
-                    number: {
-                        value: std.math.nan(f32),
-                    },
-                },
-            };
         } else {
             return { err: input.newCustomError(css.ParserError.invalid_value) };
         }
     }
 
     fn parsePercentage(input: *css.Parser): Result(f32) {
-        if (_.@"from" != null) {
-            if (res := input.tryParse(RelativeComponentParser.parsePercentage, .{&_.@"from".?}).asValue()) {
-                return { result: res };
-            }
-        }
-
         if (val := input.tryParse(Percentage.parse, {}).asValue()) {
-            return { result: val.v };
-        } else if (_.allow_none) {
-            if (e := input.expectIdentMatching("none").asErr()) return { err: e };
+            return { result: nanAsZero(val.v) };
+        } else if (_.parseNone(input)) {
             return { result: std.math.nan(f32) };
         } else {
             return { err: input.newCustomError(css.ParserError.invalid_value) };
@@ -2393,16 +2663,9 @@ pub struct ComponentParser {
     }
 
     fn parseNumber(input: *css.Parser): Result(f32) {
-        if (_.@"from" != null) {
-            if (res := input.tryParse(RelativeComponentParser.parseNumber, .{&_.@"from".?}).asValue()) {
-                return { result: res };
-            }
-        }
-
         if (val := input.tryParse(CSSNumberFns.parse, {}).asValue()) {
-            return { result: val };
-        } else if (_.allow_none) {
-            if (e := input.expectIdentMatching("none").asErr()) return { err: e };
+            return { result: nanAsZero(val) };
+        } else if (_.parseNone(input)) {
             return { result: std.math.nan(f32) };
         } else {
             return { err: input.newCustomError(css.ParserError.invalid_value) };
@@ -2430,8 +2693,13 @@ pub union(enum) NumberOrPercentage {
 
     /// Return the value as a percentage.
     fn unitValue(): f32 {
+        return _.unitValueWithBasis(1.0);
+    }
+
+    /// The value as a fraction of `basis`, the number that `100%` stands for.
+    fn unitValueWithBasis(basis: f32): f32 {
         return switch (_) {
-            .number v => v.value,
+            .number v => v.value / basis,
             .percentage v => v.unit_value,
         };
     }
@@ -2439,9 +2707,14 @@ pub union(enum) NumberOrPercentage {
     /// Return the value as a number with a percentage adjusted to the
     /// `percentage_basis`.
     fn value(percentage_basis: f32): f32 {
+        return _.numberWithBasis(percentage_basis);
+    }
+
+    /// The value as a number, where `100%` stands for `basis`.
+    fn numberWithBasis(basis: f32): f32 {
         return switch (_) {
             .number v => v.value,
-            .percentage v => v.unit_value * percentage_basis,
+            .percentage v => v.unit_value * basis,
         };
     }
 }
@@ -2459,8 +2732,8 @@ struct RelAngleClosure {
     }
 
     static fn calcParseIdentFn(t: *RelAngleClosure, ident: []const u8): Calc(Angle)? {
-        if (value := t.parser.getIdent(ident, ChannelType{ angle: true, number: true })) {
-            t.angle = { deg: value };
+        if (pair := t.parser.getIdentWithScale(ident, ChannelType{ angle: true, number: true })) {
+            t.angle = { deg: pair[0] };
             const CalcAngle = Calc(Angle);
             return CalcAngle{
                 value: &t.angle,
@@ -2481,8 +2754,8 @@ struct RelNumOrPercClosure {
     }
 
     static fn calcparseident(c: *RelNumOrPercClosure, ident: []const u8): Calc(Percentage)? {
-        if (v := c.parser.getIdent(ident, ChannelType{ percentage: true, number: true })) {
-            c.percentage = { v: v };
+        if (pair := c.parser.getIdentWithScale(ident, ChannelType{ percentage: true })) {
+            c.percentage = { v: pair[0] };
             return {
                 value: &c.percentage,
             };
@@ -2500,7 +2773,7 @@ struct RelCalcClosure {
     allowed_types: ChannelType,
 
     static fn parseIdentFn(c: *RelCalcClosure, ident: []const u8): Calc(f32)? {
-        if (v := c.p.getIdent(ident, c.allowed_types)) {
+        if (v := c.p.getNumber(ident, c.allowed_types)) {
             return { number: v };
         } else return null;
     }
@@ -2514,7 +2787,7 @@ enum PredefinedColorVariants {
     srgb,
     @"srgb-linear",
     @"display-p3",
-    @"a99-rgb",
+    @"a98-rgb",
     @"prophoto-rgb",
     rec2020,
     @"xyz-d50",
@@ -2526,6 +2799,8 @@ struct RelativeComponentParser {
     names: [ []const u8, []const u8, []const u8 ],
     components: [4]f32,
     types: [ ChannelType, ChannelType, ChannelType ],
+    /// A keyword is the number `component * scale`: `r` runs to 255, the `l` of `lab()` to 100.
+    scale: [3]f32,
 
     static fn new(color: auto): RelativeComponentParser {
         const c = color.components();
@@ -2533,6 +2808,7 @@ struct RelativeComponentParser {
             names: color.channels(),
             components: [ c[0], c[1], c[2], c[3] ],
             types: color.types(),
+            scale: [ 1.0, 1.0, 1.0 ],
         };
     }
 
@@ -2582,17 +2858,18 @@ struct RelativeComponentParser {
 
     static fn parseNumberOrPercentage(input: *css.Parser, parser: *const RelativeComponentParser): Result(NumberOrPercentage) {
         if (value := input.tryParse(RelativeComponentParser.parseIdent, { parser, ChannelType{ percentage: true, number: true } }).asValue()) {
-            return { result: NumberOrPercentage{ percentage: { unit_value: value } } };
+            return { result: NumberOrPercentage{ number: { value: value } } };
         }
 
         if (value := input.tryParse(RelativeComponentParser.parseCalc, { parser, ChannelType{ percentage: true, number: true } }).asValue()) {
             return { result: NumberOrPercentage{
-                percentage: {
-                    unit_value: value,
+                number: {
+                    value: nanAsZero(value),
                 },
             } };
         }
 
+        // A keyword as a percentage, `calc(l + 15%)`, which browsers reject.
         {
             let closure = RelNumOrPercClosure{
                 parser: parser,
@@ -2602,7 +2879,7 @@ struct RelativeComponentParser {
             }).asValue()) {
                 return { result: NumberOrPercentage{
                     percentage: {
-                        unit_value: value.v,
+                        unit_value: nanAsZero(value.v),
                     },
                 } };
             }
@@ -2674,7 +2951,7 @@ struct RelativeComponentParser {
             .result => |v| v,
             .err => |e| return { err: e },
         };
-        if (v := parser.getIdent(ident_str, allowed_types)) {
+        if (v := parser.getNumber(ident_str, allowed_types)) {
             return { result: v };
         } else return { err: input.newErrorForNextToken() };
     }
@@ -2696,30 +2973,51 @@ struct RelativeComponentParser {
         return { err: input.newCustomError(css.ParserError.invalid_value) };
     }
 
+    fn getNumber(
+        ident: []const u8,
+        allowed_types: ChannelType,
+    ): f32? {
+        if (pair := _.getIdentWithScale(ident, allowed_types)) {
+            return pair[0] * pair[1];
+        }
+        return null;
+    }
+
     fn getIdent(
         ident: []const u8,
         allowed_types: ChannelType,
     ): f32? {
+        if (pair := _.getIdentWithScale(ident, allowed_types)) {
+            return pair[0];
+        }
+        return null;
+    }
+
+    /// The component that the keyword names, and its scale.
+    fn getIdentWithScale(
+        ident: []const u8,
+        allowed_types: ChannelType,
+    ): ([2]f32)? {
         if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, _.names[0]) &&
             bits.intersects(ChannelType, allowed_types, _.types[0]))
         {
-            return _.components[0];
+            return .{ _.components[0], _.scale[0] };
         }
 
         if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, _.names[1]) &&
             bits.intersects(ChannelType, allowed_types, _.types[1]))
         {
-            return _.components[1];
+            return .{ _.components[1], _.scale[1] };
         }
 
         if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, _.names[2]) &&
             bits.intersects(ChannelType, allowed_types, _.types[2]))
         {
-            return _.components[2];
+            return .{ _.components[2], _.scale[2] };
         }
 
         if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "alpha") && allowed_types.percentage) {
-            return _.components[3];
+            return .{ _.components[3], 1.0 };
         }
 
         return null;
@@ -2889,7 +3187,7 @@ pub fn parsePredefinedRelative(
                 b: c,
                 alpha: alpha,
             } },
-            .@"a99-rgb" => PredefinedColor{ a98: A98{
+            .@"a98-rgb" => PredefinedColor{ a98: A98{
                 r: a,
                 g: b,
                 b: c,
@@ -3099,17 +3397,18 @@ pub fn parseColorMix(input: *css.Parser): Result(CssColor) {
 
     if ((p1 + p2) == 0.0) return { err: input.newCustomError(css.ParserError.invalid_value) };
 
+    const clip = shouldClipColors(input);
     const res_opt = switch (method) {
-        .srgb => first_color.interpolate(input.allocator(), SRGB, p1, &second_color, p2, hue_method),
-        .@"srgb-linear" => first_color.interpolate(input.allocator(), SRGBLinear, p1, &second_color, p2, hue_method),
-        .hsl => first_color.interpolate(input.allocator(), HSL, p1, &second_color, p2, hue_method),
-        .hwb => first_color.interpolate(input.allocator(), HWB, p1, &second_color, p2, hue_method),
-        .lab => first_color.interpolate(input.allocator(), LAB, p1, &second_color, p2, hue_method),
-        .lch => first_color.interpolate(input.allocator(), LCH, p1, &second_color, p2, hue_method),
-        .oklab => first_color.interpolate(input.allocator(), OKLAB, p1, &second_color, p2, hue_method),
-        .oklch => first_color.interpolate(input.allocator(), OKLCH, p1, &second_color, p2, hue_method),
-        .xyz, .@"xyz-d65" => first_color.interpolate(input.allocator(), XYZd65, p1, &second_color, p2, hue_method),
-        .@"xyz-d50" => first_color.interpolate(input.allocator(), XYZd65, p1, &second_color, p2, hue_method),
+        .srgb => first_color.interpolateWithClip(input.allocator(), SRGB, p1, &second_color, p2, hue_method, clip),
+        .@"srgb-linear" => first_color.interpolateWithClip(input.allocator(), SRGBLinear, p1, &second_color, p2, hue_method, clip),
+        .hsl => first_color.interpolateWithClip(input.allocator(), HSL, p1, &second_color, p2, hue_method, clip),
+        .hwb => first_color.interpolateWithClip(input.allocator(), HWB, p1, &second_color, p2, hue_method, clip),
+        .lab => first_color.interpolateWithClip(input.allocator(), LAB, p1, &second_color, p2, hue_method, clip),
+        .lch => first_color.interpolateWithClip(input.allocator(), LCH, p1, &second_color, p2, hue_method, clip),
+        .oklab => first_color.interpolateWithClip(input.allocator(), OKLAB, p1, &second_color, p2, hue_method, clip),
+        .oklch => first_color.interpolateWithClip(input.allocator(), OKLCH, p1, &second_color, p2, hue_method, clip),
+        .xyz, .@"xyz-d65" => first_color.interpolateWithClip(input.allocator(), XYZd65, p1, &second_color, p2, hue_method, clip),
+        .@"xyz-d50" => first_color.interpolateWithClip(input.allocator(), XYZd50, p1, &second_color, p2, hue_method, clip),
     };
     if (res_opt == null) return { err: input.newCustomError(css.ParserError.invalid_value) };
     const result = res_opt.?;
@@ -3136,7 +3435,14 @@ pub enum HueInterpolationMethod {
     }
 
     static fn parse(input: *css.Parser): Result(@This()) {
-        return css.enum_property_util.parse(@This(), input);
+        const res = switch (css.enum_property_util.parse(@This(), input)) {
+            .result => |v| v,
+            .err => |e| return { err: e },
+        };
+        if (res == .specified) {
+            return { err: input.newCustomError(css.ParserError.invalid_value) };
+        }
+        return { result: res };
     }
 
     fn toCss(dest: *Printer): PrintErr!void {
@@ -3148,17 +3454,18 @@ pub enum HueInterpolationMethod {
         b: *f32,
     ) {
         // https://drafts.csswg.org/css-color/#hue-interpolation
-        if (_ == .specified) {
-            // a.* = ((a.* % 360.0) + 360.0) % 360.0;
-            // b.* = ((b.* % 360.0) + 360.0) % 360.0;
-            a.* = @mod((@mod(a.*, 360.0) + 360.0), 360.0);
-            b.* = @mod((@mod(b.*, 360.0) + 360.0), 360.0);
+        const err_val = @max(constrainHue(a), constrainHue(b));
+        let delta = b.* - a.*;
+        // Each fixup changes direction at a multiple of 180, and 10.1 and 370.1 are one hue.
+        const nearest_half_turn = @round(delta / 180.0) * 180.0;
+        if (@abs(delta - nearest_half_turn) < err_val) {
+            delta = @rem(nearest_half_turn, 360.0);
+            b.* = a.* + delta;
         }
 
         switch (_) {
             .shorter => {
                 // https://www.w3.org/TR/css-color-4/#hue-shorter
-                const delta = b.* - a.*;
                 if (delta > 180.0) {
                     a.* += 360.0;
                 } else if (delta < -180.0) {
@@ -3167,22 +3474,21 @@ pub enum HueInterpolationMethod {
             },
             .longer => {
                 // https://www.w3.org/TR/css-color-4/#hue-longer
-                const delta = b.* - a.*;
                 if (0.0 < delta && delta < 180.0) {
                     a.* += 360.0;
-                } else if (-180.0 < delta && delta < 0.0) {
+                } else if (-180.0 < delta && delta <= 0.0) {
                     b.* += 360.0;
                 }
             },
             .increasing => {
-                // https://www.w3.org/TR/css-color-4/#hue-decreasing
-                if (b.* < a.*) {
+                // https://www.w3.org/TR/css-color-4/#hue-increasing
+                if (delta < 0.0) {
                     b.* += 360.0;
                 }
             },
             .decreasing => {
                 // https://www.w3.org/TR/css-color-4/#hue-decreasing
-                if (a.* < b.*) {
+                if (delta > 0.0) {
                     a.* += 360.0;
                 }
             },
@@ -3191,20 +3497,25 @@ pub enum HueInterpolationMethod {
     }
 }
 
+/// The "powerless hue ε" of each space: https://drafts.csswg.org/css-color-4/#powerless
+const LCH_POWERLESS_HUE_EPSILON: f32 = 0.0015;
+const OKLCH_POWERLESS_HUE_EPSILON: f32 = 0.000004;
+const HSL_POWERLESS_HUE_EPSILON: f32 = 0.00001; // a saturation of 0.001%
+const HWB_POWERLESS_HUE_EPSILON: f32 = 0.00001; // whiteness + blackness of 99.999%
+
 type F32x3 = [f32, f32, f32];
-fn rectangularToPolar(l: f32, a: f32, b: f32): F32x3 {
-    // https://github.com/w3c/csswg-drafts/blob/fba005e2ce9bcac55b49e4aa19b87208b3a0631e/css-color-4/conversions.js#L375
+fn rectangularToPolar(l: f32, a: f32, b: f32, powerless_hue_epsilon: f32): F32x3 {
+    // https://github.com/w3c/csswg-drafts/blob/50337328484f7fcdd9ab6fe9ded6011815b1707e/css-color-4/conversions.js#L362-L449
+    const c = @sqrt(bun.powf(a, 2) + bun.powf(b, 2));
+    if (c <= powerless_hue_epsilon) {
+        return .{ l, 0.0, std.math.nan(f32) };
+    }
 
     let h = std.math.atan2(b, a) * 180.0 / std.math.pi;
     if (h < 0.0) {
         h += 360.0;
     }
 
-    // const c = @sqrt(std.math.powi(f32, a, 2) + std.math.powi(f32, b, 2));
-    // PERF: Zig does not have Rust's f32::powi
-    const c = @sqrt(bun.powf(a, 2) + bun.powf(b, 2));
-
-    // h = h % 360.0;
     h = @mod(h, 360.0);
     return .{ l, c, h };
 }
@@ -3289,6 +3600,13 @@ pub fn DefineColorspace(comptime T: type, comptime ChannelTypeMap: auto): type {
                 @field(ChannelTypeMap, b),
                 @field(ChannelTypeMap, c),
             };
+        }
+
+        pub static fn hasMissing(color_val: *const T): bool {
+            return std.math.isNan(@field(color_val, a)) ||
+                std.math.isNan(@field(color_val, b)) ||
+                std.math.isNan(@field(color_val, c)) ||
+                std.math.isNan(@field(color_val, alpha));
         }
 
         pub static fn resolveMissing(color_val: *const T): T {
@@ -3430,7 +3748,7 @@ pub fn PolarPremultiply(
         static fn unpremultiply(col: *T, alpha_multiplier: f32) {
             // this.h %= 360.0;
             col.h = @mod(col.h, 360.0);
-            if (!std.math.isNan(col.alpha)) {
+            if (!std.math.isNan(col.alpha) && col.alpha != 0.0) {
                 // PERF: precalculate 1/alpha?
                 @field(col, a) /= col.alpha;
                 @field(col, b) /= col.alpha;
@@ -3749,8 +4067,8 @@ pub fn polarToRectangular(l: f32, c: f32, h: f32): F32x3 {
     return .{ l, a, b };
 }
 
-const D50: []const f32 = &.{ @floatCast(@as(f64, 0.3457) / @as(f64, 0.3585)), 1.00000, @floatCast((@as(f64, 1.0) - @as(f64, 0.3457) - @as(f64, 0.3585)) / @as(f64, 0.3585)) };
-// const D50: []const f32 = &.{ 0.9642956, 1.0, 0.82510453 };
+// Evaluated in f32: rounded from f64, a grey converts to lab() with a and b around 1e-5.
+const D50: [3]f32 = .{ @as(f32, 0.3457) / @as(f32, 0.3585), 1.00000, (@as(f32, 1.0) - @as(f32, 0.3457) - @as(f32, 0.3585)) / @as(f32, 0.3585) };
 
 struct _convert_RGBA {}
 
@@ -3765,7 +4083,7 @@ struct _convert_LAB {
 
     static fn intoLCH(_lab: *const LAB): LCH {
         const lab = _lab.resolveMissing();
-        const _t5 = rectangularToPolar(lab.l, lab.a, lab.b); const l = _t5[0]; const c = _t5[1]; const h = _t5[2];
+        const _t5 = rectangularToPolar(lab.l, lab.a, lab.b, LCH_POWERLESS_HUE_EPSILON); const l = _t5[0]; const c = _t5[1]; const h = _t5[2];
         return LCH{
             l: l,
             c: c,
@@ -3817,10 +4135,14 @@ struct _convert_LAB {
 }
 
 struct _convert_SRGB {
-    static fn intoCssColor(srgb: *const SRGB, _: Allocator): CssColor {
-        // TODO: should we serialize as color(srgb, ...)?
-        // would be more precise than 8-bit color.
-        return CssColor{ .rgba = srgb.into(.RGBA) };
+    static fn intoCssColor(srgb: *const SRGB, allocator: Allocator): CssColor {
+        if (!srgb.isNearlyInGamut()) {
+            return CssColor{ .predefined = bun.create(allocator, PredefinedColor, PredefinedColor{ .srgb = srgb.* }) };
+        } else if (srgb.hasMissing()) {
+            return CssColor{ .float = bun.create(allocator, FloatColor, FloatColor{ .rgb = srgb.* }) };
+        } else {
+            return CssColor{ .rgba = srgb.into(.RGBA) };
+        }
     }
 
     static fn intoSRGBLinear(rgb: *const SRGB): SRGBLinear {
@@ -3850,7 +4172,10 @@ struct _convert_SRGB {
         const l = (min + max) / 2.0;
         const d = max - min;
 
-        if (d != 0.0) {
+        // A converted grey has rounding noise here. Near black and white it becomes any saturation.
+        const ACHROMATIC_NOISE_FLOOR: f32 = 0.000001;
+
+        if (d > ACHROMATIC_NOISE_FLOOR) {
             s = if (l == 0.0 || l == 1.0)
                 0.0
             else
@@ -3865,6 +4190,11 @@ struct _convert_SRGB {
             }
 
             h = h * 60.0;
+        }
+
+        if (s <= HSL_POWERLESS_HUE_EPSILON) {
+            h = std.math.nan(f32);
+            s = 0.0;
         }
 
         return HSL{
@@ -3884,7 +4214,7 @@ struct _convert_SRGB {
         const w = @min(@min(r, g), _b);
         const b = 1.0 - @max(@max(r, g), _b);
         return HWB{
-            h: hsl.h,
+            h: if (w + b >= 1.0 - HWB_POWERLESS_HUE_EPSILON) std.math.nan(f32) else hsl.h,
             w: w,
             b: b,
             alpha: rgb.alpha,
@@ -3893,9 +4223,10 @@ struct _convert_SRGB {
 }
 
 struct _convert_HSL {
-    static fn intoCssColor(c: *const HSL, _: Allocator): CssColor {
-        // TODO: should we serialize as color(srgb, ...)?
-        // would be more precise than 8-bit color.
+    static fn intoCssColor(c: *const HSL, allocator: Allocator): CssColor {
+        if (c.hasMissing()) {
+            return CssColor{ .float = bun.create(allocator, FloatColor, FloatColor{ .hsl = c.* }) };
+        }
         return CssColor{ .rgba = c.into(.RGBA) };
     }
 
@@ -3914,9 +4245,10 @@ struct _convert_HSL {
 }
 
 struct _convert_HWB {
-    static fn intoCssColor(c: *const HWB, _: Allocator): CssColor {
-        // TODO: should we serialize as color(srgb, ...)?
-        // would be more precise than 8-bit color.
+    static fn intoCssColor(c: *const HWB, allocator: Allocator): CssColor {
+        if (c.hasMissing()) {
+            return CssColor{ .float = bun.create(allocator, FloatColor, FloatColor{ .hwb = c.* }) };
+        }
         return CssColor{ .rgba = c.into(.RGBA) };
     }
 
@@ -4518,7 +4850,7 @@ struct _convert_OKLAB {
 
     static fn intoOKLCH(labb: *const OKLAB): OKLCH {
         const lab = labb.resolveMissing();
-        const _t26 = rectangularToPolar(lab.l, lab.a, lab.b); const l = _t26[0]; const c = _t26[1]; const h = _t26[2];
+        const _t26 = rectangularToPolar(lab.l, lab.a, lab.b, OKLCH_POWERLESS_HUE_EPSILON); const l = _t26[0]; const c = _t26[1]; const h = _t26[2];
         return OKLCH{
             l: l,
             c: c,
@@ -4674,13 +5006,13 @@ pub struct ColorIntoNames {
     const PredefinedColor = "intoPredefinedColor";
 }
 
-pub fn ColorIntoMixin(T: type, space: ConvertTo): type {
+pub fn ColorIntoMixin(comptime T: type, comptime space: ConvertTo): type {
+    const space_tag = @tagName(space);
+    const ns = "convert_" ++ space_tag;
+    const handwritten_conversions = @field(color_conversions, ns);
+    const generated_conversions = @field(generated_color_conversions, ns);
     return struct {
         pub const into_names = ColorIntoNames;
-        const ns = "convert_" ++ @tagName(space);
-
-        const handwritten_conversions = @field(color_conversions, ns);
-        const generated_conversions = @field(generated_color_conversions, ns);
 
         pub static fn into(color: *const T, comptime target_space: ConvertTo): target_space.Type() {
             if (target_space == space) return color.*;
@@ -4694,7 +5026,7 @@ pub fn ColorIntoMixin(T: type, space: ConvertTo): type {
             else if (@hasDecl(T, name))
                 @field(T, name)
             else
-                @compileError("No conversion from " ++ @tagName(space) ++ " to " ++ @tagName(target_space));
+                @compileError("No conversion from " ++ space_tag ++ " to " ++ @tagName(target_space));
 
             return function(color);
         }

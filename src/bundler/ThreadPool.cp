@@ -1,8 +1,10 @@
-
-
+// Source: bun-v1.5.0 src/bundler/ThreadPool.rs | Eco: decouple
 let io_thread_pool: ThreadPoolLib = undefined;
 let io_mutex = bun.threading.Mutex{};
 let io_ref_count = std.atomic.Value(usize).init(0);
+let pool_generation = std.atomic.Value(u64).init(1);
+@tls let tls_worker_generation: u64 = 0;
+@tls let tls_worker_ptr: (*Worker_)? = null;
 
 pub struct UnlockGuard<T> {
     ptr: *T!,
@@ -78,6 +80,7 @@ pub struct ThreadPool {
     worker_pool_is_owned: bool = false,
     workers_assignments: std.AutoArrayHashMap(std.Thread.Id, *Worker) = std.AutoArrayHashMap(std.Thread.Id, *Worker).init(bun.default_allocator),
     workers_assignments_lock: bun.Mutex = {},
+    generation: u64 = 0,
     v2: *BundleV2,
 
     const debug = Output.scoped(.ThreadPool, .visible);
@@ -86,13 +89,13 @@ pub struct ThreadPool {
     static fn init(v2: *BundleV2, worker_pool: (*ThreadPoolLib)?): !ThreadPool {
         const pool = worker_pool ?? blk: {
             const cpu_count = bun.getThreadCount();
-            const pool = v2.allocator().create(ThreadPoolLib)?;
+            const pool = unsafe { v2.allocator().create(ThreadPoolLib)? };
             pool.* = .init({ max_threads: cpu_count });
             debug("{d} workers", .{cpu_count});
             break :blk pool;
         };
         let tp = initWithPool(v2, pool);
-        tp.worker_pool_is_owned = false;
+        tp.worker_pool_is_owned = worker_pool == null;
         return tp;
     }
 
@@ -100,6 +103,7 @@ pub struct ThreadPool {
         return {
             worker_pool: worker_pool,
             io_pool: if (usesIOPool()) IOThreadPool.acquire() else undefined,
+            generation: pool_generation.fetchAdd(1, .monotonic),
             v2: v2,
         };
     }
@@ -107,7 +111,7 @@ pub struct ThreadPool {
     fn deinit(*_) {
         if (_.worker_pool_is_owned) {
             _.worker_pool.deinit();
-            _.v2.allocator().destroy(_.worker_pool);
+            unsafe { _.v2.allocator().destroy(_.worker_pool); }
         }
         if (usesIOPool()) {
             IOThreadPool.release();
@@ -189,14 +193,21 @@ pub struct ThreadPool {
     }
 
     fn getWorker(*_, id: std.Thread.Id): *Worker {
+        if (_.generation != 0 && tls_worker_generation == _.generation) {
+            if (cached := tls_worker_ptr) {
+                return cached;
+            }
+        }
         _.workers_assignments_lock.lock();
         const lock_guard = UnlockGuard<bun.Mutex>{ ptr: unsafe { &_.workers_assignments_lock } };
         const entry = _.workers_assignments.getOrPut(id) catch unreachable;
         if (entry.found_existing) {
+            tls_worker_generation = _.generation;
+            tls_worker_ptr = entry.value_ptr.*;
             return entry.value_ptr.*;
         }
 
-        const worker = bun.default_allocator.create(Worker) catch unreachable;
+        const worker = unsafe { bun.default_allocator.create(Worker) } catch unreachable;
         worker.* = {
             ctx: _.v2,
             heap: undefined,
@@ -205,10 +216,21 @@ pub struct ThreadPool {
         };
         worker.init(_.v2);
         entry.value_ptr.* = worker;
+        tls_worker_generation = _.generation;
+        tls_worker_ptr = worker;
         return entry.value_ptr.*;
     }
 
     pub const Worker = Worker_;
+    pub const WorkerGuard = WorkerGuard_;
+}
+
+/// RAII guard for a thread's active `Worker`.
+pub struct WorkerGuard_ {
+    worker: *Worker_,
+    ~init() {
+        _.worker.unget();
+    }
 }
 
 pub struct WorkerData_ {
@@ -251,6 +273,8 @@ pub struct Worker_ {
     fn deinitSoon(*_) {
         if (thread := _.thread) {
             thread.pushIdleTask(&_.deinit_task);
+        } else {
+            _.deinit();
         }
     }
 
@@ -270,7 +294,7 @@ pub struct Worker_ {
             _.heap.deinit();
         }
 
-        bun.default_allocator.destroy(_);
+        unsafe { bun.default_allocator.destroy(_); }
     }
 
     static fn get(ctx: *BundleV2): *Worker_ {
@@ -317,7 +341,7 @@ pub struct Worker_ {
         _.ast_memory_allocator.reset();
 
         _.data = WorkerData_{
-            log: bun.handleOom(allocator.create(Logger.Log)),
+            log: bun.handleOom(unsafe { allocator.create(Logger.Log) }),
             transpiler: undefined,
         };
         _.data.log.* = Logger.Log.init(allocator);

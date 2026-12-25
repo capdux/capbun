@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/linker_context/findImportedFilesInCSSOrder.rs | Eco: decouple
 /// CSS files are traversed in depth-first postorder just like JavaScript. But
 /// unlike JavaScript import statements, CSS "@import" rules are evaluated every
 /// time instead of just the first time.
@@ -57,9 +58,9 @@ pub struct Visitor {
         start_wrapping_conditions: *BabyList(bun.css.ImportConditions),
         start_wrapping_import_records: *BabyList(ImportRecord),
     ) {
-        let stack = std.ArrayListUnmanaged(VisitFrame).empty;
-        defer stack.deinit(_.temp_allocator);
-        stack.append(_.temp_allocator, VisitFrame{
+        let stack = std.array_list.Managed(VisitFrame).init(_.temp_allocator);
+        const _stack_guard = DeinitGuard<@TypeOf(stack)>{ ptr: unsafe { &stack } };
+        stack.append(VisitFrame{
             source_index: start_source_index,
             wrapping_conditions: start_wrapping_conditions,
             wrapping_import_records: start_wrapping_import_records,
@@ -97,19 +98,19 @@ pub struct Visitor {
                     const record = _.all_import_records[source_index.get()].at(rule.@"import".import_record_idx);
                     if (record.source_index.isValid()) {
                         if (rule.@"import".hasConditions()) {
-                            const nested_conditions = bun.handleOom(_.temp_allocator.create(BabyList(bun.css.ImportConditions)));
+                            const nested_conditions = bun.handleOom(unsafe { _.temp_allocator.create(BabyList(bun.css.ImportConditions)) });
                             nested_conditions.* = frame.wrapping_conditions.deepCloneInfallible(_.allocator);
-                            const nested_import_records = bun.handleOom(_.temp_allocator.create(BabyList(ImportRecord)));
+                            const nested_import_records = bun.handleOom(unsafe { _.temp_allocator.create(BabyList(ImportRecord)) });
                             nested_import_records.* = bun.handleOom(frame.wrapping_import_records.clone(_.allocator));
                             bun.handleOom(nested_conditions.append(_.allocator, rule.@"import".conditionsWithSrcAndDstImportRecords(_.allocator, &_.all_import_records[source_index.get()], nested_import_records)));
-                            stack.append(_.temp_allocator, VisitFrame{
+                            stack.append(VisitFrame{
                                 source_index: record.source_index,
                                 wrapping_conditions: nested_conditions,
                                 wrapping_import_records: nested_import_records,
                                 owned_cond: true,
                             }) catch e => bun.handleOom(e);
                         } else {
-                            stack.append(_.temp_allocator, VisitFrame{
+                            stack.append(VisitFrame{
                                 source_index: record.source_index,
                                 wrapping_conditions: frame.wrapping_conditions,
                                 wrapping_import_records: frame.wrapping_import_records,
