@@ -2028,3 +2028,13 @@
 | `src/lint/js_plugin/types.cp` | `src/lint/js_plugin/types.rs` | 1.5.0-B71 | 新增 | 1.183x | standalone (零JSC) |
 | `src/lint/utils/words.cp` | `src/lint/utils/words.rs` | 1.5.0-B71 | 新增 | 1.133x | standalone (零JSC) |
 | `src/icu_data/lib.cp` | `src/icu_data/lib.rs` | 1.5.0-B71 | 新增 | 1.150x | standalone (零JSC) |
+| `src/test_schedule/lib.cp` | `src/test_schedule/lib.rs` | 1.5.0-B72 | 新增 | 1.133x | standalone (零JSC) |
+| `src/lint/driver/walk.cp` | `src/lint/driver/walk.rs` | 1.5.0-B72 | 新增 | 1.202x | standalone (零JSC) |
+| `src/react_compiler/observer.cp` | `src/react_compiler/observer.rs` | 1.5.0-B72 | 新增 | 1.122x | standalone (零JSC) |
+| `src/pod/lib.cp` | `src/pod/lib.rs` | 1.5.0-B72 | 新增 | 0.882x | standalone (零JSC) |
+| `src/trim/removable_features/lib.cp` | `src/trim/removable_features/lib.rs` | 1.5.0-B72 | 新增 | 0.944x | standalone (零JSC) |
+| `src/hpack/lib.cp` | `src/hpack/lib.rs` | 1.5.0-B72 | 新增 | 1.099x | standalone (零JSC) |
+| `src/jsc/webcore.cp` | `src/jsc/webcore.rs` | 1.5.0-B72 | 新增 | 1.009x | bun-only (紧耦合JSC/VM) |
+| `src/install/windows-shim/command_line.cp` | `src/install/windows-shim/command_line.rs` | 1.5.0-B72 | 新增 | 0.840x | standalone (零JSC) |
+| `src/histogram/lib.cp` | `src/histogram/lib.rs` | 1.5.0-B72 | 新增 | 1.136x | standalone (零JSC) |
+| `src/options_types/aot_options.cp` | `src/options_types/aot_options.rs` | 1.5.0-B72 | 新增 | 1.028x | standalone (零JSC) |

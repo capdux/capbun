@@ -3355,6 +3355,9 @@
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 71（10 文件，1.081x，**连续第 7 批 10/10 落入 ±20%**，`--strict-raii` 全绿，累计 710 文件）
 - 新增 `src/{hash/fx,sql/mysql/protocol/PacketReader,errno/uv,url/{form_urlencoded,uri_component},sourcemap/InputSourceMap,node_path/tidy,lint/{js_plugin/types,utils/words},icu_data/lib}.{cp,zig}`（10 文件全 `standalone`，RS 1,617 → CP 1,748），一次性闭合 `hash`/`sql`/`errno`/`url`/`sourcemap`/`node_path`/`icu_data` 7 个 crate 的 1.5.0 新增。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 72（10 文件，1.027x，`--strict-raii` 全绿，累计 720 文件）
+- 新增 `src/{test_schedule/lib,lint/driver/walk,react_compiler/observer,pod/lib,trim/removable_features/lib,hpack/lib,jsc/webcore,install/windows-shim/command_line,histogram/lib,options_types/aot_options}.{cp,zig}`（9 `standalone` + 1 `bun-only`，RS 2,763 → CP 2,838），闭合 9 个独立 crate 的 1.5.0 新增。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

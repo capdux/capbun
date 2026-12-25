@@ -2019,6 +2019,9 @@
 - **[2026-12-26 01:21] Bun 1.5.0 自底向上 Layer 1-2 Batch 71（10 文件，独立小 crate 闭合波：`hash`/`sql`/`errno`/`url`/`sourcemap`/`node_path`/`lint`/`icu_data`，**连续第 7 批 10/10 满贯落入 `[0.80x, 1.20x]`**，整批 `1.081x`，累计 710 文件）里程碑完成与提交**：
   - 子智能体并行完成 `src/{hash/fx,sql/mysql/protocol/PacketReader,errno/uv,url/{form_urlencoded,uri_component},sourcemap/InputSourceMap,node_path/tidy,lint/{js_plugin/types,utils/words},icu_data/lib}.cp` 共 10 个纯零 JSC `standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,617 RS -> 1,748 CP (1.081x)`，**10/10 零超标**；累计 **710/710 文件**全绿！
+- **[2026-12-26 01:29] Bun 1.5.0 自底向上 Layer 1-2 Batch 72（10 文件，独立 crate 闭合波：`test_schedule`/`lint`/`react_compiler`/`pod`/`trim`/`hpack`/`jsc/webcore`/`install`/`histogram`/`options_types`，整批 `1.027x`，累计 720 文件）里程碑完成与提交**：
+  - 子智能体并行完成 `src/{test_schedule/lib,lint/driver/walk,react_compiler/observer,pod/lib,trim/removable_features/lib,hpack/lib,jsc/webcore,install/windows-shim/command_line,histogram/lib,options_types/aot_options}.cp` 共 10 个新增文件（9 `standalone` + 1 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,763 RS -> 2,838 CP (1.027x)`；累计 **720/720 文件**全绿！
 
 
 

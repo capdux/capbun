@@ -2556,6 +2556,8 @@
 - 一举攻克 9 个 1,472~2,944L 巨型 `src/sema/` 模块（`constructor_evidence`、`static_referent/walk`、`class_stores`、`made_requires`、`check/aot/queries`、`call_sites`、`content_mapper`、`code_walk`、`alternatives/execution`）及 `sourcemap/url`，10/10 全数控制在 `1.087x ~ 1.193x`，累计正式突破 **700/700** 文件全绿！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 71（10 文件，独立小 crate 闭合波，**连续第 7 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.081x`，累计 710 文件）纪要
 - 一次性闭合 `hash/fx`、`sql/mysql/protocol/PacketReader`、`errno/uv`、`url/{form_urlencoded,uri_component}`、`sourcemap/InputSourceMap`、`node_path/tidy`、`lint/{js_plugin/types,utils/words}` 与 `icu_data/lib`，10/10 全数控制在 `0.862x ~ 1.194x`，累计达 **710/710** 文件全绿！
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 72（10 文件，独立 crate 闭合波，整批 `1.027x`，累计 720 文件）纪要
+- 一次性闭合 `test_schedule/lib`、`lint/driver/walk`、`react_compiler/observer`、`pod/lib`、`trim/removable_features/lib`、`hpack/lib`、`jsc/webcore`、`install/windows-shim/command_line`、`histogram/lib` 与 `options_types/aot_options`，整批 `1.027x`，累计达 **720/720** 文件全绿！
 
 
 
