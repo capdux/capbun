@@ -1848,3 +1848,13 @@
 | `src/sema/check/related_expected.cp` | `src/sema/check/related_expected.rs` | 1.5.0-B53 | 新增 | 1.164x | standalone (零JSC) |
 | `src/sema/driver/compile/log_message.cp` | `src/sema/driver/compile/log_message.rs` | 1.5.0-B53 | 新增 | 1.179x | standalone (零JSC) |
 | `src/sema/check/aot/builtin_types.cp` | `src/sema/check/aot/builtin_types.rs` | 1.5.0-B53 | 新增 | 1.193x | standalone (零JSC) |
+| `src/sema/fold/inputs.cp` | `src/sema/fold/inputs.rs` | 1.5.0-B54 | 新增 | 0.972x | standalone (零JSC) |
+| `src/sema/check/aot/program_symbols.cp` | `src/sema/check/aot/program_symbols.rs` | 1.5.0-B54 | 新增 | 1.155x | standalone (零JSC) |
+| `src/sema/standalone/lib.cp` | `src/sema/standalone/lib.rs` | 1.5.0-B54 | 新增 | 0.938x | standalone (零JSC) |
+| `src/sema/ecmascript.cp` | `src/sema/ecmascript.rs` | 1.5.0-B54 | 新增 | 1.131x | standalone (零JSC) |
+| `src/sema/program/aliases_in_progress.cp` | `src/sema/program/aliases_in_progress.rs` | 1.5.0-B54 | 新增 | 1.083x | standalone (零JSC) |
+| `src/sema/parser/lexer/runtime_text.cp` | `src/sema/parser/lexer/runtime_text.rs` | 1.5.0-B54 | 新增 | 1.185x | standalone (零JSC) |
+| `src/sema/check/aot/type_relations.cp` | `src/sema/check/aot/type_relations.rs` | 1.5.0-B54 | 新增 | 1.177x | standalone (零JSC) |
+| `src/sema/parser/pragmas/code_pragmas.cp` | `src/sema/parser/pragmas/code_pragmas.rs` | 1.5.0-B54 | 新增 | 1.173x | standalone (零JSC) |
+| `src/sema/driver/compile/roles.cp` | `src/sema/driver/compile/roles.rs` | 1.5.0-B54 | 新增 | 1.169x | standalone (零JSC) |
+| `src/sema/standalone/visit_node.cp` | `src/sema/standalone/visit_node.rs` | 1.5.0-B54 | 新增 | 1.117x | standalone (零JSC) |
