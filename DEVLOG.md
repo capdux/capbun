@@ -2757,3 +2757,5 @@
 - **Phase 3 Batch 169 (`aot/modules` + `aot/lower`)**: 完成 `imports`/`exports`/`wrapped`/`summary` 等 4 个千行级模块解析核心（Tarjan SCC、Dijkstra 调用图、CJS 导出摘要）及 Layer A4 `aot/lower` 首批 6 模块，10/10 严格在 `[0.941x, 1.173x]`。
 
 - **Phase 3 Batch 170 (`src/aot/lower/`)**: 推进 Layer A4 `layouts`/`scope`/`class`/`control`/`types`/`convert` 等 10 个子模块 1:1 迁移，10/10 严格在 `[0.903x, 1.198x]`。
+
+- **Phase 3 Batch 171 (`aot/modules/plan` + `aot/lower`)**: 完成 `aot/modules/plan.cp`（`ModuleGraph`/`Plan`/`LinkedFiles` 全量 ~95 查询与状态调度闭环，`aot/modules` 仅余 4,795L `commonjs_exports.cp` 在途）及 9 个 `aot/lower` 子模块，10/10 严格在 `[1.041x, 1.167x]`。

@@ -2276,3 +2276,5 @@
 - **[Phase 3 · Batch 169]** 验收并提交 4 个 `src/aot/modules/` 超大模块（`summary`/`imports`/`exports`/`wrapped`）+ 6 个 `src/aot/lower/` 起步模块（RS 7,843L -> CP 8,752L，1.116x，10/10 全部在 `[0.941x, 1.173x]` 且 0 静态违例 + `ast-check` 0 报错），并补派 `Phase3 AotA4_Lower2 Migrator`（20 个 `aot/lower` 子模块）；累计 **1,689 / 1,689 PASS**（Phase 3 AOT **260 / 479 = 54.3%**）。
 
 - **[Phase 3 · Batch 170]** 验收并提交 `src/aot/lower/` 10 个子模块（RS 1,235L -> CP 1,377L，1.115x，10/10 全部在 `[0.903x, 1.198x]` 且 0 静态违例 + `ast-check` 0 报错），并补派 `Phase3 AotA4_Lower3 Migrator`；累计 **1,699 / 1,699 PASS**（Phase 3 AOT **270 / 479 = 56.4%**）。
+
+- **[Phase 3 · Batch 171]** 验收并提交 `src/aot/modules/plan.cp`（2,344L -> 2,729L）+ 9 个 `src/aot/lower/` 子模块（RS 3,104L -> CP 3,559L，1.147x，10/10 全部在 `[1.041x, 1.167x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,709 / 1,709 PASS**（Phase 3 AOT **280 / 479 = 58.5%**）。

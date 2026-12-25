@@ -3057,3 +3057,17 @@
 | `src/aot/lower/types/shape_edges.cp` | `src/aot/lower/types/shape_edges.rs` | 新增 | `decouple` | 134 | 121 | 0.903x |
 | `src/aot/lower/convert/patterns.cp` | `src/aot/lower/convert/patterns.rs` | 新增 | `decouple` | 136 | 157 | 1.154x |
 | `src/aot/lower/scope/lexical_owners.cp` | `src/aot/lower/scope/lexical_owners.rs` | 新增 | `decouple` | 137 | 156 | 1.139x |
+
+### Phase 3 · Batch 171（`src/aot/modules/plan.cp` 2,344L + 9 个 `src/aot/lower/` 子模块，累计 1,709 / 1,709，AOT 280 / 479 = 58.5%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/modules/plan.cp` | `src/aot/modules/plan.rs` | 新增 | `decouple` | 2,344 | 2,729 | 1.164x |
+| `src/aot/lower/call/copied_factory.cp` | `src/aot/lower/call/copied_factory.rs` | 新增 | `decouple` | 146 | 152 | 1.041x |
+| `src/aot/lower/scope/dead_zone.cp` | `src/aot/lower/scope/dead_zone.rs` | 新增 | `decouple` | 146 | 156 | 1.068x |
+| `src/aot/lower/pattern/object.cp` | `src/aot/lower/pattern/object.rs` | 新增 | `decouple` | 147 | 157 | 1.068x |
+| `src/aot/lower/scope/state.cp` | `src/aot/lower/scope/state.rs` | 新增 | `decouple` | 148 | 172 | 1.162x |
+| `src/aot/lower/layouts/dictionaries.cp` | `src/aot/lower/layouts/dictionaries.rs` | 新增 | `decouple` | 17 | 18 | 1.059x |
+| `src/aot/lower/types/contents.cp` | `src/aot/lower/types/contents.rs` | 新增 | `decouple` | 36 | 39 | 1.083x |
+| `src/aot/lower/module/library_functions.cp` | `src/aot/lower/module/library_functions.rs` | 新增 | `decouple` | 37 | 42 | 1.135x |
+| `src/aot/lower/expression/builtin_path.cp` | `src/aot/lower/expression/builtin_path.rs` | 新增 | `decouple` | 41 | 45 | 1.098x |
+| `src/aot/lower/convert/family_facts.cp` | `src/aot/lower/convert/family_facts.rs` | 新增 | `decouple` | 42 | 49 | 1.167x |
