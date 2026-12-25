@@ -2478,6 +2478,8 @@
 - 完成 `bindgen/{native,reg_exp}`（`NativeRc`/`NativeWeak` 控制块 + 8-inline `Captures`）、`webcore/{envelope,MessageEvent,message_pipe}`（`Mutex`+原子 `SharedSides` + 迭代式深层关闭 + `TransferredPort.~init()`）、`structured_clone/{value,crypto_key,names}`（16B 内联小端打包 + `MAX_COPIED=128` 字符池）与 `Performance{Observer,Entry}`。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 33（10 文件，`src/jsc/` + `webcore/` 10 大核心模块，累计 330 文件）纪要
 - 完成 `BroadcastChannel`、`structured_clone` + `{message,table}`、`JSArrayBuffer`（1.096x，`ArrayBufferContents.~init()`）、`worker_mailbox`（`Mailbox`/`Inbox`/`ErrorReport` RAII）、`Performance`（开放寻址 wyhash `ByNameTable` + 稳定 chronological 排序）、`bindgen/cells`（`Strong`/`WeakRealm`/`WeakWrapper` RAII）、`URLSearchParams`（form-urlencoded + ANSI 剔除）与 `DomContext`（迭代式模块图销毁）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 34（10 文件，`src/jsc/` + `webcore/` 10 大核心文件，累计 340 文件）纪要
+- 完成 `structured_clone/{copier,format}`（WebKit v14 49 标签 + `finish` 敏感清零，`format.cp` `1.062x`）、`import_order`（ESM 拓扑+SCC+最小堆）、`MessagePort`（1024/turn drain 预算）、`JSFinalObject`（64 位黄金比例 `DictionaryNames`）、`Worker`（全生命周期+heap/CPU 剖析）、`AbortSignal`/`EventTarget`/`DOMURL` 与 `compiled_program`（1,718L=`1.136x`，AOT 镜像/MDWE/线程页 RAII）。
 
 
 

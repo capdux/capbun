@@ -3239,6 +3239,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 33（10 文件，1.723x，`--strict-raii` 全绿，`src/jsc/` + `webcore/` 10 大核心模块，累计 330 文件）
 - 新增 `src/jsc/{JSArrayBuffer,bindgen/cells,webcore/{BroadcastChannel,structured_clone,structured_clone/{message,table},worker_mailbox,Performance,URLSearchParams,DomContext}}.{cp,zig}`（10 文件 `bun-only`，RS 4,516 → CP 7,783, 1.723x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 34（10 文件，1.579x，`--strict-raii` 全绿，`src/jsc/` + `webcore/` 10 大核心文件，累计 340 文件）
+- 新增 `src/jsc/{import_order,JSFinalObject,compiled_program,webcore/{MessagePort,Worker,AbortSignal,EventTarget,DOMURL,structured_clone/{copier,format}}}.{cp,zig}`（10 文件 `bun-only`，RS 8,063 → CP 12,735, 1.579x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

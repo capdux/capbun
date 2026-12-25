@@ -1648,3 +1648,13 @@
 | `src/jsc/bindgen/cells.cp` | `src/jsc/bindgen/cells.rs` | 1.5.0-B33 | 新增 | 1.427x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/URLSearchParams.cp` | `src/jsc/webcore/URLSearchParams.rs` | 1.5.0-B33 | 新增 | 2.044x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/DomContext.cp` | `src/jsc/webcore/DomContext.rs` | 1.5.0-B33 | 新增 | 1.729x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/copier.cp` | `src/jsc/webcore/structured_clone/copier.rs` | 1.5.0-B34 | 新增 | 1.616x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/import_order.cp` | `src/jsc/import_order.rs` | 1.5.0-B34 | 新增 | 2.214x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/MessagePort.cp` | `src/jsc/webcore/MessagePort.rs` | 1.5.0-B34 | 新增 | 1.537x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/JSFinalObject.cp` | `src/jsc/JSFinalObject.rs` | 1.5.0-B34 | 新增 | 1.291x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/Worker.cp` | `src/jsc/webcore/Worker.rs` | 1.5.0-B34 | 新增 | 1.972x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/AbortSignal.cp` | `src/jsc/webcore/AbortSignal.rs` | 1.5.0-B34 | 新增 | 2.324x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/EventTarget.cp` | `src/jsc/webcore/EventTarget.rs` | 1.5.0-B34 | 新增 | 1.568x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/DOMURL.cp` | `src/jsc/webcore/DOMURL.rs` | 1.5.0-B34 | 新增 | 1.707x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/compiled_program.cp` | `src/jsc/compiled_program.rs` | 1.5.0-B34 | 新增 | 1.136x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/format.cp` | `src/jsc/webcore/structured_clone/format.rs` | 1.5.0-B34 | 新增 | 1.062x | bun-only (紧耦合JSC/VM) |
