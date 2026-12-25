@@ -2887,3 +2887,13 @@
 | `src/aot/load/builtin_uses.cp` | `src/aot/load/builtin_uses.rs` | 1.5.0-B157 | 新增 | 1.027x | decouple (AOT 内置使用收集) |
 | `src/aot/load/defined_paths.cp` | `src/aot/load/defined_paths.rs` | 1.5.0-B157 | 新增 | 1.180x | decouple (AOT 预定义路径) |
 | `src/aot/load/text_for_json_parse.cp` | `src/aot/load/text_for_json_parse.rs` | 1.5.0-B157 | 新增 | 0.829x | standalone (AOT JSON.parse 常量文本) |
+| `src/aot/load/locked_builtin_defines.cp` | `src/aot/load/locked_builtin_defines.rs` | 1.5.0-B158 | 新增 | 1.095x | decouple (AOT 锁定内置定义) |
+| `src/aot/load/modules_with_queries.cp` | `src/aot/load/modules_with_queries.rs` | 1.5.0-B158 | 新增 | 1.163x | decouple (AOT 带查询串模块) |
+| `src/aot/load/runtime_host.cp` | `src/aot/load/runtime_host.rs` | 1.5.0-B158 | 新增 | 1.120x | decouple (AOT 运行时宿主抽象) |
+| `src/aot/load/externals.cp` | `src/aot/load/externals.rs` | 1.5.0-B158 | 新增 | 0.965x | decouple (AOT 外部依赖标记) |
+| `src/aot/load/loaders.cp` | `src/aot/load/loaders.rs` | 1.5.0-B158 | 新增 | 0.980x | decouple (AOT 加载器类型表) |
+| `src/aot/load/top_level_constants.cp` | `src/aot/load/top_level_constants.rs` | 1.5.0-B158 | 新增 | 1.197x | decouple (AOT 顶层常量折叠) |
+| `src/aot/load/objects_created_below.cp` | `src/aot/load/objects_created_below.rs` | 1.5.0-B158 | 新增 | 1.170x | decouple (AOT 下层对象追踪) |
+| `src/aot/load/installed_packages.cp` | `src/aot/load/installed_packages.rs` | 1.5.0-B158 | 新增 | 0.990x | decouple (AOT 已安装包索引) |
+| `src/aot/load/import_functions.cp` | `src/aot/load/import_functions.rs` | 1.5.0-B158 | 新增 | 1.199x | decouple (AOT 导入函数解析) |
+| `src/aot/load/format_grid.cp` | `src/aot/load/format_grid.rs` | 1.5.0-B158 | 新增 | 1.110x | decouple (AOT 格式网格映射) |

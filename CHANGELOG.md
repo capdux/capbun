@@ -3616,3 +3616,6 @@
 ## [2026-12-26] Phase 3 Batch 157（10 个 `src/aot/load/` 新增模块 `A`，0.974x，`--strict-raii` 全绿，累计 **1,569 文件**！）
 - 1:1 迁移 `src/aot/load/{disk_delegation,loader_aliases,compiler_declarations,mod,bundled_commonjs,runtime_types,made_own_require,builtin_uses,defined_paths,text_for_json_parse}.{cp,zig}`（`standalone` ×3 + `decouple` ×7），RS 1,632 → CP 1,589。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 3 达 **140/479 (29.2%)**！
+## [2026-12-26] Phase 3 Batch 158（10 个 `src/aot/load/` 新增模块 `A`，1.104x，`--strict-raii` 全绿，累计 **1,579 文件**！）
+- 1:1 迁移 `src/aot/load/{locked_builtin_defines,modules_with_queries,runtime_host,externals,loaders,top_level_constants,objects_created_below,installed_packages,import_functions,format_grid}.{cp,zig}`（`decouple` ×10），RS 3,285 → CP 3,626。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 3 正式突破 **31.3% (150/479)**！
