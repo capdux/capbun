@@ -1,5 +1,14 @@
+// Source: bun-v1.5.0 src/jsc/resolver_jsc.rs | Eco: bun-only
 //! Host fns / C++ exports for `node:module` `_nodeModulePaths`. Extracted from
 //! `resolver/resolver.zig` so `resolver/` has no JSC references.
+
+/// Strip query/hash suffix from a module path before taking its dirname.
+fn pathWithoutQuery(path: []const u8): []const u8 {
+    if (idx := std.mem.indexOfAny(u8, path, "?#")) {
+        return path[0..idx];
+    }
+    return path;
+}
 
 struct DerefGuard<T> { val: T, ~init() { _.val.deref(); } }
 struct DeinitGuard<T> { val: T, ~init() { _.val.deinit(); } }
@@ -46,7 +55,7 @@ pub fn nodeModulePathsJSValue(in_str: bun.String, globalObject: *bun.jsc.JSGloba
     const _list_items_guard = StringListDerefGuard{ list: unsafe { &list.val } };
 
     const sliced = DeinitGuard<@TypeOf(in_str.toUTF8(bun.default_allocator))>{ val: in_str.toUTF8(bun.default_allocator) };
-    const base_path = if (use_dirname) std.fs.path.dirname(sliced.val.slice()) ?? sliced.val.slice() else sliced.val.slice();
+    const base_path = if (use_dirname) std.fs.path.dirname(pathWithoutQuery(sliced.val.slice())) ?? pathWithoutQuery(sliced.val.slice()) else sliced.val.slice();
     const buf = PathBufferGuard{ buf: bun.path_buffer_pool.get() };
 
     const full_path = bun.path.joinAbsStringBuf(

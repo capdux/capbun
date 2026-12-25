@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/VirtualMachine.rs | Eco: bun-only
 import ProcessAutoKiller from "./ProcessAutoKiller.zig";
 import Config from "./config.zig";
 import Counters from "./Counters.zig";
@@ -30,7 +31,13 @@ comptime {
     @export(&string_allocation_limit, { name: "Bun__stringSyntheticAllocationLimit" });
     @export(&allowAddons, { name: "Bun__VM__allowAddons" });
     @export(&allowRejectionHandledWarning, { name: "Bun__VM__allowRejectionHandledWarning" });
+    @export(&shouldLookForServer, { name: "Bun__VM__shouldLookForServer" });
+    @export(&didLookForServer, { name: "Bun__VM__didLookForServer" });
 }
+
+pub enum ErrorOrigin: u8 { uncaught_exception, unhandled_rejection }
+pub enum Lifecycle: u8 { running, shutting_down, cleaned_up }
+pub enum IpcMode: u8 { advanced, json }
 
 pub struct EntryPointResult {
     value: jsc.Strong.Optional = .empty,
@@ -492,6 +499,10 @@ test_isolation_proxy_env: jsc.RareData.ProxyEnvSnapshot? = null,
 test_isolation_synthetic_allocation_limit: usize? = null,
 /// Thread-safe handle for off-thread work and ordered VM teardown.
 handle: jsc.VmHandle? = null,
+dev_server_bundles: u32 = 0,
+did_look_for_server: bool = false,
+lifecycle: Lifecycle = .running,
+hot_run_failed: bool = false,
 }
 
 pub fn vmHandle(client: *VirtualMachine): jsc.VmHandle {
@@ -702,6 +713,28 @@ pub fn isEventLoopAlive(vm: *const VirtualMachine): bool {
         vm.event_loop.next_immediate_tasks.items.len > 0;
 }
 
+pub fn isEventLoopAliveDespiteErrors(vm: *const VirtualMachine): bool {
+    return (@intFromBool(vm.event_loop_handle.?.isActive()) + vm.active_tasks + vm.event_loop.tasks.count + @intFromBool(vm.event_loop.hasPendingRefs()) > 0) || vm.event_loop.immediate_tasks.items.len > 0 || vm.event_loop.next_immediate_tasks.items.len > 0;
+}
+pub fn hasWorkLeft(vm: *const VirtualMachine): bool { return vm.hasWorkLeftBesides(0); }
+pub fn hasWorkLeftBesides(vm: *const VirtualMachine, refs: u32): bool {
+    return vm.isEventLoopAliveDespiteErrors() || vm.dev_server_bundles > 0 || vm.pending_unref_counter > @as(i32, @intCast(refs)) || Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global);
+}
+pub fn beginShutdown(client: *VirtualMachine) {
+    if (client.lifecycle == .running) client.lifecycle = .shutting_down;
+    client.is_shutting_down = true;
+}
+pub fn hasRunCleanupHooks(client: *const VirtualMachine): bool { return client.lifecycle == .cleaned_up; }
+pub fn countUnhandledError(client: *VirtualMachine) { client.unhandled_error_counter += 1; }
+pub fn leaveEnteredContexts(client: *VirtualMachine): JSValue { return Bun__ModuleGraph__leaveEnteredContexts(client.global); }
+pub fn reloadWaitsForEntryPoint(client: *const VirtualMachine): bool { return client.pending_internal_promise.has(); }
+pub fn runsMacros(client: *const VirtualMachine): bool { return client.macro_mode; }
+pub fn entryPointIsCommonjs(client: *const VirtualMachine): bool { return client.entry_point_result.cjs_set_value; }
+@callconv("c") pub fn shouldLookForServer(client: *const VirtualMachine): bool { return !client.did_look_for_server && !client.is_shutting_down; }
+@callconv("c") pub fn didLookForServer(client: *VirtualMachine) { client.did_look_for_server = true; }
+pub fn tlsDefaultsVersion(client: *const VirtualMachine): u64 { return if (rare := client.rare_data) @intFromBool(rare.default_tls_ciphers != null) else 0; }
+pub fn tlsClientDefaultsSet(client: *const VirtualMachine): bool { return if (rare := client.rare_data) rare.default_tls_ciphers != null else false; }
+
 pub fn wakeup(client: *VirtualMachine) {
     client.eventLoop().wakeup();
 }
@@ -795,7 +828,7 @@ fn ensureSourceCodePrinter(client: *VirtualMachine) {
     if (source_code_printer == null) {
         const allocator = if (bun.heap_breakdown.enabled) bun.heap_breakdown.namedAllocator("SourceCode") else client.allocator;
         const writer = js_printer.BufferWriter.init(allocator);
-        source_code_printer = allocator.create(js_printer.BufferPrinter) catch unreachable;
+        source_code_printer = unsafe { allocator.create(js_printer.BufferPrinter) catch unreachable };
         source_code_printer.?.* = js_printer.BufferPrinter.init(writer);
         source_code_printer.?.ctx.append_null_byte = false;
     }
@@ -1143,7 +1176,7 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
 
 pub inline fn nodeFS(client: *VirtualMachine): *Node.fs.NodeFS {
     return client.node_fs ?? brk: {
-        client.node_fs = bun.default_allocator.create(Node.fs.NodeFS) catch unreachable;
+        client.node_fs = unsafe { bun.default_allocator.create(Node.fs.NodeFS) catch unreachable };
         client.node_fs.?.* = Node.fs.NodeFS{
             // only used when standalone module graph is enabled
             vm: if (client.standalone_module_graph != null) client else null,
@@ -1154,7 +1187,7 @@ pub inline fn nodeFS(client: *VirtualMachine): *Node.fs.NodeFS {
 
 pub inline fn rareData(client: *VirtualMachine): *jsc.RareData {
     return client.rare_data ?? brk: {
-        client.rare_data = client.allocator.create(jsc.RareData) catch unreachable;
+        client.rare_data = unsafe { client.allocator.create(jsc.RareData) catch unreachable };
         client.rare_data.?.* = {};
         // RareData embeds the per-VM `us_socket_group_t` heads as value fields.
         // `this.allocator` is mimalloc, whose pages LSAN does not scan, so a
@@ -1180,12 +1213,20 @@ pub fn enterUWSLoop(client: *VirtualMachine) {
     loop.run();
 }
 
-pub fn onBeforeExit(client: *VirtualMachine) {
-    if (client.unhandled_error_counter > 0) {
+/// Emits 'beforeExit' once without running queued work; returns false if an error rules it out.
+pub fn emitBeforeExit(client: *VirtualMachine): bool {
+    if (client.unhandled_error_counter > 0 || client.hot_run_failed) {
         client.exit_on_uncaught_exception = true;
-        return;
+        return false;
     }
     client.exit_handler.dispatchOnBeforeExit();
+    return true;
+}
+
+pub fn onBeforeExit(client: *VirtualMachine) {
+    if (!client.emitBeforeExit()) {
+        return;
+    }
     let dispatch = false;
     while (true) {
         if (worker := client.worker) {
@@ -1486,8 +1527,8 @@ pub fn initWithModuleGraph(
 ): !*VirtualMachine {
     jsc.markBinding(@src());
     const allocator = opts.allocator;
-    VMHolder.vm = allocator.create(VirtualMachine)?;
-    const console = allocator.create(ConsoleObject)?;
+    VMHolder.vm = unsafe { allocator.create(VirtualMachine)? };
+    const console = unsafe { allocator.create(ConsoleObject)? };
     console.init(Output.rawErrorWriter(), Output.rawWriter());
     const log = opts.log.?;
     const transpiler = Transpiler.init(
@@ -1608,12 +1649,12 @@ pub fn init(opts: Options): !*VirtualMachine {
     if (__log := opts.log) {
         log = __log;
     } else {
-        log = allocator.create(logger.Log)?;
+        log = unsafe { allocator.create(logger.Log)? };
         log.* = logger.Log.init(allocator);
     }
 
-    VMHolder.vm = allocator.create(VirtualMachine)?;
-    const console = allocator.create(ConsoleObject)?;
+    VMHolder.vm = unsafe { allocator.create(VirtualMachine)? };
+    const console = unsafe { allocator.create(ConsoleObject)? };
     console.init(Output.rawErrorWriter(), Output.rawWriter());
     const transpiler = Transpiler.init(
         allocator,
@@ -1779,12 +1820,12 @@ pub fn initWorker(
     if (__log := opts.log) {
         log = __log;
     } else {
-        log = allocator.create(logger.Log)?;
+        log = unsafe { allocator.create(logger.Log)? };
         log.* = logger.Log.init(allocator);
     }
 
-    VMHolder.vm = allocator.create(VirtualMachine)?;
-    const console = allocator.create(ConsoleObject)?;
+    VMHolder.vm = unsafe { allocator.create(VirtualMachine)? };
+    const console = unsafe { allocator.create(ConsoleObject)? };
     console.init(Output.rawErrorWriter(), Output.rawWriter());
     const transpiler = Transpiler.init(
         allocator,
@@ -1880,12 +1921,12 @@ pub fn initBake(opts: Options): anyerror!*VirtualMachine {
     if (__log := opts.log) {
         log = __log;
     } else {
-        log = allocator.create(logger.Log)?;
+        log = unsafe { allocator.create(logger.Log)? };
         log.* = logger.Log.init(allocator);
     }
 
-    VMHolder.vm = allocator.create(VirtualMachine)?;
-    const console = allocator.create(ConsoleObject)?;
+    VMHolder.vm = unsafe { allocator.create(VirtualMachine)? };
+    const console = unsafe { allocator.create(ConsoleObject)? };
     console.init(Output.rawErrorWriter(), Output.rawWriter());
     const transpiler = Transpiler.init(
         allocator,
@@ -2004,11 +2045,11 @@ fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input_: [
     const entry = client.ref_strings.getOrPut(hash) catch unreachable;
     if (!entry.found_existing) {
         const input = if (comptime dupe)
-            (client.allocator.dupe(u8, input_) catch unreachable)
+            unsafe { client.allocator.dupe(u8, input_) catch unreachable }
         else
             input_;
 
-        const ref_str = client.allocator.create(jsc.RefString) catch unreachable;
+        const ref_str = unsafe { client.allocator.create(jsc.RefString) catch unreachable };
         ref_str.* = jsc.RefString{
             allocator: client.allocator,
             ptr: input.ptr,
@@ -2135,11 +2176,11 @@ fn _resolve(
         return;
     } else if (strings.hasPrefixComptime(specifier, js_ast.Macro.namespaceWithColon)) {
         ret.result = null;
-        ret.path = bun.default_allocator.dupe(u8, specifier)?;
+        ret.path = unsafe { bun.default_allocator.dupe(u8, specifier)? };
         return;
     } else if (strings.hasPrefixComptime(specifier, node_fallbacks.import_path)) {
         ret.result = null;
-        ret.path = bun.default_allocator.dupe(u8, specifier)?;
+        ret.path = unsafe { bun.default_allocator.dupe(u8, specifier)? };
         return;
     } else if (result := jsc.ModuleLoader.HardcodedModule.Alias.get(specifier, .bun, {})) {
         ret.result = null;
@@ -2150,12 +2191,12 @@ fn _resolve(
             strings.endsWithComptime(specifier, bun.pathLiteral("/[stdin]"))))
     {
         ret.result = null;
-        ret.path = bun.default_allocator.dupe(u8, specifier)?;
+        ret.path = unsafe { bun.default_allocator.dupe(u8, specifier)? };
         return;
     } else if (strings.hasPrefixComptime(specifier, "blob:")) {
         ret.result = null;
         if (jsc.WebCore.ObjectURLRegistry.singleton().has(specifier["blob:".len..])) {
-            ret.path = bun.default_allocator.dupe(u8, specifier)?;
+            ret.path = unsafe { bun.default_allocator.dupe(u8, specifier)? };
             return;
         } else {
             return error.ModuleNotFound;
@@ -2567,11 +2608,11 @@ pub fn deinit(client: *VirtualMachine) {
     }
     client.proxy_env_storage.deinit();
     if (cwd := client.test_isolation_saved_cwd) {
-        bun.default_allocator.free(cwd);
+        unsafe { bun.default_allocator.free(cwd); }
         client.test_isolation_saved_cwd = null;
     }
     if (tz := client.test_isolation_time_zone) {
-        bun.default_allocator.free(tz);
+        unsafe { bun.default_allocator.free(tz); }
         client.test_isolation_time_zone = null;
     }
     if (*snap := client.test_isolation_proxy_env) {
@@ -3096,7 +3137,7 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
 
     if (cwd := client.test_isolation_saved_cwd) {
         client.test_isolation_saved_cwd = null;
-        defer bun.default_allocator.free(cwd);
+        defer unsafe { bun.default_allocator.free(cwd); }
         client.setProcessCwd(cwd);
     }
 
@@ -3156,6 +3197,8 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     // `Bun.plugin()` call reinstalls the runner against the new global.
     client.transpiler.linker.plugin_runner = null;
     client.plugin_runner = null;
+    client.commonjs_custom_extensions.clearRetainingCapacity();
+    client.has_mutated_built_in_extensions = 0;
 
     const old_global = client.global;
     const new_global = JSGlobalObject.createForTestIsolation(old_global, client.console);
@@ -3198,9 +3241,9 @@ pub fn loadMacroEntryPoint(client: *VirtualMachine, entry_path: string, function
     const entry_point_entry = client.macro_entry_points.getOrPut(hash)?;
 
     if (!entry_point_entry.found_existing) {
-        let macro_entry_pointer: *MacroEntryPoint = client.allocator.create(MacroEntryPoint) catch unreachable;
-        entry_point_entry.value_ptr.* = macro_entry_pointer;
+        let macro_entry_pointer: *MacroEntryPoint = unsafe { client.allocator.create(MacroEntryPoint) catch unreachable };
         macro_entry_pointer.generate(&client.transpiler, Fs.PathName.init(entry_path), function_name, hash, specifier)?;
+        entry_point_entry.value_ptr.* = macro_entry_pointer;
     }
     const entry_point = entry_point_entry.value_ptr.*;
 
@@ -4813,6 +4856,8 @@ pub fn bustDirCache(vm: *VirtualMachine, path: []const u8): bool {
     fn Bun__closeAllSQLiteDatabasesForTermination();
     fn Bun__closeAllNodeSqliteDatabasesForTermination(global: *JSGlobalObject);
     fn Bun__WebView__closeAllForTermination();
+    fn Bun__ModuleGraph__leaveEnteredContexts(global: *JSGlobalObject): JSValue;
+    fn Bun__hasDeferredWorkNotKeepingEventLoopAlive(global: *JSGlobalObject): bool;
 }
 
 pub struct ExitHandler {

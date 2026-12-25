@@ -1,3 +1,8 @@
+// Source: bun-v1.5.0 src/install/PackageManager.rs | Eco: decouple
+const PackageIDList = std.array_list.Aligned(PackageID, null);
+const PreinstallStateList = std.array_list.Aligned(PreinstallState, null);
+const StringList = std.array_list.Aligned(string, null);
+const PatchedDepsToRemoveMap = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameAndVersionHash, void, ArrayIdentityContext.U64, false);
 pub struct RetryQueue {
     announced: bool = false,
     announced_asked: u16 = 0,
@@ -21,7 +26,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T? = null,
     ~init() {
-        if (s := _.slice) _.allocator.free(s);
+        if (s := _.slice) unsafe { _.allocator.free(s); }
     }
 }
 
@@ -58,7 +63,7 @@ edited_package_jsons: std.array_list.Managed(package_json_write_back_mod.EditedP
 catalog_add: add_catalog_mod.State = add_catalog_mod.State.init(bun.default_allocator),
 update_target_workspaces: ([]UpdateTargetWorkspace)? = null,
 named_update_reachable: bun.bit_set.DynamicBitSet? = null,
-kept_patched: std.ArrayListUnmanaged(PackageID) = .{},
+kept_patched: PackageIDList = .{},
 kept_patched_text: []const u8 = "",
 updating_catalogs: std.array_list.Managed(CatalogUpdateInfo) = std.array_list.Managed(CatalogUpdateInfo).init(bun.default_allocator),
 env: *DotEnv.Loader,
@@ -135,7 +140,7 @@ env_configure: ScriptRunEnvironment? = null,
 lockfile: *Lockfile = undefined,
 
 options: Options,
-preinstall_state: std.ArrayListUnmanaged(PreinstallState) = {},
+preinstall_state: PreinstallStateList = {},
 postinstall_optimizer: PostinstallOptimizer.List = {},
 
 global_link_dir: std.fs.Dir? = null,
@@ -154,7 +159,7 @@ event_loop: jsc.AnyEventLoop,
 
 // During `installPackages` we learn exactly what dependencies from --trust
 // actually have scripts to run, and we add them to this list
-trusted_deps_to_add_to_package_json: std.ArrayListUnmanaged(string) = {},
+trusted_deps_to_add_to_package_json: StringList = {},
 
 any_failed_to_install: bool = false,
 
@@ -176,7 +181,7 @@ workspace_package_json_cache: WorkspacePackageJSONCache = {},
 // dependency name -> original version information
 updating_packages: bun.StringArrayHashMapUnmanaged(PackageUpdateInfo) = {},
 
-patched_dependencies_to_remove: std.ArrayHashMapUnmanaged(PackageNameAndVersionHash, void, ArrayIdentityContext.U64, false) = {},
+patched_dependencies_to_remove: PatchedDepsToRemoveMap = {},
 
 active_lifecycle_scripts: LifecycleScriptSubprocess.List,
 last_reported_slow_lifecycle_script_at: u64 = 0,
@@ -265,7 +270,7 @@ pub union(enum) WorkspaceFilter {
         const copy_start = @intFromBool(prepend_negate);
         const copy_end = copy_start + filter.len;
 
-        let buf = allocator.alloc(u8, copy_end)?;
+        let buf = unsafe { allocator.alloc(u8, copy_end) }?;
         @memcpy(buf[copy_start..copy_end], filter);
 
         if (prepend_negate) {
@@ -280,7 +285,7 @@ pub union(enum) WorkspaceFilter {
 
     fn deinit(allocator: std.mem.Allocator) {
         switch (_) {
-            .name, .path => |pattern| allocator.free(pattern),
+            .name, .path => |pattern| unsafe { allocator.free(pattern); },
             .all => {},
         }
     }
@@ -373,9 +378,9 @@ struct ConfigureEnvForScriptsOnce_ {
 
         const init_cwd_entry = client.env.map.getOrPutWithoutValue("INIT_CWD")?;
         if (!init_cwd_entry.found_existing) {
-            init_cwd_entry.key_ptr.* = ctx.allocator.dupe(u8, init_cwd_entry.key_ptr.*)?;
+            init_cwd_entry.key_ptr.* = unsafe { ctx.allocator.dupe(u8, init_cwd_entry.key_ptr.*) }?;
             init_cwd_entry.value_ptr.* = {
-                value: ctx.allocator.dupe(u8, strings.withoutTrailingSlash(FileSystem.instance.top_level_dir))?,
+                value: unsafe { ctx.allocator.dupe(u8, strings.withoutTrailingSlash(FileSystem.instance.top_level_dir)) }?,
                 conditional: false,
             };
         }
@@ -396,7 +401,7 @@ struct ConfigureEnvForScriptsOnce_ {
         {
             let node_path: bun.PathBuffer = undefined;
             if (node_pathZ := client.env.getNodePath(this_transpiler.fs, &node_path)) {
-                * = client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom(bun.default_allocator.dupe(u8, node_pathZ)))?;
+                * = client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom(unsafe { bun.default_allocator.dupe(u8, node_pathZ) }))?;
             } else brk: {
                 const current_path = client.env.get("PATH") ?? "";
                 let path_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, current_path.len)?;
@@ -411,7 +416,7 @@ struct ConfigureEnvForScriptsOnce_ {
                 };
                 client.env.map.put("PATH", path_list.items)?;
                 path_list_owned = false;
-                * = client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom(bun.default_allocator.dupe(u8, bun_path)))?;
+                * = client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun_path) }))?;
             }
         }
 
@@ -494,7 +499,7 @@ struct Holder {
 }
 
 pub fn allocatePackageManager() {
-    Holder.ptr = bun.handleOom(bun.default_allocator.create(PackageManager));
+    Holder.ptr = bun.handleOom(unsafe { bun.default_allocator.create(PackageManager) });
     bun.Global.addExitCallback(&deinitCachesAtExit);
 }
 
@@ -520,7 +525,7 @@ struct EnsureTempNodeGypScriptOnce_ {
         const node_gyp_tempdir_name = Fs.FileSystem.tmpname("node-gyp", &path_buf, 12345)?;
 
         // used later for adding to path for scripts
-        manager.node_gyp_tempdir_name = manager.allocator.dupe(u8, node_gyp_tempdir_name)?;
+        manager.node_gyp_tempdir_name = unsafe { manager.allocator.dupe(u8, node_gyp_tempdir_name) }?;
 
         let node_gyp_tempdir = tempdir.handle.makeOpenPath(manager.node_gyp_tempdir_name, {}) catch e => {
             if (e == error.EEXIST) {
@@ -635,14 +640,14 @@ pub fn init(
         }
     }
 
-    let original_package_json_path_buf = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(ctx.allocator, top_level_dir_no_trailing_slash.len + "/package.json".len + 1));
+    let original_package_json_path_buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(ctx.allocator, top_level_dir_no_trailing_slash.len + "/package.json".len + 1));
     original_package_json_path_buf.appendSliceAssumeCapacity(top_level_dir_no_trailing_slash);
     original_package_json_path_buf.appendSliceAssumeCapacity(std.fs.path.sep_str ++ "package.json");
     original_package_json_path_buf.appendAssumeCapacity(0);
 
     let original_package_json_path: stringZ = original_package_json_path_buf.items[0 .. top_level_dir_no_trailing_slash.len + "/package.json".len :0];
     const original_cwd = strings.withoutSuffixComptime(original_package_json_path, std.fs.path.sep_str ++ "package.json");
-    const original_cwd_clone = bun.handleOom(ctx.allocator.dupe(u8, original_cwd));
+    const original_cwd_clone = bun.handleOom(unsafe { ctx.allocator.dupe(u8, original_cwd) });
 
     let workspace_names = Package.WorkspaceMap.init(ctx.allocator);
     let workspace_package_json_cache: WorkspacePackageJSONCache = {
@@ -684,7 +689,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                 let package_json_path_buf: bun.PathBuffer = undefined;
                 if (this_cwd.len + "/package.json".len >= package_json_path_buf.len) {
                     const full_package_json_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}/package.json", .{ this_cwd }));
-                    defer bun.default_allocator.free(full_package_json_path);
+                    defer unsafe { bun.default_allocator.free(full_package_json_path); }
                     Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "could not open \"{s}\"", .{ full_package_json_path });
                     return error.NameTooLong;
                 }
@@ -811,7 +816,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                     }
                     let json_file_guard = CloseGuard<std.fs.File>{ ptr: &json_file };
                     const json_stat_size = json_file.getEndPos()?;
-                    const json_buf = ctx.allocator.alloc(u8, json_stat_size + 64)?;
+                    const json_buf = unsafe { ctx.allocator.alloc(u8, json_stat_size + 64) }?;
                     const _json_buf_guard = FreeGuard<[]u8>{ allocator: ctx.allocator, slice: json_buf };
                     const json_len = json_file.preadAll(json_buf, 0)?;
                     const json_path = bun.getFdPath(.fromStdFile(json_file), &root_package_json_path_buf)?;
@@ -874,7 +879,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                             } else child_path;
 
                             if (strings.eqlLong(maybe_workspace_path, path, true)) {
-                                fs.top_level_dir = bun.default_allocator.dupeZ(u8, parent)?;
+                                fs.top_level_dir = unsafe { bun.default_allocator.dupeZ(u8, parent) }?;
                                 found = true;
                                 json_file_guard.ptr = null;
                                 child_json.close();
@@ -892,7 +897,7 @@ fn isSharedDirectory(dir: []const u8): bool {
             }
         }
 
-        fs.top_level_dir = bun.default_allocator.dupeZ(u8, child_cwd)?;
+        fs.top_level_dir = unsafe { bun.default_allocator.dupeZ(u8, child_cwd) }?;
         break :root_package_json_file child_json;
     };
 
@@ -920,10 +925,10 @@ fn isSharedDirectory(dir: []const u8): bool {
     }
 
     let env: *DotEnv.Loader = brk: {
-        const map = ctx.allocator.create(DotEnv.Map)?;
+        const map = unsafe { ctx.allocator.create(DotEnv.Map) }?;
         map.* = DotEnv.Map.init(ctx.allocator);
 
-        const loader = ctx.allocator.create(DotEnv.Loader)?;
+        const loader = unsafe { ctx.allocator.create(DotEnv.Loader) }?;
         loader.* = DotEnv.Loader.init(map, ctx.allocator);
         break :brk loader;
     };
@@ -935,7 +940,7 @@ fn isSharedDirectory(dir: []const u8): bool {
     initializeStore();
 
     let bunfig_install = ctx.install ?? brk: {
-        const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
+        const install_ = bun.handleOom(unsafe { ctx.allocator.create(Api.BunInstall) });
         install_.* = std.mem.zeroes(Api.BunInstall);
         ctx.install = install_;
         break :brk install_;
@@ -1026,7 +1031,7 @@ fn isSharedDirectory(dir: []const u8): bool {
     };
     manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(&manager.event_loop));
     manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-    manager.lockfile = ctx.allocator.create(Lockfile)?;
+    manager.lockfile = unsafe { ctx.allocator.create(Lockfile) }?;
 
     {
         // make sure folder packages can find the root package without creating a new one
@@ -1065,10 +1070,10 @@ fn isSharedDirectory(dir: []const u8): bool {
 
     let ca: []stringZ = [];
     if (manager.options.ca.len > 0) {
-        ca = manager.allocator.alloc(stringZ, manager.options.ca.len)?;
+        ca = unsafe { manager.allocator.alloc(stringZ, manager.options.ca.len) }?;
         let ca_i: usize = 0;
         while (ca_i < ca.len) : (ca_i += 1) {
-            ca[ca_i] = manager.allocator.dupeZ(u8, manager.options.ca[ca_i])?;
+            ca[ca_i] = unsafe { manager.allocator.dupeZ(u8, manager.options.ca[ca_i]) }?;
         }
     }
 
@@ -1076,15 +1081,15 @@ fn isSharedDirectory(dir: []const u8): bool {
     if (manager.options.ca_file_name.len > 0) {
         // resolve with original cwd
         if (std.fs.path.isAbsolute(manager.options.ca_file_name)) {
-            abs_ca_file_name = manager.allocator.dupeZ(u8, manager.options.ca_file_name)?;
+            abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, manager.options.ca_file_name) }?;
         } else {
             let path_buf: bun.PathBuffer = undefined;
-            abs_ca_file_name = manager.allocator.dupeZ(u8, bun.path.joinAbsStringBuf(
+            abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, bun.path.joinAbsStringBuf(
                 original_cwd_clone,
                 &path_buf,
                 &.{manager.options.ca_file_name},
                 .auto,
-            ))?;
+            )) }?;
         }
     }
 
@@ -1142,7 +1147,7 @@ fn snapshotAndResolveBunfig(allocator: std.mem.Allocator, install: *Api.BunInsta
     if (install.scoped != null) {
         const k_slice = install.scoped.?.scopes.keys();
         const v_slice = install.scoped.?.scopes.values();
-        let snap_vals = bun.handleOom(allocator.alloc(Api.NpmRegistry, v_slice.len));
+        let snap_vals = bun.handleOom(unsafe { allocator.alloc(Api.NpmRegistry, v_slice.len) });
         for (i of 0..v_slice.len) {
             Options.resolveBunfigRegistryEnvVars(&v_slice[i], env, warn_unset);
             snap_vals[i] = v_slice[i];
@@ -1509,7 +1514,7 @@ pub fn initWithRuntimeOnce(
     };
     manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(&manager.event_loop));
     manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-    manager.lockfile = bun.handleOom(allocator.create(Lockfile));
+    manager.lockfile = bun.handleOom(unsafe { allocator.create(Lockfile) });
 
     if (Output.enable_ansi_colors_stderr) {
         manager.progress = Progress{};
@@ -1560,7 +1565,7 @@ pub fn initWithRuntimeOnce(
         }
     }
     const project_root = findRuntimeProjectRoot(allocator, start_dir, effective_referrer, log)?;
-    manager.project_root = bun.handleOom(allocator.dupe(u8, project_root));
+    manager.project_root = bun.handleOom(unsafe { allocator.dupe(u8, project_root) });
 
     let dir_chain = std.array_list.Managed([]const u8).init(allocator);
     defer dir_chain.deinit();
@@ -1673,7 +1678,7 @@ pub fn initWithRuntimeOnce(
     defer npmrc_paths.deinit();
     if (uc := env.get("NPM_CONFIG_USERCONFIG")) {
         if (uc.len > 0) {
-            bun.handleOom(npmrc_paths.append(bun.handleOom(allocator.dupeZ(u8, uc))));
+            bun.handleOom(npmrc_paths.append(bun.handleOom(unsafe { allocator.dupeZ(u8, uc) })));
         }
     } else if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
         if (data_dir.len > 0) {
@@ -1709,7 +1714,7 @@ pub fn initWithRuntimeOnce(
     ) catch e => bun.handleOom(e);
 
     if (host_creds.items.len > 0) {
-        let host_scopes = bun.handleOom(allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len));
+        let host_scopes = bun.handleOom(unsafe { allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len) });
         let empty_map = DotEnv.Map.init(allocator);
         let empty_env = DotEnv.Loader.init(&empty_map, allocator);
         for (i of 0..host_creds.items.len) {
@@ -1766,7 +1771,7 @@ pub fn initWithRuntimeOnce(
     } else {
         manager.lockfile.initEmpty(allocator);
         const pkg_json_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/package.json", .{project_root}, 0));
-        defer allocator.free(pkg_json_path);
+        defer unsafe { allocator.free(pkg_json_path); }
         if (pkg_file := std.fs.openFileAbsoluteZ(pkg_json_path, .{}) catch null) {
             defer pkg_file.close();
             if (contents := pkg_file.readToEndAlloc(allocator, 1024 * 1024 * 16) catch null) {
@@ -1823,7 +1828,7 @@ pub let root_package_json_path: [:0]const u8 = "";
 const default_max_simultaneous_requests_for_bun_install = 64;
 const default_max_simultaneous_requests_for_bun_install_for_proxies = 64;
 
-pub const TaskCallbackList = std.ArrayListUnmanaged(TaskCallbackContext);
+pub const TaskCallbackList = std.array_list.Aligned(TaskCallbackContext, null);
 const TaskDependencyQueue = std.HashMapUnmanaged(Task.Id, TaskCallbackList, IdentityContext(Task.Id), 80);
 
 const PreallocatedTaskStore = bun.HiveArray(Task, 64).Fallback;

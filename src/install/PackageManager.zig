@@ -32,40 +32,55 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
     if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const CommandLineArguments = @import("./PackageManager/CommandLineArguments.zig");
 pub const Options = @import("./PackageManager/PackageManagerOptions.zig");
@@ -192,7 +207,9 @@ pub fn __cp_deinit(self: *@This()) void {
             self.__cp_dropped = true;
                 if (self.slice) |s| {
                     _ = &s;
-                    _ = self.allocator.free(s);
+                    {
+                        _ = self.allocator.free(s);
+                    }
                 }
         }
     };
@@ -241,7 +258,7 @@ edited_package_jsons: std.array_list.Managed(package_json_write_back_mod.EditedP
 catalog_add: add_catalog_mod.State = add_catalog_mod.State.init(bun.default_allocator),
 update_target_workspaces: ?[]UpdateTargetWorkspace = null,
 named_update_reachable: ?bun.bit_set.DynamicBitSet = null,
-kept_patched: std.ArrayListUnmanaged(PackageID) = .{},
+kept_patched: PackageIDList = .{},
 kept_patched_text: []const u8 = "",
 updating_catalogs: std.array_list.Managed(CatalogUpdateInfo) = std.array_list.Managed(CatalogUpdateInfo).init(bun.default_allocator),
 env: *DotEnv.Loader,
@@ -290,7 +307,7 @@ node_gyp_tempdir_name: []const u8 = "",
 env_configure: ?ScriptRunEnvironment = null,
 lockfile: *Lockfile = undefined,
 options: Options,
-preinstall_state: std.ArrayListUnmanaged(PreinstallState) = .{},
+preinstall_state: PreinstallStateList = .{},
 postinstall_optimizer: PostinstallOptimizer.List = .{},
 global_link_dir: ?std.fs.Dir = null,
 global_dir: ?std.fs.Dir = null,
@@ -300,13 +317,13 @@ ci_mode: bun.LazyBool(computeIsContinuousIntegration, @This(), "ci_mode") = .{},
 peer_dependencies: bun.LinearFifo(DependencyID, .Dynamic) = .init(default_allocator),
 known_npm_aliases: NpmAliasMap = .{},
 event_loop: jsc.AnyEventLoop,
-trusted_deps_to_add_to_package_json: std.ArrayListUnmanaged(string) = .{},
+trusted_deps_to_add_to_package_json: StringList = .{},
 any_failed_to_install: bool = false,
 original_package_json_path: stringZ,
 workspace_name_hash: ?PackageNameHash = null,
 workspace_package_json_cache: WorkspacePackageJSONCache = .{},
 updating_packages: bun.StringArrayHashMapUnmanaged(PackageUpdateInfo) = .{},
-patched_dependencies_to_remove: std.ArrayHashMapUnmanaged(PackageNameAndVersionHash, void, ArrayIdentityContext.U64, false) = .{},
+patched_dependencies_to_remove: PatchedDepsToRemoveMap = .{},
 active_lifecycle_scripts: LifecycleScriptSubprocess.List,
 last_reported_slow_lifecycle_script_at: u64 = 0,
 cached_tick_for_slow_lifecycle_script_logging: u64 = 0,
@@ -334,7 +351,10 @@ pub fn init(allocator: std.mem.Allocator, input: []const u8, cwd: []const u8, pa
             }
             const copy_start = @intFromBool(prepend_negate);
             const copy_end = (copy_start + filter.len);
-            var buf = try allocator.alloc(u8, copy_end);
+            var buf = try (blk_u_0: {
+            break :blk_u_0 allocator.alloc(u8, copy_end);
+
+});
             _ = &buf;
             _ = @memcpy(buf[copy_start..copy_end], filter);
             if (prepend_negate) {
@@ -350,7 +370,10 @@ pub fn init(allocator: std.mem.Allocator, input: []const u8, cwd: []const u8, pa
 pub fn deinit(self: WorkspaceFilter, allocator: std.mem.Allocator) void {
             switch (self) {
 .name, .path => |pattern| {
-_ = allocator.free(pattern);
+_ = (blk_u_1: {
+            break :blk_u_1 allocator.free(pattern);
+
+});
 },
 .all => {
 
@@ -409,8 +432,14 @@ pub fn run(client: *PackageManager, ctx: Command.Context, log_level: Options.Log
             _ = try RunCommand.configureEnvForRun(ctx, (&this_transpiler), client.env, (log_level != .silent), false);
             const init_cwd_entry = try client.env.map.getOrPutWithoutValue("INIT_CWD");
             if ((!init_cwd_entry.found_existing)) {
-                init_cwd_entry.key_ptr.* = try ctx.allocator.dupe(u8, init_cwd_entry.key_ptr.*);
-                init_cwd_entry.value_ptr.* = .{ .value = try ctx.allocator.dupe(u8, strings.withoutTrailingSlash(FileSystem.instance.top_level_dir)), .conditional = false };
+                init_cwd_entry.key_ptr.* = try (blk_u_2: {
+                break :blk_u_2 ctx.allocator.dupe(u8, init_cwd_entry.key_ptr.*);
+
+});
+                init_cwd_entry.value_ptr.* = .{ .value = try (blk_u_3: {
+                break :blk_u_3 ctx.allocator.dupe(u8, strings.withoutTrailingSlash(FileSystem.instance.top_level_dir));
+
+}), .conditional = false };
             }
             _ = client.env.loadCCachePath(this_transpiler.fs);
             {
@@ -429,10 +458,13 @@ pub fn run(client: *PackageManager, ctx: Command.Context, log_level: Options.Log
                 _ = &node_path;
                 if (client.env.getNodePath(this_transpiler.fs, (&node_path))) |node_pathZ| {
                     _ = &node_pathZ;
-                    _ = try client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom(bun.default_allocator.dupe(u8, node_pathZ)));
+                    _ = try client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom((blk_u_4: {
+                    break :blk_u_4 bun.default_allocator.dupe(u8, node_pathZ);
+
+})));
                 } else {
                     _ = brk: {
-                    const current_path = ((client.env.get("PATH")) orelse (""));
+                    const current_path = ((client.env.get("PATH")) orelse (@as([]const u8, "")));
                     var path_list = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, current_path.len);
                     _ = &path_list;
                     var path_list_owned = true;
@@ -450,7 +482,10 @@ pub fn run(client: *PackageManager, ctx: Command.Context, log_level: Options.Log
                     break :brk; }); });
                     _ = try client.env.map.put("PATH", path_list.items);
                     path_list_owned = false;
-                    _ = try client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom(bun.default_allocator.dupe(u8, bun_path)));
+                    _ = try client.env.loadNodeJSConfig(this_transpiler.fs, bun.handleOom((blk_u_5: {
+                    break :blk_u_5 bun.default_allocator.dupe(u8, bun_path);
+
+})));
 };
                 }
             }
@@ -489,7 +524,10 @@ pub fn run(manager: *PackageManager) !void {
             var path_buf: bun.PathBuffer = undefined;
             _ = &path_buf;
             const node_gyp_tempdir_name = try Fs.FileSystem.tmpname("node-gyp", (&path_buf), 12345);
-            manager.node_gyp_tempdir_name = try manager.allocator.dupe(u8, node_gyp_tempdir_name);
+            manager.node_gyp_tempdir_name = try (blk_u_6: {
+            break :blk_u_6 manager.allocator.dupe(u8, node_gyp_tempdir_name);
+
+});
             var node_gyp_tempdir = (blk_catch_3: { break :blk_catch_3 ((tempdir.handle.makeOpenPath(manager.node_gyp_tempdir_name, .{})) catch |e| { _ = &e; if ((e == error.EEXIST)) {
                 _ = Output.prettyErrorln("<r><red>error<r>: node-gyp tempdir already exists", .{});
                 _ = Global.crash();
@@ -522,8 +560,8 @@ else => ((if (Environment.isAndroid) "#!/system/bin/sh\n" else "#!/bin/sh\n") ++
 });
             if (node_gyp_file.writeAll(content)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln((("<r><red>error<r>: <b><red>{s}<r> writing to " ++ file_name) ++ " file"), .{ @errorName(e) });
             _ = Global.crash(); }
-            const existing_path = ((manager.env.get("PATH")) orelse (""));
-            var PATH = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, ((((existing_path.len + 1) + (if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else tempdir.name).len) + 1) + manager.node_gyp_tempdir_name.len));
+            const existing_path = ((manager.env.get("PATH")) orelse (@as([]const u8, "")));
+            var PATH = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, ((((existing_path.len + 1) + (if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else if (@typeInfo(@TypeOf(tempdir)) == .pointer and @typeInfo(@TypeOf(tempdir)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tempdir)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tempdir)).pointer.child) == .@"union")) @tagName(tempdir.*) else tempdir.name).len) + 1) + manager.node_gyp_tempdir_name.len));
             _ = &PATH;
             var path_owned = true;
             _ = &path_owned;
@@ -536,12 +574,12 @@ else => ((if (Environment.isAndroid) "#!/system/bin/sh\n" else "#!/bin/sh\n") ++
             if (((existing_path.len > 0) and (existing_path[@as(usize, @intCast((existing_path.len - 1)))] != std.fs.path.delimiter))) {
                 _ = try PATH.append(std.fs.path.delimiter);
             }
-            _ = try PATH.appendSlice(strings.withoutTrailingSlash((if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else tempdir.name)));
+            _ = try PATH.appendSlice(strings.withoutTrailingSlash((if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else if (@typeInfo(@TypeOf(tempdir)) == .pointer and @typeInfo(@TypeOf(tempdir)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tempdir)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tempdir)).pointer.child) == .@"union")) @tagName(tempdir.*) else tempdir.name)));
             _ = try PATH.append(std.fs.path.sep);
             _ = try PATH.appendSlice(manager.node_gyp_tempdir_name);
             _ = try manager.env.map.put("PATH", PATH.items);
             path_owned = false;
-            const npm_config_node_gyp = try std.fmt.bufPrint((&path_buf), "{s}{s}{s}{s}{s}", .{ strings.withoutTrailingSlash((if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else tempdir.name)), std.fs.path.sep_str, strings.withoutTrailingSlash(manager.node_gyp_tempdir_name), std.fs.path.sep_str, file_name });
+            const npm_config_node_gyp = try std.fmt.bufPrint((&path_buf), "{s}{s}{s}{s}{s}", .{ strings.withoutTrailingSlash((if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else if (@typeInfo(@TypeOf(tempdir)) == .pointer and @typeInfo(@TypeOf(tempdir)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tempdir)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tempdir)).pointer.child) == .@"union")) @tagName(tempdir.*) else tempdir.name)), std.fs.path.sep_str, strings.withoutTrailingSlash(manager.node_gyp_tempdir_name), std.fs.path.sep_str, file_name });
             const node_gyp_abs_dir = (std.fs.path.dirname(npm_config_node_gyp)).?;
             _ = try manager.env.map.putAllocKeyAndValue(manager.allocator, "BUN_WHICH_IGNORE_CWD", node_gyp_abs_dir);
     }
@@ -552,6 +590,10 @@ pub const FailFn = *const fn (*PackageManager, *const Dependency, PackageID, any
 pub const InitResult_ = struct { *PackageManager, []const u8 };
 const string = []const u8;
 const stringZ = [:0]const u8;
+const PackageIDList = std.array_list.Aligned(PackageID, null);
+const PreinstallStateList = std.array_list.Aligned(PreinstallState, null);
+const StringList = std.array_list.Aligned(string, null);
+const PatchedDepsToRemoveMap = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameAndVersionHash, void, ArrayIdentityContext.U64, false);
 pub var verbose_install = false;
 pub const PatchTaskQueue = bun.UnboundedQueue(PatchTask, .next);
 pub const AsyncNetworkTaskQueue = bun.UnboundedQueue(NetworkTask, .next);
@@ -572,7 +614,7 @@ var root_package_json_path_buf: bun.PathBuffer = undefined;
 pub var root_package_json_path: [:0]const u8 = "";
 const default_max_simultaneous_requests_for_bun_install = 64;
 const default_max_simultaneous_requests_for_bun_install_for_proxies = 64;
-pub const TaskCallbackList = std.ArrayListUnmanaged(TaskCallbackContext);
+pub const TaskCallbackList = std.array_list.Aligned(TaskCallbackContext, null);
 const TaskDependencyQueue = std.HashMapUnmanaged(Task.Id, TaskCallbackList, IdentityContext(Task.Id), 80);
 const PreallocatedTaskStore = bun.HiveArray(Task, 64).Fallback;
 const PreallocatedNetworkTasks = bun.HiveArray(NetworkTask, 128).Fallback;
@@ -817,7 +859,10 @@ pub fn deinitCachesAtExit() callconv(.c) void {
 }
 
 pub fn allocatePackageManager() void {
-        Holder.ptr = bun.handleOom(bun.default_allocator.create(PackageManager));
+        Holder.ptr = bun.handleOom((blk_u_7: {
+        break :blk_u_7 bun.default_allocator.create(PackageManager);
+
+}));
         _ = bun.Global.addExitCallback((&deinitCachesAtExit));
 }
 
@@ -901,7 +946,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                 _ = bun.copy(u8, cwd_buf[0..top_level_dir_no_trailing_slash.len], top_level_dir_no_trailing_slash);
             }
         }
-        var original_package_json_path_buf = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(ctx.allocator, ((top_level_dir_no_trailing_slash.len + "/package.json".len) + 1)));
+        var original_package_json_path_buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(ctx.allocator, ((top_level_dir_no_trailing_slash.len + "/package.json".len) + 1)));
         _ = &original_package_json_path_buf;
         _ = original_package_json_path_buf.appendSliceAssumeCapacity(top_level_dir_no_trailing_slash);
         _ = original_package_json_path_buf.appendSliceAssumeCapacity((std.fs.path.sep_str ++ "package.json"));
@@ -909,7 +954,10 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
         var original_package_json_path: stringZ = original_package_json_path_buf.items[0..(top_level_dir_no_trailing_slash.len + "/package.json".len) :0];
         _ = &original_package_json_path;
         const original_cwd = strings.withoutSuffixComptime(original_package_json_path, (std.fs.path.sep_str ++ "package.json"));
-        const original_cwd_clone = bun.handleOom(ctx.allocator.dupe(u8, original_cwd));
+        const original_cwd_clone = bun.handleOom((blk_u_8: {
+        break :blk_u_8 ctx.allocator.dupe(u8, original_cwd);
+
+}));
         var workspace_names = Package.WorkspaceMap.init(ctx.allocator);
         _ = &workspace_names;
         var workspace_package_json_cache: WorkspacePackageJSONCache = .{ .map = .{} };
@@ -933,7 +981,9 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
             if (((this_cwd.len + "/package.json".len) >= package_json_path_buf.len)) {
                 const full_package_json_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}/package.json", .{ this_cwd }));
                 defer {
-                _ = bun.default_allocator.free(full_package_json_path);
+                {
+                    _ = bun.default_allocator.free(full_package_json_path);
+                }
                 }
                 _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "could not open \"{s}\"", .{ full_package_json_path });
                 return error.NameTooLong;
@@ -1053,7 +1103,10 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     var __json_file_guard_moved = false; _ = &__json_file_guard_moved;
                     defer if (!__json_file_guard_moved) { __json_file_guard_moved = true; const __T = @TypeOf(json_file_guard); if (@typeInfo(__T) == .optional) { if (json_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { json_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = json_file_guard; _drop_val.__cp_deinit(); } };
                     const json_stat_size = try json_file.getEndPos();
-                    const json_buf = try ctx.allocator.alloc(u8, (json_stat_size + 64));
+                    const json_buf = try (blk_u_9: {
+                    break :blk_u_9 ctx.allocator.alloc(u8, (json_stat_size + 64));
+
+});
                     var _json_buf_guard = FreeGuard([]u8){ .allocator = ctx.allocator, .slice = json_buf };
                     _ = &_json_buf_guard;
                     var ___json_buf_guard_moved = false; _ = &___json_buf_guard_moved;
@@ -1118,21 +1171,24 @@ else => null,
                         while ((ws_i < ws_keys.len)) : (ws_i = (ws_i + 1)) {
                             const path = ws_keys[@as(usize, @intCast(ws_i))];
                             const entry = ws_vals[@as(usize, @intCast(ws_i))];
-                            const child_path = (if (std.fs.path.isAbsolute(path)) child_cwd else bun.path.relativeNormalized((if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else json_source.path.name).dir, child_cwd, .auto, true));
+                            const child_path = (if (std.fs.path.isAbsolute(path)) child_cwd else bun.path.relativeNormalized((if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else if (@typeInfo(@TypeOf(json_source.path)) == .pointer and @typeInfo(@TypeOf(json_source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"union")) @tagName(json_source.path.*) else json_source.path.name).dir, child_cwd, .auto, true));
                             const maybe_workspace_path = (if (comptime Environment.isWindows) brk: {
                             _ = @memcpy(parent_path_buf[0..child_path.len], child_path);
                             _ = bun.path.dangerouslyConvertPathToPosixInPlace(u8, parent_path_buf[0..child_path.len]);
                             break :brk parent_path_buf[0..child_path.len];
 } else child_path);
                             if (strings.eqlLong(maybe_workspace_path, path, true)) {
-                                fs.top_level_dir = try bun.default_allocator.dupeZ(u8, parent);
+                                fs.top_level_dir = try (blk_u_10: {
+                                break :blk_u_10 bun.default_allocator.dupeZ(u8, parent);
+
+});
                                 found = true;
                                 json_file_guard.ptr = null;
                                 _ = child_json.close();
                                 if (comptime Environment.isWindows) {
                                     _ = try json_file.seekTo(0);
                                 }
-                                workspace_name_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name));
+                                workspace_name_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                                 break :root_package_json_file json_file;
                             }
                         }
@@ -1141,7 +1197,10 @@ else => null,
                 }
             }
         }
-        fs.top_level_dir = try bun.default_allocator.dupeZ(u8, child_cwd);
+        fs.top_level_dir = try (blk_u_11: {
+        break :blk_u_11 bun.default_allocator.dupeZ(u8, child_cwd);
+
+});
         break :root_package_json_file child_json;
 };
         _ = try bun.sys.chdir(fs.top_level_dir, fs.top_level_dir).unwrap();
@@ -1166,9 +1225,15 @@ else => null,
             return entries_option.err.canonical_error;
         }
         var env: *DotEnv.Loader = brk: {
-        const map = try ctx.allocator.create(DotEnv.Map);
+        const map = try (blk_u_12: {
+        break :blk_u_12 ctx.allocator.create(DotEnv.Map);
+
+});
         map.* = DotEnv.Map.init(ctx.allocator);
-        const loader = try ctx.allocator.create(DotEnv.Loader);
+        const loader = try (blk_u_13: {
+        break :blk_u_13 ctx.allocator.create(DotEnv.Loader);
+
+});
         loader.* = DotEnv.Loader.init(map, ctx.allocator);
         break :brk loader;
 };
@@ -1179,7 +1244,10 @@ else => null,
         _ = try env.load(bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries), (&empty_env_paths), .production, false);
         _ = initializeStore();
         var bunfig_install = ((ctx.install) orelse (brk: {
-        const install_ = bun.handleOom(ctx.allocator.create(Api.BunInstall));
+        const install_ = bun.handleOom((blk_u_14: {
+        break :blk_u_14 ctx.allocator.create(Api.BunInstall);
+
+}));
         install_.* = std.mem.zeroes(Api.BunInstall);
         ctx.install = install_;
         break :brk install_;
@@ -1223,7 +1291,10 @@ else => null,
         manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = options, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .patch_task_fifo = PatchTaskFifo.init(), .allocator = ctx.allocator, .log = ctx.log, .root_dir = entries_option.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .resolve_tasks = .{}, .lockfile = undefined, .root_package_json_file = root_package_json_file, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path, .workspace_package_json_cache = workspace_package_json_cache, .workspace_name_hash = workspace_name_hash, .subcommand = subcommand, .root_package_json_name_at_time_of_init = root_package_json_name_at_time_of_init };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
         manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-        manager.lockfile = try ctx.allocator.create(Lockfile);
+        manager.lockfile = try (blk_u_15: {
+        break :blk_u_15 ctx.allocator.create(Lockfile);
+
+});
         {
             var normalized = PosixAbsPath.@"from"(root_package_json_path);
             _ = &normalized;
@@ -1257,22 +1328,34 @@ else => null,
         var ca: []stringZ = &.{};
         _ = &ca;
         if ((manager.options.ca.len > 0)) {
-            ca = try manager.allocator.alloc(stringZ, manager.options.ca.len);
+            ca = try (blk_u_16: {
+            break :blk_u_16 manager.allocator.alloc(stringZ, manager.options.ca.len);
+
+});
             var ca_i: usize = 0;
             _ = &ca_i;
             while ((ca_i < ca.len)) : (ca_i = (ca_i + 1)) {
-                ca[cp_cast_int(usize, ca_i)] = try manager.allocator.dupeZ(u8, manager.options.ca[@as(usize, @intCast(ca_i))]);
+                ca[cp_cast_int(usize, ca_i)] = try (blk_u_17: {
+                break :blk_u_17 manager.allocator.dupeZ(u8, manager.options.ca[@as(usize, @intCast(ca_i))]);
+
+});
             }
         }
         var abs_ca_file_name: stringZ = "";
         _ = &abs_ca_file_name;
         if ((manager.options.ca_file_name.len > 0)) {
             if (std.fs.path.isAbsolute(manager.options.ca_file_name)) {
-                abs_ca_file_name = try manager.allocator.dupeZ(u8, manager.options.ca_file_name);
+                abs_ca_file_name = try (blk_u_18: {
+                break :blk_u_18 manager.allocator.dupeZ(u8, manager.options.ca_file_name);
+
+});
             } else {
                 var path_buf: bun.PathBuffer = undefined;
                 _ = &path_buf;
-                abs_ca_file_name = try manager.allocator.dupeZ(u8, bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf), (&.{ manager.options.ca_file_name }), .auto));
+                abs_ca_file_name = try (blk_u_19: {
+                break :blk_u_19 manager.allocator.dupeZ(u8, bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf), (&.{ manager.options.ca_file_name }), .auto));
+
+});
             }
         }
         _ = AsyncHTTP.max_simultaneous_requests.store(brk: {
@@ -1316,13 +1399,16 @@ pub fn snapshotAndResolveBunfig(allocator: std.mem.Allocator, install: *Api.BunI
         if ((install.scoped != null)) {
             const k_slice = install.scoped.?.scopes.keys();
             const v_slice = install.scoped.?.scopes.values();
-            var snap_vals = bun.handleOom(allocator.alloc(Api.NpmRegistry, v_slice.len));
+            var snap_vals = bun.handleOom((blk_u_20: {
+            break :blk_u_20 allocator.alloc(Api.NpmRegistry, v_slice.len);
+
+}));
             _ = &snap_vals;
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_0 = v_slice.len;
-                while (i < __end_0) : (i += 1) {
+                const __end_21 = v_slice.len;
+                while (i < __end_21) : (i += 1) {
                     _ = Options.resolveBunfigRegistryEnvVars((&v_slice[@as(usize, @intCast(i))]), env, warn_unset);
                     snap_vals[cp_cast_int(usize, i)] = v_slice[@as(usize, @intCast(i))];
                 }
@@ -1349,10 +1435,10 @@ pub fn clearBunfigCredentialsForNpmrc(allocator: std.mem.Allocator, install: *co
             const k_slice = sc.scopes.keys();
             const v_slice = sc.scopes.values();
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_1 = k_slice.len;
-                while (i < __end_1) : (i += 1) {
+                const __end_22 = k_slice.len;
+                while (i < __end_22) : (i += 1) {
                     var v = v_slice[@as(usize, @intCast(i))];
                     _ = &v;
                     v.token = "";
@@ -1396,10 +1482,10 @@ pub fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCred
         }
         if ((target.scoped != null)) {
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_2 = snap.scoped_keys.len;
-                while (i < __end_2) : (i += 1) {
+                const __end_23 = snap.scoped_keys.len;
+                while (i < __end_23) : (i += 1) {
                     const v = snap.scoped_vals[@as(usize, @intCast(i))];
                     if (target.scoped.?.scopes.getPtr(snap.scoped_keys[@as(usize, @intCast(i))])) |entry| {
                         _ = &entry;
@@ -1440,13 +1526,11 @@ pub fn readPackageJSONExpr(allocator: std.mem.Allocator, dir: []const u8, log: *
         const source = (switch (bun.sys.File.toSource(pkg_path, allocator, .{ .convert_bom = true })) {
 .result => |s| s,
 .err => |e| {
-{
-            if (((e.getErrno() == .NOENT) or (e.getErrno() == .NOTDIR))) {
-                return null;
-            }
-            if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_13| { _ = &__ce_13;  }
-            return error.AutoInstallDisabledByUnreadableConfig;
+if (((e.getErrno() == .NOENT) or (e.getErrno() == .NOTDIR))) {
+            return null;
         }
+        if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_13| { _ = &__ce_13;  }
+        return error.AutoInstallDisabledByUnreadableConfig;
 },
 });
         var parse_log = logger.Log.init(allocator);
@@ -1733,7 +1817,10 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
         manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-        manager.lockfile = bun.handleOom(allocator.create(Lockfile));
+        manager.lockfile = bun.handleOom((blk_u_28: {
+        break :blk_u_28 allocator.create(Lockfile);
+
+}));
         if (Output.enable_ansi_colors_stderr) {
             manager.progress = Progress{  };
             manager.progress.supports_ansi_escape_codes = Output.enable_ansi_colors_stderr;
@@ -1790,7 +1877,10 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             }
         }
         const project_root = try findRuntimeProjectRoot(allocator, start_dir, effective_referrer, log);
-        manager.project_root = bun.handleOom(allocator.dupe(u8, project_root));
+        manager.project_root = bun.handleOom((blk_u_29: {
+        break :blk_u_29 allocator.dupe(u8, project_root);
+
+}));
         var dir_chain = std.array_list.Managed([]const u8).init(allocator);
         _ = &dir_chain;
         defer {
@@ -1873,10 +1963,10 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                     const values = bi_scoped.scopes.values();
                     _ = bun.handleOom(cloned_map.scopes.ensureUnusedCapacity(allocator, keys.len));
                     {
-                        var i: i32 = 0;
+                        var i: usize = 0;
                         _ = &i;
-                        const __end_8 = keys.len;
-                        while (i < __end_8) : (i += 1) {
+                        const __end_31 = keys.len;
+                        while (i < __end_31) : (i += 1) {
                             _ = bun.handleOom(cloned_map.scopes.put(allocator, keys[@as(usize, @intCast(i))], values[@as(usize, @intCast(i))]));
                         }
                     }
@@ -1946,7 +2036,10 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         if (env.get("NPM_CONFIG_USERCONFIG")) |uc| {
             _ = &uc;
             if ((uc.len > 0)) {
-                _ = bun.handleOom(npmrc_paths.append(bun.handleOom(allocator.dupeZ(u8, uc))));
+                _ = bun.handleOom(npmrc_paths.append(bun.handleOom((blk_u_33: {
+                break :blk_u_33 allocator.dupeZ(u8, uc);
+
+}))));
             }
         } else {
             if (((bun.env_var.XDG_CONFIG_HOME.get()) orelse (bun.env_var.HOME.get()))) |data_dir| {
@@ -1979,17 +2072,20 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         }
         if (manager.options.load(allocator, log, env, runtime_cli, (&runtime_install), .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if ((host_creds.items.len > 0)) {
-            var host_scopes = bun.handleOom(allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len));
+            var host_scopes = bun.handleOom((blk_u_35: {
+            break :blk_u_35 allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
+
+}));
             _ = &host_scopes;
             var empty_map = DotEnv.Map.init(allocator);
             _ = &empty_map;
             var empty_env = DotEnv.Loader.init((&empty_map), allocator);
             _ = &empty_env;
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_11 = host_creds.items.len;
-                while (i < __end_11) : (i += 1) {
+                const __end_36 = host_creds.items.len;
+                while (i < __end_36) : (i += 1) {
                     const hc = host_creds.items[@as(usize, @intCast(i))];
                     const url_with_proto = (if ((strings.hasPrefixComptime(hc.url, "http://") or strings.hasPrefixComptime(hc.url, "https://"))) hc.url else (if (strings.hasPrefixComptime(hc.url, "//")) bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{ hc.url })) else bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{ hc.url }))));
                     host_scopes[cp_cast_int(usize, i)] = (blk_catch_30: { break :blk_catch_30 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_30 bun.handleOom(e); }); });
@@ -2026,7 +2122,9 @@ _ = manager.lockfile.initEmpty(allocator);
             _ = manager.lockfile.initEmpty(allocator);
             const pkg_json_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/package.json", .{ project_root }, 0));
             defer {
-            _ = allocator.free(pkg_json_path);
+            {
+                _ = allocator.free(pkg_json_path);
+            }
             }
             if (((std.fs.openFileAbsoluteZ(pkg_json_path, .{})) catch null)) |pkg_file| {
                 _ = &pkg_file;

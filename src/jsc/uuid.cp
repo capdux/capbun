@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/uuid.rs | Eco: bun-only
 import bun from "bun";
 
 //https://github.com/dmgk/zig-uuid

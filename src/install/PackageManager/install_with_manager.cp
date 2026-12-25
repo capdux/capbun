@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/install/PackageManager/install_with_manager.rs | Eco: decouple
+const WorkspaceFilterList = std.array_list.Aligned(WorkspaceFilter, null);
 pub struct DeinitGuard<T> {
     ptr: (*T)? = null,
     ~init() {
@@ -9,7 +11,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T? = null,
     ~init() {
-        if (s := _.slice) _.allocator.free(s);
+        if (s := _.slice) unsafe { _.allocator.free(s); }
     }
 }
 
@@ -24,7 +26,7 @@ pub struct RootScriptsNameGuard {
     manager: *PackageManager,
     ~init() {
         if (root_scripts := _.manager.root_lifecycle_scripts) {
-            _.manager.allocator.free(root_scripts.package_name);
+            unsafe { _.manager.allocator.free(root_scripts.package_name); }
         }
     }
 }
@@ -33,7 +35,7 @@ pub fn getWorkspaceFilters(manager: *PackageManager, original_cwd: []const u8): 
     const path_buf = bun.path_buffer_pool.get();
     const _path_buf_guard = PoolPutGuard<@TypeOf(path_buf)>{ buf: path_buf };
 
-    let workspace_filters: std.ArrayListUnmanaged(WorkspaceFilter) = {};
+    let workspace_filters: WorkspaceFilterList = {};
     // only populated when subcommand is `.install`
     if (manager.subcommand == .install && manager.options.filter_patterns.len > 0) {
         workspace_filters.ensureUnusedCapacity(manager.allocator, manager.options.filter_patterns.len)?;
@@ -107,7 +109,7 @@ pub fn installWithManager(
         if (manager.options.scope.url.hostname.len > 0 && !manager.options.scope.url.isIPAddress()) {
             let hostname_stack = std.heap.stackFallback(512, ctx.allocator);
             const allocator = hostname_stack.get();
-            const hostname = allocator.dupeZ(u8, manager.options.scope.url.hostname)?;
+            const hostname = unsafe { allocator.dupeZ(u8, manager.options.scope.url.hostname) }?;
             const _hostname_guard = FreeGuard<[:0]u8>{ allocator: allocator, slice: hostname };
             bun.dns.internal.prefetch(manager.event_loop.loop(), hostname, manager.options.scope.url.getPortAuto());
         }
@@ -230,7 +232,7 @@ pub fn installWithManager(
                         const tag_total = original.tag.pre.len() + original.tag.build.len();
                         if (tag_total > 0) {
                             // clone because don't know if lockfile buffer will reallocate
-                            const tag_buf = bun.handleOom(manager.allocator.alloc(u8, tag_total));
+                            const tag_buf = bun.handleOom(unsafe { manager.allocator.alloc(u8, tag_total) });
                             let offset: usize = 0;
                             original.tag = original_resolution.value.npm.version.tag.cloneInto(
                                 lockfile.buffers.string_bytes.items,
@@ -299,7 +301,7 @@ pub fn installWithManager(
                     &resolver,
                     Features.main,
                 )?;
-                const mapping = manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len)?;
+                const mapping = unsafe { manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len) }?;
                 @memset(mapping, invalid_package_id);
 
                 manager.summary = Package.Diff.generate(
@@ -369,7 +371,7 @@ pub fn installWithManager(
                         if (!manager.summary.overrides_changed) break :brk [];
                         const hashes_len = manager.lockfile.overrides.map.entries.len + lockfile.overrides.map.entries.len;
                         if (hashes_len == 0) break :brk [];
-                        let all_name_hashes = bun.default_allocator.alloc(PackageNameHash, hashes_len)?;
+                        let all_name_hashes = unsafe { bun.default_allocator.alloc(PackageNameHash, hashes_len) }?;
                         @memcpy(all_name_hashes[0..manager.lockfile.overrides.map.entries.len], manager.lockfile.overrides.map.keys());
                         @memcpy(all_name_hashes[manager.lockfile.overrides.map.entries.len..], lockfile.overrides.map.keys());
                         let i = manager.lockfile.overrides.map.entries.len;
@@ -383,7 +385,7 @@ pub fn installWithManager(
                         }
                         break :brk all_name_hashes;
                     };
-                    defer if (all_name_hashes.len > 0) bun.default_allocator.free(all_name_hashes);
+                    defer if (all_name_hashes.len > 0) unsafe { bun.default_allocator.free(all_name_hashes); }
 
                     manager.lockfile.overrides = lockfile.overrides.clone(manager, &lockfile, manager.lockfile, builder)?;
                     manager.lockfile.catalogs = lockfile.catalogs.clone(manager, &lockfile, manager.lockfile, builder)?;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/virtual_machine_exports.rs | Eco: bun-only
 comptime {
     if (bun.Environment.isWindows) {
         @export(&@field(@This(), "Bun__ZigGlobalObject__uvLoop"), { name: "Bun__ZigGlobalObject__uvLoop" });
@@ -30,7 +31,13 @@ comptime {
 }
 
 @export @c fn Bun__readOriginTimerStart(vm: *jsc.VirtualMachine): f64 {
-    // timespce to milliseconds
+    // Fake timers reset performance.now() to 0, so the origin moves with them.
+    if (@hasField(jsc.VirtualMachine, "overridden_time_origin")) {
+        if (overridden := vm.overridden_time_origin) {
+            return overridden;
+        }
+    }
+    // timespec to milliseconds
     return (@as(f64, @floatFromInt(vm.origin_timestamp)) + jsc.VirtualMachine.origin_relative_epoch) / 1_000_000.0;
 }
 
@@ -54,6 +61,7 @@ comptime {
     client.exit_on_uncaught_exception = true;
 }
 
+// Source: bun-v1.5.0 src/jsc/virtual_machine_exports.rs | Eco: bun-only
 comptime {
     const process_send = jsc.toJSHostFn(Bun__Process__send_);
     @export(&process_send, { name: "Bun__Process__send" });
@@ -141,7 +149,7 @@ struct _HandledPromiseContext {
     fn callback(*_) {
         * = _.globalThis.bunVM().handledPromise(_.globalThis, _.promise);
         _.promise.unprotect();
-        bun.default_allocator.destroy(_);
+        bun.destroy(_);
     }
 }
 
@@ -149,8 +157,7 @@ struct _HandledPromiseContext {
     jsc.markBinding(@src());
     const promise_js = promise.toJS();
     promise_js.protect();
-    const context = bun.handleOom(bun.default_allocator.create(_HandledPromiseContext));
-    context.* = { globalThis: global, promise: promise_js };
+    const context = bun.new(_HandledPromiseContext, .{ globalThis: global, promise: promise_js });
     global.bunVM().eventLoop().enqueueTask(jsc.ManagedTask.New(_HandledPromiseContext, _HandledPromiseContext.callback).init(context));
 }
 

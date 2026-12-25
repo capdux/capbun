@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/package_json_write_back.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -324,9 +325,9 @@ fn editUpdateTargets(
             if (!matched) continue;
             const joined = bun.path.joinAbsStringBuf(top_level, path_buf, &.{ rel, "package.json" }, .auto);
             selected.append(WorkspaceTarget{
-                name: allocator.dupe(u8, name) catch bun.outOfMemory(),
+                name: unsafe { allocator.dupe(u8, name) } catch bun.outOfMemory(),
                 name_hash: name_hash,
-                package_json_path: allocator.dupe(u8, joined) catch bun.outOfMemory(),
+                package_json_path: unsafe { allocator.dupe(u8, joined) } catch bun.outOfMemory(),
             }) catch bun.outOfMemory();
         }
     }
@@ -415,7 +416,7 @@ fn editCwd(
 }
 
 fn targetPackageIds(allocator: Allocator, lockfile: *const Lockfile, edited: []const EditedPackageJson): ![]PackageID {
-    let ids = allocator.alloc(PackageID, edited.len)?;
+    let ids = unsafe { allocator.alloc(PackageID, edited.len) }?;
     @memset(ids, invalid_package_id);
     let i: usize = 0;
     while (i < edited.len) : (i += 1) {
@@ -456,8 +457,8 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
         scratch.log.print(Output.errorWriter()) catch {};
         return e;
     };
-    let parsed_pkgs = allocator.alloc(Lockfile.Package?, edited.len)?;
-    defer allocator.free(parsed_pkgs);
+    let parsed_pkgs = unsafe { allocator.alloc(Lockfile.Package?, edited.len) }?;
+    defer unsafe { allocator.free(parsed_pkgs); }
     @memset(parsed_pkgs, null);
 
     let i: usize = 0;
@@ -473,7 +474,7 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
     }
 
     const target_ids = targetPackageIds(allocator, manager.lockfile, edited)?;
-    defer allocator.free(target_ids);
+    defer unsafe { allocator.free(target_ids); }
     const sbuf = scratch.lockfile.buffers.string_bytes.items;
 
     i = 0;
@@ -556,7 +557,7 @@ fn unchangedOnDisk(manager: *PackageManager, target: *const WorkspaceTarget): bo
     const path_z = bun.path.z(target.package_json_path, zbuf);
     switch (File.readFrom(bun.FD.cwd(), path_z, manager.allocator)) {
         .result => |on_disk| {
-            defer manager.allocator.free(on_disk);
+            defer unsafe { manager.allocator.free(on_disk); }
             return std.mem.eql(u8, on_disk, printed);
         },
         .err => return false,

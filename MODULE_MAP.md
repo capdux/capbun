@@ -2460,3 +2460,13 @@
 | `src/jsc/host_fn.cp` | `src/jsc/host_fn.rs` | 1.5.0-B114 | 修改 | 3.220x | bun-only (强绑JSC) |
 | `src/jsc/hot_reloader.cp` | `src/jsc/hot_reloader.rs` | 1.5.0-B114 | 修改 | 0.987x | bun-only (强绑JSC) |
 | `src/jsc/rare_data.cp` | `src/jsc/rare_data.rs` | 1.5.0-B114 | 修改 | 1.061x | bun-only (强绑JSC) |
+| `src/jsc/VirtualMachine.cp` | `src/jsc/VirtualMachine.rs` | 1.5.0-B115 | 修改 | 0.686x | bun-only (强绑JSC) |
+| `src/jsc/resolve_path_jsc.cp` | `src/jsc/resolve_path_jsc.rs` | 1.5.0-B115 | 修改 | 3.286x | bun-only (强绑JSC) |
+| `src/jsc/resolver_jsc.cp` | `src/jsc/resolver_jsc.rs` | 1.5.0-B115 | 修改 | 1.284x | bun-only (强绑JSC) |
+| `src/jsc/uuid.cp` | `src/jsc/uuid.rs` | 1.5.0-B115 | 修改 | 1.023x | bun-only (强绑JSC) |
+| `src/jsc/virtual_machine_exports.cp` | `src/jsc/virtual_machine_exports.rs` | 1.5.0-B115 | 修改 | 1.097x | bun-only (强绑JSC) |
+| `src/jsc/web_worker.cp` | `src/jsc/web_worker.rs` | 1.5.0-B115 | 修改 | 0.857x | bun-only (强绑JSC) |
+| `src/install/PackageManager.cp` | `src/install/PackageManager.rs` | 1.5.0-B115 | 修改 | 0.726x | decouple (包管理核心) |
+| `src/install/PackageManager/add_remove_with_filter.cp` | `src/install/PackageManager/add_remove_with_filter.rs` | 1.5.0-B115 | 修改 | 1.001x | decouple (包管理过滤) |
+| `src/install/PackageManager/install_with_manager.cp` | `src/install/PackageManager/install_with_manager.rs` | 1.5.0-B115 | 修改 | 0.610x | decouple (包管理安装) |
+| `src/install/PackageManager/package_json_write_back.cp` | `src/install/PackageManager/package_json_write_back.rs` | 1.5.0-B115 | 修改 | 0.921x | decouple (package.json 回写) |

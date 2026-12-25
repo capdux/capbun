@@ -2645,3 +2645,5 @@
 
 
 
+## [2026-12-26] Phase 2 Batch 115（`src/jsc/` 67/67 闭合 + `src/install/` 首 4 项，累计 **1,152 文件**！）纪要
+- 完成 4,955L `VirtualMachine.cp`（新增 `ErrorOrigin`/`Lifecycle`/`IpcMode`、`emitBeforeExit`/`hasWorkLeft`/`leaveEnteredContexts`、清零 24 处 `raw_alloc`）等 6 项收尾 **`src/jsc/` 67/67 100% 闭合（Layer 2 全线闭合）**，并同步 `PackageManager` 及 3 个子模块（吸收 #50799、清零 67 处 `raw_alloc` 与 7 处 `zig_unmanaged`），累计 **1,152/1,152**（Phase 2 391/683 = 57.2%）！

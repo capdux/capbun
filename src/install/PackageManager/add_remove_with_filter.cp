@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/add_remove_with_filter.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -50,9 +51,9 @@ pub struct WorkspaceTarget {
 
     fn clone(allocator: Allocator): WorkspaceTarget {
         return WorkspaceTarget{
-            name: allocator.dupe(u8, _.name) catch bun.outOfMemory(),
+            name: unsafe { allocator.dupe(u8, _.name) } catch bun.outOfMemory(),
             name_hash: _.name_hash,
-            package_json_path: allocator.dupe(u8, _.package_json_path) catch bun.outOfMemory(),
+            package_json_path: unsafe { allocator.dupe(u8, _.package_json_path) } catch bun.outOfMemory(),
         };
     }
 }
@@ -62,7 +63,7 @@ pub fn rootPackageJsonPath(allocator: Allocator): []const u8 {
     let buf = bun.path_buffer_pool.get();
     defer bun.path_buffer_pool.put(buf);
     const joined = bun.path.joinAbsStringBuf(top_level, buf, &.{ "package.json" }, .auto);
-    return allocator.dupe(u8, joined) catch bun.outOfMemory();
+    return unsafe { allocator.dupe(u8, joined) } catch bun.outOfMemory();
 }
 
 pub struct WorkspaceMembers {
@@ -71,8 +72,8 @@ pub struct WorkspaceMembers {
     members: WorkspaceMap,
 
     fn deinit(*_, allocator: Allocator) {
-        allocator.free(_.root_path);
-        allocator.free(_.root_name);
+        unsafe { allocator.free(_.root_path); }
+        unsafe { allocator.free(_.root_name); }
         _.members.deinit();
     }
 }
@@ -100,7 +101,7 @@ pub fn loadWorkspaceMembers(manager: *PackageManager): WorkspaceMembers {
             root_source = entry.source;
             if (name_expr := entry.root.get("name")) {
                 if (ns := name_expr.asString(allocator)) {
-                    root_name = allocator.dupe(u8, ns) catch bun.outOfMemory();
+                    root_name = unsafe { allocator.dupe(u8, ns) } catch bun.outOfMemory();
                 }
             }
         },
@@ -176,10 +177,10 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8): !std.a
     defer bun.path_buffer_pool.put(pj_buf);
 
     const patterns = manager.options.filter_patterns;
-    const root_subject = allocator.dupe(
+    const root_subject = unsafe { allocator.dupe(
         u8,
         strings.withoutTrailingSlash(bun.path.joinAbsStringBuf(top_level, path_buf, &.{ "." }, .posix)),
-    ) catch bun.outOfMemory();
+    ) } catch bun.outOfMemory();
 
     let candidates = std.array_list.Managed(TargetWithSubject).init(allocator);
     defer candidates.deinit();
@@ -187,9 +188,9 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8): !std.a
 
     candidates.appendAssumeCapacity(TargetWithSubject{
         target: WorkspaceTarget{
-            name: allocator.dupe(u8, ws.root_name) catch bun.outOfMemory(),
+            name: unsafe { allocator.dupe(u8, ws.root_name) } catch bun.outOfMemory(),
             name_hash: null,
-            package_json_path: allocator.dupe(u8, ws.root_path) catch bun.outOfMemory(),
+            package_json_path: unsafe { allocator.dupe(u8, ws.root_path) } catch bun.outOfMemory(),
         },
         subject: root_subject,
     });
@@ -200,17 +201,17 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8): !std.a
     while (idx < keys.len) : (idx += 1) {
         const rel = keys[idx];
         const entry = vals[idx];
-        const subject = allocator.dupe(
+        const subject = unsafe { allocator.dupe(
             u8,
             strings.withoutTrailingSlash(bun.path.joinAbsStringBuf(top_level, path_buf, &.{ rel }, .posix)),
-        ) catch bun.outOfMemory();
-        const pj_path = allocator.dupe(
+        ) } catch bun.outOfMemory();
+        const pj_path = unsafe { allocator.dupe(
             u8,
             bun.path.joinAbsStringBuf(top_level, pj_buf, &.{ rel, "package.json" }, .auto),
-        ) catch bun.outOfMemory();
+        ) } catch bun.outOfMemory();
         candidates.appendAssumeCapacity(TargetWithSubject{
             target: WorkspaceTarget{
-                name: allocator.dupe(u8, entry.name) catch bun.outOfMemory(),
+                name: unsafe { allocator.dupe(u8, entry.name) } catch bun.outOfMemory(),
                 name_hash: Semver.String.Builder.stringHash(entry.name),
                 package_json_path: pj_path,
             },
@@ -225,8 +226,8 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8): !std.a
 
     let graph: workspace_selection.WorkspaceGraph? = null;
     if (pat := workspace_selection.firstRelational(patterns)) {
-        let target_ptrs = allocator.alloc(*const WorkspaceTarget, candidates.items.len)?;
-        defer allocator.free(target_ptrs);
+        let target_ptrs = unsafe { allocator.alloc(*const WorkspaceTarget, candidates.items.len) }?;
+        defer unsafe { allocator.free(target_ptrs); }
         let ti: usize = 0;
         while (ti < candidates.items.len) : (ti += 1) {
             target_ptrs[ti] = &candidates.items[ti].target;
@@ -235,8 +236,8 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8): !std.a
     }
     defer if (*g := graph) g.deinit();
 
-    let subjects = allocator.alloc(workspace_selection.Candidate, candidates.items.len)?;
-    defer allocator.free(subjects);
+    let subjects = unsafe { allocator.alloc(workspace_selection.Candidate, candidates.items.len) }?;
+    defer unsafe { allocator.free(subjects); }
     let si: usize = 0;
     while (si < candidates.items.len) : (si += 1) {
         subjects[si] = workspace_selection.Candidate{
@@ -322,7 +323,7 @@ pub fn printPackageJsonIntoCacheEntry(allocator: Allocator, entry: *MapEntry, ro
         Global.crash();
     };
 
-    entry.source.contents = allocator.dupe(u8, printer.ctx.writtenWithoutTrailingZero()) catch bun.outOfMemory();
+    entry.source.contents = unsafe { allocator.dupe(u8, printer.ctx.writtenWithoutTrailingZero()) } catch bun.outOfMemory();
     entry.root = root;
 }
 
@@ -387,8 +388,8 @@ fn moveToFront(updates: []UpdateRequest, wanted: []const PackageNameHash): usize
 
 fn restoreOrder(allocator: Allocator, updates: []UpdateRequest, before: []const PackageNameHash) {
     if (updates.len <= 1) return;
-    let sorted = allocator.alloc(UpdateRequest, updates.len) catch bun.outOfMemory();
-    defer allocator.free(sorted);
+    let sorted = unsafe { allocator.alloc(UpdateRequest, updates.len) } catch bun.outOfMemory();
+    defer unsafe { allocator.free(sorted); }
     let out_i: usize = 0;
     for (h of before) {
         for (u of updates) {
@@ -520,7 +521,7 @@ pub fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Ex
             if (kept.items.len == 0) {
                 * = package_json.data.e_object.properties.orderedRemove(q.i);
             } else {
-                const new_slice = allocator.dupe(G.Property, kept.items) catch bun.outOfMemory();
+                const new_slice = unsafe { allocator.dupe(G.Property, kept.items) } catch bun.outOfMemory();
                 obj.properties = G.Property.List.fromOwnedSlice(new_slice);
             }
         }
@@ -541,7 +542,7 @@ pub struct PendingWrite {
 
     fn deinit(*_, allocator: Allocator) {
         for (*t of _.targets.items) {
-            allocator.free(t.received);
+            unsafe { allocator.free(t.received); }
             t.updating.deinit(allocator);
         }
         _.targets.deinit();
@@ -563,8 +564,8 @@ pub struct PendingWrite {
         const allocator = manager.allocator;
         const dependency_list = manager.options.update.prop();
         const exact_versions = manager.options.enable.exact_versions;
-        let summary_order = allocator.alloc(PackageNameHash, updates.len)?;
-        defer allocator.free(summary_order);
+        let summary_order = unsafe { allocator.alloc(PackageNameHash, updates.len) }?;
+        defer unsafe { allocator.free(summary_order); }
         let oi: usize = 0;
         while (oi < updates.len) : (oi += 1) {
             summary_order[oi] = updates[oi].name_hash;
@@ -639,7 +640,7 @@ pub fn updateFilteredWorkspacesAndInstall(
 
     let update_targets: ([]UpdateTargetWorkspace)? = null;
     if (is_update) {
-        let ut = allocator.alloc(UpdateTargetWorkspace, targets.items.len)?;
+        let ut = unsafe { allocator.alloc(UpdateTargetWorkspace, targets.items.len) }?;
         let ti: usize = 0;
         while (ti < targets.items.len) : (ti += 1) {
             const t = targets.items[ti];
@@ -713,7 +714,7 @@ pub fn updateFilteredWorkspacesAndInstall(
                     rec.append(r.name_hash) catch bun.outOfMemory();
                 }
             }
-            if (rec.items.len == 0) {
+            if (rec.items.len == 0 && mine.count() == 0) {
                 rec.deinit();
                 continue;
             }
@@ -756,7 +757,7 @@ pub fn updateFilteredWorkspacesAndInstall(
         manager.update_target_workspaces = ut;
     }
     if (subcommand != .remove) {
-        let pw = allocator.create(PendingWrite)?;
+        let pw = unsafe { allocator.create(PendingWrite) }?;
         pw.* = PendingWrite{
             targets: changed,
             catalog_mode: catalog_mode,

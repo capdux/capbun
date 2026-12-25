@@ -2164,3 +2164,5 @@
 
 
 
+- **[2026-12-26] Phase 2 Batch 115（`src/jsc/` 67/67 100% 闭合 + `src/install/` 首 4 模块）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 4,955L `VirtualMachine.cp` 同步 `ErrorOrigin`/`Lifecycle`/`IpcMode`、`ModuleGraph` 上下文隔离与 24 处 `raw_alloc` 清零，以及 `PackageManager` 吸收 #50799 alias workspace 回写修复），总行数 `16,118 RS -> 11,889 CP (0.738x)`；累计 **1,152/1,152 文件**全绿（Phase 2 391/683 = 57.2%，**Layer 2 100% 闭合**！）。

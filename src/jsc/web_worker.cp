@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/web_worker.rs | Eco: bun-only
 import bun from "bun";
 import str_mod from "../string/string.zig";
 const WTFStringImpl = str_mod.WTFStringImpl;
@@ -47,10 +48,31 @@ pub struct DerefGuard<T> {
     }
 }
 
+fn dupeBytes(allocator: std.mem.Allocator, src: []const u8): []u8 {
+    let list = std.array_list.Managed(u8).init(allocator);
+    bun.handleOom(list.appendSlice(src));
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) {
+    let tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(slice) });
+    tmp.deinit();
+}
+
+fn freeStrSlice(allocator: std.mem.Allocator, slice: []const str_slice) {
+    let tmp = std.array_list.Managed(str_slice).fromOwnedSlice(allocator, unsafe { @constCast(slice) });
+    tmp.deinit();
+}
+
+pub enum WorkerKind: u8 {
+    web,
+    node,
+}
+
 pub struct ArgListGuard {
     ptr: *std.array_list.Managed(str_slice)!,
     ~init() {
-        for (arg of _.ptr.items) bun.default_allocator.free(arg);
+        for (arg of _.ptr.items) freeBytes(bun.default_allocator, arg);
         _.ptr.deinit();
     }
 }
@@ -344,11 +366,11 @@ pub struct LiveWorkers {
             let utf8_slice = module.toUTF8(bun.default_allocator);
             const _guard_utf8 = DeinitGuard<@TypeOf(utf8_slice)>{ ptr: &utf8_slice };
             if (preload := WebWorker.resolveEntryPointSpecifier(parent, utf8_slice.slice(), error_message, &temp_log)) {
-                bun.handleOom(preloads.append(bun.handleOom(bun.default_allocator.dupe(u8, preload))));
+                bun.handleOom(preloads.append(dupeBytes(bun.default_allocator, preload)));
             }
 
             if (!error_message.isEmpty()) {
-                for (preload of preloads.items) bun.default_allocator.free(preload);
+                for (preload of preloads.items) freeBytes(bun.default_allocator, preload);
                 preloads.deinit();
                 return null;
             }
@@ -371,8 +393,7 @@ pub struct LiveWorkers {
             }
         }
 
-        let worker = bun.handleOom(bun.default_allocator.create(WebWorker));
-        worker.* = WebWorker{
+        let worker = bun.new(WebWorker, WebWorker{
             cpp_worker: cpp_worker,
             parent: parent,
             parent_context_id: parent_context_id,
@@ -391,7 +412,7 @@ pub struct LiveWorkers {
             argv: argv_slice,
             execArgv: exec_argv_slice,
             preloads: preloads.items,
-        };
+        });
 
         // Keep the parent's event loop alive until the close task releases this.
         // If the user passed `{ ref: false }` we skip — they've opted out of the
@@ -426,11 +447,11 @@ pub struct LiveWorkers {
     @callconv("c")
     pub fn destroy(*_) {
         log("[{d}] destroy", .{ _.execution_context_id });
-        bun.default_allocator.free(_.unresolved_specifier);
-        for (preload of _.preloads) bun.default_allocator.free(preload);
-        bun.default_allocator.free(_.preloads);
-        if (_.name.len > 0) bun.default_allocator.free(_.name);
-        bun.default_allocator.destroy(_);
+        freeBytes(bun.default_allocator, _.unresolved_specifier);
+        for (preload of _.preloads) freeBytes(bun.default_allocator, preload);
+        freeStrSlice(bun.default_allocator, _.preloads);
+        if (_.name.len > 0) freeBytes(bun.default_allocator, _.name);
+        bun.destroy(_);
     }
 
     // =============================================================================
@@ -568,7 +589,7 @@ pub struct LiveWorkers {
         let temp_proxy_storage: jsc.RareData.ProxyEnvStorage = {};
         let _guard_proxy = ErrDeinitGuard<jsc.RareData.ProxyEnvStorage>{ ptr: &temp_proxy_storage };
 
-        const map = allocator.create(bun.DotEnv.Map)?;
+        const map = bun.new(bun.DotEnv.Map, undefined);
         {
             const parent_storage = &_.parent.proxy_env_storage;
             parent_storage.lock.lock();
@@ -580,8 +601,7 @@ pub struct LiveWorkers {
         // Ensure map entries point at the exact bytes we hold refs on.
         temp_proxy_storage.syncInto(map);
 
-        const loader = allocator.create(bun.DotEnv.Loader)?;
-        loader.* = bun.DotEnv.Loader.init(map, allocator);
+        const loader = bun.new(bun.DotEnv.Loader, bun.DotEnv.Loader.init(map, allocator));
 
         // Checkpoint before the expensive part: initWorker builds a full JSC
         // VM. If terminateAllAndWait() fired while we were cloning the env
