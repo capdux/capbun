@@ -3588,3 +3588,13 @@
 | `src/aot/load/plugin_modules/tests.cp` | `src/aot/load/plugin_modules/tests.rs` | 新增 | `decouple` | 776 | 665 | 0.857x |
 | `src/aot/modules/test_replacements.cp` | `src/aot/modules/test_replacements.rs` | 新增 | `decouple` | 783 | 815 | 1.041x |
 | `src/aot/modules/tests.cp` | `src/aot/modules/tests.rs` | 新增 | `decouple` | 794 | 659 | 0.830x |
+| `src/aot/builtins/table/tests/lookup.cp` | `src/aot/builtins/table/tests/lookup.rs` | 新增 | `decouple` | 801 | 930 | 1.161x |
+| `src/aot/builtins/resolve/tests/unknown_keys.cp` | `src/aot/builtins/resolve/tests/unknown_keys.rs` | 新增 | `decouple` | 806 | 819 | 1.016x |
+| `src/aot/emit/tests.cp` | `src/aot/emit/tests.rs` | 新增 | `decouple` | 853 | 761 | 0.892x |
+| `src/aot/compile/testing.cp` | `src/aot/compile/testing.rs` | 新增 | `decouple` | 856 | 725 | 0.847x |
+| `src/aot/modules/graph/tests.cp` | `src/aot/modules/graph/tests.rs` | 新增 | `decouple` | 865 | 788 | 0.911x |
+| `src/aot/lower/expression/global_path/tests.cp` | `src/aot/lower/expression/global_path/tests.rs` | 新增 | `decouple` | 917 | 768 | 0.838x |
+| `src/aot/test_run_loads/tests.cp` | `src/aot/test_run_loads/tests.rs` | 新增 | `decouple` | 920 | 748 | 0.813x |
+| `src/aot/load/sources/tests.cp` | `src/aot/load/sources/tests.rs` | 新增 | `decouple` | 947 | 1115 | 1.177x |
+| `src/aot/modules/test_run_evictions.cp` | `src/aot/modules/test_run_evictions.rs` | 新增 | `decouple` | 956 | 1145 | 1.198x |
+| `src/aot/tests/support/test_file.cp` | `src/aot/tests/support/test_file.rs` | 新增 | `decouple` | 1029 | 1122 | 1.090x |
