@@ -2292,3 +2292,5 @@
 - **[Phase 3 · Batch 177]** 验收并提交 `src/aot/lower/` 10 个中型子模块（RS 3,881L -> CP 4,255L，1.096x，10/10 全部在 `[0.941x, 1.196x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower6 Migrator`；累计 **1,769 / 1,769 PASS**，**Phase 3 AOT 正式突破 70%（340 / 479 = 71.0%）**！
 
 - **[Phase 3 · Batch 178]** 验收并提交 `src/aot/lower/` 10 个中型子模块（RS 3,569L -> CP 3,983L，1.116x，10/10 全部在 `[0.989x, 1.178x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower7 Migrator`；累计 **1,779 / 1,779 PASS**（Phase 3 AOT **350 / 479 = 73.1%**）。
+
+- **[Phase 3 · Batch 179]** 验收并提交 `src/aot/lower/` 10 个中型子模块（RS 3,720L -> CP 4,173L，1.122x，10/10 全部在 `[1.006x, 1.181x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower8 Migrator`；累计 **1,789 / 1,789 PASS**，**Phase 3 AOT 突破 75%（360 / 479 = 75.2%）**！
