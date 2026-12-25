@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/exe_format/macho.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -35,18 +36,6 @@ pub struct DeinitGuard<T> {
     }
 }
 
-pub struct DestroyGuard<T> {
-    allocator: Allocator,
-    ptr: *T!,
-    active: bool = true,
-
-    ~init() {
-        if (_.active) {
-            _.allocator.destroy(_.ptr);
-        }
-    }
-}
-
 pub struct Shifter {
     start: u64,
     amount: u64,
@@ -56,11 +45,10 @@ pub struct Shifter {
     pub fn do(value: u64): u32! {
         if (value == 0) return 0;
         const range_min = _.start;
-        const range_max = _.linkedit_fileoff + _.linkedit_filesize;
-        if (value < range_min) return err.OffsetOutOfRange;
-        if (value > range_max) return err.OffsetOutOfRange;
-        const shifted = std.math.add(u64, value, _.amount) catch return err.OffsetOverflow;
-        return std.math.cast(u32, shifted) ?? return err.OffsetOverflow;
+        const range_max = _.linkedit_fileoff +| _.linkedit_filesize;
+        if (value < range_min || value > range_max) return err.OffsetOutOfRange;
+        const shifted = std.math.add(u64, value, _.amount) catch return err.ExecutableTooLarge;
+        return std.math.cast(u32, shifted) ?? return err.ExecutableTooLarge;
     }
 }
 
@@ -86,9 +74,6 @@ pub struct MachoSigner {
     pub static fn init(allocator: Allocator, obj: []const u8): (*MachoSigner!)! {
         const header_size: usize = @sizeOf(macho.mach_header_64);
         const header = readMachoHeader(obj)?;
-
-        let res = allocator.create(MachoSigner)?;
-        let res_guard = DestroyGuard<MachoSigner>{ allocator: allocator, ptr: res };
 
         let sig_off: usize = 0;
         let sig_sz: usize = 0;
@@ -144,27 +129,23 @@ pub struct MachoSigner {
         };
         buf_guard.val.appendSlice(obj)?;
 
-        unsafe {
-            res.* = MachoSigner{
-                data: buf_guard.val,
-                sig_off: sig_off,
-                sig_sz: sig_sz,
-                cs_cmd_off: cs_cmd_off,
-                linkedit_off: linkedit_off,
-                linkedit_seg: linkedit_seg,
-                text_seg: text_seg,
-                allocator: allocator,
-            };
-        }
+        const res = bun.new(MachoSigner, MachoSigner{
+            data: buf_guard.val,
+            sig_off: sig_off,
+            sig_sz: sig_sz,
+            cs_cmd_off: cs_cmd_off,
+            linkedit_off: linkedit_off,
+            linkedit_seg: linkedit_seg,
+            text_seg: text_seg,
+            allocator: allocator,
+        });
         buf_guard.active = false;
-        res_guard.active = false;
-
         return res;
     }
 
     pub fn deinit(*_) {
         _.data.deinit();
-        _.allocator.destroy(_);
+        bun.destroy(_);
     }
 
     pub static fn computeSignatureSize(sig_off: u64): usize {
@@ -265,7 +246,10 @@ pub struct MachoSigner {
             sig_writer.writeAll(&digest)?;
         }
 
-        _.data.items.len = (_.linkedit_seg.fileoff + _.linkedit_seg.filesize) as usize;
+        const final_len_u64 = std.math.add(u64, _.linkedit_seg.fileoff, _.linkedit_seg.filesize) catch return err.OffsetOverflow;
+        const final_len = std.math.cast(usize, final_len_u64) ?? return err.OffsetOverflow;
+        if (final_len > aligned_sig_off + total_sig_size) return err.OffsetOutOfRange;
+        _.data.items.len = final_len;
         writer.writeAll(_.data.items)?;
         return _.data.items.len;
     }
@@ -278,35 +262,36 @@ pub struct MachoFile {
     section: macho.section_64,
     allocator: Allocator,
 
+    /// Upper bound on bytes added to a template by a payload, its symbols, and a signature (bun-v1.5.0).
+    pub static fn roomFor(template_size: usize, payload_size: usize, symbols_size: usize): usize {
+        const total = template_size + payload_size + 2 * symbols_size + (1 << 16);
+        return (total - template_size) + MachoSigner.computeSignatureSize(total as u64) + (1 << 16);
+    }
+
     pub static fn init(allocator: Allocator, obj_file: []const u8, blob_to_embed_length: usize): (*MachoFile!)! {
         const header = readMachoHeader(obj_file)?;
+        const size_with_blob = obj_file.len + blob_to_embed_length;
+        const sig_cap = MachoSigner.computeSignatureSize(size_with_blob as u64) + (1 << 16);
 
         let data_guard = DeinitGuard<std.array_list.Managed(u8)>{
-            val: std.array_list.Managed(u8).initCapacity(allocator, obj_file.len + blob_to_embed_length)?,
+            val: std.array_list.Managed(u8).initCapacity(allocator, size_with_blob + sig_cap)?,
         };
         data_guard.val.appendSlice(obj_file)?;
 
-        let res = allocator.create(MachoFile)?;
-        let res_guard = DestroyGuard<MachoFile>{ allocator: allocator, ptr: res };
-
-        unsafe {
-            res.* = MachoFile{
-                header: header,
-                data: data_guard.val,
-                segment: std.mem.zeroes(macho.segment_command_64),
-                section: std.mem.zeroes(macho.section_64),
-                allocator: allocator,
-            };
-        }
+        const res = bun.new(MachoFile, MachoFile{
+            header: header,
+            data: data_guard.val,
+            segment: std.mem.zeroes(macho.segment_command_64),
+            section: std.mem.zeroes(macho.section_64),
+            allocator: allocator,
+        });
         data_guard.active = false;
-        res_guard.active = false;
-
         return res;
     }
 
     pub fn deinit(*_) {
         _.data.deinit();
-        _.allocator.destroy(_);
+        bun.destroy(_);
     }
 
     pub fn writeSection(*_, data: []const u8): void! {
@@ -316,7 +301,8 @@ pub struct MachoFile {
 
         const header_size: usize = @sizeOf(u64);
         const total_size: usize = header_size + data.len;
-        const aligned_size = alignSize(total_size as u64, blob_alignment);
+        let aligned_size = alignSize(total_size as u64, blob_alignment);
+        const should_sign = _.shouldSign();
 
         let original_fileoff: u64 = 0;
         let original_vmaddr: u64 = 0;
@@ -339,8 +325,12 @@ pub struct MachoFile {
                             const section_offset = unsafe { @intFromPtr(entry.data.ptr) - @intFromPtr(_.data.items.ptr) };
                             const seg_hdr_sz: usize = @sizeOf(macho.segment_command_64);
                             const sect_sz: usize = @sizeOf(macho.section_64);
+                            const nsects = command.nsects as usize;
+                            const sects_bytes = std.math.mul(usize, nsects, sect_sz) catch return err.InvalidObject;
+                            const table_end = std.math.add(usize, sects_bytes, seg_hdr_sz) catch return err.InvalidObject;
+                            if (table_end > entry.data.len) return err.InvalidObject;
                             let s_idx: usize = 0;
-                            while (s_idx < command.nsects) : (s_idx += 1) {
+                            while (s_idx < nsects) : (s_idx += 1) {
                                 const sect_off = section_offset + seg_hdr_sz + s_idx * sect_sz;
                                 const sect_bytes = _.data.items[sect_off..][0..sect_sz];
                                 const sect = unsafe { std.mem.bytesAsValue(macho.section_64, sect_bytes).* };
@@ -348,8 +338,9 @@ pub struct MachoFile {
                                     found_bun = true;
                                     original_fileoff = sect.offset;
                                     original_vmaddr = sect.addr;
-                                    original_data_end = command.fileoff + command.filesize;
+                                    original_data_end = std.math.add(u64, command.fileoff, command.filesize) catch return err.OffsetOverflow;
                                     original_segsize = command.filesize;
+                                    if (original_segsize > aligned_size) aligned_size = original_segsize;
                                     _.segment = command;
                                     _.section = sect;
 
@@ -421,7 +412,7 @@ pub struct MachoFile {
         let has_new_sig = false;
 
         if (cs_idx := code_sign_cmd_idx) {
-            if (_.header.cputype == macho.CPU_TYPE_ARM64 && !bun.feature_flag.BUN_NO_CODESIGN_MACHO_BINARY.get()) {
+            if (should_sign) {
                 const cs_val = unsafe { std.mem.bytesAsValue(macho.linkedit_data_command, _.data.items[cs_idx..][0..cs_sz]).* };
                 const new_sig_dataoff = std.math.add(u64, cs_val.dataoff as u64, size_diff) catch return err.ExecutableTooLarge;
                 if (new_sig_dataoff > std.math.maxInt(u32)) {
@@ -588,8 +579,31 @@ pub struct MachoFile {
         }
     }
 
+    fn hasBlankSignature(): bool {
+        let iter = _.iterator();
+        let last_off: usize? = null;
+        while (entry := iter.next()) {
+            if (entry.cmd() == .CODE_SIGNATURE) {
+                if (cs := entry.cast(macho.linkedit_data_command)) {
+                    last_off = cs.dataoff as usize;
+                }
+            }
+        }
+        if (off := last_off) {
+            if (off + 4 <= _.data.items.len) {
+                return std.mem.readInt(u32, _.data.items[off..][0..4], .little) == 0;
+            }
+        }
+        return false;
+    }
+
+    fn shouldSign(): bool {
+        if (bun.feature_flag.BUN_NO_CODESIGN_MACHO_BINARY.get()) return false;
+        return _.header.cputype == macho.CPU_TYPE_ARM64 || _.hasBlankSignature();
+    }
+
     pub fn buildAndSign(*_, writer: *std.Io.Writer): usize! {
-        if (_.header.cputype == macho.CPU_TYPE_ARM64 && !bun.feature_flag.BUN_NO_CODESIGN_MACHO_BINARY.get()) {
+        if (_.shouldSign()) {
             let out_data_guard = DeinitGuard<std.array_list.Managed(u8)>{
                 val: std.array_list.Managed(u8).init(_.allocator),
             };

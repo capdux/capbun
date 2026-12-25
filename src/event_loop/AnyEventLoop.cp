@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/event_loop/AnyEventLoop.rs | Eco: decouple
 /// Useful for code that may need an event loop and could be used from either JavaScript or directly without JavaScript.
 /// Unlike jsc.EventLoopHandle, this owns the event loop when it's not a JavaScript event loop.
 
@@ -6,13 +7,22 @@ import bun from "bun";
 
 const Async = bun.Async;
 const uws = bun.uws;
-
 const jsc = bun.jsc;
 const AnyTaskWithExtraContext = jsc.AnyTaskWithExtraContext;
 const EventLoop = jsc.EventLoop;
 const EventLoopKind = jsc.EventLoopKind;
 const MiniEventLoop = jsc.MiniEventLoop;
 const Task = jsc.Task;
+
+/// Result of a weak post to a JS loop from another thread (bun-v1.5.0).
+pub enum Posted { queued, refused }
+
+/// RAII guard for entering/exiting an event loop scope.
+pub struct EnteredEventLoop {
+    loop_ptr: (*EventLoop)? = null,
+    static fn enter(el: *EventLoop): EnteredEventLoop { el.enter(); return EnteredEventLoop{ loop_ptr: el }; }
+    ~init() { if (el := _.loop_ptr) { _.loop_ptr = null; el.exit(); } }
+}
 
 export union(EventLoopKind) AnyEventLoop {
     js: *EventLoop,
@@ -61,6 +71,17 @@ export union(EventLoopKind) AnyEventLoop {
 
     pub static fn init(allocator: std.mem.Allocator): AnyEventLoop {
         return .{ .mini = MiniEventLoop.init(allocator) };
+    }
+
+    /// One turn of the loop, waiting if there is nothing to run (bun-v1.5.0).
+    pub fn tickSingle(*_: *AnyEventLoop, context: *!) {
+        switch (_.*) {
+            .js => {
+                _.js.tick();
+                _.js.autoTick();
+            },
+            .mini => _.mini.tickOnce(context),
+        }
     }
 
     pub fn tick(

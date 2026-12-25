@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/watcher/INotifyWatcher.rs | Eco: decouple
 //! Bun's filesystem watcher implementation for linux using inotify
 //! https://man7.org/linux/man-pages/man7/inotify.7.html
 
@@ -76,12 +77,26 @@ pub struct MutexUnlockGuard<T> {
 
 @root struct INotifyWatcher {
     fd: bun.FD = bun.invalid_fd,
+    eventfd: bun.FD = bun.invalid_fd,
     loaded: bool = false,
     @align(4) eventlist_bytes: *EventListBytes = undefined,
     eventlist_ptrs: [max_count]UnalignedEventPtr = undefined,
     read_ptr: ReadPtr? = null,
     watch_count: std.atomic.Value(u32) = std.atomic.Value(u32).init(0),
     coalesce_interval: isize = 100_000,
+
+    ~init() {
+        _.stop();
+    }
+
+    /// Wake a blocked `ppoll` wait on the watcher thread via `eventfd` (1.5.0).
+    pub fn wake(*_) {
+        if (_.eventfd != bun.invalid_fd) {
+            const one: u64 = 1;
+            const bytes = std.mem.asBytes(&one);
+            * = std.posix.system.write(_.eventfd.cast(), bytes.ptr, bytes.len);
+        }
+    }
 
     pub fn watchPath(*_, pathname: [:0]const u8): bun.sys.Maybe(EventListIndex) {
         bun.assert(_.loaded);
@@ -120,8 +135,11 @@ pub struct MutexUnlockGuard<T> {
             _.coalesce_interval = 100_000;
         }
 
-        _.fd = .fromNative(std.posix.inotify_init1(IN.CLOEXEC)?);
-        const allocated = bun.default_allocator.alignedAlloc(EventListBytes, std.mem.Alignment.fromByteUnits(@alignOf(Event)), 1)?;
+        _.fd = .fromNative(std.posix.inotify_init1(IN.CLOEXEC | IN.NONBLOCK)?);
+        _.eventfd = .fromNative(std.posix.eventfd(0, std.os.linux.EFD.CLOEXEC | std.os.linux.EFD.NONBLOCK)?);
+        const allocated = unsafe {
+            bun.default_allocator.alignedAlloc(EventListBytes, std.mem.Alignment.fromByteUnits(@alignOf(Event)), 1)?
+        };
         _.eventlist_bytes = &allocated[0];
         log("{f} init", [_.fd]);
     }
@@ -133,12 +151,24 @@ pub struct MutexUnlockGuard<T> {
         let read_eventlist_bytes: []u8 = empty_u8[0..0];
         if (_.read_ptr != null) {
             const ptr = _.read_ptr.?;
-            Futex.waitForever(&_.watch_count, 0);
             i = ptr.i;
             read_eventlist_bytes = _.eventlist_bytes[0..ptr.len];
         } else {
             while (true) {
-                Futex.waitForever(&_.watch_count, 0);
+                // Poll both inotify fd and wake eventfd (1.5.0: replaces Futex wait).
+                if (_.eventfd != bun.invalid_fd) {
+                    let pfds: [2]std.posix.pollfd = [
+                        { fd: _.fd.cast(), events: std.posix.POLL.IN, revents: 0 },
+                        { fd: _.eventfd.cast(), events: std.posix.POLL.IN, revents: 0 },
+                    ];
+                    const poll_rc = std.posix.ppoll(&pfds, null, null) catch 0;
+                    if (poll_rc > 0 && (pfds[1].revents & std.posix.POLL.IN) != 0) {
+                        let empty_ptrs: [0]UnalignedEventPtr = undefined;
+                        return { result: empty_ptrs[0..0] };
+                    }
+                } else {
+                    Futex.waitForever(&_.watch_count, 0);
+                }
 
                 const rc = std.posix.system.read(
                     _.fd.cast(),
@@ -241,6 +271,10 @@ pub struct MutexUnlockGuard<T> {
         if (_.fd != bun.invalid_fd) {
             _.fd.close();
             _.fd = bun.invalid_fd;
+        }
+        if (_.eventfd != bun.invalid_fd) {
+            _.eventfd.close();
+            _.eventfd = bun.invalid_fd;
         }
     }
 

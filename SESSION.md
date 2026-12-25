@@ -2062,7 +2062,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,953 RS -> 4,714 CP (1.596x)`；累计 **821/821 文件**全绿（已推送 `cb158a1257a`）！
 - **[2026-12-26 03:36] Phase 2 Batch 83（11 个 Layer 0-1 修改文件 `M`，**100% 闭合 `src/threading/`、`src/bun_core/` 及整个 Layer 0–1 全部 71 项**！累计 **832 文件**）里程碑完成与提交**：
   - 子智能体并行同步 `src/threading/{Condition,Futex,Mutex,ThreadPool,WaitGroup,guarded,unbounded_queue,work_pool}.cp`（8）与 `src/bun_core/{fmt,output,util}.cp`（3）共 11 个修改文件（10 `standalone` + 1 `decouple`），吸收 `Condition.notifyMany`/`MutexGuard`/`Pending`/`ThreadPool` 栈与限流、`URLFormatter.writeSocketPath`/`NodeNumber`/`Synchronized` RAII、`SensitiveCString` 安全清零与 `CivilDate`，并清零全部历史 `raw_alloc`/`ArrayListUnmanaged`。
-  - 独立复核 11/11 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `15,911 RS -> 6,475 CP (0.407x)`；**Layer 0–1 (71/71) 100.0% 闭合**，累计 **832/832 文件**全绿（Phase 2 已推进 71/683，3 路已全面转入 Layer 2）！
+  - 独立复核 11/11 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `15,911 RS -> 6,475 CP (0.407x)`；**Layer 0–1 (71/71) 100.0% 闭合**，累计 **832/832 文件**全绿（已推送 `b9a6586cb52`）！
+- **[2026-12-26 03:40] Phase 2 Batch 84（10 个 Layer 2 修改文件 `M`，**Layer 2 首战即 100% 闭合 `src/event_loop/` 与 `src/exe_format/`** + `watcher` 2 项，累计 **842 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/event_loop/{AnyEventLoop,AnyTaskWithExtraContext,ConcurrentTask,DeferredTaskQueue,EventLoopTimer,MiniEventLoop}.cp`（6）、`src/exe_format/{macho,pe}.cp`（2）与 `src/watcher/{INotifyWatcher,KEventWatcher}.cp`（2）共 10 个修改文件（2 `standalone` + 8 `decouple`），吸收 `EnteredEventLoop`/`ContextId`/`DeferredTaskQueue` 重入防活锁、`Clock`/`epoch`、`macho` 节表边界与签名溢出校验、`pe` `.bundata`/`.buncode` 重打包与 `INotify`/`KEvent` `wake`/`~init()`，清零全部 `E0230`/`raw_alloc`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,184 RS -> 3,008 CP (0.719x)`；累计 **842/842 文件**全绿（Phase 2 已推进 81/683）！
 
 
 

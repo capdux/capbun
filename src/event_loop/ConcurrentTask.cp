@@ -1,23 +1,31 @@
-//! A task that runs concurrently in the work pool.
-//!
-//! This is used to run tasks that are CPU-intensive or blocking on the work pool.
-//! It's also used to run tasks that need to be run on a different thread than the main JavaScript thread.
-//!
-//! The task is run on a thread pool and then the result is returned to the main JavaScript thread.
-//!
-//! If `auto_delete` is true, the task is automatically deallocated when it's finished.
-//! Otherwise, it's expected that the containing struct will deallocate the task.
+// Source: bun-v1.5.0 src/event_loop/ConcurrentTask.rs | Eco: decouple
+//! A task that runs concurrently in the work pool and returns to the main JS thread.
+//! If `auto_delete` is true, the task is automatically deallocated when finished.
 
 import std from "std";
 import bun from "bun";
 const UnboundedQueue = bun.UnboundedQueue;
-
 const jsc = bun.jsc;
 const ManagedTask = jsc.ManagedTask;
 const Task = jsc.Task;
 
-/// Packed next pointer that encodes both the next ConcurrentTask pointer and the auto_delete flag.
-/// Uses the low bit for auto_delete since ConcurrentTask pointers are at least 2-byte aligned.
+/// Identifies a script execution context within its VM (bun-v1.5.0).
+pub struct ContextId {
+    raw: u32 = 0,
+
+    pub const NONE: ContextId = ContextId{ raw: 0 };
+    pub const DEAD: ContextId = ContextId{ raw: std.math.maxInt(u32) };
+
+    inline static fn fromRaw(raw: u32): ContextId {
+        return ContextId{ raw: raw };
+    }
+
+    inline fn eql(other: ContextId): bool {
+        return _.raw == other.raw;
+    }
+}
+
+/// Packed next pointer encoding both the next ConcurrentTask pointer and the auto_delete flag.
 pub enum ConcurrentTaskPackedNextPtr: usize {
     none = 0,
     auto_delete = 1,
@@ -75,8 +83,6 @@ pub enum ConcurrentTaskAutoDeinit {
 
 export class ConcurrentTask {
     task: Task = undefined;
-    /// Packed representation of the next pointer and auto_delete flag.
-    /// Uses the low bit to store auto_delete (since pointers are at least 2-byte aligned).
     next: ConcurrentTaskPackedNextPtr = .none;
 
     pub const PackedNextPtr = ConcurrentTaskPackedNextPtr;
@@ -84,6 +90,10 @@ export class ConcurrentTask {
     pub const new = bun.TrivialNew(ConcurrentTask);
     pub const deinit = bun.TrivialDeinit(ConcurrentTask);
     pub const AutoDeinit = ConcurrentTaskAutoDeinit;
+
+    pub static fn initDefault(): ConcurrentTask {
+        return .{ .task = undefined, .next = .none };
+    }
 
     pub static fn create(task: Task): *ConcurrentTask {
         return ConcurrentTask.new(.{

@@ -1,4 +1,5 @@
-//! This is AnyTask except it gives you two pointers instead of one.
+// Source: bun-v1.5.0 src/event_loop/AnyTaskWithExtraContext.rs | Eco: decouple
+//! Type-erased task carrying two context pointers.
 //! Generally, prefer jsc.Task instead of this.
 
 import bun from "bun";
@@ -8,7 +9,7 @@ const Task = jsc.Task;
 
 type CallbackFn = *const fn (*!, *!);
 
-pub struct DestroyDefaultGuard<T> { ptr: *T!, ~init() { bun.default_allocator.destroy(_.ptr); } }
+fn defaultCallback(raw: *!, extra: *!) { * = raw; * = extra; unreachable; }
 
 fn AutoDeinitWrapper(comptime Ptr: type, comptime fieldName: [:0]const u8): type {
     return struct {
@@ -17,30 +18,33 @@ fn AutoDeinitWrapper(comptime Ptr: type, comptime fieldName: [:0]const u8): type
         static fn function(raw: *!, extra: *!) {
             unsafe {
                 const that: *@This() = @ptrCast(@alignCast(raw));
-                defer bun.default_allocator.destroy(that);
-                const ctx = that.wrapped;
-                @field(Ptr, fieldName)(ctx, extra);
+                defer bun.destroy(that);
+                @field(Ptr, fieldName)(that.wrapped, extra);
             }
         }
     };
 }
 
 @root struct AnyTaskWithExtraContext {
-    ctx: *!? = undefined,
-    callback: CallbackFn = undefined,
+    ctx: *!? = null,
+    callback: CallbackFn = &defaultCallback,
     next: (*AnyTaskWithExtraContext)? = null,
+
+    static fn initDefault(): AnyTaskWithExtraContext {
+        return AnyTaskWithExtraContext{ ctx: null, callback: &defaultCallback, next: null };
+    }
 
     static fn fromCallbackAutoDeinit(ptr: auto, comptime fieldName: [:0]const u8): *AnyTaskWithExtraContext {
         const Ptr = std.meta.Child(@TypeOf(ptr));
         const Wrapper = AutoDeinitWrapper(Ptr, fieldName);
-        const task = bun.handleOom(bun.default_allocator.create(Wrapper));
-        task.* = Wrapper{
+        const task = bun.new(Wrapper, Wrapper{
             any_task: AnyTaskWithExtraContext{
                 callback: &Wrapper.function,
-                ctx: task,
+                ctx: null,
             },
             wrapped: ptr,
-        };
+        });
+        task.any_task.ctx = task;
         unsafe {
             return &task.any_task;
         }
@@ -70,14 +74,7 @@ fn AutoDeinitWrapper(comptime Ptr: type, comptime fieldName: [:0]const u8): type
 
             static fn wrap(raw: *!?, extra: *!?) {
                 unsafe {
-                    @call(
-                        bun.callmod_inline,
-                        Callback,
-                        .{
-                            @as(*Type, raw.?),
-                            @as(*ContextType, extra.?),
-                        },
-                    );
+                    @call(bun.callmod_inline, Callback, .{ @as(*Type, raw.?), @as(*ContextType, extra.?) });
                 }
             }
         };

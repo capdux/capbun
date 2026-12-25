@@ -5,32 +5,24 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
-pub fn DestroyDefaultGuard(comptime T: type) type {
-    return struct {
-        ptr: *T,
-        __cp_dropped: bool = false,
-
-pub fn __cp_deinit(self: *@This()) void {
-            if (self.__cp_dropped) return;
-            self.__cp_dropped = true;
-                _ = bun.default_allocator.destroy(self.ptr);
-        }
-    };
-}
-
 pub const AnyTaskWithExtraContext = @This();
 
-ctx: ?*anyopaque = undefined,
-callback: CallbackFn = undefined,
+ctx: ?*anyopaque = null,
+callback: CallbackFn = (&defaultCallback),
 next: ?*AnyTaskWithExtraContext = null,
+
+pub fn initDefault() AnyTaskWithExtraContext {
+        return AnyTaskWithExtraContext{ .ctx = null, .callback = (&defaultCallback), .next = null };
+}
 
 pub fn fromCallbackAutoDeinit(ptr: anytype, comptime fieldName: [:0]const u8) *AnyTaskWithExtraContext {
         const Ptr = std.meta.Child(@TypeOf(ptr));
         const Wrapper = AutoDeinitWrapper(Ptr, fieldName);
-        const task = bun.handleOom(bun.default_allocator.create(Wrapper));
-        task.* = Wrapper{ .any_task = AnyTaskWithExtraContext{ .callback = (&Wrapper.function), .ctx = task }, .wrapped = ptr };
+        const task = bun.new(Wrapper, Wrapper{ .any_task = AnyTaskWithExtraContext{ .callback = (&Wrapper.function), .ctx = null }, .wrapped = ptr });
+        task.any_task.ctx = task;
         {
             return (&task.any_task);
         }
@@ -67,6 +59,12 @@ const CallbackFn = *const fn (*anyopaque, *anyopaque) void;
 const jsc = bun.jsc;
 const Task = jsc.Task;
 
+pub fn defaultCallback(raw: *anyopaque, extra: *anyopaque) void {
+        _ = &raw;
+        _ = &extra;
+        _ = unreachable;
+}
+
 pub fn AutoDeinitWrapper(comptime Ptr: type, comptime fieldName: [:0]const u8) type {
         return struct {
     any_task: AnyTaskWithExtraContext,
@@ -76,10 +74,9 @@ pub fn function(raw: *anyopaque, extra: *anyopaque) void {
             {
                 const that: *@This() = @ptrCast(@alignCast(raw));
                 defer {
-                _ = bun.default_allocator.destroy(that);
+                _ = bun.destroy(that);
                 }
-                const ctx = that.wrapped;
-                _ = @field(Ptr, fieldName)(ctx, extra);
+                _ = @field(Ptr, fieldName)(that.wrapped, extra);
             }
     }
 };

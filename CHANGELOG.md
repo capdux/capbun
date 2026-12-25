@@ -3391,6 +3391,9 @@
 ## [2026-12-26] Phase 2 Batch 83（11 个 Layer 0-1 修改文件 `M`，0.407x，**100% 闭合 `threading`/`bun_core` 及整个 Layer 0–1 全部 71 项**，`--strict-raii` 全绿，累计 **832 文件**！）
 - 增量同步 `src/threading/{Condition,Futex,Mutex,ThreadPool,WaitGroup,guarded,unbounded_queue,work_pool}.{cp,zig}` 与 `src/bun_core/{fmt,output,util}.{cp,zig}`（10 `standalone` + 1 `decouple`，RS 15,911 → CP 6,475）。
 - 11/11 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Layer 0–1 修改同步 100% 闭合。
+## [2026-12-26] Phase 2 Batch 84（10 个 Layer 2 修改文件 `M`，0.719x，**100% 闭合 `event_loop`/`exe_format`**，`--strict-raii` 10/10 全绿，累计 **842 文件**！）
+- 增量同步 `src/event_loop/{AnyEventLoop,AnyTaskWithExtraContext,ConcurrentTask,DeferredTaskQueue,EventLoopTimer,MiniEventLoop}.{cp,zig}`、`src/exe_format/{macho,pe}.{cp,zig}` 与 `src/watcher/{INotifyWatcher,KEventWatcher}.{cp,zig}`（2 `standalone` + 8 `decouple`，RS 4,184 → CP 3,008）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

@@ -2150,3 +2150,13 @@
 | `src/bun_core/fmt.cp` | `src/bun_core/fmt.rs` | 1.5.0-B83 | 修改 | 0.585x | standalone (零JSC) |
 | `src/bun_core/output.cp` | `src/bun_core/output.rs` | 1.5.0-B83 | 修改 | 0.606x | decouple (去Bun桥接后可进生态) |
 | `src/bun_core/util.cp` | `src/bun_core/util.rs` | 1.5.0-B83 | 修改 | 0.075x | standalone (零JSC) |
+| `src/event_loop/AnyEventLoop.cp` | `src/event_loop/AnyEventLoop.rs` | 1.5.0-B84 | 修改 | 0.381x | decouple (去Bun桥接后可进生态) |
+| `src/event_loop/AnyTaskWithExtraContext.cp` | `src/event_loop/AnyTaskWithExtraContext.rs` | 1.5.0-B84 | 修改 | 3.037x | decouple (去Bun桥接后可进生态) |
+| `src/event_loop/ConcurrentTask.cp` | `src/event_loop/ConcurrentTask.rs` | 1.5.0-B84 | 修改 | 0.276x | decouple (去Bun桥接后可进生态) |
+| `src/event_loop/DeferredTaskQueue.cp` | `src/event_loop/DeferredTaskQueue.rs` | 1.5.0-B84 | 修改 | 0.345x | decouple (去Bun桥接后可进生态) |
+| `src/event_loop/EventLoopTimer.cp` | `src/event_loop/EventLoopTimer.rs` | 1.5.0-B84 | 修改 | 0.643x | decouple (去Bun桥接后可进生态) |
+| `src/event_loop/MiniEventLoop.cp` | `src/event_loop/MiniEventLoop.rs` | 1.5.0-B84 | 修改 | 1.467x | decouple (去Bun桥接后可进生态) |
+| `src/exe_format/macho.cp` | `src/exe_format/macho.rs` | 1.5.0-B84 | 修改 | 0.596x | standalone (零JSC) |
+| `src/exe_format/pe.cp` | `src/exe_format/pe.rs` | 1.5.0-B84 | 修改 | 0.841x | standalone (零JSC) |
+| `src/watcher/INotifyWatcher.cp` | `src/watcher/INotifyWatcher.rs` | 1.5.0-B84 | 修改 | 1.170x | decouple (去Bun桥接后可进生态) |
+| `src/watcher/KEventWatcher.cp` | `src/watcher/KEventWatcher.rs` | 1.5.0-B84 | 修改 | 1.051x | decouple (去Bun桥接后可进生态) |

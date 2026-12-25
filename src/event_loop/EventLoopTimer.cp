@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/event_loop/EventLoopTimer.rs | Eco: decouple
 import bun from "bun";
 import { StatWatcherScheduler } from "../runtime/node/node_fs_stat_watcher.zig";
 const Environment = bun.Environment;
@@ -10,22 +11,19 @@ const TimerObjectInternals = bun.api.Timer.TimerObjectInternals;
 const jsc = bun.jsc;
 const VirtualMachine = jsc.VirtualMachine;
 const api = jsc.API;
+const WTFTimer = bun.api.Timer.WTFTimer;
+
 pub struct DeinitGuard<T> {
     ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deinit(); }
-    }
+    ~init() { unsafe { _.ptr.deinit(); } }
 }
-const WTFTimer = bun.api.Timer.WTFTimer;
 
 type FlagsOptPtr = (*TimerObjectInternals.TimerObjectInternals.Flags)?;
 type ConstFlagsOptPtr = (*const TimerObjectInternals.TimerObjectInternals.Flags)?;
 
-pub enum InHeap {
-    none,
-    regular,
-    fake,
-}
+pub enum Clock { real, fake }
+pub enum InHeap { none, regular, fake }
+pub enum State { PENDING, ACTIVE, CANCELLED, FIRED }
 
 pub enum Tag {
     TimerCallback,
@@ -62,12 +60,12 @@ pub enum Tag {
             .DNSResolver => DNSResolver,
             .WindowsNamedPipe => if (Environment.isWindows) uws.WindowsNamedPipe else UnreachableTimer,
             .WTFTimer => WTFTimer,
-            .PostgresSQLConnectionTimeout => jsc.Postgres.PostgresSQLConnection,
+            .PostgresSQLConnectionTimeout,
             .PostgresSQLConnectionMaxLifetime => jsc.Postgres.PostgresSQLConnection,
-            .MySQLConnectionTimeout => jsc.MySQL.MySQLConnection,
+            .MySQLConnectionTimeout,
             .MySQLConnectionMaxLifetime => jsc.MySQL.MySQLConnection,
             .SubprocessTimeout => jsc.Subprocess,
-            .ValkeyConnectionReconnect => jsc.API.Valkey,
+            .ValkeyConnectionReconnect,
             .ValkeyConnectionTimeout => jsc.API.Valkey,
             .DevServerSweepSourceMaps,
             .DevServerMemoryVisualizerTick => bun.bake.DevServer,
@@ -80,13 +78,25 @@ pub enum Tag {
         };
     }
 
+    fn isJsTimer(): bool {
+        return switch (_) {
+            .TimeoutObject, .ImmediateObject, .AbortSignalTimeout => true,
+            else => false,
+        };
+    }
+
+    fn isHousekeeping(): bool {
+        return switch (_) {
+            .WTFTimer, .DevServerSweepSourceMaps, .DevServerMemoryVisualizerTick,
+            .DateHeaderTimer, .BunTest, .EventLoopDelayMonitor => true,
+            else => false,
+        };
+    }
+
     fn allowFakeTimers(): bool {
         return switch (_) {
-            .WTFTimer,
-            .BunTest,
-            .EventLoopDelayMonitor,
-            .StatWatcherScheduler,
-            .QuicEndpoint => false,
+            .WTFTimer, .BunTest, .EventLoopDelayMonitor,
+            .StatWatcherScheduler, .QuicEndpoint => false,
             else => true,
         };
     }
@@ -94,23 +104,13 @@ pub enum Tag {
 
 struct UnreachableTimer {
     event_loop_timer: EventLoopTimer,
-
-    fn callback(*_, _: *UnreachableTimer) {
-        if (Environment.ci_assert) bun.assert(false);
-    }
+    fn callback(*_, _: *UnreachableTimer) { if (Environment.ci_assert) bun.assert(false); }
 }
 
 struct TimerCallback {
     callback: *const fn (*TimerCallback),
     ctx: *!,
     event_loop_timer: EventLoopTimer,
-}
-
-pub enum State {
-    PENDING,
-    ACTIVE,
-    CANCELLED,
-    FIRED,
 }
 
 @root struct EventLoopTimer {
@@ -121,12 +121,12 @@ pub enum State {
     /// Internal heap fields.
     heap: bun.io.heap.IntrusiveField(EventLoopTimer) = {},
     in_heap: InHeap = .none,
+    clock: Clock = .real,
+    is_due_when_idle: bool = false,
+    epoch: u32 = 0,
 
     static fn initPaused(tag: Tag): EventLoopTimer {
-        return EventLoopTimer{
-            next: .epoch,
-            tag: tag,
-        };
+        return EventLoopTimer{ next: .epoch, tag: tag };
     }
 
     static fn less(_: void, a: *const EventLoopTimer, b: *const EventLoopTimer): bool {
@@ -143,10 +143,16 @@ pub enum State {
 
         const order = std.math.order(a_ns, b_ns);
         if (order == .eq) {
+            if ((a.tag == .ImmediateObject) != (b.tag == .ImmediateObject)) {
+                return a.tag == .ImmediateObject;
+            }
             if (a_flags := maybe_a_flags) {
                 if (b_flags := maybe_b_flags) {
                     return b_flags.epoch -% a_flags.epoch < std.math.maxInt(u25) / 2;
                 }
+            }
+            if (a.tag.isJsTimer() && b.tag.isJsTimer()) {
+                return b.epoch -% a.epoch < std.math.maxInt(u32) / 2;
             }
         }
         return order == .lt;
@@ -193,98 +199,36 @@ pub enum State {
     fn fire(*_, now: *const timespec, vm: *VirtualMachine) {
         unsafe {
             switch (_.tag) {
-                .PostgresSQLConnectionTimeout => {
-                    const container: *api.Postgres.PostgresSQLConnection = @alignCast(@fieldParentPtr("timer", _));
-                    container.onConnectionTimeout();
-                },
-                .PostgresSQLConnectionMaxLifetime => {
-                    const container: *api.Postgres.PostgresSQLConnection = @alignCast(@fieldParentPtr("max_lifetime_timer", _));
-                    container.onMaxLifetimeTimeout();
-                },
-                .MySQLConnectionTimeout => {
-                    const container: *api.MySQL.MySQLConnection = @alignCast(@fieldParentPtr("timer", _));
-                    container.onConnectionTimeout();
-                },
-                .MySQLConnectionMaxLifetime => {
-                    const container: *api.MySQL.MySQLConnection = @alignCast(@fieldParentPtr("max_lifetime_timer", _));
-                    container.onMaxLifetimeTimeout();
-                },
-                .ValkeyConnectionTimeout => {
-                    const container: *api.Valkey = @alignCast(@fieldParentPtr("timer", _));
-                    container.onConnectionTimeout();
-                },
-                .ValkeyConnectionReconnect => {
-                    const container: *api.Valkey = @alignCast(@fieldParentPtr("reconnect_timer", _));
-                    container.onReconnectTimer();
-                },
+                .PostgresSQLConnectionTimeout => { const c: *api.Postgres.PostgresSQLConnection = @alignCast(@fieldParentPtr("timer", _)); c.onConnectionTimeout(); },
+                .PostgresSQLConnectionMaxLifetime => { const c: *api.Postgres.PostgresSQLConnection = @alignCast(@fieldParentPtr("max_lifetime_timer", _)); c.onMaxLifetimeTimeout(); },
+                .MySQLConnectionTimeout => { const c: *api.MySQL.MySQLConnection = @alignCast(@fieldParentPtr("timer", _)); c.onConnectionTimeout(); },
+                .MySQLConnectionMaxLifetime => { const c: *api.MySQL.MySQLConnection = @alignCast(@fieldParentPtr("max_lifetime_timer", _)); c.onMaxLifetimeTimeout(); },
+                .ValkeyConnectionTimeout => { const c: *api.Valkey = @alignCast(@fieldParentPtr("timer", _)); c.onConnectionTimeout(); },
+                .ValkeyConnectionReconnect => { const c: *api.Valkey = @alignCast(@fieldParentPtr("reconnect_timer", _)); c.onReconnectTimer(); },
                 .DevServerMemoryVisualizerTick => bun.bake.DevServer.emitMemoryVisualizerMessageTimer(_, now),
-                .DevServerSweepSourceMaps => {
-                    const store: *bun.bake.DevServer.SourceMapStore = @alignCast(@fieldParentPtr("weak_ref_sweep_timer", _));
-                    store.sweepWeakRefs(_, now);
-                },
-                .AbortSignalTimeout => {
-                    const timeout: *jsc.WebCore.AbortSignal.Timeout = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    timeout.run(vm);
-                },
-                .DateHeaderTimer => {
-                    const date_header_timer: *jsc.API.Timer.DateHeaderTimer = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    date_header_timer.run(vm);
-                },
+                .DevServerSweepSourceMaps => { const s: *bun.bake.DevServer.SourceMapStore = @alignCast(@fieldParentPtr("weak_ref_sweep_timer", _)); s.sweepWeakRefs(_, now); },
+                .AbortSignalTimeout => { const t: *jsc.WebCore.AbortSignal.Timeout = @alignCast(@fieldParentPtr("event_loop_timer", _)); t.run(vm); },
+                .DateHeaderTimer => { const d: *jsc.API.Timer.DateHeaderTimer = @alignCast(@fieldParentPtr("event_loop_timer", _)); d.run(vm); },
                 .BunTest => {
                     let container_strong = jsc.Jest.bun_test.BunTestPtr.cloneFromRawUnsafe(@fieldParentPtr("timer", _));
                     const container_guard = DeinitGuard<@TypeOf(container_strong)>{ ptr: &container_strong };
                     * = container_guard;
                     jsc.Jest.bun_test.BunTest.bunTestTimeoutCallback(container_strong, now, vm);
                 },
-                .EventLoopDelayMonitor => {
-                    const monitor: *jsc.API.Timer.EventLoopDelayMonitor = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    monitor.onFire(vm, now);
-                },
-                .CronJob => {
-                    const job: *bun.api.cron.CronJob = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    job.onTimerFire(vm);
-                },
+                .EventLoopDelayMonitor => { const m: *jsc.API.Timer.EventLoopDelayMonitor = @alignCast(@fieldParentPtr("event_loop_timer", _)); m.onFire(vm, now); },
+                .CronJob => { const j: *bun.api.cron.CronJob = @alignCast(@fieldParentPtr("event_loop_timer", _)); j.onTimerFire(vm); },
                 .QuicEndpoint => {
                     const inner: *bun.api.node.quic.endpoint.EndpointInner = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    if (owner := inner.vtable.owner) {
-                        const ep = unsafe { owner as *bun.api.node.quic.QuicEndpoint };
-                        ep.onTimerFire(vm);
-                    }
+                    if (owner := inner.vtable.owner) { (unsafe { owner as *bun.api.node.quic.QuicEndpoint }).onTimerFire(vm); }
                 },
-                .TimeoutObject => {
-                    const container: *TimeoutObject = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.internals.fire(now, vm);
-                },
-                .ImmediateObject => {
-                    const container: *ImmediateObject = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.internals.fire(now, vm);
-                },
-                .WTFTimer => {
-                    const container: *WTFTimer = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.fire(now, vm);
-                },
-                .StatWatcherScheduler => {
-                    const container: *StatWatcherScheduler = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.timerCallback();
-                },
-                .UpgradedDuplex => {
-                    const container: *uws.UpgradedDuplex = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.onTimeout();
-                },
-                .WindowsNamedPipe => {
-                    if (Environment.isWindows) {
-                        const container: *uws.WindowsNamedPipe = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                        container.onTimeout();
-                    }
-                },
-                .DNSResolver => {
-                    const container: *DNSResolver = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.checkTimeouts(now, vm);
-                },
-                .SubprocessTimeout => {
-                    const container: *jsc.Subprocess = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    container.timeoutCallback();
-                },
+                .TimeoutObject => { const c: *TimeoutObject = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.internals.fire(now, vm); },
+                .ImmediateObject => { const c: *ImmediateObject = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.internals.fire(now, vm); },
+                .WTFTimer => { const c: *WTFTimer = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.fire(now, vm); },
+                .StatWatcherScheduler => { const c: *StatWatcherScheduler = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.timerCallback(); },
+                .UpgradedDuplex => { const c: *uws.UpgradedDuplex = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.onTimeout(); },
+                .WindowsNamedPipe => { if (Environment.isWindows) { const c: *uws.WindowsNamedPipe = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.onTimeout(); } },
+                .DNSResolver => { const c: *DNSResolver = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.checkTimeouts(now, vm); },
+                .SubprocessTimeout => { const c: *jsc.Subprocess = @alignCast(@fieldParentPtr("event_loop_timer", _)); c.timeoutCallback(); },
                 .TimerCallback => {
                     const container: *TimerCallback = @alignCast(@fieldParentPtr("event_loop_timer", _));
                     const cb = container.callback;

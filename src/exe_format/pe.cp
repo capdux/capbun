@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/exe_format/pe.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -9,16 +10,6 @@ struct OptDeinitGuard<T> {
     ~init() {
         if (_.val != null) {
             _.val.?.deinit();
-        }
-    }
-}
-
-struct DestroyGuard<T> {
-    ptr: (*T!)?,
-    alloc: Allocator,
-    ~init() {
-        if (_.ptr != null) {
-            _.alloc.destroy(_.ptr.?);
         }
     }
 }
@@ -156,6 +147,14 @@ const IMAGE_DLLCHARACTERISTICS_FORCE_INTEGRITY: u16 = 0x0080;
 pub const IMAGE_SUBSYSTEM_WINDOWS_GUI: u16 = 2;
 
 const BUN_SECTION_NAME: [8]u8 = ['.', 'b', 'u', 'n', 0, 0, 0, 0];
+pub const BUN_DATA_SECTION_NAME: [8]u8 = ['.', 'b', 'u', 'n', 'd', 'a', 't', 'a'];
+pub const BUN_CODE_SECTION_NAME: [8]u8 = ['.', 'b', 'u', 'n', 'c', 'o', 'd', 'e'];
+
+pub fn isPayloadSection(section: SectionHeader): bool {
+    return std.mem.eql(u8, section.name[0..8], BUN_SECTION_NAME[0..8]) ||
+        std.mem.eql(u8, section.name[0..8], BUN_DATA_SECTION_NAME[0..8]) ||
+        std.mem.eql(u8, section.name[0..8], BUN_CODE_SECTION_NAME[0..8]);
+}
 
 fn isPow2(x: u32): bool {
     return x != 0 && (x & (x - 1)) == 0;
@@ -249,11 +248,6 @@ pub struct PEFile {
         };
         data_guard.val.?.appendSlice(pe_data)?;
 
-        let res_guard = DestroyGuard<PEFile>{
-            ptr: allocator.create(PEFile)?,
-            alloc: allocator,
-        };
-
         if (data_guard.val.?.items.len < @sizeOf(DOSHeader)) {
             return err.InvalidPEFile;
         }
@@ -328,36 +322,31 @@ pub struct PEFile {
             }
             const vs_effective = if (section.virtual_size > section.size_of_raw_data) section.virtual_size else section.size_of_raw_data;
             const aligned_vs = alignUpU32(vs_effective, optional_header.section_alignment)?;
-            const va_end = section.virtual_address + aligned_vs;
+            const va_end = std.math.add(u32, section.virtual_address, aligned_vs) catch return err.Overflow;
             if (va_end > last_va_end) {
                 last_va_end = va_end;
             }
         }
 
-        const res = res_guard.ptr.?;
-        unsafe {
-            res.* = PEFile{
-                data: data_guard.val.?,
-                allocator: allocator,
-                dos_header_offset: 0,
-                pe_header_offset: pe_off,
-                optional_header_offset: optional_header_offset,
-                section_headers_offset: section_headers_offset,
-                num_sections: num_sections,
-                first_raw: first_raw,
-                last_file_end: last_file_end,
-                last_va_end: last_va_end,
-            };
-        }
+        const res = bun.new(PEFile, PEFile{
+            data: data_guard.val.?,
+            allocator: allocator,
+            dos_header_offset: 0,
+            pe_header_offset: pe_off,
+            optional_header_offset: optional_header_offset,
+            section_headers_offset: section_headers_offset,
+            num_sections: num_sections,
+            first_raw: first_raw,
+            last_file_end: last_file_end,
+            last_va_end: last_va_end,
+        });
         data_guard.val = null;
-        res_guard.ptr = null;
-
         return res;
     }
 
     pub fn deinit(*_) {
         _.data.deinit();
-        _.allocator.destroy(_);
+        bun.destroy(_);
     }
 
     pub fn stripAuthenticode(*_, opts: StripOpts): void! {
@@ -432,11 +421,53 @@ pub struct PEFile {
 
         sum = (sum & 0xffff) + (sum >> 16);
         sum = (sum & 0xffff) + (sum >> 16);
-        const final_sum = ((sum + (raw_bytes.len as u64)) & 0xffffffff) as u32;
+        const final_sum: u32 = (sum as u32) +% (raw_bytes.len as u32);
 
         let opt = _.getOptionalHeader()?;
         opt.checksum = final_sum;
         _.writeOptionalHeader(opt)?;
+    }
+
+    /// Removes trailing payload sections (.bun / .bundata+.buncode) from a template (bun-v1.5.0).
+    pub fn removeBunSection(*_): void! {
+        _.checkSectionHeadersBounds()?;
+        let first_opt: usize? = null;
+        let idx: usize = 0;
+        while (idx < _.num_sections) : (idx += 1) {
+            if (isPayloadSection(_.readSectionHeader(idx))) {
+                first_opt = idx;
+                break;
+            }
+        }
+        const first_idx = first_opt ?? return;
+        let end_idx: usize = first_idx + 1;
+        const first_sh = _.readSectionHeader(first_idx);
+        if (!std.mem.eql(u8, first_sh.name[0..8], BUN_SECTION_NAME[0..8])) {
+            while (end_idx < _.num_sections) : (end_idx += 1) {
+                const prev = _.readSectionHeader(end_idx - 1);
+                const cur = _.readSectionHeader(end_idx);
+                const prev_end = std.math.add(u32, prev.virtual_address, prev.virtual_size) catch break;
+                if (!isPayloadSection(cur) || prev_end != cur.virtual_address) break;
+            }
+        }
+        if (end_idx != _.num_sections) return err.SectionExists;
+        const raw_start = first_sh.pointer_to_raw_data;
+        const addr = first_sh.virtual_address;
+        let k: usize = 0;
+        while (k < first_idx) : (k += 1) {
+            const s = _.readSectionHeader(k);
+            const raw_end = (s.pointer_to_raw_data as u64) + (s.size_of_raw_data as u64);
+            if (raw_end > (raw_start as u64) || s.virtual_address >= addr) return err.SectionExists;
+        }
+        if ((raw_start as usize) > _.data.items.len) return err.SectionExists;
+        const count = end_idx - first_idx;
+        _.data.items.len = raw_start as usize;
+        const sh_start = _.section_headers_offset + @sizeOf(SectionHeader) * first_idx;
+        @memset(_.data.items[sh_start .. sh_start + @sizeOf(SectionHeader) * count], 0);
+        _.num_sections -= count as u16;
+        let pe_hdr = _.getPEHeader()?;
+        pe_hdr.number_of_sections = _.num_sections;
+        _.writePEHeader(pe_hdr)?;
     }
 
     pub fn addBunSection(*_, data_to_embed: []const u8, strip: StripMode): void! {
@@ -452,14 +483,7 @@ pub struct PEFile {
 
         const opt = _.getOptionalHeader()?;
 
-        _.checkSectionHeadersBounds()?;
-        let s_idx: usize = 0;
-        while (s_idx < _.num_sections) : (s_idx += 1) {
-            const section = _.readSectionHeader(s_idx);
-            if (std.mem.eql(u8, section.name[0..8], BUN_SECTION_NAME[0..8])) {
-                return err.SectionExists;
-            }
-        }
+        _.removeBunSection()?;
 
         if (_.num_sections >= 96) {
             return err.TooManySections;
@@ -469,7 +493,7 @@ pub struct PEFile {
         const new_size_of_headers = alignUpU32(new_headers_end as u32, opt.file_alignment)?;
 
         let first_raw = _.data.items.len as u32;
-        s_idx = 0;
+        let s_idx: usize = 0;
         while (s_idx < _.num_sections) : (s_idx += 1) {
             const section = _.readSectionHeader(s_idx);
             if (section.size_of_raw_data > 0) {
@@ -543,7 +567,7 @@ pub struct PEFile {
         if (opt_after.size_of_headers < new_size_of_headers) {
             opt_after.size_of_headers = new_size_of_headers;
         }
-        const section_va_end = new_va + sh.virtual_size;
+        const section_va_end = std.math.add(u32, new_va, sh.virtual_size) catch return err.Overflow;
         opt_after.size_of_image = alignUpU32(section_va_end, opt_after.section_alignment)?;
 
         if (opt_after.data_directories[IMAGE_DIRECTORY_ENTRY_SECURITY].virtual_address != 0 ||
@@ -719,5 +743,5 @@ pub static struct utils {
 
 pub const BUN_COMPILED_SECTION_NAME = ".bun";
 
-extern fn Bun__getStandaloneModuleGraphPELength(): u32;
+extern fn Bun__getStandaloneModuleGraphPELength(): u64;
 extern fn Bun__getStandaloneModuleGraphPEData(): [*]u8?!;

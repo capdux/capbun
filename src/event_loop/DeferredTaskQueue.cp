@@ -1,30 +1,6 @@
-//! Sometimes, you have work that will be scheduled, cancelled, and rescheduled multiple times
-//! The order of that work may not particularly matter.
-//!
-//! An example of this is when writing to a file or network socket.
-//!
-//! You want to balance:
-//!     1) Writing as much as possible to the file/socket in as few system calls as possible
-//!     2) Writing to the file/socket as soon as possible
-//!
-//! That is a scheduling problem. How do you decide when to write to the file/socket? Developers
-//! don't want to remember to call `flush` every time they write to a file/socket, but we don't
-//! want them to have to think about buffering or not buffering either.
-//!
-//! Our answer to this is the DeferredTaskQueue.
-//!
-//! When you call write() when sending a streaming HTTP response, we don't actually write it immediately
-//! by default. Instead, we wait until the end of the microtask queue to write it, unless either:
-//!
-//! - The buffer is full
-//! - The developer calls `flush` manually
-//!
-//! But that means every time you call .write(), we have to check not only if the buffer is full, but also if
-//! it previously had scheduled a write to the file/socket. So we use an ArrayHashMap to keep track of the
-//! list of pointers which have a deferred task scheduled.
-//!
-//! The DeferredTaskQueue is drained after the microtask queue, but before other tasks are executed. This avoids re-entrancy
-//! issues with the event loop.
+// Source: bun-v1.5.0 src/event_loop/DeferredTaskQueue.rs | Eco: decouple
+//! DeferredTaskQueue drains after microtasks and before other tasks.
+//! `run()` tolerates re-entrant mutation of the map during callbacks (bun-v1.5.0).
 
 import bun from "bun";
 
@@ -34,36 +10,71 @@ pub const DeferredRepeatingTask = *const fn (TaskContext) bool;
 
 @root struct DeferredTaskQueue {
     map: std.AutoArrayHashMapUnmanaged(RawContext, DeferredRepeatingTask) = .{},
+    posted_since_run: bool = false,
+    cursor: usize = 0,
+    passes_count: u32 = 0,
 
     fn postTask(*_, ctx: RawContext, task: DeferredRepeatingTask): bool {
-        const existing = bun.handleOom(_.map.getOrPutValue(bun.default_allocator, ctx, task));
-        return existing.found_existing;
+        const entry = bun.handleOom(_.map.getOrPut(bun.default_allocator, ctx));
+        if (entry.found_existing) return true;
+        entry.value_ptr.* = task;
+        _.posted_since_run = true;
+        return false;
     }
 
     fn unregisterTask(*_, ctx: RawContext): bool {
-        return _.map.swapRemove(ctx);
+        if (index := _.map.getIndex(ctx)) {
+            if (index < _.cursor) {
+                _.countAsPosted();
+            }
+            _.map.swapRemoveAt(index);
+            return true;
+        }
+        return false;
+    }
+
+    fn countAsPosted(*_) {
+        _.posted_since_run = true;
+    }
+
+    fn mayHaveUnrunTasks(): bool {
+        return _.posted_since_run && _.map.count() > 0;
+    }
+
+    fn passes(): u32 {
+        return _.passes_count;
     }
 
     fn run(*_) {
+        _.passes_count +%= 1;
+        _.posted_since_run = false;
+        const outer_cursor = _.cursor;
         let i: usize = 0;
-        let last: usize = _.map.count();
-        while (i < last) {
-            if (key := _.map.keys()[i]) {
+        let remaining: usize = _.map.count();
+        while (remaining > 0 && i < _.map.count()) {
+            remaining -= 1;
+            const key = _.map.keys()[i];
+            if (nn := key) {
                 const task_fn = _.map.values()[i];
-                if (!task_fn(key)) {
-                    _.map.swapRemoveAt(i);
-                    last = _.map.count();
-                } else {
+                _.cursor = i;
+                const keep = task_fn(nn);
+                if (!keep) {
+                    * = _.map.swapRemove(key);
+                } else if (i < _.map.count() && _.map.keys()[i] == key) {
                     i += 1;
                 }
             } else {
                 _.map.swapRemoveAt(i);
-                last = _.map.count();
             }
         }
+        _.cursor = outer_cursor;
     }
 
     fn deinit(*_) {
         _.map.deinit(bun.default_allocator);
+    }
+
+    ~init() {
+        _.deinit();
     }
 }

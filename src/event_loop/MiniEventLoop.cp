@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/event_loop/MiniEventLoop.rs | Eco: decouple
 import bun from "bun";
 const Async = bun.Async;
 const Environment = bun.Environment;
@@ -44,6 +45,7 @@ struct IsolatedLoopHandler {
     loop: *uws.Loop,
     allocator: std.mem.Allocator,
     file_polls_: FilePollStorePtr = null,
+    has_file_polls_to_free: bool = false,
     env: DotEnvLoaderPtr = null,
     top_level_dir: []const u8 = "",
     after_event_loop_callback_ctx: *!? = null,
@@ -58,19 +60,15 @@ struct IsolatedLoopHandler {
     static fn initGlobal(env: DotEnvLoaderPtr, cwd: ([]const u8)?): *MiniEventLoop {
         if (globalInitialized) return global;
         const loop = MiniEventLoop.init(bun.default_allocator);
-        global = bun.handleOom(bun.default_allocator.create(MiniEventLoop));
-        global.* = loop;
+        global = bun.new(MiniEventLoop, loop);
         global.loop.internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(global));
         if (e := env) {
             global.env = e;
         } else if (inst := bun.DotEnv.instance) {
             global.env = inst;
         } else {
-            const map = bun.handleOom(bun.default_allocator.create(bun.DotEnv.Map));
-            map.* = bun.DotEnv.Map.init(bun.default_allocator);
-
-            const loader = bun.handleOom(bun.default_allocator.create(bun.DotEnv.Loader));
-            loader.* = bun.DotEnv.Loader.init(map, bun.default_allocator);
+            const map = bun.new(bun.DotEnv.Map, bun.DotEnv.Map.init(bun.default_allocator));
+            const loader = bun.new(bun.DotEnv.Loader, bun.DotEnv.Loader.init(map, bun.default_allocator));
             global.env = loader;
         }
 
@@ -80,7 +78,7 @@ struct IsolatedLoopHandler {
             let buf: bun.PathBuffer = undefined;
             switch (bun.sys.getcwd(&buf)) {
                 .result p => {
-                    global.top_level_dir = bun.default_allocator.dupe(u8, p) catch "";
+                    global.top_level_dir = bun.strings.clone(bun.default_allocator, p) catch "";
                 },
                 .err => {
                     global.top_level_dir = "";
@@ -90,6 +88,16 @@ struct IsolatedLoopHandler {
 
         globalInitialized = true;
         return global;
+    }
+
+    /// Frees the thread-local global MiniEventLoop created by `initGlobal` (bun-v1.5.0).
+    static fn freeGlobal() {
+        if (!globalInitialized) return;
+        globalInitialized = false;
+        const g = global;
+        global = undefined;
+        g.deinit();
+        bun.destroy(g);
     }
 
     @inline fn getVmImpl(*_): *MiniEventLoop {
@@ -103,11 +111,19 @@ struct IsolatedLoopHandler {
 
     fn pipeReadBuffer(*_): []u8 {
         if (p := _.pipe_read_buffer) return p;
-        _.pipe_read_buffer = bun.handleOom(_.allocator.create(PipeReadBuffer));
+        _.pipe_read_buffer = bun.new(PipeReadBuffer, undefined);
         return _.pipe_read_buffer.?;
     }
 
     fn onAfterEventLoop(*_) {
+        if (comptime !Environment.isWindows) {
+            if (_.has_file_polls_to_free) {
+                if (polls := _.file_polls_) {
+                    _.has_file_polls_to_free = false;
+                    unsafe { polls.processDeferredFrees(); }
+                }
+            }
+        }
         if (cb := _.after_event_loop_callback) {
             const ctx = _.after_event_loop_callback_ctx;
             _.after_event_loop_callback = null;
@@ -116,10 +132,13 @@ struct IsolatedLoopHandler {
         }
     }
 
+    fn freeFilePollsAfterTick(*_) {
+        _.has_file_polls_to_free = true;
+    }
+
     fn filePolls(*_): *Async.FilePoll.Store {
         if (p := _.file_polls_) return p;
-        _.file_polls_ = bun.handleOom(_.allocator.create(Async.FilePoll.Store));
-        _.file_polls_.?.* = Async.FilePoll.Store.init();
+        _.file_polls_ = bun.new(Async.FilePoll.Store, Async.FilePoll.Store.init());
         return _.file_polls_.?;
     }
 
@@ -167,17 +186,28 @@ struct IsolatedLoopHandler {
         return _.tasks.count - start_count;
     }
 
-    fn tickOnce(*_, context: *!) {
-        if (_.tickConcurrentWithCount() == 0 && _.tasks.count == 0) {
+    fn hasTasks(*_): bool {
+        return _.tickConcurrentWithCount() > 0 || _.tasks.count > 0;
+    }
+
+    fn waitForTasks(*_) {
+        if (!_.hasTasks()) {
             defer _.onAfterEventLoop();
             _.loop.inc();
             _.loop.tick();
             _.loop.dec();
         }
+    }
 
+    fn runTasks(*_, context: *!) {
         while (task := _.tasks.readItem()) {
             task.run(context);
         }
+    }
+
+    fn tickOnce(*_, context: *!) {
+        _.waitForTasks();
+        _.runTasks(context);
     }
 
     fn tickWithoutIdle(*_, context: *!) {
@@ -185,9 +215,7 @@ struct IsolatedLoopHandler {
 
         while (true) {
             * = _.tickConcurrentWithCount();
-            while (task := _.tasks.readItem()) {
-                task.run(context);
-            }
+            _.runTasks(context);
 
             _.loop.tickWithoutIdle();
 
@@ -197,16 +225,8 @@ struct IsolatedLoopHandler {
 
     fn tick(*_, context: *!, comptime isDone: *const fn (*!) bool) {
         while (!isDone(context)) {
-            if (_.tickConcurrentWithCount() == 0 && _.tasks.count == 0) {
-                defer _.onAfterEventLoop();
-                _.loop.inc();
-                _.loop.tick();
-                _.loop.dec();
-            }
-
-            while (task := _.tasks.readItem()) {
-                task.run(context);
-            }
+            _.waitForTasks();
+            _.runTasks(context);
         }
     }
 
