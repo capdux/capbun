@@ -2801,3 +2801,5 @@
 - **Phase 3 Batch 191 (Phase 3 AOT 479/479 = 100.0% 全面闭环！)**: 完成最后 9 个 911L~4,976L 超大型 AOT 编译管线与模块分析器（`commonjs_exports` 4,795L、`program_reach` 4,976L、`bind_stage` 2,119L、`load_stage` 1,903L、`runtime_reach` 1,789L、`lower_stage` 1,519L、`removable` 1,222L、`loaded_objects` 1,096L、`compile` 911L），**Bun 1.5.0 整个 AOT 编译器非测试源码（Layer A0~A5，479 文件）100% 1:1 纯安全 CP 化完成**；同步无缝解冻 **Phase 4（201 个 AOT 测试与测试运行框架文件）** 3 路满载攻坚。
 
 - **Phase 4 Batch 192 (AOT 测试文件解冻)**: 落盘首批 10 个 AOT 测试模块（`emit/tests/output.cp` 标注 `standalone`），10/10 0 违例 + `ast-check` PASS，`builtins/table/tests.cp`(20L->26L) 与 `known_regions_tests.cp`(23L->35L) 为 <25L 极短测试文件。
+
+- **Phase 4 Batch 193 (AOT 测试文件)**: 落盘第 2 批 10 个 AOT 单元测试模块，10/10 严格在 `[0.802x, 1.198x]`，Phase 4 进度达 **20 / 201（10.0%）**。
