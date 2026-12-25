@@ -2501,6 +2501,8 @@
 - 完成 `cli/test/ShardsByReach`（`standalone` 分片调度器）、`cli/compile_command/entry_points`（`standalone`）、`cli/check_command/typed_files`（`decouple`）、`node/{histogram,MIMEType}`、`websocket/{diagnostics,WebSocketProxyTunnel}`、`api/bundle_thread`、`test_context_around` 与 `blob/windows/copy_file`（复用 `job_file.cp`）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 44（10 文件，`src/runtime/` URLPattern/WebSocket/node_http_parser/cron_os/read_ahead/test_runner，累计 440 文件）纪要
 - 完成 `URLPattern`（复用 `url_pattern/*` 全家桶）、`url_pattern/parser`（`standalone`）、`WebSocket`、`node_http_parser`、`api/cron_os`、`read_ahead`（`1.166x`）、`cli/content_mapper_process`（`decouple`，规避 `cpc` prelude `Child` 遮蔽命名为 `MapperChild`）与 `test_runner/{expect/mock_results,vi_wait,test_context}`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 45（10 文件，闭合 `blob/windows/` 6/6 + Cookie/package_files/startup_options，突破 **450 文件**）纪要
+- 完成 `Cookie`（`decouple`）、`cli/startup_options`（`decouple`）、`compile_command/library/package_files`（`standalone`）、`cli/fuzzilli_compile_loop`（`standalone`）、`code_resolver_testing`、`webcore/blob/windows/mod`（闭合 6/6）、`cli/short_run`、`removed_feature`、`test_runner/module_mock` 与 `webview/chrome_socket`（复用 `NativeWebSocket`），累计突破 **450/450** 文件全绿！
 
 
 

@@ -1758,3 +1758,13 @@
 | `src/runtime/cli/content_mapper_process.cp` | `src/runtime/cli/content_mapper_process.rs` | 1.5.0-B44 | 新增 | 1.753x | decouple (去Bun桥接后可进生态) |
 | `src/runtime/webcore/url_pattern/parser.cp` | `src/runtime/webcore/url_pattern/parser.rs` | 1.5.0-B44 | 新增 | 1.810x | standalone (零JSC) |
 | `src/runtime/test_runner/test_context.cp` | `src/runtime/test_runner/test_context.rs` | 1.5.0-B44 | 新增 | 1.625x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/startup_options.cp` | `src/runtime/cli/startup_options.rs` | 1.5.0-B45 | 新增 | 1.499x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/webcore/Cookie.cp` | `src/runtime/webcore/Cookie.rs` | 1.5.0-B45 | 新增 | 1.730x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/cli/compile_command/library/package_files.cp` | `src/runtime/cli/compile_command/library/package_files.rs` | 1.5.0-B45 | 新增 | 1.384x | standalone (零JSC) |
+| `src/runtime/code_resolver_testing.cp` | `src/runtime/code_resolver_testing.rs` | 1.5.0-B45 | 新增 | 0.767x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/fuzzilli_compile_loop.cp` | `src/runtime/cli/fuzzilli_compile_loop.rs` | 1.5.0-B45 | 新增 | 1.545x | standalone (零JSC) |
+| `src/runtime/webcore/blob/windows/mod.cp` | `src/runtime/webcore/blob/windows/mod.rs` | 1.5.0-B45 | 新增 | 1.727x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/short_run.cp` | `src/runtime/cli/short_run.rs` | 1.5.0-B45 | 新增 | 1.438x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/removed_feature.cp` | `src/runtime/removed_feature.rs` | 1.5.0-B45 | 新增 | 0.955x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/module_mock.cp` | `src/runtime/test_runner/module_mock.rs` | 1.5.0-B45 | 新增 | 0.750x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webview/chrome_socket.cp` | `src/runtime/webview/chrome_socket.rs` | 1.5.0-B45 | 新增 | 1.900x | bun-only (紧耦合JSC/VM) |
