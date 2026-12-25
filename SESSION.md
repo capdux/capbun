@@ -2270,3 +2270,5 @@
 - **[Phase 3 · Batch 166]** 验收并提交 `src/aot/modules/` 10 个核心模块（RS 2,777L -> CP 3,122L，1.124x，10/10 全部在 `[1.004x, 1.195x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,659 / 1,659 PASS**（Phase 3 AOT **230 / 479 = 48.0%**）。
 
 - **[Phase 3 · Batch 167]** 验收并提交 `src/aot/modules/` 10 个中大型核心模块（RS 5,598L -> CP 6,124L，1.094x，10/10 全部在 `[0.852x, 1.194x]` 且 0 静态违例 + `ast-check` 0 报错），并补派 `Phase3 AotA3_Mod5 Migrator`（`imports`/`exports`/`wrapped`）；累计 **1,669 / 1,669 PASS**，**Phase 3 AOT 正式突破 50%（240 / 479 = 50.1%）**！
+
+- **[Phase 3 · Batch 168]** 验收并提交 `src/aot/modules/` 10 个千行级核心大模块（RS 11,860L -> CP 13,353L，1.126x，10/10 全部在 `[1.021x, 1.194x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA3_Mod6Plan_Lower0 Migrator` 收尾 `aot/modules` 最后一个文件 `plan.rs` 并正式启动 Layer A4 (`src/aot/lower/` 首批 15 叶子模块)；累计 **1,679 / 1,679 PASS**（Phase 3 AOT **250 / 479 = 52.2%**）。

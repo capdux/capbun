@@ -3015,3 +3015,17 @@
 | `src/aot/modules/wrapped/browserify.cp` | `src/aot/modules/wrapped/browserify.rs` | 新增 | `decouple` | 687 | 816 | 1.188x |
 | `src/aot/modules/exports/commonjs.cp` | `src/aot/modules/exports/commonjs.rs` | 新增 | `decouple` | 695 | 664 | 0.955x |
 | `src/aot/modules/commonjs_exports/facades.cp` | `src/aot/modules/commonjs_exports/facades.rs` | 新增 | `decouple` | 730 | 824 | 1.129x |
+
+### Phase 3 · Batch 168（`src/aot/modules/` 10 个千行级核心大模块，累计 1,679 / 1,679，AOT 250 / 479 = 52.2%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/modules/module_set.cp` | `src/aot/modules/module_set.rs` | 新增 | `decouple` | 788 | 941 | 1.194x |
+| `src/aot/modules/unloadable.cp` | `src/aot/modules/unloadable.rs` | 新增 | `decouple` | 850 | 979 | 1.152x |
+| `src/aot/modules/graph.cp` | `src/aot/modules/graph.rs` | 新增 | `decouple` | 1,111 | 1,271 | 1.144x |
+| `src/aot/modules/mod.cp` | `src/aot/modules/mod.rs` | 新增 | `decouple` | 1,222 | 1,254 | 1.026x |
+| `src/aot/modules/requests.cp` | `src/aot/modules/requests.rs` | 新增 | `decouple` | 1,226 | 1,372 | 1.119x |
+| `src/aot/modules/wrapped/bootstrap.cp` | `src/aot/modules/wrapped/bootstrap.rs` | 新增 | `decouple` | 1,264 | 1,482 | 1.172x |
+| `src/aot/modules/known_members.cp` | `src/aot/modules/known_members.rs` | 新增 | `decouple` | 1,280 | 1,449 | 1.132x |
+| `src/aot/modules/evicted.cp` | `src/aot/modules/evicted.rs` | 新增 | `decouple` | 1,303 | 1,543 | 1.184x |
+| `src/aot/modules/order.cp` | `src/aot/modules/order.rs` | 新增 | `decouple` | 1,407 | 1,623 | 1.154x |
+| `src/aot/modules/namespace_members.cp` | `src/aot/modules/namespace_members.rs` | 新增 | `decouple` | 1,409 | 1,439 | 1.021x |

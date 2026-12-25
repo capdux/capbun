@@ -2751,3 +2751,5 @@
 - **Phase 3 Batch 166 (`src/aot/modules/`)**: 推进模块解析与绑定图 10 个核心子模块（`bindings`/`link_lookups`/`exports/asked`/`names_of_import_calls`/`quiet_files` 等），10/10 严格在 `[1.004x, 1.195x]`，Phase 3 AOT 达到 **48.0%**（230/479）。
 
 - **Phase 3 Batch 167 (`src/aot/modules/`)**: 完成 `reexport_paths`/`instances`/`synthetic_exports`/`referents`/`exports/*`/`commonjs_exports/*`/`wrapped/browserify` 等 10 个模块 1:1 迁移，10/10 严格在 `[0.852x, 1.194x]`；**Phase 3 AOT 达到 240 / 479（50.1%）正式过半**。
+
+- **Phase 3 Batch 168 (`src/aot/modules/`)**: 一次性落盘 10 个千行级模块图与求值顺序核心模块（`graph`/`mod`/`requests`/`bootstrap`/`known_members`/`evicted`/`order`/`namespace_members` 等，合计 11.86kL Rust -> 13.35kL CP，1.126x）；`aot/modules` 剩余最后 5 个大模块已全部在途，并已无缝切入 Layer A4 `src/aot/lower/`。
