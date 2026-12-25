@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/text_diff/tokens.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 import * as vec_mod from "./vec.cp";

@@ -1,4 +1,4 @@
-// CookieMap opaque bridge in CP
+// Source: bun-v1.5.0 src/runtime/webcore/CookieMap.rs | Eco: bun-only
 import bun from "bun";
 
 @c {

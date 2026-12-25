@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/ByteBlobLoader.rs | Eco: bun-only
 import {
     default_allocator,
     handleOom,
@@ -56,7 +57,7 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
         let content_type_allocated = false;
         if (blob.content_type_was_set) {
             if (blob.content_type_allocated) {
-                content_type = handleOom(default_allocator.dupe(u8, blob.content_type));
+                content_type = handleOom(ByteList.fromBorrowedSliceDangerous(blob.content_type).clone(default_allocator)).slice();
                 content_type_allocated = true;
             } else {
                 content_type = blob.content_type;
@@ -164,7 +165,8 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
 
     fn clearData(*_) {
         if (_.content_type_allocated) {
-            default_allocator.free(_.content_type);
+            let ct = ByteList.fromBorrowedSliceDangerous(_.content_type);
+            ct.deinit(default_allocator);
             _.content_type = "";
             _.content_type_allocated = false;
         }
@@ -199,8 +201,8 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
         return globalThis.ERR(.BODY_ALREADY_USED, "Body already used", .{}).reject();
     }
 
-    pub fn memoryCost(ctx: *const ByteBlobLoader): usize {
-        if (store := ctx.store) {
+    pub fn memoryCost(): usize {
+        if (store := _.store) {
             return store.memoryCost();
         }
         return 0;

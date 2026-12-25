@@ -1,4 +1,4 @@
-// WHATWG Encoding Label Catalog in CP
+// Source: bun-v1.5.0 src/runtime/webcore/EncodingLabel.rs | Eco: standalone
 import bun from "bun";
 const strings = bun.strings;
 
@@ -165,8 +165,12 @@ export enum EncodingLabel {
         .{ "gb18030", .GB18030 }, .{ "x-user-defined", .@"x-user-defined" }, .{ "replacement", .replacement },
     });
 
-    pub static fn which(input_: string): EncodingLabel? {
-        const input = strings.trim(input_, " \t\r\n\x0C");
-        return string_map.getAnyCase(input);
+    /// ASCII whitespace: TAB, LF, FF, CR, SPACE.
+    static fn trim(label: string): string {
+        return strings.trim(label, " \t\r\n\x0C");
+    }
+
+    static fn which(input_: string): EncodingLabel? {
+        return string_map.getAnyCase(EncodingLabel.trim(input_));
     }
 }

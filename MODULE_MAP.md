@@ -2580,3 +2580,13 @@
 | `src/text_diff/bit_rows.cp` | `src/text_diff/bit_rows.rs` | 1.5.0-B126 | 修改 | 1.234x | standalone (文本 Diff 位矩阵) |
 | `src/text_diff/lines.cp` | `src/text_diff/lines.rs` | 1.5.0-B126 | 修改 | 1.315x | standalone (文本行 Diff) |
 | `src/text_diff/patch.cp` | `src/text_diff/patch.rs` | 1.5.0-B126 | 修改 | 1.945x | standalone (Unified Patch 生成) |
+| `src/text_diff/tokens.cp` | `src/text_diff/tokens.rs` | 1.5.0-B127 | 修改 | 0.946x | standalone (文本 Token Diff) |
+| `src/valkey/valkey_protocol.cp` | `src/valkey/valkey_protocol.rs` | 1.5.0-B127 | 修改 | 1.050x | standalone (Valkey RESP 协议) |
+| `src/windows_sys/externs.cp` | `src/windows_sys/externs.rs` | 1.5.0-B127 | 修改 | 0.083x | standalone (Win32/NT FFI) |
+| `src/runtime/webcore/ArrayBufferSink.cp` | `src/runtime/webcore/ArrayBufferSink.rs` | 1.5.0-B127 | 修改 | 1.722x | bun-only (ArrayBufferSink) |
+| `src/runtime/webcore/ByteBlobLoader.cp` | `src/runtime/webcore/ByteBlobLoader.rs` | 1.5.0-B127 | 修改 | 0.968x | bun-only (字节 Blob 加载器) |
+| `src/runtime/webcore/CookieMap.cp` | `src/runtime/webcore/CookieMap.rs` | 1.5.0-B127 | 修改 | 0.039x | bun-only (CookieMap 桥接) |
+| `src/runtime/webcore/Crypto.cp` | `src/runtime/webcore/Crypto.rs` | 1.5.0-B127 | 修改 | 1.374x | bun-only (WebCrypto 入口) |
+| `src/runtime/webcore/EncodingLabel.cp` | `src/runtime/webcore/EncodingLabel.rs` | 1.5.0-B127 | 修改 | 0.361x | standalone (WHATWG 编码标签) |
+| `src/runtime/webcore/ObjectURLRegistry.cp` | `src/runtime/webcore/ObjectURLRegistry.rs` | 1.5.0-B127 | 修改 | 1.444x | bun-only (Blob URL 注册表) |
+| `src/runtime/webcore/TextDecoder.cp` | `src/runtime/webcore/TextDecoder.rs` | 1.5.0-B127 | 修改 | 0.729x | bun-only (Web TextDecoder) |

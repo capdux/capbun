@@ -20,8 +20,25 @@ const LPCSTR = windows.LPCSTR;
 const LPCWSTR = windows.LPCWSTR;
 const LPVOID = windows.LPVOID;
 const LPWSTR = windows.LPWSTR;
+const NTSTATUS = windows.NTSTATUS;
 const PWSTR = windows.PWSTR;
 const UINT = windows.UINT;
+const ULONG = windows.ULONG;
+pub const OBJ_CASE_INSENSITIVE: u32 = 64;
+pub const FILE_OPEN_FOR_FREE_SPACE_QUERY: u32 = 8388608;
+pub const FILE_WRITE_ATTRIBUTES: u32 = 256;
+pub const CREATE_NEW: u32 = 1;
+pub const CREATE_ALWAYS: u32 = 2;
+pub const OPEN_ALWAYS: u32 = 4;
+pub const PIPE_ACCESS_DUPLEX: u32 = 3;
+pub const FILE_PIPE_BYTE_STREAM_TYPE: u32 = 0;
+pub const FILE_PIPE_BYTE_STREAM_MODE: u32 = 0;
+pub const FILE_PIPE_QUEUE_OPERATION: u32 = 0;
+pub const FILE_REMOTE_DEVICE: u32 = 16;
+pub const FSCTL_SET_REPARSE_POINT: u32 = 589988;
+pub const FSCTL_GET_REPARSE_POINT: u32 = 589992;
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const MEM_RESERVE: u32 = 8192;
 
 pub extern "c" fn GetFileInformationByHandle(hFile: HANDLE, lpFileInformation: *windows.BY_HANDLE_FILE_INFORMATION) callconv(.winapi) BOOL;
 
@@ -102,5 +119,17 @@ pub extern "c" fn CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: ?*
 pub extern "c" fn SetEndOfFile(hFile: HANDLE) callconv(.winapi) BOOL;
 
 pub extern "c" fn GetProcessTimes(in_hProcess: HANDLE, out_lpCreationTime: *FILETIME, out_lpExitTime: *FILETIME, out_lpKernelTime: *FILETIME, out_lpUserTime: *FILETIME) callconv(.winapi) BOOL;
+
+pub extern "c" fn VirtualAlloc(lpAddress: ?*anyopaque, dwSize: usize, flAllocationType: DWORD, flProtect: DWORD) callconv(.winapi) ?*anyopaque;
+
+pub extern "c" fn VirtualProtect(lpAddress: *anyopaque, dwSize: usize, flNewProtect: DWORD, lpflOldProtect: *DWORD) callconv(.winapi) BOOL;
+
+pub extern "c" fn RtlFreeUnicodeString(UnicodeString: *windows.UNICODE_STRING) callconv(.winapi) void;
+
+pub extern "c" fn AddVectoredExceptionHandler(First: u32, Handler: *const anyopaque) callconv(.winapi) ?*anyopaque;
+
+pub extern "c" fn NtOpenFile(FileHandle: *HANDLE, DesiredAccess: windows.ACCESS_MASK, ObjectAttributes: *windows.OBJECT_ATTRIBUTES, IoStatusBlock: *windows.IO_STATUS_BLOCK, ShareAccess: ULONG, OpenOptions: ULONG) callconv(.winapi) NTSTATUS;
+
+pub extern "c" fn NtFsControlFile(FileHandle: HANDLE, _p_Event: ?HANDLE, ApcRoutine: ?*anyopaque, ApcContext: ?*anyopaque, IoStatusBlock: *windows.IO_STATUS_BLOCK, FsControlCode: ULONG, InputBuffer: ?*const anyopaque, InputBufferLength: ULONG, OutputBuffer: ?*anyopaque, OutputBufferLength: ULONG) callconv(.winapi) NTSTATUS;
 
 pub extern "c" fn windows_enable_stdio_inheritance() callconv(.c) void;

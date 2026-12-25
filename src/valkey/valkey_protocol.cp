@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/valkey/valkey_protocol.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 import protocol_jsc from "../runtime/valkey_jsc/protocol_jsc.zig";
@@ -36,7 +37,7 @@ pub struct OptDestroyGuard<T> {
     alloc: std.mem.Allocator = undefined,
     ~init() {
         if (p := _.ptr) {
-            _.alloc.destroy(p);
+            unsafe { _.alloc.destroy(p); }
         }
     }
 }
@@ -46,7 +47,7 @@ pub struct OptFreeGuard<T> {
     alloc: std.mem.Allocator = undefined,
     ~init() {
         if (s := _.slice) {
-            _.alloc.free(s);
+            unsafe { _.alloc.free(s); }
         }
     }
 }
@@ -62,7 +63,7 @@ pub struct SliceDeinitGuard<T> {
             while (j < n) : (j += 1) {
                 s[j].deinit(_.alloc);
             }
-            _.alloc.free(s);
+            unsafe { _.alloc.free(s); }
         }
     }
 }
@@ -165,36 +166,38 @@ pub union(RESPType) RESPValue {
 
     pub fn deinit(*_, allocator: std.mem.Allocator) {
         switch (_.*) {
-            .SimpleString str => allocator.free(str),
-            .Error str => allocator.free(str),
+            .SimpleString str => unsafe { allocator.free(str); },
+            .Error str => unsafe { allocator.free(str); },
             .Integer => {},
             .BulkString maybe_str => {
-                if (str := maybe_str) allocator.free(str);
+                if (str := maybe_str) unsafe { allocator.free(str); }
             },
             .Array array => {
                 for (*value of array) {
                     value.deinit(allocator);
                 }
-                allocator.free(array);
+                unsafe { allocator.free(array); }
             },
             .Null => {},
             .Double => {},
             .Boolean => {},
             .VerbatimString => |*verbatim| {
-                allocator.free(verbatim.format);
-                allocator.free(verbatim.content);
+                unsafe {
+                    allocator.free(verbatim.format);
+                    allocator.free(verbatim.content);
+                }
             },
             .Map entries => {
                 for (*entry of entries) {
                     entry.deinit(allocator);
                 }
-                allocator.free(entries);
+                unsafe { allocator.free(entries); }
             },
             .Set set => {
                 for (*value of set) {
                     value.deinit(allocator);
                 }
-                allocator.free(set);
+                unsafe { allocator.free(set); }
             },
             .Attribute => |*attribute| {
                 attribute.deinit(allocator);
@@ -202,7 +205,7 @@ pub union(RESPType) RESPValue {
             .Push => |*push| {
                 push.deinit(allocator);
             },
-            .BigNumber str => allocator.free(str),
+            .BigNumber str => unsafe { allocator.free(str); },
         }
     }
 
@@ -292,7 +295,8 @@ const max_nesting_depth: usize = 128;
 
 /// Maximum accepted length for a single RESP blob (`$`, `=`, `!`).
 /// Matches the Redis/Valkey server default `proto-max-bulk-len` of 512 MB.
-const max_bulk_len: i64 = 512 * 1024 * 1024;
+const max_bulk_len: usize = 512 * 1024 * 1024;
+const max_line_len: usize = max_bulk_len;
 
 pub struct ValkeyReader {
     buffer: []const u8,
@@ -345,19 +349,16 @@ pub struct ValkeyReader {
 
     pub fn readBoolean(*_): bool ! RedisError {
         const str = _.readUntilCRLF()?;
-        if (str.len != 1) return error.InvalidBoolean;
-
-        return switch (str[0]) {
-            't' => true,
-            'f' => false,
-            else => error.InvalidBoolean,
-        };
+        if (std.mem.eql(u8, str, "t")) return true;
+        if (std.mem.eql(u8, str, "f")) return false;
+        return error.InvalidBoolean;
     }
 
     pub fn readVerbatimString(*_, allocator: std.mem.Allocator): VerbatimString ! RedisError {
         const len = _.readInteger()?;
-        if (len < 0 || len > max_bulk_len) return error.InvalidVerbatimString;
+        if (len < 0) return error.InvalidVerbatimString;
         const ulen = len as usize;
+        if (ulen > max_bulk_len) return error.InvalidVerbatimString;
         if (_.pos + ulen > _.buffer.len) return error.InvalidResponse;
 
         const content_with_format = _.buffer[_.pos .. _.pos + ulen];
@@ -372,9 +373,9 @@ pub struct ValkeyReader {
             return error.InvalidVerbatimString;
         }
 
-        const format = allocator.dupe(u8, content_with_format[0..3])?;
+        const format = unsafe { allocator.dupe(u8, content_with_format[0..3])? };
         let _format_guard = OptFreeGuard<u8>{ slice: format, alloc: allocator };
-        const content = allocator.dupe(u8, content_with_format[4..])?;
+        const content = unsafe { allocator.dupe(u8, content_with_format[4..])? };
         _format_guard.slice = null;
 
         return VerbatimString{
@@ -391,14 +392,15 @@ pub struct ValkeyReader {
         const type_byte = _.readByte()?;
         if (type_byte == '!') {
             const len = _.readInteger()?;
-            if (len < 0 || len > max_bulk_len) return error.InvalidBlobError;
+            if (len < 0) return error.InvalidBlobError;
             const ulen = len as usize;
+            if (ulen > max_bulk_len) return error.InvalidBlobError;
             if (_.pos + ulen > _.buffer.len) return error.InvalidResponse;
             const str = _.buffer[_.pos .. _.pos + ulen];
             _.pos += ulen;
             const crlf = _.readUntilCRLF()?;
             if (crlf.len != 0) return error.InvalidBlobError;
-            const owned = allocator.dupe(u8, str)?;
+            const owned = unsafe { allocator.dupe(u8, str)? };
             return RESPValue{ Error: owned };
         }
         const resp_type_opt = RESPType.fromByte(type_byte);
@@ -409,12 +411,12 @@ pub struct ValkeyReader {
             // RESP2 types
             .SimpleString => {
                 const str = _.readUntilCRLF()?;
-                const owned = allocator.dupe(u8, str)?;
+                const owned = unsafe { allocator.dupe(u8, str)? };
                 return RESPValue{ SimpleString: owned };
             },
             .Error => {
                 const str = _.readUntilCRLF()?;
-                const owned = allocator.dupe(u8, str)?;
+                const owned = unsafe { allocator.dupe(u8, str)? };
                 return RESPValue{ Error: owned };
             },
             .Integer => {
@@ -424,24 +426,24 @@ pub struct ValkeyReader {
             .BulkString => {
                 const len = _.readInteger()?;
                 if (len < 0) return RESPValue{ BulkString: null };
-                if (len > max_bulk_len) return error.InvalidBulkString;
                 const ulen = len as usize;
+                if (ulen > max_bulk_len) return error.InvalidBulkString;
                 if (_.pos + ulen > _.buffer.len) return error.InvalidResponse;
                 const str = _.buffer[_.pos .. _.pos + ulen];
                 _.pos += ulen;
                 const crlf = _.readUntilCRLF()?;
                 if (crlf.len != 0) return error.InvalidBulkString;
-                const owned = allocator.dupe(u8, str)?;
+                const owned = unsafe { allocator.dupe(u8, str)? };
                 return RESPValue{ BulkString: owned };
             },
             .Array => {
                 if (depth >= max_nesting_depth) return error.NestingDepthExceeded;
                 const len = _.readInteger()?;
                 if (len < 0) return null_resp_value;
-                let array = allocator.alloc(RESPValue, len as usize)?;
+                const ulen = len as usize;
+                let array = unsafe { allocator.alloc(RESPValue, ulen)? };
                 let i: usize = 0;
                 let _array_guard = SliceDeinitGuard<RESPValue>{ slice: array, count: unsafe { &i }, alloc: allocator };
-                const ulen = len as usize;
                 while (i < ulen) : (i += 1) {
                     array[i] = _.readValueWithDepth(allocator, depth + 1)?;
                 }
@@ -472,7 +474,7 @@ pub struct ValkeyReader {
                 if (len < 0) return error.InvalidMap;
 
                 const ulen = len as usize;
-                let entries = allocator.alloc(MapEntry, ulen)?;
+                let entries = unsafe { allocator.alloc(MapEntry, ulen)? };
                 let i: usize = 0;
                 let _entries_guard = SliceDeinitGuard<MapEntry>{ slice: entries, count: unsafe { &i }, alloc: allocator };
 
@@ -492,7 +494,7 @@ pub struct ValkeyReader {
                 if (len < 0) return error.InvalidSet;
 
                 const ulen = len as usize;
-                let set = allocator.alloc(RESPValue, ulen)?;
+                let set = unsafe { allocator.alloc(RESPValue, ulen)? };
                 let i: usize = 0;
                 let _set_guard = SliceDeinitGuard<RESPValue>{ slice: set, count: unsafe { &i }, alloc: allocator };
                 while (i < ulen) : (i += 1) {
@@ -507,7 +509,7 @@ pub struct ValkeyReader {
                 if (len < 0) return error.InvalidAttribute;
 
                 const ulen = len as usize;
-                let attrs = allocator.alloc(MapEntry, ulen)?;
+                let attrs = unsafe { allocator.alloc(MapEntry, ulen)? };
                 let i: usize = 0;
                 let _attrs_guard = SliceDeinitGuard<MapEntry>{ slice: attrs, count: unsafe { &i }, alloc: allocator };
                 while (i < ulen) : (i += 1) {
@@ -519,7 +521,7 @@ pub struct ValkeyReader {
                 }
 
                 // Read the actual value that follows the attributes
-                let value_ptr = allocator.create(RESPValue)?;
+                let value_ptr = unsafe { allocator.create(RESPValue)? };
                 let _val_guard = OptDestroyGuard<RESPValue>{ ptr: value_ptr, alloc: allocator };
                 unsafe {
                     value_ptr.* = _.readValueWithDepth(allocator, depth + 1)?;
@@ -555,12 +557,12 @@ pub struct ValkeyReader {
                 }
 
                 // Copy the push type string since the original will be freed
-                const push_type_dup = allocator.dupe(u8, push_type_str)?;
+                const push_type_dup = unsafe { allocator.dupe(u8, push_type_str)? };
                 let _push_dup_guard = OptFreeGuard<u8>{ slice: push_type_dup, alloc: allocator };
 
                 // Read the rest of the data
                 const ulen = (len - 1) as usize;
-                let data = allocator.alloc(RESPValue, ulen)?;
+                let data = unsafe { allocator.alloc(RESPValue, ulen)? };
                 let i: usize = 0;
                 let _data_guard = SliceDeinitGuard<RESPValue>{ slice: data, count: unsafe { &i }, alloc: allocator };
                 while (i < ulen) : (i += 1) {
@@ -576,7 +578,7 @@ pub struct ValkeyReader {
             },
             .BigNumber => {
                 const str = _.readUntilCRLF()?;
-                const owned = allocator.dupe(u8, str)?;
+                const owned = unsafe { allocator.dupe(u8, str)? };
                 return RESPValue{ BigNumber: owned };
             },
         };
@@ -598,8 +600,10 @@ pub struct VerbatimString {
     content: []const u8,
 
     pub fn deinit(*_, allocator: std.mem.Allocator) {
-        allocator.free(_.format);
-        allocator.free(_.content);
+        unsafe {
+            allocator.free(_.format);
+            allocator.free(_.content);
+        }
     }
 }
 
@@ -608,11 +612,11 @@ pub struct Push {
     data: []RESPValue,
 
     pub fn deinit(*_, allocator: std.mem.Allocator) {
-        allocator.free(_.kind);
+        unsafe { allocator.free(_.kind); }
         for (*item of _.data) {
             item.deinit(allocator);
         }
-        allocator.free(_.data);
+        unsafe { allocator.free(_.data); }
     }
 }
 
@@ -624,9 +628,9 @@ pub struct Attribute {
         for (*entry of _.attributes) {
             entry.deinit(allocator);
         }
-        allocator.free(_.attributes);
+        unsafe { allocator.free(_.attributes); }
         _.value.deinit(allocator);
-        allocator.destroy(_.value);
+        unsafe { allocator.destroy(_.value); }
     }
 }
 

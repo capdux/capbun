@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/Crypto.rs | Eco: bun-only
 import {
     default_allocator,
     copy,
@@ -5,6 +6,7 @@ import {
     String,
     JSError,
     jsc,
+    @"new",
 } from "bun";
 import { BoringSSL } from "bun:boringssl";
 import { time } from "std";
@@ -331,10 +333,6 @@ pub fn Bun__randomUUIDv5_(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame
 
 @export @c fn CryptoObject__create(globalThis: *JSGlobalObject): JSValue {
     jsc.markBinding(@src());
-
-    let ptr = default_allocator.create(Crypto) catch {
-        return globalThis.throwOutOfMemoryValue();
-    };
-
+    let ptr = @"new"(Crypto, .{});
     return ptr.toJS(globalThis);
 }

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/ArrayBufferSink.rs | Eco: bun-only
 let empty_ab_bytes: [0]u8 = undefined;
 import bun from "bun";
 import {
@@ -39,9 +40,11 @@ const Signal = webcore.streams.Signal;
         _.bytes.clearRetainingCapacity();
 
         switch (stream_start) {
-            .ArrayBufferSink => |config| {
+            .ArrayBufferSink config => {
                 if (config.chunk_size > 0) {
-                    * = _.bytes.ensureTotalCapacityPrecise(_.allocator, config.chunk_size) catch {};
+                    _.bytes.ensureTotalCapacityPrecise(_.allocator, config.chunk_size) catch {
+                        return .{ .err = Syscall.Error.oom };
+                    };
                 }
 
                 _.as_uint8array = config.as_uint8array;

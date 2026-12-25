@@ -1,4 +1,4 @@
-// Global registry for Blob URL objects in CP
+// Source: bun-v1.5.0 src/runtime/webcore/ObjectURLRegistry.rs | Eco: bun-only
 import bun from "bun";
 const UUID = bun.UUID;
 const jsc = bun.jsc;
@@ -83,13 +83,14 @@ pub struct Entry {
     }
 
     fn resolveAndDupe(*_, pathname: []const u8): jsc.WebCore.Blob? {
-        const uuid = uuidFromPathname(pathname) ?? return null;
-        _.lock.lock();
-        const _lock_g = LockGuard{ lock: unsafe { &_.lock } };
-        if (entry := _.map.get(uuid)) {
-            let duped = entry.blob.dupeWithContentType(true);
-            duped.name.toThreadSafe();
-            return duped;
+        if (uuid := uuidFromPathname(pathname)) {
+            _.lock.lock();
+            const _lock_g = LockGuard{ lock: unsafe { &_.lock } };
+            if (entry := _.map.get(uuid)) {
+                let duped = entry.blob.dupeWithContentType(true);
+                duped.name.toThreadSafe();
+                return duped;
+            }
         }
         return null;
     }
@@ -103,19 +104,22 @@ pub struct Entry {
     }
 
     fn revoke(*_, pathname: []const u8) {
-        const uuid = uuidFromPathname(pathname) ?? return;
-        _.lock.lock();
-        const _lock_g = LockGuard{ lock: unsafe { &_.lock } };
-        if (entry := _.map.fetchRemove(uuid)) {
-            entry.value.deinit();
+        if (uuid := uuidFromPathname(pathname)) {
+            _.lock.lock();
+            const _lock_g = LockGuard{ lock: unsafe { &_.lock } };
+            if (entry := _.map.fetchRemove(uuid)) {
+                entry.value.deinit();
+            }
         }
     }
 
     fn has(*_, pathname: []const u8): bool {
-        const uuid = uuidFromPathname(pathname) ?? return false;
-        _.lock.lock();
-        const _lock_g = LockGuard{ lock: unsafe { &_.lock } };
-        return _.map.contains(uuid);
+        if (uuid := uuidFromPathname(pathname)) {
+            _.lock.lock();
+            const _lock_g = LockGuard{ lock: unsafe { &_.lock } };
+            return _.map.contains(uuid);
+        }
+        return false;
     }
 }
 
@@ -130,18 +134,35 @@ comptime {
     unsafe { @export(&bun_create_object_url, { name: "Bun__createObjectURL" }); }
 }
 
+pub fn createObjectURL(vm: *jsc.VirtualMachine, blob: *const jsc.WebCore.Blob): bun.String {
+    const uuid = ObjectURLRegistry.singleton().register(vm, blob);
+    return bun.handleOom(bun.String.createFormat("blob:{f}", .{uuid}));
+}
+
+pub fn revokeObjectURL(url: *const bun.String) {
+    if (!url.hasPrefixComptime("blob:")) return;
+    let slice = url.toUTF8WithoutRef(bun.default_allocator);
+    const _slice_g = DeinitGuard<@TypeOf(slice)>{ ptr: &slice };
+    const sliced = slice.slice();
+    if (sliced.len < specifier_len) return;
+    ObjectURLRegistry.singleton().revoke(sliced["blob:".len..]);
+}
+
+pub fn resolveObjectURL(globalObject: *jsc.JSGlobalObject, url: *const bun.String): jsc.JSValue? {
+    if (!url.hasPrefixComptime("blob:") || url.length() < specifier_len) return null;
+    let slice = url.toUTF8WithoutRef(bun.default_allocator);
+    const _slice_g = DeinitGuard<@TypeOf(slice)>{ ptr: &slice };
+    return ObjectURLRegistry.singleton().resolveAndDupeToJS(slice.slice()["blob:".len..], globalObject);
+}
+
 fn Bun__createObjectURL_(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(1);
-    if (arguments.len < 1) {
-        return globalObject.throwNotEnoughArguments("createObjectURL", 1, arguments.len);
+    if (arguments.len < 1) return globalObject.throwNotEnoughArguments("createObjectURL", 1, arguments.len);
+    if (blob := arguments.ptr[0].as(jsc.WebCore.Blob)) {
+        let str = createObjectURL(globalObject.bunVM(), blob);
+        return str.transferToJS(globalObject);
     }
-    const blob = arguments.ptr[0].as(jsc.WebCore.Blob) ?? {
-        return globalObject.throwInvalidArguments("createObjectURL expects a Blob object", .{});
-    };
-    const registry = ObjectURLRegistry.singleton();
-    const uuid = registry.register(globalObject.bunVM(), blob);
-    let str = bun.handleOom(bun.String.createFormat("blob:{f}", .{uuid}));
-    return str.transferToJS(globalObject);
+    return globalObject.throwInvalidArguments("createObjectURL expects a Blob object", .{});
 }
 
 comptime {
@@ -151,26 +172,11 @@ comptime {
 
 fn Bun__revokeObjectURL_(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(1);
-    if (arguments.len < 1) {
-        return globalObject.throwNotEnoughArguments("revokeObjectURL", 1, arguments.len);
-    }
-    if (!arguments.ptr[0].isString()) {
-        return globalObject.throwInvalidArguments("revokeObjectURL expects a string", .{});
-    }
+    if (arguments.len < 1) return globalObject.throwNotEnoughArguments("revokeObjectURL", 1, arguments.len);
+    if (!arguments.ptr[0].isString()) return globalObject.throwInvalidArguments("revokeObjectURL expects a string", .{});
     let str = arguments.ptr[0].toBunString(globalObject)?;
     const _str_g = DerefGuard<@TypeOf(str)>{ ptr: &str };
-    if (!str.hasPrefixComptime("blob:")) {
-        return jsc.JSValue.js_undefined;
-    }
-
-    let slice = str.toUTF8WithoutRef(bun.default_allocator);
-    const _slice_g = DeinitGuard<@TypeOf(slice)>{ ptr: &slice };
-
-    const sliced = slice.slice();
-    if (sliced.len < "blob:".len + UUID.stringLength) {
-        return jsc.JSValue.js_undefined;
-    }
-    ObjectURLRegistry.singleton().revoke(sliced["blob:".len..]);
+    revokeObjectURL(&str);
     return jsc.JSValue.js_undefined;
 }
 
@@ -181,28 +187,9 @@ comptime {
 
 fn jsFunctionResolveObjectURL_(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(1);
-    if (arguments.len < 1) {
-        return jsc.JSValue.js_undefined;
-    }
-    if (!arguments.ptr[0].isString()) {
-        return jsc.JSValue.js_undefined;
-    }
+    if (arguments.len < 1 || !arguments.ptr[0].isString()) return jsc.JSValue.js_undefined;
     let str = arguments.ptr[0].toBunString(globalObject)?;
     const _str_g = DerefGuard<@TypeOf(str)>{ ptr: &str };
-
-    if (globalObject.hasException()) {
-        return jsc.JSValue.zero;
-    }
-
-    if (!str.hasPrefixComptime("blob:") || str.length() < specifier_len) {
-        return jsc.JSValue.js_undefined;
-    }
-
-    let slice = str.toUTF8WithoutRef(bun.default_allocator);
-    const _slice_g = DeinitGuard<@TypeOf(slice)>{ ptr: &slice };
-    const sliced = slice.slice();
-
-    const registry = ObjectURLRegistry.singleton();
-    const blob = registry.resolveAndDupeToJS(sliced["blob:".len..], globalObject);
-    return blob ?? .js_undefined;
+    if (globalObject.hasException()) return jsc.JSValue.zero;
+    return resolveObjectURL(globalObject, &str) ?? .js_undefined;
 }

@@ -3523,3 +3523,6 @@
 ## [2026-12-26] Phase 2 Batch 126（10 个独立 crate 修改文件 `M`，1.066x，`--strict-raii` 全绿，累计 **1,262 文件**！）
 - 增量同步 `src/{resolve_builtins/HardcodedModule,shell_parser/braces,simdutf_sys/simdutf,sourcemap_jsc/{CodeCoverage,internal_jsc},sys_jsc/fd_jsc,tcc_sys/tcc,text_diff/{bit_rows,lines,patch}}.{cp,zig}`（`standalone` ×5 + `decouple` ×2 + `bun-only` ×3），RS 6,647 → CP 7,087。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **501/683 (73.4%)**！
+## [2026-12-26] Phase 2 Batch 127（3 个独立 crate 闭合 + 7 个 `src/runtime/webcore/` 修改文件 `M`，0.590x，`--strict-raii` 全绿，累计 **1,272 文件**！）
+- 增量同步 `src/{text_diff/tokens,valkey/valkey_protocol,windows_sys/externs}.{cp,zig}`（**全仓 39 个独立 crate 100% 闭合！**）与 `src/runtime/webcore/{ArrayBufferSink,ByteBlobLoader,CookieMap,Crypto,EncodingLabel,ObjectURLRegistry,TextDecoder}.{cp,zig}`，RS 6,251 → CP 3,689。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,272/1,272**（Phase 2 **511/683 = 74.8%**）！

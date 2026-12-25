@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/TextDecoder.rs | Eco: bun-only
 import {
     default_allocator,
     destroy,
@@ -11,7 +12,7 @@ import {
 } from "bun";
 import { meta } from "std";
 import { TextCodec } from "../../jsc/TextCodec.zig";
-const ArrayListUnmanaged = std.ArrayListUnmanaged;
+const ManagedList = std.array_list.Managed;
 const ArrayBuffer = jsc.ArrayBuffer;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSUint8Array = jsc.JSUint8Array;
@@ -20,22 +21,13 @@ const ZigString = jsc.ZigString;
 const EncodingLabel = jsc.WebCore.EncodingLabel;
 const Vector16 = meta.Vector(16, u16);
 const max_16_ascii: Vector16 = @splat(@as(u16, 127));
-type OutputList = ArrayListUnmanaged(u16);
+type OutputList = ManagedList(u16);
 pub type DecodeUTF16Result = [OutputList, bool];
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe {
             _.ptr.deinit();
-        }
-    }
-}
-
-struct OptFreeSliceGuard {
-    slice: *([]u8)?,
-    ~init() {
-        if (s := _.slice.*) {
-            default_allocator.free(s);
         }
     }
 }
@@ -97,14 +89,14 @@ pub struct Buffered {
         return ZigString.init(EncodingLabel.getLabel(_.encoding)).toJS(globalThis);
     }
 
-    fn processCodeUnitUTF16(*_, output: *ArrayListUnmanaged(u16), saw_error: *bool, code_unit: u16)! {
+    fn processCodeUnitUTF16(*_, output: *ManagedList(u16), saw_error: *bool, code_unit: u16)! {
         if (lead_surrogate := _.lead_surrogate) {
             _.lead_surrogate = null;
             if (strings.u16IsTrail(code_unit)) {
-                output.appendSlice(default_allocator, &.{ lead_surrogate, code_unit })?;
+                output.appendSlice(&.{ lead_surrogate, code_unit })?;
                 return;
             }
-            output.append(default_allocator, strings.unicode_replacement)?;
+            output.append(strings.unicode_replacement)?;
             saw_error.* = true;
         }
         if (strings.u16IsLead(code_unit)) {
@@ -112,11 +104,11 @@ pub struct Buffered {
             return;
         }
         if (strings.u16IsTrail(code_unit)) {
-            output.append(default_allocator, strings.unicode_replacement)?;
+            output.append(strings.unicode_replacement)?;
             saw_error.* = true;
             return;
         }
-        output.append(default_allocator, code_unit)?;
+        output.append(code_unit)?;
         return;
     }
 
@@ -125,9 +117,10 @@ pub struct Buffered {
     }
 
     fn decodeUTF16(*_, bytes: []const u8, comptime big_endian: bool, comptime flush: bool): DecodeUTF16Result! {
-        let output: ArrayListUnmanaged(u16) = .{};
-        errdefer output.deinit(default_allocator);
-        output.ensureTotalCapacity(default_allocator, @divFloor(bytes.len, 2))?;
+        const bytes_to_pair = bytes.len + @as(usize, @intFromBool(_.lead_byte != null));
+        const capacity = @divFloor(bytes_to_pair + @as(usize, @intFromBool(flush)), 2) + @as(usize, @intFromBool(_.lead_surrogate != null));
+        let output = ManagedList(u16).initCapacity(default_allocator, capacity)?;
+        errdefer output.deinit();
         let remain = bytes;
         let saw_error = false;
         if (lead_byte := _.lead_byte) {
@@ -162,7 +155,7 @@ pub struct Buffered {
             if (_.lead_byte != null || _.lead_surrogate != null) {
                 _.lead_byte = null;
                 _.lead_surrogate = null;
-                output.append(default_allocator, strings.unicode_replacement)?;
+                output.append(strings.unicode_replacement)?;
                 saw_error = true;
                 return .{ output, saw_error };
             }
@@ -184,16 +177,15 @@ pub struct Buffered {
         }
 
         let input_slice: []const u8 = "";
-        let shared_copy: ([]u8)? = null;
-        const _shared_guard = OptFreeSliceGuard{ slice: unsafe { &shared_copy } };
+        let shared_buf = ManagedList(u8).init(default_allocator);
+        const _shared_guard = DeinitGuard<@TypeOf(shared_buf)>{ ptr: unsafe { &shared_buf } };
         * = &_shared_guard;
         if (arguments.len > 0 && !arguments[0].isUndefined()) {
             if (array_buffer := arguments[0].asArrayBuffer(globalThis)) {
                 const raw_slice = array_buffer.slice();
                 if (array_buffer.shared && raw_slice.len > 0) {
-                    const copy = default_allocator.dupe(u8, raw_slice) catch return error.OutOfMemory;
-                    shared_copy = copy;
-                    input_slice = copy;
+                    shared_buf.appendSlice(raw_slice) catch return error.OutOfMemory;
+                    input_slice = shared_buf.items;
                 } else {
                     input_slice = raw_slice;
                 }
@@ -243,23 +235,25 @@ pub struct Buffered {
                 }
 
                 let out_length = strings.elementLengthCP1252IntoUTF16(buffer_slice);
-                let bytes = default_allocator.alloc(u16, out_length)?;
-                let out = strings.copyCP1252IntoUTF16(bytes, buffer_slice);
-                return ZigString.toExternalU16(bytes.ptr, out.written, globalThis);
+                let out_buf = ManagedList(u16).initCapacity(default_allocator, out_length)?;
+                out_buf.items.len = out_length;
+                let out = strings.copyCP1252IntoUTF16(out_buf.items, buffer_slice);
+                return ZigString.toExternalU16(out_buf.items.ptr, out.written, globalThis);
             },
             EncodingLabel.@"UTF-8" => {
                 let input = buffer_slice;
-                let alloc_buf: ([]u8)? = null;
+                let joined_buf = ManagedList(u8).init(default_allocator);
+                const _joined_guard = DeinitGuard<@TypeOf(joined_buf)>{ ptr: unsafe { &joined_buf } };
+                * = &_joined_guard;
                 if (_.buffered.len > 0) {
                     if (buffer_slice.len + _.buffered.len > std.math.maxInt(i32)) {
                         return globalThis.throwOutOfMemory();
                     }
                     defer _.buffered.len = 0;
-                    let joined = default_allocator.alloc(u8, buffer_slice.len + _.buffered.len)?;
-                    @memcpy(joined[0.._.buffered.len], _.buffered.slice());
-                    @memcpy(joined[_.buffered.len..][0..buffer_slice.len], buffer_slice);
-                    input = joined;
-                    alloc_buf = joined;
+                    joined_buf.ensureTotalCapacityPrecise(buffer_slice.len + _.buffered.len)?;
+                    joined_buf.appendSliceAssumeCapacity(_.buffered.slice());
+                    joined_buf.appendSliceAssumeCapacity(buffer_slice);
+                    input = joined_buf.items;
                 }
 
                 const prev_bom_seen = _.bom_seen;
@@ -274,7 +268,6 @@ pub struct Buffered {
 
                 let maybe_decode_result = if (_.fatal) {
                     strings.toUTF16AllocMaybeBuffered(default_allocator, input, true, flush) catch e => {
-                        if (buf := alloc_buf) default_allocator.free(buf);
                         _.bom_seen = if (flush) false else prev_bom_seen;
                         if (e == error.InvalidByteSequence) {
                             return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "Invalid byte sequence", .{}).throw();
@@ -285,7 +278,6 @@ pub struct Buffered {
                     }
                 } else {
                     strings.toUTF16AllocMaybeBuffered(default_allocator, input, false, flush) catch e => {
-                        if (buf := alloc_buf) default_allocator.free(buf);
                         _.bom_seen = if (flush) false else prev_bom_seen;
                         assert(e == error.OutOfMemory);
                         return globalThis.throwOutOfMemory();
@@ -293,7 +285,6 @@ pub struct Buffered {
                 };
 
                 if (decode_result := maybe_decode_result) {
-                    if (buf := alloc_buf) default_allocator.free(buf);
                     const decoded = decode_result[0];
                     const leftover = decode_result[1];
                     const leftover_len = decode_result[2];
@@ -310,11 +301,6 @@ pub struct Buffered {
                 }
 
                 if (flush) _.bom_seen = false;
-                if (buf := alloc_buf) {
-                    const out_str = ZigString.init(input).toJS(globalThis);
-                    default_allocator.free(buf);
-                    return out_str;
-                }
                 return ZigString.init(input).toJS(globalThis);
             },
 
@@ -328,7 +314,7 @@ pub struct Buffered {
                 const saw_error = res_le[1];
 
                 if (saw_error && _.fatal) {
-                    decoded.deinit(default_allocator);
+                    decoded.deinit();
                     _.bom_seen = if (flush) false else prev_bom_seen;
                     _.lead_byte = if (flush) null else prev_lead_byte;
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid UTF-16LE data", .{}).throw();
@@ -336,7 +322,7 @@ pub struct Buffered {
 
                 if (flush) _.bom_seen = false;
                 if (decoded.items.len == 0) {
-                    decoded.deinit(default_allocator);
+                    decoded.deinit();
                     return ZigString.Empty.toJS(globalThis);
                 }
 
@@ -352,7 +338,7 @@ pub struct Buffered {
                 const saw_error = res_be[1];
 
                 if (saw_error && _.fatal) {
-                    decoded.deinit(default_allocator);
+                    decoded.deinit();
                     _.bom_seen = if (flush) false else prev_bom_seen;
                     _.lead_byte = if (flush) null else prev_lead_byte;
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid UTF-16BE data", .{}).throw();
@@ -360,7 +346,7 @@ pub struct Buffered {
 
                 if (flush) _.bom_seen = false;
                 if (decoded.items.len == 0) {
-                    decoded.deinit(default_allocator);
+                    decoded.deinit();
                     return ZigString.Empty.toJS(globalThis);
                 }
 
