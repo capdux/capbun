@@ -1948,3 +1948,13 @@
 | `src/sema/hir/runtime_syntax.cp` | `src/sema/hir/runtime_syntax.rs` | 1.5.0-B63 | 新增 | 1.188x | standalone (零JSC) |
 | `src/sema/bind/runtime/stores.cp` | `src/sema/bind/runtime/stores.rs` | 1.5.0-B63 | 新增 | 1.457x | standalone (零JSC) |
 | `src/sema/bind/runtime/direct_evals.cp` | `src/sema/bind/runtime/direct_evals.rs` | 1.5.0-B63 | 新增 | 1.310x | standalone (零JSC) |
+| `src/sema/config/build_options.cp` | `src/sema/config/build_options.rs` | 1.5.0-B64 | 新增 | 1.265x | standalone (零JSC) |
+| `src/sema/program/code_barrels/object_reads.cp` | `src/sema/program/code_barrels/object_reads.rs` | 1.5.0-B64 | 新增 | 1.200x | standalone (零JSC) |
+| `src/sema/driver/incremental/affected.cp` | `src/sema/driver/incremental/affected.rs` | 1.5.0-B64 | 新增 | 1.419x | standalone (零JSC) |
+| `src/sema/fold/removed_by_bun_run.cp` | `src/sema/fold/removed_by_bun_run.rs` | 1.5.0-B64 | 新增 | 1.260x | standalone (零JSC) |
+| `src/sema/check/aot/call_target.cp` | `src/sema/check/aot/call_target.rs` | 1.5.0-B64 | 新增 | 1.168x | standalone (零JSC) |
+| `src/sema/program/code_load.cp` | `src/sema/program/code_load.rs` | 1.5.0-B64 | 新增 | 1.177x | standalone (零JSC) |
+| `src/sema/check/aot/answers.cp` | `src/sema/check/aot/answers.rs` | 1.5.0-B64 | 新增 | 1.077x | standalone (零JSC) |
+| `src/sema/bind/runtime/declarations.cp` | `src/sema/bind/runtime/declarations.rs` | 1.5.0-B64 | 新增 | 1.193x | standalone (零JSC) |
+| `src/sema/fold/folder_operators.cp` | `src/sema/fold/folder_operators.rs` | 1.5.0-B64 | 新增 | 1.191x | standalone (零JSC) |
+| `src/sema/check/aot/builtin_types/resolve.cp` | `src/sema/check/aot/builtin_types/resolve.rs` | 1.5.0-B64 | 新增 | 1.196x | standalone (零JSC) |
