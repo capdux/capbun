@@ -1898,3 +1898,13 @@
 | `src/sema/fold/dead_code.cp` | `src/sema/fold/dead_code.rs` | 1.5.0-B58 | 新增 | 1.181x | standalone (零JSC) |
 | `src/sema/fold/data_literals.cp` | `src/sema/fold/data_literals.rs` | 1.5.0-B58 | 新增 | 1.187x | standalone (零JSC) |
 | `src/sema/standalone/type_writer.cp` | `src/sema/standalone/type_writer.rs` | 1.5.0-B58 | 新增 | 1.164x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/declarations.cp` | `src/sema/check/aot/early_errors/declarations.rs` | 1.5.0-B59 | 新增 | 1.172x | standalone (零JSC) |
+| `src/sema/parser/pragmas.cp` | `src/sema/parser/pragmas.rs` | 1.5.0-B59 | 新增 | 1.050x | standalone (零JSC) |
+| `src/sema/hir/trimmable.cp` | `src/sema/hir/trimmable.rs` | 1.5.0-B59 | 新增 | 0.934x | standalone (零JSC) |
+| `src/sema/check/aot/dead_code.cp` | `src/sema/check/aot/dead_code.rs` | 1.5.0-B59 | 新增 | 1.197x | standalone (零JSC) |
+| `src/sema/check/aot/trust.cp` | `src/sema/check/aot/trust.rs` | 1.5.0-B59 | 新增 | 1.135x | standalone (零JSC) |
+| `src/sema/check/services/visited.cp` | `src/sema/check/services/visited.rs` | 1.5.0-B59 | 新增 | 1.173x | standalone (零JSC) |
+| `src/sema/bind/runtime/storage.cp` | `src/sema/bind/runtime/storage.rs` | 1.5.0-B59 | 新增 | 1.300x | standalone (零JSC) |
+| `src/sema/program/code_order.cp` | `src/sema/program/code_order.rs` | 1.5.0-B59 | 新增 | 1.151x | standalone (零JSC) |
+| `src/sema/file_analysis.cp` | `src/sema/file_analysis.rs` | 1.5.0-B59 | 新增 | 1.133x | standalone (零JSC) |
+| `src/sema/fold/children.cp` | `src/sema/fold/children.rs` | 1.5.0-B59 | 新增 | 0.982x | standalone (零JSC) |

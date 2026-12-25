@@ -2530,6 +2530,8 @@
 - 完成 `import_sites/jsx`、`bind/{static_referent,runtime/duplicate_names}`、`program/{earlier_outputs,trim}`、`hir/expr_flags`、`check/aot/{left_out_bodies,compiled_file}`、`resolve/code/options` 与 `parser/parser/pattern`，10/10 全数控制在 `1.047x ~ 1.193x`，累计达 **570/570** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 58（10 文件，`src/sema/`，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.177x`，累计 580 文件）纪要
 - 完成 `check/aot/early_errors/{patterns,error_classes}`、`standalone/{main,type_writer}`、`parser/parser/js_syntax`、`import_sites/{import_uses,touched_exports}`、`bind/runtime/block_functions` 与 `fold/{dead_code,data_literals}`，连续第 2 批 10/10 全数落入 `1.145x ~ 1.191x`，累计达 **580/580** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 59（10 文件，`src/sema/`，9/10 落入 `[0.80x, 1.20x]`，整批 `1.123x`，累计 590 文件）纪要
+- 完成 `check/{aot/{early_errors/declarations,dead_code,trust},services/visited}`、`parser/pragmas`、`hir/trimmable`、`bind/runtime/storage`（展开 `define_tables!` 5 表）、`program/code_order`、`file_analysis` 与 `fold/children`，整批 `1.123x`，累计达 **590/590** 文件全绿，逼近 600 文件大关！
 
 
 
