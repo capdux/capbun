@@ -2534,6 +2534,8 @@
 - 完成 `check/{aot/{early_errors/declarations,dead_code,trust},services/visited}`、`parser/pragmas`、`hir/trimmable`、`bind/runtime/storage`（展开 `define_tables!` 5 表）、`program/code_order`、`file_analysis` 与 `fold/children`，整批 `1.123x`，累计达 **590/590** 文件全绿，逼近 600 文件大关！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 60（10 文件，`src/sema/`，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.107x`，突破 **600 文件**大关！）纪要
 - 完成 `program/code_types`、`check/aot/{type_shape/builtin_subtypes,type_identity/description,early_errors/typescript_syntax}`、`check/creation_order`、`file_analysis/analyze`、`resolve/code`、`parser/parser/{ahead,runtime_syntax}` 与 `fold/run_order`，10/10 全数控制在 `1.014x ~ 1.190x`，累计正式突破 **600/600** 文件全绿（1.5.0 新增 `src/sema/` 剩余跌破 100 个）！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 61（10 文件，`src/sema/`，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.086x`，累计 610 文件）纪要
+- 完成 `check/aot/{query_writer/notation,constructor_functions,kept_answers,early_errors/statements}`、`driver/incremental/inputs`、`fold/{define_trie,folder_calls}`、`import_sites` 与 `program/{code_graph,ambient_patterns}`，10/10 全数控制在 `0.943x ~ 1.193x`，累计达 **610/610** 文件全绿！
 
 
 

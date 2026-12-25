@@ -1918,3 +1918,13 @@
 | `src/sema/check/aot/type_identity/description.cp` | `src/sema/check/aot/type_identity/description.rs` | 1.5.0-B60 | 新增 | 1.017x | standalone (零JSC) |
 | `src/sema/check/aot/early_errors/typescript_syntax.cp` | `src/sema/check/aot/early_errors/typescript_syntax.rs` | 1.5.0-B60 | 新增 | 1.189x | standalone (零JSC) |
 | `src/sema/fold/run_order.cp` | `src/sema/fold/run_order.rs` | 1.5.0-B60 | 新增 | 1.156x | standalone (零JSC) |
+| `src/sema/check/aot/query_writer/notation.cp` | `src/sema/check/aot/query_writer/notation.rs` | 1.5.0-B61 | 新增 | 1.153x | standalone (零JSC) |
+| `src/sema/driver/incremental/inputs.cp` | `src/sema/driver/incremental/inputs.rs` | 1.5.0-B61 | 新增 | 1.152x | standalone (零JSC) |
+| `src/sema/fold/define_trie.cp` | `src/sema/fold/define_trie.rs` | 1.5.0-B61 | 新增 | 1.122x | standalone (零JSC) |
+| `src/sema/import_sites.cp` | `src/sema/import_sites.rs` | 1.5.0-B61 | 新增 | 0.973x | standalone (零JSC) |
+| `src/sema/program/code_graph.cp` | `src/sema/program/code_graph.rs` | 1.5.0-B61 | 新增 | 0.943x | standalone (零JSC) |
+| `src/sema/fold/folder_calls.cp` | `src/sema/fold/folder_calls.rs` | 1.5.0-B61 | 新增 | 1.123x | standalone (零JSC) |
+| `src/sema/check/aot/constructor_functions.cp` | `src/sema/check/aot/constructor_functions.rs` | 1.5.0-B61 | 新增 | 1.193x | standalone (零JSC) |
+| `src/sema/check/aot/kept_answers.cp` | `src/sema/check/aot/kept_answers.rs` | 1.5.0-B61 | 新增 | 1.070x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/statements.cp` | `src/sema/check/aot/early_errors/statements.rs` | 1.5.0-B61 | 新增 | 0.989x | standalone (零JSC) |
+| `src/sema/program/ambient_patterns.cp` | `src/sema/program/ambient_patterns.rs` | 1.5.0-B61 | 新增 | 1.155x | standalone (零JSC) |
