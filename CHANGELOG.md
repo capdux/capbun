@@ -3199,6 +3199,10 @@
 - 新增 `src/bundler/{resolve_import,scanned_imports,source_map,source_phase_imports,encoded_file,legal_comments,linker_context/findDuplicateCSSRules,native_test_shims}.{cp,zig}`（8 文件，RS 1,877 → CP 2,067, 1.101x，闭合 `src/bundler/` 全部 17 个非 AOT 新增模块）。
 - 新增 `src/uws_sys/{Router,http1}.{cp,zig}`（2 文件，RS 309 → CP 312, 1.010x）。
 - 10/10 严格落入 `[0.80x, 1.20x]`（`0.860x~1.194x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 22（10 文件，1.154x，`--strict-raii` 全绿，`uws_sys` 新增闭合 + `format/settled` 起步，累计 220 文件）
+- 新增 `src/uws_sys/{hpack,quic/Driver,iocp,SocketOwner}.{cp,zig}`（4 文件，RS 1,221 → CP 1,407, 1.152x，闭合 `src/uws_sys/` 6/6 新增）。
+- 新增 `src/format/{conformance/settled,js/settled/{tree,parser/{tailwind,jsx},emit/{module,expression}}}.{cp,zig}`（6 文件 `standalone`，RS 1,198 → CP 1,385, 1.156x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

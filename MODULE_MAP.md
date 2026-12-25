@@ -1528,3 +1528,13 @@
 | `src/bundler/native_test_shims.cp` | `src/bundler/native_test_shims.rs` | 1.5.0-B21 | 新增 | 0.860x | bun-only (紧耦合JSC/Bun) |
 | `src/uws_sys/Router.cp` | `src/uws_sys/Router.rs` | 1.5.0-B21 | 新增 | 0.960x | decouple (去Bun桥接后可进生态) |
 | `src/uws_sys/http1.cp` | `src/uws_sys/http1.rs` | 1.5.0-B21 | 新增 | 1.043x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/hpack.cp` | `src/uws_sys/hpack.rs` | 1.5.0-B22 | 新增 | 1.135x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/quic/Driver.cp` | `src/uws_sys/quic/Driver.rs` | 1.5.0-B22 | 新增 | 1.064x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/iocp.cp` | `src/uws_sys/iocp.rs` | 1.5.0-B22 | 新增 | 1.175x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/SocketOwner.cp` | `src/uws_sys/SocketOwner.rs` | 1.5.0-B22 | 新增 | 1.181x | decouple (去Bun桥接后可进生态) |
+| `src/format/conformance/settled.cp` | `src/format/conformance/settled.rs` | 1.5.0-B22 | 新增 | 1.047x | standalone (零JSC) |
+| `src/format/js/settled/tree.cp` | `src/format/js/settled/tree.rs` | 1.5.0-B22 | 新增 | 1.043x | standalone (零JSC) |
+| `src/format/js/settled/parser/tailwind.cp` | `src/format/js/settled/parser/tailwind.rs` | 1.5.0-B22 | 新增 | 1.198x | standalone (零JSC) |
+| `src/format/js/settled/parser/jsx.cp` | `src/format/js/settled/parser/jsx.rs` | 1.5.0-B22 | 新增 | 1.183x | standalone (零JSC) |
+| `src/format/js/settled/emit/module.cp` | `src/format/js/settled/emit/module.rs` | 1.5.0-B22 | 新增 | 1.415x | standalone (零JSC) |
+| `src/format/js/settled/emit/expression.cp` | `src/format/js/settled/emit/expression.rs` | 1.5.0-B22 | 新增 | 1.199x | standalone (零JSC) |

@@ -2449,6 +2449,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 21（10 文件，`bundler` 17/17 非 AOT 新增闭合 + `uws_sys`，累计 210 文件）纪要
 - **`src/bundler/` 余下 8 模块**：全部复用 `input_source_map.cp` 共享 RAII 容器，零 `raw_alloc` 完成 `resolve_import`、`scanned_imports`、`source_map`（VLQ/Base64/SWAR 8B 转义/DebugID）、`source_phase_imports`（`__importSource`/Wasm copy 链接）、`encoded_file`（WHATWG MIME 探测/DataURL）、`legal_comments`（Wyhash 去重）、`findDuplicateCSSRules` 与 `native_test_shims`。
 - **`src/uws_sys/{Router,http1}`**：完成作用域路由注册 vtable 与直连 `src/http1/request/mod.cp` 的 C-ABI `Bun__RequestParser__*`/`Bun__Http1Request__*` 桥接。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 22（10 文件，`uws_sys` 6/6 新增闭合 + `format/settled` 起步，累计 220 文件）纪要
+- **`src/uws_sys/` 全部 6 新增闭合**：`hpack.cp` 直连 `src/hpack/mod.cp`、`quic/Driver.cp` 以 `OwnedDriver` 托管 `us_quic_driver_free`、`iocp.cp` 16B 对齐 `@c Poll` + AFD 掩码 + 23 个 C ABI、`SocketOwner.cp` 以 `OwnerRefPtr<O>`/`SocketOwnerRef(O, SSL)` 先 `detach()` 再释放引用。
+- **`src/format/js/settled/` 首批 6 模块（`standalone`）**：`tree.cp` 沉淀共享 RAII `OwnedList<T>`/`ByteBuf` 与 135 项 `K`、`Flag`、`Tree`，供 `parser/{tailwind,jsx}`、`emit/{module,expression}` 与后续 `settled` 模块复用。
 
 
 
