@@ -1,4 +1,4 @@
-// Source: bun-v1.5.0 src/ptr/parent_ref.rs
+// Source: bun-v1.5.0 src/ptr/parent_ref.rs | Eco: standalone
 //! `ParentRef<T>` / `ParentRefMut<T>` — non-owning back-pointer from a
 //! child/task to its **mortal** owner.
 //!
@@ -28,6 +28,12 @@
 ///   pointer are forbidden; use `ParentRefMut<T>` for write access.
 pub struct ParentRef<T> {
     ptr: *const T!,
+
+    /// Construct from a shared borrow of the parent (mirrors `ParentRef::new`).
+    /// Provenance is `SharedReadOnly`.
+    static fn new(parent: *const T!): ParentRef<T> {
+        return ParentRef<T>{ ptr: parent };
+    }
 
     /// Construct from a shared borrow of the parent.
     /// Provenance is `SharedReadOnly`.

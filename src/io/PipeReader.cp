@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/io/PipeReader.rs | Eco: decouple
 import bun from "bun";
 import std from "std";
 
@@ -127,6 +128,40 @@ struct BufferedReaderVTable {
     }
 }
 
+/// Per-turn read budget for POSIX sockets so a flooding child cannot starve the event loop (bun-v1.5.0 #50003).
+pub struct TurnBudget {
+    const MAX_READS: u32 = 32;
+    const MAX_TIME_NS: u64 = 2 * std.time.ns_per_ms;
+    const QUEUED_BY_LONG_WRITES: usize = 64 * 1024;
+
+    turn: u64 = 0,
+    reads: u32 = 0,
+    spent_ns: u64 = 0,
+    owed: usize? = null,
+    chases_writer: bool = false,
+
+    fn renew(*_) {
+        _.reads = 0;
+        _.spent_ns = 0;
+        _.owed = null;
+    }
+
+    fn isSpent(): bool {
+        return _.chases_writer || _.reads >= MAX_READS || _.spent_ns >= MAX_TIME_NS;
+    }
+
+    fn noteRead(*_, bytes_read: usize, elapsed_ns: u64, buf_len: usize) {
+        _.reads += 1;
+        _.spent_ns +|= elapsed_ns;
+        if (bytes_read == buf_len && elapsed_ns >= MAX_TIME_NS) {
+            _.chases_writer = true;
+        }
+        if (owed := _.owed) {
+            _.owed = owed -| bytes_read;
+        }
+    }
+}
+
 @packed(u16) struct PosixBufferedReaderFlags {
     is_done: bool = false,
     pollable: bool = false,
@@ -141,7 +176,8 @@ struct BufferedReaderVTable {
     read_failed: bool = false,
     rwf_unsupported: bool = false,
     is_unrefed: bool = false,
-    _: u3 = 0,
+    pulled: bool = false,
+    _: u2 = 0,
 }
 
 struct PosixBufferedReader {
@@ -154,6 +190,16 @@ struct PosixBufferedReader {
     flags: PosixBufferedReaderFlags = {},
     count: usize = 0,
     maxbuf: (*MaxBuf)? = null,
+    budget: TurnBudget = TurnBudget{},
+    first_slab_size: u32 = 0,
+
+    fn setPulled(*_, value: bool) {
+        _.flags.pulled = value;
+    }
+
+    fn setInitialBufferSize(*_, size: u32) {
+        _.first_slab_size = size;
+    }
 
     static fn init(comptime Type: type): PosixBufferedReader {
         return PosixBufferedReader{
@@ -702,6 +748,9 @@ struct PosixBufferedReader {
     fn readWithFn(*_, fd: bun.FD, size_hint: isize, received_hup: bool, comptime file_type: FileType, comptime sys_fn: fn (bun.FD, []u8, usize) bun.sys.Maybe(usize)) {
         * = size_hint;
         const streaming = _.vtable.isStreamingEnabled();
+        if (comptime file_type == .socket) {
+            if (!_.flags.pulled) _.budget.renew();
+        }
 
         if (streaming) {
             const stack_buffer = _.vtable.eventLoop().pipeReadBuffer();
@@ -709,7 +758,22 @@ struct PosixBufferedReader {
                 const stack_buffer_cutoff = stack_buffer.len / 2;
                 let stack_buffer_head = stack_buffer;
                 while (stack_buffer_head.len > 16 * 1024 && !_.isDone() && _.handle != .closed) {
+                    if (comptime file_type == .socket) {
+                        if (!received_hup && _.budget.isSpent()) {
+                            if (stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len].len > 0) {
+                                if (!_.vtable.onReadChunk(stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len], .progress)) {
+                                    _.stopAtBackstop();
+                                    return;
+                                }
+                            }
+                            _.registerPoll();
+                            return;
+                        }
+                    }
                     let buf = stack_buffer_head;
+                    if (_._offset == 0 && _.first_slab_size > 0 && _.first_slab_size < buf.len) {
+                        buf = buf[0.._.first_slab_size];
+                    }
                     const already_read = stack_buffer.len - stack_buffer_head.len;
                     let hit_max_read = false;
                     if (max_read := _.vtable.maxReadSize()) {
@@ -729,12 +793,17 @@ struct PosixBufferedReader {
                         }
                     }
 
+                    const read_start_ns: i128 = if (comptime file_type == .socket) std.time.nanoTimestamp() else 0;
                     switch (sys_fn(
                         fd,
                         buf,
                         _._offset,
                     )) {
                         .result bytes_read => {
+                            if (comptime file_type == .socket) {
+                                const elapsed: u64 = @intCast(@max(0, std.time.nanoTimestamp() - read_start_ns));
+                                _.budget.noteRead(bytes_read, elapsed, buf.len);
+                            }
                             _._offset += bytes_read;
                             const maxbuf_exceeded = _.checkMaxBuf(bytes_read);
                             const read_full_limit = hit_max_read && bytes_read == buf.len;
@@ -1288,7 +1357,7 @@ pub struct WindowsBufferedReader {
         if (parent_ptr == null) {
             if (file.state != .closing) {
                 // detachBorrowedFd path: no close scheduled, so reclaim here.
-                bun.default_allocator.destroy(file);
+                unsafe { bun.default_allocator.destroy(file); }
             }
             return;
         }
@@ -1395,7 +1464,7 @@ pub struct WindowsBufferedReader {
                     if (_.flags.close_handle) {
                         file.detach();
                     } else if (!file.detachBorrowedFd()) {
-                        bun.default_allocator.destroy(file);
+                        unsafe { bun.default_allocator.destroy(file); }
                     }
                 },
                 .pipe pipe => {
@@ -1441,7 +1510,7 @@ pub struct WindowsBufferedReader {
 
     static fn onTTYClose(handle: *uv.uv_tty_t) callconv(.c) {
         const ptr = bun.cast(*uv.uv_tty_t, handle.data);
-        bun.default_allocator.destroy(ptr);
+        unsafe { bun.default_allocator.destroy(ptr); }
     }
 
     fn onRead(*_, amount: bun.sys.Maybe(usize), slice: []u8, hasMore: ReadState) {

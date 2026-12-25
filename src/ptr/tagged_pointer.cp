@@ -1,16 +1,22 @@
-import std from "std";
+// Source: bun-v1.5.0 src/ptr/tagged_pointer.rs | Eco: standalone
 import bun from "bun";
 
 const AddressableSize = u49;
 type OptAnyPtr = *!?;
 type AnyPtr = *!;
 
+/// Logically a u15 tag stored in bits 49..64 (bun-v1.5.0 `TagType`).
+pub type TagType = u15;
+
 pub @packed(u64) struct TaggedPointer {
     _ptr: AddressableSize;
     data: Tag;
 
-    pub const Tag = u15;
-    pub const Null: TaggedPointer = TaggedPointer{ _ptr: 0, data: 0 };
+    const Tag = u15;
+    const ADDR_BITS: u32 = 49;
+    const ADDR_MASK: u64 = 0x0001_FFFF_FFFF_FFFF;
+    const TAG_MASK: u16 = 0x7FFF;
+    const Null: TaggedPointer = TaggedPointer{ _ptr: 0, data: 0 };
 
     static inline fn init(ptr: auto, data: Tag): TaggedPointer {
         const Ptr = @TypeOf(ptr);
@@ -18,8 +24,10 @@ pub @packed(u64) struct TaggedPointer {
             return TaggedPointer{ _ptr: 0, data: data };
         }
 
-        if (@typeInfo(Ptr) != .pointer && Ptr != OptAnyPtr) {
-            @compileError(std.fmt.comptimePrint("{s} must be a ptr, received: {s}", [@typeName(Ptr), @tagName(@typeInfo(Ptr))]));
+        const ptr_info = @typeInfo(Ptr);
+        if (ptr_info != .pointer && Ptr != OptAnyPtr) {
+            const info_tag = @tagName(ptr_info);
+            @compileError(std.fmt.comptimePrint("{s} must be a ptr, received: {s}", [@typeName(Ptr), info_tag]));
         }
 
         unsafe {
@@ -29,6 +37,14 @@ pub @packed(u64) struct TaggedPointer {
                 data: data,
             };
         }
+    }
+
+    inline fn ptrBits(): AddressableSize {
+        return _._ptr;
+    }
+
+    inline fn tagData(): Tag {
+        return _.data;
     }
 
     inline fn get(comptime Type: type): *Type! {
@@ -54,6 +70,9 @@ pub @packed(u64) struct TaggedPointer {
         }
     }
 }
+
+/// Alias matching bun-v1.5.0 `TaggedPtr`.
+pub const TaggedPtr = TaggedPointer;
 
 struct TypeMapT {
     value: TaggedPointer.Tag;
@@ -108,19 +127,19 @@ pub fn TagTypeEnumWithTypeMap(comptime Types: auto): TagTypeEnumResult(Types) {
 
 pub fn TaggedPointerUnion(comptime Types: auto): type {
     const result = TagTypeEnumWithTypeMap(Types);
-    const TagType: type = result.tag_type;
+    const TagType_: type = result.tag_type;
 
     return struct {
-        pub const Tag = TagType;
-        pub const TagInt = TaggedPointer.Tag;
-        pub const type_map: TypeMap(Types) = result.ty_map;
+        const Tag = TagType_;
+        const TagInt = TaggedPointer.Tag;
+        const type_map: TypeMap(Types) = result.ty_map;
         repr: TaggedPointer;
 
         static fn initNull(): @This() {
             return { repr: { _ptr: 0, data: 0 } };
         }
 
-        pub const Null: @This() = initNull();
+        const Null: @This() = initNull();
 
         fn clear(*_) {
             _.* = Null;
@@ -158,8 +177,8 @@ pub fn TaggedPointerUnion(comptime Types: auto): type {
             return if (_.is(Type)) _.as(Type) else null;
         }
 
-        inline fn tag(): TagType {
-            return @as(TagType, @enumFromInt(_.repr.data));
+        inline fn tag(): TagType_ {
+            return @as(TagType_, @enumFromInt(_.repr.data));
         }
 
         static fn case(comptime Type: type): Tag {
@@ -182,7 +201,8 @@ pub fn TaggedPointerUnion(comptime Types: auto): type {
 
         inline fn is(comptime Type: type): bool {
             comptime assert_type(Type);
-            return _.repr.data == comptime @intFromEnum(@field(Tag, @typeName(Type)));
+            const expected_tag = comptime @intFromEnum(@field(Tag, @typeName(Type)));
+            return _.repr.data == expected_tag;
         }
 
         fn set(*_, _ptr: auto) {
@@ -241,7 +261,7 @@ pub fn TaggedPointerUnion(comptime Types: auto): type {
                     const func = &@field(entry.ty, fn_name);
                     let args: std.meta.ArgsTuple(@TypeOf(@field(entry.ty, fn_name))) = undefined;
                     @field(args, "0") = pointer;
-                    comptime let i: usize = 1;
+                    let i: usize = 1;
                     inline for (a of args_without_this) {
                         @field(args, std.fmt.comptimePrint("{}", [i])) = a;
                         i += 1;

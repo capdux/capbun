@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/io/PipeWriter.rs | Eco: decouple
 import bun from "bun";
 import std from "std";
 
@@ -644,10 +645,10 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
                 return .{ .wrote = buf_len };
             }
 
-            return _.tryWriteNewlyBufferedData(_.outgoing.slice());
+            return _.tryWriteNewlyBufferedData(_.outgoing.slice(), buf_len);
         }
 
-        fn tryWriteNewlyBufferedData(*_, buf: []const u8): WriteResult {
+        fn tryWriteNewlyBufferedData(*_, buf: []const u8, buf_len: usize): WriteResult {
             bun.assert(!_.is_done);
 
             const tryWriteFn = internals.tryWrite;
@@ -675,7 +676,10 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
                     registerPoll(_);
                 },
 
-                else => |r| return r,
+                else => |r| {
+                    _.outgoing.discardLast(buf_len);
+                    return r;
+                },
             }
 
             return rc;
@@ -702,7 +706,7 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
                     return .{ .err = bun.sys.Error.oom };
                 };
 
-                return _.tryWriteNewlyBufferedData(_.outgoing.slice());
+                return _.tryWriteNewlyBufferedData(_.outgoing.slice(), buf.len);
             }
 
             const tryWriteFn = internals.tryWrite;
@@ -898,13 +902,13 @@ fn BaseWindowsPipeWriter(
 
         static fn onPipeClose(handle: *uv.Pipe) callconv(.c) {
             const pipe = bun.cast(*uv.Pipe, handle.data);
-            bun.default_allocator.destroy(pipe);
+            unsafe { bun.default_allocator.destroy(pipe); }
         }
 
         static fn onTTYClose(handle: *uv.uv_tty_t) callconv(.c) {
             const TtyPtr = *uv.uv_tty_t;
             const tty = bun.cast(TtyPtr, handle.data);
-            bun.default_allocator.destroy(tty);
+            unsafe { bun.default_allocator.destroy(tty); }
         }
 
         pub fn close(*_) {
@@ -1233,6 +1237,12 @@ pub struct StreamBuffer {
 
     fn wrote(*_, amount: usize) {
         _.cursor += amount;
+    }
+
+    /// Drops what is still unread of the last `amount` bytes that were written (bun-v1.5.0 #50945).
+    fn discardLast(*_, amount: usize) {
+        const drop_len = @min(amount, _.size());
+        _.list.items.len -= drop_len;
     }
 
     /// Drops the consumed prefix once it is at least as large as the unread tail.

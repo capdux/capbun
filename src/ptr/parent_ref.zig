@@ -8,6 +8,10 @@ pub fn ParentRef(comptime T: type) type {
     return struct {
         ptr: *const T,
 
+pub fn new(parent: *const T) ParentRef(T) {
+                return @This(){ .ptr = parent };
+        }
+
 pub fn init(parent: *const T) ParentRef(T) {
                 return @This(){ .ptr = parent };
         }

@@ -2109,3 +2109,13 @@
 | `src/io/pipes.cp` | `src/io/pipes.rs` | 1.5.0-B79 | 修改 | 1.081x | standalone (零JSC) |
 | `src/errno/windows_errno.cp` | `src/errno/windows_errno.rs` | 1.5.0-B79 | 修改 | 2.317x | standalone (零JSC) |
 | `src/dotenv/env_loader.cp` | `src/dotenv/env_loader.rs` | 1.5.0-B79 | 修改 | 1.043x | standalone (零JSC) |
+| `src/io/PipeReader.cp` | `src/io/PipeReader.rs` | 1.5.0-B80 | 修改 | 1.202x | decouple (去Bun桥接后可进生态) |
+| `src/io/PipeWriter.cp` | `src/io/PipeWriter.rs` | 1.5.0-B80 | 修改 | 1.008x | decouple (去Bun桥接后可进生态) |
+| `src/glob/GlobWalker.cp` | `src/glob/GlobWalker.rs` | 1.5.0-B80 | 修改 | 0.919x | standalone (零JSC) |
+| `src/glob/matcher.cp` | `src/glob/matcher.rs` | 1.5.0-B80 | 修改 | 0.093x | standalone (零JSC) |
+| `src/paths/EnvPath.cp` | `src/paths/EnvPath.rs` | 1.5.0-B80 | 修改 | 4.022x | standalone (零JSC) |
+| `src/paths/Path.cp` | `src/paths/Path.rs` | 1.5.0-B80 | 修改 | 2.369x | standalone (零JSC) |
+| `src/paths/path_buffer_pool.cp` | `src/paths/path_buffer_pool.rs` | 1.5.0-B80 | 修改 | 0.444x | standalone (零JSC) |
+| `src/ptr/parent_ref.cp` | `src/ptr/parent_ref.rs` | 1.5.0-B80 | 修改 | 1.067x | standalone (零JSC) |
+| `src/ptr/ref_count.cp` | `src/ptr/ref_count.rs` | 1.5.0-B80 | 修改 | 0.627x | standalone (零JSC) |
+| `src/ptr/tagged_pointer.cp` | `src/ptr/tagged_pointer.rs` | 1.5.0-B80 | 修改 | 1.833x | standalone (零JSC) |

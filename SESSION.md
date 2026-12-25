@@ -2050,7 +2050,10 @@
   - 子智能体并行同步 `src/bun_core/tty.cp`、`src/collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}.cp` 与 `src/errno/{darwin_errno,freebsd_errno}.cp` 共 10 个纯零 JSC `standalone` 修改文件，完整吸收 `RawModeGuard`/`HiveSlot`/`HiveRef`/`PoolGuard`/`sortByColumn`/`appendWith`/`fromBytes` padding 清零等 1.5.0 语义。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,514 RS -> 5,009 CP (0.908x)`；累计 **781/781 文件**全绿（已推送 `c6e48a96c03`）！
 - **[2026-12-26 03:20] Phase 2 Batch 79（10 个 Layer 0-1 修改文件 `M`，**100% 闭合 `src/http_types/`、`src/errno/` 与 `src/dotenv/` 全部修改文件**，累计 791 文件）里程碑完成与提交**：
-  - 子智能体并行同步 `src/http_types/{ETag,Method,MimeType,URLPath}.cp`、`src/io/{MaxBuf,heap,openForWriting,pipes}.cp`、`src/errno/windows_errno.cp` 与 `src/dotenv/env_loader.cp` 共 10 个纯零 JSC `standalone` 修改文件，根除历史 `raw_alloc`/`ArrayListUnmanaged` 违例；独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,609 RS -> 6,239 CP (1.112x)`；累计 **791/791 文件**全绿（Phase 2 已推进 30/683）！
+  - 子智能体并行同步 `src/http_types/{ETag,Method,MimeType,URLPath}.cp`、`src/io/{MaxBuf,heap,openForWriting,pipes}.cp`、`src/errno/windows_errno.cp` 与 `src/dotenv/env_loader.cp` 共 10 个纯零 JSC `standalone` 修改文件，根除历史 `raw_alloc`/`ArrayListUnmanaged` 违例；独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,609 RS -> 6,239 CP (1.112x)`；累计 **791/791 文件**全绿（已推送 `f384c3de014`）！
+- **[2026-12-26 03:25] Phase 2 Batch 80（10 个 Layer 0-1 修改文件 `M`，**100% 闭合 `src/io/`、`src/glob/` 与 `src/paths/` 全部修改文件**，累计 **801 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/io/{PipeReader,PipeWriter}.cp`、`src/glob/{GlobWalker,matcher}.cp`、`src/paths/{EnvPath,Path,path_buffer_pool}.cp` 与 `src/ptr/{parent_ref,ref_count,tagged_pointer}.cp` 共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `TurnBudget`/`discardLast`/`Globstar.stops_at_symlinks`/`PathStyle`/`GenericResetScope`/`PoolGuard`/`CellRefCount`/`Attached` 并根除全部历史 `raw_alloc`/`zig_unmanaged` 违例。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `12,616 RS -> 8,139 CP (0.645x)`；累计突破 **801/801 文件**全绿（Phase 2 已推进 40/683）！
 
 
 

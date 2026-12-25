@@ -1,4 +1,10 @@
+// Source: bun-v1.5.0 src/paths/Path.rs | Eco: standalone
 import bun from "bun";
+import * as path_backend from "./path_backend.cp";
+import * as path_ops from "./path_ops.cp";
+import * as path_style from "./path_style.cp";
+import * as path_unit from "./path_unit.cp";
+import * as portable from "./portable.cp";
 
 const Environment = bun.Environment;
 const FD = bun.FD;
@@ -953,3 +959,333 @@ pub fn Path(comptime opts: Options): type {
         }
     };
 }
+
+// ──────────────────────────────────────────────────────────────────────────
+// bun-v1.5.0 GenericPath / HeapPath / StackPath / OSPath / GenericResetScope
+// ──────────────────────────────────────────────────────────────────────────
+
+fn pathChecksum(comptime U: type, units: []const U): u32 {
+    let sum: u32 = 0;
+    for (unit of units) {
+        sum = sum *% 31 +% @as(u32, unit);
+    }
+    return sum;
+}
+
+/// RAII scope guard returned by `GenericPath.save()` / `pushScoped()` (bun-v1.5.0 `ResetScope`).
+/// Deterministically truncates the path back to `saved_len` in `~init()`.
+pub fn GenericResetScope(comptime PathType: type, comptime U: type): type {
+    return struct {
+        path: *PathType,
+        saved_len: usize,
+        checksum: u32,
+
+        fn restore(*_) {
+            _.path.truncate(_.saved_len);
+            if (bun.Environment.isDebug) {
+                bun.debugAssert(pathChecksum(U, _.path.asSlice()) == _.checksum);
+            }
+        }
+
+        ~init() {
+            _.restore();
+        }
+    };
+}
+
+/// Owned, always NUL-terminated path buffer parameterized by storage backend and platform style
+/// (bun-v1.5.0 `GenericPath<B, S>`).
+pub fn GenericPath(comptime BackendType: type, comptime WIN32: bool, comptime U: type): type {
+    const Unit = path_unit.PathUnit(U);
+    const Style = path_style.Style(WIN32);
+    const Edit = path_ops.EditBuf(U, WIN32);
+    const HeapSelf = path_backend.HeapBackend(U);
+
+    return struct {
+        const Self = @This();
+        const ResetScope = GenericResetScope(Self, U);
+
+        backend: BackendType,
+        len: usize,
+
+        static fn init(): Self {
+            return .{ .backend = BackendType.init(), .len = 0 };
+        }
+
+        static fn new(): Self {
+            return Self.init();
+        }
+
+        ~init() {
+            _.len = 0;
+        }
+
+        fn asSlice(): []const U {
+            return unsafe { _.backend.asPtr()[0.._.len] };
+        }
+
+        fn asSliceZ(): [:0]const U {
+            return unsafe { _.backend.asPtr()[0.._.len :0] };
+        }
+
+        fn asMutSlice(*_): []U {
+            return _.backend.asUninitSliceMut()[0.._.len];
+        }
+
+        fn dirname(): ([]const U)? {
+            return Style.dirname(U, _.asSlice());
+        }
+
+        fn basename(): []const U {
+            return Style.basename(U, _.asSlice());
+        }
+
+        fn checkLen(): bool {
+            return _.len < Unit.PATH_MAX;
+        }
+
+        fn truncate(*_, new_len: usize) {
+            if (new_len < _.len) {
+                _.backend.asUninitSliceMut()[new_len] = 0;
+                _.len = new_len;
+            }
+        }
+
+        fn clear(*_) {
+            _.truncate(0);
+        }
+
+        fn ensureCapacity(*_, max_len: usize): void ! path_backend.PathBackendError {
+            if (max_len >= _.backend.asUninitSliceMut().len) {
+                if (comptime BackendType == HeapSelf) {
+                    _.backend.grow(_.len, max_len + 1);
+                } else {
+                    _.backend.grow(_.len, max_len + 1)?;
+                }
+            }
+        }
+
+        fn set(*_, comptime C: type, text: []const C): void ! path_backend.PathBackendError {
+            const max_len = Unit.maxLenFor(C, text);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.truncate(0);
+            buf.extendFromSlice(C, text);
+            _.len = buf.nulTerminate();
+        }
+
+        fn extendFromSlice(*_, comptime C: type, text: []const C): void ! path_backend.PathBackendError {
+            const max_len = _.len + Unit.maxLenFor(C, text);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.extendFromSlice(C, text);
+            _.len = buf.nulTerminate();
+        }
+
+        fn prepend(*_, text: []const U): void ! path_backend.PathBackendError {
+            _.ensureCapacity(_.len + text.len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.splice(path_style.SliceRange{ start: 0, end: 0 }, text);
+            _.len = buf.nulTerminate();
+        }
+
+        fn push(*_, comptime C: type, part_in: []const C): void ! path_backend.PathBackendError {
+            const part = path_ops.TrimmedPart(C).init(WIN32, U, _.asSlice(), part_in);
+            const max_len = _.len + part.maxLen(U);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.push(C, part);
+            _.len = buf.nulTerminate();
+        }
+
+        fn pushInside(*_, comptime C: type, part: []const C): void ! path_backend.PathBackendError {
+            const single: [1][]const C = [part];
+            const max_len = _.len + path_ops.maxJoinedLen(U, C, single[0..1]);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.pushInside(C, part);
+            _.len = buf.nulTerminate();
+        }
+
+        fn save(*_): ResetScope {
+            return .{
+                .path = _,
+                .saved_len = _.len,
+                .checksum = if (bun.Environment.isDebug) pathChecksum(U, _.asSlice()) else 0,
+            };
+        }
+
+        fn pushScoped(*_, comptime C: type, part: []const C): ResetScope ! path_backend.PathBackendError {
+            let scope = _.save();
+            scope.path.push(C, part)?;
+            return scope;
+        }
+
+        fn setBasename(*_, comptime C: type, name: []const C): void ! path_backend.PathBackendError {
+            const last = path_style.lastComponent(WIN32, U, _.asSlice()).last;
+            if (last.isEmpty()) {
+                return _.push(C, name);
+            }
+            const max_len = last.start + Unit.maxLenFor(C, name);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.truncate(last.start);
+            buf.extendFromSlice(C, name);
+            _.len = buf.nulTerminate();
+        }
+
+        fn setExtension(*_, comptime C: type, extension: []const C): void ! path_backend.PathBackendError {
+            const last = path_style.lastComponent(WIN32, U, _.asSlice()).last;
+            const name = _.asSlice()[last.start..last.end];
+            if (std.mem.startsWith(U, Unit.DOT_DOT, name)) return;
+            const start = last.start + path_style.stemLen(U, name);
+            const max_len = start + Unit.maxLenFor(C, extension);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.truncate(start);
+            buf.extendFromSlice(C, extension);
+            _.len = buf.nulTerminate();
+        }
+
+        fn pushTrailingSep(*_): void ! path_backend.PathBackendError {
+            if (_.len == 0 || Style.hasTrailingSep(U, _.asSlice())) return;
+            _.ensureCapacity(_.len + 1)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.pushTrailingSep();
+            _.len = buf.nulTerminate();
+        }
+
+        fn copyTrailingSepFrom(*_, comptime C: type, original: []const C): void ! path_backend.PathBackendError {
+            if (!Style.hasTrailingSep(C, original)) return;
+            return _.pushTrailingSep();
+        }
+
+        fn joinInPlace(*_, comptime C: type, parts: []const []const C): void ! path_backend.PathBackendError {
+            const max_len = _.len + path_ops.maxJoinedLen(U, C, parts);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.join(C, parts);
+            _.len = buf.nulTerminate();
+        }
+
+        fn resolveInPlace(*_, comptime C: type, parts_in: []const []const C): void ! path_backend.PathBackendError {
+            let kept_len: usize = _.len;
+            let parts = parts_in;
+            if (idx := path_ops.lastAbsolutePosixPart(WIN32, C, parts_in)) {
+                kept_len = 0;
+                parts = parts_in[idx..];
+            }
+            const max_len = kept_len + path_ops.maxJoinedLen(U, C, parts);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.truncate(kept_len);
+            buf.resolve(C, parts);
+            _.len = buf.nulTerminate();
+        }
+
+        fn relativeInPlace(*_, from_path: []const U, to_path: []const U): void ! path_backend.PathBackendError {
+            const opt_from = path_ops.Resolved(U).tryBorrow(WIN32, from_path);
+            const opt_to = path_ops.Resolved(U).tryBorrow(WIN32, to_path);
+            if (f_res := opt_from) {
+                if (t_res := opt_to) {
+                    const rel = path_ops.Relative(U).init(WIN32, f_res, t_res);
+                    _.ensureCapacity(rel.maxLen(WIN32))?;
+                    let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+                    buf.writeRelative(rel);
+                    _.len = buf.nulTerminate();
+                    return;
+                }
+            }
+            const pair = path_ops.Unresolved(U).pair(WIN32, from_path, to_path);
+            const max_len = path_ops.maxRelativeLen(U, pair[0], pair[1]);
+            _.ensureCapacity(max_len)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.resolveAndWriteRelative(pair[0], pair[1]);
+            _.len = buf.nulTerminate();
+        }
+
+        fn makeLongPath(*_): void ! path_backend.PathBackendError {
+            if (!WIN32 || _.len == 0) return;
+            _.ensureCapacity(_.len + path_ops.NAMESPACE_OVERHEAD)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.addNamespacePrefix(path_ops.LONG_PATH_PREFIX);
+            _.len = buf.nulTerminate();
+        }
+
+        fn makeNtPath(*_): void ! path_backend.PathBackendError {
+            if (!WIN32 || _.len == 0) return;
+            _.ensureCapacity(_.len + path_ops.NAMESPACE_OVERHEAD)?;
+            let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+            buf.addNamespacePrefix(path_ops.NT_PATH_PREFIX);
+            _.len = buf.nulTerminate();
+        }
+
+        fn stripNtPrefix(*_) {
+            if (WIN32 && _.len > 0) {
+                let buf = Edit.init(_.backend.asUninitSliceMut(), _.len);
+                buf.stripNtPrefix();
+                _.len = buf.nulTerminate();
+            }
+        }
+
+        fn intoPortable(*_) {
+            if (comptime U == u8 && bun.Environment.isWindows) {
+                portable.toPortableInPlace(_.asMutSlice());
+            }
+        }
+
+        static fn from(comptime C: type, path: []const C): Self ! path_backend.PathBackendError {
+            let p = Self.init();
+            p.set(C, path)?;
+            return p;
+        }
+
+        static fn join(comptime C: type, parts: []const []const C): Self ! path_backend.PathBackendError {
+            let p = Self.init();
+            p.joinInPlace(C, parts)?;
+            return p;
+        }
+
+        static fn resolve(comptime C: type, parts: []const []const C): Self ! path_backend.PathBackendError {
+            let p = Self.init();
+            p.resolveInPlace(C, parts)?;
+            return p;
+        }
+
+        static fn relative(from_path: []const U, to_path: []const U): Self ! path_backend.PathBackendError {
+            let p = Self.init();
+            p.relativeInPlace(from_path, to_path)?;
+            return p;
+        }
+
+        /// Like `resolve`, but keeps `..` on POSIX (which follows symlinks before ascending),
+        /// matching bun-v1.5.0 `Path::resolve_as_os`.
+        static fn resolveAsOs(base: []const u8, path: []const u8): Self ! path_backend.PathBackendError {
+            const pair: [2][]const u8 = [base, path];
+            if (bun.Environment.isWindows || !portable.hasDotDot(path)) {
+                return Self.resolve(u8, pair[0..2]);
+            }
+            if (path.len > 0 && path[0] == '/') {
+                return Self.from(u8, path);
+            }
+            let p = Self.init();
+            p.push(u8, base)?;
+            p.push(u8, path)?;
+            return p;
+        }
+    };
+}
+
+/// Default heap-backed path buffer matching bun-v1.5.0 `Path` (aliased as `HeapPath` to preserve legacy `Path(opts)`).
+pub const HeapPath = GenericPath(path_backend.HeapBackend(u8), bun.Environment.isWindows, u8);
+
+/// Fixed-capacity inline stack path buffer matching bun-v1.5.0 `StackPath<N>`.
+pub fn StackPath(comptime N: usize): type {
+    return GenericPath(path_backend.StackBackend(N, u8), bun.Environment.isWindows, u8);
+}
+
+/// Platform-native syscall encoding path buffer matching bun-v1.5.0 `OSPath`.
+pub const OSPath = if (bun.Environment.isWindows)
+    GenericPath(path_backend.HeapBackend(u16), true, u16)
+else
+    GenericPath(path_backend.HeapBackend(u8), false, u8);

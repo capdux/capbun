@@ -2572,6 +2572,8 @@
 - 完成 `bun_core/tty`（`RawModeGuard` `~init()`）、`collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}`（`HiveSlot`/`HiveRef`/`PoolGuard`/`sortByColumn`/`appendWith`/`fromBytes` padding 清零并清除所有历史 `raw_alloc`）与 `errno/{darwin_errno,freebsd_errno}`，累计 **781/781** 全绿！
 ## [2026-12-26] Phase 2 Batch 79（10 个 Layer 0-1 修改文件 `M`，**闭合 `http_types`/`errno`/`dotenv` 全部项**，累计 791 文件）纪要
 - 完成 `http_types/{ETag,Method,MimeType,URLPath}`（全套 RFC/WHATWG 映射与 `MimeType` 去 `raw_alloc`）、`io/{MaxBuf,heap,openForWriting,pipes}`、`errno/windows_errno`（Win32 错误码表补齐）与 `dotenv/env_loader`（去除历史 `ArrayListUnmanaged`），10/10 全绿，累计 **791/791**（Phase 2 30/683）！
+## [2026-12-26] Phase 2 Batch 80（10 个 Layer 0-1 修改文件 `M`，**闭合 `io`/`glob`/`paths` 全部项**，累计 **801 文件**！）纪要
+- 完成 `io/{PipeReader,PipeWriter}`（`TurnBudget` 事件循环防饥饿与 `discardLast` 错误回滚）、`glob/{GlobWalker,matcher}`（`Globstar.stops_at_symlinks`/`PathStyle` 与去 `ArrayListUnmanaged`）、`paths/{EnvPath,Path,path_buffer_pool}`（接入 Phase 1 `path_backend` 与 `GenericResetScope`/`PoolGuard` RAII）与 `ptr/{parent_ref,ref_count,tagged_pointer}`（原子 `DebugData` 去 `AutoHashMapUnmanaged`、`CellRefCount`/`Attached` RAII），10/10 全绿，累计突破 **801/801**（Phase 2 40/683）！
 
 
 

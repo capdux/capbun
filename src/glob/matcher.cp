@@ -1,4 +1,18 @@
+// Source: bun-v1.5.0 src/glob/matcher.rs | Eco: standalone
 import * as bun from "bun";
+
+/// The platform whose separators the path uses (bun-v1.5.0).
+pub enum PathStyle {
+    /// Only `/`.
+    posix,
+    /// `/` and `\`.
+    windows,
+
+    static fn platform(): PathStyle {
+        if (comptime bun.Environment.isWindows) return PathStyle.windows;
+        return PathStyle.posix;
+    }
+}
 
 struct Brace {
     open_brace_idx: u32,
@@ -40,14 +54,15 @@ struct State {
         _.brace_depth = _.wildcard.brace_depth;
     }
 
-    inline fn skipToSeparator(*_, path: []const u8, is_end_invalid: bool) {
+    inline fn skipToSeparator(*_, path: []const u8, is_end_invalid: bool, style: PathStyle) {
         if (_.path_index == path.len) {
             _.wildcard.path_index += 1;
+            _.globstar = _.wildcard;
             return;
         }
 
         let path_index = _.path_index;
-        while (path_index < path.len && !isSeparator(path[path_index])) {
+        while (path_index < path.len && !isSeparator(path[path_index], style)) {
             path_index += 1;
         }
 
@@ -67,6 +82,10 @@ struct Wildcard {
 }
 
 pub fn match(glob: []const u8, path: []const u8): MatchResult {
+    return matchWithStyle(glob, path, PathStyle.platform());
+}
+
+pub fn matchWithStyle(glob: []const u8, path: []const u8, style: PathStyle): MatchResult {
     let state = State{};
 
     let negated = false;
@@ -78,7 +97,7 @@ pub fn match(glob: []const u8, path: []const u8): MatchResult {
     let brace_stack = BraceStack.init(0) catch unreachable;
     let brace_budget: u32 = BRACE_BRANCH_BUDGET;
     const glob_start = state.glob_index;
-    const matched = globMatchImpl(&state, glob, glob_start, path, &brace_stack, &brace_budget);
+    const matched = globMatchImpl(&state, glob, glob_start, path, &brace_stack, &brace_budget, style);
 
     if (negated) {
         return if (matched) MatchResult.negate_no_match else MatchResult.negate_match;
@@ -87,7 +106,7 @@ pub fn match(glob: []const u8, path: []const u8): MatchResult {
     }
 }
 
-inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32): bool {
+inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
     main_loop: while (state.glob_index < glob.len || state.path_index < path.len) {
         if (state.glob_index < glob.len) fallthrough: {
             const char = glob[state.glob_index];
@@ -110,7 +129,7 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
 
                             const is_end_invalid = state.glob_index < glob.len;
 
-                            if (is_end_invalid && state.path_index == path.len && glob.len - state.glob_index == 2 && isSeparator(glob[state.glob_index]) && glob[state.glob_index + 1] == '*') {
+                            if (is_end_invalid && state.path_index == path.len && glob.len - state.glob_index == 2 && isSeparator(glob[state.glob_index], style) && glob[state.glob_index + 1] == '*') {
                                 continue;
                             }
 
@@ -119,14 +138,14 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                                     state.glob_index += 1;
                                 }
 
-                                state.skipToSeparator(path, is_end_invalid);
+                                state.skipToSeparator(path, is_end_invalid, style);
                                 in_globstar = true;
                             }
                         } else {
                             state.glob_index += 1;
                         }
 
-                        if (!in_globstar && state.path_index < path.len && isSeparator(path[state.path_index])) {
+                        if (!in_globstar && state.path_index < path.len && isSeparator(path[state.path_index], style)) {
                             state.wildcard = state.globstar;
                         }
 
@@ -134,7 +153,7 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                     },
                     '?' => {
                         if (state.path_index < path.len) {
-                            if (!isSeparator(path[state.path_index])) {
+                            if (!isSeparator(path[state.path_index], style)) {
                                 state.glob_index += 1;
                                 state.path_index += runeLenAt(path, state.path_index);
                                 continue;
@@ -208,7 +227,7 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                                 continue :main_loop;
                             }
                         }
-                        return matchBrace(state, glob, path, brace_stack, brace_budget);
+                        return matchBrace(state, glob, path, brace_stack, brace_budget, style);
                     },
                     ',' => {
                         if (state.brace_depth > 0) {
@@ -233,7 +252,7 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                 const cc_len = bun.strings.wtf8ByteSequenceLength(cc);
 
                 const is_match = if (cc == '/')
-                    isSeparator(path[state.path_index])
+                    isSeparator(path[state.path_index], style)
                 else if (cc_len > 1)
                     state.path_index + cc_len <= path.len && state.glob_index + cc_len <= glob.len && std.mem.eql(u8, path[state.path_index..][0..cc_len], glob[state.glob_index..][0..cc_len])
                 else
@@ -263,7 +282,7 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
     return true;
 }
 
-fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32): bool {
+fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
     let brace_depth: i32 = 0;
     let in_brackets = false;
 
@@ -318,7 +337,7 @@ fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *B
                 if (!in_brackets) {
                     brace_depth -= 1;
                     if (brace_depth == 0) {
-                        if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_brace_idx, brace_stack, brace_budget)) {
+                        if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_brace_idx, brace_stack, brace_budget, style)) {
                             return true;
                         }
                         break;
@@ -327,7 +346,7 @@ fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *B
             },
             ',' => {
                 if (!in_brackets && brace_depth == 1) {
-                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_brace_idx, brace_stack, brace_budget)) {
+                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_brace_idx, brace_stack, brace_budget, style)) {
                         return true;
                     }
                     branch_index = state.glob_index + 1;
@@ -348,7 +367,7 @@ fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *B
     return false;
 }
 
-fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brace_index: u32, branch_index: u32, close_brace_idx: u32, brace_stack: *BraceStack, brace_budget: *u32): bool {
+fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brace_index: u32, branch_index: u32, close_brace_idx: u32, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
     if (brace_budget.* == 0) {
         return false;
     }
@@ -361,7 +380,7 @@ fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brac
     branch_state.glob_index = branch_index;
     branch_state.brace_depth = state.brace_depth + 1;
 
-    const matched = globMatchImpl(&branch_state, glob, branch_index, path, brace_stack, brace_budget);
+    const matched = globMatchImpl(&branch_state, glob, branch_index, path, brace_stack, brace_budget, style);
 
     * = brace_stack.pop();
 
@@ -414,9 +433,8 @@ fn skipBranch(state: *State, glob: []const u8) {
     }
 }
 
-inline fn isSeparator(c: u8): bool {
-    if (comptime bun.Environment.isWindows) return c == '/' || c == 0x5C;
-    return c == '/';
+inline fn isSeparator(c: u8, style: PathStyle): bool {
+    return c == '/' || (style == PathStyle.windows && c == 0x5C);
 }
 
 inline fn unescape(c: *u8, glob: []const u8, glob_index: *u32): bool {

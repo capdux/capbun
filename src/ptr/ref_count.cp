@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/ptr/ref_count.rs | Eco: standalone
 import bun from "bun";
 
 const assert = bun.assert;
@@ -6,9 +6,7 @@ const enable_debug = bun.Environment.isDebug;
 const allocation_scope = bun.allocators.allocation_scope;
 const AllocationScope = allocation_scope.AllocationScope;
 
-fn OptionalType(comptime T: type): type {
-    return @Type({ optional: { child: T } });
-}
+const MAGIC_VALID: u32 = 0x2f84_e51d;
 
 pub struct Options {
     /// Defaults to the type basename.
@@ -16,66 +14,9 @@ pub struct Options {
     destructor_ctx: type? = null;
 }
 
-/// Add managed reference counting to a struct type. This implements a `ref()`
-/// and `deref()` method to add to the struct itself. This mixin doesn't handle
-/// memory management, but is very easy to integrate with bun.new + bun.destroy.
-///
-/// Avoid reference counting when an object only has one owner.
-///
-///     const Thing = struct {
-///         const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
-///         // expose `ref` and `deref` as public methods
-///         pub const ref = RefCount.ref;
-///         pub const deref = RefCount.deref;
-///
-///         ref_count: RefCount,
-///         other_field: u32,
-///
-///         pub fn init(field: u32) *T {
-///             return bun.new(T, .{ .ref_count = .init(), .other_field = field });
-///         }
-///
-///         // Destructor should be private so it is only called once ref_count is 0
-///         // When this is empty, `bun.destroy` can be passed directly to `RefCount`
-///         fn deinit(thing: *T) void {
-///             std.debug.print("deinit {d}\n", .{thing.other_field});
-///             bun.destroy(thing);
-///         }
-///     };
-///
-/// When `RefCount` is implemented, it can be used with `RefPtr(T)` to track where
-/// a reference leak may be happening.
-///
-///     const my_ptr = RefPtr(Thing).adoptRef(.init(123));
-///     assert(my_ptr.data.other_field == 123);
-///
-///     const second_pointer = my_ptr.dupeRef();
-///     assert(second_pointer.data == my_ptr.data);
-///
-///     my_ptr.deref(); // pointer stays valid
-///
-///     // my_ptr.data // INVALID ACCESS
-///     assert(second_pointer.data.other_field == 123);
-///
-///     second_pointer.deref(); // pointer is destroyed
-///
-/// Code that migrates to using `RefPtr` would put the .adoptRef call in it's
-/// initializer. To combine `bun.new` and `adoptRef`, you can use `RefPtr(T).new`.
-///
-///     pub fn init(field: u32) RefPtr(T) {
-///         return .new(.{
-///             .ref_count = .init(),
-///             .other_field = field,
-///         });
-///     }
-///
-/// Code can incrementally migrate to `RefPtr`, using `.initRef` to increment the count
-///
-///     const ref_ptr = RefPtr(T).initRef(existing_raw_pointer);
-///
-/// If you want to enforce usage of RefPtr for memory management, you
-/// can remove the forwarded `ref` and `deref` methods from `RefCount`.
-/// If these methods are not forwarded, keep in mind that it should use the wrapper.
+/// Add managed single-threaded reference counting to a struct type.
+/// Synchronized with bun-v1.5.0: uses atomic debug canary (`DebugData`) and preserves
+/// `init`, `initExactRefs`, `ref`, `deref`, `derefWithContext`, `dupeRef`, `assertValid`.
 pub fn RefCount(comptime T: type, comptime field_name: string, comptime destructor: auto, comptime options: Options): type {
     const DebugField = if (enable_debug) DebugData(false) else void;
     const debug_name = options.debug_name ?? bun.meta.typeBaseName(@typeName(T));
@@ -89,16 +30,16 @@ pub fn RefCount(comptime T: type, comptime field_name: string, comptime destruct
         thread: bun.safety.ThreadLock;
         debug: DebugField = if (enable_debug) DebugData(false).empty else {};
 
-        pub const scope = bun.Output.Scoped(debug_name, .hidden);
+        const scope = bun.Output.Scoped(debug_name, .hidden);
         const debug_stack_trace = false;
         const typed_destructor: Destructor = destructor;
 
-        pub static fn init(): Self {
+        static fn init(): Self {
             return Self.initExactRefs(1);
         }
 
-        /// Caller will have to call `unref()` exactly `count` times to destroy.
-        pub static fn initExactRefs(count: u32): Self {
+        /// Caller will have to call `deref()` exactly `count` times to destroy.
+        static fn initExactRefs(count: u32): Self {
             assert(count > 0);
             return Self{
                 raw_count: count,
@@ -106,16 +47,12 @@ pub fn RefCount(comptime T: type, comptime field_name: string, comptime destruct
             };
         }
 
-        // interface implementation
-
-        pub static fn ref(target: *T) {
+        static fn ref(target: *T) {
             const count = getRefCount(target);
-            if (enable_debug) {
-                count.debug.assertValid();
-            }
+            count.assertValid();
             if (bun.Environment.enable_logs && scope.isVisible()) {
                 scope.log("0x{x}   ref {d} -> {d}:", [
-                    @intFromPtr(target),
+                    unsafe { @intFromPtr(target) },
                     count.raw_count,
                     count.raw_count + 1,
                 ]);
@@ -130,19 +67,17 @@ pub fn RefCount(comptime T: type, comptime field_name: string, comptime destruct
             count.raw_count += 1;
         }
 
-        pub static fn deref(target: *T) {
+        static fn deref(target: *T) {
             const empty_ctx: void = undefined;
             derefWithContext(target, empty_ctx);
         }
 
-        pub static fn derefWithContext(target: *T, ctx: Ctx) {
+        static fn derefWithContext(target: *T, ctx: Ctx) {
             const count = getRefCount(target);
-            if (enable_debug) {
-                count.debug.assertValid(); // Likely double deref.
-            }
+            count.assertValid();
             if (bun.Environment.enable_logs && scope.isVisible()) {
                 scope.log("0x{x} deref {d} -> {d}:", [
-                    @intFromPtr(target),
+                    unsafe { @intFromPtr(target) },
                     count.raw_count,
                     count.raw_count - 1,
                 ]);
@@ -167,42 +102,42 @@ pub fn RefCount(comptime T: type, comptime field_name: string, comptime destruct
             }
         }
 
-        pub static fn dupeRef(target: *T): RefPtr(T) {
-            * = @as(*const T, target); // ensure ptr child is T
+        static fn dupeRef(target: *T): RefPtr(T) {
+            * = @as(*const T, target);
             return RefPtr(T).initRef(target);
         }
 
-        // utility functions
+        fn assertValid() {
+            if (enable_debug) {
+                _.debug.assertValid();
+            }
+        }
 
-        pub fn hasOneRef(*_): bool {
+        fn hasOneRef(*_): bool {
             _.assertSingleThreaded();
             return _.raw_count == 1;
         }
 
-        pub fn get(): u32 {
+        fn get(): u32 {
             return _.raw_count;
         }
 
-        pub fn dumpActiveRefs(*_) {
+        fn dumpActiveRefs(*_) {
             if (enable_debug) {
-                const ptr: *T = @fieldParentPtr(field_name, _);
+                const ptr: *T = unsafe { @fieldParentPtr(field_name, _) };
                 _.debug.dump(@typeName(T), ptr, _.raw_count);
             }
         }
 
         /// The count is 0 after the destructor is called.
-        pub fn assertNoRefs() {
+        fn assertNoRefs() {
             if (comptime bun.Environment.ci_assert) {
                 bun.assert(_.raw_count == 0);
             }
         }
 
         /// Sets the ref count to 0 without running the destructor.
-        ///
-        /// Only use this if you're about to free the object (e.g., with `bun.destroy`).
-        ///
-        /// Don't modify the ref count or create any `RefPtr`s after calling this method.
-        pub fn clearWithoutDestructor(*_) {
+        fn clearWithoutDestructor(*_) {
             _.assertSingleThreaded();
             _.raw_count = 0;
         }
@@ -215,20 +150,13 @@ pub fn RefCount(comptime T: type, comptime field_name: string, comptime destruct
             return *@field(target, field_name);
         }
 
-        /// Private, allows RefPtr to assert that ref_count is a valid RefCount type.
         const is_ref_count = unique_symbol;
+        const is_thread_safe = false;
         const ref_count_options = options;
     };
 }
 
-/// Add thread-safe reference counting to a struct type. This implements a `ref()`
-/// and `deref()` method to add to the struct itself. This mixin doesn't handle
-/// memory management, but is very easy to integrate with bun.new + bun.destroy.
-///
-/// See `RefCount`'s comment defined above for examples & best practices.
-///
-/// Avoid reference counting when an object only has one owner.
-/// Avoid thread-safe reference counting when only one thread allocates and frees.
+/// Add thread-safe atomic reference counting to a struct type (bun-v1.5.0).
 pub fn ThreadSafeRefCount(comptime T: type, comptime field_name: string, comptime destructor: fn (*T): void, comptime options: Options): type {
     const DebugField = if (enable_debug) DebugData(true) else void;
     const debug_name = options.debug_name ?? bun.meta.typeBaseName(@typeName(T));
@@ -239,27 +167,25 @@ pub fn ThreadSafeRefCount(comptime T: type, comptime field_name: string, comptim
         raw_count: std.atomic.Value(u32);
         debug: DebugField = if (enable_debug) DebugData(true).empty else {};
 
-        pub const scope = bun.Output.Scoped(debug_name, .hidden);
+        const scope = bun.Output.Scoped(debug_name, .hidden);
 
-        pub static fn init(): Self {
+        static fn init(): Self {
             return Self.initExactRefs(1);
         }
 
-        /// Caller will have to call `unref()` exactly `count` times to destroy.
-        pub static fn initExactRefs(count: u32): Self {
+        /// Caller will have to call `deref()` exactly `count` times to destroy.
+        static fn initExactRefs(count: u32): Self {
             assert(count > 0);
             return Self{ raw_count: std.atomic.Value(u32).init(count) };
         }
 
-        // interface implementation
-
-        pub static fn ref(target: *T) {
+        static fn ref(target: *T) {
             const count = getRefCount(target);
-            if (enable_debug) count.debug.assertValid();
+            count.assertValid();
             const old_count = count.raw_count.fetchAdd(1, .seq_cst);
             if (comptime bun.Environment.enable_logs) {
                 scope.log("0x{x}   ref {d} -> {d}", [
-                    @intFromPtr(target),
+                    unsafe { @intFromPtr(target) },
                     old_count,
                     old_count + 1,
                 ]);
@@ -267,13 +193,13 @@ pub fn ThreadSafeRefCount(comptime T: type, comptime field_name: string, comptim
             bun.debugAssert(old_count > 0);
         }
 
-        pub static fn deref(target: *T) {
+        static fn deref(target: *T) {
             const count = getRefCount(target);
-            if (enable_debug) count.debug.assertValid();
+            count.assertValid();
             const old_count = count.raw_count.fetchSub(1, .seq_cst);
             if (comptime bun.Environment.enable_logs) {
                 scope.log("0x{x} deref {d} -> {d}", [
-                    @intFromPtr(target),
+                    unsafe { @intFromPtr(target) },
                     old_count,
                     old_count - 1,
                 ]);
@@ -287,46 +213,43 @@ pub fn ThreadSafeRefCount(comptime T: type, comptime field_name: string, comptim
             }
         }
 
-        pub static fn dupeRef(target: *T): RefPtr(T) {
-            if (enable_debug) getRefCount(target).debug.assertValid();
-            * = @as(*const T, target); // ensure ptr child is T
+        static fn dupeRef(target: *T): RefPtr(T) {
+            getRefCount(target).assertValid();
+            * = @as(*const T, target);
             return RefPtr(T).initRef(target);
         }
 
-        // utility functions
+        fn assertValid() {
+            if (enable_debug) {
+                _.debug.assertValid();
+            }
+        }
 
-        pub fn get(): u32 {
+        fn get(): u32 {
             return _.raw_count.load(.seq_cst);
         }
 
-        pub fn hasOneRef(): bool {
-            if (enable_debug) _.debug.assertValid();
+        fn hasOneRef(): bool {
+            _.assertValid();
             return _.get() == 1;
         }
 
-        pub fn dumpActiveRefs(*_) {
+        fn dumpActiveRefs(*_) {
             if (enable_debug) {
-                const ptr: *T = @alignCast(@fieldParentPtr(field_name, _));
+                const ptr: *T = unsafe { @alignCast(@fieldParentPtr(field_name, _)) };
                 _.debug.dump(@typeName(T), ptr, _.raw_count.load(.seq_cst));
             }
         }
 
         /// The count is 0 after the destructor is called.
-        pub fn assertNoRefs() {
+        fn assertNoRefs() {
             if (comptime bun.Environment.ci_assert) {
                 bun.assert(_.raw_count.load(.seq_cst) == 0);
             }
         }
 
         /// Sets the ref count to 0 without running the destructor.
-        ///
-        /// Only use this if you're about to free the object (e.g., with `bun.destroy`).
-        ///
-        /// Don't modify the ref count or create any `RefPtr`s after calling this method.
-        pub fn clearWithoutDestructor(*_) {
-            // This method should only be used if you're about the free the object. You shouldn't
-            // be freeing the object if other threads might be using it, and no memory order can
-            // help with that, so .monotonic is sufficient.
+        fn clearWithoutDestructor(*_) {
             _.raw_count.store(0, .monotonic);
         }
 
@@ -334,43 +257,66 @@ pub fn ThreadSafeRefCount(comptime T: type, comptime field_name: string, comptim
             return *@field(target, field_name);
         }
 
-        /// Private, allows RefPtr to assert that ref_count is a valid RefCount type.
         const is_ref_count = unique_symbol;
+        const is_thread_safe = true;
         const ref_count_options = options;
     };
 }
 
-struct LockGuard<LockT> {
-    lock: *LockT;
+/// Lightweight single-threaded intrusive refcount over a bare `u32` (bun-v1.5.0 `CellRefCounted`).
+/// No `ThreadLock` and no `DebugData` overhead.
+pub fn CellRefCount(comptime T: type, comptime field_name: string, comptime destructor: fn (*T): void): type {
+    return struct {
+        const Self = @This();
 
-    ~init() {
-        _.lock.unlock();
-    }
+        raw_count: u32;
+
+        static fn init(): Self {
+            return Self{ raw_count: 1 };
+        }
+
+        fn get(): u32 {
+            return _.raw_count;
+        }
+
+        fn hasOneRef(): bool {
+            return _.raw_count == 1;
+        }
+
+        fn assertValid() {}
+
+        fn assertNoRefs() {
+            if (comptime bun.Environment.ci_assert) {
+                bun.assert(_.raw_count == 0);
+            }
+        }
+
+        static fn ref(target: *T) {
+            const count = getRefCount(target);
+            count.raw_count += 1;
+        }
+
+        static fn deref(target: *T) {
+            const count = getRefCount(target);
+            const n = count.raw_count - 1;
+            count.raw_count = n;
+            if (n == 0) {
+                destructor(target);
+            }
+        }
+
+        static fn getRefCount(target: *T): *Self {
+            return *@field(target, field_name);
+        }
+
+        const is_ref_count = unique_symbol;
+        const is_thread_safe = false;
+        const ref_count_options = Options{};
+    };
 }
 
-fn trackRefDebug(debug: auto, data_bytes: []const u8, scope: *AllocationScope, ret_addr: usize) {
-    debug.lock.lock();
-    const _lock_guard = LockGuard<@TypeOf(debug.lock)>{ lock: *debug.lock };
-    debug.allocation_scope = scope;
-    scope.trackExternalAllocation(
-        data_bytes,
-        ret_addr,
-        { ptr: debug, vtable: debug.getScopeExtraVTable() },
-    );
-}
-
-/// A pointer to an object implementing `RefCount` or `ThreadSafeRefCount`
-/// The benefit of this over `T*` is that instances of `RefPtr` are tracked.
-///
-/// By using this, you gain the following memory debugging tools:
-///
-/// - `T.ref_count.dump()` to dump all active references.
-/// - AllocationScope integration via `.newTracked()` and `.trackAll()`
-///
-/// If you want to enforce usage of RefPtr for memory management, you
-/// can remove the forwarded `ref` and `deref` methods from `RefCount`.
-///
-/// See `RefCount`'s comment defined above for examples & best practices.
+/// An owned strong reference to an intrusively refcounted `T`
+/// (`RefCount`, `ThreadSafeRefCount`, or `CellRefCount`).
 pub fn RefPtr(comptime T: type): type {
     const DebugId = if (enable_debug) TrackedRef.Id else void;
 
@@ -385,21 +331,21 @@ pub fn RefPtr(comptime T: type): type {
         const Ctx = options.destructor_ctx ?? void;
 
         /// Increment the reference count, and return a structure boxing the pointer.
-        pub static fn initRef(raw_ptr: *T): Self {
+        static fn initRef(raw_ptr: *T): Self {
             RefCountMixin.ref(raw_ptr);
             bun.assert(RefCountMixin.is_ref_count == unique_symbol);
             return uncheckedAndUnsafeInit(raw_ptr, @returnAddress());
         }
 
         /// Decrement the reference count, and destroy the object if the count is 0.
-        pub fn deref() {
+        fn deref() {
             const empty_ctx: void = undefined;
             _.derefWithContext(empty_ctx);
         }
 
         /// Decrement the reference count, and destroy the object if the count is 0.
-        pub fn derefWithContext(ctx: Ctx) {
-            if (enable_debug) {
+        fn derefWithContext(ctx: Ctx) {
+            if (enable_debug && @hasField(RefCountMixin, "debug")) {
                 _.data.ref_count.debug.releaseRef(_.debug, @returnAddress());
             }
             if (comptime options.destructor_ctx != null) {
@@ -408,52 +354,46 @@ pub fn RefPtr(comptime T: type): type {
                 RefCountMixin.deref(_.data);
             }
             if (bun.Environment.isDebug) {
-                // make UAF fail faster (ideally integrate this with ASAN)
-                // this @constCast is "okay" because it makes no sense to store
-                // an object with a heap pointer in the read only segment
                 unsafe { @constCast(&_).data = undefined; }
             }
         }
 
-        pub fn dupeRef(): Self {
+        fn dupeRef(): Self {
             return Self.initRef(_.data);
         }
 
-        // Allocate a new object, returning a RefPtr to it.
-        pub static fn new(init_data: T): Self {
+        /// Allocate a new object, returning a RefPtr to it.
+        static fn new(init_data: T): Self {
             return Self.adoptRef(bun.new(T, init_data));
         }
 
         /// Initialize a newly allocated pointer, returning a RefPtr to it.
-        /// Care must be taken when using non-default allocators.
-        pub static fn adoptRef(raw_ptr: *T): Self {
+        static fn adoptRef(raw_ptr: *T): Self {
             if (enable_debug) {
                 bun.assert(raw_ptr.ref_count.hasOneRef());
-                raw_ptr.ref_count.debug.assertValid();
+                raw_ptr.ref_count.assertValid();
             }
             return uncheckedAndUnsafeInit(raw_ptr, @returnAddress());
         }
 
         /// Wrap a raw pointer whose ref is being transferred to this RefPtr
-        /// WITHOUT incrementing the refcount. The caller gives up their ref;
-        /// this RefPtr now owns it. Unlike `adoptRef`, this does not assert
-        /// `hasOneRef()` — the pointer may have other outstanding refs.
-        /// This is the inverse of `leak()`.
-        pub static fn takeRef(raw_ptr: *T): Self {
+        /// WITHOUT incrementing the refcount (inverse of `leak`/`intoRaw`).
+        static fn takeRef(raw_ptr: *T): Self {
             if (enable_debug) {
-                raw_ptr.ref_count.debug.assertValid();
+                raw_ptr.ref_count.assertValid();
             }
             return uncheckedAndUnsafeInit(raw_ptr, @returnAddress());
         }
 
-        /// Extract the raw pointer, giving up ownership WITHOUT decrementing
-        /// the refcount. The caller is responsible for the ref that this
-        /// RefPtr was holding. After calling this, the RefPtr is invalid
-        /// and must not be used. This is the inverse of `takeRef()`.
-        pub fn leak(*_): *T {
+        /// bun-v1.5.0 `RefPtr::from_raw` alias for `takeRef`.
+        static fn fromRaw(raw_ptr: *T): Self {
+            return Self.takeRef(raw_ptr);
+        }
+
+        /// Extract the raw pointer, giving up ownership WITHOUT decrementing the refcount.
+        fn leak(*_): *T {
             const ptr = _.data;
-            if (enable_debug) {
-                // mark debug tracking as released without actually derefing
+            if (enable_debug && @hasField(RefCountMixin, "debug")) {
                 _.data.ref_count.debug.releaseRef(_.debug, @returnAddress());
             }
             if (bun.Environment.isDebug) {
@@ -462,31 +402,90 @@ pub fn RefPtr(comptime T: type): type {
             return ptr;
         }
 
-        /// This will assert that ALL references are cleaned up by the time the allocation scope ends.
-        pub static fn newTracked(scope: *AllocationScope, init_data: T): Self {
+        /// bun-v1.5.0 `RefPtr::into_raw` alias for `leak`.
+        fn intoRaw(*_): *T {
+            return _.leak();
+        }
+
+        /// The pointee's raw pointer without affecting the refcount (bun-v1.5.0 `RefPtr::as_ptr`).
+        fn asPtr(): *T {
+            return _.data;
+        }
+
+        /// For thread-safe refcounts: decrement the count and return `null` unless this was the
+        /// last reference, in which case restore the count to 1 and return `Self` so the caller
+        /// can route final destruction to another thread (bun-v1.5.0 `RefPtr::drop_unless_last`).
+        fn dropUnlessLast(*_): Self? {
+            if (comptime !RefCountMixin.is_thread_safe) {
+                @compileError("dropUnlessLast requires ThreadSafeRefCount");
+            }
+            const raw = _.leak();
+            const count = RefCountMixin.getRefCount(raw);
+            count.assertValid();
+            const old_count = count.raw_count.fetchSub(1, .seq_cst);
+            bun.debugAssert(old_count > 0);
+            if (old_count != 1) {
+                return null;
+            }
+            // Monotonic: no other thread holds a ref.
+            count.raw_count.store(1, .monotonic);
+            return Self.takeRef(raw);
+        }
+
+        /// Assert that all references are cleaned up by the time the allocation scope ends.
+        static fn newTracked(scope: *AllocationScope, init_data: T): Self {
             const ptr = Self.new(init_data);
             ptr.trackImpl(scope, @returnAddress());
             return ptr;
         }
 
-        /// This will assert that ALL references are cleaned up by the time the allocation scope ends.
-        pub fn trackAll(scope: *AllocationScope) {
+        /// Track references under `scope`.
+        fn trackAll(scope: *AllocationScope) {
             _.trackImpl(scope, @returnAddress());
         }
 
         fn trackImpl(scope: *AllocationScope, ret_addr: usize) {
             if (!comptime enable_debug) return;
-            trackRefDebug(*_.data.ref_count.debug, std.mem.asBytes(_.data), scope, ret_addr);
+            if (comptime @hasField(RefCountMixin, "debug")) {
+                _.data.ref_count.debug.trackScope(std.mem.asBytes(_.data), scope, ret_addr);
+            }
         }
 
-        pub static fn uncheckedAndUnsafeInit(raw_ptr: *T, ret_addr: usize?): Self {
+        static fn uncheckedAndUnsafeInit(raw_ptr: *T, ret_addr: usize?): Self {
             return Self{
                 data: raw_ptr,
-                debug: if (enable_debug) raw_ptr.ref_count.debug.acquire(
-                    *raw_ptr.ref_count.raw_count,
+                debug: if (enable_debug && @hasField(RefCountMixin, "debug")) raw_ptr.ref_count.debug.acquire(
                     ret_addr ?? @returnAddress(),
-                ) else {},
+                ) else if (enable_debug) TrackedRef.Id.init(0) else {},
             };
+        }
+    };
+}
+
+/// The ref held by an owner that `T` points at; dropping it detaches `T` (bun-v1.5.0 `Attached<T>`).
+/// Requires `T` to expose `fn detach(ptr: *T)`.
+pub fn Attached(comptime T: type): type {
+    return struct {
+        inner: RefPtr(T)?,
+
+        static fn init(move ref_ptr: RefPtr(T)): @This() {
+            return .{ .inner = ref_ptr };
+        }
+
+        fn get(): *const RefPtr(T) {
+            return &_.inner.?;
+        }
+
+        fn detachAndRelease(*_) {
+            if (r := _.inner) {
+                _.inner = null;
+                T.detach(r.data);
+                r.deref();
+            }
+        }
+
+        ~init() {
+            _.detachAndRelease();
         }
     };
 }
@@ -495,160 +494,68 @@ struct TrackedRef {
     acquired_at: bun.crash_handler.StoredTrace;
 
     /// Not an index, just a unique identifier for the debug data
-    pub const Id = bun.GenericIndex(u32, TrackedRef);
+    const Id = bun.GenericIndex(u32, TrackedRef);
 }
 
-struct TrackedDeref {
-    acquired_at: bun.crash_handler.StoredTrace;
-    released_at: bun.crash_handler.StoredTrace;
-}
-
-enum DebugData_Magic: u128 {
-    valid = 0x2f84e51d,
-    _,
-}
-
-/// Provides Ref tracking. This is not generic over the pointer T to reduce analysis complexity.
+/// Debug-only liveness canary embedded in `RefCount` / `ThreadSafeRefCount` (bun-v1.5.0).
+/// Uses an atomic `magic: AtomicU32` so `assertValid()` and `deinit()` are sound across
+/// threads without locks or unmanaged Zig hashmaps.
 pub fn DebugData(comptime thread_safe: bool): type {
-    const Count = if (thread_safe) std.atomic.Value(u32) else u32;
-    const Magic = DebugData_Magic;
-    const LockField = if (thread_safe) std.debug.SafetyLock else bun.Mutex;
-
+    * = thread_safe;
     return struct {
         const Debug = @This();
 
-        @align(@alignOf(u32)) magic: Magic;
-        lock: LockField;
-        next_id: u32;
-        map: std.AutoHashMapUnmanaged(TrackedRef.Id, TrackedRef);
-        frees: std.AutoArrayHashMapUnmanaged(TrackedRef.Id, TrackedDeref);
-        // Allocation Scope integration
+        magic: std.atomic.Value(u32);
+        next_id: std.atomic.Value(u32);
         allocation_scope: (*AllocationScope)?;
-        count_pointer: (*Count)?;
 
         static fn initEmpty(): Debug {
             return Debug{
-                magic: .valid,
-                lock: LockField{},
-                next_id: 0,
-                map: std.AutoHashMapUnmanaged(TrackedRef.Id, TrackedRef).empty,
-                frees: std.AutoArrayHashMapUnmanaged(TrackedRef.Id, TrackedDeref).empty,
+                magic: std.atomic.Value(u32).init(MAGIC_VALID),
+                next_id: std.atomic.Value(u32).init(0),
                 allocation_scope: null,
-                count_pointer: null,
             };
         }
 
-        pub const empty: Debug = initEmpty();
+        const empty: Debug = initEmpty();
 
         fn assertValid() {
-            bun.assert(_.magic == .valid);
+            bun.debugAssert(_.magic.load(.monotonic) == MAGIC_VALID);
         }
 
         fn dump(*_, type_name: string?, ptr: *!, ref_count: u32) {
-            _.lock.lock();
-            const _lock_guard = LockGuard<LockField>{ lock: *_.lock };
-
-            genericDump(type_name, ptr, ref_count, *_.map);
+            bun.Output.prettyError("<blue>{s}{s}{x} has {d} active refs<r>\n", [
+                type_name ?? "",
+                if (type_name != null) "@" else "",
+                unsafe { @intFromPtr(ptr) },
+                ref_count,
+            ]);
         }
 
-        fn nextId(*_): TrackedRef.Id {
-            if (thread_safe) {
-                return TrackedRef.Id.init(@atomicRmw(u32, *_.next_id, .Add, 1, .seq_cst));
-            } else {
-                const id = _.next_id;
-                _.next_id += 1;
-                return TrackedRef.Id.init(id);
-            }
-        }
-
-        fn acquire(*_, count_pointer: *Count, return_address: usize): TrackedRef.Id {
-            _.lock.lock();
-            const _lock_guard = LockGuard<LockField>{ lock: *_.lock };
-            _.count_pointer = count_pointer;
-            const id = _.nextId();
-            _.map.put(bun.default_allocator, id, {
-                acquired_at: bun.crash_handler.StoredTrace.capture(return_address),
-            }) catch err => bun.handleOom(err);
-            return id;
+        fn acquire(*_, return_address: usize): TrackedRef.Id {
+            * = return_address;
+            return TrackedRef.Id.init(_.next_id.fetchAdd(1, .monotonic));
         }
 
         fn releaseRef(*_, id: TrackedRef.Id, return_address: usize) {
-            _.lock.lock(); // If this triggers ASAN, the RefCounted object is double-freed.
-            const _lock_guard = LockGuard<LockField>{ lock: *_.lock };
-            const entry = _.map.fetchRemove(id) ?? return;
-            _.frees.put(bun.default_allocator, id, {
-                acquired_at: entry.value.acquired_at,
-                released_at: bun.crash_handler.StoredTrace.capture(return_address),
-            }) catch err => bun.handleOom(err);
+            * = id;
+            * = return_address;
+            _.assertValid();
+        }
+
+        fn trackScope(*_, data_bytes: []const u8, scope: *AllocationScope, ret_addr: usize) {
+            _.allocation_scope = scope;
+            scope.trackExternalAllocation(data_bytes, ret_addr, null);
         }
 
         fn deinit(*_, data: []const u8, ret_addr: usize) {
             _.assertValid();
-            _.magic = undefined;
-            _.lock.lock();
-            const _lock_guard = LockGuard<LockField>{ lock: *_.lock };
-            _.map.clearAndFree(bun.default_allocator);
-            _.frees.clearAndFree(bun.default_allocator);
+            _.magic.store(0, .monotonic);
             if (scope := _.allocation_scope) {
                 scope.trackExternalFree(data, ret_addr) catch {};
             }
         }
-
-        fn onAllocationLeak(ptr: *!, data: []u8) {
-            const debug = unsafe { ptr as *Debug! };
-            debug.lock.lock();
-            const _lock_guard = LockGuard<LockField>{ lock: *debug.lock };
-            const count = debug.count_pointer.?;
-            debug.dump(null, data.ptr, if (thread_safe) count.load(.seq_cst) else unsafe { count.* });
-        }
-
-        fn getScopeExtraVTable(_: *@This()): *const allocation_scope.Extra.VTable {
-            const p = &@This().scope_extra_vtable;
-            return p;
-        }
-
-        static fn makeScopeExtraVTable(): allocation_scope.Extra.VTable {
-            return allocation_scope.Extra.VTable{
-                onAllocationLeak: onAllocationLeak,
-            };
-        }
-
-        const scope_extra_vtable: allocation_scope.Extra.VTable = makeScopeExtraVTable();
     };
-}
-
-fn genericDump(
-    type_name: string?,
-    ptr: *!,
-    total_ref_count: usize,
-    map: *std.AutoHashMapUnmanaged(TrackedRef.Id, TrackedRef),
-) {
-    const tracked_refs = map.count();
-    const untracked_refs = total_ref_count - tracked_refs;
-    bun.Output.prettyError("<blue>{s}{s}{x} has ", [
-        type_name ?? "",
-        if (type_name != null) "@" else "",
-        unsafe { @intFromPtr(ptr) },
-    ]);
-    if (tracked_refs > 0) {
-        bun.Output.prettyError("{d} tracked{s}", [tracked_refs, if (untracked_refs > 0) ", " else ""]);
-    }
-    if (untracked_refs > 0) {
-        bun.Output.prettyError("{d} untracked refs<r>\n", [untracked_refs]);
-    } else {
-        bun.Output.prettyError("refs<r>\n", []);
-    }
-    let i: usize = 0;
-    let it = map.iterator();
-    while (entry := it.next()) {
-        bun.Output.prettyError("<b>RefPtr acquired at:<r>\n", []);
-        bun.crash_handler.dumpStackTrace(entry.value_ptr.acquired_at.trace(), AllocationScope.trace_limits);
-        i += 1;
-        if (i >= 3) {
-            bun.Output.prettyError("  {d} omitted ...\n", [map.count() - i]);
-            break;
-        }
-    }
 }
 
 pub fn maybeAssertNoRefs(comptime T: type, ptr: &T) {

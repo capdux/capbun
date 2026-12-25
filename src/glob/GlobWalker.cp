@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/glob/GlobWalker.rs | Eco: standalone
 // Portions of this file are derived from works under the MIT License:
 //
 // Copyright (c) 2023 Devon Govett
@@ -44,9 +45,16 @@ const Codepoint = CodepointIterator.Cursor.CodePointType;
 const Syscall = bun.sys;
 const Maybe = bun.sys.Maybe;
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = std.array_list.Managed;
 const mem = std.mem;
 const Arena = std.heap.ArenaAllocator;
+
+/// What `**` does at a link to a directory, with `follow_symlinks` (bun-v1.5.0 #50857).
+pub enum Globstar {
+    follows_symlinks,
+    /// Linked packages have exponentially many paths; any other component still follows a link.
+    stops_at_symlinks,
+}
 
 struct DirId {
     dev: u64,
@@ -865,11 +873,14 @@ if (matched := maybe_matched) {
                                     }
                                 }
 
+                                const eval_active = if (_.walker.globstar == .stops_at_symlinks && switch (Accessor.lstatat(_.cwd_fd, symlink_full_path_z)) {
+                                    .result => |st| bun.S.ISLNK(@intCast(st.mode)),
+                                    .err => false,
+                                }) _.walker.afterGlobstars(active) else active;
                                 let add_dir: bool = false;
-                                const child = _.walker.evalDir(active, entry_name, &add_dir);
+                                const child = _.walker.evalDir(eval_active, entry_name, &add_dir);
                                 if (!already_visited && child.count() != 0) {
                                     _.walker.workbuf.append(
-                                        _.walker.arena.allocator(),
                                         WorkItem.newWithFd(work_item.path, child, .directory, dir_fd, next_ancestors),
                                     )?;
                                 } else {
@@ -928,7 +939,6 @@ if (matched := maybe_matched) {
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                     const subdir_entry_name = _.walker.join(subdir_parts)?;
                                     _.walker.workbuf.append(
-                                        _.walker.arena.allocator(),
                                         WorkItem.newWithAncestors(subdir_entry_name, child, .directory, dir.ancestors),
                                     )?;
                                 }
@@ -941,22 +951,23 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                 continue;
                             },
                             .sym_link => {
-                                if (_.walker.follow_symlinks) {
-                                    if (!_.walker.evalImpl(active, entry_name)) continue;
-
-                                    const _subdir_parts_arr: [2][]const u8 = [
-                                        dir.dir_path[0..dir.dir_path.len],
-                                        entry_name,
-                                    ];
+                                if (_.walker.follow_symlinks || _.walker.follow_matched_symlinks) {
+                                    const link_active = if (_.walker.follow_symlinks) active else _.walker.afterGlobstars(active);
+                                    if (_.walker.evalImpl(link_active, entry_name)) {
+                                        const _subdir_parts_arr: [2][]const u8 = [
+                                            dir.dir_path[0..dir.dir_path.len],
+                                            entry_name,
+                                        ];
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
-                                    const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
-                                    const subdir_entry_name = _.walker.join(subdir_parts)?;
+                                        const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
+                                        const subdir_entry_name = _.walker.join(subdir_parts)?;
 
-                                    _.walker.workbuf.append(
-                                        _.walker.arena.allocator(),
-                                        WorkItem.newSymlink(subdir_entry_name, active, entry_start, dir.ancestors),
-                                    )?;
-                                    continue;
+                                        _.walker.workbuf.append(
+                                            WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors),
+                                        )?;
+                                        continue;
+                                    }
+                                    if (_.walker.follow_symlinks) continue;
                                 }
 
                                 if (_.walker.only_files) continue;
@@ -1001,7 +1012,6 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                             const subdir_entry_name = _.walker.join(subdir_parts)?;
                                             _.walker.workbuf.append(
-                                                _.walker.arena.allocator(),
                                                 WorkItem.newWithAncestors(subdir_entry_name, child, .directory, dir.ancestors),
                                             )?;
                                         }
@@ -1013,19 +1023,23 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                         }
                                     },
                                     .sym_link => {
-                                        if (_.walker.follow_symlinks) {
-                                            const _subdir_parts_arr: [2][]const u8 = [
-                                                dir.dir_path[0..dir.dir_path.len],
-                                                entry_name,
-                                            ];
+                                        if (_.walker.follow_symlinks || _.walker.follow_matched_symlinks) {
+                                            const link_active = if (_.walker.follow_symlinks) active else _.walker.afterGlobstars(active);
+                                            if (_.walker.evalImpl(link_active, entry_name)) {
+                                                const _subdir_parts_arr: [2][]const u8 = [
+                                                    dir.dir_path[0..dir.dir_path.len],
+                                                    entry_name,
+                                                ];
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
-                                            const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
-                                            const subdir_entry_name = _.walker.join(subdir_parts)?;
-                                            _.walker.workbuf.append(
-                                                _.walker.arena.allocator(),
-                                                WorkItem.newSymlink(subdir_entry_name, active, entry_start, dir.ancestors),
-                                            )?;
-                                        } else if (!_.walker.only_files) {
+                                                const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
+                                                const subdir_entry_name = _.walker.join(subdir_parts)?;
+                                                _.walker.workbuf.append(
+                                                    WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors),
+                                                )?;
+                                                continue;
+                                            }
+                                        }
+                                        if (!_.walker.follow_symlinks && !_.walker.only_files) {
                                             if (_.walker.evalFile(active, entry_name)) {
                                                 const maybe_prepared_path = _.walker.prepareMatchedPath(entry_name, dir.dir_path)?;
                                                 if (prepared_path := maybe_prepared_path) {
@@ -1059,9 +1073,9 @@ pub fn GlobWalker_(
     const count_fds = Accessor.count_fds && bun.Environment.isDebug;
 
     const stdJoin = if (!sentinel) std.fs.path.join else std.fs.path.joinZ;
-    const bunJoin = if (!sentinel) ResolvePath.joinSpill else ResolvePath.joinZSpill;
+    const bunJoin = if (!sentinel) ResolvePath.joinImpl else ResolvePath.joinZ;
     const MatchedPath = if (!sentinel) []const u8 else [:0]const u8;
-    const MatchedMap = std.ArrayHashMapUnmanaged(BunString, void, MatchedMapCtx_(sentinel), true);
+    const MatchedMap = std.ArrayHashMap(BunString, void, MatchedMapCtx_(sentinel), true);
     const IterState = GlobWalkerIterState_(Accessor, MatchedPath);
     const WorkItem = GlobWalkerWorkItem_(Accessor);
     const Component = GlobWalkerComponent;
@@ -1076,9 +1090,9 @@ pub fn GlobWalker_(
         end_byte_of_basename_excluding_special_syntax: u32 = 0,
         basename_excluding_special_syntax_component_idx: u32 = 0,
 
-        patternComponents: ArrayList(Component) = .{},
-        matchedPaths: MatchedMap = .{},
-        visited_dirs: std.AutoHashMapUnmanaged(DirId, void) = .{},
+        patternComponents: ArrayList(Component) = undefined,
+        matchedPaths: MatchedMap = undefined,
+        visited_dirs: std.AutoHashMap(DirId, void) = undefined,
         i: u32 = 0,
 
         dot: bool = false,
@@ -1086,11 +1100,13 @@ pub fn GlobWalker_(
 
         cwd: []const u8 = "",
         follow_symlinks: bool = false,
+        globstar: Globstar = .follows_symlinks,
+        follow_matched_symlinks: bool = false,
         error_on_broken_symlinks: bool = false,
         only_files: bool = true,
 
         pathBuf: bun.PathBuffer = undefined,
-        workbuf: ArrayList(WorkItem) = .{},
+        workbuf: ArrayList(WorkItem) = undefined,
 
         fn init(
             *_, arena: *Arena,
@@ -1140,16 +1156,23 @@ pub fn GlobWalker_(
             only_files: bool,
         ): !Maybe(void) {
             log("initWithCwd(cwd={s})", .{cwd});
+            const alloc = arena.allocator();
             _.* = .{
                 .cwd = cwd,
                 .pattern = pattern,
                 .dot = dot,
                 .absolute = absolute,
                 .follow_symlinks = follow_symlinks,
+                .globstar = .follows_symlinks,
+                .follow_matched_symlinks = false,
                 .error_on_broken_symlinks = error_on_broken_symlinks,
                 .only_files = only_files,
                 .basename_excluding_special_syntax_component_idx = 0,
                 .end_byte_of_basename_excluding_special_syntax = 0,
+                .patternComponents = ArrayList(Component).init(alloc),
+                .matchedPaths = MatchedMap.init(alloc),
+                .visited_dirs = std.AutoHashMap(DirId, void).init(alloc),
+                .workbuf = ArrayList(WorkItem).init(alloc),
             };
 
             @This().buildPatternComponents(
@@ -1404,6 +1427,7 @@ pub fn GlobWalker_(
             let child = _.makeSet();
             const comps = _.patternComponents.items;
             const len: u32 = @intCast(comps.len);
+            const hidden = !_.dot && @This().startsWithDot(entry_name);
             let it = active.iterator(.{});
             while (i := it.next()) {
                 const idx: u32 = @intCast(i);
@@ -1413,13 +1437,35 @@ pub fn GlobWalker_(
                 let add_this = false;
                 if (bump := _.matchPatternDir(pat, next_pattern, entry_name, idx, is_last, &add_this)) {
                     child.set(_.normalizeIdx(idx + bump));
-                    if (bump == 2 && comps[idx + 2].syntax_hint != .Double) {
+                    if (bump == 2 && !hidden && (comps[idx + 2].syntax_hint != .Double || _.globstar == .stops_at_symlinks)) {
                         child.set(idx);
                     }
                 }
                 if (add_this) add.* = true;
             }
             return child;
+        }
+
+        /// `active` when each `**` in it matches nothing more (bun-v1.5.0 #50857).
+        fn afterGlobstars(*_, active: ComponentSet): ComponentSet {
+            const comps = _.patternComponents.items;
+            let rest = _.makeSet();
+            let it = active.iterator(.{});
+            while (i := it.next()) {
+                let j: usize = i;
+                while (j < comps.len) : (j += 1) {
+                    if (comps[j].syntax_hint != .Double) {
+                        rest.set(j);
+                        break;
+                    }
+                }
+            }
+            return rest;
+        }
+
+        /// As npm's workspaces: `packages/*` has a member that is a link, `packages/**` does not go through one.
+        fn followMatchedSymlinks(*_) {
+            _.follow_matched_symlinks = true;
         }
 
         fn evalFile(*_, active: ComponentSet, entry_name: []const u8): bool {
@@ -1461,7 +1507,7 @@ pub fn GlobWalker_(
         }
 
         fn prepareMatchedPathSymlink(*_, symlink_full_path: []const u8): !MatchedPath? {
-            const result = _.matchedPaths.getOrPut(_.arena.allocator(), BunString.fromBytes(symlink_full_path))?;
+            const result = _.matchedPaths.getOrPut(BunString.fromBytes(symlink_full_path))?;
             if (result.found_existing) {
                 log("(dupe) prepared match: {s}", .{symlink_full_path});
                 return null;
@@ -1484,7 +1530,7 @@ pub fn GlobWalker_(
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
             const name_matched_path = _.join(subdir_parts)?;
             const name = matchedPathToBunString(name_matched_path);
-            const result = _.matchedPaths.getOrPutValue(_.arena.allocator(), name, std.mem.zeroes(void))?;
+            const result = _.matchedPaths.getOrPutValue(name, std.mem.zeroes(void))?;
             if (result.found_existing) {
                 log("(dupe) prepared match: {s}", .{name_matched_path});
                 return null;
@@ -1505,7 +1551,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
             const name_matched_path = _.join(subdir_parts)?;
             const name = matchedPathToBunString(name_matched_path);
-            const result = _.matchedPaths.getOrPut(_.arena.allocator(), name)?;
+            const result = _.matchedPaths.getOrPut(name)?;
             if (result.found_existing) {
                 log("(dupe) prepared match: {s}", .{name_matched_path});
                 return;
@@ -1515,7 +1561,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
 
         fn appendMatchedPathSymlink(*_, symlink_full_path: []const u8)! {
             const name = _.arena.allocator().dupe(u8, symlink_full_path)?;
-            _.matchedPaths.put(_.arena.allocator(), BunString.fromBytes(name), {})?;
+            _.matchedPaths.put(BunString.fromBytes(name), {})?;
         }
 
         inline fn join(*_, subdir_parts: []const []const u8): !MatchedPath {
@@ -1523,9 +1569,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                 return stdJoin(_.arena.allocator(), subdir_parts)?;
             }
 
-            let spill: std.ArrayListUnmanaged(u8) = .{};
-            defer spill.deinit(bun.default_allocator);
-            const joined = bunJoin(&spill, bun.default_allocator, subdir_parts, .auto)?;
+            const joined = bunJoin(subdir_parts, .auto);
             if (comptime sentinel) return _.arena.allocator().dupeZ(u8, joined)?;
             return _.arena.allocator().dupe(u8, joined)?;
         }
@@ -1675,7 +1719,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                     basename_excluding_special_syntax_component_idx.* = @intCast(patternComponents.items.len);
                                     end_byte_of_basename_excluding_special_syntax.* = i + width;
                                 }
-                                patternComponents.append(arena.allocator(), component)?;
+                                patternComponents.append(component)?;
                             }
                             start_byte = i + width;
                             continue;
@@ -1704,7 +1748,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                 basename_excluding_special_syntax_component_idx.* = @intCast(patternComponents.items.len);
                                 end_byte_of_basename_excluding_special_syntax.* = i + width;
                             }
-                            patternComponents.append(arena.allocator(), component)?;
+                            patternComponents.append(component)?;
                         }
                         start_byte = i + width;
                     },
@@ -1725,7 +1769,7 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                     basename_excluding_special_syntax_component_idx.* = @intCast(patternComponents.items.len);
                     end_byte_of_basename_excluding_special_syntax.* = i + width;
                 }
-                patternComponents.append(arena.allocator(), component)?;
+                patternComponents.append(component)?;
             } else if (!saw_special) {
                 basename_excluding_special_syntax_component_idx.* = @intCast(patternComponents.items.len);
                 end_byte_of_basename_excluding_special_syntax.* = i + width;
