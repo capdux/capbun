@@ -1,7 +1,9 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/PreparedStatement.rs | Eco: standalone
 import std from "std";
 import bun from "bun";
 import AnyMySQLError from "./AnyMySQLError.zig";
 import CommandTypeMod from "./CommandType.zig";
+import PacketHeader from "./PacketHeader.cp";
 import ParamMod from "../MySQLParam.zig";
 import TypesMod from "../MySQLTypes.zig";
 import NewReaderMod from "./NewReader.zig";
@@ -13,17 +15,23 @@ const Value = TypesMod.Value;
 
 pub struct DeinitGuard<T> {
     val: T,
-
-    ~init() {
-        _.val.deinit();
-    }
+    ~init() { _.val.deinit(); }
 }
+
 const NewReader = NewReaderMod.NewReader;
 const decoderWrap = NewReaderMod.decoderWrap;
 const NewWriter = NewWriterMod.NewWriter;
 const writeWrap = NewWriterMod.writeWrap;
 const debug = bun.Output.scoped(.PreparedStatement, .hidden);
 const empty_values: [0]Value = undefined;
+
+/// Patch statement_id in-place for an already-encoded COM_STMT_EXECUTE packet.
+pub fn setStatementId(execute: []u8, statement_id: u32): bool {
+    const start: usize = PacketHeader.size + 1;
+    if (execute.len < start + 4) return false;
+    std.mem.writeInt(u32, execute[start .. start + 4], statement_id, .little);
+    return true;
+}
 
 export struct PrepareOK {
     status: u8 = 0,
@@ -34,10 +42,7 @@ export struct PrepareOK {
 
     pub fn decodeInternal(*_, comptime Context: type, reader: NewReader(Context)): anyerror!void {
         _.status = reader.int(u8)?;
-        if (_.status != 0) {
-            return error.InvalidPrepareOKPacket;
-        }
-
+        if (_.status != 0) return error.InvalidPrepareOKPacket;
         _.statement_id = reader.int(u32)?;
         _.num_columns = reader.int(u16)?;
         _.num_params = reader.int(u16)?;
@@ -56,34 +61,29 @@ export struct Execute {
     param_types: []const Param,
     new_params_bind_flag: bool,
 
-    pub fn deinit(*_)  {
+    pub fn deinit(*_) {
         let i: usize = 0;
-        while (i < _.params.len) {
+        while (i < _.params.len) : (i += 1) {
             _.params[i].deinit(bun.default_allocator);
-            i += 1;
         }
         if (_.params.len > 0) {
-            bun.default_allocator.free(_.params);
+            unsafe { bun.default_allocator.free(_.params); }
         }
     }
 
     fn writeNullBitmap(comptime Context: type, writer: NewWriter(Context)): AnyMySQLError.Error!void {
-        const MYSQL_MAX_PARAMS = (std.math.maxInt(u16) / 8) + 1;
-
-        let null_bitmap_buf: [MYSQL_MAX_PARAMS]u8 = undefined;
-        const bitmap_bytes = (_.params.len + 7) / 8;
-        let null_bitmap = null_bitmap_buf[0..bitmap_bytes];
-        @memset(null_bitmap, 0);
-
-        let i: usize = 0;
-        while (i < _.params.len) {
-            if (_.params[i] == .@"null") {
-                null_bitmap[i >> 3] |= @as(u8, 1) << @as(u3, @truncate(i & 7));
+        let offset: usize = 0;
+        while (offset < _.params.len) : (offset += 8) {
+            const end = @min(offset + 8, _.params.len);
+            let byte: u8 = 0;
+            let bit: usize = offset;
+            while (bit < end) : (bit += 1) {
+                if (_.params[bit] == .@"null") {
+                    byte |= @as(u8, 1) << @as(u3, @truncate(bit - offset));
+                }
             }
-            i += 1;
+            writer.int1(byte)?;
         }
-
-        writer.write(null_bitmap)?;
     }
 
     pub fn writeInternal(comptime Context: type, writer: NewWriter(Context)): AnyMySQLError.Error!void {
@@ -94,7 +94,6 @@ export struct Execute {
 
         if (_.params.len > 0) {
             _.writeNullBitmap(Context, writer)?;
-
             writer.int1(@intFromBool(_.new_params_bind_flag))?;
 
             if (_.new_params_bind_flag) {
@@ -126,4 +125,3 @@ export struct Execute {
 
     pub const write = writeWrap(Execute, writeInternal).write;
 }
-

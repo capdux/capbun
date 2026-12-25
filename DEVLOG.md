@@ -2600,6 +2600,8 @@
 - 收尾 `uws_sys/{socket,udp,us_socket_t,vtable}`（`InternalSocket.uwsHttp`/`OwnedSocket` UDP RAII/`tlsFeed` 分块防截断）并同步 `sql/mysql/{AuthMethod,Capabilities,MySQLRequest,StatusFlags,protocol/AnyMySQLError,protocol/Auth}`（流式零堆 `SHA256` 认证），10/10 全绿，累计 **922/922**（Phase 2 161/683）！
 ## [2026-12-26] Phase 2 Batch 93（10 个 Layer 2 `sql/mysql/protocol` 修改文件 `M`，累计 **932 文件**！）纪要
 - 完成 `sql/mysql/protocol` 核心 10 个协议包模块（`writeSslRequest`/`DecodedPacketHeader`/`ByteBuf` RAII 与小端读写统一），10/10 全绿且 `ratio_ok=True`，累计 **932/932**（Phase 2 171/683，达 25% 里程碑！）！
+## [2026-12-26] Phase 2 Batch 94（10 个 Layer 2 `sql` 修改文件 `M`，**闭合 `sql/mysql`（18/18）** + `sql/postgres` 8 项，累计 **942 文件**！）纪要
+- 收尾 `sql/mysql/protocol/{PreparedStatement,StmtPrepareOKPacket}` 并同步 `sql/postgres` 8 个协议模块（`bodyLength`/`stringWithin` 帧边界校验、`ChannelBinding`/`SASL` 错误码、`invalidatesPreparedStatement` 与 `ByteListErrGuard` RAII），10/10 全绿且 `ratio_ok=True`，累计 **942/942**（Phase 2 181/683）！
 
 
 

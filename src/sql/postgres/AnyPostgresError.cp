@@ -1,9 +1,13 @@
+// Source: bun-v1.5.0 src/sql/postgres/AnyPostgresError.rs | Eco: standalone
 import error_jsc from "../../sql_jsc/postgres/error_jsc.zig";
 
 pub err AnyPostgresError {
+    ChannelBindingFailed,
+    ChannelBindingRequired,
     ConnectionClosed,
     ConnectionFailed,
     ConnectionRefused,
+    CopyNotSupported,
     ExpectedRequest,
     ExpectedStatement,
     InvalidBackendKeyData,
@@ -26,6 +30,8 @@ pub err AnyPostgresError {
     PBKDFD2,
     SASL_SIGNATURE_MISMATCH,
     SASL_SIGNATURE_INVALID_BASE64,
+    SASLIterationCountOutOfRange,
+    SASLNoKnownMechanism,
     ShortRead,
     TLSNotAvailable,
     TLSUpgradeFailed,

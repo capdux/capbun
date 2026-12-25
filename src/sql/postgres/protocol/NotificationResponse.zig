@@ -56,6 +56,17 @@ const DecoderWrap = @import("./DecoderWrap.zig").DecoderWrap;
 const NewReader = @import("./NewReader.zig").NewReader;
 const DeinitGuard = @import("./NewReader.zig").DeinitGuard;
 pub const types = @import("../PostgresTypes.zig");
+pub const ByteListErrGuard = struct {
+    list: bun.ByteList = .{},
+    __cp_errdropped: bool = false,
+
+pub fn __cp_errdeinit(self: *ByteListErrGuard) void {
+        if (self.__cp_errdropped) return;
+        self.__cp_errdropped = true;
+            _ = self.list.clearAndFree(bun.default_allocator);
+    }
+};
+
 pub const NotificationResponse = @This();
 
 pid: types.int4 = 0,
@@ -68,29 +79,33 @@ pub fn deinit(self: *NotificationResponse) void {
 }
 
 pub fn decodeInternal(self: *NotificationResponse, comptime Container: type, reader: NewReader(Container)) !void {
-        const length = try reader.length();
-        if ((length < 8)) {
-            return error.InvalidMessageLength;
-        }
-        const remaining_bytes: usize = (length - 8);
-        if ((remaining_bytes < 2)) {
+        var remaining = try reader.bodyLength();
+        _ = &remaining;
+        if ((remaining < 4)) {
             return error.InvalidMessage;
         }
         const pid = try reader.int4();
-        var body = DeinitGuard(Data){ .val = try reader.read(remaining_bytes) };
-        _ = &body;
-        const slice = body.val.slice();
-        const first_nul = ((std.mem.indexOfScalar(u8, slice, 0)) orelse { return error.InvalidMessage; });
-        const second_nul = ((std.mem.indexOfScalarPos(u8, slice, (first_nul + 1), 0)) orelse { return error.InvalidMessage; });
-        if (((second_nul + 1) != remaining_bytes)) {
+        remaining = (remaining - 4);
+        const ch_res = try reader.stringWithin(remaining);
+        var ch_data = DeinitGuard(Data){ .val = ch_res.data };
+        _ = &ch_data;
+        remaining = (remaining - ch_res.consumed);
+        const pl_res = try reader.stringWithin(remaining);
+        var pl_data = DeinitGuard(Data){ .val = pl_res.data };
+        _ = &pl_data;
+        if ((pl_res.consumed != remaining)) {
             return error.InvalidMessage;
         }
-        var ch = bun.ByteList.fromOwnedSlice(try bun.default_allocator.dupe(u8, slice[0..first_nul]));
-        _ = &ch;
-        const pl = bun.ByteList.fromOwnedSlice((blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupe(u8, slice[(first_nul + 1)..second_nul])) catch |e| { _ = &e; _ = ch.clearAndFree(bun.default_allocator);
-        return e; }); }));
+        var ch_guard = ByteListErrGuard{  };
+        _ = &ch_guard;
+        var __ch_guard_moved = false; _ = &__ch_guard_moved;
+        errdefer if (!__ch_guard_moved) { __ch_guard_moved = true; const __T = @TypeOf(ch_guard); if (@typeInfo(__T) == .optional) { if (ch_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { ch_guard.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = ch_guard; _drop_val.__cp_errdeinit(); } };
+        _ = try ch_guard.list.appendSlice(bun.default_allocator, ch_data.val.slice());
+        var pl = bun.ByteList{  };
+        _ = &pl;
+        _ = try pl.appendSlice(bun.default_allocator, pl_data.val.slice());
         {
-            self.* = .{ .pid = pid, .channel = ch, .payload = pl };
+            self.* = .{ .pid = pid, .channel = ch_guard.list, .payload = pl };
         }
 }
 pub const decode = DecoderWrap(@This(), decodeInternal).decode;

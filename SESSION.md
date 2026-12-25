@@ -2095,7 +2095,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,737 RS -> 2,494 CP (0.911x)`；累计 **922/922 文件**全绿（已推送 `ebfa3807050`）！
 - **[2026-12-26 04:18] Phase 2 Batch 93（10 个 Layer 2 `src/sql/mysql/protocol/` 修改文件 `M`，累计 **932 文件**！）里程碑完成与提交**：
   - 子智能体同步 `src/sql/mysql/protocol/{AuthSwitchRequest,ColumnDefinition41,EOFPacket,EncodeInt,ErrorPacket,HandshakeResponse41,HandshakeV10,OKPacket,PacketHeader,PacketType}.cp` 共 10 个纯零 JSC `standalone` 修改文件，吸收 `writeSslRequest`/`DecodedPacketHeader`/`Changed` 与 RAII `ByteBuf`，清零全部 `raw_alloc`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `699 RS -> 577 CP (0.825x)`；累计 **932/932 文件**全绿（Phase 2 已推进 171/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `699 RS -> 577 CP (0.825x)`；累计 **932/932 文件**全绿（已推送 `ac679281fd4`）！
+- **[2026-12-26 04:22] Phase 2 Batch 94（10 个 Layer 2 `src/sql/` 修改文件 `M`，**100% 闭合 `src/sql/mysql/`（18/18）** + `src/sql/postgres/` 前 8 项，累计 **942 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/sql/mysql/protocol/{PreparedStatement,StmtPrepareOKPacket}.cp`（2）与 `src/sql/postgres/{AnyPostgresError,PostgresProtocol,protocol/{CommandComplete,DataRow,ErrorResponse,NewReader,NotificationResponse,ParameterDescription}}.cp`（8）共 10 个纯零 JSC `standalone` 修改文件，吸收 `bodyLength`/`stringWithin` 帧边界严格校验、`ChannelBinding`/`SASL` 错误码、`invalidatesPreparedStatement` 与 `ByteListErrGuard` RAII，清零全部 `raw_alloc`/`zig_unmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `606 RS -> 598 CP (0.987x)`；累计 **942/942 文件**全绿（Phase 2 已推进 181/683）！
 
 
 

@@ -55,17 +55,17 @@ const NewReader = @import("./NewReader.zig").NewReader;
 pub const null_int4 = 4294967295;
 
 pub fn decode(context: anytype, comptime ContextType: type, reader: NewReader(ContextType), comptime forEach: *const fn (@TypeOf(context), u32, ?*Data) AnyPostgresError!bool) AnyPostgresError!void {
-        var remaining_bytes: usize = (try reader.length() -| 4);
+        var remaining_bytes: usize = try reader.bodyLength();
         _ = &remaining_bytes;
         if ((remaining_bytes < 2)) {
             return error.InvalidMessage;
         }
         remaining_bytes = (remaining_bytes - 2);
-        const remaining_fields: usize = @intCast(@max(try reader.short(), 0));
+        const remaining_fields: u32 = @intCast(try reader.short());
         var stopped_early = false;
         _ = &stopped_early;
         {
-            var index: usize = 0;
+            var index: u32 = 0;
             _ = &index;
             const __end_0 = remaining_fields;
             while (index < __end_0) : (index += 1) {
@@ -79,10 +79,12 @@ pub fn decode(context: anytype, comptime ContextType: type, reader: NewReader(Co
                 if ((byte_length == 0)) {
                     var empty = Data.Empty;
                     _ = &empty;
-                    keep_going = try forEach(context, @intCast(index), (&empty));
+                    keep_going = (blk_catch_0: { break :blk_catch_0 ((forEach(context, @intCast(index), (&empty))) catch |e| { _ = &e; if (reader.skip(remaining_bytes)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                    return e; }); });
                 } else {
                     if ((byte_length == null_int4)) {
-                        keep_going = try forEach(context, @intCast(index), null);
+                        keep_going = (blk_catch_2: { break :blk_catch_2 ((forEach(context, @intCast(index), null)) catch |e| { _ = &e; if (reader.skip(remaining_bytes)) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                        return e; }); });
                     } else {
                         if ((byte_length > std.math.maxInt(i32))) {
                             return error.InvalidMessage;
@@ -94,7 +96,8 @@ pub fn decode(context: anytype, comptime ContextType: type, reader: NewReader(Co
                         remaining_bytes = (remaining_bytes - cell_len);
                         var bytes = try reader.bytes(cell_len);
                         _ = &bytes;
-                        keep_going = try forEach(context, @intCast(index), (&bytes));
+                        keep_going = (blk_catch_4: { break :blk_catch_4 ((forEach(context, @intCast(index), (&bytes))) catch |e| { _ = &e; if (reader.skip(remaining_bytes)) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                        return e; }); });
                     }
                 }
                 if ((!keep_going)) {

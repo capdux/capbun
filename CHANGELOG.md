@@ -3421,6 +3421,9 @@
 ## [2026-12-26] Phase 2 Batch 93（10 个 Layer 2 `sql/mysql/protocol` 修改文件 `M`，0.825x，`--strict-raii` 10/10 全绿，累计 **932 文件**！）
 - 增量同步 `src/sql/mysql/protocol/{AuthSwitchRequest,ColumnDefinition41,EOFPacket,EncodeInt,ErrorPacket,HandshakeResponse41,HandshakeV10,OKPacket,PacketHeader,PacketType}.{cp,zig}`（10 文件全 `standalone`，RS 699 → CP 577）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 94（10 个 Layer 2 `sql` 修改文件 `M`，0.987x，**100% 闭合 `sql/mysql`（18/18）** + `sql/postgres` 8 项，`--strict-raii` 10/10 全绿，累计 **942 文件**！）
+- 增量同步 `src/sql/mysql/protocol/{PreparedStatement,StmtPrepareOKPacket}.{cp,zig}` 与 `src/sql/postgres/{AnyPostgresError,PostgresProtocol,protocol/{CommandComplete,DataRow,ErrorResponse,NewReader,NotificationResponse,ParameterDescription}}.{cp,zig}`（10 文件全 `standalone`，RS 606 → CP 598）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

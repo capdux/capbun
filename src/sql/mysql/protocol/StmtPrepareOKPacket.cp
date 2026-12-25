@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/StmtPrepareOKPacket.rs | Eco: standalone
 import NewReaderMod from "./NewReader.zig";
 
 const NewReader = NewReaderMod.NewReader;
@@ -13,10 +14,7 @@ const decoderWrap = NewReaderMod.decoderWrap;
 
     pub fn decodeInternal(*_, comptime Context: type, reader: NewReader(Context)): anyerror!void {
         _.status = reader.int(u8)?;
-        if (_.status != 0) {
-            return error.InvalidPrepareOKPacket;
-        }
-
+        if (_.status != 0) return error.InvalidPrepareOKPacket;
         _.statement_id = reader.int(u32)?;
         if (_.statement_id == 0) return error.InvalidPrepareOKPacket;
         _.num_columns = reader.int(u16)?;

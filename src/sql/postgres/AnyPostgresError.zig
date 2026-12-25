@@ -6,9 +6,12 @@ const string = []const u8;
 
 pub const error_jsc = @import("../../sql_jsc/postgres/error_jsc.zig");
 pub const AnyPostgresError = error{
+    ChannelBindingFailed,
+    ChannelBindingRequired,
     ConnectionClosed,
     ConnectionFailed,
     ConnectionRefused,
+    CopyNotSupported,
     ExpectedRequest,
     ExpectedStatement,
     InvalidBackendKeyData,
@@ -31,6 +34,8 @@ pub const AnyPostgresError = error{
     PBKDFD2,
     SASL_SIGNATURE_MISMATCH,
     SASL_SIGNATURE_INVALID_BASE64,
+    SASLIterationCountOutOfRange,
+    SASLNoKnownMechanism,
     ShortRead,
     TLSNotAvailable,
     TLSUpgradeFailed,
