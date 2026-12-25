@@ -3114,6 +3114,10 @@
 - 新增 `src/bun_core/{current_work,file_steps,idna}.{cp,zig}`、`src/bun_core/string/code_units.{cp,zig}`、`src/bun_core/string/immutable/{icu_idna,icu_properties}.{cp,zig}`（6 文件，RS 1,611 → CP 1,823，1.132x）。
 - 新增 `src/paths/{portable,path_unit,path_backend,path_style}.{cp,zig}`（4 文件，RS 894 → CP 980，1.096x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`，全部严格落入 `[0.80x, 1.20x]`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 3（10 文件，1.071x，`--strict-raii` 全绿）
+- 新增 `src/paths/path_ops.{cp,zig}`（RS 805 → CP 910, 1.130x）、`src/collections/id.{cp,zig}`（RS 619 → CP 570, 0.921x）。
+- 新增 `src/sys/{beneath,mmap,iovec,memory_limit,private_copy,close_on_fork}.{cp,zig}`（6 文件，RS 1,026 → CP 1,139, 1.110x）与 `src/io/{owner,console_signals}.{cp,zig}`（2 文件，RS 249 → CP 271, 1.088x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`，全部严格落入 `[0.80x, 1.20x]`。
 
 
 

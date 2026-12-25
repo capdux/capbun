@@ -1793,6 +1793,9 @@
 - **[2026-12-25 16:18] Bun 1.5.0 自底向上 Layer 0 Batch 2（10 文件）里程碑完成与提交**：
   - 三线并行完成 `src/bun_core/{current_work,file_steps,idna}.cp`、`src/bun_core/string/code_units.cp`、`src/bun_core/string/immutable/{icu_idna,icu_properties}.cp` 与 `src/paths/{portable,path_unit,path_backend,path_style}.cp` 共 10 文件迁移。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,505 RS -> 2,803 CP (1.119x)`，单文件全部严格落入 `[0.80x, 1.20x]`（`0.908x~1.194x`）。
+- **[2026-12-25 16:25] Bun 1.5.0 自底向上 Layer 0 Batch 3（10 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/paths/path_ops.cp`、`src/collections/id.cp`、`src/sys/{beneath,mmap,iovec,memory_limit,private_copy,close_on_fork}.cp` 与 `src/io/{owner,console_signals}.cp` 共 10 文件迁移。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,699 RS -> 2,890 CP (1.071x)`，单文件全部严格落入 `[0.80x, 1.20x]`（`0.921x~1.198x`）；累计 30/30 达标。
 
 
 

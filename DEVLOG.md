@@ -2384,6 +2384,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 2（10 文件）所有权与借用迁移纪要
 - **`src/bun_core/`（`current_work`, `file_steps`, `idna`, `code_units`, `icu_idna`, `icu_properties`）**：完整迁移 `SignalStack`/`GivesRecordBack`/`PutsBack` 信号栈与工作记录 RAII、`InstructionCounter`/`ThreadCounter`/`CountedStep` Linux perf 计数器生命周期、UTS #46 ICU 原子懒加载与 Punycode 零堆分配校验、`CodeUnits` SWAR 64 位快路径与 `Utf8Bytes` RAII 借用/拥有双态。
 - **`src/paths/`（`portable`, `path_unit`, `path_backend`, `path_style`）**：完整迁移 `CowBytes` 借用/独占所有权双态、`PathUnit(U)` 16-unit 向量化斜杠扫描、`RawBuf<U>.grow(move _)` + `HeapBackend<U>`/`StackBackend` RAII 缓冲，以及 `Style(WIN32)` 双端组件/祖先迭代器与 POSIX/Drive/UNC/NT 前缀解析。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 3（10 文件）所有权与借用迁移纪要
+- **`path_ops` & `collections/id`**：完整迁移 `EditBuf` 路径解析/拼接/相对化（`nulTerminate(move _)` 所有权消耗）与 `IdList`/`IdSet` 强类型索引容器（`~init()` 析构与 `intoOwnedSlice(move _)` 所有权移交）。
+- **`sys/{beneath,mmap,iovec,memory_limit,private_copy,close_on_fork}` & `io/{owner,console_signals}`**：完整迁移 `OwnedDir`/`OwnedPathBuf`/`Mmap`/`PrivateCopy`/`File`（close-on-fork 追踪）确定性 RAII 释放、`IoVec`/`IoVecMut` C-ABI 借用视图、`cgroup v1/v2` 限额解析以及 `PollTag`/`Owner`/`IoEvent` 事件分发契约。
 
 
 
