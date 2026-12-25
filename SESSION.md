@@ -1920,6 +1920,9 @@
 - **[2026-12-25 21:06] Bun 1.5.0 自底向上 Layer 3 Batch 40（10 文件，闭合 `cli/compile_command` + `url_pattern/tokenizer` + `h2/field_checks` 等 8 个 `standalone` + 2 `bun-only`，突破 **400 文件**大关！）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/runtime/{cli/{compile_command,compile_command/{reports,library,library/typed_files,trimming},check_command/compile_check},socket/FdPipe,webcore/url_pattern/tokenizer,api/{bun/h2/field_checks,bundler_plugin}}.cp` 共 10 个新增文件（8 `standalone` + 2 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,235 RS -> 5,259 CP (2.353x)`；累计 **400/400 文件**全绿！
+- **[2026-12-25 21:11] Bun 1.5.0 自底向上 Layer 3 Batch 41（10 文件，`src/runtime/` websocket/pm_diff/url_pattern/server/api/test_runner 10 模块，累计 410 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{webcore/{websocket/{for_ws,options},url_pattern/constructor_string},cli/pm_diff_unseen,server/node_http_headers,api/{compile_ahead_of_time,JSSourceMap,trim_testing},test_runner/{expect/matcher,environment}}.cp` 共 10 个新增文件（1 `standalone` + 9 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,652 RS -> 6,040 CP (2.278x)`；累计 **410/410 文件**全绿。
 
 
 

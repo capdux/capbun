@@ -3261,6 +3261,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 40（10 文件，2.353x，`--strict-raii` 全绿，`cli/compile_command` + `h2/field_checks` + `url_pattern/tokenizer`，突破 **400 文件**！）
 - 新增 `src/runtime/{cli/{compile_command,compile_command/{reports,library,library/typed_files,trimming},check_command/compile_check},socket/FdPipe,webcore/url_pattern/tokenizer,api/{bun/h2/field_checks,bundler_plugin}}.{cp,zig}`（10 文件：8 `standalone` + 2 `bun-only`，RS 2,235 → CP 5,259）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 41（10 文件，2.278x，`--strict-raii` 全绿，`src/runtime/` 10 模块，累计 410 文件）
+- 新增 `src/runtime/{webcore/{websocket/{for_ws,options},url_pattern/constructor_string},cli/pm_diff_unseen,server/node_http_headers,api/{compile_ahead_of_time,JSSourceMap,trim_testing},test_runner/{expect/matcher,environment}}.{cp,zig}`（10 文件：1 `standalone` + 9 `bun-only`，RS 2,652 → CP 6,040）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

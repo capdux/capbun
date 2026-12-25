@@ -2493,6 +2493,8 @@
 - 完成 `bin_entry/bti`、`checker_queries_testing`、`napi/uv_windows`（`standalone`）、`webcore/blob/windows/blocking`、`test_runner/test_context_parameter` 与 `expect/{addEqualityTesters,getState,snapshots,predicates,to_throw}`（`Expect__runEqualityTesters` 导出与全链路 `~init()` Guard）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 40（10 文件，8 `standalone` + 2 `bun-only`，突破 **400 文件**）纪要
 - 闭合 `cli/compile_command` 全家桶（`compile_command`/`reports`/`library`/`typed_files`/`trimming` + `check_command/compile_check`）、零 `unsafe` 纯 RFC 9113 `h2/field_checks`、纯词法 `url_pattern/tokenizer`、`socket/FdPipe` 与 `api/bundler_plugin`，累计突破 **400/400** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 41（10 文件，`src/runtime/` websocket/pm_diff/url_pattern/server/api/test_runner，累计 410 文件）纪要
+- 完成 `websocket/{for_ws,options}`、`cli/pm_diff_unseen`（`standalone`）、`url_pattern/constructor_string`、`server/node_http_headers`、`api/{compile_ahead_of_time,JSSourceMap,trim_testing}` 与 `test_runner/{expect/matcher,environment}`（UTF-8 docblock pragma 解析 + 全链路 `~init()` 守卫）。
 
 
 

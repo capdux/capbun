@@ -1718,3 +1718,13 @@
 | `src/runtime/cli/check_command/compile_check.cp` | `src/runtime/cli/check_command/compile_check.rs` | 1.5.0-B40 | 新增 | 2.395x | standalone (零JSC) |
 | `src/runtime/api/bun/h2/field_checks.cp` | `src/runtime/api/bun/h2/field_checks.rs` | 1.5.0-B40 | 新增 | 1.626x | standalone (零JSC) |
 | `src/runtime/api/bundler_plugin.cp` | `src/runtime/api/bundler_plugin.rs` | 1.5.0-B40 | 新增 | 2.325x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/for_ws.cp` | `src/runtime/webcore/websocket/for_ws.rs` | 1.5.0-B41 | 新增 | 3.216x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/options.cp` | `src/runtime/webcore/websocket/options.rs` | 1.5.0-B41 | 新增 | 2.906x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/pm_diff_unseen.cp` | `src/runtime/cli/pm_diff_unseen.rs` | 1.5.0-B41 | 新增 | 3.167x | standalone (零JSC) |
+| `src/runtime/webcore/url_pattern/constructor_string.cp` | `src/runtime/webcore/url_pattern/constructor_string.rs` | 1.5.0-B41 | 新增 | 2.068x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/server/node_http_headers.cp` | `src/runtime/server/node_http_headers.rs` | 1.5.0-B41 | 新增 | 2.627x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/compile_ahead_of_time.cp` | `src/runtime/api/compile_ahead_of_time.rs` | 1.5.0-B41 | 新增 | 2.278x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/JSSourceMap.cp` | `src/runtime/api/JSSourceMap.rs` | 1.5.0-B41 | 新增 | 2.174x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/matcher.cp` | `src/runtime/test_runner/expect/matcher.rs` | 1.5.0-B41 | 新增 | 1.577x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/trim_testing.cp` | `src/runtime/api/trim_testing.rs` | 1.5.0-B41 | 新增 | 1.700x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/environment.cp` | `src/runtime/test_runner/environment.rs` | 1.5.0-B41 | 新增 | 1.877x | bun-only (紧耦合JSC/VM) |
