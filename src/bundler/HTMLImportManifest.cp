@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/HTMLImportManifest.rs | Eco: standalone
 //! HTMLImportManifest generates JSON manifests for HTML imports in Bun's bundler.
 //!
 //! When you import an HTML file in JavaScript:
@@ -142,6 +143,17 @@ fn escapedJSONFormatter(client: HTMLImportManifest, writer: *std.Io.Writer)! {
 }
 
 pub fn write(index: u32, graph: *const Graph, linker_graph: *const LinkerGraph, chunks: []const Chunk, writer: auto)! {
+    return writeWithAssets(index, graph, linker_graph, chunks, graph.additional_output_files.items, writer);
+}
+
+pub fn writeWithAssets(
+    index: u32,
+    graph: *const Graph,
+    linker_graph: *const LinkerGraph,
+    chunks: []const Chunk,
+    additional_output_files: []const options.OutputFile,
+    writer: auto,
+)! {
     const browser_source_index = graph.html_imports.html_source_indices.slice()[index];
     const server_source_index = graph.html_imports.server_source_indices.slice()[index];
     const sources: []const bun.logger.Source = graph.input_files.items(.source);
@@ -253,11 +265,29 @@ pub fn write(index: u32, graph: *const Graph, linker_graph: *const LinkerGraph, 
         }
     }
 
-    const additional_output_files = graph.additional_output_files.items;
     let already_visited_output_file = std.DynamicBitSetUnmanaged.initEmpty(bun.default_allocator, additional_output_files.len) catch unreachable;
     const already_visited_output_file_guard = DeinitWithAllocGuard<std.DynamicBitSetUnmanaged>{ ptr: unsafe { &already_visited_output_file }, allocator: bun.default_allocator };
 
     const file_entry_bits: []const AutoBitSet = linker_graph.files.items(.entry_bits);
+    const additional_files_col = graph.input_files.items(.additional_files);
+
+    // Several modules can share one output asset (e.g. "a.svg#b" and "a.svg#c").
+    let used_assets = std.DynamicBitSetUnmanaged.initEmpty(bun.default_allocator, additional_output_files.len) catch unreachable;
+    const used_assets_guard = DeinitWithAllocGuard<std.DynamicBitSetUnmanaged>{ ptr: unsafe { &used_assets }, allocator: bun.default_allocator };
+    let f_idx: usize = 0;
+    while (f_idx < additional_files_col.len) : (f_idx += 1) {
+        const list = additional_files_col[f_idx].slice();
+        if (list.len > 0 && f_idx < file_entry_bits.len && file_entry_bits[f_idx].hasIntersection(&entry_point_bits)) {
+            switch (list[list.len - 1]) {
+                .output_file asset_idx => {
+                    if (asset_idx < additional_output_files.len) {
+                        used_assets.set(asset_idx);
+                    }
+                },
+                else => {},
+            }
+        }
+    }
 
     let i: usize = 0;
     while (i < additional_output_files.len) : (i += 1) {
@@ -269,7 +299,7 @@ pub fn write(index: u32, graph: *const Graph, linker_graph: *const LinkerGraph, 
             if (source_index.get() == server_source_index) continue;
             const bits: *const AutoBitSet = &file_entry_bits[source_index.get()];
 
-            if (bits.hasIntersection(&entry_point_bits)) {
+            if (used_assets.isSet(i) || bits.hasIntersection(&entry_point_bits)) {
                 already_visited_output_file.set(i);
                 if (!first) writer.writeAll(",")?;
                 first = false;

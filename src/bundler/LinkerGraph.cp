@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/LinkerGraph.rs | Eco: decouple
 pub type string = []const u8;
 
 let empty_u32: [0]u32 = undefined;
@@ -36,6 +37,20 @@ const ServerComponentBoundary = bun.bundle_v2.ServerComponentBoundary;
 const TopLevelSymbolToParts = bun.bundle_v2.TopLevelSymbolToParts;
 
 const debug = Output.scoped(.LinkerGraph, .visible);
+
+/// See `LinkerContext.isExternalDynamicImport` (Bun 1.5.0).
+pub fn isExternalDynamicImport(
+    code_splitting: bool,
+    entry_point_kinds: []const EntryPoint.Kind,
+    record: *const ImportRecord,
+    source_index: u32,
+): bool {
+    if (!code_splitting || record.source_index.get() == source_index) {
+        return false;
+    }
+    const crosses_chunk = record.kind == .dynamic;
+    return crosses_chunk && entry_point_kinds[record.source_index.get()].isEntryPoint();
+}
 
 pub struct File {
     entry_bits: AutoBitSet = undefined,
@@ -454,7 +469,7 @@ pub struct AsyncDependencyState {
 
         // Setup files
         {
-            let stable_source_indices = _.allocator.alloc(Index, sources.len + 1)?;
+            let stable_source_indices = unsafe { _.allocator.alloc(Index, sources.len + 1)? };
 
             // set it to max value so that if we access an invalid one, it crashes
             @memset(std.mem.sliceAsBytes(stable_source_indices), 255);
@@ -557,14 +572,53 @@ pub struct AsyncDependencyState {
         }
     }
 
+    /// Marks each file that imports an async one, directly or through others, as async (Bun 1.5.0 reverse-edge worklist).
     pub fn propagateAsyncDependencies(*_)! {
-        let state = AsyncDependencyState{
-            visited: bun.collections.AutoBitSet.initEmpty(bun.default_allocator, _.ast.len)?,
-            import_records: _.ast.items(.import_records),
-            flags: _.meta.items(.flags),
-        };
-        const visited_guard = DeinitDefaultAllocGuard<@TypeOf(state.visited)>{ ptr: unsafe { &state.visited } };
-        * = visited_guard;
-        state.visitAll();
+        const import_records = _.ast.items(.import_records);
+        let flags = _.meta.items(.flags);
+        const n = import_records.len;
+        if (n == 0) return;
+
+        let importers = unsafe { bun.default_allocator.alloc(BabyList(u32), n)? };
+        defer {
+            for (*list of importers) {
+                list.deinit(bun.default_allocator);
+            }
+            unsafe { bun.default_allocator.free(importers); }
+        }
+        for (*list of importers) {
+            list.* = {};
+        }
+
+        let importer_idx: usize = 0;
+        while (importer_idx < n) : (importer_idx += 1) {
+            for (record of import_records[importer_idx].sliceConst()) {
+                if (record.kind == .stmt) {
+                    const target: usize = record.source_index.get();
+                    if (target < n) {
+                        importers[target].append(bun.default_allocator, @as(u32, @intCast(importer_idx)))?;
+                    }
+                }
+            }
+        }
+
+        let pending: BabyList(u32) = {};
+        defer pending.deinit(bun.default_allocator);
+        let idx: usize = 0;
+        while (idx < n) : (idx += 1) {
+            if (flags[idx].is_async_or_has_async_dependency) {
+                pending.append(bun.default_allocator, @as(u32, @intCast(idx)))?;
+            }
+        }
+
+        while (pending.len > 0) {
+            const file = pending.pop().?;
+            for (imp of importers[file].sliceConst()) {
+                if (!flags[imp].is_async_or_has_async_dependency) {
+                    flags[imp].is_async_or_has_async_dependency = true;
+                    pending.append(bun.default_allocator, imp)?;
+                }
+            }
+        }
     }
 }

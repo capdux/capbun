@@ -3451,6 +3451,9 @@
 ## [2026-12-26] Phase 2 Batch 103（10 个 Layer 2 `css` 修改文件 `M`，1.017x，**100% 闭合 `css/selectors`（3/3）**，`--strict-raii` 10/10 全绿，累计 **1,032 文件**！）
 - 增量同步 `src/css/values/{image,length,number,percentage,position,rect,size,syntax,url}.{cp,zig}` 与 `src/css/selectors/parser.{cp,zig}`（10 文件全 `standalone`，RS 7,139 → CP 7,263）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 104（10 个 Layer 2 修改文件 `M`，1.060x，8,013 行 `css_parser` + `bundler` 前 9 项，`--strict-raii` 全绿，累计 **1,042 文件**！）
+- 增量同步 `src/css/css_parser.{cp,zig}` 与 `src/bundler/{AstBuilder,Chunk,DeferredBatchTask,Graph,HTMLImportManifest,HTMLScanner,LinkerGraph,OutputFile,PathToSourceIndexMap}.{cp,zig}`（5 `standalone` + 5 `decouple`，RS 10,937 → CP 11,592）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 推进至 **281/683（41.1%）**！
 
 
 

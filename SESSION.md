@@ -2125,7 +2125,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `3,857 RS -> 4,859 CP (1.260x)`；累计 **1,022/1,022 文件**全绿（已推送 `1712ac0f1f0`）！
 - **[2026-12-26 05:05] Phase 2 Batch 103（10 个 Layer 2 `src/css/` 修改文件 `M`，**100% 闭合 `src/css/selectors/`（3/3）** + `values` 9 项，累计 **1,032 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/css/values/{image,length,number,percentage,position,rect,size,syntax,url}.cp`（9）与 4,092 行 `src/css/selectors/parser.cp`（1）共 10 个纯零 JSC `standalone` 修改文件，吸收 `eatScopeSwitch`/`eatGlobalOrLocal`/Sass `&` 诊断/`PseudoElement.isElementBacked`、`syntax` `<string>` 支持、`Length.parse` 拒绝 `calc(0)`、`Position.toCss` 6 处修复并清零全部违例。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `7,139 RS -> 7,263 CP (1.017x)`；累计 **1,032/1,032 文件**全绿（Phase 2 已推进 271/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `7,139 RS -> 7,263 CP (1.017x)`；累计 **1,032/1,032 文件**全绿（已推送 `73a1f37c6ed`）！
+- **[2026-12-26 05:09] Phase 2 Batch 104（10 个 Layer 2 修改文件 `M`：8,013 行 `css_parser.cp` + `src/bundler/` 前 9 项，累计 **1,042 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 8,013 行 `src/css/css_parser.cp`（1）与 `src/bundler/{AstBuilder,Chunk,DeferredBatchTask,Graph,HTMLImportManifest,HTMLScanner,LinkerGraph,OutputFile,PathToSourceIndexMap}.cp`（9）共 10 个修改文件（5 `standalone` + 5 `decouple`），吸收 `css_parser` 裸 `:global {}`/`ErrorRecovery`/`layers_pre_import`/`asciiNameLen` LUT、`AstBuilder.hmrNamespace`、`Chunk.id_key`、`DeferredBatch`、`LinkerGraph` 非递归异步依赖传播与 `NamespaceTable`，并清零全部违例。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `10,937 RS -> 11,592 CP (1.060x)`；累计 **1,042/1,042 文件**全绿（Phase 2 已推进 281/683，突破 41%！）！
 
 
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/css_parser.rs | Eco: standalone
 import bun from "bun";
 
 enum _BundlerPreludeNames {
@@ -35,6 +36,7 @@ enum _NestedPreludeEnum {
     @"-ms-keyframes",
     page,
     @"-moz-document",
+    @"import",
     layer,
     container,
     @"starting-style",
@@ -1071,6 +1073,12 @@ pub fn DeriveValueType(comptime T: type, comptime ValueTypeMap: auto): type {
 }
 
 fn consume_until_end_of_block(block_type: BlockType, tokenizer: *Tokenizer): bool {
+    if ((block_type == .curly_bracket && tokenizer.nextByte() == '}') ||
+        (block_type == .parenthesis && tokenizer.nextByte() == ')'))
+    {
+        tokenizer.advance(1);
+        return false;
+    }
     const BlockStack = SmallList(BlockType, 16);
     let stack: BlockStack = .{};
     stack.appendAssumeCapacity(block_type);
@@ -1188,9 +1196,21 @@ fn parse_custom_at_rule_prelude(name: []const u8, input: *Parser, options: *cons
         },
     }
 
-    options.warn(input.newError({ at_rule_invalid: name }));
     input.skipWhitespace();
-    const tokens = switch (TokenListFns.parse(input, options, 0)) {
+    const start = input.state();
+    // esbuild bundles no `url()` in a prelude, but in `@function --f(--a: url(a.png))` it is a value that gets loaded.
+    const has_values = switch (input.expectFunction()) {
+        .result => |it| bun.strings.startsWith(it, "--"),
+        .err => false,
+    };
+    input.reset(&start);
+    const saved_raw = input.flags.raw_url_tokens;
+    if (!has_values) {
+        input.flags.raw_url_tokens = true;
+    }
+    const parsed_tokens = TokenListFns.parse(input, options, 0);
+    input.flags.raw_url_tokens = saved_raw;
+    const tokens = switch (parsed_tokens) {
         .err => |e| return { err: e },
         .result => |v| v,
     };
@@ -1525,6 +1545,10 @@ pub struct _BundlerAtRuleParser_CustomAtRuleParser {
     }
 
     static fn onImportRule(b: *BundlerAtRuleParser, import_rule: *ImportRule, start_position: u32, end_position: u32) {
+        if (b.layers_pre_import == null) {
+            b.layers_pre_import = b.layer_names;
+            b.layer_names = .{};
+        }
         const import_record_index = b.import_records.len;
         import_rule.import_record_idx = import_record_index;
         b.import_records.append(b.allocator, ImportRecord{
@@ -1585,6 +1609,8 @@ pub struct BundlerAtRuleParser {
     allocator: Allocator,
     import_records: *bun.BabyList(ImportRecord),
     layer_names: bun.BabyList(LayerName) = {},
+    /// `layer_names` as it was at the first `@import`. `null` until then.
+    layers_pre_import: bun.BabyList(LayerName)? = null,
     options: *const ParserOptions,
 
     /// Having _named_ layers nested inside of an _anonymous_ layer
@@ -1854,8 +1880,33 @@ struct MozDocumentFn {
 
 struct ScopeClosure {
     selector_parser: *selector.parser.SelectorParser,
+    nesting_requirement: selector.parser.NestingRequirement,
     fn parsefn(*_, input2: *Parser): Result(selector.parser.SelectorList) {
-        return selector.parser.SelectorList.parseRelative(_.selector_parser, input2, .ignore_invalid_selector, .none);
+        return selector.parser.SelectorList.parseRelative(_.selector_parser, input2, .ignore_invalid_selector, _.nesting_requirement);
+    }
+}
+
+pub struct StyleRulePrelude {
+    /// `null` for `:global {}` and `:local {}`, whose contents belong to the enclosing block.
+    selectors: selector.parser.SelectorList?,
+    /// A bare `:global` or `:local` at the end of the prelude sets the scope of the block.
+    is_block_global: bool = false,
+}
+
+/// The class of `.a` or `:local(.a)`.
+fn singleLocalClass(sel_in: *const selector.parser.Selector): bun.bundle_v2.Ref? {
+    let sel = sel_in;
+    while (true) {
+        if (sel.components.items.len != 1) return null;
+        const comp = &sel.components.items[0];
+        if (r := comp.asClass()) {
+            return r.asRef();
+        }
+        if (comp.* == .non_ts_pseudo_class && comp.non_ts_pseudo_class == .local) {
+            sel = comp.non_ts_pseudo_class.local.selector;
+            continue;
+        }
+        return null;
     }
 }
 
@@ -1928,6 +1979,16 @@ pub fn TopLevelRuleParser(comptime AtRuleParserT: type): type {
                                     .err => |e| return .{ .err = e },
                                 };
                             } else null;
+
+                            // Another tool's syntax, such as Tailwind's `source()`: its plugin did not run.
+                            const imp_state = input.state();
+                            const imp_loc = input.currentSourceLocation();
+                            if (imp_tok := input.next().asValue()) {
+                                if (imp_tok.* == .function) {
+                                    return .{ .err = imp_loc.newUnexpectedTokenError(imp_tok.*) };
+                                }
+                            }
+                            input.reset(&imp_state);
 
                             const media = switch (MediaList.parse(input)) {
                                 .err => |e| return .{ .err = e },
@@ -2103,7 +2164,7 @@ pub fn TopLevelRuleParser(comptime AtRuleParserT: type): type {
         };
 
         pub const QualifiedRuleParser = struct {
-            pub const Prelude = selector.parser.SelectorList;
+            pub const Prelude = StyleRulePrelude;
             pub const QualifiedRule = void;
 
             pub static fn parsePrelude(parser: *This, input: *Parser): Result(Prelude) {
@@ -2152,60 +2213,115 @@ pub fn TopLevelRuleParser(comptime AtRuleParserT: type): type {
 
 pub fn NestedQualifiedRuleParser(comptime T: type, comptime This: type): type {
     return struct {
-        pub const Prelude = selector.parser.SelectorList;
+        pub const Prelude = StyleRulePrelude;
         pub const QualifiedRule = void;
 
         pub static fn parsePrelude(parser: *This, input: *Parser): Result(Prelude) {
+            const start = input.state();
+            input.input.has_scope_switch = false;
             let selector_parser = selector.parser.SelectorParser{
                 .is_nesting_allowed = true,
                 .options = parser.options,
                 .allocator = input.allocator(),
             };
 
-            if (parser.is_in_style_rule) {
-                return selector.parser.SelectorList.parseRelative(&selector_parser, input, .discard_list, .implicit);
-            } else {
-                return selector.parser.SelectorList.parse(&selector_parser, input, .discard_list, .none);
+            const selectors_res = if (parser.is_in_style_rule || parser.is_in_scope_rule)
+                selector.parser.SelectorList.parseRelative(&selector_parser, input, .discard_list, parser.nestingRequirement())
+            else
+                selector.parser.SelectorList.parse(&selector_parser, input, .discard_list, .none);
+
+            let is_block_global = input.flags.global_scope;
+            // Only a bare `:global` or `:local` that ends the prelude sets the block scope.
+            if (input.input.has_scope_switch) {
+                const end = input.state();
+                const saved_flags = input.flags;
+                input.reset(&start);
+                let has_switch = false;
+                let has_selector = false;
+                while (true) {
+                    input.skipWhitespace();
+                    if (selector.parser.eatScopeSwitch(input)) {
+                        has_switch = true;
+                    } else if (input.next().isOk()) {
+                        has_selector = true;
+                        input.flags = saved_flags;
+                    } else {
+                        break;
+                    }
+                }
+                is_block_global = !input.flags.localScope();
+                input.flags = saved_flags;
+                if (has_switch && !has_selector) {
+                    return .{ .result = StyleRulePrelude{
+                        .selectors = null,
+                        .is_block_global = is_block_global,
+                    } };
+                }
+                input.reset(&end);
             }
+
+            const selectors = switch (selectors_res) {
+                .err => |e| return .{ .err = e },
+                .result => |v| v,
+            };
+            return .{ .result = StyleRulePrelude{
+                .selectors = selectors,
+                .is_block_global = is_block_global,
+            } };
         }
 
-        pub static fn parseBlock(parser: *This, selectors: Prelude, start: *const ParserState, input: *Parser): Result(QualifiedRule) {
+        pub static fn parseBlock(parser: *This, prelude: Prelude, start: *const ParserState, input: *Parser): Result(QualifiedRule) {
+            const global = prelude.is_block_global;
+            if (prelude.selectors == null) {
+                const saved_flags = input.flags;
+                input.flags.global_scope = global;
+                input.flags.global_block = global;
+                const block_res = parser.parseBlockContents(input);
+                input.flags = saved_flags;
+                return block_res;
+            }
+            const selectors = prelude.selectors.?;
             const loc = parser.getLoc(start);
             defer parser.composes_refs.clearRetainingCapacity();
             // allow composes if:
             // - NOT in nested style rules
-            // - AND there is only one class selector
+            // - AND every selector in the list is a single local class (`.a` or `:local(.a)`)
             if (input.flags.css_modules) {
                 out: {
                     if (parser.is_in_style_rule) {
                         parser.composes_state = .{ .disallow_nested = .{ .line = loc.line, .column = loc.column } };
                         break :out;
                     }
-                    if (selectors.v.len() != 1) {
+                    const sel_slice = selectors.v.slice();
+                    if (sel_slice.len == 0) {
                         parser.composes_state = .{ .disallow_not_single_class = .{ .line = loc.line, .column = loc.column } };
                         break :out;
                     }
-
-                    const sel = selectors.v.slice()[0];
-                    if (sel.components.items.len != 1) {
-                        parser.composes_state = .{ .disallow_not_single_class = .{ .line = loc.line, .column = loc.column } };
-                        break :out;
+                    let all_single_local = true;
+                    for (*sel of sel_slice) {
+                        if (r := singleLocalClass(sel)) {
+                            parser.composes_refs.append(input.allocator(), r);
+                        } else {
+                            all_single_local = false;
+                            break;
+                        }
                     }
-
-                    const comp = &sel.components.items[0];
-                    if (r := comp.asClass()) {
-                        const comp_ref_val = r.asRef().?;
-                        parser.composes_refs.append(input.allocator(), comp_ref_val);
+                    if (all_single_local) {
                         parser.composes_state = .{ .allow = .{ .line = loc.line, .column = loc.column } };
                         break :out;
                     }
-
+                    parser.composes_refs.clearRetainingCapacity();
                     parser.composes_state = .{ .disallow_not_single_class = .{ .line = loc.line, .column = loc.column } };
                     break :out;
                 }
             }
             const location = input.position();
-            const result = switch (parser.parseNested(input, true)) {
+            const saved_flags = input.flags;
+            input.flags.global_scope = global;
+            input.flags.global_block = global;
+            const nested_res = parser.parseNested(input, true);
+            input.flags = saved_flags;
+            const result = switch (nested_res) {
                 .err => |e| return .{ .err = e },
                 .result => |v| v,
             };
@@ -2264,6 +2380,7 @@ pub fn NestedRuleParser(comptime T: type): type {
         // todo_stuff.think_mem_mgmt
         rules: *CssRuleList(T.CustomAtRuleParser.AtRule),
         is_in_style_rule: bool,
+        is_in_scope_rule: bool = false,
         allow_declarations: bool,
 
         composes_state: ComposesState = .disallow_entirely,
@@ -2275,6 +2392,25 @@ pub fn NestedRuleParser(comptime T: type): type {
         depth: u16 = 0,
 
         const This = @This();
+
+        pub fn nestingRequirement(): selector.parser.NestingRequirement {
+            if (_.is_in_scope_rule) return .scoped;
+            if (_.is_in_style_rule) return .implicit;
+            return .none;
+        }
+
+        pub fn parseBlockContents(*_, input: *Parser): Result(void) {
+            let iter = RuleBodyParser(This).new(input, _);
+            while (result := iter.next()) {
+                if (e := result.asErr()) {
+                    if (!iter.parser.options.error_recovery && iter.parser.options.error_recovery_mode != .all) {
+                        return .{ .err = e };
+                    }
+                    iter.parser.options.warn(e);
+                }
+            }
+            return .success;
+        }
 
         pub fn getLoc(*_, start: *const ParserState): Location {
             const loc = start.sourceLocation();
@@ -2337,10 +2473,19 @@ pub fn NestedRuleParser(comptime T: type): type {
                                 else => VendorPrefix{ .none = true },
                             };
 
+                            input.skipWhitespace();
+                            const kf_pos = input.position();
                             const keyframes_name = switch (input.tryParse(css_rules.keyframes.KeyframesName.parse, {})) {
                                 .err => |e| return .{ .err = e },
                                 .result => |v| v,
                             };
+                            if (input.flags.localScope() && keyframes_name == .ident) {
+                                * = input.addSymbolForName(
+                                    keyframes_name.ident.v,
+                                    .{},
+                                    bun.logger.Loc{ .start = @intCast(kf_pos) },
+                                );
+                            }
                             break :brk .{ .keyframes = .{ .name = keyframes_name, .prefix = prefix } };
                         },
                         .page => {
@@ -2359,6 +2504,10 @@ pub fn NestedRuleParser(comptime T: type): type {
                             const maybe_e2 = input.parseNestedBlock(void, @as(void, undefined), MozDocumentFn.parsefn).asErr();
                             if (maybe_e2 != null) return .{ .err = maybe_e2.? };
                             break :brk .moz_document;
+                        },
+                        .@"import" => {
+                            parser.options.reject("@import is only valid at the top level", input.currentSourceLocation());
+                            return .{ .err = input.newError(BasicParseErrorKind{ .at_rule_invalid = name }) };
                         },
                         .layer => {
                             const LayerNames = bun.css.SmallList(LayerName, 1);
@@ -2394,6 +2543,7 @@ pub fn NestedRuleParser(comptime T: type): type {
                             };
                             let closure = ScopeClosure{
                                 .selector_parser = &selector_parser,
+                                .nesting_requirement = parser.nestingRequirement(),
                             };
 
                             const scope_start = if (input.tryParse(Parser.expectParenthesisBlock, {}).isOk()) scope_start: {
@@ -2403,10 +2553,14 @@ pub fn NestedRuleParser(comptime T: type): type {
                                 };
                             } else null;
 
+                            let end_closure = ScopeClosure{
+                                .selector_parser = &selector_parser,
+                                .nesting_requirement = .none,
+                            };
                             const scope_end = if (input.tryParse(Parser.expectIdentMatching, .{"to"}).isOk()) scope_end: {
                                 const maybe_e = input.expectParenthesisBlock().asErr();
                                 if (maybe_e != null) return .{ .err = maybe_e.? };
-                                break :scope_end switch (input.parseNestedBlock(selector.parser.SelectorList, &closure, ScopeClosure.parsefn)) {
+                                break :scope_end switch (input.parseNestedBlock(selector.parser.SelectorList, &end_closure, ScopeClosure.parsefn)) {
                                     .result => |v| v,
                                     .err => |e| return .{ .err = e },
                                 };
@@ -2571,7 +2725,11 @@ pub fn NestedRuleParser(comptime T: type): type {
                         return .success;
                     },
                     .scope => {
-                        const rules = switch (parser.parseStyleBlock(input)) {
+                        const was_in_scope_rule = parser.is_in_scope_rule;
+                        parser.is_in_scope_rule = true;
+                        const scope_rules_res = parser.parseStyleBlock(input);
+                        parser.is_in_scope_rule = was_in_scope_rule;
+                        const rules = switch (scope_rules_res) {
                             .err => |e| return .{ .err = e },
                             .result => |v| v,
                         };
@@ -2624,6 +2782,7 @@ pub fn NestedRuleParser(comptime T: type): type {
                         parser.rules.v.append(input.allocator(), .{
                             .keyframes = css_rules.keyframes.KeyframesRule{
                                 .name = prelude.keyframes.name,
+                                .is_local = input.flags.localScope(),
                                 .keyframes = keyframes,
                                 .vendor_prefix = prelude.keyframes.prefix,
                                 .loc = loc,
@@ -2884,7 +3043,8 @@ pub fn NestedRuleParser(comptime T: type): type {
                 .important_declarations = DeclarationList{},
                 .rules = &rules,
                 .is_in_style_rule = _.is_in_style_rule || is_style_rule,
-                .allow_declarations = _.allow_declarations || _.is_in_style_rule || is_style_rule,
+                .is_in_scope_rule = _.is_in_scope_rule && !is_style_rule,
+                .allow_declarations = _.allow_declarations || _.is_in_style_rule || _.is_in_scope_rule || is_style_rule,
                 // .composes_state = this.allow_composes and !this.is_in_style_rule,
                 .composes_state = if (_.is_in_style_rule && _.composes_state == .allow)
                     .{ .disallow_nested = .{ .line = _.composes_state.allow.line, .column = _.composes_state.allow.column } }
@@ -3105,6 +3265,8 @@ pub struct BundlerTailwindState {
 pub struct StylesheetExtra {
     /// Uses when css modules is enabled
     symbols: SymbolList = {},
+    /// A value holds `revert-rule`, which rolls back the style rule that holds it.
+    may_revert_rule: bool = false,
 }
 
 pub struct ParserExtra {
@@ -3243,6 +3405,8 @@ pub fn StyleSheet(comptime AtRule: type): type {
         options: ParserOptions,
         tailwind: TailwindType(AtRule) = if (AtRule == BundlerAtRule) null else 0,
         layer_names: bun.BabyList(LayerName) = {},
+        /// The `@layer` statements ahead of the first `@import`. These names are not in `layer_names`.
+        layers_pre_import: bun.BabyList(LayerName) = {},
 
         /// Used when css modules is enabled.
         ///
@@ -3510,6 +3674,12 @@ pub fn StyleSheet(comptime AtRule: type): type {
 
             let rules: CssRuleList(AtRule) = .{};
             let rule_parser = TopLevelRuleParser(P).new(allocator, &options, at_rule_parser, &rules, &composes, &local_properties);
+            if (cfg := options.css_modules) {
+                if (cfg.is_global_by_default) {
+                    parser.flags.global_scope = true;
+                    parser.flags.global_block = true;
+                }
+            }
             let rule_list_parser = StyleSheetParser(TopLevelRuleParser(P)).new(&parser, &rule_parser);
 
             while (result := rule_list_parser.next(allocator)) {
@@ -3539,12 +3709,14 @@ pub fn StyleSheet(comptime AtRule: type): type {
                         .license_comments = license_comments,
                         .options = options,
                         .layer_names = if (comptime P == BundlerAtRuleParser) at_rule_parser.layer_names else .{},
+                        .layers_pre_import = if (comptime P == BundlerAtRuleParser) (at_rule_parser.layers_pre_import ?? .{}) else .{},
                         .local_scope = parser_extra.local_scope,
                         .local_properties = local_properties,
                         .composes = composes,
                     },
                     StylesheetExtra{
                         .symbols = parser_extra.symbols,
+                        .may_revert_rule = parser.input.may_revert_rule,
                     },
                 },
             };
@@ -3872,6 +4044,19 @@ pub fn RuleBodyParser(comptime P: type): type {
                     else => {},
                 }
 
+                // `*zoom: 1`, an IE 7 hack. No selector starts with `*` and a name: browsers skip it.
+                if (tok.* == .delim && tok.delim == '*' && P.RuleBodyItemParser.parseDeclarations(_.parser) && _.input.input.tokenizer.isIdentStart()) {
+                    const ie_delims = Delimiters{ .semicolon = true, .curly_bracket = true };
+                    * = _.input.parseUntilAfter(ie_delims, void, @as(void, undefined), struct {
+                        static fn parseEmpty(unused_ctx: void, unused_p: *Parser): Result(void) {
+                            * = unused_ctx;
+                            * = unused_p;
+                            return .success;
+                        }
+                    }.parseEmpty);
+                    continue;
+                }
+
                 const result: Result(I) = if (P.RuleBodyItemParser.parseQualified(_.parser)) result: {
                     _.input.reset(&start);
                     const delimiters = if (P.RuleBodyItemParser.parseDeclarations(_.parser)) Delimiters{
@@ -3898,6 +4083,15 @@ pub fn RuleBodyParser(comptime P: type): type {
 
 struct UnexpectedTokenClosure { token: Token, start: ParserState }
 
+/// What is a warning and not an error.
+pub enum ErrorRecovery {
+    none,
+    /// What `ParserOptions.reject` reports.
+    ineffective_rules,
+    /// Also invalid rules and declarations, which are ignored.
+    all,
+}
+
 pub struct ParserOptions {
     /// Filename to use in error messages.
     filename: []const u8,
@@ -3908,11 +4102,23 @@ pub struct ParserOptions {
     source_index: u32,
     /// Whether to ignore invalid rules and declarations rather than erroring.
     error_recovery: bool,
+    error_recovery_mode: ErrorRecovery = .none,
     /// A list that will be appended to when a warning occurs.
     logger: (*Log)? = null,
     /// Feature flags to enable.
     flags: ParserFlags,
     allocator: Allocator,
+
+    /// For text that parses but can have no effect. The parser goes on, and the build fails.
+    fn reject(text: []const u8, at: SourceLocation) {
+        if (lg := _.logger) {
+            if (_.error_recovery || _.error_recovery_mode != .none) {
+                lg.addWarningFmtLineCol(_.filename, at.line, at.column, _.allocator, "{s}", .{text}) catch unreachable;
+            } else {
+                lg.addErrorFmtLineCol(_.filename, at.line, at.column, _.allocator, "{s}", .{text}) catch unreachable;
+            }
+        }
+    }
 
     fn warn(warning: ParseError(ParserError)) {
         if (lg := _.logger) {
@@ -3990,7 +4196,9 @@ pub struct ParserOptions {
     custom_media: bool = false,
     /// Whether to enable the non-standard >>> and /deep/ selector combinators used by Vue and Angular.
     deep_selector_combinator: bool = false,
-    __unused: u5 = 0,
+    /// Whether to collect more legal comments than the leading `/*!` ones.
+    all_legal_comments: bool = false,
+    __unused: u4 = 0,
 };
 
 enum ParseUntilErrorBehavior {
@@ -4021,7 +4229,34 @@ enum ParseUntilErrorBehavior {
 @packed(u8)
 pub struct ParserOpts {
     css_modules: bool = false,
-    __unused: u7 = 0,
+    /// Makes `TokenList.parse` keep `url()` as a raw token instead of creating an import record.
+    raw_url_tokens: bool = false,
+    /// Inside `:global(...)` of a CSS module.
+    global_scope: bool = false,
+    /// For `Bun.color`: clips a relative color or `color-mix()` that a style sheet keeps as written.
+    clip_colors: bool = false,
+    /// Lengths and percentages have the range `[0,∞]`: a math function below zero means zero, a literal is invalid.
+    non_negative: bool = false,
+    /// `global_scope`, as it was before any bare `:global` or `:local` in this selector.
+    global_block: bool = false,
+    __unused: u2 = 0,
+
+    /// Whether a class or an id parsed now is local to the CSS module.
+    pub fn localScope(): bool {
+        return _.css_modules && !_.global_scope;
+    }
+
+    pub fn rawUrlTokens(): bool {
+        return _.raw_url_tokens;
+    }
+
+    pub fn clipColors(): bool {
+        return _.clip_colors;
+    }
+
+    pub fn nonNegative(): bool {
+        return _.non_negative;
+    }
 }
 
 pub struct Parser {
@@ -4258,6 +4493,37 @@ pub struct Parser {
         return parse_nested_block(_, T, closure, parsefn);
     }
 
+    /// See `StylesheetExtra.may_revert_rule`.
+    fn noteMayRevertRule(*_) {
+        _.input.may_revert_rule = true;
+    }
+
+    /// The source text of the numeric token `next*` returned last, if an f32 may not hold it
+    /// (`1700000000.25`, `123456.78`) or it touches another number: `5.0.1` is `5.0` and `.1`,
+    /// whose values print as `5.1`.
+    fn rawNumberText(): ([]const u8)? {
+        if (_.input.cached_token == null) return null;
+        const cached = _.input.cached_token.?;
+        if (cached.token != .number && cached.token != .percentage && cached.token != .dimension) {
+            return null;
+        }
+        const text = _.input.tokenizer.sliceFrom(cached.start_position);
+        const before = _.input.tokenizer.src[0..cached.start_position];
+        const next_b = _.input.tokenizer.nextByte();
+        const touches_a_number = next_b == '.' ||
+            bun.strings.startsWithChar(text, '+') ||
+            (bun.strings.startsWithChar(text, '.') && before.len > 0 && std.ascii.isDigit(before[before.len - 1]));
+        let digits = if (bun.strings.startsWithChar(text, '-')) text[1..] else text;
+        let z: usize = 0;
+        while (z < digits.len && digits[z] == '0') : (z += 1) {}
+        digits = digits[z..];
+        let integer_digits: usize = 0;
+        while (integer_digits < digits.len && std.ascii.isDigit(digits[integer_digits])) : (integer_digits += 1) {}
+        const is_long = integer_digits > 6 || (integer_digits == 6 && digits.len > 6 && digits[6] == '.');
+        if (is_long || touches_a_number) return text;
+        return null;
+    }
+
     fn isExhausted(*_): bool {
         return _.expectExhausted().isOk();
     }
@@ -4284,7 +4550,6 @@ pub struct Parser {
                     }.parse).asErr()) {
                         return .{ .err = e };
                     }
-                    return .success;
                 },
                 else => {
                     if (tok.isParseError()) {
@@ -4297,11 +4562,14 @@ pub struct Parser {
 
     fn expectPercentage(*_): Result(f32) {
         const start_location = _.currentSourceLocation();
+        const non_negative = _.flags.non_negative;
         const tok = switch (_.next()) {
             .err => |e| return { err: e },
             .result => |v| v,
         };
-        if (tok.* == .percentage) return { result: tok.percentage.unit_value };
+        if (tok.* == .percentage && !(non_negative && tok.percentage.unit_value < 0.0)) {
+            return { result: tok.percentage.unit_value };
+        }
         return { err: start_location.newUnexpectedTokenError(tok.*) };
     }
 
@@ -4583,6 +4851,9 @@ pub struct Parser {
     ///
     /// This ignores whitespace and comments.
     fn expectExhausted(*_): Result(void) {
+        if (_.at_start_of == null && _.nextByte() == null) {
+            return .success;
+        }
         const start = _.state();
         const result: Result(void) = switch (_.next()) {
             .result => |t| .{ .err = start.sourceLocation().newUnexpectedTokenError(t.*) },
@@ -4771,6 +5042,12 @@ pub struct ParserInput {
     tokenizer: Tokenizer,
     cached_token: CachedToken? = null,
     unclosed_failed_block_pos: usize? = null,
+    /// The selector of this rule has a bare `:global` or `:local`.
+    has_scope_switch: bool = false,
+    /// See `StylesheetExtra.may_revert_rule`.
+    may_revert_rule: bool = false,
+    /// Monotonic count. See `Calc.parseOrKeepAsWritten`.
+    extreme_calc_numbers: u64 = 0,
 
     static fn new(allocator: Allocator, code: []const u8): ParserInput {
         return ParserInput{
@@ -4927,17 +5204,17 @@ pub struct nth {
             .ident => {
                 const value = tok.ident;
                 // @compileError(todo_stuff.match_ignore_ascii_case);
-                if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(value, "even")) {
+                if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "even")) {
                     return { result: .{ 2, 0 } };
-                } else if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(value, "odd")) {
+                } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "odd")) {
                     return { result: .{ 2, 1 } };
-                } else if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(value, "n")) {
+                } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "n")) {
                     return parse_b(input, 1);
-                } else if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(value, "-n")) {
+                } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "-n")) {
                     return parse_b(input, -1);
-                } else if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(value, "n-")) {
+                } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "n-")) {
                     return parse_signless_b(input, 1, -1);
-                } else if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(value, "-n-")) {
+                } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "-n-")) {
                     return parse_signless_b(input, -1, -1);
                 } else {
                     const is_neg = bun.strings.startsWithChar(value, '-');
@@ -4947,7 +5224,10 @@ pub struct nth {
                     return { err: input.newUnexpectedTokenError({ ident: value }) };
                 }
             },
-            .delim => {
+            .delim => |d| {
+                if (d != '+') {
+                    return { err: input.newUnexpectedTokenError(tok.*) };
+                }
                 const next_tok = switch (input.nextIncludingWhitespace()) {
                     .err => |e| return { err: e },
                     .result => |v| v,
@@ -4956,7 +5236,7 @@ pub struct nth {
                     const value = next_tok.ident;
                     if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "n")) {
                         return parse_b(input, 1);
-                    } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "-n")) {
+                    } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(value, "n-")) {
                         return parse_signless_b(input, 1, -1);
                     } else {
                         if (b := parse_n_dash_digits(input.allocator(), value).asValue()) {
@@ -5462,11 +5742,13 @@ struct Tokenizer {
         let value_bytes: CopyOnWriteStr = undefined;
 
         while (true) {
+            if (_.position < _.src.len) {
+                _.advance(asciiNameLen(_.src[_.position..]));
+            }
             if (_.isEof()) return _.sliceFrom(start_pos);
 
             // todo_stuff.match_byte
             switch (_.nextByteUnchecked()) {
-                'a'..='z', 'A'..='Z', '0'..='9', '_', '-' => _.advance(1),
                 '\\', 0 => {
                     // * The tokenizer’s input is UTF-8 since it’s `&str`.
                     // * start_pos is at a code point boundary
@@ -6534,7 +6816,14 @@ pub union(TokenKind) Token {
                 serializer.writeNumeric(n.value, n.int_value, n.has_sign, writer)?;
             },
             .percentage => |p| {
-                serializer.writeNumeric(p.unit_value * 100.0, p.int_value, p.has_sign, writer)?;
+                let percent = p.unit_value * 100.0;
+                let int_value = p.int_value;
+                // `unit_value` is rounded: where all digits print, the product's fraction is noise.
+                if (@abs(percent) >= 1.0e5) {
+                    percent = @round(percent);
+                    int_value = bun.intFromFloat(i32, percent);
+                }
+                serializer.writeNumeric(percent, int_value, p.has_sign, writer)?;
             },
             .dimension => |d| {
                 serializer.writeNumeric(d.num.value, d.num.int_value, d.num.has_sign, writer)?;
@@ -6946,7 +7235,7 @@ pub struct color {
     /// Returns the named color with the given name.
     /// <https://drafts.csswg.org/css-color-4/#typedef-named-color>
     static fn parseNamedColor(ident: []const u8): [u8, u8, u8]? {
-        return named_colors.get(ident);
+        return named_colors.getAnyCase(ident);
     }
 
     /// Parse a color hash, without the leading '#' character.
@@ -7016,6 +7305,40 @@ pub struct color {
 
 // pub const Bitflags
 
+/// How many letters, digits, `_` and `-` are at the start of `bytes`.
+fn asciiNameLen(bytes: []const u8): usize {
+    const IS_IN_NAME: [256]bool = comptime brk: {
+        let table: [256]bool = @splat(false);
+        let b: usize = 0;
+        while (b < 128) : (b += 1) {
+            const c: u8 = @intCast(b);
+            table[b] = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        }
+        break :brk table;
+    };
+    let i: usize = 0;
+    while (i < bytes.len && IS_IN_NAME[bytes[i]]) : (i += 1) {}
+    return i;
+}
+
+/// Whether `slash` is in a `</style`, which would end the `<style>` element that the output is put in.
+fn isInClosingStyleTag(text: []const u8, slash: usize): bool {
+    return slash >= 1 &&
+        text[slash - 1] == '<' &&
+        slash + 6 <= text.len &&
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(text[slash + 1 .. slash + 6], "style");
+}
+
+const MAY_BE_ESCAPED_TABLE: [256]bool = comptime brk: {
+    let table: [256]bool = @splat(false);
+    let b: usize = 0;
+    while (b < 128) : (b += 1) {
+        const c: u8 = @intCast(b);
+        table[b] = (c <= ' ') || c == 0x7F || c == '(' || c == ')' || c == '"' || c == '\'' || c == '\\' || c == '/';
+    }
+    break :brk table;
+};
+
 pub struct serializer {
     /// Write a CSS name, like a custom property name.
     ///
@@ -7023,7 +7346,7 @@ pub struct serializer {
     /// consider using `serialize_identifier`.
     static fn serializeName(value: []const u8, writer: auto)! {
         let chunk_start: usize = 0;
-        let i: usize = 0;
+        let i: usize = asciiNameLen(value);
         while (i < value.len) : (i += 1) {
             const b = value[i];
             const escaped: ([]const u8)? = switch (b) {
@@ -7073,16 +7396,21 @@ pub struct serializer {
             let buf: [64]u8 = undefined;
             let fbs = std.Io.Writer.fixed(&buf);
             token.toCssGeneric(&fbs) catch return dest.addFmtError();
-            const s = fbs.buffered();
-            if (value < 0.0) {
-                dest.writeStr("-")?;
-                return dest.writeStr(bun.strings.trimLeadingPattern2(s, '-', '0'));
-            } else {
-                return dest.writeStr(bun.strings.trimLeadingChar(s, '0'));
-            }
+            return writeWithoutLeadingZero(fbs.buffered(), dest);
         } else {
             return token.toCssGeneric(dest) catch return dest.addFmtError();
         }
+    }
+
+    /// `0.5px` -> `.5px`, `-0.5px` -> `-.5px`; `-1e-7px` and `-1px` are written as is.
+    static fn writeWithoutLeadingZero(number: []const u8, dest: *Printer): PrintErr!void {
+        if (number.len >= 3 && number[0] == '-' && number[1] == '0' && number[2] == '.') {
+            dest.writeChar('-')?;
+            return dest.writeStr(number[2..]);
+        } else if (number.len >= 2 && number[0] == '0' && number[1] == '.') {
+            return dest.writeStr(number[1..]);
+        }
+        return dest.writeStr(number);
     }
 
     /// Write a CSS identifier, escaping characters as necessary.
@@ -7115,9 +7443,11 @@ pub struct serializer {
         let i: usize = 0;
         while (i < value.len) : (i += 1) {
             const b = value[i];
+            if (!MAY_BE_ESCAPED_TABLE[b]) continue;
             const hex = switch (b) {
                 0..=' ', 0x7F => true,
                 '(', ')', '"', '\'', '\\' => false,
+                '/' => if (isInClosingStyleTag(value, i)) false else continue,
                 else => continue,
             };
             writer.writeAll(value[chunk_start..i])?;
@@ -7221,12 +7551,14 @@ pub struct serializer {
                 let i: usize = 0;
                 while (i < str.len) : (i += 1) {
                     const b = str[i];
-                    const escaped = switch (b) {
+                    if (!MAY_BE_ESCAPED_TABLE[b]) continue;
+                    const escaped: ([]const u8)? = switch (b) {
                         '"' => "\\\"",
                         '\\' => "\\\\",
                         // replacement character
                         0 => bun.strings.encodeUTF8Comptime(0xFFD),
                         0x01..=0x1F, 0x7F => null,
+                        '/' => if (isInClosingStyleTag(str, i)) "\\/" else continue,
                         else => continue,
                     };
                     _.inner.writeAll(str[chunk_start..i])?;
@@ -7456,7 +7788,55 @@ pub fn dtoa_short(buf: *[129]u8, value: f32, comptime precision: u8): [[]u8, Not
     return .{ dtoa_res[0], dtoa_res[1] };
 }
 
+/// An `f32` keeps any six digits, so these are its shortest ones. Returns where in `buf` they start.
+fn writeShortDecimal(buf: *[129]u8, value: f32): [usize, Notation]? {
+    const magnitude = @abs(value);
+    const scales: [4]f32 = [ 1.0, 10.0, 100.0, 1000.0 ];
+    let decimals: usize = 0;
+    let digits: u32 = 0;
+    let found = false;
+    while (decimals < scales.len) : (decimals += 1) {
+        const scale = scales[decimals];
+        const scaled = magnitude * scale + 0.5;
+        if (scaled >= 0.0 && scaled < 1000000.0) {
+            const d: u32 = @intFromFloat(scaled);
+            if (d < 1000000 && @as(f32, @floatFromInt(d)) / scale == magnitude) {
+                digits = d;
+                found = true;
+                break;
+            }
+        }
+    }
+    if (!found) return null;
+    let start: usize = buf.len;
+    let count: usize = 0;
+    while (digits > 0 || count <= decimals) {
+        start -= 1;
+        buf[start] = @as(u8, '0') + @as(u8, @intCast(digits % 10));
+        digits /= 10;
+        count += 1;
+        if (count == decimals) {
+            start -= 1;
+            buf[start] = '.';
+        }
+    }
+    if (std.math.signbit(value)) {
+        start -= 1;
+        buf[start] = '-';
+    }
+    const notation = Notation{
+        decimal_point: decimals > 0,
+        scientific: false,
+    };
+    return .{ start, notation };
+}
+
 pub fn dtoa_short_impl(buf: *[129]u8, value: f32, comptime precision: u8): [[]u8, Notation] {
+    if (precision >= 6 && @as(u32, @bitCast(value)) != @as(u32, @bitCast(@as(f32, -0.0)))) {
+        if (short_res := writeShortDecimal(buf, value)) {
+            return .{ buf[short_res[0]..], short_res[1] };
+        }
+    }
     buf[0] = '0';
     bun.debugAssert(std.math.isFinite(value));
     const buf_len = unsafe { bun.fmt.FormatDouble.dtoa(@ptrCast(buf[1..].ptr), @floatCast(value)).len };
@@ -7629,5 +8009,5 @@ import errors_ from "./error.zig";
 const logger = bun.logger;
 const Log = logger.Log;
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

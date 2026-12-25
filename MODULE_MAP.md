@@ -2350,3 +2350,13 @@
 | `src/css/values/syntax.cp` | `src/css/values/syntax.rs` | 1.5.0-B103 | 修改 | 1.047x | standalone (零JSC) |
 | `src/css/values/url.cp` | `src/css/values/url.rs` | 1.5.0-B103 | 修改 | 1.837x | standalone (零JSC) |
 | `src/css/selectors/parser.cp` | `src/css/selectors/parser.rs` | 1.5.0-B103 | 修改 | 0.960x | standalone (零JSC) |
+| `src/css/css_parser.cp` | `src/css/css_parser.rs` | 1.5.0-B104 | 修改 | 1.267x | standalone (零JSC) |
+| `src/bundler/AstBuilder.cp` | `src/bundler/AstBuilder.rs` | 1.5.0-B104 | 修改 | 0.714x | standalone (零JSC) |
+| `src/bundler/Chunk.cp` | `src/bundler/Chunk.rs` | 1.5.0-B104 | 修改 | 0.750x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/DeferredBatchTask.cp` | `src/bundler/DeferredBatchTask.rs` | 1.5.0-B104 | 修改 | 1.630x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/Graph.cp` | `src/bundler/Graph.rs` | 1.5.0-B104 | 修改 | 0.544x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/HTMLImportManifest.cp` | `src/bundler/HTMLImportManifest.rs` | 1.5.0-B104 | 修改 | 0.977x | standalone (零JSC) |
+| `src/bundler/HTMLScanner.cp` | `src/bundler/HTMLScanner.rs` | 1.5.0-B104 | 修改 | 0.873x | standalone (零JSC) |
+| `src/bundler/LinkerGraph.cp` | `src/bundler/LinkerGraph.rs` | 1.5.0-B104 | 修改 | 0.627x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/OutputFile.cp` | `src/bundler/OutputFile.rs` | 1.5.0-B104 | 修改 | 1.136x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/PathToSourceIndexMap.cp` | `src/bundler/PathToSourceIndexMap.rs` | 1.5.0-B104 | 修改 | 0.713x | standalone (零JSC) |

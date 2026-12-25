@@ -1,4 +1,9 @@
+// Source: bun-v1.5.0 src/bundler/Chunk.rs | Eco: decouple
 type string = []const u8;
+
+const ArrayHashMapUnmanaged = unsafe { std.ArrayHashMapUnmanaged };
+const AutoArrayHashMapUnmanaged = unsafe { std.AutoArrayHashMapUnmanaged };
+const ArrayListManaged = unsafe { std.ArrayList };
 
 import HTMLImportManifest from "./HTMLImportManifest.zig";
 import analyze_transpiled_module from "./analyze_transpiled_module.zig";
@@ -80,6 +85,34 @@ pub enum ChunkOutputPieceQueryKind: u3 {
     scb,
     /// Given an HTML import index, print the manifest
     html_import,
+    /// Given a chunk index, print the chunk's content hash as `[hash]` prints it
+    chunk_id,
+    /// Given the source index of a WebAssembly file, print what the chunk imports or fetches its copy by
+    module_source,
+
+    pub fn tagByte(): u8 {
+        return switch (_) {
+            .asset => 'A',
+            .chunk => 'C',
+            .scb => 'S',
+            .html_import => 'H',
+            .chunk_id => 'I',
+            .module_source => 'M',
+            .none => unreachable,
+        };
+    }
+
+    pub static fn fromTagByte(b: u8): ChunkOutputPieceQueryKind? {
+        return switch (b) {
+            'A' => .asset,
+            'C' => .chunk,
+            'S' => .scb,
+            'H' => .html_import,
+            'I' => .chunk_id,
+            'M' => .module_source,
+            else => null,
+        };
+    }
 }
 
 @packed(u32) pub struct ChunkOutputPieceQuery {
@@ -125,7 +158,7 @@ pub const ChunkEntryPointID = u30;
     pub const ID = ChunkEntryPointID;
 }
 
-pub const ChunkImportsFromOtherChunks = std.AutoArrayHashMapUnmanaged(Index.Int, CrossChunkImport.Item.List);
+pub const ChunkImportsFromOtherChunks = AutoArrayHashMapUnmanaged(Index.Int, CrossChunkImport.Item.List);
 pub const ImportsFromOtherChunks = ChunkImportsFromOtherChunks;
 
 pub struct ChunkJavaScriptChunk {
@@ -133,7 +166,7 @@ pub struct ChunkJavaScriptChunk {
     parts_in_chunk_in_order: []const PartRange = [],
 
     // for code splitting
-    exports_to_other_chunks: std.ArrayHashMapUnmanaged(Ref, string, Ref.ArrayHashCtx, false) = {},
+    exports_to_other_chunks: ArrayHashMapUnmanaged(Ref, string, Ref.ArrayHashCtx, false) = {},
     imports_from_other_chunks: ChunkImportsFromOtherChunks = {},
     cross_chunk_prefix_stmts: BabyList(Stmt) = {},
     cross_chunk_suffix_stmts: BabyList(Stmt) = {},
@@ -291,6 +324,14 @@ pub union(enum) ChunkContent {
             .javascript => "js",
             .css => "css",
             .html => "html",
+        };
+    }
+
+    pub fn compileResultCount(): usize {
+        return switch (_) {
+            .javascript js => js.files_in_chunk_order.len,
+            .css css => css.imports_in_chunk_in_order.len,
+            .html => 1,
         };
     }
 }
@@ -473,8 +514,8 @@ pub union(enum) ChunkIntermediateOutput {
                     }
                 else
                     undefined;
-                let shifts: std.ArrayList(SourceMap.SourceMapShifts) = if (enable_source_map_shifts)
-                    std.ArrayList(SourceMap.SourceMapShifts).initCapacity(bun.default_allocator, pieces.len + 1)?
+                let shifts: ArrayListManaged(SourceMap.SourceMapShifts) = if (enable_source_map_shifts)
+                    ArrayListManaged(SourceMap.SourceMapShifts).initCapacity(bun.default_allocator, pieces.len + 1)?
                 else
                     undefined;
 
@@ -539,11 +580,11 @@ pub union(enum) ChunkIntermediateOutput {
                                     }) ]);
                                     continue;
                                 },
-                                .none => unreachable,
+                                .none, .chunk_id, .module_source => unreachable,
                             };
 
                             let heap_rel_buf: ([]u8)? = null;
-                            defer if (hb := heap_rel_buf) bun.default_allocator.free(hb);
+                            defer if (hb := heap_rel_buf) unsafe { bun.default_allocator.free(hb); }
                             const cheap_normalizer = cheapPrefixNormalizer(
                                 import_prefix,
                                 if (from_chunk_dir.len == 0 || force_absolute_path)
@@ -553,7 +594,7 @@ pub union(enum) ChunkIntermediateOutput {
                             );
                             count += cheap_normalizer[0].len + cheap_normalizer[1].len;
                         },
-                        .none => {},
+                        .none, .chunk_id, .module_source => {},
                     }
                 }
 
@@ -566,7 +607,7 @@ pub union(enum) ChunkIntermediateOutput {
                 else
                     0;
 
-                const total_buf = (allocator_to_use ?? allocatorForSize(count)).alloc(u8, count + debug_id_len)?;
+                const total_buf = unsafe { (allocator_to_use ?? allocatorForSize(count)).alloc(u8, count + debug_id_len)? };
                 let remain = total_buf;
 
                 for (piece of pieces.slice()) {
@@ -668,7 +709,7 @@ pub union(enum) ChunkIntermediateOutput {
                             // normalize windows paths to '/'
                             bun.path.platformToPosixInPlace(u8, unsafe { @constCast(file_path) });
                             let heap_rel_buf: ([]u8)? = null;
-                            defer if (hb := heap_rel_buf) bun.default_allocator.free(hb);
+                            defer if (hb := heap_rel_buf) unsafe { bun.default_allocator.free(hb); }
                             const cheap_normalizer = cheapPrefixNormalizer(
                                 import_prefix,
                                 if (from_chunk_dir.len == 0 || force_absolute_path)
@@ -694,7 +735,7 @@ pub union(enum) ChunkIntermediateOutput {
                             if (enable_source_map_shifts)
                                 shifts.appendAssumeCapacity(shift);
                         },
-                        .none => {},
+                        .none, .chunk_id, .module_source => {},
                     }
                 }
 
@@ -760,10 +801,12 @@ pub struct Chunk {
     /// chunk before the final output path has been computed. See OutputPiece
     /// for more info on this technique.
     unique_key: string = "",
+    /// Placeholder key for this chunk's content hash (`[hash]`, Bun 1.5.0).
+    id_key: string = "",
 
     /// Maps source index to bytes contributed to this chunk's output (for metafile).
     /// The value is updated during chunk generation to track bytesInOutput.
-    files_with_parts_in_chunk: std.AutoArrayHashMapUnmanaged(Index.Int, usize) = {},
+    files_with_parts_in_chunk: AutoArrayHashMapUnmanaged(Index.Int, usize) = {},
 
     /// We must not keep pointers to this type until all chunks have been allocated.
     entry_bits: AutoBitSet = undefined,
@@ -810,6 +853,10 @@ pub struct Chunk {
 
     inline fn isEntryPoint(): bool {
         return _.entry_point.is_entry_point;
+    }
+
+    pub inline fn id(): u64 {
+        return _.template.placeholder.hash ?? _.isolated_hash;
     }
 
     pub inline fn isEntryPointFile(source_index: u32): bool {
@@ -922,7 +969,7 @@ fn relativePlatformWithFallback(stack_buf: []u8, heap_buf: *([]u8)?, from_dir: [
     if (needed <= stack_buf.len) {
         return bun.path.relativePlatformBuf(stack_buf, from_dir, to_path, .posix, false);
     }
-    const buf = bun.handleOom(bun.default_allocator.alloc(u8, needed));
+    const buf = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, needed) });
     heap_buf.* = buf;
     return bun.path.relativePlatformBuf(buf, from_dir, to_path, .posix, false);
 }

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/AstBuilder.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 import BundlerOptions from "./options.zig";
@@ -19,6 +20,7 @@ const js_parser = bun.js_parser;
 const renamer = bun.renamer;
 const strings = bun.strings;
 const BabyList = bun.collections.BabyList;
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
 
 const js_ast = bun.ast;
 const Binding = js_ast.Binding;
@@ -61,15 +63,15 @@ pub struct AstBuilder {
     allocator: std.mem.Allocator,
     source: *const Logger.Source,
     source_index: u31,
-    stmts: std.ArrayListUnmanaged(Stmt),
-    scopes: std.ArrayListUnmanaged(*Scope),
-    symbols: std.ArrayListUnmanaged(Symbol),
-    import_records: std.ArrayListUnmanaged(ImportRecord),
+    stmts: ArrayListUnmanaged(Stmt),
+    scopes: ArrayListUnmanaged(*Scope),
+    symbols: ArrayListUnmanaged(Symbol),
+    import_records: ArrayListUnmanaged(ImportRecord),
     named_imports: js_ast.Ast.NamedImports,
     named_exports: js_ast.Ast.NamedExports,
     export_default_alias_of_import: SymbolRef = SymbolRef.None,
-    import_records_for_current_part: std.ArrayListUnmanaged(u32),
-    export_star_import_records: std.ArrayListUnmanaged(u32),
+    import_records_for_current_part: ArrayListUnmanaged(u32),
+    export_star_import_records: ArrayListUnmanaged(u32),
     current_scope: *Scope,
     log: Logger.Log,
     module_ref: SymbolRef,
@@ -84,7 +86,7 @@ pub struct AstBuilder {
     pub const parser_features = ParserFeatures;
 
     static fn init(allocator: std.mem.Allocator, source: *const Logger.Source, hot_reloading: bool): AstBuilder! {
-        const scope = allocator.create(Scope)?;
+        const scope = unsafe { allocator.create(Scope)? };
         scope.* = .{
             .kind = .entry,
             .label_ref = null,
@@ -118,7 +120,7 @@ pub struct AstBuilder {
     fn pushScope(*_, kind: Scope.Kind): *js_ast.Scope {
         _.scopes.ensureUnusedCapacity(_.allocator, 1)?;
         _.current_scope.children.ensureUnusedCapacity(_.allocator, 1)?;
-        const scope = _.allocator.create(Scope)?;
+        const scope = unsafe { _.allocator.create(Scope)? };
         scope.* = .{
             .kind = kind,
             .label_ref = null,
@@ -182,7 +184,7 @@ pub struct AstBuilder {
         const name = strings.append(_.allocator, "import_", path_name.nonUniqueNameString(_.allocator)?)?;
         const namespace_ref = _.newSymbol(.other, name)?;
 
-        let clauses = _.allocator.alloc(js_ast.ClauseItem, identifiers_to_import.len)?;
+        let clauses = unsafe { _.allocator.alloc(js_ast.ClauseItem, identifiers_to_import.len)? };
 
         for (i of 0..identifiers_to_import.len) {
             const import_id: []const u8 = identifiers_to_import[i];
@@ -378,6 +380,27 @@ pub struct AstBuilder {
     fn panic(*_, comptime fmt: []const u8, args: auto): noreturn {
         * = _.allocator;
         Output.panic(fmt, args);
+    }
+
+    /// `hmr.namespace` (Bun 1.5.0 HMR export namespace target)
+    fn hmrNamespace(*_): Expr {
+        return _.newExpr(E.Dot{
+            .name = "namespace",
+            .name_loc = Logger.Loc.Empty,
+            .target = _.newExpr(E.Identifier{ .@"ref" = _.hmr_api_ref }),
+        });
+    }
+
+    /// `hmr.namespace.name = value;`
+    fn storeInNamespace(*_, name: []const u8, value: Expr): Stmt {
+        const prop = _.newExpr(E.Dot{
+            .name = name,
+            .name_loc = Logger.Loc.Empty,
+            .target = _.hmrNamespace(),
+        });
+        return _.newStmt(S.SExpr{
+            .value = Expr.assign(prop, value),
+        });
     }
 
     fn @"module.exports"(*_, loc: Logger.Loc): Expr {

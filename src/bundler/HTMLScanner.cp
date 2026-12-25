@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/HTMLScanner.rs | Eco: standalone
 import lol from "../lolhtml_sys/lol_html.zig";
 import bun from "bun";
 import { ImportKind, ImportRecord } from "../options_types/import_record.zig";
@@ -44,6 +45,22 @@ pub struct SelectorsDeinitGuard<T> {
 
 pub struct HTMLDoneCallback<T> {
     static fn done(_unused: *T) {}
+}
+
+pub enum UrlAttribute {
+    href,
+    poster,
+    src,
+    srcset,
+
+    pub fn asSlice(): []const u8 {
+        return switch (_) {
+            .href => "href",
+            .poster => "poster",
+            .src => "src",
+            .srcset => "srcset",
+        };
+    }
 }
 
 pub struct TagHandler {
@@ -287,26 +304,52 @@ const processor = HTMLProcessor(HTMLScanner, false);
 
     pub fn deinit(*_) {
         for (*record of _.import_records.slice()) {
-            _.allocator.free(record.path.text);
+            unsafe { _.allocator.free(record.path.text); }
         }
         _.import_records.deinit(_.allocator);
     }
 
-    fn createImportRecord(*_, input_path: []const u8, kind: ImportKind)! {
+    fn normalizeUrlSlashes(*_, written: []const u8, buf: *std.array_list.Managed(u8)): []const u8! {
+        const end = std.mem.indexOfAny(u8, written, "?#") ?? written.len;
+        const url_path = written[0..end];
+        const rest = written[end..];
+        let has_scheme = false;
+        if (at := std.mem.indexOfAny(u8, url_path, ":/\\")) {
+            has_scheme = url_path[at] == ':';
+        }
+        if (!has_scheme && std.mem.indexOfScalar(u8, url_path, '\\') != null) {
+            buf.ensureTotalCapacity(written.len)?;
+            for (ch of url_path) {
+                buf.appendAssumeCapacity(if (ch == '\\') '/' else ch);
+            }
+            buf.appendSliceAssumeCapacity(rest);
+            return buf.items;
+        }
+        return written;
+    }
+
+    fn createImportRecord(*_, written: []const u8, kind: ImportKind)! {
+        let slash_buf = std.array_list.Managed(u8).init(_.allocator);
+        const slash_buf_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: unsafe { &slash_buf } };
+        * = slash_buf_guard;
+        const input_path = _.normalizeUrlSlashes(written, &slash_buf)?;
+
         // In HTML, sometimes people do /src/index.js
         // In that case, we don't want to use the absolute filesystem path, we want to use the path relative to the project root
         const path_to_use = if (input_path.len > 1 && input_path[0] == '/')
             bun.path.joinAbsString(bun.fs.FileSystem.instance.top_level_dir, &[input_path[1..]], .auto)
 
-            // Check if imports to (e.g) "App.tsx" are actually relative imoprts w/o the "./"
-        else if (input_path.len > 2 && input_path[0] != '.' && input_path[1] != '/') blk: {
+            // Check if imports to (e.g) "App.tsx" are actually relative imports w/o the "./"
+        else if (written.len > 2 && written[0] != '.' && written[1] != '/') blk: {
             if (dot_idx := std.mem.lastIndexOfScalar(u8, input_path, '.')) {
                 const ext = input_path[dot_idx..];
                 if (ext.len <= 4) {
                     if (dirname := std.fs.path.dirname(_.source.path.text)) {
-                        const resolved = bun.path.joinAbsString(dirname, &[input_path], .auto);
-                        if (bun.sys.exists(resolved)) {
-                            break :blk resolved;
+                        if (std.fs.path.isAbsolute(dirname)) {
+                            const resolved = bun.path.joinAbsString(dirname, &[input_path], .auto);
+                            if (bun.sys.exists(resolved)) {
+                                break :blk resolved;
+                            }
                         }
                     }
                 }
@@ -315,7 +358,7 @@ const processor = HTMLProcessor(HTMLScanner, false);
         } else input_path;
 
         const record = ImportRecord{
-            path: fs.Path.init(_.allocator.dupeZ(u8, path_to_use)?),
+            path: fs.Path.init(unsafe { _.allocator.dupeZ(u8, path_to_use)? }),
             kind: kind,
             range: logger.Range.None,
         };

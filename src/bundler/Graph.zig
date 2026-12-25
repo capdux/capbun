@@ -12,7 +12,10 @@ pub const bun = @import("bun");
 pub const InputFileFlags = packed struct(u8) {
     is_plugin_file: bool = false,
     is_export_star_target: bool = false,
-    _: u6 = 0,
+    depends_on_attributes: bool = false,
+    is_unread_css_stub: bool = false,
+    is_imported_as_source: bool = false,
+    _: u3 = 0,
 };
 
 pub const InputFile = struct {
@@ -25,6 +28,8 @@ pub const InputFile = struct {
     unique_key_for_additional_file: []const u8 = "",
     content_hash_for_additional_file: u64 = 0,
     flags: Flags = .{},
+    key_loader: ?options.Loader = null,
+    css_source_index: ?Index = null,
     pub const Flags = InputFileFlags;
 };
 
@@ -37,21 +42,26 @@ pub const Graph = @This();
 
 pool: *ThreadPool,
 heap: ThreadLocalArena,
-entry_points: std.ArrayListUnmanaged(Index) = .{},
+entry_points: ArrayListUnmanaged(Index) = .{},
 entry_point_original_names: IndexStringMap = .{},
 input_files: MultiArrayList(InputFile) = .{},
 ast: MultiArrayList(JSAst) = .{},
 pending_items: u32 = 0,
 deferred_pending: u32 = 0,
+plugin_requests: u32 = 0,
+defer_epoch: u32 = 0,
+cancelled: bool = false,
 build_graphs: std.EnumArray(options.Target, PathToSourceIndexMap),
 server_component_boundaries: ServerComponentBoundary.List = .{},
 html_imports: HtmlImports = .{},
 estimated_file_loader_count: usize = 0,
+files_of_source_bindings: ArrayHashMapUnmanaged(Ref, Index.Int, Ref.ArrayHashCtx, false) = .{},
 css_file_count: usize = 0,
-additional_output_files: std.ArrayListUnmanaged(options.OutputFile) = .{},
+additional_output_files: ArrayListUnmanaged(options.OutputFile) = .{},
 kit_referenced_server_data: bool,
 kit_referenced_client_data: bool,
 has_any_secondary_paths: bool = false,
+has_any_key_loaders: bool = false,
 
 pub inline fn pathToSourceIndexMap(self: *Graph, target: options.Target) *PathToSourceIndexMap {
         return self.build_graphs.getPtr(target);
@@ -62,6 +72,7 @@ pub fn drainDeferredTasks(self: *Graph, transpiler: *BundleV2) bool {
         if ((self.deferred_pending > 0)) {
             self.pending_items = (self.pending_items + (self.deferred_pending + 1));
             self.deferred_pending = 0;
+            self.defer_epoch = (self.defer_epoch + 1);
             _ = transpiler.drain_defer_task.init();
             _ = transpiler.drain_defer_task.schedule();
             return true;
@@ -75,6 +86,14 @@ const Loader = options.Loader;
 const MultiArrayList = bun.MultiArrayList;
 const BabyList = bun.collections.BabyList;
 const ThreadLocalArena = bun.allocators.MimallocArena;
+const ArrayListUnmanaged = (blk_u_0: {
+    break :blk_u_0 std.ArrayListUnmanaged;
+
+});
+const ArrayHashMapUnmanaged = (blk_u_1: {
+    break :blk_u_1 std.ArrayHashMapUnmanaged;
+
+});
 const js_ast = bun.ast;
 const JSAst = js_ast.BundledAst;
 const ServerComponentBoundary = js_ast.ServerComponentBoundary;

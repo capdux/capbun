@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/Graph.rs | Eco: decouple
 import IndexStringMap from "./IndexStringMap.zig";
 import Logger from "../logger/logger.zig";
 import _resolver from "../resolver/resolver.zig";
@@ -13,6 +14,8 @@ const Loader = options.Loader;
 const MultiArrayList = bun.MultiArrayList;
 const BabyList = bun.collections.BabyList;
 const ThreadLocalArena = bun.allocators.MimallocArena;
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
+const ArrayHashMapUnmanaged = unsafe { std.ArrayHashMapUnmanaged };
 
 const js_ast = bun.ast;
 const JSAst = js_ast.BundledAst;
@@ -28,7 +31,13 @@ const ThreadPool = bun.bundle_v2.ThreadPool;
     is_plugin_file: bool = false,
     /// Set when a barrel-eligible file has `export * from` this file.
     is_export_star_target: bool = false,
-    _: u6 = 0,
+    /// An `onLoad` callback read `args.with`, which is that of whichever import came first.
+    depends_on_attributes: bool = false,
+    /// Every import of it is like `import "./a.css"`.
+    is_unread_css_stub: bool = false,
+    /// A source phase import names this WebAssembly file.
+    is_imported_as_source: bool = false,
+    _: u3 = 0,
 }
 
 pub struct InputFile {
@@ -41,6 +50,10 @@ pub struct InputFile {
     unique_key_for_additional_file: string = "",
     content_hash_for_additional_file: u64 = 0,
     flags: Flags = {},
+    /// The loader part of this module's `PathToSourceIndexMap` key.
+    key_loader: options.Loader? = null,
+    /// Set if this is the JavaScript stub of a CSS file.
+    css_source_index: Index? = null,
 
     pub const Flags = InputFileFlags;
 }
@@ -57,7 +70,7 @@ pub struct HtmlImports {
     heap: ThreadLocalArena,
 
     /// Mapping user-specified entry points to their Source Index
-    entry_points: std.ArrayListUnmanaged(Index) = {},
+    entry_points: ArrayListUnmanaged(Index) = {},
     /// Maps entry point source indices to their original specifiers (for virtual entries resolved by plugins)
     entry_point_original_names: IndexStringMap = {},
     /// Every source index has an associated InputFile
@@ -70,21 +83,16 @@ pub struct HtmlImports {
     /// tasks. Once it hits zero, the scan phase ends and linking begins. Note
     /// that if `deferred_pending > 0`, it means there are plugin callbacks
     /// to invoke before linking, which can initiate another scan phase.
-    ///
-    /// Increment and decrement this via `incrementScanCounter` and
-    /// `decrementScanCounter`, as asynchronous bundles check for `0` in the
-    /// decrement function, instead of at the top of the event loop.
-    ///
-    /// - Parsing a file (ParseTask and ServerComponentParseTask)
-    /// - onResolve and onLoad functions
-    /// - Resolving an onDefer promise
     pending_items: u32 = 0,
     /// When an `onLoad` plugin calls `.defer()`, the count from `pending_items`
     /// is "moved" into this counter (pending_items -= 1; deferred_pending += 1)
-    ///
-    /// When `pending_items` hits zero and there are deferred pending tasks, those
-    /// tasks will be run, and the count is "moved" back to `pending_items`
     deferred_pending: u32 = 0,
+    /// How many units of the two counters above are `onResolve` and `onLoad` requests.
+    plugin_requests: u32 = 0,
+    /// Which deferred batch is being collected: bumped each time `drainDeferredTasks` runs.
+    defer_epoch: u32 = 0,
+    /// Set when the VM that owns the plugins is shutting down.
+    cancelled: bool = false,
 
     /// A map of build targets to their corresponding module graphs.
     build_graphs: std.EnumArray(options.Target, PathToSourceIndexMap),
@@ -101,11 +109,14 @@ pub struct HtmlImports {
 
     estimated_file_loader_count: usize = 0,
 
+    /// The WebAssembly file of each `import source` binding that stays in the output.
+    files_of_source_bindings: ArrayHashMapUnmanaged(Ref, Index.Int, Ref.ArrayHashCtx, false) = {},
+
     /// For Bake, a count of the CSS asts is used to make precise
     /// pre-allocations without re-iterating the file listing.
     css_file_count: usize = 0,
 
-    additional_output_files: std.ArrayListUnmanaged(options.OutputFile) = {},
+    additional_output_files: ArrayListUnmanaged(options.OutputFile) = {},
 
     kit_referenced_server_data: bool,
     kit_referenced_client_data: bool,
@@ -114,6 +125,9 @@ pub struct HtmlImports {
     ///
     /// Helps skip a loop.
     has_any_secondary_paths: bool = false,
+
+    /// Do any input_files have a key_loader? Helps skip a loop.
+    has_any_key_loaders: bool = false,
 
     pub inline fn pathToSourceIndexMap(*_, target: options.Target): *PathToSourceIndexMap {
         return _.build_graphs.getPtr(target);
@@ -129,6 +143,7 @@ pub struct HtmlImports {
         if (_.deferred_pending > 0) {
             _.pending_items += _.deferred_pending + 1;
             _.deferred_pending = 0;
+            _.defer_epoch += 1;
 
             transpiler.drain_defer_task.init();
             transpiler.drain_defer_task.schedule();

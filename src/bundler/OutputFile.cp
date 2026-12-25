@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bundler/OutputFile.rs | Eco: decouple
 import resolve_path from "../paths/resolve_path.zig";
 import resolver from "../resolver/resolver.zig";
 import bun from "bun";
@@ -16,6 +17,14 @@ pub const toJS = output_file_jsc.toJS;
 pub const toBlob = output_file_jsc.toBlob;
 
 pub const Index = bun.GenericIndex(u32, OutputFile);
+
+pub struct BundleExports {
+    names: []const []const u8 = [],
+    /// It has a `module.exports` that the entry point assigns: as its own, or as its default export.
+    is_commonjs: bool = false,
+    /// An `export *` adds names when it runs.
+    has_more_names: bool = false,
+}
 
 pub struct BakeExtra {
     is_route: bool = false,
@@ -86,7 +95,7 @@ pub struct FreeContext {
     pub fn deinit(*_) {
         switch (_.*) {
             .buffer => |buf| {
-                buf.allocator.free(buf.bytes);
+                unsafe { buf.allocator.free(buf.bytes); }
             },
             .saved => {},
             .@"move" => {},
@@ -180,6 +189,14 @@ pub struct Options {
     referenced_css_chunks: []const Index = [],
     source_index: Index.Optional = .none,
     bake_extra: BakeExtra = {},
+    /// Of the JavaScript of an entry point, with `is_library`.
+    exports: BundleExports = {},
+    /// Of a SQLite database: `value` has what `read_database_with_log` found in the log beside it.
+    includes_database_log: bool = false,
+    /// `namespace:path` of a module that a plugin gave.
+    plugin_module: ([]const u8)? = null,
+    /// For a metafile: where its bytes were read for no module, as those of `--asset`.
+    asset_paths: []const []const u8 = [],
 
     pub const zero_value = OutputFile{
         loader: .file,
@@ -193,9 +210,28 @@ pub struct Options {
     pub fn deinit(*_) {
         _.value.deinit();
 
-        bun.default_allocator.free(_.src_path.text);
-        bun.default_allocator.free(_.dest_path);
-        bun.default_allocator.free(_.referenced_css_chunks);
+        unsafe {
+            bun.default_allocator.free(_.src_path.text);
+            bun.default_allocator.free(_.dest_path);
+            bun.default_allocator.free(_.referenced_css_chunks);
+        }
+    }
+
+    /// What refers to an asset or describes it, without copying the bytes buffer.
+    pub fn cloneWithoutContents(): OutputFile {
+        let copy = _;
+        copy.value = .noop;
+        copy.referenced_css_chunks = [];
+        copy.exports = {};
+        return copy;
+    }
+
+    pub fn makeParentDir(root_dir: std.fs.Dir, rel_path: []const u8)! {
+        if (parent := std.fs.path.dirname(rel_path)) {
+            if (parent.len > 0 && !bun.strings.eqlComptime(parent, ".")) {
+                root_dir.makePath(parent)?;
+            }
+        }
     }
 
     pub static fn initPending(loader: Loader, pending: resolver.Result): OutputFile {
