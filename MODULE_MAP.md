@@ -1868,3 +1868,13 @@
 | `src/sema/check/aot/type_shape/recursive_conditionals.cp` | `src/sema/check/aot/type_shape/recursive_conditionals.rs` | 1.5.0-B55 | 新增 | 1.189x | standalone (零JSC) |
 | `src/sema/check/aot/early_errors/classes.cp` | `src/sema/check/aot/early_errors/classes.rs` | 1.5.0-B55 | 新增 | 1.165x | standalone (零JSC) |
 | `src/sema/check/aot/diagnostic_class.cp` | `src/sema/check/aot/diagnostic_class.rs` | 1.5.0-B55 | 新增 | 0.830x | standalone (零JSC) |
+| `src/sema/check/aot/diagnostic_effect.cp` | `src/sema/check/aot/diagnostic_effect.rs` | 1.5.0-B56 | 新增 | 0.968x | standalone (零JSC) |
+| `src/sema/fold/feature_flags.cp` | `src/sema/fold/feature_flags.rs` | 1.5.0-B56 | 新增 | 1.178x | standalone (零JSC) |
+| `src/sema/import_sites/macro_calls.cp` | `src/sema/import_sites/macro_calls.rs` | 1.5.0-B56 | 新增 | 1.177x | standalone (零JSC) |
+| `src/sema/check/explain.cp` | `src/sema/check/explain.rs` | 1.5.0-B56 | 新增 | 0.905x | standalone (零JSC) |
+| `src/sema/check/errors_implicit.cp` | `src/sema/check/errors_implicit.rs` | 1.5.0-B56 | 新增 | 1.159x | standalone (零JSC) |
+| `src/sema/fold/folder_members.cp` | `src/sema/fold/folder_members.rs` | 1.5.0-B56 | 新增 | 1.169x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/intersections.cp` | `src/sema/check/aot/type_shape/intersections.rs` | 1.5.0-B56 | 新增 | 1.199x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/walk.cp` | `src/sema/check/aot/type_shape/walk.rs` | 1.5.0-B56 | 新增 | 1.186x | standalone (零JSC) |
+| `src/sema/components.cp` | `src/sema/components.rs` | 1.5.0-B56 | 新增 | 1.342x | standalone (零JSC) |
+| `src/sema/program/late_parse.cp` | `src/sema/program/late_parse.rs` | 1.5.0-B56 | 新增 | 1.189x | standalone (零JSC) |
