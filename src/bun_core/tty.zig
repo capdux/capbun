@@ -4,6 +4,7 @@
 const std = @import("std");
 const string = []const u8;
 
+pub const builtin = @import("builtin");
 pub const Mode = enum(c_int) {
     normal = 0,
     raw = 1,
@@ -23,6 +24,55 @@ pub const SetAttrWhen = enum(c_int) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const Winsize = extern struct {
+    row: u16 = 0,
+    col: u16 = 0,
+    xpixel: u16 = 0,
+    ypixel: u16 = 0,
+};
+
+pub const State = extern struct {
+    mode: c_int = 0,
+    orig_termios: TermiosStorage = std.mem.zeroes(TermiosStorage),
+
+pub fn init() State {
+            return std.mem.zeroes(State);
+    }
+
+pub fn setMode(self: *State, fd: c_int, mode: Mode, when: SetAttrWhen) c_int {
+            if (comptime (builtin.os.tag != .windows)) {
+                return setModeWithSnapshot(fd, mode, when, (blk_u_0: {
+                break :blk_u_0 (&self.mode);
+
+}), (blk_u_1: {
+                break :blk_u_1 (&self.orig_termios);
+
+}));
+            }
+            return setModeWhen(fd, mode, when);
+    }
+};
+
+pub const RawModeGuard = struct {
+    fd: c_int,
+    state: State,
+    __cp_dropped: bool = false,
+
+pub fn init(fd: c_int) RawModeGuard {
+            var st = State.init();
+            _ = &st;
+            _ = st.setMode(fd, .raw, .drain);
+            return RawModeGuard{ .fd = fd, .state = st };
+    }
+
+pub fn __cp_deinit(self: *RawModeGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = self.state.setMode(self.fd, .normal, .drain);
+    }
+};
+
+const TermiosStorage = (if ((builtin.os.tag != .windows)) std.posix.termios else u8);
 
 pub fn setMode(fd: c_int, mode: Mode) c_int {
         return setModeWhen(fd, mode, .drain);

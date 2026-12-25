@@ -132,6 +132,8 @@ pub fn init(code: anytype) ?SystemErrno {
     }
     
     pub const max = MAX_ERRNO;
+    
+    pub const ENOTSUP: SystemErrno = .EOPNOTSUPP;
 };
 
 pub const UV_E = struct {

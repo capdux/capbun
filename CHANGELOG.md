@@ -3373,6 +3373,9 @@
 ## [2026-12-26] Phase 2 Batch 77（10 个 Layer 0 修改文件 `M`，0.802x，`--strict-raii` 0 静态违例 + `ast-check` 全绿，累计 771 文件）
 - 增量同步 `src/bun_alloc/{MimallocArena,basic,heap_breakdown}.{cp,zig}` 与 `src/bun_core/{Global,Progress,env,env_var,feature_flags,ip_address,result}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 4,310 → CP 3,458）。
 - 10/10 完整吸收 1.5.0 核心增量并保留原有 `pub` 兼容接口，通过 `--strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 78（10 个 Layer 0 修改文件 `M`，0.908x，**100% 闭合 `src/collections/` 修改同步**，`--strict-raii` 全绿，累计 781 文件）
+- 增量同步 `src/bun_core/tty.{cp,zig}`、`src/collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}.{cp,zig}` 与 `src/errno/{darwin_errno,freebsd_errno}.{cp,zig}`（10 文件全 `standalone`，RS 5,514 → CP 5,009）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

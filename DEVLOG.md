@@ -2568,6 +2568,8 @@
 - 攻克最后 6 大巨无霸（`structured_clone/serializer` 2,962L、`resolver/compiled_program` 2,866L、`standalone_graph/compiled_program` 4,507L、`sema/driver/typed_files` 9,391L、`sema/check/aot/inferred_from_use` 7,021L、`sema/import_sites/alternatives` 7,841L）及 5 个 crate 入口，**Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件 100.0% 闭合（剩余 0 个）**！下一步转入 1.4.5→1.5.0 修改文件 (`M`) 增量特性筛选与同步。
 ## [2026-12-26] Phase 2 Batch 77（10 个 Layer 0 修改文件 `M`，`bun_alloc` + `bun_core`，累计 771 文件）纪要
 - 正式进入 Phase 2（1.4.5→1.5.0 修改文件增量同步），闭合 `bun_alloc/{MimallocArena,basic,heap_breakdown}`（新增 `BlockChunk`/`discardWholePages`/`FreeInProgress` RAII）与 `bun_core/{Global,Progress,env,env_var,feature_flags,ip_address,result}`（CA Store、`NodeId` 进度条、12 项新环境变量、`inet_aton` 安全修复、`coreutils_error_map`），同时根除 `Global.cp` 历史 `ArrayListUnmanaged` 违例，累计 **771/771** 全绿！
+## [2026-12-26] Phase 2 Batch 78（10 个 Layer 0 修改文件 `M`，**闭合 `src/collections/` 全部 7 项**，累计 781 文件）纪要
+- 完成 `bun_core/tty`（`RawModeGuard` `~init()`）、`collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}`（`HiveSlot`/`HiveRef`/`PoolGuard`/`sortByColumn`/`appendWith`/`fromBytes` padding 清零并清除所有历史 `raw_alloc`）与 `errno/{darwin_errno,freebsd_errno}`，累计 **781/781** 全绿！
 
 
 

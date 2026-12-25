@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/errno/darwin_errno.rs | Eco: standalone
 import * as std from "std";
 import * as bun from "bun";
 

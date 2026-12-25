@@ -2089,3 +2089,13 @@
 | `src/bun_core/feature_flags.cp` | `src/bun_core/feature_flags.rs` | 1.5.0-B77 | 修改 | 1.312x | standalone (零JSC) |
 | `src/bun_core/ip_address.cp` | `src/bun_core/ip_address.rs` | 1.5.0-B77 | 修改 | 1.110x | standalone (零JSC) |
 | `src/bun_core/result.cp` | `src/bun_core/result.rs` | 1.5.0-B77 | 修改 | 0.937x | standalone (零JSC) |
+| `src/bun_core/tty.cp` | `src/bun_core/tty.rs` | 1.5.0-B78 | 修改 | 0.706x | standalone (零JSC) |
+| `src/collections/StaticHashMap.cp` | `src/collections/StaticHashMap.rs` | 1.5.0-B78 | 修改 | 1.518x | standalone (零JSC) |
+| `src/collections/bit_set.cp` | `src/collections/bit_set.rs` | 1.5.0-B78 | 修改 | 1.834x | standalone (零JSC) |
+| `src/collections/hive_array.cp` | `src/collections/hive_array.rs` | 1.5.0-B78 | 修改 | 0.416x | standalone (零JSC) |
+| `src/collections/index_sort.cp` | `src/collections/index_sort.rs` | 1.5.0-B78 | 修改 | 2.836x | standalone (零JSC) |
+| `src/collections/linear_fifo.cp` | `src/collections/linear_fifo.rs` | 1.5.0-B78 | 修改 | 0.532x | standalone (零JSC) |
+| `src/errno/darwin_errno.cp` | `src/errno/darwin_errno.rs` | 1.5.0-B78 | 修改 | 1.354x | standalone (零JSC) |
+| `src/errno/freebsd_errno.cp` | `src/errno/freebsd_errno.rs` | 1.5.0-B78 | 修改 | 1.335x | standalone (零JSC) |
+| `src/collections/multi_array_list.cp` | `src/collections/multi_array_list.rs` | 1.5.0-B78 | 修改 | 0.612x | standalone (零JSC) |
+| `src/collections/pool.cp` | `src/collections/pool.rs` | 1.5.0-B78 | 修改 | 0.483x | standalone (零JSC) |

@@ -1,6 +1,8 @@
+// Source: bun-v1.5.0 src/collections/multi_array_list.rs | Eco: standalone
 import builtin from "builtin";
 import bun from "bun";
 import std from "std";
+import index_sort from "./index_sort.cp";
 
 const assert = bun.assert;
 const meta = std.meta;
@@ -39,13 +41,21 @@ fn MultiArrayListUnionElem(comptime T: type, comptime u: std.builtin.Type.Union)
             return Self{
                 tags: tag,
                 data: switch (tag) {
-                    inline else => |t| @unionInit(Bare, @tagName(t), @field(outer, @tagName(t))),
+                    inline else => |t| blk: {
+                        const tv: Tag = t;
+                        const name = @tagName(tv);
+                        break :blk @unionInit(Bare, name, @field(outer, name));
+                    },
                 },
             };
         }
         pub static fn toT(tag: Tag, bare: Bare): T {
             return switch (tag) {
-                inline else => |t| @unionInit(T, @tagName(t), @field(bare, @tagName(t))),
+                inline else => |t| blk: {
+                    const tv: Tag = t;
+                    const name = @tagName(tv);
+                    break :blk @unionInit(T, name, @field(bare, name));
+                },
             };
         }
     };
@@ -216,24 +226,7 @@ fn MultiArrayListSizes(comptime N: usize): type {
     };
 }
 
-/// Copy of `std.MultiArrayList` with the following changes:
-///
-/// * Added `zero` method to zero-initialize memory.
-/// * Added `memoryCost` method, which returns the memory usage in bytes.
-///
-/// Synchronized with std as of Zig 0.14.1.
-///
-/// A MultiArrayList stores a list of a struct or tagged union type.
-/// Instead of storing a single list of items, MultiArrayList
-/// stores separate lists for each field of the struct or
-/// lists of tags and bare unions.
-/// This allows for memory savings if the struct or union has padding,
-/// and also improves cache usage if only some fields or just tags
-/// are needed for a computation.  The primary API for accessing fields is
-/// the `slice()` function, which computes the start pointers
-/// for the array of each field.  From the slice you can call
-/// `.items(.<field_name>)` to obtain a slice of field values.
-/// For unions you can call `.items(.tags)` or `.items(.data)`.
+/// Copy of `std.MultiArrayList` with `zero`, `memoryCost`, `columnBytes`, `sortByColumn`.
 pub fn MultiArrayList(comptime T: type): type {
     const ElemType = MultiArrayListElem(T);
     const FieldEnum = meta.FieldEnum(ElemType);
@@ -334,7 +327,7 @@ pub fn MultiArrayList(comptime T: type): type {
         /// Release all allocated memory.
         pub fn deinit(*_, gpa: Allocator) {
             _.#allocator.assertEq(gpa);
-            gpa.free(_.allocatedBytes());
+            unsafe { gpa.free(_.allocatedBytes()); }
             _.* = undefined;
         }
 
@@ -371,6 +364,33 @@ pub fn MultiArrayList(comptime T: type): type {
         /// instead.
         pub fn items(comptime field: Field): []FieldType(field) {
             return _.slice().items(field);
+        }
+
+        /// Raw byte view of column `field_index` (declaration order), for serializers.
+        pub fn columnBytes(field_index: usize): []const u8 {
+            const slices = _.slice();
+            inline for (i of 0..fields.len) {
+                if (i == field_index) unsafe { return slices.ptrs[i][0 .. _.len * @sizeOf(fields[i].type)]; }
+            }
+            unreachable;
+        }
+        /// Mutable raw byte view of column `field_index` (declaration order), for deserializers.
+        pub fn columnBytesMut(*_, field_index: usize): []u8 {
+            const slices = _.slice();
+            inline for (i of 0..fields.len) {
+                if (i == field_index) unsafe { return slices.ptrs[i][0 .. _.len * @sizeOf(fields[i].type)]; }
+            }
+            unreachable;
+        }
+        /// Swap two rows across all columns.
+        pub fn swapRows(*_, a_index: usize, b_index: usize) {
+            const slices = _.slice();
+            inline for (i of 0..fields.len) {
+                if (@sizeOf(fields[i].type) != 0) {
+                    const ptr = slices.items(@as(Field, @enumFromInt(i)));
+                    mem.swap(fields[i].type, &ptr[a_index], &ptr[b_index]);
+                }
+            }
         }
 
         /// Overwrite one array element with new data.
@@ -527,11 +547,13 @@ pub fn MultiArrayList(comptime T: type): type {
             assert(new_len <= _.capacity);
             assert(new_len <= _.len);
 
-            const other_bytes = gpa.alignedAlloc(
-                u8,
-                .fromByteUnits(@alignOf(Elem)),
-                capacityInBytes(new_len),
-            ) catch {
+            const other_bytes = unsafe {
+                gpa.alignedAlloc(
+                    u8,
+                    .fromByteUnits(@alignOf(Elem)),
+                    capacityInBytes(new_len),
+                )
+            } catch {
                 const self_slice = _.slice();
                 inline for (i of 0..fields.len) {
                     const field_info = fields[i];
@@ -562,13 +584,13 @@ pub fn MultiArrayList(comptime T: type): type {
                     @memcpy(other_slice.items(field), self_slice.items(field));
                 }
             }
-            gpa.free(_.allocatedBytes());
+            unsafe { gpa.free(_.allocatedBytes()); }
             _.* = other;
         }
 
         pub fn clearAndFree(*_, gpa: Allocator) {
             _.#allocator.set(gpa);
-            gpa.free(_.allocatedBytes());
+            unsafe { gpa.free(_.allocatedBytes()); }
             _.* = Self{};
         }
 
@@ -616,13 +638,15 @@ pub fn MultiArrayList(comptime T: type): type {
         pub fn setCapacity(*_, gpa: Allocator, new_capacity: usize): ! {
             _.#allocator.set(gpa);
             assert(new_capacity >= _.len);
-            const new_bytes = gpa.alignedAlloc(
-                u8,
-                .fromByteUnits(@alignOf(Elem)),
-                capacityInBytes(new_capacity),
-            )?;
+            const new_bytes = unsafe {
+                gpa.alignedAlloc(
+                    u8,
+                    .fromByteUnits(@alignOf(Elem)),
+                    capacityInBytes(new_capacity),
+                )?
+            };
             if (_.len == 0) {
-                gpa.free(_.allocatedBytes());
+                unsafe { gpa.free(_.allocatedBytes()); }
                 _.bytes = new_bytes.ptr;
                 _.capacity = new_capacity;
                 return;
@@ -641,7 +665,7 @@ pub fn MultiArrayList(comptime T: type): type {
                     @memcpy(other_slice.items(field), self_slice.items(field));
                 }
             }
-            gpa.free(_.allocatedBytes());
+            unsafe { gpa.free(_.allocatedBytes()); }
             _.* = other;
         }
 
@@ -680,42 +704,34 @@ pub fn MultiArrayList(comptime T: type): type {
             }
         }
 
-        /// This function guarantees a stable sort, i.e the relative order of equal elements is preserved during sorting.
-        /// Read more about stable sorting here: https://en.wikipedia.org/wiki/Sorting_algorithm#Stability
-        /// If this guarantee does not matter, `sortUnstable` might be a faster alternative.
-        /// `ctx` has the following method:
-        /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sort(ctx: auto) {
-            _.sortInternal(0, _.len, ctx, .stable);
-        }
+        pub fn sort(ctx: auto) { _.sortInternal(0, _.len, ctx, .stable); }
+        pub fn sortSpan(a: usize, b: usize, ctx: auto) { _.sortInternal(a, b, ctx, .stable); }
+        pub fn sortUnstable(ctx: auto) { _.sortInternal(0, _.len, ctx, .unstable); }
+        pub fn sortSpanUnstable(a: usize, b: usize, ctx: auto) { _.sortInternal(a, b, ctx, .unstable); }
 
-        /// Sorts only the subsection of items between indices `a` and `b` (excluding `b`)
-        /// This function guarantees a stable sort, i.e the relative order of equal elements is preserved during sorting.
-        /// Read more about stable sorting here: https://en.wikipedia.org/wiki/Sorting_algorithm#Stability
-        /// If this guarantee does not matter, `sortSpanUnstable` might be a faster alternative.
-        /// `ctx` has the following method:
-        /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sortSpan(a: usize, b: usize, ctx: auto) {
-            _.sortInternal(a, b, ctx, .stable);
-        }
-
-        /// This function does NOT guarantee a stable sort, i.e the relative order of equal elements may change during sorting.
-        /// Due to the weaker guarantees of this function, this may be faster than the stable `sort` method.
-        /// Read more about stable sorting here: https://en.wikipedia.org/wiki/Sorting_algorithm#Stability
-        /// `ctx` has the following method:
-        /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sortUnstable(ctx: auto) {
-            _.sortInternal(0, _.len, ctx, .unstable);
-        }
-
-        /// Sorts only the subsection of items between indices `a` and `b` (excluding `b`)
-        /// This function does NOT guarantee a stable sort, i.e the relative order of equal elements may change during sorting.
-        /// Due to the weaker guarantees of this function, this may be faster than the stable `sortSpan` method.
-        /// Read more about stable sorting here: https://en.wikipedia.org/wiki/Sorting_algorithm#Stability
-        /// `ctx` has the following method:
-        /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sortSpanUnstable(a: usize, b: usize, ctx: auto) {
-            _.sortInternal(a, b, ctx, .unstable);
+        /// Stable sort by a single column `field` using `index_sort` (1.5.0).
+        pub fn sortByColumn(*_, gpa: Allocator, comptime field: Field, context: auto, comptime lessThan: auto): ! {
+            if (_.len < 2) return;
+            const col = _.items(field);
+            const order = index_sort.identity(gpa, _.len)?;
+            defer unsafe { gpa.free(order); }
+            const ColCtx = struct {
+                col: []const FieldType(field),
+                inner: @TypeOf(context),
+                static fn lt(ctx: @This(), a: u32, b: u32): bool { return lessThan(ctx.inner, ctx.col[a], ctx.col[b]); }
+            };
+            index_sort.sortIndices(order, ColCtx{ col: col, inner: context }, ColCtx.lt);
+            let start: usize = 0;
+            while (start < order.len) : (start += 1) {
+                let place = start;
+                while (true) {
+                    const src_idx: usize = order[place];
+                    order[place] = @intCast(place);
+                    if (src_idx == start) break;
+                    _.swapRows(place, src_idx);
+                    place = src_idx;
+                }
+            }
         }
 
         pub static fn capacityInBytes(capacity: usize): usize {

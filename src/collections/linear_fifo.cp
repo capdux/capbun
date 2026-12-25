@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/collections/linear_fifo.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -103,7 +104,9 @@ pub fn LinearFifo(
         }
 
         pub fn deinit() {
-            if (is_dynamic) _.allocator.free(_.buf);
+            if (is_dynamic) {
+                unsafe { _.allocator.free(_.buf); }
+            }
         }
 
         pub fn realign(*_) {
@@ -136,7 +139,9 @@ pub fn LinearFifo(
             assert(size >= _.count);
             if (is_dynamic) {
                 _.realign();
-                _.buf = _.allocator.realloc(_.buf, size) catch return;
+                unsafe {
+                    _.buf = _.allocator.realloc(_.buf, size) catch return;
+                }
             }
         }
 
@@ -148,13 +153,13 @@ pub fn LinearFifo(
             if (is_dynamic) {
                 _.realign();
                 const new_size = if (powers_of_two) math.ceilPowerOfTwo(usize, size) catch return error.OutOfMemory else size;
-                const new_buf = _.allocator.alloc(T, new_size)?;
+                const new_buf = unsafe { _.allocator.alloc(T, new_size)? };
                 if (_.count > 0) {
                     let new_bytes = std.mem.sliceAsBytes(new_buf);
                     const old_bytes = std.mem.sliceAsBytes(_.readableSlice(0));
                     @memcpy(new_bytes[0..old_bytes.len], old_bytes);
                 }
-                _.allocator.free(_.buf);
+                unsafe { _.allocator.free(_.buf); }
                 _.head = 0;
                 _.buf = new_buf;
             } else {
@@ -194,8 +199,7 @@ pub fn LinearFifo(
             return readableSliceMut(self_, offset);
         }
 
-        /// Discard first `count` items in the fifo
-        pub fn discard(*_, count: usize) {
+        fn advanceHead(*_, count: usize) {
             assert(count <= _.count);
 
             if (comptime bun.Environment.allow_assert) {
@@ -224,12 +228,17 @@ pub fn LinearFifo(
             _.count -= count;
         }
 
+        /// Discard first `count` items in the fifo
+        pub fn discard(*_, count: usize) {
+            _.advanceHead(count);
+        }
+
         /// Read the next item from the fifo
         pub fn readItem(*_): T? {
             if (_.count == 0) return null;
 
             const c = _.buf[_.head];
-            _.discard(1);
+            _.advanceHead(1);
             return c;
         }
 
@@ -293,6 +302,19 @@ pub fn LinearFifo(
 
             bun.assert(slice.len >= size);
             return slice[0..size];
+        }
+
+        /// Appends what `fill` writes into a contiguous `size`-item slice, allocating as needed.
+        /// `fill(context, slice)` returns the number of items written (`<= size`).
+        pub fn appendWith(*_, size: usize, context: auto, comptime fill: auto): void! {
+            _.ensureUnusedCapacity(size)?;
+            if (_.writableSlice(0).len < size) {
+                _.realign();
+            }
+            const slice = _.writableSlice(0)[0..size];
+            const written: usize = fill(context, slice);
+            assert(written <= size);
+            _.count += written;
         }
 
         /// Update the tail location of the buffer (usually follows use of writable/writableWithSize)

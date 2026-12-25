@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/collections/StaticHashMap.rs | Eco: standalone
 // https://github.com/lithdew/rheia/blob/162293d0f0e8d6572a8954c0add83f13f76b3cc6/hash_map.zig
 // Apache License 2.0
 
@@ -8,6 +9,11 @@ const assert = bun.assert;
 const math = std.math;
 const mem = std.mem;
 const testing = std.testing;
+
+/// Lossless/checked u64 -> usize narrowing for table indices (mirrors Bun 1.5.0 `usize::lossless_from`).
+inline fn toIdx(x: u64): usize {
+    return @intCast(x);
+}
 
 fn GetOrPutResultOf(comptime V: type): type {
     return struct {
@@ -165,7 +171,7 @@ pub fn HashMap(comptime K: type, comptime V: type, comptime Context: type, compt
             const shift = 63 - math.log2_int(u64, capacity) + 1;
             const overflow = capacity / 10 + (63 - @as(u64, shift) + 1) << 1;
 
-            const entries = gpa.alloc(Entry, usize(capacity + overflow))?;
+            const entries = unsafe { gpa.alloc(Entry, usize(capacity + overflow))? };
             @memset(entries, Entry{});
 
             return Self{
@@ -175,7 +181,7 @@ pub fn HashMap(comptime K: type, comptime V: type, comptime Context: type, compt
         }
 
         pub fn deinit(*_, gpa: mem.Allocator) {
-            gpa.free(_.slice());
+            unsafe { gpa.free(_.slice()); }
         }
 
         pub fn ensureUnusedCapacity(*_, gpa: mem.Allocator, count: usize): ! {
@@ -277,7 +283,7 @@ fn HashMapMixin(
 
         static fn getOrPutAssumeCapacityContext(map_self: *Self, key: K, ctx: Context): Self.GetOrPutResult {
             let it: Self.Entry = Self.Entry{ hash: ctx.hash(key), key: key, value: undefined };
-            let i = it.hash >> map_self.shift;
+            let i = toIdx(it.hash >> map_self.shift);
 
             assert(it.hash != Self.empty_hash);
 
@@ -312,7 +318,7 @@ fn HashMapMixin(
             assert(hash != Self.empty_hash);
 
             unsafe {
-                for (entry of map_self.entries[hash >> map_self.shift ..]) {
+                for (entry of map_self.entries[toIdx(hash >> map_self.shift)..]) {
                     if (entry.hash >= hash) {
                         if (!ctx.eql(entry.key, key)) {
                             return null;
@@ -331,7 +337,7 @@ fn HashMapMixin(
             assert(key_hash != Self.empty_hash);
 
             unsafe {
-                for (entry of map_self.entries[key_hash >> map_self.shift ..]) {
+                for (entry of map_self.entries[toIdx(key_hash >> map_self.shift)..]) {
                     if (entry.hash >= key_hash) {
                         return entry.hash == key_hash;
                     }
@@ -346,7 +352,7 @@ fn HashMapMixin(
             assert(hash != Self.empty_hash);
 
             unsafe {
-                for (entry of map_self.entries[hash >> map_self.shift ..]) {
+                for (entry of map_self.entries[toIdx(hash >> map_self.shift)..]) {
                     if (entry.hash >= hash) {
                         if (!ctx.eql(entry.key, key)) {
                             return false;
@@ -366,7 +372,7 @@ fn HashMapMixin(
             const hash = ctx.hash(key);
             assert(hash != Self.empty_hash);
 
-            let i = hash >> map_self.shift;
+            let i = toIdx(hash >> map_self.shift);
             unsafe {
                 while (true) : (i += 1) {
                     const entry = map_self.entries[i];
@@ -381,7 +387,7 @@ fn HashMapMixin(
                 const value = map_self.entries[i].value;
 
                 while (true) : (i += 1) {
-                    const j = map_self.entries[i + 1].hash >> map_self.shift;
+                    const j = toIdx(map_self.entries[i + 1].hash >> map_self.shift);
                     if (i < j || map_self.entries[i + 1].isEmpty()) {
                         break;
                     }
@@ -419,7 +425,7 @@ pub fn SortedHashMap(comptime V: type, comptime max_load_percentage: comptime_in
             const shift = 63 - math.log2_int(u64, capacity) + 1;
             const overflow = capacity / 10 + (63 - @as(u64, shift) + 1) << 1;
 
-            const entries = gpa.alloc(Entry, usize(capacity + overflow))?;
+            const entries = unsafe { gpa.alloc(Entry, usize(capacity + overflow))? };
             @memset(entries, Entry{});
 
             return Self{
@@ -429,7 +435,7 @@ pub fn SortedHashMap(comptime V: type, comptime max_load_percentage: comptime_in
         }
 
         pub fn deinit(*_, gpa: mem.Allocator) {
-            gpa.free(_.slice());
+            unsafe { gpa.free(_.slice()); }
         }
 
         /// In release-fast mode, LLVM will optimize this routine to utilize 109 cycles. This routine scatters

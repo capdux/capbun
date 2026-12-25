@@ -2046,6 +2046,9 @@
 - **[2026-12-26 03:15] Phase 2 Batch 77（10 个 Layer 0 修改文件 `M`：`bun_alloc` 3 + `bun_core` 7，累计 771 文件）里程碑完成与提交**：
   - 3 路子智能体并行同步 `src/bun_alloc/{MimallocArena,basic,heap_breakdown}.cp` 与 `src/bun_core/{Global,Progress,env,env_var,feature_flags,ip_address,result}.cp` 共 10 个修改文件（8 `standalone` + 2 `decouple`），完整吸收 1.5.0 `BlockChunk`/CA Store/12 项新环境变量/`inet_aton` 安全修复/`coreutils_error_map`/`NodeId` 进度条，同时保留全部既有对外 `pub` 符号。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,310 RS -> 3,458 CP (0.802x)`；累计 **771/771 文件**全绿！
+- **[2026-12-26 03:18] Phase 2 Batch 78（10 个 Layer 0 修改文件 `M`，**100% 闭合 `src/collections/` 全部 7 个修改文件** + `tty` + `errno` 2，累计 781 文件）里程碑完成与提交**：
+  - 子智能体并行同步 `src/bun_core/tty.cp`、`src/collections/{StaticHashMap,bit_set,hive_array,index_sort,linear_fifo,multi_array_list,pool}.cp` 与 `src/errno/{darwin_errno,freebsd_errno}.cp` 共 10 个纯零 JSC `standalone` 修改文件，完整吸收 `RawModeGuard`/`HiveSlot`/`HiveRef`/`PoolGuard`/`sortByColumn`/`appendWith`/`fromBytes` padding 清零等 1.5.0 语义。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,514 RS -> 5,009 CP (0.908x)`；累计 **781/781 文件**全绿！
 
 
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/collections/bit_set.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 
@@ -630,6 +631,10 @@ pub fn ArrayBitSet(comptime MaskIntType: type, comptime size: usize): type {
             return Iterator(options).init(&_.masks, last_item_mask);
         }
 
+        @inline pub fn iterSet(_: *const Self): Iterator(IteratorOptions{}) {
+            return _.iterator(IteratorOptions{});
+        }
+
         pub static fn Iterator(comptime options: IteratorOptions): type {
             return BitSetIterator(MaskInt, options);
         }
@@ -656,6 +661,8 @@ const empty_masks_ptr: [*]usize = (&empty_masks_data)[1..2].ptr;
 /// Single buffer for multiple bitsets of equal length. Does not
 /// implement all methods of DynamicBitSetUnmanaged and should
 /// be used carefully.
+pub const DynamicBitSetList = DynamicBitSetUnmanagedList;
+
 pub struct DynamicBitSetUnmanagedList {
     pub const MaskInt = usize;
 
@@ -667,7 +674,7 @@ pub struct DynamicBitSetUnmanagedList {
         const masks = DynamicBitSetUnmanaged.numMasks(bit_length);
         const single_bitset_buf_size = masks + 1;
 
-        let buf = allocator.alloc(MaskInt, single_bitset_buf_size * n)?;
+        let buf = unsafe { allocator.alloc(MaskInt, single_bitset_buf_size * n)? };
 
         const fill_value = std.math.boolMask(MaskInt, false);
         @memset(buf, fill_value);
@@ -684,7 +691,7 @@ pub struct DynamicBitSetUnmanagedList {
     }
 
     pub fn deinit(allocator: Allocator) {
-        allocator.free(_.buf);
+        unsafe { allocator.free(_.buf); }
     }
 
     pub fn at(i: usize): DynamicBitSetUnmanaged {
@@ -699,6 +706,10 @@ pub struct DynamicBitSetUnmanagedList {
                 masks: _.buf[offset..].ptr + 1,
             };
         }
+    }
+
+    pub fn atMut(*_, i: usize): DynamicBitSetUnmanaged {
+        return _.at(i);
     }
 
     pub fn set(i: usize, j: usize) {
@@ -836,6 +847,31 @@ pub struct DynamicBitSetUnmanaged {
     /// Returns the number of bits in this bit set
     @inline pub fn capacity(): usize {
         return _.bit_length;
+    }
+
+    /// Returns the number of bits in this bit set (1.5.0 API alias)
+    @inline pub fn bitLength(): usize {
+        return _.bit_length;
+    }
+
+    /// Inverse of `bytes()`. Clears trailing padding bits so `bytes` can be untrusted.
+    pub static fn fromBytes(allocator: Allocator, bit_length: usize, src_bytes: []const u8): (Self?)! {
+        let result = Self.initEmpty(allocator, bit_length)?;
+        const num_masks = numMasks(bit_length);
+        if (src_bytes.len != num_masks * @sizeOf(MaskInt)) {
+            result.deinit(allocator);
+            return null;
+        }
+        if (num_masks > 0) {
+            unsafe {
+                let dst = std.mem.sliceAsBytes(result.masks[0..num_masks]);
+                @memcpy(dst, src_bytes);
+                const padding_bits = num_masks * @bitSizeOf(MaskInt) - bit_length;
+                const last_item_mask = (~@as(MaskInt, 0)) >> @as(ShiftInt, @intCast(padding_bits));
+                result.masks[0..num_masks][num_masks - 1] &= last_item_mask;
+            }
+        }
+        return result;
     }
 
     /// Returns true if the bit at the specified index
@@ -1050,6 +1086,11 @@ pub struct DynamicBitSetUnmanaged {
             const last_item_mask = (~@as(MaskInt, 0)) >> @as(ShiftInt, @intCast(padding_bits));
             a[num_masks - 1] &= last_item_mask;
         }
+    }
+
+    /// Copies bits from `other` into this bit set (1.5.0 API name).
+    pub fn copyFrom(*_, other: Self) {
+        _.copyInto(other);
     }
 
     /// Performs a union of two bit sets, and stores the
@@ -1310,6 +1351,30 @@ pub enum AutoBitSet {
         }
     }
 
+    /// `self |= other`. Both sets must have the same arm (same bit length).
+    pub fn setUnion(*_, other: *const AutoBitSet) {
+        switch (_.*) {
+            .@"static" => |*a| a.setUnion(&other.@"static"),
+            .dynamic => |*a| a.setUnion(other.dynamic),
+        }
+    }
+
+    /// Is every bit of `self` also set in `other`?
+    pub fn subsetOf(_: *const AutoBitSet, other: *const AutoBitSet): bool {
+        return switch (_.*) {
+            .@"static" => |*a| a.subsetOf(&other.@"static"),
+            .dynamic => |*a| a.subsetOf(other.dynamic),
+        };
+    }
+
+    /// The backing words; bits past the length are zero.
+    pub fn words(_: *const AutoBitSet): []const usize {
+        return switch (_.*) {
+            .@"static" => |*s| &s.masks,
+            .dynamic d => unsafe { d.masks[0..DynamicBitSetUnmanaged.numMasks(d.bit_length)] },
+        };
+    }
+
     pub fn rawBytes(_: *const AutoBitSet): []const u8 {
         return switch (_.*) {
             .@"static" => |*s| std.mem.asBytes(&s.masks),
@@ -1446,10 +1511,55 @@ pub struct DynamicBitSet {
         return _.unmanaged.capacity();
     }
 
+    /// Returns the number of bits in this bit set (1.5.0 API alias)
+    @inline pub fn bitLength(): usize {
+        return _.unmanaged.bitLength();
+    }
+
+    /// Inverse of `bytes()`. Clears trailing padding bits so `bytes` can be untrusted.
+    pub static fn fromBytes(allocator: Allocator, bit_length: usize, src_bytes: []const u8): (Self?)! {
+        const opt = DynamicBitSetUnmanaged.fromBytes(allocator, bit_length, src_bytes)?;
+        if (u := opt) {
+            return Self{
+                unmanaged: u,
+                allocator: allocator,
+            };
+        }
+        return null;
+    }
+
     /// Returns true if the bit at the specified index
     /// is present in the set, false otherwise.
     pub fn isSet(index: usize): bool {
         return _.unmanaged.isSet(index);
+    }
+
+    pub fn isSetAllowOutOfBound(index: usize, out_of_bounds: bool): bool {
+        return _.unmanaged.isSetAllowOutOfBound(index, out_of_bounds);
+    }
+
+    pub fn bytes(): []const u8 {
+        return _.unmanaged.bytes();
+    }
+
+    pub fn hasIntersection(other: Self): bool {
+        return _.unmanaged.hasIntersection(other.unmanaged);
+    }
+
+    pub fn setAll(*_, value: bool) {
+        _.unmanaged.setAll(value);
+    }
+
+    pub fn copyFrom(*_, other: Self) {
+        _.unmanaged.copyFrom(other.unmanaged);
+    }
+
+    pub fn setExclude(*_, other: Self) {
+        _.unmanaged.setExclude(other.unmanaged);
+    }
+
+    pub fn subsetOf(other: Self): bool {
+        return _.unmanaged.subsetOf(other.unmanaged);
     }
 
     /// Returns the total number of set bits in this bit set.

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/errno/freebsd_errno.rs | Eco: standalone
 import * as std from "std";
 import * as bun from "bun";
 
@@ -109,6 +110,10 @@ pub enum SystemErrno: u16 {
     EUNKNOWN = 98,
 
     pub const max = MAX_ERRNO;
+
+    /// On FreeBSD `ENOTSUP` is not a distinct errno; libc aliases it to
+    /// `EOPNOTSUPP` (45). Provide the alias so cross-platform call sites compile.
+    pub const ENOTSUP: SystemErrno = .EOPNOTSUPP;
 
     static fn fromRaw(raw: anytype): SystemErrno {
         if (raw >= 0 && raw < MAX_ERRNO) return @enumFromInt(raw);

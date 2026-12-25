@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/collections/pool.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 import env from "../bun_core/env.zig";
@@ -79,6 +80,7 @@ struct SinglyLinkedList<T, Parent> {
     pub fn popFirst(*_): (*Node)? {
         if (first := _.first) {
             _.first = first.next;
+            first.next = null;
             return first;
         }
         return null;
@@ -96,9 +98,20 @@ struct SinglyLinkedList<T, Parent> {
 const log_allocations = false;
 
 struct PoolDataStruct<LinkedList, MaxCountInt> {
-    list: LinkedList = undefined;
-    loaded: bool = false;
+    list: LinkedList = LinkedList{},
     count: MaxCountInt = 0;
+}
+
+pub struct PoolGuard<Node, Pool> {
+    node: *Node!;
+
+    pub fn value(*_): *Node.Data {
+        unsafe { return &_.node.data; }
+    }
+
+    ~init() {
+        unsafe { Pool.release(_.node); }
+    }
 }
 
 pub fn ObjectPool(
@@ -115,6 +128,7 @@ pub fn ObjectPool(
         const LinkedList = SinglyLinkedList(Type, Pool);
         pub const List = LinkedList;
         pub const Node = LinkedList.Node;
+        pub const Guard = PoolGuard(Node, Pool);
         const MaxCountInt = std.math.IntFittingRange(0, max_count);
         const DataStruct = PoolDataStruct(LinkedList, MaxCountInt);
         const DataStructNonThreadLocal = if (threadsafe) void else DataStruct;
@@ -134,11 +148,11 @@ pub fn ObjectPool(
 
         pub static fn full(): bool {
             if (comptime max_count == 0) return false;
-            return data().loaded && data().count >= max_count;
+            return data().count >= max_count;
         }
 
         pub static fn has(): bool {
-            return data().loaded && data().list.first != null;
+            return data().list.first != null;
         }
 
         pub static fn push(allocator: std.mem.Allocator, pooled: Type) {
@@ -146,7 +160,7 @@ pub fn ObjectPool(
                 bun.assert(!full());
             }
 
-            let new_node = allocator.create(LinkedList.Node) catch unreachable;
+            let new_node = unsafe { allocator.create(LinkedList.Node) catch unreachable };
             unsafe {
                 new_node.* = LinkedList.Node{
                     allocator: allocator,
@@ -157,13 +171,10 @@ pub fn ObjectPool(
         }
 
         pub static fn getIfExists(): (*LinkedList.Node)? {
-            if (!data().loaded) {
-                return null;
-            }
-
-            let node = data().list.popFirst() ?? return null;
-            if (std.meta.hasFn(Type, "reset")) node.data.reset();
-            if (comptime max_count > 0) data().count = data().count -| 1;
+            let dat = data();
+            let node = dat.list.popFirst() ?? return null;
+            if (comptime std.meta.hasFn(Type, "reset")) node.data.reset();
+            if (comptime max_count > 0) dat.count = dat.count -| 1;
 
             return node;
         }
@@ -175,20 +186,20 @@ pub fn ObjectPool(
             }
         }
 
+        pub static fn getGuard(allocator: std.mem.Allocator): Guard {
+            return Guard{ node: get(allocator) };
+        }
+
         pub static fn get(allocator: std.mem.Allocator): *LinkedList.Node {
-            if (data().loaded) {
-                if (node := data().list.popFirst()) {
-                    if (comptime std.meta.hasFn(Type, "reset")) node.data.reset();
-                    if (comptime max_count > 0) data().count = data().count -| 1;
-                    return node;
-                }
+            if (node := getIfExists()) {
+                return node;
             }
 
             if (comptime log_allocations) {
                 std.fs.File.stderr().writeAll(comptime std.fmt.comptimePrint("Allocate {s} - {d} bytes\n", [@typeName(Type), @sizeOf(Type)])) catch {};
             }
 
-            let new_node = allocator.create(LinkedList.Node) catch unreachable;
+            let new_node = unsafe { allocator.create(LinkedList.Node) catch unreachable };
             unsafe {
                 new_node.* = LinkedList.Node{
                     allocator: allocator,
@@ -205,38 +216,24 @@ pub fn ObjectPool(
         }
 
         pub static fn release(node: *LinkedList.Node) {
+            let dat = data();
             if (comptime max_count > 0) {
-                if (data().count >= max_count) {
+                if (dat.count >= max_count) {
                     if (comptime log_allocations) {
                         std.fs.File.stderr().writeAll(comptime std.fmt.comptimePrint("Free {s} - {d} bytes\n", [@typeName(Type), @sizeOf(Type)])) catch {};
                     }
                     destroyNode(node);
                     return;
                 }
+                dat.count = dat.count +| 1;
             }
-
-            if (comptime max_count > 0) data().count = data().count +| 1;
-
-            if (data().loaded) {
-                data().list.prepend(node);
-                return;
-            }
-
-            data().list = LinkedList{ first: node };
-            data().loaded = true;
+            dat.list.prepend(node);
         }
 
         pub static fn deleteAll() {
             let dat = data();
-            if (!dat.loaded) {
-                return;
-            }
-            dat.loaded = false;
             dat.count = 0;
-            let next = dat.list.first;
-            dat.list.first = null;
-            while (node := next) {
-                next = node.next;
+            while (node := dat.list.popFirst()) {
                 destroyNode(node);
             }
         }
@@ -245,7 +242,7 @@ pub fn ObjectPool(
             if (comptime Type != bun.ByteList) {
                 bun.memory.deinit(&node.data);
             }
-            node.allocator.destroy(node);
+            unsafe { node.allocator.destroy(node); }
         }
     };
 }
