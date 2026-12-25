@@ -2843,3 +2843,5 @@
 - **DNS Batch 212 (`src/dns/` 解冻 10/16)**: 完成 DNS Client 底层原语（`error`/`name`/`sort`/`hosts`/`cache`/`system`/`config`）与 OS 适配层（`os/macos`/`os/windows`/`os`）1:1 纯安全 CP 迁移，全部标注 `standalone` 可直接回馈 CP 标准生态；`system.cp` 提供通用 RAII 容器 `OwnedList(T)` / `ByteBuf`。
 
 - **DNS Batch 213 (`src/dns/` 16/16 全面闭环)**: 完成 `servers`/`message`/`lib`/`client`/`lookup`/`transport` 1:1 纯安全 CP 迁移（6/6 严格在 `[1.025x, 1.191x]`），完整覆盖 A/AAAA 并行查询、rcode failover、UDP/TCP 帧收发、拥塞流控、双代 `RecentIds` 与指数退避抖动；16 个核心模块总计 RS 4,232L -> CP 4,868L（1.150x），全部 `standalone`。
+
+- **DNS Batch 214 (`src/dns/` 门面与测试 26/30)**: 完成 `src/dns/lib.cp`（含 `AddrInfoList` `~init()` 确定性 `freeaddrinfo`）及 9 个客户端测试模块 1:1 纯安全 CP 迁移，全部测试对齐 `wire.cp` 编码与 `src/dns/client/*.cp` 公开 API。
