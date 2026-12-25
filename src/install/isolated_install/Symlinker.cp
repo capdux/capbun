@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/isolated_install/Symlinker.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 
@@ -5,6 +6,11 @@ const Environment = bun.Environment;
 const FD = bun.FD;
 const strings = bun.strings;
 const sys = bun.sys;
+
+pub enum LinkForm {
+    relative,
+    absolute,
+}
 
 pub enum LinkStrategy {
     expect_existing,
@@ -16,11 +22,16 @@ pub struct Symlinker {
     dest: bun.Path(.{ .sep = .auto }),
     target: bun.RelPath(.{ .sep = .auto }),
     fallback_junction_target: bun.AbsPath(.{ .sep = .auto }),
+    form: LinkForm = .relative,
 
+    pub const Form = LinkForm;
     pub const Strategy = LinkStrategy;
 
     pub fn symlink(): sys.Maybe(void) {
         if (comptime Environment.isWindows) {
+            if (_.form == .absolute) {
+                return sys.symlinkOrJunction(_.dest.sliceZ(), _.fallback_junction_target.sliceZ(), _.fallback_junction_target.sliceZ());
+            }
             return sys.symlinkOrJunction(_.dest.sliceZ(), _.target.sliceZ(), _.fallback_junction_target.sliceZ());
         }
         return sys.symlink(_.target.sliceZ(), _.dest.sliceZ());

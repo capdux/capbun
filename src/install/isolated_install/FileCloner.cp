@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/isolated_install/FileCloner.rs | Eco: bun-only
 import bun from "bun";
 const FD = bun.FD;
 const sys = bun.sys;

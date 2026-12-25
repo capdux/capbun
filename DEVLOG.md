@@ -2653,3 +2653,5 @@
 - 完成 `audit_fix`/`NetworkTask`/`PackageInstall`（#49518/#49985）/`PackageInstaller`/`CommandLineArguments`（#50938）/`PackageJSONEditor`/`PackageManagerOptions`（#47900）等 10 项，10/10 全绿，累计 **1,172/1,172**（Phase 2 **411/683 = 60.2%**）！
 ## [2026-12-26] Phase 2 Batch 118（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,182 文件**！）纪要
 - 完成 `PackageManager` 剩余 6 项 + `audit_fix/json`（`pushJsonString`）+ `bin`（`binTargetEscapesPackageDir` 路径逃逸校验）+ `dedupe`（`NpmRange`、清零 34 处 `raw_alloc`）+ `dependency`（`startsWithDriveLetter`），10/10 全绿，累计 **1,182/1,182**（Phase 2 **421/683 = 61.6%**）！
+## [2026-12-26] Phase 2 Batch 119（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,192 文件**！）纪要
+- 完成 `extract_tarball`（`warnAboutSkippedHeader`）+ `integrity`（精确长度栈数组去 `unsafe @ptrCast`）+ `isolated_install/{FileCloner,FileCopier,Hardlinker,Store,Symlinker}`（`LinkForm`）+ `lifecycle_script_runner`（`stripBinDirs`）等 10 项，整批 `0.996x`，10/10 全绿，累计 **1,192/1,192**（Phase 2 **431/683 = 63.1%**）！

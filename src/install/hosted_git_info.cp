@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/hosted_git_info.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import { PercentEncoding } from "../url/url.zig";
@@ -11,7 +12,7 @@ struct FreeGuard {
     allocator: Allocator,
     slice: string,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -90,7 +91,7 @@ pub struct ExtractResult {
 
     fn deinit(*_) {
         if (buf := _._owned_buffer) {
-            _._allocator.free(buf);
+            unsafe { _._allocator.free(buf); }
         }
     }
 
@@ -1066,7 +1067,7 @@ pub struct UrlProtocolPair {
     fn deinit(*_) {
         switch (_.url) {
             .managed u => {
-                u.allocator.free(u.buf);
+                unsafe { u.allocator.free(u.buf); }
             },
             .unmanaged => {},
         }
@@ -1189,7 +1190,7 @@ pub struct HostedGitInfo {
     }
 
     fn deinit() {
-        _._allocator.free(_._memory_buffer);
+        unsafe { _._allocator.free(_._memory_buffer); }
     }
 
     pub const toJS = hosted_git_info_jsc.hostedGitInfoToJS;
@@ -1427,7 +1428,7 @@ pub fn correctUrl(
     }
 
     if (col_idx > at_idx) {
-        let duped = allocator.dupe(u8, url_proto_pair.urlSlice())?;
+        let duped = (unsafe { allocator.dupe(u8, url_proto_pair.urlSlice()) })?;
         duped[@as(usize, @intCast(col_idx))] = '/';
 
         return UrlProtocolPair{

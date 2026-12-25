@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/isolated_install/Hardlinker.rs | Eco: bun-only
 import Walker from "../../sys/walker_skippable.zig";
 import bun from "bun";
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/isolated_install/FileCopier.rs | Eco: bun-only
 import Walker from "../../sys/walker_skippable.zig";
 import bun from "bun";
 

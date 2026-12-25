@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/extract_tarball.rs | Eco: bun-only
 import bun from "bun";
 const Environment = bun.Environment;
 const OOM = bun.OOM;
@@ -226,6 +227,17 @@ struct DirnameReader {
         return .{ name, basename };
     }
 
+    pub fn warnAboutSkippedHeader(log: *logger.Log) {
+        const pair = _.nameAndBasename();
+        log.addWarningFmt(
+            null,
+            logger.Loc.Empty,
+            bun.default_allocator,
+            "Skipped entries with an invalid header in the tarball for \"{f}\"",
+            .{bun.fmt.forTerminal(@field(pair, "0"))},
+        ) catch unreachable;
+    }
+
     fn extract(log: *logger.Log, tgz_bytes: []const u8): !Install.ExtractData {
         let tracer = bun.perf.trace("ExtractTarball.extract");
         const _tracer_guard = EndGuard<@TypeOf(tracer)>{ ptr: unsafe { &tracer } };
@@ -448,7 +460,7 @@ struct DirnameReader {
             let json_file = @field(json_pair, "0");
             const json_buf_pre = @field(json_pair, "1");
             let _pre_json_file_guard = CloseGuard<@TypeOf(json_file)>{ ptr: unsafe { &json_file } };
-            defer bun.default_allocator.free(json_buf_pre);
+            defer unsafe { bun.default_allocator.free(json_buf_pre); }
 
             bun.install.initializeStore();
             let arena = std.heap.ArenaAllocator.init(bun.default_allocator);

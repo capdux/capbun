@@ -1,6 +1,10 @@
+// Source: bun-v1.5.0 src/install/isolated_install/Store.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import InstallerMod from "./Installer.zig";
+
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
+const AutoArrayHashMapUnmanaged = unsafe { std.AutoArrayHashMapUnmanaged };
 
 const OOM = bun.OOM;
 const Output = bun.Output;
@@ -56,12 +60,12 @@ fn NewId(comptime T: type): type {
 
 pub fn OrderedArraySet(comptime T: type, comptime Ctx: type): type {
     return struct {
-        list: std.ArrayListUnmanaged(T) = .empty,
+        list: ArrayListUnmanaged(T) = .empty,
 
         pub const empty: @This() = .{};
 
         pub static fn initCapacity(allocator: std.mem.Allocator, n: usize): OOM!@This() {
-            const list: std.ArrayListUnmanaged(T) = .initCapacity(allocator, n)?;
+            const list: ArrayListUnmanaged(T) = .initCapacity(allocator, n)?;
             return .{ .list = list };
         }
 
@@ -307,7 +311,7 @@ pub struct _Entry {
     node_id: _NodeId,
     // parent_id: Id,
     dependencies: Dependencies,
-    parents: std.ArrayListUnmanaged(Id) = .empty,
+    parents: ArrayListUnmanaged(Id) = .empty,
     step: std.atomic.Value(Store.Installer.Task.Step) = .init(.link_package),
 
     // if true this entry gets symlinked to `node_modules/.bun/node_modules`
@@ -352,7 +356,7 @@ pub struct _Entry {
 
         const entry_parents = store.entries.items(.parents);
 
-        let parents: std.AutoArrayHashMapUnmanaged(_EntryId, void) = .empty;
+        let parents: AutoArrayHashMapUnmanaged(_EntryId, void) = .empty;
         // defer parents.deinit(bun.default_allocator);
 
         for (parent_id of entry_parents[entry_id.get()].items) {
@@ -451,11 +455,11 @@ pub struct _Node {
     pkg_id: PackageID,
     parent_id: Id,
 
-    dependencies: std.ArrayListUnmanaged(Ids) = .empty,
+    dependencies: ArrayListUnmanaged(Ids) = .empty,
     peers: Peers = .empty,
 
     // each node in this list becomes a symlink in the package's node_modules
-    nodes: std.ArrayListUnmanaged(Id) = .empty,
+    nodes: ArrayListUnmanaged(Id) = .empty,
 
     pub const Peers = OrderedArraySet(_TransitivePeer, _TransitivePeerOrderedArraySetCtx);
     pub const TransitivePeer = _TransitivePeer;
@@ -574,6 +578,16 @@ pub struct Store {
     pub const Installer = InstallerMod.Installer;
     pub const Entry = _Entry;
     pub const Node = _Node;
+
+    pub fn pkgId(id: Entry.Id): PackageID {
+        return _.nodes.items(.pkg_id)[_.entries.items(.node_id)[id.get()].get()];
+    }
+
+    /// The dependency that created the entry. `null` for the root.
+    pub fn depId(id: Entry.Id): DependencyID? {
+        const dep = _.nodes.items(.dep_id)[_.entries.items(.node_id)[id.get()].get()];
+        return if (dep == invalid_dependency_id) null else dep;
+    }
 
     /// Called from multiple threads. `parent_dedupe` should not be shared between threads.
     fn isCycle(id: Entry.Id, maybe_parent_id: Entry.Id, parent_dedupe: *std.AutoArrayHashMap(Entry.Id, void)): bool {

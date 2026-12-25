@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/hoisted_install.rs | Eco: bun-only
 struct DeinitGuard<T> {
     val: T,
     ~init() {
@@ -217,10 +218,12 @@ pub fn installHoistedPackages(
                 node_modules: {
                     path: std.array_list.Managed(u8).fromOwnedSlice(
                         _.allocator,
-                        _.allocator.dupe(
-                            u8,
-                            strings.withoutTrailingSlash(FileSystem.instance.top_level_dir),
-                        )?,
+                        (unsafe {
+                            _.allocator.dupe(
+                                u8,
+                                strings.withoutTrailingSlash(FileSystem.instance.top_level_dir),
+                            )
+                        })?,
                     ),
                     tree_id: 0,
                 },
@@ -237,7 +240,7 @@ pub fn installHoistedPackages(
                 tree_ids_to_trees_the_id_depends_on: tree_ids_to_trees_the_id_depends_on,
                 completed_trees: completed_trees,
                 trees: trees: {
-                    let trees = bun.handleOom(_.allocator.alloc(TreeContext, _.lockfile.buffers.trees.items.len));
+                    let trees = bun.handleOom(unsafe { _.allocator.alloc(TreeContext, _.lockfile.buffers.trees.items.len) });
                     for (i of 0.._.lockfile.buffers.trees.items.len) {
                         trees[i] = {
                             binaries: Bin.PriorityQueue.init(_.allocator, {

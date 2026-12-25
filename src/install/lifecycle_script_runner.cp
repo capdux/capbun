@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lifecycle_script_runner.rs | Eco: bun-only
 const log = Output.scoped(.Script, .visible);
 const ConstEnvStr = @TypeOf(@as([:0]const u8, "").ptr);
 type OptionalEnvStr = ConstEnvStr?;
@@ -611,6 +612,25 @@ pub struct LifecycleScriptSubprocess {
         // `incrementPendingScriptTasks`).
         * = _.manager.pending_lifecycle_script_tasks.fetchSub(1, .monotonic);
     }
+}
+
+/// Removes `node_modules/.bin` entries from a PATH string.
+pub fn stripBinDirs(allocator: std.mem.Allocator, path: []const u8): []u8! {
+    let result = std.array_list.Managed(u8).initCapacity(allocator, path.len)?;
+    errdefer result.deinit();
+    const delim = std.fs.path.delimiter;
+    let it = std.mem.splitScalar(u8, path, delim);
+    while (entry := it.next()) {
+        const is_bin_dir = std.mem.eql(u8, std.fs.path.basename(entry), ".bin") &&
+            if (parent := std.fs.path.dirname(entry)) std.mem.eql(u8, std.fs.path.basename(parent), "node_modules") else false;
+        if (!is_bin_dir) {
+            if (result.items.len > 0) {
+                result.append(delim)?;
+            }
+            result.appendSlice(entry)?;
+        }
+    }
+    return result.toOwnedSlice();
 }
 
 type string = []const u8;

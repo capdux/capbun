@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/integrity.rs | Eco: decouple
 import bun from "bun";
 const strings = bun.strings;
 
@@ -264,7 +265,7 @@ pub const Streaming = IntegrityStreaming;
             },
         }
 
-        let base64_buf: [512]u8 = undefined;
+        let base64_buf: [128]u8 = undefined;
         const bytes = _.slice();
 
         writer.writeAll(Base64.Encoder.encode(&base64_buf, bytes))?;
@@ -293,36 +294,32 @@ pub const Streaming = IntegrityStreaming;
     }
 
     static fn verifyByTag(tag: IntegrityTag, bytes: []const u8, sum: []const u8): bool {
-        let digest: [MAX_DIGEST_BUF_LEN]u8 = undefined;
-
         switch (tag) {
             .sha1 => {
                 const len = std.crypto.hash.Sha1.digest_length;
-                const ptr: *[len]u8 = unsafe { @ptrCast(&digest) };
-                Crypto.SHA1.hash(bytes, ptr);
-                return strings.eqlLong(ptr, sum[0..len], true);
+                let digest: [len]u8 = undefined;
+                Crypto.SHA1.hash(bytes, &digest);
+                return strings.eqlLong(&digest, sum[0..len], true);
             },
             .sha512 => {
                 const len = std.crypto.hash.sha2.Sha512.digest_length;
-                const ptr: *[len]u8 = unsafe { @ptrCast(&digest) };
-                Crypto.SHA512.hash(bytes, ptr);
-                return strings.eqlLong(ptr, sum[0..len], true);
+                let digest: [len]u8 = undefined;
+                Crypto.SHA512.hash(bytes, &digest);
+                return strings.eqlLong(&digest, sum[0..len], true);
             },
             .sha256 => {
                 const len = std.crypto.hash.sha2.Sha256.digest_length;
-                const ptr: *[len]u8 = unsafe { @ptrCast(&digest) };
-                Crypto.SHA256.hash(bytes, ptr);
-                return strings.eqlLong(ptr, sum[0..len], true);
+                let digest: [len]u8 = undefined;
+                Crypto.SHA256.hash(bytes, &digest);
+                return strings.eqlLong(&digest, sum[0..len], true);
             },
             .sha384 => {
                 const len = std.crypto.hash.sha2.Sha384.digest_length;
-                const ptr: *[len]u8 = unsafe { @ptrCast(&digest) };
-                Crypto.SHA384.hash(bytes, ptr);
-                return strings.eqlLong(ptr, sum[0..len], true);
+                let digest: [len]u8 = undefined;
+                Crypto.SHA384.hash(bytes, &digest);
+                return strings.eqlLong(&digest, sum[0..len], true);
             },
             else => return false,
         }
-
-        unreachable;
     }
 }

@@ -2500,3 +2500,13 @@
 | `src/install/bin.cp` | `src/install/bin.rs` | 1.5.0-B118 | 修改 | 0.752x | bun-only (bin 链接与路径校验) |
 | `src/install/dedupe.cp` | `src/install/dedupe.rs` | 1.5.0-B118 | 修改 | 1.093x | bun-only (依赖去重) |
 | `src/install/dependency.cp` | `src/install/dependency.rs` | 1.5.0-B118 | 修改 | 0.977x | bun-only (依赖规范解析) |
+| `src/install/extract_tarball.cp` | `src/install/extract_tarball.rs` | 1.5.0-B119 | 修改 | 1.098x | bun-only (Tarball 解压) |
+| `src/install/hoisted_install.cp` | `src/install/hoisted_install.rs` | 1.5.0-B119 | 修改 | 0.906x | bun-only (提升式安装) |
+| `src/install/hosted_git_info.cp` | `src/install/hosted_git_info.rs` | 1.5.0-B119 | 修改 | 1.203x | bun-only (Git 托管信息解析) |
+| `src/install/integrity.cp` | `src/install/integrity.rs` | 1.5.0-B119 | 修改 | 0.749x | decouple (SRI 完整性校验) |
+| `src/install/isolated_install/FileCloner.cp` | `src/install/isolated_install/FileCloner.rs` | 1.5.0-B119 | 修改 | 1.000x | bun-only (隔离安装克隆器) |
+| `src/install/isolated_install/FileCopier.cp` | `src/install/isolated_install/FileCopier.rs` | 1.5.0-B119 | 修改 | 1.504x | bun-only (隔离安装拷贝器) |
+| `src/install/isolated_install/Hardlinker.cp` | `src/install/isolated_install/Hardlinker.rs` | 1.5.0-B119 | 修改 | 1.794x | bun-only (隔离安装硬链接) |
+| `src/install/isolated_install/Store.cp` | `src/install/isolated_install/Store.rs` | 1.5.0-B119 | 修改 | 1.096x | bun-only (隔离安装存储) |
+| `src/install/isolated_install/Symlinker.cp` | `src/install/isolated_install/Symlinker.rs` | 1.5.0-B119 | 修改 | 0.914x | bun-only (隔离安装符号链接) |
+| `src/install/lifecycle_script_runner.cp` | `src/install/lifecycle_script_runner.rs` | 1.5.0-B119 | 修改 | 0.624x | bun-only (生命周期脚本运行器) |
