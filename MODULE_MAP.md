@@ -3071,3 +3071,17 @@
 | `src/aot/lower/module/library_functions.cp` | `src/aot/lower/module/library_functions.rs` | 新增 | `decouple` | 37 | 42 | 1.135x |
 | `src/aot/lower/expression/builtin_path.cp` | `src/aot/lower/expression/builtin_path.rs` | 新增 | `decouple` | 41 | 45 | 1.098x |
 | `src/aot/lower/convert/family_facts.cp` | `src/aot/lower/convert/family_facts.rs` | 新增 | `decouple` | 42 | 49 | 1.167x |
+
+### Phase 3 · Batch 172（`src/aot/lower/` 10 个轻量叶子模块，累计 1,719 / 1,719，**AOT 突破 60%：290 / 479 = 60.5%**）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/parameters/arguments.cp` | `src/aot/lower/parameters/arguments.rs` | 新增 | `decouple` | 42 | 41 | 0.976x |
+| `src/aot/lower/operator/type_of.cp` | `src/aot/lower/operator/type_of.rs` | 新增 | `decouple` | 46 | 52 | 1.130x |
+| `src/aot/lower/scope/called_initializers.cp` | `src/aot/lower/scope/called_initializers.rs` | 新增 | `decouple` | 46 | 50 | 1.087x |
+| `src/aot/lower/expression/unused.cp` | `src/aot/lower/expression/unused.rs` | 新增 | `decouple` | 48 | 55 | 1.146x |
+| `src/aot/lower/private_names/resolve.cp` | `src/aot/lower/private_names/resolve.rs` | 新增 | `decouple` | 59 | 54 | 0.915x |
+| `src/aot/lower/decorators/plan.cp` | `src/aot/lower/decorators/plan.rs` | 新增 | `decouple` | 71 | 78 | 1.099x |
+| `src/aot/lower/scope/registries.cp` | `src/aot/lower/scope/registries.rs` | 新增 | `decouple` | 74 | 69 | 0.932x |
+| `src/aot/lower/pattern/array.cp` | `src/aot/lower/pattern/array.rs` | 新增 | `decouple` | 75 | 77 | 1.027x |
+| `src/aot/lower/function/body.cp` | `src/aot/lower/function/body.rs` | 新增 | `decouple` | 77 | 87 | 1.130x |
+| `src/aot/lower/expression/chain.cp` | `src/aot/lower/expression/chain.rs` | 新增 | `decouple` | 78 | 73 | 0.936x |
