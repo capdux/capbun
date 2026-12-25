@@ -2747,3 +2747,5 @@
 - **Phase 3 Batch 164 (`aot/load` 闭环 + `aot/link`)**: 完成 `entry_points`/`evaluator`/`host` 最后 3 个 2,200~2,500L 级大模块迁移，**AOT Layer A2 (`report` 29 + `load` 59 = 88/88) 全面闭合**；同步推进 Layer A3 `aot/link` 至 22/24（剩余 2 大模块在途），并已双路并行切入 `aot/modules`。
 
 - **Phase 3 Batch 165 (`aot/link` 24/24 闭环 + `aot/modules`)**: 完成 `merge_types`/`module_records`/`united_layouts`/`definitions` 收尾，**`src/aot/link/` 24/24 100% 闭合**；同步落盘 `aot/modules` 前 6 个模块（`side_effects.cp` 标注 `standalone`），10/10 严格在 `[0.873x, 1.194x]`。
+
+- **Phase 3 Batch 166 (`src/aot/modules/`)**: 推进模块解析与绑定图 10 个核心子模块（`bindings`/`link_lookups`/`exports/asked`/`names_of_import_calls`/`quiet_files` 等），10/10 严格在 `[1.004x, 1.195x]`，Phase 3 AOT 达到 **48.0%**（230/479）。

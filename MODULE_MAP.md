@@ -2987,3 +2987,17 @@
 | `src/aot/modules/deferred_exports.cp` | `src/aot/modules/deferred_exports.rs` | 新增 | `decouple` | 139 | 166 | 1.194x |
 | `src/aot/modules/side_effects.cp` | `src/aot/modules/side_effects.rs` | 新增 | `standalone` | 141 | 162 | 1.149x |
 | `src/aot/modules/commonjs_exports/inline_star.cp` | `src/aot/modules/commonjs_exports/inline_star.rs` | 新增 | `decouple` | 176 | 207 | 1.176x |
+
+### Phase 3 · Batch 166（`src/aot/modules/` 10 个核心模块，累计 1,659 / 1,659，AOT 230 / 479 = 48.0%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/modules/names_of_mocks.cp` | `src/aot/modules/names_of_mocks.rs` | 新增 | `decouple` | 178 | 208 | 1.169x |
+| `src/aot/modules/failures.cp` | `src/aot/modules/failures.rs` | 新增 | `decouple` | 233 | 234 | 1.004x |
+| `src/aot/modules/spelled_files.cp` | `src/aot/modules/spelled_files.rs` | 新增 | `decouple` | 245 | 291 | 1.188x |
+| `src/aot/modules/unread_exports.cp` | `src/aot/modules/unread_exports.rs` | 新增 | `decouple` | 245 | 274 | 1.118x |
+| `src/aot/modules/classes_passed_to_mixins.cp` | `src/aot/modules/classes_passed_to_mixins.rs` | 新增 | `decouple` | 259 | 308 | 1.189x |
+| `src/aot/modules/quiet_files.cp` | `src/aot/modules/quiet_files.rs` | 新增 | `decouple` | 304 | 306 | 1.007x |
+| `src/aot/modules/names_of_import_calls.cp` | `src/aot/modules/names_of_import_calls.rs` | 新增 | `decouple` | 308 | 353 | 1.146x |
+| `src/aot/modules/bindings.cp` | `src/aot/modules/bindings.rs` | 新增 | `decouple` | 323 | 363 | 1.124x |
+| `src/aot/modules/link_lookups.cp` | `src/aot/modules/link_lookups.rs` | 新增 | `decouple` | 328 | 392 | 1.195x |
+| `src/aot/modules/exports/asked.cp` | `src/aot/modules/exports/asked.rs` | 新增 | `decouple` | 354 | 393 | 1.110x |
