@@ -2640,6 +2640,8 @@
 - 完成 `jsc` 10 项运行时支撑（`PosixSignalHandle` 信号重启重发、`ResolveMessage.createModuleNotFound`、`RuntimeTranspilerCache` v69、`OwnedSourceProvider` RAII 与清零 25 处 `raw_alloc`），10/10 全绿，累计 **1,122/1,122**（Phase 2 361/683 = 52.9%）！
 ## [2026-12-26] Phase 2 Batch 113（10 个 Layer 2 `jsc` 核心大模块修改文件 `M`，累计 **1,132 文件**！）纪要
 - 完成 `ConsoleObject`（4,383L，`printOneText`/`groupCollapsed` 修复与去 `ArrayListUnmanaged`）、`JSValue`（2,678L）、`ModuleLoader`（1,624L，`SourceFileState`）及 `VM`/`VmHandle`/`Weak`/`ZigException` 等 10 项，10/10 全绿（整批 `0.979x`），累计 **1,132/1,132**（Phase 2 371/683）！
+## [2026-12-26] Phase 2 Batch 114（10 个 Layer 2 `jsc` 修改文件 `M`，累计 **1,142 文件**！）纪要
+- 完成 `jsc` 10 项核心设施（`ZigStackFrame.is_of_throw`/`truncateFrames`/`ArrayBuffer.narrow`/`EventLoopEnterGuard`，仅 `rare_data` 即清零 29 处历史违例），10/10 全绿，累计 **1,142/1,142**（Phase 2 381/683 = 55.8%，Layer 3 `src/install/` 已全面展开）！
 
 
 

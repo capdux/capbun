@@ -2450,3 +2450,13 @@
 | `src/jsc/VmHandle.cp` | `src/jsc/VmHandle.rs` | 1.5.0-B113 | 修改 | 0.711x | bun-only (强绑JSC) |
 | `src/jsc/Weak.cp` | `src/jsc/Weak.rs` | 1.5.0-B113 | 修改 | 1.375x | bun-only (强绑JSC) |
 | `src/jsc/ZigException.cp` | `src/jsc/ZigException.rs` | 1.5.0-B113 | 修改 | 1.879x | bun-only (强绑JSC) |
+| `src/jsc/ZigStackFrame.cp` | `src/jsc/ZigStackFrame.rs` | 1.5.0-B114 | 修改 | 1.021x | bun-only (强绑JSC) |
+| `src/jsc/ZigStackTrace.cp` | `src/jsc/ZigStackTrace.rs` | 1.5.0-B114 | 修改 | 0.883x | bun-only (强绑JSC) |
+| `src/jsc/array_buffer.cp` | `src/jsc/array_buffer.rs` | 1.5.0-B114 | 修改 | 0.757x | bun-only (强绑JSC) |
+| `src/jsc/bindgen.cp` | `src/jsc/bindgen.rs` | 1.5.0-B114 | 修改 | 0.132x | bun-only (强绑JSC) |
+| `src/jsc/btjs.cp` | `src/jsc/btjs.rs` | 1.5.0-B114 | 修改 | 0.641x | bun-only (强绑JSC) |
+| `src/jsc/bun_string_jsc.cp` | `src/jsc/bun_string_jsc.rs` | 1.5.0-B114 | 修改 | 1.262x | bun-only (强绑JSC) |
+| `src/jsc/event_loop.cp` | `src/jsc/event_loop.rs` | 1.5.0-B114 | 修改 | 0.553x | bun-only (强绑JSC) |
+| `src/jsc/host_fn.cp` | `src/jsc/host_fn.rs` | 1.5.0-B114 | 修改 | 3.220x | bun-only (强绑JSC) |
+| `src/jsc/hot_reloader.cp` | `src/jsc/hot_reloader.rs` | 1.5.0-B114 | 修改 | 0.987x | bun-only (强绑JSC) |
+| `src/jsc/rare_data.cp` | `src/jsc/rare_data.rs` | 1.5.0-B114 | 修改 | 1.061x | bun-only (强绑JSC) |

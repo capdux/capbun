@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/ZigStackFrame.rs | Eco: bun-only
 type string = []const u8;
 
 import bun from "bun";
@@ -203,6 +204,9 @@ struct NameFormatterImpl {
     /// This informs formatters whether to display as a blob URL or not
     remapped: bool = false,
 
+    /// Whether this frame was recorded at the throw site rather than creation site
+    is_of_throw: bool = false,
+
     /// -1 means not set.
     jsc_stack_frame_index: i32 = -1,
 
@@ -215,8 +219,84 @@ struct NameFormatterImpl {
         source_url: .empty,
         position: .invalid,
         is_async: false,
+        remapped: false,
+        is_of_throw: false,
         jsc_stack_frame_index: -1,
     };
+
+    fn hasSource(): bool {
+        return !_.source_url.isEmpty();
+    }
+
+    static fn isSameFunction(a: ZigStackFrame, b: ZigStackFrame): bool {
+        return a.source_url.eql(b.source_url) && a.function_name.eql(b.function_name) && a.code_type == b.code_type;
+    }
+
+    static fn isSamePlace(a: ZigStackFrame, b: ZigStackFrame): bool {
+        return isSameFunction(a, b) && a.position.line.zeroBased() == b.position.line.zeroBased() && a.position.column.zeroBased() == b.position.column.zeroBased();
+    }
+
+    /// True if `thrown` is already covered by `made` (repeated throw frames).
+    static fn listsThrow(made: []const ZigStackFrame, thrown: []const ZigStackFrame): bool {
+        let made_count: usize = 0;
+        let made_buf: [32]ZigStackFrame = undefined;
+        for (f of made) {
+            if (f.hasSource() && made_count < made_buf.len) {
+                made_buf[made_count] = f;
+                made_count += 1;
+            }
+        }
+        let thrown_count: usize = 0;
+        let thrown_buf: [32]ZigStackFrame = undefined;
+        for (f of thrown) {
+            if (f.hasSource() && thrown_count < thrown_buf.len) {
+                thrown_buf[thrown_count] = f;
+                thrown_count += 1;
+            }
+        }
+        if (thrown_count == 0) return false;
+        const m = made_buf[0..made_count];
+        const t = thrown_buf[0..thrown_count];
+        if (m.len > 0 && t.len >= m.len) {
+            let len_i: usize = m.len;
+            while (len_i <= t.len) : (len_i += 1) {
+                const tail = t[t.len - len_i ..];
+                if (tail.len == m.len) {
+                    let all_eq = true;
+                    let k: usize = 0;
+                    while (k < m.len) : (k += 1) {
+                        if (!isSamePlace(m[k], tail[k])) {
+                            all_eq = false;
+                            break;
+                        }
+                    }
+                    if (all_eq) return true;
+                }
+            }
+        }
+        let idx: usize = 0;
+        while (idx < m.len) : (idx += 1) {
+            if (m.len - idx == t.len && isSameFunction(m[idx], t[0])) {
+                let all_eq = true;
+                let k: usize = 1;
+                while (k < t.len) : (k += 1) {
+                    if (!isSamePlace(m[idx + k], t[k])) {
+                        all_eq = false;
+                        break;
+                    }
+                }
+                if (all_eq) return true;
+            }
+        }
+        return false;
+    }
+
+    static fn relativeSourceUrl(dir: string, source_url: string): string {
+        if (!bun.path.isAbsolute(source_url) || source_url.len >= bun.MAX_PATH_BYTES) {
+            return source_url;
+        }
+        return bun.path.relative(dir, source_url);
+    }
 
     fn deinit(*_) {
         _.function_name.deref();

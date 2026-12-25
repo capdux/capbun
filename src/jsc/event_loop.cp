@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/event_loop.rs | Eco: bun-only
 // JavaScriptCore EventLoop controller and host bindings in CP
 import bun from "bun";
 import TaskMod from "./Task.zig";
@@ -66,12 +67,19 @@ pub struct DeinitGuard<T> {
     }
 }
 
+pub struct EventLoopEnterGuard {
+    loop: *EventLoop!,
+    ~init() {
+        unsafe { _.loop.exit(); }
+    }
+}
+
 @root struct EventLoop {
     tasks: Queue = undefined,
 
     /// setImmediate() gets its own two task queues
-    immediate_tasks: std.ArrayListUnmanaged(*Timer.ImmediateObject) = {},
-    next_immediate_tasks: std.ArrayListUnmanaged(*Timer.ImmediateObject) = {},
+    immediate_tasks: std.array_list.Managed(*Timer.ImmediateObject) = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator),
+    next_immediate_tasks: std.array_list.Managed(*Timer.ImmediateObject) = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator),
 
     concurrent_tasks: ConcurrentTask.Queue = {},
     global: *jsc.JSGlobalObject = undefined,
@@ -93,6 +101,11 @@ pub struct DeinitGuard<T> {
         log("enter() = {d}", .{_.entered_event_loop_count});
         _.entered_event_loop_count += 1;
         _.debug.enter();
+    }
+
+    fn enterScope(*_): EventLoopEnterGuard {
+        _.enter();
+        return EventLoopEnterGuard{ loop: unsafe { _ } };
     }
 
     fn exit(*_) {
@@ -206,7 +219,7 @@ pub struct DeinitGuard<T> {
         let to_run_now = _.immediate_tasks;
 
         _.immediate_tasks = _.next_immediate_tasks;
-        _.next_immediate_tasks = {};
+        _.next_immediate_tasks = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator);
 
         let exception_thrown = false;
         let terminated = false;
@@ -228,12 +241,12 @@ pub struct DeinitGuard<T> {
 
         if (_.next_immediate_tasks.capacity > 0) {
             @branchHint(.unlikely);
-            bun.handleOom(_.immediate_tasks.appendSlice(bun.default_allocator, _.next_immediate_tasks.items));
-            _.next_immediate_tasks.deinit(bun.default_allocator);
+            bun.handleOom(_.immediate_tasks.appendSlice(_.next_immediate_tasks.items));
+            _.next_immediate_tasks.deinit();
         }
 
         if (to_run_now.capacity > 1024 * 128) {
-            to_run_now.clearAndFree(bun.default_allocator);
+            to_run_now.clearAndFree();
         } else {
             to_run_now.clearRetainingCapacity();
         }
@@ -575,7 +588,7 @@ pub struct DeinitGuard<T> {
     }
 
     fn enqueueImmediateTask(*_, task: *Timer.ImmediateObject) {
-        bun.handleOom(_.immediate_tasks.append(bun.default_allocator, task));
+        bun.handleOom(_.immediate_tasks.append(task));
     }
 
     fn ensureWaker(*_) {
@@ -664,18 +677,18 @@ pub struct DeinitGuard<T> {
                         cleanup(ctx);
                     }
                 }
-                bun.default_allocator.destroy(managed);
+                bun.destroy(managed);
             }
         }
         _.tasks.deinit();
         for (task of _.immediate_tasks.items) {
             task.deref();
         }
-        _.immediate_tasks.clearAndFree(bun.default_allocator);
+        _.immediate_tasks.clearAndFree();
         for (task of _.next_immediate_tasks.items) {
             task.deref();
         }
-        _.next_immediate_tasks.clearAndFree(bun.default_allocator);
+        _.next_immediate_tasks.clearAndFree();
     }
 }
 

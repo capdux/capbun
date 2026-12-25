@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/btjs.rs | Eco: bun-only
 import bun from "bun";
 
 pub struct DeinitGuard<T> {
@@ -22,7 +23,8 @@ pub struct OptSourceLocFreeGuard {
 
     ~init() {
         if (s := _.sl) {
-            _.alloc.free(s.file_name);
+            let tmp = std.array_list.Managed(u8).fromOwnedSlice(_.alloc, unsafe { @constCast(s.file_name) });
+            tmp.deinit();
         }
     }
 }

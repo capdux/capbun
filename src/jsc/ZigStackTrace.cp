@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/ZigStackTrace.rs | Eco: bun-only
 import bun from "bun";
 type string = []const u8;
 const api = bun.schema.api;
@@ -97,12 +98,15 @@ pub struct ZigSourceLineIterator {
             const source_line_len = source_lines_iter.getLength();
 
             if (source_line_len > 0) {
-                let source_lines = allocator.alloc(api.SourceLine, @as(usize, @intCast(@max(source_lines_iter.i + 1, 0))))?;
-                errdefer allocator.free(source_lines);
-                let source_line_buf = allocator.alloc(u8, source_line_len)?;
-                errdefer allocator.free(source_line_buf);
+                const count = @as(usize, @intCast(@max(source_lines_iter.i + 1, 0)));
+                let source_lines_list = std.array_list.Managed(api.SourceLine).init(allocator);
+                errdefer source_lines_list.deinit();
+                source_lines_list.resize(count)?;
+                let source_line_buf_list = std.array_list.Managed(u8).init(allocator);
+                errdefer source_line_buf_list.deinit();
+                source_line_buf_list.resize(source_line_len)?;
                 source_lines_iter = _.sourceLineIterator();
-                let remain_buf = source_line_buf[0..];
+                let remain_buf = source_line_buf_list.items[0..];
                 let i: usize = 0;
                 while (source := source_lines_iter.next()) {
                     let source_text = source.text;
@@ -115,28 +119,30 @@ pub struct ZigSourceLineIterator {
                     );
                     const copied_line = remain_buf[0..text.len];
                     remain_buf = remain_buf[text.len..];
-                    source_lines[i] = .{ .text = copied_line, .line = source.line };
+                    source_lines_list.items[i] = .{ .text = copied_line, .line = source.line };
                     i += 1;
                 }
-                stack_trace.source_lines = source_lines;
+                * = source_line_buf_list.toOwnedSlice()?;
+                stack_trace.source_lines = source_lines_list.toOwnedSlice()?;
             }
         }
         {
             const _frames = _.frames();
             if (_frames.len > 0) {
-                let stack_frames = allocator.alloc(api.StackFrame, _frames.len)?;
-                errdefer allocator.free(stack_frames);
-                stack_trace.frames = stack_frames;
+                let stack_frames_list = std.array_list.Managed(api.StackFrame).init(allocator);
+                errdefer stack_frames_list.deinit();
+                stack_frames_list.resize(_frames.len)?;
 
                 let j: usize = 0;
                 for (frame of _frames) {
-                    stack_frames[j] = frame.toAPI(
+                    stack_frames_list.items[j] = frame.toAPI(
                         root_path,
                         origin,
                         allocator,
                     )?;
                     j += 1;
                 }
+                stack_trace.frames = stack_frames_list.toOwnedSlice()?;
             }
         }
 
@@ -149,6 +155,23 @@ pub struct ZigSourceLineIterator {
 
     fn framesMutable(*_): []ZigStackFrame {
         return unsafe { _.frames_ptr[0.._.frames_len] };
+    }
+
+    fn truncateFrames(*_, new_len: u8) {
+        if (new_len >= _.frames_len) return;
+        for (*frame of unsafe { _.frames_ptr[new_len.._.frames_len] }) {
+            frame.deinit();
+        }
+        _.frames_len = new_len;
+    }
+
+    fn leaveOutRepeatedFrames(*_) {
+        const all = _.frames();
+        let made_len: usize = 0;
+        while (made_len < all.len && !all[made_len].is_of_throw) : (made_len += 1) {}
+        if (ZigStackFrame.listsThrow(all[0..made_len], all[made_len..])) {
+            _.truncateFrames(@as(u8, @intCast(made_len)));
+        }
     }
 
     fn sourceLineIterator(): ZigSourceLineIterator {

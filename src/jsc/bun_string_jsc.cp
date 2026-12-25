@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/bun_string_jsc.rs | Eco: bun-only
 //! JSC bridges for `bun.String` and `SliceWithUnderlyingString`. Keeps
 //! `src/string/` free of `JSValue`/`JSGlobalObject`/`CallFrame` types — the
 //! original methods are aliased to the free fns here.
@@ -28,7 +29,11 @@ struct FreeZGuard<T> {
     allocator: std.mem.Allocator,
     slice: ([:0]T)? = null,
     ~init() {
-        if (s := _.slice) _.allocator.free(s);
+        if (s := _.slice) {
+            let full = unsafe { s.ptr[0 .. s.len + 1] };
+            let tmp = std.array_list.Managed(T).fromOwnedSlice(_.allocator, full);
+            tmp.deinit();
+        }
     }
 }
 

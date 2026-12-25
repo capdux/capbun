@@ -1,3 +1,11 @@
+// Source: bun-v1.5.0 src/jsc/bindgen.rs | Eco: bun-only
+pub struct ManagedDeinitGuard<T> {
+    ptr: *T!,
+    ~init() {
+        unsafe { _.ptr.deinit(); }
+    }
+}
+
 pub struct UnmanagedDeinitGuard<T> {
     ptr: *T!,
     allocator: std.mem.Allocator,
@@ -107,6 +115,7 @@ pub fn BindgenUnion(comptime children: []const type): type {
     const untagged_field_types_const = untagged_field_types;
     const zig_type = bun.@"meta".TaggedUnion(&tagged_field_types_const);
     const extern_type = ExternTaggedUnion(&untagged_field_types_const);
+    const union_fields = @typeInfo(zig_type).@"union".fields;
 
     return struct {
         pub const ZigType = zig_type;
@@ -117,9 +126,9 @@ pub fn BindgenUnion(comptime children: []const type): type {
             return switch (tag) {
                 inline else => |t| @unionInit(
                     ZigType,
-                    @tagName(t),
+                    union_fields[@intFromEnum(t)].name,
                     children[@intFromEnum(t)].convertFromExtern(
-                        @field(extern_value.data, @tagName(t)),
+                        @field(extern_value.data, union_fields[@intFromEnum(t)].name),
                     ),
                 ),
             };
@@ -128,7 +137,7 @@ pub fn BindgenUnion(comptime children: []const type): type {
 }
 
 pub fn ExternTaggedUnion(comptime field_types: []const type): type {
-    if (comptime field_types.len > std.math.maxInt(u8)) {
+    if (field_types.len > std.math.maxInt(u8)) {
         @compileError("too many union fields");
     }
     return extern struct {
@@ -167,20 +176,22 @@ pub fn BindgenArray(comptime Child: type): type {
                 "length ({d}) should not exceed capacity ({d})",
                 .{ length, capacity },
             );
-            let unmanaged: std.ArrayListUnmanaged(Child.ExternType) = .{
-                items: data[0..length],
+            const raw_alloc = if (bun.use_mimalloc) bun.default_allocator else std.heap.raw_c_allocator;
+            let managed = std.array_list.Managed(Child.ExternType){
+                items: unsafe { data[0..length] },
                 capacity: capacity,
+                allocator: raw_alloc,
             };
 
             if (comptime !bun.use_mimalloc) {
                 // Don't reuse memory in this case; it would be freed by the wrong allocator.
             } else if (comptime Child.ZigType == Child.ExternType) {
-                return .fromUnmanaged(.{}, unmanaged);
+                return .fromUnmanaged(.{}, managed.moveToUnmanaged());
             } else if (comptime @sizeOf(Child.ZigType) <= @sizeOf(Child.ExternType) &&
                 @alignOf(Child.ZigType) <= bun.allocators.mimalloc.MI_MAX_ALIGN_SIZE)
             {
                 // We can reuse the allocation, but we still need to convert the elements.
-                let storage: []u8 = @ptrCast(unmanaged.allocatedSlice());
+                let storage: []u8 = unsafe { @ptrCast(managed.allocatedSlice()) };
 
                 // Convert the elements.
                 let i: usize = 0;
@@ -200,36 +211,35 @@ pub fn BindgenArray(comptime Child: type): type {
                 }
 
                 const new_size_is_multiple =
-                    comptime @sizeOf(Child.ExternType) % @sizeOf(Child.ZigType) == 0;
-                const new_capacity = if (comptime new_size_is_multiple)
+                    @sizeOf(Child.ExternType) % @sizeOf(Child.ZigType) == 0;
+                const new_capacity = if (new_size_is_multiple)
                     capacity * (@sizeOf(Child.ExternType) / @sizeOf(Child.ZigType))
                 else blk: {
-                    const new_capacity = storage.len / @sizeOf(Child.ZigType);
-                    const new_alloc_size = new_capacity * @sizeOf(Child.ZigType);
+                    const nc = storage.len / @sizeOf(Child.ZigType);
+                    const new_alloc_size = nc * @sizeOf(Child.ZigType);
                     if (new_alloc_size != storage.len) {
-                        // Allocation isn't a multiple of `@sizeOf(Child.ZigType)`; we have to
-                        // resize it.
-                        storage = bun.handleOom(
-                            bun.default_allocator.realloc(storage, new_alloc_size),
-                        );
+                        // Allocation isn't a multiple of `@sizeOf(Child.ZigType)`; resize via Managed.
+                        let byte_list = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, storage);
+                        bun.handleOom(byte_list.resize(new_alloc_size));
+                        storage = bun.handleOom(byte_list.toOwnedSlice());
                     }
-                    break :blk new_capacity;
+                    break :blk nc;
                 };
 
                 const items_ptr: [*]Child.ZigType = unsafe { @ptrCast(@alignCast(storage.ptr)) };
-                const new_unmanaged: std.ArrayListUnmanaged(Child.ZigType) = .{
+                let new_managed = std.array_list.Managed(Child.ZigType){
                     items: unsafe { items_ptr[0..length] },
                     capacity: new_capacity,
+                    allocator: bun.default_allocator,
                 };
-                return .fromUnmanaged(.{}, new_unmanaged);
+                return .fromUnmanaged(.{}, new_managed.moveToUnmanaged());
             }
 
-            const _unmanaged_guard = UnmanagedDeinitGuard<@TypeOf(unmanaged)>{
-                ptr: unsafe { &unmanaged },
-                allocator: if (bun.use_mimalloc) bun.default_allocator else std.heap.raw_c_allocator,
+            const _managed_guard = ManagedDeinitGuard<@TypeOf(managed)>{
+                ptr: unsafe { &managed },
             };
             let result = bun.handleOom(ZigType.initCapacity(length));
-            for (item of unmanaged.items) {
+            for (item of managed.items) {
                 result.appendAssumeCapacity(Child.convertFromExtern(item));
             }
             return result;

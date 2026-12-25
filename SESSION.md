@@ -2155,7 +2155,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,726 RS -> 3,220 CP (0.864x)`；累计 **1,122/1,122 文件**全绿（已推送 `a025de5532f`）！
 - **[2026-12-26 05:56] Phase 2 Batch 113（10 个 Layer 2 `src/jsc/` 核心大模块修改文件 `M`：含 4,383L `ConsoleObject`、2,678L `JSValue`、1,624L `ModuleLoader`，累计 **1,132 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/jsc/{SystemError,Task,TopExceptionScope,VM,ConsoleObject,JSValue,ModuleLoader,VmHandle,Weak,ZigException}.cp` 共 10 个 `bun-only` 修改文件，吸收 `ConsoleObject` `printOneText`/`groupCollapsed` 修复、`JSValue` `forEachPropertyCallingOwnGetters`/`getBoolean`/`getInt32`/`getDouble`、`ModuleLoader` `SourceFileState`/`.bunsh`、`VM.shrinkFootprintNow`/`KeepAliveTicket`/`Weak.~init()`，并清零全部 `raw_alloc`/`zig_unmanaged`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `11,245 RS -> 11,011 CP (0.979x)`；累计 **1,132/1,132 文件**全绿（Phase 2 已推进 371/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `11,245 RS -> 11,011 CP (0.979x)`；累计 **1,132/1,132 文件**全绿（已推送 `4298c6d4163`）！
+- **[2026-12-26 06:00] Phase 2 Batch 114（10 个 Layer 2 `src/jsc/` 修改文件 `M`，累计 **1,142 文件**！）里程碑完成与提交**：
+  - 子智能体同步 `src/jsc/{ZigStackFrame,ZigStackTrace,array_buffer,bindgen,btjs,bun_string_jsc,event_loop,host_fn,hot_reloader,rare_data}.cp` 共 10 个 `bun-only` 修改文件，吸收 `ZigStackFrame.is_of_throw`/`truncateFrames`/`ArrayBuffer.narrow`/`EventLoopEnterGuard`，并将 `rare_data` 8 个 `ArrayListUnmanaged` + 21 处 `raw_alloc` 全量清零。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `7,659 RS -> 5,507 CP (0.719x)`；累计 **1,142/1,142 文件**全绿（Phase 2 已推进 381/683 = 55.8%，2 路已正式挺进 Layer 3 `src/install/`！）！
 
 
 

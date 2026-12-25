@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/host_fn.rs | Eco: bun-only
 /// A host function is the native function pointer type that can be used by a
 /// JSC::JSFunction to call native code from JavaScript.
 @callconv(jsc.conv)

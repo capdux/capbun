@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/hot_reloader.rs | Eco: bun-only
 struct DeinitGuard<T> {
     ptr: *T,
     ~init() {
@@ -286,11 +287,10 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
         tombstones: bun.StringHashMapUnmanaged(*bun.fs.FileSystem.RealFS.EntriesOption) = {},
 
         pub fn init(ctx: *Ctx, fs: *bun.fs.FileSystem, verbose: bool, clear_screen_flag: bool): *Watcher {
-            const reloader = bun.handleOom(bun.default_allocator.create(Reloader));
-            reloader.* = .{
+            const reloader = bun.new(Reloader, .{
                 ctx: ctx,
                 verbose: Environment.enable_logs || verbose,
-            };
+            });
 
             clear_screen = clear_screen_flag;
             const watcher = Watcher.init(Reloader, reloader, fs, bun.default_allocator) catch e => {
@@ -337,12 +337,11 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                     return;
             }
 
-            let reloader = bun.handleOom(bun.default_allocator.create(Reloader));
-            reloader.* = {
+            let reloader = bun.new(Reloader, .{
                 ctx: ctx,
                 verbose: Environment.enable_logs || if (@hasField(Ctx, "log")) ctx.log.level.atLeast(.info) else false,
                 main: MainFile.init(entry_path ?? ""),
-            };
+            });
 
             if (comptime @TypeOf(ctx.bun_watcher) == ImportWatcher) {
                 ctx.bun_watcher = if (reload_immediately)

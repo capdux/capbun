@@ -1,4 +1,28 @@
+// Source: bun-v1.5.0 src/jsc/rare_data.rs | Eco: bun-only
 type OptSpawnSyncEventLoop = (*SpawnSyncEventLoop)?;
+
+fn dupeBytes(allocator: std.mem.Allocator, src: []const u8): []u8 {
+    let list = std.array_list.Managed(u8).init(allocator);
+    bun.handleOom(list.appendSlice(src));
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn dupeBytesZ(allocator: std.mem.Allocator, src: []const u8): [:0]u8 {
+    let list = std.array_list.Managed(u8).init(allocator);
+    bun.handleOom(list.appendSlice(src));
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
+}
+
+fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) {
+    let tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(slice) });
+    tmp.deinit();
+}
+
+fn freeBytesZ(allocator: std.mem.Allocator, slice: [:0]const u8) {
+    let full = unsafe { @constCast(slice.ptr[0 .. slice.len + 1]) };
+    let tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, full);
+    tmp.deinit();
+}
 const SpawnSyncEventLoopOwned = bun.ptr.Owned(OptSpawnSyncEventLoop);
 import SpawnSyncEventLoop from "../event_loop/SpawnSyncEventLoop.zig";
 import UUID from "./uuid.zig";
@@ -76,7 +100,7 @@ pub struct PathBuf {
             if (s := _.small) {
                 buf = s;
             } else {
-                let p = bun.handleOom(bun.default_allocator.create(SmallBuf));
+                let p = bun.new(SmallBuf, undefined);
                 _.small = p;
                 buf = p;
             }
@@ -84,7 +108,7 @@ pub struct PathBuf {
             if (m := _.medium) {
                 buf = m;
             } else {
-                let p = bun.handleOom(bun.default_allocator.create(MediumBuf));
+                let p = bun.new(MediumBuf, undefined);
                 _.medium = p;
                 buf = p;
             }
@@ -92,7 +116,7 @@ pub struct PathBuf {
             if (l := _.large) {
                 buf = l;
             } else {
-                let p = bun.handleOom(bun.default_allocator.create(LargeBuf));
+                let p = bun.new(LargeBuf, undefined);
                 _.large = p;
                 buf = p;
             }
@@ -102,15 +126,15 @@ pub struct PathBuf {
 
     pub fn deinit(*_) {
         if (p := _.small) {
-            bun.default_allocator.destroy(p);
+            bun.destroy(p);
             _.small = null;
         }
         if (p := _.medium) {
-            bun.default_allocator.destroy(p);
+            bun.destroy(p);
             _.medium = null;
         }
         if (p := _.large) {
-            bun.default_allocator.destroy(p);
+            bun.destroy(p);
             _.large = null;
         }
     }
@@ -126,8 +150,8 @@ pub struct RefCountedEnvValue {
 
     pub fn deref(*_) {
         if (@atomicRmw(u32, &_.ref_count, .Sub, 1, .release) == 1) {
-            bun.default_allocator.free(_.bytes);
-            bun.default_allocator.destroy(_);
+            freeBytes(bun.default_allocator, _.bytes);
+            bun.destroy(_);
         }
     }
 }
@@ -225,7 +249,7 @@ pub struct ProxyEnvSnapshot {
         inline for (f of @typeInfo(ProxyEnvStorage).@"struct".fields) {
             if (comptime f.type == OptRefCountedEnvValue) {
                 if (val := map.get(f.name)) {
-                    snap.entries[idx] = bun.handleOom(bun.default_allocator.dupe(u8, val));
+                    snap.entries[idx] = dupeBytes(bun.default_allocator, val);
                 }
                 idx += 1;
             }
@@ -237,7 +261,7 @@ pub struct ProxyEnvSnapshot {
         let i: usize = 0;
         while (i < _.entries.len) : (i += 1) {
             if (val := _.entries[i]) {
-                bun.default_allocator.free(val);
+                freeBytes(bun.default_allocator, val);
                 _.entries[i] = null;
             }
         }
@@ -251,7 +275,7 @@ pub struct AWSSignatureCache {
 
     fn clean(*_) {
         for (cached_key of _.cache.keys()) {
-            bun.default_allocator.free(cached_key);
+            freeBytes(bun.default_allocator, cached_key);
         }
         _.cache.clearRetainingCapacity();
     }
@@ -279,7 +303,7 @@ pub struct AWSSignatureCache {
             _.clean();
         }
         _.date = numeric_day;
-        bun.handleOom(_.cache.put(bun.handleOom(bun.default_allocator.dupe(u8, key)), value));
+        bun.handleOom(_.cache.put(dupeBytes(bun.default_allocator, key), value));
     }
 
     pub fn deinit(*_) {
@@ -326,7 +350,7 @@ pub struct HotMap {
             @panic("HotMap already contains key");
         }
 
-        entry.key_ptr.* = bun.handleOom(_._map.allocator.dupe(u8, key));
+        entry.key_ptr.* = dupeBytes(_._map.allocator, key);
         entry.value_ptr.* = Entry.init(ptr);
     }
 
@@ -336,7 +360,7 @@ pub struct HotMap {
             const is_same_slice = key_to_free.ptr == key.ptr && key_to_free.len == key.len;
             * = _._map.orderedRemove(key);
             bun.debugAssert(!is_same_slice);
-            bun.default_allocator.free(key_to_free);
+            freeBytes(bun.default_allocator, key_to_free);
         }
     }
 }
@@ -428,10 +452,10 @@ pub enum StdinFdType: i32 {
     entropy_cache: (*EntropyCache)? = null,
 
     hot_map: HotMap? = null,
-    cron_jobs: std.ArrayListUnmanaged(*bun.api.cron.CronJob) = .{},
-    cron_os_jobs: std.ArrayListUnmanaged(bun.api.cron.OsCronJobEntry) = .{},
+    cron_jobs: std.array_list.Managed(*bun.api.cron.CronJob) = std.array_list.Managed(*bun.api.cron.CronJob).init(bun.default_allocator),
+    cron_os_jobs: std.array_list.Managed(bun.api.cron.OsCronJobEntry) = std.array_list.Managed(bun.api.cron.OsCronJobEntry).init(bun.default_allocator),
 
-    cleanup_hooks: std.ArrayListUnmanaged(CleanupHook) = .{},
+    cleanup_hooks: std.array_list.Managed(CleanupHook) = std.array_list.Managed(CleanupHook).init(bun.default_allocator),
 
     file_polls_: (*Async.FilePoll.Store)? = null,
 
@@ -460,13 +484,13 @@ pub enum StdinFdType: i32 {
     node_fs_stat_watcher_scheduler: (bun.ptr.RefPtr(StatWatcherScheduler))? = null,
     memory_pressure_watcher: *!? = null,
 
-    listening_sockets_for_watch_mode: std.ArrayListUnmanaged(bun.FD) = .{},
+    listening_sockets_for_watch_mode: std.array_list.Managed(bun.FD) = std.array_list.Managed(bun.FD).init(bun.default_allocator),
     listening_sockets_for_watch_mode_lock: bun.Mutex = .{},
 
-    fs_watchers_for_isolation: std.ArrayListUnmanaged(*FSWatcher) = .{},
-    stat_watchers_for_isolation: std.ArrayListUnmanaged(*StatWatcher) = .{},
-    udp_sockets_for_isolation: std.ArrayListUnmanaged(*UDPSocket) = .{},
-    servers_for_isolation: std.ArrayListUnmanaged(jsc.API.AnyServer) = .{},
+    fs_watchers_for_isolation: std.array_list.Managed(*FSWatcher) = std.array_list.Managed(*FSWatcher).init(bun.default_allocator),
+    stat_watchers_for_isolation: std.array_list.Managed(*StatWatcher) = std.array_list.Managed(*StatWatcher).init(bun.default_allocator),
+    udp_sockets_for_isolation: std.array_list.Managed(*UDPSocket) = std.array_list.Managed(*UDPSocket).init(bun.default_allocator),
+    servers_for_isolation: std.array_list.Managed(jsc.API.AnyServer) = std.array_list.Managed(jsc.API.AnyServer).init(bun.default_allocator),
 
     temp_pipe_read_buffer: (*PipeReadBuffer)? = null,
 
@@ -492,7 +516,7 @@ pub enum StdinFdType: i32 {
         if (buf := _.temp_pipe_read_buffer) {
             return buf;
         }
-        const b = bun.handleOom(default_allocator.create(PipeReadBuffer));
+        const b = bun.new(PipeReadBuffer, undefined);
         _.temp_pipe_read_buffer = b;
         return b;
     }
@@ -500,7 +524,7 @@ pub enum StdinFdType: i32 {
     pub fn addListeningSocketForWatchMode(*_, socket: bun.FD) {
         _.listening_sockets_for_watch_mode_lock.lock();
         const _guard = MutexGuard{ m: unsafe { &_.listening_sockets_for_watch_mode_lock } };
-        _.listening_sockets_for_watch_mode.append(bun.default_allocator, socket) catch {};
+        _.listening_sockets_for_watch_mode.append(socket) catch {};
     }
 
     pub fn removeListeningSocketForWatchMode(*_, socket: bun.FD) {
@@ -521,7 +545,7 @@ pub enum StdinFdType: i32 {
     }
 
     pub fn addFSWatcherForIsolation(*_, watcher: *FSWatcher) {
-        _.fs_watchers_for_isolation.append(bun.default_allocator, watcher) catch {};
+        _.fs_watchers_for_isolation.append(watcher) catch {};
     }
 
     pub fn removeFSWatcherForIsolation(*_, watcher: *FSWatcher) {
@@ -532,7 +556,7 @@ pub enum StdinFdType: i32 {
     }
 
     pub fn addStatWatcherForIsolation(*_, watcher: *StatWatcher) {
-        _.stat_watchers_for_isolation.append(bun.default_allocator, watcher) catch {};
+        _.stat_watchers_for_isolation.append(watcher) catch {};
     }
 
     pub fn removeStatWatcherForIsolation(*_, watcher: *StatWatcher) {
@@ -553,7 +577,7 @@ pub enum StdinFdType: i32 {
     }
 
     pub fn addUDPSocketForIsolation(*_, socket: *UDPSocket) {
-        _.udp_sockets_for_isolation.append(bun.default_allocator, socket) catch {};
+        _.udp_sockets_for_isolation.append(socket) catch {};
     }
 
     pub fn removeUDPSocketForIsolation(*_, socket: *UDPSocket) {
@@ -570,7 +594,7 @@ pub enum StdinFdType: i32 {
     }
 
     pub fn addServerForIsolation(*_, server: jsc.API.AnyServer) {
-        _.servers_for_isolation.append(bun.default_allocator, server) catch {};
+        _.servers_for_isolation.append(server) catch {};
     }
 
     pub fn removeServerForIsolation(*_, server: jsc.API.AnyServer) {
@@ -609,18 +633,18 @@ pub enum StdinFdType: i32 {
     }
 
     pub fn filePolls(*_, vm: *jsc.VirtualMachine): *Async.FilePoll.Store {
+        * = vm;
         if (fp := _.file_polls_) {
             return fp;
         }
-        const fp = vm.allocator.create(Async.FilePoll.Store) catch unreachable;
-        fp.* = Async.FilePoll.Store.init();
+        const fp = bun.new(Async.FilePoll.Store, Async.FilePoll.Store.init());
         _.file_polls_ = fp;
         return fp;
     }
 
     pub fn nextUUID(*_): UUID {
         if (_.entropy_cache == null) {
-            _.entropy_cache = default_allocator.create(EntropyCache) catch unreachable;
+            _.entropy_cache = bun.new(EntropyCache, .{});
             _.entropy_cache.?.init();
         }
         const bytes = _.entropy_cache.?.get();
@@ -629,7 +653,7 @@ pub enum StdinFdType: i32 {
 
     pub fn entropySlice(*_, len: usize): []u8 {
         if (_.entropy_cache == null) {
-            _.entropy_cache = default_allocator.create(EntropyCache) catch unreachable;
+            _.entropy_cache = bun.new(EntropyCache, .{});
             _.entropy_cache.?.init();
         }
         return _.entropy_cache.?.slice(len);
@@ -642,7 +666,6 @@ pub enum StdinFdType: i32 {
         func: *const fn (*!?) void,
     ) {
         _.cleanup_hooks.append(
-            bun.default_allocator,
             CleanupHook.init(globalThis, ctx, func),
         ) catch unreachable;
     }
@@ -922,14 +945,16 @@ pub enum StdinFdType: i32 {
             bun.BoringSSL.c.SSL_CTX_free(ctx);
         }
         if (c := _.tls_default_ciphers) {
-            bun.default_allocator.free(c);
+            freeBytesZ(bun.default_allocator, c);
         }
-        _.tls_default_ciphers = bun.default_allocator.dupeZ(u8, ciphers) catch unreachable;
+        _.tls_default_ciphers = dupeBytesZ(bun.default_allocator, ciphers);
     }
 
     pub fn defaultCSRFSecret(*_): []const u8 {
         if (_.default_csrf_secret.len == 0) {
-            const secret = bun.handleOom(bun.default_allocator.alloc(u8, 16));
+            let list = std.array_list.Managed(u8).init(bun.default_allocator);
+            bun.handleOom(list.resize(16));
+            const secret = bun.handleOom(list.toOwnedSlice());
             bun.csprng(secret);
             _.default_csrf_secret = secret;
         }
@@ -949,12 +974,12 @@ pub enum StdinFdType: i32 {
         _.path_buf.deinit();
         _.closeAllWatchersForIsolation();
         _.closeAllUDPSocketsForIsolation();
-        _.udp_sockets_for_isolation.deinit(bun.default_allocator);
+        _.udp_sockets_for_isolation.deinit();
         _.stopAllServersForIsolation();
-        _.servers_for_isolation.deinit(bun.default_allocator);
+        _.servers_for_isolation.deinit();
         _.closeAllListenSocketsForWatchMode();
-        _.cron_jobs.deinit(bun.default_allocator);
-        _.cron_os_jobs.deinit(bun.default_allocator);
+        _.cron_jobs.deinit();
+        _.cron_os_jobs.deinit();
         _.ssl_ctx_cache.deinit();
         inline for (f of socket_group_fields) {
             @field(_, f).deinit();

@@ -164,7 +164,7 @@ pub fn get(self: *PathBuf, min_len: usize, fallback: std.mem.Allocator) bun.Stac
                     _ = &s;
                     buf = s;
                 } else {
-                    var p = bun.handleOom(bun.default_allocator.create(SmallBuf));
+                    var p = bun.new(SmallBuf, undefined);
                     _ = &p;
                     self.small = p;
                     buf = p;
@@ -175,7 +175,7 @@ pub fn get(self: *PathBuf, min_len: usize, fallback: std.mem.Allocator) bun.Stac
                         _ = &m;
                         buf = m;
                     } else {
-                        var p = bun.handleOom(bun.default_allocator.create(MediumBuf));
+                        var p = bun.new(MediumBuf, undefined);
                         _ = &p;
                         self.medium = p;
                         buf = p;
@@ -185,7 +185,7 @@ pub fn get(self: *PathBuf, min_len: usize, fallback: std.mem.Allocator) bun.Stac
                         _ = &l;
                         buf = l;
                     } else {
-                        var p = bun.handleOom(bun.default_allocator.create(LargeBuf));
+                        var p = bun.new(LargeBuf, undefined);
                         _ = &p;
                         self.large = p;
                         buf = p;
@@ -198,17 +198,17 @@ pub fn get(self: *PathBuf, min_len: usize, fallback: std.mem.Allocator) bun.Stac
 pub fn deinit(self: *PathBuf) void {
             if (self.small) |p| {
                 _ = &p;
-                _ = bun.default_allocator.destroy(p);
+                _ = bun.destroy(p);
                 self.small = null;
             }
             if (self.medium) |p| {
                 _ = &p;
-                _ = bun.default_allocator.destroy(p);
+                _ = bun.destroy(p);
                 self.medium = null;
             }
             if (self.large) |p| {
                 _ = &p;
-                _ = bun.default_allocator.destroy(p);
+                _ = bun.destroy(p);
                 self.large = null;
             }
     }
@@ -224,8 +224,8 @@ pub fn ref(self: *RefCountedEnvValue) void {
 
 pub fn deref(self: *RefCountedEnvValue) void {
             if ((@atomicRmw(u32, (&self.ref_count), .Sub, 1, .release) == 1)) {
-                _ = bun.default_allocator.free(self.bytes);
-                _ = bun.default_allocator.destroy(self);
+                _ = freeBytes(bun.default_allocator, self.bytes);
+                _ = bun.destroy(self);
             }
     }
 };
@@ -248,8 +248,8 @@ pub fn slot(self: *ProxyEnvStorage, name: []const u8) ?ProxySlot {
             const eql = (if (comptime bun.Environment.isWindows) bun.strings.eqlCaseInsensitiveASCIIICheckLength else bun.strings.eql);
             inline for (@typeInfo(ProxyEnvStorage).@"struct".fields) |f| {
                 if (comptime (f.type == OptRefCountedEnvValue)) {
-                    if (eql(name, (if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) {
-                        return ProxySlot{ .key = (if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name), .ptr = (&@field(self, (if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) };
+                    if (eql(name, (if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) {
+                        return ProxySlot{ .key = (if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name), .ptr = (&@field(self, (if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) };
                     }
                 }
             }
@@ -273,7 +273,7 @@ pub fn syncInto(self: *ProxyEnvStorage, map: *bun.DotEnv.Map) void {
                 if (comptime (f.type == OptRefCountedEnvValue)) {
                     if (@field(self, (if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) |val| {
                         _ = &val;
-                        _ = bun.handleOom(map.put((if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name), val.bytes));
+                        _ = bun.handleOom(map.put((if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name), val.bytes));
                     }
                 }
             }
@@ -299,9 +299,9 @@ pub fn restore(self: *ProxyEnvStorage, map: *bun.DotEnv.Map, snapshot: *const Pr
                 if (comptime (f.type == OptRefCountedEnvValue)) {
                     if (snapshot.entries[@as(usize, @intCast(idx))]) |val| {
                         _ = &val;
-                        _ = bun.handleOom(map.put((if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name), val));
+                        _ = bun.handleOom(map.put((if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name), val));
                     } else {
-                        _ = map.remove((if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name));
+                        _ = map.remove((if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name));
                     }
                     idx = (idx + 1);
                 }
@@ -320,9 +320,9 @@ pub fn capture(map: *const bun.DotEnv.Map) ProxyEnvSnapshot {
             _ = &idx;
             inline for (@typeInfo(ProxyEnvStorage).@"struct".fields) |f| {
                 if (comptime (f.type == OptRefCountedEnvValue)) {
-                    if (map.get((if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) |val| {
+                    if (map.get((if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name))) |val| {
                         _ = &val;
-                        snap.entries[cp_cast_int(usize, idx)] = bun.handleOom(bun.default_allocator.dupe(u8, val));
+                        snap.entries[cp_cast_int(usize, idx)] = dupeBytes(bun.default_allocator, val);
                     }
                     idx = (idx + 1);
                 }
@@ -336,7 +336,7 @@ pub fn deinit(self: *ProxyEnvSnapshot) void {
             while ((i < self.entries.len)) : (i = (i + 1)) {
                 if (self.entries[@as(usize, @intCast(i))]) |val| {
                     _ = &val;
-                    _ = bun.default_allocator.free(val);
+                    _ = freeBytes(bun.default_allocator, val);
                     self.entries[cp_cast_int(usize, i)] = null;
                 }
             }
@@ -351,7 +351,7 @@ pub const AWSSignatureCache = struct {
 pub fn clean(self: *AWSSignatureCache) void {
             for (cp_iter_slice(self.cache.keys())) |cached_key| {
                 _ = &cached_key;
-                _ = bun.default_allocator.free(cached_key);
+                _ = freeBytes(bun.default_allocator, cached_key);
             }
             _ = self.cache.clearRetainingCapacity();
     }
@@ -394,7 +394,7 @@ pub fn set(self: *AWSSignatureCache, numeric_day: u64, key: []const u8, value: [
                 }
             }
             self.date = numeric_day;
-            _ = bun.handleOom(self.cache.put(bun.handleOom(bun.default_allocator.dupe(u8, key)), value));
+            _ = bun.handleOom(self.cache.put(dupeBytes(bun.default_allocator, key), value));
     }
 
 pub fn deinit(self: *AWSSignatureCache) void {
@@ -428,7 +428,7 @@ pub fn insert(self: *HotMap, key: []const u8, ptr: anytype) void {
             if (entry.found_existing) {
                 _ = @panic("HotMap already contains key");
             }
-            entry.key_ptr.* = bun.handleOom(self._map.allocator.dupe(u8, key));
+            entry.key_ptr.* = dupeBytes(self._map.allocator, key);
             entry.value_ptr.* = Entry.init(ptr);
     }
 
@@ -439,7 +439,7 @@ pub fn remove(self: *HotMap, key: []const u8) void {
                 const is_same_slice = ((key_to_free.ptr == key.ptr) and (key_to_free.len == key.len));
                 _ = self._map.orderedRemove(key);
                 _ = bun.debugAssert((!is_same_slice));
-                _ = bun.default_allocator.free(key_to_free);
+                _ = freeBytes(bun.default_allocator, key_to_free);
             }
     }
     pub const Entry = HotMapEntry;
@@ -513,9 +513,9 @@ mysql_context: bun.api.MySQL.MySQLContext = .{},
 postgresql_context: bun.api.Postgres.PostgresSQLContext = .{},
 entropy_cache: ?*EntropyCache = null,
 hot_map: ?HotMap = null,
-cron_jobs: std.ArrayListUnmanaged(*bun.api.cron.CronJob) = .{},
-cron_os_jobs: std.ArrayListUnmanaged(bun.api.cron.OsCronJobEntry) = .{},
-cleanup_hooks: std.ArrayListUnmanaged(CleanupHook) = .{},
+cron_jobs: std.array_list.Managed(*bun.api.cron.CronJob) = std.array_list.Managed(*bun.api.cron.CronJob).init(bun.default_allocator),
+cron_os_jobs: std.array_list.Managed(bun.api.cron.OsCronJobEntry) = std.array_list.Managed(bun.api.cron.OsCronJobEntry).init(bun.default_allocator),
+cleanup_hooks: std.array_list.Managed(CleanupHook) = std.array_list.Managed(CleanupHook).init(bun.default_allocator),
 file_polls_: ?*Async.FilePoll.Store = null,
 global_dns_data: ?*bun.api.dns.GlobalData = null,
 spawn_ipc_group: uws.SocketGroup = .{},
@@ -537,12 +537,12 @@ default_client_ssl_ctx: ?*uws.SslCtx = null,
 mime_types: ?bun.http.MimeType.Map = null,
 node_fs_stat_watcher_scheduler: ?bun.ptr.RefPtr(StatWatcherScheduler) = null,
 memory_pressure_watcher: ?*anyopaque = null,
-listening_sockets_for_watch_mode: std.ArrayListUnmanaged(bun.FD) = .{},
+listening_sockets_for_watch_mode: std.array_list.Managed(bun.FD) = std.array_list.Managed(bun.FD).init(bun.default_allocator),
 listening_sockets_for_watch_mode_lock: bun.Mutex = .{},
-fs_watchers_for_isolation: std.ArrayListUnmanaged(*FSWatcher) = .{},
-stat_watchers_for_isolation: std.ArrayListUnmanaged(*StatWatcher) = .{},
-udp_sockets_for_isolation: std.ArrayListUnmanaged(*UDPSocket) = .{},
-servers_for_isolation: std.ArrayListUnmanaged(jsc.API.AnyServer) = .{},
+fs_watchers_for_isolation: std.array_list.Managed(*FSWatcher) = std.array_list.Managed(*FSWatcher).init(bun.default_allocator),
+stat_watchers_for_isolation: std.array_list.Managed(*StatWatcher) = std.array_list.Managed(*StatWatcher).init(bun.default_allocator),
+udp_sockets_for_isolation: std.array_list.Managed(*UDPSocket) = std.array_list.Managed(*UDPSocket).init(bun.default_allocator),
+servers_for_isolation: std.array_list.Managed(jsc.API.AnyServer) = std.array_list.Managed(jsc.API.AnyServer).init(bun.default_allocator),
 temp_pipe_read_buffer: ?*PipeReadBuffer = null,
 aws_signature_cache: AWSSignatureCache = .{},
 s3_default_client: jsc.Strong.Optional = .empty,
@@ -562,7 +562,7 @@ pub fn pipeReadBuffer(self: *RareData) *PipeReadBuffer {
             _ = &buf;
             return buf;
         }
-        const b = bun.handleOom(default_allocator.create(PipeReadBuffer));
+        const b = bun.new(PipeReadBuffer, undefined);
         self.temp_pipe_read_buffer = b;
         return b;
 }
@@ -576,7 +576,7 @@ pub fn addListeningSocketForWatchMode(self: *RareData, socket: bun.FD) void {
         _ = &_guard;
         var ___guard_moved = false; _ = &___guard_moved;
         defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
-        if (self.listening_sockets_for_watch_mode.append(bun.default_allocator, socket)) |_| {} else |__ce_0| { _ = &__ce_0;  }
+        if (self.listening_sockets_for_watch_mode.append(socket)) |_| {} else |__ce_0| { _ = &__ce_0;  }
 }
 
 pub fn removeListeningSocketForWatchMode(self: *RareData, socket: bun.FD) void {
@@ -611,7 +611,7 @@ pub fn closeAllListenSocketsForWatchMode(self: *RareData) void {
 }
 
 pub fn addFSWatcherForIsolation(self: *RareData, watcher: *FSWatcher) void {
-        if (self.fs_watchers_for_isolation.append(bun.default_allocator, watcher)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+        if (self.fs_watchers_for_isolation.append(watcher)) |_| {} else |__ce_1| { _ = &__ce_1;  }
 }
 
 pub fn removeFSWatcherForIsolation(self: *RareData, watcher: *FSWatcher) void {
@@ -625,7 +625,7 @@ pub fn removeFSWatcherForIsolation(self: *RareData, watcher: *FSWatcher) void {
 }
 
 pub fn addStatWatcherForIsolation(self: *RareData, watcher: *StatWatcher) void {
-        if (self.stat_watchers_for_isolation.append(bun.default_allocator, watcher)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+        if (self.stat_watchers_for_isolation.append(watcher)) |_| {} else |__ce_2| { _ = &__ce_2;  }
 }
 
 pub fn removeStatWatcherForIsolation(self: *RareData, watcher: *StatWatcher) void {
@@ -648,7 +648,7 @@ pub fn closeAllWatchersForIsolation(self: *RareData) void {
 }
 
 pub fn addUDPSocketForIsolation(self: *RareData, socket: *UDPSocket) void {
-        if (self.udp_sockets_for_isolation.append(bun.default_allocator, socket)) |_| {} else |__ce_3| { _ = &__ce_3;  }
+        if (self.udp_sockets_for_isolation.append(socket)) |_| {} else |__ce_3| { _ = &__ce_3;  }
 }
 
 pub fn removeUDPSocketForIsolation(self: *RareData, socket: *UDPSocket) void {
@@ -668,7 +668,7 @@ pub fn closeAllUDPSocketsForIsolation(self: *RareData) void {
 }
 
 pub fn addServerForIsolation(self: *RareData, server: jsc.API.AnyServer) void {
-        if (self.servers_for_isolation.append(bun.default_allocator, server)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+        if (self.servers_for_isolation.append(server)) |_| {} else |__ce_4| { _ = &__ce_4;  }
 }
 
 pub fn removeServerForIsolation(self: *RareData, server: jsc.API.AnyServer) void {
@@ -710,19 +710,19 @@ pub fn mimeTypeFromString(self: *RareData, allocator: std.mem.Allocator, str: []
 }
 
 pub fn filePolls(self: *RareData, vm: *jsc.VirtualMachine) *Async.FilePoll.Store {
+        _ = &vm;
         if (self.file_polls_) |fp| {
             _ = &fp;
             return fp;
         }
-        const fp = ((vm.allocator.create(Async.FilePoll.Store)) catch unreachable);
-        fp.* = Async.FilePoll.Store.init();
+        const fp = bun.new(Async.FilePoll.Store, Async.FilePoll.Store.init());
         self.file_polls_ = fp;
         return fp;
 }
 
 pub fn nextUUID(self: *RareData) UUID {
         if ((self.entropy_cache == null)) {
-            self.entropy_cache = ((default_allocator.create(EntropyCache)) catch unreachable);
+            self.entropy_cache = bun.new(EntropyCache, .{});
             _ = self.entropy_cache.?.init();
         }
         const bytes = self.entropy_cache.?.get();
@@ -731,14 +731,14 @@ pub fn nextUUID(self: *RareData) UUID {
 
 pub fn entropySlice(self: *RareData, len: usize) []u8 {
         if ((self.entropy_cache == null)) {
-            self.entropy_cache = ((default_allocator.create(EntropyCache)) catch unreachable);
+            self.entropy_cache = bun.new(EntropyCache, .{});
             _ = self.entropy_cache.?.init();
         }
         return self.entropy_cache.?.slice(len);
 }
 
 pub fn pushCleanupHook(self: *RareData, globalThis: *jsc.JSGlobalObject, ctx: ?*anyopaque, func: *const fn (?*anyopaque) void) void {
-        _ = (self.cleanup_hooks.append(bun.default_allocator, CleanupHook.init(globalThis, ctx, func))) catch unreachable;
+        _ = (self.cleanup_hooks.append(CleanupHook.init(globalThis, ctx, func))) catch unreachable;
 }
 
 pub fn removeCleanupHook(self: *RareData, hook: CleanupHook) void {
@@ -941,7 +941,7 @@ pub fn s3DefaultClient(self: *RareData, globalThis: *jsc.JSGlobalObject) jsc.JSV
             return client;
         }
         const vm = globalThis.bunVM();
-        var aws_options = (blk_catch_10: { break :blk_catch_10 ((bun.S3.S3Credentials.getCredentialsWithOptions(vm.transpiler.env.getS3Credentials(), .{}, null, null, null, false, globalThis)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        var aws_options = (blk_catch_7: { break :blk_catch_7 ((bun.S3.S3Credentials.getCredentialsWithOptions(vm.transpiler.env.getS3Credentials(), .{}, null, null, null, false, globalThis)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         _ = globalThis.reportActiveExceptionAsUnhandled(e);
@@ -970,14 +970,17 @@ pub fn setTLSDefaultCiphers(self: *RareData, ciphers: []const u8) void {
         }
         if (self.tls_default_ciphers) |c| {
             _ = &c;
-            _ = bun.default_allocator.free(c);
+            _ = freeBytesZ(bun.default_allocator, c);
         }
-        self.tls_default_ciphers = ((bun.default_allocator.dupeZ(u8, ciphers)) catch unreachable);
+        self.tls_default_ciphers = dupeBytesZ(bun.default_allocator, ciphers);
 }
 
 pub fn defaultCSRFSecret(self: *RareData) []const u8 {
         if ((self.default_csrf_secret.len == 0)) {
-            const secret = bun.handleOom(bun.default_allocator.alloc(u8, 16));
+            var list = std.array_list.Managed(u8).init(bun.default_allocator);
+            _ = &list;
+            _ = bun.handleOom(list.resize(16));
+            const secret = bun.handleOom(list.toOwnedSlice());
             _ = bun.csprng(secret);
             self.default_csrf_secret = secret;
         }
@@ -998,12 +1001,12 @@ pub fn deinit(self: *RareData) void {
         _ = self.path_buf.deinit();
         _ = self.closeAllWatchersForIsolation();
         _ = self.closeAllUDPSocketsForIsolation();
-        _ = self.udp_sockets_for_isolation.deinit(bun.default_allocator);
+        _ = self.udp_sockets_for_isolation.deinit();
         _ = self.stopAllServersForIsolation();
-        _ = self.servers_for_isolation.deinit(bun.default_allocator);
+        _ = self.servers_for_isolation.deinit();
         _ = self.closeAllListenSocketsForWatchMode();
-        _ = self.cron_jobs.deinit(bun.default_allocator);
-        _ = self.cron_os_jobs.deinit(bun.default_allocator);
+        _ = self.cron_jobs.deinit();
+        _ = self.cron_os_jobs.deinit();
         _ = self.ssl_ctx_cache.deinit();
         inline for (socket_group_fields) |f| {
             _ = @field(self, f).deinit();
@@ -1075,6 +1078,40 @@ pub const SmallBuf = [2 * S]u8;
 pub const MediumBuf = [8 * S]u8;
 pub const LargeBuf = [32 * S]u8;
 const HotMapEntry = bun.TaggedPointerUnion(.{ jsc.API.HTTPServer, jsc.API.HTTPSServer, jsc.API.DebugHTTPServer, jsc.API.DebugHTTPSServer, jsc.API.TCPSocket, jsc.API.TLSSocket, jsc.API.Listener });
+
+pub fn dupeBytes(allocator: std.mem.Allocator, src: []const u8) []u8 {
+        var list = std.array_list.Managed(u8).init(allocator);
+        _ = &list;
+        _ = bun.handleOom(list.appendSlice(src));
+        return bun.handleOom(list.toOwnedSlice());
+}
+
+pub fn dupeBytesZ(allocator: std.mem.Allocator, src: []const u8) [:0]u8 {
+        var list = std.array_list.Managed(u8).init(allocator);
+        _ = &list;
+        _ = bun.handleOom(list.appendSlice(src));
+        return bun.handleOom(list.toOwnedSliceSentinel(0));
+}
+
+pub fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) void {
+        var tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_7: {
+        break :blk_u_7 @constCast(slice);
+
+}));
+        _ = &tmp;
+        _ = tmp.deinit();
+}
+
+pub fn freeBytesZ(allocator: std.mem.Allocator, slice: [:0]const u8) void {
+        var full = (blk_u_8: {
+        break :blk_u_8 @constCast(slice.ptr[0..(slice.len + 1)]);
+
+});
+        _ = &full;
+        var tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, full);
+        _ = &tmp;
+        _ = tmp.deinit();
+}
 
 pub export fn Bun__Process__getStdinFdType(vm: *jsc.VirtualMachine, fd: i32) callconv(.c) StdinFdType {
         const mode = (switch (fd) {

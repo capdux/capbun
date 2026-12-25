@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/array_buffer.rs | Eco: bun-only
 import bun from "bun";
 const JSError = bun.JSError;
 const Output = bun.Output;
@@ -452,6 +453,24 @@ extern fn Bun__makeTypedArrayWithArrayBuffer(globalObject: *jsc.JSGlobalObject, 
         );
     }
 
+    /// Narrow the view to a sub-slice `[offset .. offset + len]` (Bun 1.5.0).
+    fn narrow(*_, offset: usize, len: usize) {
+        bun.assert(offset + len <= _.byte_len);
+        _.offset += @as(u32, @intCast(offset));
+        _.len = @as(u32, @intCast(len));
+        _.byte_len = @as(u32, @intCast(len));
+    }
+
+    /// True if two ArrayBuffers overlap in memory (Bun 1.5.0).
+    fn overlaps(other: ArrayBuffer): bool {
+        const a = _.byteSlice();
+        const b = other.byteSlice();
+        if (a.len == 0 || b.len == 0) return false;
+        const a_start = unsafe { @intFromPtr(a.ptr) };
+        const b_start = unsafe { @intFromPtr(b.ptr) };
+        return a_start < b_start + b.len && b_start < a_start + a.len;
+    }
+
     fn toJS(ctx: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         if (_.value != .zero) {
             return _.value;
@@ -565,7 +584,10 @@ pub struct MarkedArrayBuffer {
     }
 
     static fn fromString(str: []const u8, allocator: std.mem.Allocator): !MarkedArrayBuffer {
-        const buf = allocator.dupe(u8, str)?;
+        let list = std.array_list.Managed(u8).init(allocator);
+        errdefer list.deinit();
+        list.appendSlice(str)?;
+        const buf = list.toOwnedSlice()?;
         return MarkedArrayBuffer.fromBytes(buf, allocator, jsc.JSValue.JSType.Uint8Array);
     }
 
@@ -596,7 +618,8 @@ pub struct MarkedArrayBuffer {
         const content = _.*;
         if (allocator := _.allocator) {
             _.allocator = null;
-            allocator.free(content.buffer.slice());
+            let tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, content.buffer.slice());
+            tmp.deinit();
         }
     }
 

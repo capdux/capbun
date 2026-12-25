@@ -3481,6 +3481,9 @@
 ## [2026-12-26] Phase 2 Batch 113（10 个 Layer 2 `jsc` 核心大模块修改文件 `M`，0.979x，`--strict-raii` 全绿，累计 **1,132 文件**！）
 - 增量同步 `src/jsc/{SystemError,Task,TopExceptionScope,VM,ConsoleObject,JSValue,ModuleLoader,VmHandle,Weak,ZigException}.{cp,zig}`（10 文件全 `bun-only`，RS 11,245 → CP 11,011）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 114（10 个 Layer 2 `jsc` 修改文件 `M`，0.719x，`--strict-raii` 全绿，累计 **1,142 文件**！）
+- 增量同步 `src/jsc/{ZigStackFrame,ZigStackTrace,array_buffer,bindgen,btjs,bun_string_jsc,event_loop,host_fn,hot_reloader,rare_data}.{cp,zig}`（10 文件全 `bun-only`，RS 7,659 → CP 5,507）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，2 路已正式切入 Layer 3 `src/install/`！
 
 
 
