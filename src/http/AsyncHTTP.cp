@@ -1,4 +1,4 @@
-// src/http/AsyncHTTP.cp
+// Source: bun-v1.5.0 src/http/AsyncHTTP.rs | Eco: decouple
 // Fast asynchronous HTTP task orchestration in CP language
 
 import bun from "bun";
@@ -18,8 +18,44 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
+}
+
+/// A CR, LF or NUL ends the header line that a configured value is written into as is.
+pub fn breaksHeaderLine(value: string): bool {
+    return bun.strings.indexOfAny(value, "\r\n\x00") != null;
+}
+
+/// The `Basic <b64(user:pass)>` credentials for a URL's userinfo, as sent in
+/// `Authorization` / `Proxy-Authorization`. `null` when the URL has no
+/// userinfo, or (logged) when it does not percent-decode.
+pub fn basicAuthorization(allocator: std.mem.Allocator, url: *const bun.URL): string? {
+    if (url.username.len == 0 && url.password.len == 0) return null;
+
+    let username_sfb = std.heap.stackFallback(4096, allocator);
+    const username_alloc = username_sfb.get();
+    const username = PercentEncoding.decodeAlloc(username_alloc, url.username) catch (error_val) {
+        bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode URL username: {}", [error_val]);
+        return null;
+    };
+    const _username_guard = FreeGuard<u8>{ alloc: username_alloc, slice: username };
+
+    let password_sfb = std.heap.stackFallback(4096, allocator);
+    const password_alloc = password_sfb.get();
+    const password = PercentEncoding.decodeAlloc(password_alloc, url.password) catch (error_val) {
+        bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode URL password: {}", [error_val]);
+        return null;
+    };
+    const _password_guard = FreeGuard<u8>{ alloc: password_alloc, slice: password };
+
+    const auth = std.fmt.allocPrint(allocator, "{s}:{s}", [username, password]) catch @panic("unreachable");
+    const _auth_guard = FreeGuard<u8>{ alloc: allocator, slice: auth };
+    const size = std.base64.standard.Encoder.calcSize(auth.len);
+    let buf = unsafe { allocator.alloc(u8, size + "Basic ".len) catch @panic("unreachable") };
+    const encoded = std.base64.standard.Encoder.encode(buf["Basic ".len..], auth);
+    @memcpy(buf[0.."Basic ".len], "Basic ");
+    return buf[0 .. "Basic ".len + encoded.len];
 }
 
 struct DeinitGuard<T> {
@@ -45,9 +81,11 @@ export struct Options {
     unix_socket_path: bun.jsc.ZigString.Slice? = null,
     disable_timeout: bool? = null,
     timeout_seconds: u32? = null,
+    idle_timeout_seconds: u32? = null,
     verbose: HTTPClient.HTTPVerboseLevel? = null,
     disable_keepalive: bool? = null,
     disable_decompression: bool? = null,
+    max_redirects: u8? = null,
     reject_unauthorized: bool? = null,
     tls_props: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null,
     compress: bun.http.compress_body.CompressOption? = null,
@@ -71,9 +109,9 @@ struct Preconnect {
         _.async_http.clearData();
         _.async_http.client.deinit();
         if (_.is_url_owned) {
-            bun.default_allocator.free(_.url.href);
+            unsafe { bun.default_allocator.free(_.url.href); }
         }
-        bun.destroy(_);
+        unsafe { bun.destroy(_); }
     }
 }
 
@@ -199,7 +237,7 @@ export @root @value struct AsyncHTTP {
     static fn preconnect(url: bun.URL, is_url_owned: bool) {
         if (!bun.FeatureFlags.is_fetch_preconnect_supported) {
             if (is_url_owned) {
-                bun.default_allocator.free(url.href);
+                unsafe { bun.default_allocator.free(url.href); }
             }
             return;
         }
@@ -284,6 +322,11 @@ export @root @value struct AsyncHTTP {
         }
         if (val := options.timeout_seconds) {
             async_http.client.timeout_seconds = val;
+        } else if (val := options.idle_timeout_seconds) {
+            async_http.client.timeout_seconds = val;
+        }
+        if (val := options.max_redirects) {
+            async_http.client.remaining_redirect_count = (@min(val, 126) + 1) as i8;
         }
         if (val := options.verbose) {
             async_http.client.verbose = val;
@@ -307,41 +350,22 @@ export @root @value struct AsyncHTTP {
         }
 
         if (proxy := options.http_proxy) {
-            if (proxy.username.len > 0) {
-                let username_sfb = std.heap.stackFallback(4096, allocator);
-                const username_alloc = username_sfb.get();
-                const username = PercentEncoding.decodeAlloc(username_alloc, proxy.username) catch (error_val) {
-                    bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode proxy username: {}", [error_val]);
-                    return async_http;
-                };
-                const _username_guard = FreeGuard<u8>{ alloc: username_alloc, slice: username };
-
-                if (proxy.password.len > 0) {
-                    let password_sfb = std.heap.stackFallback(4096, allocator);
-                    const password_alloc = password_sfb.get();
-                    const password = PercentEncoding.decodeAlloc(password_alloc, proxy.password) catch (error_val) {
-                        bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode proxy password: {}", [error_val]);
-                        return async_http;
-                    };
-                    const _password_guard = FreeGuard<u8>{ alloc: password_alloc, slice: password };
-
-                    const auth = std.fmt.allocPrint(allocator, "{s}:{s}", [username, password]) catch @panic("unreachable");
-                    const _auth_guard = FreeGuard<u8>{ alloc: allocator, slice: auth };
-                    const size = std.base64.standard.Encoder.calcSize(auth.len);
-                    let buf = async_http.allocator.alloc(u8, size + "Basic ".len) catch @panic("unreachable");
-                    const encoded = std.base64.url_safe.Encoder.encode(buf["Basic ".len..], auth);
-                    @memcpy(buf[0.."Basic ".len], "Basic ");
-                    async_http.client.proxy_authorization = buf[0 .. "Basic ".len + encoded.len];
-                } else {
-                    const size = std.base64.standard.Encoder.calcSize(username.len);
-                    let buf = allocator.alloc(u8, size + "Basic ".len) catch @panic("unreachable");
-                    const encoded = std.base64.url_safe.Encoder.encode(buf["Basic ".len..], username);
-                    @memcpy(buf[0.."Basic ".len], "Basic ");
-                    async_http.client.proxy_authorization = buf[0 .. "Basic ".len + encoded.len];
-                }
+            if (auth := basicAuthorization(async_http.allocator, &proxy)) {
+                async_http.client.proxy_authorization = auth;
             }
         }
         return async_http;
+    }
+
+    /// The URL before redirects.
+    fn originalUrl(): bun.URL {
+        return _.url;
+    }
+
+    fn releaseRequestBody(*_) {
+        _.request_body = { bytes: "" };
+        _.client.state.request_body = "";
+        _.client.state.original_request_body = { bytes: "" };
     }
 
     static fn initSync(
@@ -380,38 +404,8 @@ export @root @value struct AsyncHTTP {
 
         if (proxy := _.http_proxy) {
             _.client.flags.disable_keepalive = _.url.isHTTPS();
-            if (proxy.username.len > 0) {
-                let username_sfb = std.heap.stackFallback(4096, _.allocator);
-                const username_alloc = username_sfb.get();
-                const username = PercentEncoding.decodeAlloc(username_alloc, proxy.username) catch (error_val) {
-                    bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode proxy username: {}", [error_val]);
-                    return;
-                };
-                const _username_guard = FreeGuard<u8>{ alloc: username_alloc, slice: username };
-
-                if (proxy.password.len > 0) {
-                    let password_sfb = std.heap.stackFallback(4096, _.allocator);
-                    const password_alloc = password_sfb.get();
-                    const password = PercentEncoding.decodeAlloc(password_alloc, proxy.password) catch (error_val) {
-                        bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode proxy password: {}", [error_val]);
-                        return;
-                    };
-                    const _password_guard = FreeGuard<u8>{ alloc: password_alloc, slice: password };
-
-                    const auth = std.fmt.allocPrint(_.allocator, "{s}:{s}", [username, password]) catch @panic("unreachable");
-                    const _auth_guard = FreeGuard<u8>{ alloc: _.allocator, slice: auth };
-                    const size = std.base64.standard.Encoder.calcSize(auth.len);
-                    let buf = _.allocator.alloc(u8, size + "Basic ".len) catch @panic("unreachable");
-                    const encoded = std.base64.url_safe.Encoder.encode(buf["Basic ".len..], auth);
-                    @memcpy(buf[0.."Basic ".len], "Basic ");
-                    _.client.proxy_authorization = buf[0 .. "Basic ".len + encoded.len];
-                } else {
-                    const size = std.base64.standard.Encoder.calcSize(username.len);
-                    let buf = _.allocator.alloc(u8, size + "Basic ".len) catch @panic("unreachable");
-                    const encoded = std.base64.url_safe.Encoder.encode(buf["Basic ".len..], username);
-                    @memcpy(buf[0.."Basic ".len], "Basic ");
-                    _.client.proxy_authorization = buf[0 .. "Basic ".len + encoded.len];
-                }
+            if (auth := basicAuthorization(_.allocator, &proxy)) {
+                _.client.proxy_authorization = auth;
             }
         }
     }
@@ -429,8 +423,8 @@ export @root @value struct AsyncHTTP {
         const _init_opts: HTTPThread.InitOpts = {};
         HTTPThread.init(&_init_opts);
 
-        let ctx = bun.default_allocator.create(SingleHTTPChannel)?;
-        defer bun.default_allocator.destroy(ctx);
+        let ctx = unsafe { bun.default_allocator.create(SingleHTTPChannel)? };
+        defer unsafe { bun.default_allocator.destroy(ctx); }
         ctx.* = SingleHTTPChannel.init();
         _.result_callback = HTTPClientResult.Callback.New(
             *SingleHTTPChannel,
@@ -503,7 +497,7 @@ export @root @value struct AsyncHTTP {
                 _.client.method = _.method;
                 _.client.deinit();
                 const threadlocal_http: *bun.http.ThreadlocalAsyncHTTP = @fieldParentPtr("async_http", async_http);
-                if (idx := std.mem.indexOfScalar(*bun.http.ThreadlocalAsyncHTTP, bun.http.http_thread.in_flight.items, threadlocal_http)) {
+                if (idx := std.mem.indexOfScalar(*bun.http.ThreadlocalAsyncHTTP, bun.http.http_thread.in_flight.items(), threadlocal_http)) {
                     * = bun.http.http_thread.in_flight.swapRemove(idx);
                 }
                 const _tl_http_guard = DeinitGuard<bun.http.ThreadlocalAsyncHTTP>{ ptr: threadlocal_http };
@@ -515,7 +509,7 @@ export @root @value struct AsyncHTTP {
             bun.assert(active_requests > 0);
         }
 
-        if ((!bun.http.http_thread.queued_tasks.isEmpty() || bun.http.http_thread.deferred_tasks.items.len > 0) && AsyncHTTP.active_requests_count.load(.monotonic) < AsyncHTTP.max_simultaneous_requests.load(.monotonic)) {
+        if (bun.http.http_thread.hasUnstartedTasks() && AsyncHTTP.active_requests_count.load(.monotonic) < AsyncHTTP.max_simultaneous_requests.load(.monotonic)) {
             bun.http.http_thread.loop.loop.wakeup();
         }
     }

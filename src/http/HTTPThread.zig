@@ -38,35 +38,52 @@ fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
 fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -75,7 +92,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const HTTPContextMod = @import("./HTTPContext.zig");
@@ -116,8 +133,8 @@ pub fn deinit(self: *RequestBodyBuffer) void {
 pub fn allocatedSlice(self: *RequestBodyBuffer) []u8 {
             return (switch (self.*) {
 .heap => |heap| (&heap.buffer),
-.stack => (blk: {
-            break :blk (&self.*.stack.buffer);
+.stack => (blk_u_0: {
+            break :blk_u_0 (&self.*.stack.buffer);
 
 }),
 });
@@ -126,8 +143,8 @@ pub fn allocatedSlice(self: *RequestBodyBuffer) []u8 {
 pub fn allocator(self: *RequestBodyBuffer) std.mem.Allocator {
             return (switch (self.*) {
 .heap => |heap| heap.fixed_buffer_allocator.allocator(),
-.stack => (blk: {
-            break :blk self.*.stack.get();
+.stack => (blk_u_1: {
+            break :blk_u_1 self.*.stack.get();
 
 }),
 });
@@ -141,16 +158,15 @@ pub fn toArrayList(self: *RequestBodyBuffer) std.array_list.Managed(u8) {
     }
 };
 
-pub fn DeinitWithAllocGuard(comptime T: type) type {
+pub fn DeinitShallowGuard(comptime T: type) type {
     return struct {
         ptr: *T,
-        alloc: std.mem.Allocator,
         __cp_dropped: bool = false,
 
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.ptr.deinit(self.alloc);
+                _ = self.ptr.deinitShallow();
         }
     };
 }
@@ -213,7 +229,10 @@ pub const LibdeflateState = struct {
 
 pub fn compressorMut(self: *LibdeflateState) *bun.libdeflate.Compressor {
             if ((self.compressor == null)) {
-                self.compressor = ((bun.libdeflate.Compressor.alloc(6)) orelse (bun.outOfMemory()));
+                self.compressor = (blk_u_2: {
+                break :blk_u_2 ((bun.libdeflate.Compressor.alloc(6)) orelse (bun.outOfMemory()));
+
+});
             }
             return self.compressor.?;
     }
@@ -253,29 +272,40 @@ loop: *bun.jsc.MiniEventLoop,
 http_context: HTTPContextTCP,
 https_context: HTTPContextTLS,
 queued_tasks: TaskQueue = .{},
-deferred_tasks: std.ArrayListUnmanaged(*AsyncHTTP) = .{},
+deferred_tasks: bun.collections.ArrayListDefault(*AsyncHTTP) = bun.collections.ArrayListDefault(*AsyncHTTP).init(),
 has_pending_queued_abort: bool = false,
-queued_shutdowns: std.ArrayListUnmanaged(ShutdownMessage) = .{},
-queued_writes: std.ArrayListUnmanaged(WriteMessage) = .{},
-queued_response_body_drains: std.ArrayListUnmanaged(DrainMessage) = .{},
-queued_receive_resumes: std.ArrayListUnmanaged(DrainMessage) = .{},
-queued_cert_verified: std.ArrayListUnmanaged(DrainMessage) = .{},
+queued_shutdowns: bun.collections.ArrayListDefault(ShutdownMessage) = bun.collections.ArrayListDefault(ShutdownMessage).init(),
+queued_writes: bun.collections.ArrayListDefault(WriteMessage) = bun.collections.ArrayListDefault(WriteMessage).init(),
+queued_response_body_drains: bun.collections.ArrayListDefault(DrainMessage) = bun.collections.ArrayListDefault(DrainMessage).init(),
+queued_receive_resumes: bun.collections.ArrayListDefault(DrainMessage) = bun.collections.ArrayListDefault(DrainMessage).init(),
+queued_cert_verified: bun.collections.ArrayListDefault(DrainMessage) = bun.collections.ArrayListDefault(DrainMessage).init(),
 queued_shutdowns_lock: bun.Mutex = .{},
 queued_writes_lock: bun.Mutex = .{},
 queued_response_body_drains_lock: bun.Mutex = .{},
 queued_receive_resumes_lock: bun.Mutex = .{},
 queued_cert_verified_lock: bun.Mutex = .{},
-queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = .{},
-queued_ssl_context_frees: std.ArrayListUnmanaged(*HTTPContextTLS) = .{},
+queued_threadlocal_proxy_derefs: bun.collections.ArrayListDefault(*ProxyTunnel) = bun.collections.ArrayListDefault(*ProxyTunnel).init(),
+queued_ssl_context_frees: bun.collections.ArrayListDefault(*HTTPContextTLS) = bun.collections.ArrayListDefault(*HTTPContextTLS).init(),
 has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 timer: std.time.Timer,
 lazy_libdeflater: ?*LibdeflateState = null,
 lazy_request_body_buffer: ?*HeapRequestBodyBuffer = null,
-in_flight: std.ArrayListUnmanaged(*bun.http.ThreadlocalAsyncHTTP) = .{},
+in_flight: bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP) = bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP).init(),
+
+pub fn timerRead(self: *HTTPThread) u64 {
+        return self.timer.read();
+}
+
+pub fn hasUnstartedTasks(self: HTTPThread) bool {
+        return ((!self.queued_tasks.isEmpty()) or (self.deferred_tasks.items().len > 0));
+}
 
 pub fn deflater(self: *HTTPThread) *LibdeflateState {
         if ((self.lazy_libdeflater == null)) {
-            self.lazy_libdeflater = LibdeflateState.new(.{ .decompressor = ((bun.libdeflate.Decompressor.alloc()) orelse (bun.outOfMemory())) });
+            self.lazy_libdeflater = LibdeflateState.new(.{ .decompressor = (blk_u_3: {
+            break :blk_u_3 ((bun.libdeflate.Decompressor.alloc()) orelse (bun.outOfMemory()));
+
+}) });
         }
         return self.lazy_libdeflater.?;
 }
@@ -374,10 +404,15 @@ pub fn connect(self: *HTTPThread, comptime is_ssl: bool, client: *bun.http.HTTPC
                         _ = client.setCustomSslCtx(entry.ctx);
                         return HTTPThread.dial(is_ssl, entry.ctx, client);
                     }
-                    var custom_context = try bun.default_allocator.create(HTTPContextTLS);
+                    var custom_context = (blk_u_4: {
+                    break :blk_u_4 try bun.default_allocator.create(HTTPContextTLS);
+
+});
                     _ = &custom_context;
                     custom_context.* = .{ .ref_count = .init(), .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty };
-                    if (custom_context.initWithClientConfig(client)) |_| {} else |e| { _ = &e; _ = bun.default_allocator.destroy(custom_context);
+                    if (custom_context.initWithClientConfig(client)) |_| {} else |e| { _ = &e; {
+                        _ = bun.default_allocator.destroy(custom_context);
+                    }
                     if ((e == error.InvalidCRL)) {
                         return error.InvalidCRL;
                     }
@@ -471,13 +506,13 @@ pub fn drainQueuedShutdowns(self: *HTTPThread) void {
             _ = self.queued_shutdowns_lock.lock();
             var queued_shutdowns = self.queued_shutdowns;
             _ = &queued_shutdowns;
-            self.queued_shutdowns = .{};
+            self.queued_shutdowns = bun.collections.ArrayListDefault(ShutdownMessage).init();
             _ = self.queued_shutdowns_lock.unlock();
-            var _qs_guard = DeinitWithAllocGuard(@TypeOf(queued_shutdowns)){ .ptr = (&queued_shutdowns), .alloc = bun.default_allocator };
+            var _qs_guard = DeinitShallowGuard(@TypeOf(queued_shutdowns)){ .ptr = (&queued_shutdowns) };
             _ = &_qs_guard;
             var ___qs_guard_moved = false; _ = &___qs_guard_moved;
             defer if (!___qs_guard_moved) { ___qs_guard_moved = true; const __T = @TypeOf(_qs_guard); if (@typeInfo(__T) == .optional) { if (_qs_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qs_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qs_guard; _drop_val.__cp_deinit(); } };
-            for (queued_shutdowns.items) |http| {
+            for (cp_iter_slice(queued_shutdowns.items())) |http| {
                 _ = &http;
                 if (bun.http.socket_async_http_abort_tracker.fetchSwapRemove(http.async_http_id)) |socket_ptr| {
                     _ = &socket_ptr;
@@ -523,7 +558,7 @@ const is_tls = false;
                     self.has_pending_queued_abort = true;
                 }
             }
-            if ((queued_shutdowns.items.len == 0)) {
+            if ((queued_shutdowns.items().len == 0)) {
                 break;
             }
         }
@@ -534,13 +569,13 @@ pub fn drainQueuedWrites(self: *HTTPThread) void {
             _ = self.queued_writes_lock.lock();
             var queued_writes = self.queued_writes;
             _ = &queued_writes;
-            self.queued_writes = .{};
+            self.queued_writes = bun.collections.ArrayListDefault(WriteMessage).init();
             _ = self.queued_writes_lock.unlock();
-            var _qw_guard = DeinitWithAllocGuard(@TypeOf(queued_writes)){ .ptr = (&queued_writes), .alloc = bun.default_allocator };
+            var _qw_guard = DeinitShallowGuard(@TypeOf(queued_writes)){ .ptr = (&queued_writes) };
             _ = &_qw_guard;
             var ___qw_guard_moved = false; _ = &___qw_guard_moved;
             defer if (!___qw_guard_moved) { ___qw_guard_moved = true; const __T = @TypeOf(_qw_guard); if (@typeInfo(__T) == .optional) { if (_qw_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qw_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qw_guard; _drop_val.__cp_deinit(); } };
-            for (queued_writes.items) |write| {
+            for (cp_iter_slice(queued_writes.items())) |write| {
                 _ = &write;
                 const ended = (write.message_type == .end);
                 if (bun.http.socket_async_http_abort_tracker.get(write.async_http_id)) |socket_ptr| {
@@ -587,7 +622,7 @@ const is_tls = false;
                     _ = bun.http.H3.ClientContext.streamBodyByHttpId(write.async_http_id, ended);
                 }
             }
-            if ((queued_writes.items.len == 0)) {
+            if ((queued_writes.items().len == 0)) {
                 break;
             }
         }
@@ -598,13 +633,13 @@ pub fn drainQueuedHTTPResponseBodyDrains(self: *HTTPThread) void {
             _ = self.queued_response_body_drains_lock.lock();
             var queued_response_body_drains = self.queued_response_body_drains;
             _ = &queued_response_body_drains;
-            self.queued_response_body_drains = .{};
+            self.queued_response_body_drains = bun.collections.ArrayListDefault(DrainMessage).init();
             _ = self.queued_response_body_drains_lock.unlock();
-            var _qrbd_guard = DeinitWithAllocGuard(@TypeOf(queued_response_body_drains)){ .ptr = (&queued_response_body_drains), .alloc = bun.default_allocator };
+            var _qrbd_guard = DeinitShallowGuard(@TypeOf(queued_response_body_drains)){ .ptr = (&queued_response_body_drains) };
             _ = &_qrbd_guard;
             var ___qrbd_guard_moved = false; _ = &___qrbd_guard_moved;
             defer if (!___qrbd_guard_moved) { ___qrbd_guard_moved = true; const __T = @TypeOf(_qrbd_guard); if (@typeInfo(__T) == .optional) { if (_qrbd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qrbd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qrbd_guard; _drop_val.__cp_deinit(); } };
-            for (queued_response_body_drains.items) |drain| {
+            for (cp_iter_slice(queued_response_body_drains.items())) |drain| {
                 _ = &drain;
                 if (bun.http.socket_async_http_abort_tracker.get(drain.async_http_id)) |socket_ptr| {
                     _ = &socket_ptr;
@@ -635,7 +670,7 @@ const is_tls = false;
 },
 }
                 } else {
-                    for (self.in_flight.items) |tl| {
+                    for (cp_iter_slice(self.in_flight.items())) |tl| {
                         _ = &tl;
                         if ((tl.async_http.async_http_id == drain.async_http_id)) {
                             _ = tl.async_http.client.drainResponseBody(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
@@ -644,7 +679,7 @@ const is_tls = false;
                     }
                 }
             }
-            if ((queued_response_body_drains.items.len == 0)) {
+            if ((queued_response_body_drains.items().len == 0)) {
                 break;
             }
         }
@@ -655,13 +690,13 @@ pub fn drainQueuedReceiveResumes(self: *HTTPThread) void {
             _ = self.queued_receive_resumes_lock.lock();
             var queued_receive_resumes = self.queued_receive_resumes;
             _ = &queued_receive_resumes;
-            self.queued_receive_resumes = .{};
+            self.queued_receive_resumes = bun.collections.ArrayListDefault(DrainMessage).init();
             _ = self.queued_receive_resumes_lock.unlock();
-            var _qrr_guard = DeinitWithAllocGuard(@TypeOf(queued_receive_resumes)){ .ptr = (&queued_receive_resumes), .alloc = bun.default_allocator };
+            var _qrr_guard = DeinitShallowGuard(@TypeOf(queued_receive_resumes)){ .ptr = (&queued_receive_resumes) };
             _ = &_qrr_guard;
             var ___qrr_guard_moved = false; _ = &___qrr_guard_moved;
             defer if (!___qrr_guard_moved) { ___qrr_guard_moved = true; const __T = @TypeOf(_qrr_guard); if (@typeInfo(__T) == .optional) { if (_qrr_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qrr_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qrr_guard; _drop_val.__cp_deinit(); } };
-            for (queued_receive_resumes.items) |resume_msg| {
+            for (cp_iter_slice(queued_receive_resumes.items())) |resume_msg| {
                 _ = &resume_msg;
                 if (bun.http.socket_async_http_abort_tracker.get(resume_msg.async_http_id)) |socket_ptr| {
                     _ = &socket_ptr;
@@ -684,7 +719,7 @@ const is_tls = false;
 },
 }
                 } else {
-                    for (self.in_flight.items) |tl| {
+                    for (cp_iter_slice(self.in_flight.items())) |tl| {
                         _ = &tl;
                         if ((tl.async_http.async_http_id == resume_msg.async_http_id)) {
                             _ = tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
@@ -693,7 +728,7 @@ const is_tls = false;
                     }
                 }
             }
-            if ((queued_receive_resumes.items.len == 0)) {
+            if ((queued_receive_resumes.items().len == 0)) {
                 break;
             }
         }
@@ -704,13 +739,13 @@ pub fn drainQueuedCertVerified(self: *HTTPThread) void {
             _ = self.queued_cert_verified_lock.lock();
             var queued_cert_verified = self.queued_cert_verified;
             _ = &queued_cert_verified;
-            self.queued_cert_verified = .{};
+            self.queued_cert_verified = bun.collections.ArrayListDefault(DrainMessage).init();
             _ = self.queued_cert_verified_lock.unlock();
-            var _qcv_guard = DeinitWithAllocGuard(@TypeOf(queued_cert_verified)){ .ptr = (&queued_cert_verified), .alloc = bun.default_allocator };
+            var _qcv_guard = DeinitShallowGuard(@TypeOf(queued_cert_verified)){ .ptr = (&queued_cert_verified) };
             _ = &_qcv_guard;
             var ___qcv_guard_moved = false; _ = &___qcv_guard_moved;
             defer if (!___qcv_guard_moved) { ___qcv_guard_moved = true; const __T = @TypeOf(_qcv_guard); if (@typeInfo(__T) == .optional) { if (_qcv_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qcv_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qcv_guard; _drop_val.__cp_deinit(); } };
-            for (queued_cert_verified.items) |msg| {
+            for (cp_iter_slice(queued_cert_verified.items())) |msg| {
                 _ = &msg;
                 if (bun.http.socket_async_http_abort_tracker.get(msg.async_http_id)) |socket_ptr| {
                     _ = &socket_ptr;
@@ -732,7 +767,7 @@ const tagged = HTTPContextTCP.getTaggedFromSocket(socket);
 }
                 }
             }
-            if ((queued_cert_verified.items.len == 0)) {
+            if ((queued_cert_verified.items().len == 0)) {
                 break;
             }
         }
@@ -743,13 +778,13 @@ pub fn drainQueuedPoolCloses(self: *HTTPThread) void {
             _ = pool_closes_lock.lock();
             var queued = pool_closes;
             _ = &queued;
-            pool_closes = .{};
+            pool_closes = bun.collections.ArrayListDefault(u64).init();
             _ = pool_closes_lock.unlock();
-            var _pc_guard = DeinitWithAllocGuard(@TypeOf(queued)){ .ptr = (&queued), .alloc = bun.default_allocator };
+            var _pc_guard = DeinitShallowGuard(@TypeOf(queued)){ .ptr = (&queued) };
             _ = &_pc_guard;
             var ___pc_guard_moved = false; _ = &___pc_guard_moved;
             defer if (!___pc_guard_moved) { ___pc_guard_moved = true; const __T = @TypeOf(_pc_guard); if (@typeInfo(__T) == .optional) { if (_pc_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _pc_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _pc_guard; _drop_val.__cp_deinit(); } };
-            for (queued.items) |pool_id| {
+            for (cp_iter_slice(queued.items())) |pool_id| {
                 _ = &pool_id;
                 _ = self.http_context.closeIdleSockets(pool_id);
                 _ = self.https_context.closeIdleSockets(pool_id);
@@ -770,11 +805,11 @@ pub fn drainEvents(self: *HTTPThread) void {
         _ = self.drainQueuedShutdowns();
         _ = self.drainQueuedCertVerified();
         _ = bun.http.H3.PendingConnect.drainResolved();
-        for (self.queued_threadlocal_proxy_derefs.items) |http| {
+        for (cp_iter_slice(self.queued_threadlocal_proxy_derefs.items())) |http| {
             _ = &http;
             _ = http.deref();
         }
-        _ = self.queued_threadlocal_proxy_derefs.clearRetainingCapacity();
+        _ = self.queued_threadlocal_proxy_derefs.clearRetainingCapacityShallow();
         var active = bun.http.AsyncHTTP.active_requests_count.load(.monotonic);
         _ = &active;
         const max = bun.http.AsyncHTTP.max_simultaneous_requests.load(.monotonic);
@@ -785,24 +820,24 @@ pub fn drainEvents(self: *HTTPThread) void {
         {
             var pending = self.deferred_tasks;
             _ = &pending;
-            self.deferred_tasks = .{};
-            var _pending_guard = DeinitWithAllocGuard(@TypeOf(pending)){ .ptr = (&pending), .alloc = bun.default_allocator };
+            self.deferred_tasks = bun.collections.ArrayListDefault(*AsyncHTTP).init();
+            var _pending_guard = DeinitShallowGuard(@TypeOf(pending)){ .ptr = (&pending) };
             _ = &_pending_guard;
             var ___pending_guard_moved = false; _ = &___pending_guard_moved;
             defer if (!___pending_guard_moved) { ___pending_guard_moved = true; const __T = @TypeOf(_pending_guard); if (@typeInfo(__T) == .optional) { if (_pending_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _pending_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _pending_guard; _drop_val.__cp_deinit(); } };
-            for (pending.items) |http| {
+            for (cp_iter_slice(pending.items())) |http| {
                 _ = &http;
                 if ((http.client.signals.get(.aborted) or (active < max))) {
                     _ = self.startQueuedTask(http);
                     active = bun.http.AsyncHTTP.active_requests_count.load(.monotonic);
                 } else {
-                    _ = bun.handleOom(self.deferred_tasks.append(bun.default_allocator, http));
+                    _ = bun.handleOom(self.deferred_tasks.append(http));
                 }
             }
         }
         while (self.queued_tasks.pop()) |http| {
             if (((!http.client.signals.get(.aborted)) and (active >= max))) {
-                _ = bun.handleOom(self.deferred_tasks.append(bun.default_allocator, http));
+                _ = bun.handleOom(self.deferred_tasks.append(http));
                 continue;
             }
             _ = self.startQueuedTask(http);
@@ -813,7 +848,7 @@ pub fn drainEvents(self: *HTTPThread) void {
 pub fn startQueuedTask(self: *HTTPThread, http: *AsyncHTTP) void {
         var cloned = bun.http.ThreadlocalAsyncHTTP.new(.{ .async_http = http.* });
         _ = &cloned;
-        _ = bun.handleOom(self.in_flight.append(bun.default_allocator, cloned));
+        _ = bun.handleOom(self.in_flight.append(cloned));
         cloned.async_http.real = http;
         cloned.async_http.next = null;
         cloned.async_http.task.node.next = null;
@@ -821,17 +856,21 @@ pub fn startQueuedTask(self: *HTTPThread, http: *AsyncHTTP) void {
 }
 
 pub fn deallocInFlightForExit(self: *HTTPThread) void {
-        for (self.in_flight.items) |tl| {
+        for (cp_iter_slice(self.in_flight.items())) |tl| {
             _ = &tl;
             var client = (&tl.async_http.client);
             _ = &client;
             const release = client.result_callback;
             if ((client.redirect.len > 0)) {
-                _ = bun.http.default_allocator.free(client.redirect);
+                {
+                    _ = bun.http.default_allocator.free(client.redirect);
+                }
                 client.redirect = "";
             }
             if ((client.prev_redirect.len > 0)) {
-                _ = bun.http.default_allocator.free(client.prev_redirect);
+                {
+                    _ = bun.http.default_allocator.free(client.prev_redirect);
+                }
                 client.prev_redirect = "";
             }
             if (client.proxy_tunnel) |tunnel| {
@@ -852,10 +891,10 @@ pub fn deallocInFlightForExit(self: *HTTPThread) void {
             }
             _ = tl.deinit();
         }
-        _ = self.in_flight.deinit(bun.default_allocator);
-        self.in_flight = .{};
+        _ = self.in_flight.deinitShallow();
+        self.in_flight = bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP).init();
         _ = self.drainQueuedSslContextFrees();
-        _ = self.queued_ssl_context_frees.deinit(bun.default_allocator);
+        _ = self.queued_ssl_context_frees.deinitShallow();
 }
 
 pub fn processEvents(self: *HTTPThread) noreturn {
@@ -893,14 +932,14 @@ pub fn processEvents(self: *HTTPThread) noreturn {
 pub fn scheduleResponseBodyDrain(self: *HTTPThread, async_http_id: u32) void {
         {
             _ = self.queued_response_body_drains_lock.lock();
-            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
-            break :blk (&self.queued_response_body_drains_lock);
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk_u_19: {
+            break :blk_u_19 (&self.queued_response_body_drains_lock);
 
 }) };
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            _ = bun.handleOom(self.queued_response_body_drains.append(bun.default_allocator, .{ .async_http_id = async_http_id }));
+            _ = bun.handleOom(self.queued_response_body_drains.append(.{ .async_http_id = async_http_id }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
@@ -910,18 +949,18 @@ pub fn scheduleResponseBodyDrain(self: *HTTPThread, async_http_id: u32) void {
 pub fn scheduleReceiveResume(self: *HTTPThread, async_http_id: u32) void {
         {
             _ = self.queued_receive_resumes_lock.lock();
-            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
-            break :blk (&self.queued_receive_resumes_lock);
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk_u_20: {
+            break :blk_u_20 (&self.queued_receive_resumes_lock);
 
 }) };
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            const items = self.queued_receive_resumes.items;
+            const items = self.queued_receive_resumes.items();
             if (((items.len > 0) and (items[@as(usize, @intCast((items.len - 1)))].async_http_id == async_http_id))) {
                 return;
             }
-            _ = bun.handleOom(self.queued_receive_resumes.append(bun.default_allocator, .{ .async_http_id = async_http_id }));
+            _ = bun.handleOom(self.queued_receive_resumes.append(.{ .async_http_id = async_http_id }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
@@ -931,14 +970,14 @@ pub fn scheduleReceiveResume(self: *HTTPThread, async_http_id: u32) void {
 pub fn scheduleShutdown(self: *HTTPThread, http: *AsyncHTTP) void {
         {
             _ = self.queued_shutdowns_lock.lock();
-            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
-            break :blk (&self.queued_shutdowns_lock);
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk_u_21: {
+            break :blk_u_21 (&self.queued_shutdowns_lock);
 
 }) };
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            _ = bun.handleOom(self.queued_shutdowns.append(bun.default_allocator, .{ .async_http_id = http.async_http_id }));
+            _ = bun.handleOom(self.queued_shutdowns.append(.{ .async_http_id = http.async_http_id }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
@@ -948,14 +987,14 @@ pub fn scheduleShutdown(self: *HTTPThread, http: *AsyncHTTP) void {
 pub fn scheduleCertVerified(self: *HTTPThread, http: *AsyncHTTP) void {
         {
             _ = self.queued_cert_verified_lock.lock();
-            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
-            break :blk (&self.queued_cert_verified_lock);
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk_u_22: {
+            break :blk_u_22 (&self.queued_cert_verified_lock);
 
 }) };
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            _ = bun.handleOom(self.queued_cert_verified.append(bun.default_allocator, .{ .async_http_id = http.async_http_id }));
+            _ = bun.handleOom(self.queued_cert_verified.append(.{ .async_http_id = http.async_http_id }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
@@ -965,14 +1004,14 @@ pub fn scheduleCertVerified(self: *HTTPThread, http: *AsyncHTTP) void {
 pub fn scheduleRequestWrite(self: *HTTPThread, http: *AsyncHTTP, messageType: WriteMessageType) void {
         {
             _ = self.queued_writes_lock.lock();
-            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
-            break :blk (&self.queued_writes_lock);
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk_u_23: {
+            break :blk_u_23 (&self.queued_writes_lock);
 
 }) };
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            _ = bun.handleOom(self.queued_writes.append(bun.default_allocator, .{ .async_http_id = http.async_http_id, .message_type = messageType }));
+            _ = bun.handleOom(self.queued_writes.append(.{ .async_http_id = http.async_http_id, .message_type = messageType }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
@@ -980,35 +1019,35 @@ pub fn scheduleRequestWrite(self: *HTTPThread, http: *AsyncHTTP, messageType: Wr
 }
 
 pub fn scheduleProxyDeref(self: *HTTPThread, proxy: *ProxyTunnel) void {
-        _ = bun.handleOom(self.queued_threadlocal_proxy_derefs.append(bun.default_allocator, proxy));
+        _ = bun.handleOom(self.queued_threadlocal_proxy_derefs.append(proxy));
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
         }
 }
 
 pub fn scheduleSslContextFree(self: *HTTPThread, ctx: *HTTPContextTLS) void {
-        _ = bun.handleOom(self.queued_ssl_context_frees.append(bun.default_allocator, ctx));
+        _ = bun.handleOom(self.queued_ssl_context_frees.append(ctx));
 }
 
 pub fn drainQueuedSslContextFrees(self: *HTTPThread) void {
-        for (self.queued_ssl_context_frees.items) |ctx| {
+        for (cp_iter_slice(self.queued_ssl_context_frees.items())) |ctx| {
             _ = &ctx;
             _ = ctx.deinit();
         }
-        _ = self.queued_ssl_context_frees.clearRetainingCapacity();
+        _ = self.queued_ssl_context_frees.clearRetainingCapacityShallow();
 }
 
 pub fn schedulePoolClose(pool_id: u64) void {
         {
             _ = pool_closes_lock.lock();
-            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
-            break :blk (&pool_closes_lock);
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk_u_25: {
+            break :blk_u_25 (&pool_closes_lock);
 
 }) };
             _ = &_lock_guard;
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
-            _ = bun.handleOom(pool_closes.append(bun.default_allocator, pool_id));
+            _ = bun.handleOom(pool_closes.append(pool_id));
         }
         _ = has_pool_closes.store(true, .release);
         _ = bun.http.http_thread.wakeup();
@@ -1043,6 +1082,7 @@ pub const ShutdownReclaim = struct {
 
 pub const OnInitErrorFn = *const fn (InitError, InitOpts) noreturn;
 pub const SslCtxKey = *anyopaque;
+pub const ShutdownReclaimDropFn = *const fn (?*anyopaque) void;
 pub const NewHTTPContext = HTTPContextMod.NewHTTPContext;
 pub const HTTPContextTCP = NewHTTPContext(false);
 pub const HTTPContextTLS = NewHTTPContext(true);
@@ -1055,27 +1095,37 @@ pub const ssl_context_cache_ttl_ns = (30 * std.time.ns_per_min);
 pub const SSLConfigSharedPtr = bun.api.server.ServerConfig.SSLConfig.SharedPtr;
 pub var custom_ssl_context_map = std.AutoArrayHashMap(SslCtxKey, SslContextCacheEntry).init(bun.default_allocator);
 pub var init_once = bun.once(initOnce);
-var pool_closes: std.ArrayListUnmanaged(u64) = .{};
+var pool_closes: bun.collections.ArrayListDefault(u64) = bun.collections.ArrayListDefault(u64).init();
 var pool_closes_lock: bun.Mutex = .{};
 var has_pool_closes = std.atomic.Value(bool).init(false);
-pub const ShutdownReclaimDropFn = *const fn(?*anyopaque) void;
 var shutdown_requested = std.atomic.Value(bool).init(false);
 var shutdown_done_mutex = std.Thread.Mutex{  };
 var shutdown_done_cond = std.Thread.Condition{  };
 var shutdown_done = false;
 var shutdown_reclaims_mutex = std.Thread.Mutex{  };
-var shutdown_reclaims: std.ArrayListUnmanaged(ShutdownReclaim) = .empty;
+var shutdown_reclaims: bun.collections.ArrayListDefault(ShutdownReclaim) = bun.collections.ArrayListDefault(ShutdownReclaim).init();
+
+pub fn requestBodySendBufferCapacity(estimated_size: usize) usize {
+        if ((estimated_size >= request_body_send_stack_buffer_size)) {
+            return 524288;
+        }
+        return request_body_send_stack_buffer_size;
+}
+
+pub fn isInitialized() bool {
+        return bun.http.http_thread.has_awoken.load(.acquire);
+}
 
 pub fn deferShutdownReclaim(ctx: ?*anyopaque, drop_fn: ShutdownReclaimDropFn) void {
         _ = shutdown_reclaims_mutex.lock();
         defer {
         _ = shutdown_reclaims_mutex.unlock();
         }
-        _ = bun.handleOom(shutdown_reclaims.append(bun.default_allocator, .{ .ctx = ctx, .drop_fn = drop_fn }));
+        _ = bun.handleOom(shutdown_reclaims.append(.{ .ctx = ctx, .drop_fn = drop_fn }));
 }
 
 pub fn shutdownForExit() void {
-        if ((!bun.http.http_thread.has_awoken.load(.acquire))) {
+        if ((!isInitialized())) {
             return;
         }
         _ = shutdown_requested.store(true, .release);
@@ -1089,7 +1139,7 @@ pub fn shutdownForExit() void {
                 if (shutdown_done_cond.timedWait((&shutdown_done_mutex), std.time.ns_per_s)) |_| {} else |__ce_4| { _ = &__ce_4;  }
             }
         }
-        var items: std.ArrayListUnmanaged(ShutdownReclaim) = .empty;
+        var items: bun.collections.ArrayListDefault(ShutdownReclaim) = bun.collections.ArrayListDefault(ShutdownReclaim).init();
         _ = &items;
         {
             _ = shutdown_reclaims_mutex.lock();
@@ -1097,11 +1147,11 @@ pub fn shutdownForExit() void {
             _ = shutdown_reclaims_mutex.unlock();
             }
             items = shutdown_reclaims;
-            shutdown_reclaims = .empty;
+            shutdown_reclaims = bun.collections.ArrayListDefault(ShutdownReclaim).init();
         }
-        for (items.items) |r| {
+        for (cp_iter_slice(items.items())) |r| {
             _ = &r;
             _ = r.drop_fn(r.ctx);
         }
-        _ = items.deinit(bun.default_allocator);
+        _ = items.deinitShallow();
 }

@@ -4,9 +4,13 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -14,9 +18,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -27,6 +35,8 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
 pub const _Stream = @import("./h2_client/Stream.zig");
 pub const _ClientSession = @import("./h2_client/ClientSession.zig");
 pub const _PendingConnect = @import("./h2_client/PendingConnect.zig");
+pub const _dispatch = @import("./h2_client/dispatch.zig");
+pub const _encode = @import("./h2_client/encode.zig");
 pub const headers_jsc = @import("../http_jsc/headers_jsc.zig");
 pub const local_initial_window_size: u31 = cp_shl(1, 24);
 pub const local_max_header_list_size: u32 = (256 * 1024);
@@ -38,4 +48,6 @@ pub var live_streams = std.atomic.Value(i32).init(0);
 pub const Stream = _Stream;
 pub const ClientSession = _ClientSession;
 pub const PendingConnect = _PendingConnect;
+pub const dispatch = _dispatch;
+pub const encode = _encode;
 pub const TestingAPIs = headers_jsc.H2TestingAPIs;

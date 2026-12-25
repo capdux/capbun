@@ -119,6 +119,15 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 
 pub const bun = @import("bun");
 const Encoding = @import("../http_types/Encoding.zig").Encoding;
+pub const UnfinishedStream = enum {
+    reject,
+    accept,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const Decompressor = union(enum) {
     zlib: *bun.zlib.ZlibReaderArrayList,
     brotli: *bun.brotli.BrotliReaderArrayList,
@@ -149,6 +158,15 @@ _ = that.deinit();
 
 pub fn deinit(self: *Decompressor) void {
             _ = self.release();
+    }
+
+pub fn isMidStream(self: Decompressor) bool {
+            return (switch (self) {
+.zlib => |r| ((r.state != .End) and (r.state != .Error)),
+.brotli => |r| ((r.state != .End) and (r.state != .Error)),
+.zstd => |r| ((r.state != .End) and (r.state != .Error)),
+.none => false,
+});
     }
 
 pub fn updateBuffers(self: *Decompressor, encoding: Encoding, buffer: []const u8, body_out_str: *bun.MutableString, is_done: bool) !bool {
@@ -198,8 +216,8 @@ if (((reader.state == .End) or (reader.state == .Error))) {
                 _ = body_out_str.list.expandToCapacity();
             }
             reader.list = body_out_str.list;
-            reader.zlib.next_out = (blk: {
-            break :blk @ptrCast((&body_out_str.list.items[@as(usize, @intCast(initial))]));
+            reader.zlib.next_out = (blk_u_0: {
+            break :blk_u_0 @ptrCast((&body_out_str.list.items[@as(usize, @intCast(initial))]));
 
 });
             reader.zlib.avail_out = @intCast(@min((body_out_str.list.capacity - initial), std.math.maxInt(u32)));
@@ -241,6 +259,21 @@ _ = try reader.readBounded(is_done, max_out);
 
 },
 }
+    }
+
+pub fn decompressChunk(self: *Decompressor, encoding: Encoding, buffer: []const u8, body_out_str: *bun.MutableString, max_output: usize, is_done: bool, unfinished: UnfinishedStream) !usize {
+            if ((!encoding.isCompressed())) {
+                return buffer.len;
+            }
+            const effective_done = (is_done and (unfinished == UnfinishedStream.reject));
+            const initialized = try self.updateBuffers(encoding, buffer, body_out_str, effective_done);
+            if ((!initialized)) {
+                return 0;
+            }
+            _ = try self.readBounded(effective_done, max_output);
+            const rem = self.unconsumedLen();
+            _ = self.clearInput();
+            return (buffer.len -| rem);
     }
 
 pub fn readAll(self: *Decompressor, is_done: bool) !void {

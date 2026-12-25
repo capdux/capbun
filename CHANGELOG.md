@@ -3406,6 +3406,9 @@
 ## [2026-12-26] Phase 2 Batch 88（10 个 Layer 2 修改文件 `M`，0.846x，**100% 闭合 `http/h3_client`（7/7）** + `http` 核心 4 项，`--strict-raii` 全绿，累计 **882 文件**！）
 - 增量同步 `src/http/h3_client/{ClientContext,ClientSession,PendingConnect,Stream,callbacks,encode}.{cp,zig}` 与 `src/http/{ProxyTunnel,SendFile,Signals,ThreadSafeStreamBuffer}.{cp,zig}`（2 `standalone` + 8 `decouple`，RS 2,318 → CP 1,961）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 89（10 个 Layer 2 `http` 核心修改文件 `M`，0.881x，`--strict-raii` 全绿，累计 **892 文件**！）
+- 增量同步 `src/http/{AsyncHTTP,Decompressor,H2Client,H3Client,HTTPContext,HTTPRequestBody,HTTPThread,HeaderValueIterator,Headers,InternalState}.{cp,zig}`（1 `standalone` + 9 `decouple`，RS 4,285 → CP 3,775）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

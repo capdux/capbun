@@ -1,4 +1,4 @@
-// src/http/HTTPContext.cp
+// Source: bun-v1.5.0 src/http/HTTPContext.rs | Eco: decouple
 // HTTP Context and Keep-Alive Socket Pooling in CP language
 
 import bun from "bun";
@@ -23,6 +23,10 @@ pub enum PeerVerification: u2 {
 
     pub fn allows(pooled: PeerVerification): bool {
         return @intFromEnum(_) <= @intFromEnum(pooled);
+    }
+
+    pub fn admits(pooled: PeerVerification): bool {
+        return _.allows(pooled);
     }
 
     pub fn max(other: PeerVerification): PeerVerification {
@@ -255,7 +259,7 @@ pub struct _Handler<const ssl: bool> {
         }
         pooled.proxy_tunnel = null;
         if (pooled.target_hostname.len > 0) {
-            bun.default_allocator.free(pooled.target_hostname);
+            unsafe { bun.default_allocator.free(pooled.target_hostname); }
             pooled.target_hostname = "";
         }
         if (s := pooled.h2_session) s.deref();
@@ -267,11 +271,11 @@ pub struct _Handler<const ssl: bool> {
         if (*s := pooled.ssl_config) s.deinit();
         pooled.ssl_config = null;
         if (pooled.unix_path.len > 0) {
-            bun.default_allocator.free(pooled.unix_path);
+            unsafe { bun.default_allocator.free(pooled.unix_path); }
             pooled.unix_path = "";
         }
         if (pooled.target_hostname.len > 0) {
-            bun.default_allocator.free(pooled.target_hostname);
+            unsafe { bun.default_allocator.free(pooled.target_hostname); }
             pooled.target_hostname = "";
         }
         bun.assert(pooled.owner.pending_unix_sockets.put(pooled));
@@ -443,6 +447,11 @@ export class HTTPContext<const ssl: bool> {
         socket.close(.fast_shutdown);
     }
 
+    pub static fn terminateSocketAfterFin(socket: HTTPSocket) {
+        markSocketAsDead(socket);
+        socket.close(.fast_shutdown);
+    }
+
     pub static fn closeSocket(socket: HTTPSocket) {
         markSocketAsDead(socket);
         socket.close(.normal);
@@ -609,7 +618,7 @@ export class HTTPContext<const ssl: bool> {
                 let tunnel: (*ProxyTunnel)? = if (socket.proxy_tunnel != null) socket.proxy_tunnel.?.leak() else null;
                 socket.proxy_tunnel = null;
                 if (socket.target_hostname.len > 0) {
-                    bun.default_allocator.free(socket.target_hostname);
+                    unsafe { bun.default_allocator.free(socket.target_hostname); }
                     socket.target_hostname = "";
                 }
                 const h2_session = socket.h2_session;
@@ -661,11 +670,11 @@ export class HTTPContext<const ssl: bool> {
                 if (*s := socket.ssl_config) s.deinit();
                 socket.ssl_config = null;
                 if (socket.unix_path.len > 0) {
-                    bun.default_allocator.free(socket.unix_path);
+                    unsafe { bun.default_allocator.free(socket.unix_path); }
                     socket.unix_path = "";
                 }
                 if (socket.target_hostname.len > 0) {
-                    bun.default_allocator.free(socket.target_hostname);
+                    unsafe { bun.default_allocator.free(socket.target_hostname); }
                     socket.target_hostname = "";
                 }
                 if (ctx := http_socket.ext(AnyPtrPtr)) {
@@ -679,11 +688,11 @@ export class HTTPContext<const ssl: bool> {
             if (*s := socket.ssl_config) s.deinit();
             socket.ssl_config = null;
             if (socket.unix_path.len > 0) {
-                bun.default_allocator.free(socket.unix_path);
+                unsafe { bun.default_allocator.free(socket.unix_path); }
                 socket.unix_path = "";
             }
             if (socket.target_hostname.len > 0) {
-                bun.default_allocator.free(socket.target_hostname);
+                unsafe { bun.default_allocator.free(socket.target_hostname); }
                 socket.target_hostname = "";
             }
             const socket_verification = socket.verification;
@@ -816,7 +825,7 @@ export class HTTPContext<const ssl: bool> {
         if (ssl) {
             if (client.canOfferH2()) {
                 const pc = bun.http.H2.PendingConnect.new(.{
-                    .hostname = bun.handleOom(bun.default_allocator.dupe(u8, hostname)),
+                    .hostname = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, hostname) }),
                     .port = port,
                     .ssl_config = bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props),
                     .verification = client.socketVerification(),
@@ -879,7 +888,7 @@ export class HTTPContext<const ssl: bool> {
                 }
                 pooled.proxy_tunnel = null;
                 if (pooled.target_hostname.len > 0) {
-                    bun.default_allocator.free(pooled.target_hostname);
+                    unsafe { bun.default_allocator.free(pooled.target_hostname); }
                     pooled.target_hostname = "";
                 }
                 if (session := pooled.h2_session) {
@@ -896,11 +905,11 @@ export class HTTPContext<const ssl: bool> {
                 if (*s := pooled.ssl_config) s.deinit();
                 pooled.ssl_config = null;
                 if (pooled.unix_path.len > 0) {
-                    bun.default_allocator.free(pooled.unix_path);
+                    unsafe { bun.default_allocator.free(pooled.unix_path); }
                     pooled.unix_path = "";
                 }
                 if (pooled.target_hostname.len > 0) {
-                    bun.default_allocator.free(pooled.target_hostname);
+                    unsafe { bun.default_allocator.free(pooled.target_hostname); }
                     pooled.target_hostname = "";
                 }
                 pooled.http_socket.close(.failure);
@@ -925,7 +934,7 @@ export class HTTPContext<const ssl: bool> {
                 _.secure = null;
             }
         }
-        bun.default_allocator.destroy(_);
+        unsafe { bun.default_allocator.destroy(_); }
     }
 
     pub fn init(*_) {
@@ -1071,11 +1080,11 @@ export class HTTPContext<const ssl: bool> {
                         if (*s := evicted.ssl_config) s.deinit();
                         evicted.ssl_config = null;
                         if (evicted.unix_path.len > 0) {
-                            bun.default_allocator.free(evicted.unix_path);
+                            unsafe { bun.default_allocator.free(evicted.unix_path); }
                             evicted.unix_path = "";
                         }
                         if (evicted.target_hostname.len > 0) {
-                            bun.default_allocator.free(evicted.target_hostname);
+                            unsafe { bun.default_allocator.free(evicted.target_hostname); }
                             evicted.target_hostname = "";
                         }
                         if (ctx := evicted.http_socket.ext(AnyPtrPtr)) {
@@ -1093,9 +1102,9 @@ export class HTTPContext<const ssl: bool> {
 
                     _.park_seq +%= 1;
                     pending.http_socket = socket;
-                    pending.unix_path = bun.handleOom(bun.default_allocator.dupe(u8, unix_path));
+                    pending.unix_path = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, unix_path) });
                     pending.target_hostname = if (ssl && hostname.len > 0)
-                        bun.handleOom(bun.default_allocator.dupe(u8, hostname))
+                        bun.handleOom(unsafe { bun.default_allocator.dupe(u8, hostname) })
                     else
                         "";
                     pending.target_port = if (ssl) port else 0;
@@ -1172,7 +1181,7 @@ export class HTTPContext<const ssl: bool> {
                 pending.proxy_tunnel = if (tunnel != null) ProxyTunnel.RefPtr.takeRef(tunnel.?) else null;
                 pending.proxy_auth_hash = proxy_auth_hash;
                 pending.target_hostname = if (tunnel != null && target_hostname.len > 0)
-                    bun.handleOom(bun.default_allocator.dupe(u8, target_hostname))
+                    bun.handleOom(unsafe { bun.default_allocator.dupe(u8, target_hostname) })
                 else
                     "";
                 pending.target_port = target_port;
@@ -1196,8 +1205,8 @@ export class HTTPContext<const ssl: bool> {
     park_seq: u64 = 0,
     group: SocketGroup = .{},
     secure: (*bun.BoringSSL.c.SSL_CTX)? = null,
-    active_h2_sessions: std.ArrayListUnmanaged(*bun.http.H2.ClientSession) = .{},
-    pending_h2_connects: std.ArrayListUnmanaged(*bun.http.H2.PendingConnect) = .{},
+    active_h2_sessions: bun.collections.ArrayListDefault(*bun.http.H2.ClientSession).Unmanaged = .{},
+    pending_h2_connects: bun.collections.ArrayListDefault(*bun.http.H2.PendingConnect).Unmanaged = .{},
     /// Client-side TLS session cache; populated only when `ssl`.
     session_cache: bun.http.session_cache.SessionCache = .{},
 }

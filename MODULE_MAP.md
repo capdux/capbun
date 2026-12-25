@@ -2200,3 +2200,13 @@
 | `src/http/SendFile.cp` | `src/http/SendFile.rs` | 1.5.0-B88 | 修改 | 1.026x | decouple (去Bun桥接后可进生态) |
 | `src/http/Signals.cp` | `src/http/Signals.rs` | 1.5.0-B88 | 修改 | 0.833x | decouple (去Bun桥接后可进生态) |
 | `src/http/ThreadSafeStreamBuffer.cp` | `src/http/ThreadSafeStreamBuffer.rs` | 1.5.0-B88 | 修改 | 3.577x | standalone (零JSC) |
+| `src/http/AsyncHTTP.cp` | `src/http/AsyncHTTP.rs` | 1.5.0-B89 | 修改 | 0.745x | decouple (去Bun桥接后可进生态) |
+| `src/http/Decompressor.cp` | `src/http/Decompressor.rs` | 1.5.0-B89 | 修改 | 0.963x | decouple (去Bun桥接后可进生态) |
+| `src/http/H2Client.cp` | `src/http/H2Client.rs` | 1.5.0-B89 | 修改 | 0.391x | decouple (去Bun桥接后可进生态) |
+| `src/http/H3Client.cp` | `src/http/H3Client.rs` | 1.5.0-B89 | 修改 | 0.411x | decouple (去Bun桥接后可进生态) |
+| `src/http/HTTPContext.cp` | `src/http/HTTPContext.rs` | 1.5.0-B89 | 修改 | 0.776x | decouple (去Bun桥接后可进生态) |
+| `src/http/HTTPRequestBody.cp` | `src/http/HTTPRequestBody.rs` | 1.5.0-B89 | 修改 | 1.093x | decouple (去Bun桥接后可进生态) |
+| `src/http/HTTPThread.cp` | `src/http/HTTPThread.rs` | 1.5.0-B89 | 修改 | 0.895x | decouple (去Bun桥接后可进生态) |
+| `src/http/HeaderValueIterator.cp` | `src/http/HeaderValueIterator.rs` | 1.5.0-B89 | 修改 | 1.442x | standalone (零JSC) |
+| `src/http/Headers.cp` | `src/http/Headers.rs` | 1.5.0-B89 | 修改 | 10.409x | decouple (去Bun桥接后可进生态) |
+| `src/http/InternalState.cp` | `src/http/InternalState.rs` | 1.5.0-B89 | 修改 | 0.904x | decouple (去Bun桥接后可进生态) |

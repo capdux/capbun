@@ -1,3 +1,6 @@
+// Source: bun-v1.5.0 src/http/Decompressor.rs | Eco: decouple
+// Streaming HTTP response body decompressor (zlib / brotli / zstd)
+
 import bun from "bun";
 import { Encoding } from "../http_types/Encoding.cp";
 
@@ -8,13 +11,19 @@ pub fn hasZlibHeader(buffer: string): bool {
     return (cmf & 0x0f) == 8 && (cmf >> 4) <= 7 && (((@as(u16, cmf) << 8) | flg) % 31) == 0;
 }
 
+/// What to do with a compressed stream that still waits for input at the end of the body.
+export enum UnfinishedStream {
+    reject,
+    accept,
+}
+
 export enum Decompressor {
     zlib: *bun.zlib.ZlibReaderArrayList,
     brotli: *bun.brotli.BrotliReaderArrayList,
     zstd: *bun.zstd.ZstdReaderArrayList,
     none,
 
-    pub fn release(*_) {
+    fn release(*_) {
         switch (_.*) {
             .brotli(that) => { that.deinit(); _.* = .none; },
             .zlib(that) => { that.deinit(); _.* = .none; },
@@ -23,9 +32,19 @@ export enum Decompressor {
         }
     }
 
-    pub fn deinit(*_) { _.release(); }
+    fn deinit(*_) { _.release(); }
 
-    pub fn updateBuffers(*_, encoding: Encoding, buffer: string, body_out_str: *bun.MutableString, is_done: bool): !bool {
+    /// Inside a stream: another `decompressChunk` may produce output with no new input.
+    fn isMidStream(): bool {
+        return switch (_) {
+            .zlib(r) => r.state != .End && r.state != .Error,
+            .brotli(r) => r.state != .End && r.state != .Error,
+            .zstd(r) => r.state != .End && r.state != .Error,
+            .none => false,
+        };
+    }
+
+    fn updateBuffers(*_, encoding: Encoding, buffer: string, body_out_str: *bun.MutableString, is_done: bool): !bool {
         if (!encoding.isCompressed()) return true;
         if (_.* == .none) {
             switch (encoding) {
@@ -78,7 +97,7 @@ export enum Decompressor {
         return true;
     }
 
-    pub fn readBounded(*_, is_done: bool, max_out: usize): !void {
+    fn readBounded(*_, is_done: bool, max_out: usize): !void {
         switch (_.*) {
             .zlib(zlib) => { if (zlib.state != .End && zlib.state != .Error) zlib.readBounded(is_done, max_out)?; },
             .brotli(brotli) => brotli.readBounded(is_done, max_out)?,
@@ -87,9 +106,29 @@ export enum Decompressor {
         }
     }
 
-    pub fn readAll(*_, is_done: bool): !void { _.readBounded(is_done, std.math.maxInt(usize))?; }
+    /// Feed one body chunk through the decoder, returning input bytes consumed.
+    fn decompressChunk(
+        *_,
+        encoding: Encoding,
+        buffer: string,
+        body_out_str: *bun.MutableString,
+        max_output: usize,
+        is_done: bool,
+        unfinished: UnfinishedStream,
+    ): !usize {
+        if (!encoding.isCompressed()) return buffer.len;
+        const effective_done = is_done && unfinished == UnfinishedStream.reject;
+        const initialized = _.updateBuffers(encoding, buffer, body_out_str, effective_done)?;
+        if (!initialized) return 0;
+        _.readBounded(effective_done, max_output)?;
+        const rem = _.unconsumedLen();
+        _.clearInput();
+        return buffer.len -| rem;
+    }
 
-    pub fn hasPendingOutput(): bool {
+    fn readAll(*_, is_done: bool): !void { _.readBounded(is_done, std.math.maxInt(usize))?; }
+
+    fn hasPendingOutput(): bool {
         return switch (_) {
             .zlib(r) => r.state != .End && r.state != .Error && (r.has_pending_output || r.zlib.avail_in > 0),
             .brotli(r) => r.state != .End && r.state != .Error && (r.has_pending_output || r.total_in < r.input.len),
@@ -98,7 +137,7 @@ export enum Decompressor {
         };
     }
 
-    pub fn unconsumedLen(): usize {
+    fn unconsumedLen(): usize {
         return switch (_) {
             .zlib(r) => r.zlib.avail_in,
             .brotli(r) => r.input.len -| r.total_in,
@@ -107,7 +146,7 @@ export enum Decompressor {
         };
     }
 
-    pub fn clearInput(*_) {
+    fn clearInput(*_) {
         switch (_.*) {
             .zlib(r) => r.zlib.avail_in = 0,
             .brotli(r) => { r.input = ""; r.total_in = 0; },

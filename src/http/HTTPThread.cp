@@ -1,4 +1,4 @@
-// src/http/HTTPThread.cp
+// Source: bun-v1.5.0 src/http/HTTPThread.rs | Eco: decouple
 // HTTP Client thread loop and connection coordination in CP language
 
 import bun from "bun";
@@ -19,12 +19,16 @@ import { HTTPContext } from "./HTTPContext.cp";
 import { InitError } from "./InitError.cp";
 import { ProxyTunnel } from "./ProxyTunnel.cp";
 
-struct DeinitWithAllocGuard<T> {
+struct DeinitShallowGuard<T> {
     ptr: *T,
-    alloc: std.mem.Allocator,
     ~init() {
-        _.ptr.deinit(_.alloc);
+        _.ptr.deinitShallow();
     }
+}
+
+pub fn requestBodySendBufferCapacity(estimated_size: usize): usize {
+    if (estimated_size >= request_body_send_stack_buffer_size) return 524288;
+    return request_body_send_stack_buffer_size;
 }
 
 struct MutexUnlockGuard<T> {
@@ -86,7 +90,7 @@ export @value struct LibdeflateState {
 
     fn compressorMut(*_): *bun.libdeflate.Compressor {
         if (_.compressor == null) {
-            _.compressor = bun.libdeflate.Compressor.alloc(6) ?? bun.outOfMemory();
+            _.compressor = unsafe { bun.libdeflate.Compressor.alloc(6) ?? bun.outOfMemory() };
         }
         return _.compressor.?;
     }
@@ -159,7 +163,7 @@ export struct InitOpts {
 pub type SslCtxKey = *!;
 pub let custom_ssl_context_map = std.AutoArrayHashMap(SslCtxKey, SslContextCacheEntry).init(bun.default_allocator);
 pub let init_once = bun.once(initOnce);
-let pool_closes: std.ArrayListUnmanaged(u64) = {};
+let pool_closes: bun.collections.ArrayListDefault(u64) = bun.collections.ArrayListDefault(u64).init();
 let pool_closes_lock: bun.Mutex = {};
 let has_pool_closes = std.atomic.Value(bool).init(false);
 
@@ -169,14 +173,14 @@ export @root @value struct HTTPThread {
     https_context: HTTPContextTLS,
 
     queued_tasks: TaskQueue = {},
-    deferred_tasks: std.ArrayListUnmanaged(*AsyncHTTP) = {},
+    deferred_tasks: bun.collections.ArrayListDefault(*AsyncHTTP) = bun.collections.ArrayListDefault(*AsyncHTTP).init(),
     has_pending_queued_abort: bool = false,
 
-    queued_shutdowns: std.ArrayListUnmanaged(ShutdownMessage) = {},
-    queued_writes: std.ArrayListUnmanaged(WriteMessage) = {},
-    queued_response_body_drains: std.ArrayListUnmanaged(DrainMessage) = {},
-    queued_receive_resumes: std.ArrayListUnmanaged(DrainMessage) = {},
-    queued_cert_verified: std.ArrayListUnmanaged(DrainMessage) = {},
+    queued_shutdowns: bun.collections.ArrayListDefault(ShutdownMessage) = bun.collections.ArrayListDefault(ShutdownMessage).init(),
+    queued_writes: bun.collections.ArrayListDefault(WriteMessage) = bun.collections.ArrayListDefault(WriteMessage).init(),
+    queued_response_body_drains: bun.collections.ArrayListDefault(DrainMessage) = bun.collections.ArrayListDefault(DrainMessage).init(),
+    queued_receive_resumes: bun.collections.ArrayListDefault(DrainMessage) = bun.collections.ArrayListDefault(DrainMessage).init(),
+    queued_cert_verified: bun.collections.ArrayListDefault(DrainMessage) = bun.collections.ArrayListDefault(DrainMessage).init(),
 
     queued_shutdowns_lock: bun.Mutex = {},
     queued_writes_lock: bun.Mutex = {},
@@ -184,19 +188,27 @@ export @root @value struct HTTPThread {
     queued_receive_resumes_lock: bun.Mutex = {},
     queued_cert_verified_lock: bun.Mutex = {},
 
-    queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = {},
-    queued_ssl_context_frees: std.ArrayListUnmanaged(*HTTPContextTLS) = {},
+    queued_threadlocal_proxy_derefs: bun.collections.ArrayListDefault(*ProxyTunnel) = bun.collections.ArrayListDefault(*ProxyTunnel).init(),
+    queued_ssl_context_frees: bun.collections.ArrayListDefault(*HTTPContextTLS) = bun.collections.ArrayListDefault(*HTTPContextTLS).init(),
 
     has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     timer: std.time.Timer,
     lazy_libdeflater: *LibdeflateState? = null,
     lazy_request_body_buffer: *HeapRequestBodyBuffer? = null,
-    in_flight: std.ArrayListUnmanaged(*bun.http.ThreadlocalAsyncHTTP) = {},
+    in_flight: bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP) = bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP).init(),
+
+    fn timerRead(*_): u64 {
+        return _.timer.read();
+    }
+
+    fn hasUnstartedTasks(): bool {
+        return !_.queued_tasks.isEmpty() || _.deferred_tasks.items().len > 0;
+    }
 
     fn deflater(*_): *LibdeflateState {
         if (_.lazy_libdeflater == null) {
             _.lazy_libdeflater = LibdeflateState.new({
-                decompressor: bun.libdeflate.Decompressor.alloc() ?? bun.outOfMemory(),
+                decompressor: unsafe { bun.libdeflate.Decompressor.alloc() ?? bun.outOfMemory() },
             });
         }
         return _.lazy_libdeflater.?;
@@ -315,13 +327,13 @@ export @root @value struct HTTPThread {
                         return HTTPThread.dial(is_ssl, entry.ctx, client);
                     }
 
-                    let custom_context = bun.default_allocator.create(HTTPContextTLS)?;
+                    let custom_context = unsafe { bun.default_allocator.create(HTTPContextTLS)? };
                     custom_context.* = .{
                         .ref_count = .init(),
                         .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty,
                     };
                     custom_context.initWithClientConfig(client) catch (e) {
-                        bun.default_allocator.destroy(custom_context);
+                        unsafe { bun.default_allocator.destroy(custom_context); }
                         if (e == error.InvalidCRL) return error.InvalidCRL;
                         return error.FailedToOpenSocket;
                     };
@@ -406,11 +418,11 @@ export @root @value struct HTTPThread {
         while (true) {
             _.queued_shutdowns_lock.lock();
             let queued_shutdowns = _.queued_shutdowns;
-            _.queued_shutdowns = {};
+            _.queued_shutdowns = bun.collections.ArrayListDefault(ShutdownMessage).init();
             _.queued_shutdowns_lock.unlock();
-            const _qs_guard = DeinitWithAllocGuard<@TypeOf(queued_shutdowns)>{ ptr: &queued_shutdowns, alloc: bun.default_allocator };
+            const _qs_guard = DeinitShallowGuard<@TypeOf(queued_shutdowns)>{ ptr: &queued_shutdowns };
 
-            for (http of queued_shutdowns.items) {
+            for (http of queued_shutdowns.items()) {
                 if (socket_ptr := bun.http.socket_async_http_abort_tracker.fetchSwapRemove(http.async_http_id)) {
                     switch (socket_ptr.value) {
                         .SocketTLS(socket) => {
@@ -446,7 +458,7 @@ export @root @value struct HTTPThread {
                     _.has_pending_queued_abort = true;
                 }
             }
-            if (queued_shutdowns.items.len == 0) {
+            if (queued_shutdowns.items().len == 0) {
                 break;
             }
         }
@@ -456,11 +468,11 @@ export @root @value struct HTTPThread {
         while (true) {
             _.queued_writes_lock.lock();
             let queued_writes = _.queued_writes;
-            _.queued_writes = {};
+            _.queued_writes = bun.collections.ArrayListDefault(WriteMessage).init();
             _.queued_writes_lock.unlock();
-            const _qw_guard = DeinitWithAllocGuard<@TypeOf(queued_writes)>{ ptr: &queued_writes, alloc: bun.default_allocator };
+            const _qw_guard = DeinitShallowGuard<@TypeOf(queued_writes)>{ ptr: &queued_writes };
 
-            for (write of queued_writes.items) {
+            for (write of queued_writes.items()) {
                 const ended = write.message_type == .end;
                 if (socket_ptr := bun.http.socket_async_http_abort_tracker.get(write.async_http_id)) {
                     switch (socket_ptr) {
@@ -497,7 +509,7 @@ export @root @value struct HTTPThread {
                     bun.http.H3.ClientContext.streamBodyByHttpId(write.async_http_id, ended);
                 }
             }
-            if (queued_writes.items.len == 0) {
+            if (queued_writes.items().len == 0) {
                 break;
             }
         }
@@ -507,11 +519,11 @@ export @root @value struct HTTPThread {
         while (true) {
             _.queued_response_body_drains_lock.lock();
             let queued_response_body_drains = _.queued_response_body_drains;
-            _.queued_response_body_drains = {};
+            _.queued_response_body_drains = bun.collections.ArrayListDefault(DrainMessage).init();
             _.queued_response_body_drains_lock.unlock();
-            const _qrbd_guard = DeinitWithAllocGuard<@TypeOf(queued_response_body_drains)>{ ptr: &queued_response_body_drains, alloc: bun.default_allocator };
+            const _qrbd_guard = DeinitShallowGuard<@TypeOf(queued_response_body_drains)>{ ptr: &queued_response_body_drains };
 
-            for (drain of queued_response_body_drains.items) {
+            for (drain of queued_response_body_drains.items()) {
                 if (socket_ptr := bun.http.socket_async_http_abort_tracker.get(drain.async_http_id)) {
                     switch (socket_ptr) {
                         .SocketTLS(socket) => {
@@ -536,7 +548,7 @@ export @root @value struct HTTPThread {
                         },
                     }
                 } else {
-                    for (tl of _.in_flight.items) {
+                    for (tl of _.in_flight.items()) {
                         if (tl.async_http.async_http_id == drain.async_http_id) {
                             tl.async_http.client.drainResponseBody(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
                             break;
@@ -544,7 +556,7 @@ export @root @value struct HTTPThread {
                     }
                 }
             }
-            if (queued_response_body_drains.items.len == 0) {
+            if (queued_response_body_drains.items().len == 0) {
                 break;
             }
         }
@@ -554,11 +566,11 @@ export @root @value struct HTTPThread {
         while (true) {
             _.queued_receive_resumes_lock.lock();
             let queued_receive_resumes = _.queued_receive_resumes;
-            _.queued_receive_resumes = {};
+            _.queued_receive_resumes = bun.collections.ArrayListDefault(DrainMessage).init();
             _.queued_receive_resumes_lock.unlock();
-            const _qrr_guard = DeinitWithAllocGuard<@TypeOf(queued_receive_resumes)>{ ptr: &queued_receive_resumes, alloc: bun.default_allocator };
+            const _qrr_guard = DeinitShallowGuard<@TypeOf(queued_receive_resumes)>{ ptr: &queued_receive_resumes };
 
-            for (resume_msg of queued_receive_resumes.items) {
+            for (resume_msg of queued_receive_resumes.items()) {
                 if (socket_ptr := bun.http.socket_async_http_abort_tracker.get(resume_msg.async_http_id)) {
                     switch (socket_ptr) {
                         .SocketTLS(socket) => {
@@ -577,7 +589,7 @@ export @root @value struct HTTPThread {
                         },
                     }
                 } else {
-                    for (tl of _.in_flight.items) {
+                    for (tl of _.in_flight.items()) {
                         if (tl.async_http.async_http_id == resume_msg.async_http_id) {
                             tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
                             break;
@@ -585,7 +597,7 @@ export @root @value struct HTTPThread {
                     }
                 }
             }
-            if (queued_receive_resumes.items.len == 0) {
+            if (queued_receive_resumes.items().len == 0) {
                 break;
             }
         }
@@ -595,11 +607,11 @@ export @root @value struct HTTPThread {
         while (true) {
             _.queued_cert_verified_lock.lock();
             let queued_cert_verified = _.queued_cert_verified;
-            _.queued_cert_verified = {};
+            _.queued_cert_verified = bun.collections.ArrayListDefault(DrainMessage).init();
             _.queued_cert_verified_lock.unlock();
-            const _qcv_guard = DeinitWithAllocGuard<@TypeOf(queued_cert_verified)>{ ptr: &queued_cert_verified, alloc: bun.default_allocator };
+            const _qcv_guard = DeinitShallowGuard<@TypeOf(queued_cert_verified)>{ ptr: &queued_cert_verified };
 
-            for (msg of queued_cert_verified.items) {
+            for (msg of queued_cert_verified.items()) {
                 if (socket_ptr := bun.http.socket_async_http_abort_tracker.get(msg.async_http_id)) {
                     switch (socket_ptr) {
                         .SocketTLS(socket) => {
@@ -617,7 +629,7 @@ export @root @value struct HTTPThread {
                     }
                 }
             }
-            if (queued_cert_verified.items.len == 0) {
+            if (queued_cert_verified.items().len == 0) {
                 break;
             }
         }
@@ -627,10 +639,10 @@ export @root @value struct HTTPThread {
         while (has_pool_closes.load(.monotonic) && has_pool_closes.swap(false, .acquire)) {
             pool_closes_lock.lock();
             let queued = pool_closes;
-            pool_closes = {};
+            pool_closes = bun.collections.ArrayListDefault(u64).init();
             pool_closes_lock.unlock();
-            const _pc_guard = DeinitWithAllocGuard<@TypeOf(queued)>{ ptr: &queued, alloc: bun.default_allocator };
-            for (pool_id of queued.items) {
+            const _pc_guard = DeinitShallowGuard<@TypeOf(queued)>{ ptr: &queued };
+            for (pool_id of queued.items()) {
                 _.http_context.closeIdleSockets(pool_id);
                 _.https_context.closeIdleSockets(pool_id);
                 for (entry of custom_ssl_context_map.values()) {
@@ -650,10 +662,10 @@ export @root @value struct HTTPThread {
         _.drainQueuedCertVerified();
         bun.http.H3.PendingConnect.drainResolved();
 
-        for (http of _.queued_threadlocal_proxy_derefs.items) {
+        for (http of _.queued_threadlocal_proxy_derefs.items()) {
             http.deref();
         }
-        _.queued_threadlocal_proxy_derefs.clearRetainingCapacity();
+        _.queued_threadlocal_proxy_derefs.clearRetainingCapacityShallow();
 
         let active = bun.http.AsyncHTTP.active_requests_count.load(.monotonic);
         const max = bun.http.AsyncHTTP.max_simultaneous_requests.load(.monotonic);
@@ -663,21 +675,21 @@ export @root @value struct HTTPThread {
         _.has_pending_queued_abort = false;
         {
             let pending = _.deferred_tasks;
-            _.deferred_tasks = {};
-            const _pending_guard = DeinitWithAllocGuard<@TypeOf(pending)>{ ptr: &pending, alloc: bun.default_allocator };
-            for (http of pending.items) {
+            _.deferred_tasks = bun.collections.ArrayListDefault(*AsyncHTTP).init();
+            const _pending_guard = DeinitShallowGuard<@TypeOf(pending)>{ ptr: &pending };
+            for (http of pending.items()) {
                 if (http.client.signals.get(.aborted) || active < max) {
                     _.startQueuedTask(http);
                     active = bun.http.AsyncHTTP.active_requests_count.load(.monotonic);
                 } else {
-                    bun.handleOom(_.deferred_tasks.append(bun.default_allocator, http));
+                    bun.handleOom(_.deferred_tasks.append(http));
                 }
             }
         }
 
         while (http := _.queued_tasks.pop()) {
             if (!http.client.signals.get(.aborted) && active >= max) {
-                bun.handleOom(_.deferred_tasks.append(bun.default_allocator, http));
+                bun.handleOom(_.deferred_tasks.append(http));
                 continue;
             }
             _.startQueuedTask(http);
@@ -689,7 +701,7 @@ export @root @value struct HTTPThread {
         let cloned = bun.http.ThreadlocalAsyncHTTP.new({
             async_http: http.*,
         });
-        bun.handleOom(_.in_flight.append(bun.default_allocator, cloned));
+        bun.handleOom(_.in_flight.append(cloned));
         cloned.async_http.real = http;
         cloned.async_http.next = null;
         cloned.async_http.task.node.next = null;
@@ -697,15 +709,15 @@ export @root @value struct HTTPThread {
     }
 
     fn deallocInFlightForExit(*_) {
-        for (tl of _.in_flight.items) {
+        for (tl of _.in_flight.items()) {
             let client = &tl.async_http.client;
             const release = client.result_callback;
             if (client.redirect.len > 0) {
-                bun.http.default_allocator.free(client.redirect);
+                unsafe { bun.http.default_allocator.free(client.redirect); }
                 client.redirect = "";
             }
             if (client.prev_redirect.len > 0) {
-                bun.http.default_allocator.free(client.prev_redirect);
+                unsafe { bun.http.default_allocator.free(client.prev_redirect); }
                 client.prev_redirect = "";
             }
             if (tunnel := client.proxy_tunnel) {
@@ -723,10 +735,10 @@ export @root @value struct HTTPThread {
             }
             tl.deinit();
         }
-        _.in_flight.deinit(bun.default_allocator);
-        _.in_flight = .{};
+        _.in_flight.deinitShallow();
+        _.in_flight = bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP).init();
         _.drainQueuedSslContextFrees();
-        _.queued_ssl_context_frees.deinit(bun.default_allocator);
+        _.queued_ssl_context_frees.deinitShallow();
     }
 
     fn processEvents(*_): noreturn {
@@ -764,7 +776,7 @@ export @root @value struct HTTPThread {
         {
             _.queued_response_body_drains_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_response_body_drains_lock } };
-            bun.handleOom(_.queued_response_body_drains.append(bun.default_allocator, {
+            bun.handleOom(_.queued_response_body_drains.append({
                 async_http_id: async_http_id,
             }));
         }
@@ -777,11 +789,11 @@ export @root @value struct HTTPThread {
         {
             _.queued_receive_resumes_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_receive_resumes_lock } };
-            const items = _.queued_receive_resumes.items;
+            const items = _.queued_receive_resumes.items();
             if (items.len > 0 && items[items.len - 1].async_http_id == async_http_id) {
                 return;
             }
-            bun.handleOom(_.queued_receive_resumes.append(bun.default_allocator, {
+            bun.handleOom(_.queued_receive_resumes.append({
                 async_http_id: async_http_id,
             }));
         }
@@ -794,7 +806,7 @@ export @root @value struct HTTPThread {
         {
             _.queued_shutdowns_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_shutdowns_lock } };
-            bun.handleOom(_.queued_shutdowns.append(bun.default_allocator, {
+            bun.handleOom(_.queued_shutdowns.append({
                 async_http_id: http.async_http_id,
             }));
         }
@@ -807,7 +819,7 @@ export @root @value struct HTTPThread {
         {
             _.queued_cert_verified_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_cert_verified_lock } };
-            bun.handleOom(_.queued_cert_verified.append(bun.default_allocator, {
+            bun.handleOom(_.queued_cert_verified.append({
                 async_http_id: http.async_http_id,
             }));
         }
@@ -820,7 +832,7 @@ export @root @value struct HTTPThread {
         {
             _.queued_writes_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_writes_lock } };
-            bun.handleOom(_.queued_writes.append(bun.default_allocator, {
+            bun.handleOom(_.queued_writes.append({
                 async_http_id: http.async_http_id,
                 message_type: messageType,
             }));
@@ -831,28 +843,28 @@ export @root @value struct HTTPThread {
     }
 
     fn scheduleProxyDeref(*_, proxy: *ProxyTunnel) {
-        bun.handleOom(_.queued_threadlocal_proxy_derefs.append(bun.default_allocator, proxy));
+        bun.handleOom(_.queued_threadlocal_proxy_derefs.append(proxy));
         if (_.has_awoken.load(.monotonic)) {
             _.loop.loop.wakeup();
         }
     }
 
     pub fn scheduleSslContextFree(*_, ctx: *HTTPContextTLS) {
-        bun.handleOom(_.queued_ssl_context_frees.append(bun.default_allocator, ctx));
+        bun.handleOom(_.queued_ssl_context_frees.append(ctx));
     }
 
     fn drainQueuedSslContextFrees(*_) {
-        for (ctx of _.queued_ssl_context_frees.items) {
+        for (ctx of _.queued_ssl_context_frees.items()) {
             ctx.deinit();
         }
-        _.queued_ssl_context_frees.clearRetainingCapacity();
+        _.queued_ssl_context_frees.clearRetainingCapacityShallow();
     }
 
     pub static fn schedulePoolClose(pool_id: u64) {
         {
             pool_closes_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &pool_closes_lock } };
-            bun.handleOom(pool_closes.append(bun.default_allocator, pool_id));
+            bun.handleOom(pool_closes.append(pool_id));
         }
         has_pool_closes.store(true, .release);
         bun.http.http_thread.wakeup();
@@ -891,16 +903,20 @@ let shutdown_done_mutex = std.Thread.Mutex{};
 let shutdown_done_cond = std.Thread.Condition{};
 let shutdown_done = false;
 let shutdown_reclaims_mutex = std.Thread.Mutex{};
-let shutdown_reclaims: std.ArrayListUnmanaged(ShutdownReclaim) = .empty;
+let shutdown_reclaims: bun.collections.ArrayListDefault(ShutdownReclaim) = bun.collections.ArrayListDefault(ShutdownReclaim).init();
+
+pub fn isInitialized(): bool {
+    return bun.http.http_thread.has_awoken.load(.acquire);
+}
 
 pub fn deferShutdownReclaim(ctx: *!?, drop_fn: ShutdownReclaimDropFn) {
     shutdown_reclaims_mutex.lock();
     defer shutdown_reclaims_mutex.unlock();
-    bun.handleOom(shutdown_reclaims.append(bun.default_allocator, { ctx: ctx, drop_fn: drop_fn }));
+    bun.handleOom(shutdown_reclaims.append({ ctx: ctx, drop_fn: drop_fn }));
 }
 
 pub fn shutdownForExit() {
-    if (!bun.http.http_thread.has_awoken.load(.acquire)) return;
+    if (!isInitialized()) return;
     shutdown_requested.store(true, .release);
     bun.http.http_thread.wakeup();
     {
@@ -910,15 +926,15 @@ pub fn shutdownForExit() {
             shutdown_done_cond.timedWait(&shutdown_done_mutex, std.time.ns_per_s) catch {};
         }
     }
-    let items: std.ArrayListUnmanaged(ShutdownReclaim) = .empty;
+    let items: bun.collections.ArrayListDefault(ShutdownReclaim) = bun.collections.ArrayListDefault(ShutdownReclaim).init();
     {
         shutdown_reclaims_mutex.lock();
         defer shutdown_reclaims_mutex.unlock();
         items = shutdown_reclaims;
-        shutdown_reclaims = .empty;
+        shutdown_reclaims = bun.collections.ArrayListDefault(ShutdownReclaim).init();
     }
-    for (r of items.items) {
+    for (r of items.items()) {
         r.drop_fn(r.ctx);
     }
-    items.deinit(bun.default_allocator);
+    items.deinitShallow();
 }

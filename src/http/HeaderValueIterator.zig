@@ -4,18 +4,156 @@
 const std = @import("std");
 const string = []const u8;
 
+const Encoding = @import("../http_types/Encoding.zig").Encoding;
+pub const ConnectionPersistence = enum {
+    close,
+    keep_alive,
+    unspecified,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const HeaderValueIterator = @This();
 
-iterator: std.mem.TokenIterator(u8, .scalar),
+remaining: []const u8,
 
 pub fn init(input: []const u8) HeaderValueIterator {
-        return .{ .iterator = std.mem.tokenizeScalar(u8, std.mem.trim(u8, input, " \t"), 44) };
+        return .{ .remaining = trimOws(input) };
 }
 
 pub fn next(self: *HeaderValueIterator) ?[]const u8 {
-        const slice = std.mem.trim(u8, ((self.iterator.next()) orelse { return null; }), " \t");
-        if ((slice.len == 0)) {
-            return self.next();
+        while (true) {
+            while (((self.remaining.len > 0) and (self.remaining[0] == 44))) {
+                self.remaining = self.remaining[1..];
+            }
+            if ((self.remaining.len == 0)) {
+                return null;
+            }
+            var end: usize = 0;
+            _ = &end;
+            while (((end < self.remaining.len) and (self.remaining[@as(usize, @intCast(end))] != 44))) : (end = (end + 1)) {
+            }
+            const token = trimOws(self.remaining[0..end]);
+            self.remaining = self.remaining[end..];
+            if ((token.len > 0)) {
+                return token;
+            }
         }
-        return slice;
+}
+
+pub fn isOws(c: u8) bool {
+        return ((c == 32) or (c == 9));
+}
+
+pub fn trimOws(s: []const u8) []const u8 {
+        var start: usize = 0;
+        _ = &start;
+        var end: usize = s.len;
+        _ = &end;
+        while (((start < end) and isOws(s[@as(usize, @intCast(start))]))) : (start = (start + 1)) {
+        }
+        while (((end > start) and isOws(s[@as(usize, @intCast((end - 1)))]))) : (end = (end - 1)) {
+        }
+        return s[start..end];
+}
+
+pub fn asciiLower(c: u8) u8 {
+        if (((c >= 65) and (c <= 90))) {
+            return (c + 32);
+        }
+        return c;
+}
+
+pub fn eqlIgnoreCaseAscii(a: []const u8, b: []const u8) bool {
+        if ((a.len != b.len)) {
+            return false;
+        }
+        var i: usize = 0;
+        _ = &i;
+        while ((i < a.len)) : (i = (i + 1)) {
+            if ((asciiLower(a[@as(usize, @intCast(i))]) != asciiLower(b[@as(usize, @intCast(i))]))) {
+                return false;
+            }
+        }
+        return true;
+}
+
+pub fn encodingFromToken(token: []const u8) ?Encoding {
+        if (eqlIgnoreCaseAscii(token, "chunked")) {
+            return Encoding.chunked;
+        }
+        if ((eqlIgnoreCaseAscii(token, "gzip") or eqlIgnoreCaseAscii(token, "x-gzip"))) {
+            return Encoding.gzip;
+        }
+        if (eqlIgnoreCaseAscii(token, "deflate")) {
+            return Encoding.deflate;
+        }
+        if (eqlIgnoreCaseAscii(token, "br")) {
+            return Encoding.brotli;
+        }
+        if (eqlIgnoreCaseAscii(token, "zstd")) {
+            return Encoding.zstd;
+        }
+        if (eqlIgnoreCaseAscii(token, "identity")) {
+            return Encoding.identity;
+        }
+        return null;
+}
+
+pub fn upgradeHeaderIsNotH2(value: []const u8) bool {
+        var it = HeaderValueIterator.init(value);
+        _ = &it;
+        while (it.next()) |token| {
+            if (((!eqlIgnoreCaseAscii(token, "h2")) and (!eqlIgnoreCaseAscii(token, "h2c")))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn headerHasToken(value: []const u8, token: []const u8) bool {
+        var it = HeaderValueIterator.init(value);
+        _ = &it;
+        while (it.next()) |item| {
+            if (eqlIgnoreCaseAscii(item, token)) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn foldTransferEncoding(value: []const u8, coding: *Encoding) !void {
+        var it = HeaderValueIterator.init(value);
+        _ = &it;
+        while (it.next()) |token| {
+            if ((coding.* == Encoding.chunked)) {
+                return error.UnsupportedTransferEncoding;
+            }
+            if (encodingFromToken(token)) |enc| {
+                _ = &enc;
+                if ((enc == Encoding.chunked)) {
+                    coding.* = Encoding.chunked;
+                }
+            } else {
+                return error.UnsupportedTransferEncoding;
+            }
+        }
+}
+
+pub fn connectionPersistence(value: []const u8) ConnectionPersistence {
+        var persistence = ConnectionPersistence.unspecified;
+        _ = &persistence;
+        var it = HeaderValueIterator.init(value);
+        _ = &it;
+        while (it.next()) |token| {
+            if (eqlIgnoreCaseAscii(token, "close")) {
+                return ConnectionPersistence.close;
+            }
+            if (eqlIgnoreCaseAscii(token, "keep-alive")) {
+                persistence = ConnectionPersistence.keep_alive;
+            }
+        }
+        return persistence;
 }

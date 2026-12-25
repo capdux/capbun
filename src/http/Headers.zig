@@ -33,20 +33,24 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const headers_jsc = @import("../http_jsc/headers_jsc.zig");
@@ -63,11 +67,11 @@ pub const Options = struct {
 pub const Headers = @This();
 
 entries: Entry.List = .{},
-buf: std.ArrayListUnmanaged(u8) = .{},
+buf: bun.ByteList = .{},
 allocator: std.mem.Allocator,
 
 pub fn memoryCost(self: Headers) usize {
-        return (self.buf.items.len + self.entries.memoryCost());
+        return (self.buf.len + self.entries.memoryCost());
 }
 
 pub fn clone(self: Headers) !Headers {
@@ -78,7 +82,7 @@ pub fn clone(self: Headers) !Headers {
         return .{ .entries = entries, .buf = buf, .allocator = self.allocator };
 }
 
-pub fn get(self: *const Headers, name: []const u8) ?[]const u8 {
+pub fn getPointer(self: Headers, name: []const u8) ?bun.schema.api.StringPointer {
         const entries = self.entries.slice();
         const names = entries.items(.name);
         const values = entries.items(.value);
@@ -86,20 +90,28 @@ pub fn get(self: *const Headers, name: []const u8) ?[]const u8 {
         _ = &i;
         while ((i < names.len)) {
             if (bun.strings.eqlCaseInsensitiveASCII(self.asStr(names[@as(usize, @intCast(i))]), name, true)) {
-                return self.asStr(values[@as(usize, @intCast(i))]);
+                return values[@as(usize, @intCast(i))];
             }
             i = (i + 1);
         }
         return null;
 }
 
+pub fn get(self: *const Headers, name: []const u8) ?[]const u8 {
+        if (self.getPointer(name)) |ptr| {
+            _ = &ptr;
+            return self.asStr(ptr);
+        }
+        return null;
+}
+
 pub fn append(self: *Headers, name: []const u8, value: []const u8) !void {
-        var offset: u32 = @truncate(self.buf.items.len);
+        var offset: u32 = self.buf.len;
         _ = &offset;
         _ = try self.buf.ensureUnusedCapacity(self.allocator, (name.len + value.len));
         const name_ptr: bun.schema.api.StringPointer = .{ .offset = offset, .length = @truncate(name.len) };
         _ = self.buf.appendSliceAssumeCapacity(name);
-        offset = @truncate(self.buf.items.len);
+        offset = self.buf.len;
         _ = self.buf.appendSliceAssumeCapacity(value);
         const value_ptr: bun.schema.api.StringPointer = .{ .offset = offset, .length = @truncate(value.len) };
         _ = try self.entries.append(self.allocator, .{ .name = name_ptr, .value = value_ptr });
@@ -107,7 +119,8 @@ pub fn append(self: *Headers, name: []const u8, value: []const u8) !void {
 
 pub fn release(self: *Headers) void {
         _ = self.entries.deinit(self.allocator);
-        _ = self.buf.clearAndFree(self.allocator);
+        _ = self.buf.deinit(self.allocator);
+        self.buf = .{};
 }
 
 pub fn deinit(self: *Headers) void {
@@ -127,8 +140,9 @@ pub fn getContentType(self: *const Headers) ?[]const u8 {
 }
 
 pub fn asStr(self: *const Headers, ptr: bun.schema.api.StringPointer) []const u8 {
-        if (((ptr.offset + ptr.length) <= self.buf.items.len)) {
-            return self.buf.items[ptr.offset..][0..ptr.length];
+        const s = self.buf.slice();
+        if (((ptr.offset + ptr.length) <= s.len)) {
+            return s[ptr.offset..][0..ptr.length];
         } else {
             return "";
         }
@@ -143,13 +157,14 @@ pub fn fromPicoHttpHeaders(headers: []bun.picohttp.Header, allocator: std.mem.Al
         var j: usize = 0;
         _ = &j;
         while ((j < headers.len)) {
-            buf_len = (buf_len + ((if (@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .@"enum" or @typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .@"union") @tagName(headers[@as(usize, @intCast(j))]) else headers[@as(usize, @intCast(j))].name).len + (if (@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .@"enum") @intFromEnum(headers[@as(usize, @intCast(j))]) else headers[@as(usize, @intCast(j))].value).len));
+            buf_len = (buf_len + ((if (@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .@"enum" or @typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .@"union") @tagName(headers[@as(usize, @intCast(j))]) else if (@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .pointer and @typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])).pointer.child) == .@"union")) @tagName(headers[@as(usize, @intCast(j))].*) else headers[@as(usize, @intCast(j))].name).len + (if (@typeInfo(@TypeOf(headers[@as(usize, @intCast(j))])) == .@"enum") @intFromEnum(headers[@as(usize, @intCast(j))]) else headers[@as(usize, @intCast(j))].value).len));
             j = (j + 1);
         }
         _ = bun.handleOom(result.entries.ensureTotalCapacity(allocator, header_count));
         result.entries.len = headers.len;
         _ = bun.handleOom(result.buf.ensureTotalCapacityPrecise(allocator, buf_len));
-        result.buf.items.len = buf_len;
+        result.buf.len = @truncate(buf_len);
+        const dest = result.buf.slice();
         var offset: u32 = 0;
         _ = &offset;
         var i: usize = 0;
@@ -157,12 +172,12 @@ pub fn fromPicoHttpHeaders(headers: []bun.picohttp.Header, allocator: std.mem.Al
         while ((i < headers.len)) {
             const header = headers[@as(usize, @intCast(i))];
             const name_offset = offset;
-            _ = bun.copy(u8, result.buf.items[offset..][0..(if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len], (if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name));
-            offset = (offset + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len)));
+            _ = bun.copy(u8, dest[offset..][0..(if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len], (if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name));
+            offset = (offset + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)));
             const value_offset = offset;
-            _ = bun.copy(u8, result.buf.items[offset..][0..(if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len], (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value));
-            offset = (offset + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)));
-            _ = result.entries.set(i, .{ .name = .{ .offset = name_offset, .length = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len)) }, .value = .{ .offset = value_offset, .length = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) } });
+            _ = bun.copy(u8, dest[offset..][0..(if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len], (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value));
+            offset = (offset + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)));
+            _ = result.entries.set(i, .{ .name = .{ .offset = name_offset, .length = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len)) }, .value = .{ .offset = value_offset, .length = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) == .@"enum") cp_cast_int(u32, @intFromEnum((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) else cp_cast_int(u32, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len)) } });
             i = (i + 1);
         }
         return result;
@@ -190,14 +205,15 @@ pub fn from(fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Al
             const req_body: *const bun.webcore.Blob.BlobAny = b;
             if ((req_body.hasContentTypeFromUser() and (!has_ct))) {
                 header_count = (header_count + 1);
-                buf_len = (buf_len + (if (comptime @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))) == .@"enum") cp_cast_int(u32, @intFromEnum((req_body.contentType().len + "Content-Type".len))) else cp_cast_int(u32, (req_body.contentType().len + "Content-Type".len))));
+                buf_len = (buf_len + (if (comptime @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))) == .@"enum") cp_cast_int(u32, @intFromEnum((req_body.contentType().len + "Content-Type".len))) else if (comptime @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))) == .pointer and @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((req_body.contentType().len + "Content-Type".len))) else cp_cast_int(u32, (req_body.contentType().len + "Content-Type".len))));
                 needs_content_type = true;
             }
         }
         _ = bun.handleOom(headers.entries.ensureTotalCapacity(allocator, header_count));
         headers.entries.len = header_count;
         _ = bun.handleOom(headers.buf.ensureTotalCapacityPrecise(allocator, buf_len));
-        headers.buf.items.len = buf_len;
+        headers.buf.len = buf_len;
+        const dest = headers.buf.slice();
         var sliced = headers.entries.slice();
         _ = &sliced;
         var names = sliced.items(.name);
@@ -208,16 +224,16 @@ pub fn from(fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Al
         _ = @memset(values, .{ .offset = 0, .length = 0 });
         if (fetch_headers_ref) |headers_ref| {
             _ = &headers_ref;
-            _ = headers_ref.copyTo(names.ptr, values.ptr, headers.buf.items.ptr);
+            _ = headers_ref.copyTo(names.ptr, values.ptr, dest.ptr);
         }
         if (needs_content_type) {
-            _ = bun.copy(u8, headers.buf.items[buf_len_before_content_type..], "Content-Type");
-            names[cp_cast_int(usize, (header_count - 1))] = .{ .offset = buf_len_before_content_type, .length = (if (comptime @typeInfo(@TypeOf("Content-Type".len)) == .@"enum") cp_cast_int(u32, @intFromEnum("Content-Type".len)) else cp_cast_int(u32, "Content-Type".len)) };
+            _ = bun.copy(u8, dest[buf_len_before_content_type..], "Content-Type");
+            names[cp_cast_int(usize, (header_count - 1))] = .{ .offset = buf_len_before_content_type, .length = (if (comptime @typeInfo(@TypeOf("Content-Type".len)) == .@"enum") cp_cast_int(u32, @intFromEnum("Content-Type".len)) else if (comptime @typeInfo(@TypeOf("Content-Type".len)) == .pointer and @typeInfo(@TypeOf("Content-Type".len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr("Content-Type".len)) else cp_cast_int(u32, "Content-Type".len)) };
             if (options.body) |b2| {
                 _ = &b2;
                 const req_body2: *const bun.webcore.Blob.BlobAny = b2;
-                _ = bun.copy(u8, headers.buf.items[(buf_len_before_content_type + "Content-Type".len)..], req_body2.contentType());
-                values[cp_cast_int(usize, (header_count - 1))] = .{ .offset = (buf_len_before_content_type + (if (comptime @typeInfo(@TypeOf("Content-Type".len)) == .@"enum") cp_cast_int(u32, @intFromEnum("Content-Type".len)) else cp_cast_int(u32, "Content-Type".len))), .length = (if (comptime @typeInfo(@TypeOf(req_body2.contentType().len)) == .@"enum") cp_cast_int(u32, @intFromEnum(req_body2.contentType().len)) else cp_cast_int(u32, req_body2.contentType().len)) };
+                _ = bun.copy(u8, dest[(buf_len_before_content_type + "Content-Type".len)..], req_body2.contentType());
+                values[cp_cast_int(usize, (header_count - 1))] = .{ .offset = (buf_len_before_content_type + (if (comptime @typeInfo(@TypeOf("Content-Type".len)) == .@"enum") cp_cast_int(u32, @intFromEnum("Content-Type".len)) else if (comptime @typeInfo(@TypeOf("Content-Type".len)) == .pointer and @typeInfo(@TypeOf("Content-Type".len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr("Content-Type".len)) else cp_cast_int(u32, "Content-Type".len))), .length = (if (comptime @typeInfo(@TypeOf(req_body2.contentType().len)) == .@"enum") cp_cast_int(u32, @intFromEnum(req_body2.contentType().len)) else if (comptime @typeInfo(@TypeOf(req_body2.contentType().len)) == .pointer and @typeInfo(@TypeOf(req_body2.contentType().len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(req_body2.contentType().len)) else cp_cast_int(u32, req_body2.contentType().len)) };
             }
         }
         return headers;
@@ -246,3 +262,13 @@ pub fn fromFetchHeaders(global: *bun.jsc.JSGlobalObject, fetch_headers_ref: ?*bu
         return bun.handleOom(Headers.from(fetch_headers_ref, allocator, options));
 }
 pub const toFetchHeaders = headers_jsc.toFetchHeaders;
+pub const api = bun.schema.api;
+pub const EntryList = Entry.List;
+
+pub fn appendEtag(bytes: []const u8, headers: *Headers) !void {
+        const hash = bun.hash(bytes);
+        var buf: [18]u8 = undefined;
+        _ = &buf;
+        const etag = ((std.fmt.bufPrint((&buf), "\"{x:0>16}\"", .{ hash })) catch unreachable);
+        _ = try headers.append("etag", etag);
+}

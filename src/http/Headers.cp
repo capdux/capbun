@@ -1,10 +1,11 @@
-// src/http/Headers.cp
-// Fast HTTP Headers collection and parser in CP language
+// Source: bun-v1.5.0 src/http/Headers.rs | Eco: decouple
+// Fast HTTP Headers collection, parser, and ETag helper in CP language
 
 import bun from "bun";
 import headers_jsc from "../http_jsc/headers_jsc.zig";
 
 pub const toFetchHeaders = headers_jsc.toFetchHeaders;
+pub const api = bun.schema.api;
 
 export struct Entry {
     name: bun.schema.api.StringPointer,
@@ -13,17 +14,19 @@ export struct Entry {
     pub const List = bun.MultiArrayList(Entry);
 }
 
+pub const EntryList = Entry.List;
+
 export struct Options {
     body: *const bun.webcore.Blob.Any? = null,
 }
 
 export @root @value struct Headers {
     entries: Entry.List = {},
-    buf: std.ArrayListUnmanaged(u8) = {},
+    buf: bun.ByteList = {},
     allocator: std.mem.Allocator,
 
     fn memoryCost(): usize {
-        return _.buf.items.len + _.entries.memoryCost();
+        return _.buf.len + _.entries.memoryCost();
     }
 
     fn clone(): Headers! {
@@ -39,29 +42,36 @@ export @root @value struct Headers {
         };
     }
 
-    fn get(name: string): string? {
+    fn getPointer(name: string): bun.schema.api.StringPointer? {
         const entries = _.entries.slice();
         const names = entries.items(.name);
         const values = entries.items(.value);
         let i: usize = 0;
         while (i < names.len) {
             if (bun.strings.eqlCaseInsensitiveASCII(_.asStr(names[i]), name, true)) {
-                return _.asStr(values[i]);
+                return values[i];
             }
             i += 1;
         }
         return null;
     }
 
+    fn get(name: string): string? {
+        if (ptr := _.getPointer(name)) {
+            return _.asStr(ptr);
+        }
+        return null;
+    }
+
     fn append(*_, name: string, value: string): !void {
-        let offset: u32 = @truncate(_.buf.items.len);
+        let offset: u32 = _.buf.len;
         _.buf.ensureUnusedCapacity(_.allocator, name.len + value.len)?;
         const name_ptr: bun.schema.api.StringPointer = {
             offset: offset,
             length: @truncate(name.len),
         };
         _.buf.appendSliceAssumeCapacity(name);
-        offset = @truncate(_.buf.items.len);
+        offset = _.buf.len;
         _.buf.appendSliceAssumeCapacity(value);
 
         const value_ptr: bun.schema.api.StringPointer = {
@@ -76,7 +86,8 @@ export @root @value struct Headers {
 
     fn release(*_) {
         _.entries.deinit(_.allocator);
-        _.buf.clearAndFree(_.allocator);
+        _.buf.deinit(_.allocator);
+        _.buf = {};
     }
 
     fn deinit(*_) {
@@ -96,8 +107,9 @@ export @root @value struct Headers {
     }
 
     fn asStr(ptr: bun.schema.api.StringPointer): string {
-        if (ptr.offset + ptr.length <= _.buf.items.len) {
-            return _.buf.items[ptr.offset..][0..ptr.length];
+        const s = _.buf.slice();
+        if (ptr.offset + ptr.length <= s.len) {
+            return s[ptr.offset..][0..ptr.length];
         } else {
             return "";
         }
@@ -120,16 +132,17 @@ export @root @value struct Headers {
         bun.handleOom(result.entries.ensureTotalCapacity(allocator, header_count));
         result.entries.len = headers.len;
         bun.handleOom(result.buf.ensureTotalCapacityPrecise(allocator, buf_len));
-        result.buf.items.len = buf_len;
+        result.buf.len = @truncate(buf_len);
+        const dest = result.buf.slice();
         let offset: u32 = 0;
         let i: usize = 0;
         while (i < headers.len) {
             const header = headers[i];
             const name_offset = offset;
-            bun.copy(u8, result.buf.items[offset..][0..header.name.len], header.name);
+            bun.copy(u8, dest[offset..][0..header.name.len], header.name);
             offset += header.name.len as u32;
             const value_offset = offset;
-            bun.copy(u8, result.buf.items[offset..][0..header.value.len], header.value);
+            bun.copy(u8, dest[offset..][0..header.value.len], header.value);
             offset += header.value.len as u32;
 
             result.entries.set(i, {
@@ -168,20 +181,21 @@ export @root @value struct Headers {
         bun.handleOom(headers.entries.ensureTotalCapacity(allocator, header_count));
         headers.entries.len = header_count;
         bun.handleOom(headers.buf.ensureTotalCapacityPrecise(allocator, buf_len));
-        headers.buf.items.len = buf_len;
+        headers.buf.len = buf_len;
+        const dest = headers.buf.slice();
         let sliced = headers.entries.slice();
         let names = sliced.items(.name);
         let values = sliced.items(.value);
         @memset(names, { offset: 0, length: 0 });
         @memset(values, { offset: 0, length: 0 });
-        if (headers_ref := fetch_headers_ref) headers_ref.copyTo(names.ptr, values.ptr, headers.buf.items.ptr);
+        if (headers_ref := fetch_headers_ref) headers_ref.copyTo(names.ptr, values.ptr, dest.ptr);
 
         if (needs_content_type) {
-            bun.copy(u8, headers.buf.items[buf_len_before_content_type..], "Content-Type");
+            bun.copy(u8, dest[buf_len_before_content_type..], "Content-Type");
             names[header_count - 1] = { offset: buf_len_before_content_type, length: "Content-Type".len as u32 };
             if (b2 := options.body) {
                 const req_body2: *const bun.webcore.Blob.BlobAny = b2;
-                bun.copy(u8, headers.buf.items[buf_len_before_content_type + "Content-Type".len..], req_body2.contentType());
+                bun.copy(u8, dest[buf_len_before_content_type + "Content-Type".len..], req_body2.contentType());
                 values[header_count - 1] = { offset: buf_len_before_content_type + ("Content-Type".len as u32), length: req_body2.contentType().len as u32 };
             }
         }
@@ -204,4 +218,12 @@ export @root @value struct Headers {
         if (!ok) return global.throwValue(global.createRangeErrorInstance("Headers exceed the maximum total size of 4294967295 bytes", .{}));
         return bun.handleOom(Headers.from(fetch_headers_ref, allocator, options));
     }
+}
+
+/// Compute the ETag for `bytes` (xxhash64, hex-lowered, quoted) and append it as an `etag` header.
+pub fn appendEtag(bytes: string, headers: *Headers): !void {
+    const hash = bun.hash(bytes);
+    let buf: [18]u8 = undefined;
+    const etag = std.fmt.bufPrint(&buf, "\"{x:0>16}\"", .{hash}) catch unreachable;
+    headers.append("etag", etag)?;
 }
