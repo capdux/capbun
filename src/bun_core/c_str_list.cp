@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/c_str_list.rs
 //! The null-terminated arrays of C strings that `argv` and `envp` are.
 
 import std from "std";

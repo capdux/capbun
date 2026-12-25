@@ -3122,6 +3122,10 @@
 - 新增 `src/http_types/h2/{frame,header_block,settings,stream,flow_control,fields}.{cp,zig}`、`src/http_types/date.{cp,zig}`（7 文件，RS 1,417 → CP 1,448, 1.022x）。
 - 新增 `src/options_types/{trim,output_options,tsconfig}.{cp,zig}`（3 文件，RS 145 → CP 159, 1.097x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`（`stream.cp` `0.710x` 系剥离上游 72 行 `#[cfg(test)]` 单测块）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 5（10 文件，1.057x，`--strict-raii` 全绿）+ 50 文件源码头与 `MODULE_MAP.md` 补全
+- 新增 `src/io/fd_wait.{cp,zig}`、`src/io/source/{console,pipe,pipe_server,mod,file,state,owners}.{cp,zig}`（8 文件，RS 3,851 → CP 4,061, 1.055x，`src/io/` 1.5.0 新增模块全部闭合）。
+- 新增 `src/bun_alloc/miri.{cp,zig}`（RS 193 → CP 228, 1.181x）、`src/sys/native_test_shims.{cp,zig}`（RS 70 → CP 61, 0.871x）。
+- 为 Batch 1–5 全部 50 个 `.cp` 首行补齐 `// Source: bun-v1.5.0 <path>`，并在 `MODULE_MAP.md` 登记 58 条 `CP <-> bun-v1.5.0 RS` 映射；10/10 通过 `cpc brief --strict-raii` 与 `[0.80x, 1.20x]`。
 
 
 

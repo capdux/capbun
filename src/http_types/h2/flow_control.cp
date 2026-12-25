@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/h2/flow_control.rs
 //! HTTP/2 flow-control windows (RFC 9113 §6.9), per connection and per stream.
 
 import std from "std";

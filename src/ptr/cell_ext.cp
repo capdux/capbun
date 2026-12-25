@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/ptr/cell_ext.rs
 import bun from "bun";
 
 /// Single-threaded cell with take / put-back / read helpers (`Cell<T>` + `CellExt<T>`).

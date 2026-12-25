@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/private_copy.rs
 //! Maps a writable, copy-on-write copy of read-only bytes of this process's executable.
 import std from "std";
 import bun from "bun";

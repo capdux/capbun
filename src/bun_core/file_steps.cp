@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/file_steps.rs
 //! Counts the instructions that the threads of a build execute in each step of processing a file, for
 //! `BUN_JSC_logAOTPhaseTimes`. Nested steps count toward the innermost step only.
 

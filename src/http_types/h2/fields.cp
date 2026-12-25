@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/h2/fields.rs
 //! Checks on the fields of an inbound HTTP/2 header block (RFC 9113 §8.2).
 
 import std from "std";

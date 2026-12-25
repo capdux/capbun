@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/scoped.rs
 //! Changes that last until the end of a scope.
 
 import std from "std";

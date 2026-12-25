@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/paths/path_unit.rs
 //! What a path does differently for `u8` (WTF-8) and `u16` (WTF-16).
 
 import std from "std";

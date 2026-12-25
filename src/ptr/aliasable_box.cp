@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/ptr/aliasable_box.rs
 import bun from "bun";
 
 /// A heap-owning box for a value that raw pointers point into:

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/memory_limit.rs
 //! How much memory this process may use.
 import std from "std";
 import bun from "bun";

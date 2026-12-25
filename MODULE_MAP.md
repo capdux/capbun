@@ -1300,3 +1300,66 @@
 | `src/zlib_sys/shared.cp` | `src/ptr/shared.rs`, `src/zlib_sys/shared.rs` |
 | `src/zlib_sys/win32.cp` | `src/zlib_sys/win32.rs` |
 | `src/zstd/zstd.cp` | _需按子系统/函数手工定位_ |
+
+## Bun 1.5.0 新增/同步 CP ↔ Rust 映射表
+
+| CapBun (`.cp`) | 上游 `bun-v1.5.0` (`.rs`) | 批次 | 行数比 |
+| :--- | :--- | :---: | ---: |
+| `src/text_diff/vec.cp` | `(RAII Vec container)` | 1.5.0 | N/A |
+| `src/text_diff/core.cp` | `src/text_diff/lib.rs` | 1.5.0 | 0.261x |
+| `src/text_diff/bit_rows.cp` | `src/text_diff/bit_rows.rs` | 1.5.0 | 1.232x |
+| `src/text_diff/lines.cp` | `src/text_diff/lines.rs` | 1.5.0 | 1.312x |
+| `src/text_diff/tokens.cp` | `src/text_diff/tokens.rs` | 1.5.0 | 0.945x |
+| `src/text_diff/patch.cp` | `src/text_diff/patch.rs` | 1.5.0 | 1.944x |
+| `src/text_diff/mod.cp` | `(module facade)` | 1.5.0 | N/A |
+| `src/runtime/api/DiffObject.cp` | `src/runtime/api/DiffObject.rs` | 1.5.0 | 1.609x |
+| `src/ptr/aliasable_box.cp` | `src/ptr/aliasable_box.rs` | 1.5.0-B1 | 1.029x |
+| `src/ptr/cell_ext.cp` | `src/ptr/cell_ext.rs` | 1.5.0-B1 | 1.157x |
+| `src/ptr/intrusive_ptr.cp` | `src/ptr/intrusive_ptr.rs` | 1.5.0-B1 | 0.930x |
+| `src/ptr/parent_ref.cp` | `src/ptr/parent_ref.rs` | 1.5.0-B1 | 1.024x |
+| `src/bun_core/c_str_list.cp` | `src/bun_core/c_str_list.rs` | 1.5.0-B1 | 1.070x |
+| `src/bun_core/racy_bytes.cp` | `src/bun_core/racy_bytes.rs` | 1.5.0-B1 | 1.164x |
+| `src/bun_core/round_trip.cp` | `src/bun_core/round_trip.rs` | 1.5.0-B1 | 1.178x |
+| `src/bun_core/scoped.cp` | `src/bun_core/scoped.rs` | 1.5.0-B1 | 1.093x |
+| `src/bun_core/signal.cp` | `src/bun_core/signal.rs` | 1.5.0-B1 | 1.138x |
+| `src/bun_core/unfinished_file.cp` | `src/bun_core/unfinished_file.rs` | 1.5.0-B1 | 1.071x |
+| `src/bun_core/current_work.cp` | `src/bun_core/current_work.rs` | 1.5.0-B2 | 1.053x |
+| `src/bun_core/file_steps.cp` | `src/bun_core/file_steps.rs` | 1.5.0-B2 | 1.135x |
+| `src/bun_core/idna.cp` | `src/bun_core/idna.rs` | 1.5.0-B2 | 1.192x |
+| `src/bun_core/string/code_units.cp` | `src/bun_core/string/code_units.rs` | 1.5.0-B2 | 1.176x |
+| `src/bun_core/string/immutable/icu_idna.cp` | `src/bun_core/string/immutable/icu_idna.rs` | 1.5.0-B2 | 1.091x |
+| `src/bun_core/string/immutable/icu_properties.cp` | `src/bun_core/string/immutable/icu_properties.rs` | 1.5.0-B2 | 1.000x |
+| `src/paths/portable.cp` | `src/paths/portable.rs` | 1.5.0-B2 | 1.194x |
+| `src/paths/path_unit.cp` | `src/paths/path_unit.rs` | 1.5.0-B2 | 1.127x |
+| `src/paths/path_backend.cp` | `src/paths/path_backend.rs` | 1.5.0-B2 | 0.908x |
+| `src/paths/path_style.cp` | `src/paths/path_style.rs` | 1.5.0-B2 | 1.136x |
+| `src/paths/path_ops.cp` | `src/paths/path_ops.rs` | 1.5.0-B3 | 1.130x |
+| `src/collections/id.cp` | `src/collections/id.rs` | 1.5.0-B3 | 0.921x |
+| `src/sys/beneath.cp` | `src/sys/beneath.rs` | 1.5.0-B3 | 1.198x |
+| `src/sys/mmap.cp` | `src/sys/mmap.rs` | 1.5.0-B3 | 0.988x |
+| `src/sys/iovec.cp` | `src/sys/iovec.rs` | 1.5.0-B3 | 1.043x |
+| `src/sys/memory_limit.cp` | `src/sys/memory_limit.rs` | 1.5.0-B3 | 1.029x |
+| `src/sys/private_copy.cp` | `src/sys/private_copy.rs` | 1.5.0-B3 | 1.109x |
+| `src/sys/close_on_fork.cp` | `src/sys/close_on_fork.rs` | 1.5.0-B3 | 1.132x |
+| `src/io/owner.cp` | `src/io/owner.rs` | 1.5.0-B3 | 1.023x |
+| `src/io/console_signals.cp` | `src/io/console_signals.rs` | 1.5.0-B3 | 1.157x |
+| `src/http_types/h2/frame.cp` | `src/http_types/h2/frame.rs` | 1.5.0-B4 | 1.078x |
+| `src/http_types/h2/header_block.cp` | `src/http_types/h2/header_block.rs` | 1.5.0-B4 | 1.157x |
+| `src/http_types/h2/settings.cp` | `src/http_types/h2/settings.rs` | 1.5.0-B4 | 0.908x |
+| `src/http_types/h2/stream.cp` | `src/http_types/h2/stream.rs` | 1.5.0-B4 | 0.710x |
+| `src/http_types/h2/flow_control.cp` | `src/http_types/h2/flow_control.rs` | 1.5.0-B4 | 0.993x |
+| `src/http_types/h2/fields.cp` | `src/http_types/h2/fields.rs` | 1.5.0-B4 | 1.075x |
+| `src/http_types/date.cp` | `src/http_types/date.rs` | 1.5.0-B4 | 1.159x |
+| `src/options_types/trim.cp` | `src/options_types/trim.rs` | 1.5.0-B4 | 1.184x |
+| `src/options_types/output_options.cp` | `src/options_types/output_options.rs` | 1.5.0-B4 | 0.980x |
+| `src/options_types/tsconfig.cp` | `src/options_types/tsconfig.rs` | 1.5.0-B4 | 0.875x |
+| `src/io/fd_wait.cp` | `src/io/fd_wait.rs` | 1.5.0-B5 | 0.925x |
+| `src/io/source/console.cp` | `src/io/source/console.rs` | 1.5.0-B5 | 1.181x |
+| `src/io/source/pipe.cp` | `src/io/source/pipe.rs` | 1.5.0-B5 | 0.967x |
+| `src/io/source/pipe_server.cp` | `src/io/source/pipe_server.rs` | 1.5.0-B5 | 1.189x |
+| `src/io/source/mod.cp` | `src/io/source/mod.rs` | 1.5.0-B5 | 1.199x |
+| `src/io/source/file.cp` | `src/io/source/file.rs` | 1.5.0-B5 | 1.117x |
+| `src/io/source/state.cp` | `src/io/source/state.rs` | 1.5.0-B5 | 1.149x |
+| `src/io/source/owners.cp` | `src/io/source/owners.rs` | 1.5.0-B5 | 1.121x |
+| `src/bun_alloc/miri.cp` | `src/bun_alloc/miri.rs` | 1.5.0-B5 | 1.181x |
+| `src/sys/native_test_shims.cp` | `src/sys/native_test_shims.rs` | 1.5.0-B5 | 0.871x |

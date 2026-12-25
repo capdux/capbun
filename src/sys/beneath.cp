@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/beneath.rs
 //! Resolves the paths an archive or a URL names without leaving a directory, whatever symlinks are on disk.
 //!
 //! Migrated from `bun-ref/src/sys/beneath.rs`:

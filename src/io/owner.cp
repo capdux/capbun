@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/io/owner.rs
 //! The receiver of I/O events: a tag and a pointer, so that this crate does not depend on the owner types.
 import std from "std";
 import bun from "bun";

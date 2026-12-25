@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/h2/frame.rs
 //! HTTP/2 frames (RFC 9113 §4 and §6): the header, the registries, and the checks a frame's own bytes decide.
 
 import std from "std";

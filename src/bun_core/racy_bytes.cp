@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/racy_bytes.rs
 import std from "std";
 import bun from "bun";
 

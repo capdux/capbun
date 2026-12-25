@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/iovec.rs
 //! The buffers of vectored I/O. They borrow their bytes for the system and give CP no view of them, so they may overlap.
 import std from "std";
 import bun from "bun";

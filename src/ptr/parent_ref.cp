@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/ptr/parent_ref.rs
 //! `ParentRef<T>` / `ParentRefMut<T>` — non-owning back-pointer from a
 //! child/task to its **mortal** owner.
 //!

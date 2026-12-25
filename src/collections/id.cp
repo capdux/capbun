@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/collections/id.rs
 //! Tables that take one type of index.
 //!
 //! Migrated from `bun-ref/src/collections/id.rs`:

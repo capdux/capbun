@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/signal.rs
 //! POSIX signal helpers for default-action inspection, safe replacement, raise, and unblock.
 import std from "std";
 import bun from "bun";

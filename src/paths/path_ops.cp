@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/paths/path_ops.rs
 //! In-place push, join, resolve and relative. Generic over unit and style, not over the backend.
 
 import std from "std";

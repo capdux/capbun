@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/string/immutable/icu_properties.rs
 //! Unicode properties from ICU, so of the version of Unicode that JavaScriptCore has.
 import std from "std";
 

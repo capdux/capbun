@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/idna.rs
 //! Internationalized domain names: <https://www.unicode.org/reports/tr46/>
 
 import std from "std";

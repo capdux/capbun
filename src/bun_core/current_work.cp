@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/current_work.rs
 //! Which file each thread that loads, checks or lowers a program is at, for whoever says where that work has stopped or
 //! what it is still busy with. Only its thread writes a record. Any thread reads it at any moment, a signal handler too.
 

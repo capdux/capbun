@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/h2/stream.rs
 //! The HTTP/2 stream state machine (RFC 9113 §5.1).
 
 /// The values are nghttp2's `nghttp2_stream_proto_state`, which node:http2 reports as `stream.state.state`.

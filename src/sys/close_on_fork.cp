@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/close_on_fork.rs
 //! Linux and FreeBSD don't start a file that is open for writing anywhere (`ETXTBSY`), and `O_CLOEXEC` closes a child's copies of
 //! this process's descriptors at the end of its exec, after the parent of a `vfork` child continues. So an executable is written
 //! through a `File` of this module: once it is dropped, no child has a copy either.

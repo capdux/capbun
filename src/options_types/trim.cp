@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/options_types/trim.rs
 //! Options describing which removable features and locales to trim from an executable.
 
 import std from "std";

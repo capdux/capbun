@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/string/immutable/icu_idna.rs
 //! UTS #46 with ICU, which the URL parser of JavaScriptCore uses. `idna` is built on it.
 import std from "std";
 

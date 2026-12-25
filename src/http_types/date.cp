@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/date.rs
 //! RFC 9110 §5.6.7 `IMF-fixdate`: `Sun, 06 Nov 1994 08:49:37 GMT`
 
 import std from "std";

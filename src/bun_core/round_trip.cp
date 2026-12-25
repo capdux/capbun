@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/round_trip.rs
 //! With `BUN_INTERNAL_CHECK_COMPRESSION=1`, debug and ASAN builds decompress all that they compress.
 
 import std from "std";

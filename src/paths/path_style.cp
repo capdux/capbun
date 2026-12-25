@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/paths/path_style.rs
 //! The syntax of each platform. Not exported: other crates get that of the platform they run on.
 
 import std from "std";

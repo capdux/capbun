@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/unfinished_file.rs
 //! A file that the process removes if it ends before the file is finished.
 import std from "std";
 import bun from "bun";

@@ -1,5 +1,5 @@
+// Source: bun-v1.5.0 src/paths/portable.rs
 //! Portable text is a path in a file, a hash or a URL: any platform may have written it, and any may read it.
-
 import std from "std";
 import bun from "bun";
 import * as path_style from "./path_style.cp";

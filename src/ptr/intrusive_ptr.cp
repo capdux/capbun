@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/ptr/intrusive_ptr.rs
 import bun from "bun";
 
 /// Owning heap pointer that an intrusive container keeps as a raw address.

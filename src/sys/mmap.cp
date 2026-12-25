@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/mmap.rs
 //! Memory-mapped byte regions with deterministic RAII unmapping.
 //!
 //! Migrated from `bun-ref/src/sys/mmap.rs`:

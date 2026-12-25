@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/h2/header_block.rs
 //! Header blocks (RFC 9113 §4.3): reassembly from HEADERS or PUSH_PROMISE and CONTINUATION frames, and outbound staging.
 
 import std from "std";

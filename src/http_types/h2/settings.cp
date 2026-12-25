@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/http_types/h2/settings.rs
 //! HTTP/2 SETTINGS (RFC 9113 §6.5).
 
 import std from "std";

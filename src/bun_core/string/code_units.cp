@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/string/code_units.rs
 //! What `WTF::StringView` does, for an `EncodedSlice` of Latin-1 or UTF-16.
 
 import std from "std";

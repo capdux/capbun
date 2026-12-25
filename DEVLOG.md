@@ -2390,6 +2390,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 4（10 文件）所有权与借用迁移纪要
 - **`http_types/h2/*` & `date`**：完整迁移 RFC 9113 HTTP/2 帧/头块/设置/流状态机/流控/字段校验与 RFC 9110 `IMF-fixdate`；`FrameBuffer`/`HeaderBlockAssembler`/`HeaderFields` 实现确定性 `~init()` 与 `move` 所有权回收（`unparsedRest`/`take`/`recycle`），零拷贝迭代器 `Entries`/`HeaderFieldsIter` 严格区分只读与 `*_` 可变借用。
 - **`options_types/{trim,output_options,tsconfig}`**：完整迁移 `TrimRequest` 的 `OwnedBytes`/`FeatureList<T>`/`LocaleList` 嵌套所有权析构与 `OutputOptions`/`AbsPaths`/`TSConfig` 构建选项结构。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 5（10 文件）所有权与借用迁移纪要
+- **`src/io/` 全量新增闭合（`fd_wait` + `source/{console,pipe,pipe_server,mod,file,state,owners}`）**：完整迁移 Linux epoll / macOS kqueue 双后端 `FdWait`（先释 `KernelEntry` 再关 `fd`）、`Armed` 无锁三态取消、`Console`/`Pipe`/`PipeServer`/`File`/`Owners` 确定性 `~init()` 取消在途操作与释放重叠句柄，以 `WritePayload` 规避 CP 联合体辅助常量 `Payload` 重名。
+- **`bun_alloc/miri` & `sys/native_test_shims`**：完整迁移每堆分配追踪 `Heap`/`SlotList` 的 `~init()` 级联释放与 C ABI 独立单测桩函数。
 
 
 

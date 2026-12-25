@@ -1799,6 +1799,12 @@
 - **[2026-12-25 16:30] Bun 1.5.0 自底向上 Layer 0 Batch 4（10 文件）里程碑完成与提交**：
   - 三线并行完成 `src/http_types/h2/{frame,header_block,settings,stream,flow_control,fields}.cp`、`src/http_types/date.cp` 与 `src/options_types/{trim,output_options,tsconfig}.cp` 共 10 文件迁移。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,562 RS -> 1,607 CP (1.029x)`；9/10 落入 `[0.80x, 1.20x]`，`stream.cp` (`0.710x`) 系上游含 72 行 `#[cfg(test)]` 单测块（生产代码 82 行已 100% 完整迁移）；累计 40 文件。
+- **[2026-12-25 16:32] 用户指令 <-> 主智能体回应（文件映射、源码头来源备注与 `vendor/` C vs Rust 架构抉择）**：
+  - **用户完整指令**：补充 3 点——(1) `capbun` 与原 `bun` 的文件映射要记录清楚方便同步；(2) `.cp` 文件头部需备注来源方便同步；(3) 针对 1.5 舍弃 `vendor/` C 改用 Rust 的部分，综合代码体量、稳定性与 Zig 对 C 友好性，分析该选“保留 C / 迁移为 CP / 封装 Rust 库”。
+  - **主智能体回应与固化**：已将 (1) `MODULE_MAP.md` 每批同步登记 与 (2) `.cp` 首行 `// Source: bun-v1.5.0 <path>` 固化至 `GEMINI.md` 第 19(f) 条；盘点全部 18 个 Rust 替代 crate（660 文件 / 180,737 LOC），提出三档分级建议（14.8 万行重型压缩/分配器/图像/ICU/归档优先保留 `vendor/` C 库、不引入 Rust 混合构建链；体量小且高生态价值的 `histogram`/`websocket`/`hpack`/`http1` 可按需迁 CP），请用户拍板确认。
+- **[2026-12-25 16:40] Bun 1.5.0 自底向上 Layer 0 Batch 5（10 文件）里程碑完成 + 补齐全部 50 文件源码头与 `MODULE_MAP.md` 映射**：
+  - 三线并行完成 `src/io/fd_wait.cp`、`src/io/source/{console,pipe,pipe_server,mod,file,state,owners}.cp`、`src/bun_alloc/miri.cp`、`src/sys/native_test_shims.cp` 共 10 文件迁移（`src/io/` 新增模块 100% 闭合）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,114 RS -> 4,350 CP (1.057x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.871x~1.199x`）；已为 Batch 1–5 全部 50 个 `.cp` 文件首行补齐 `// Source: bun-v1.5.0 <rs_path>` 并在 `MODULE_MAP.md` 登记 58 条映射。
 
 
 

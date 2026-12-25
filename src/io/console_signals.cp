@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/io/console_signals.rs
 //! Maps console events to the signals that Node.js emits for them.
 import std from "std";
 import bun from "bun";

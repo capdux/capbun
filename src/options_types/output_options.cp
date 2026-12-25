@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/options_types/output_options.rs
 import std from "std";
 import bun from "bun";
 
