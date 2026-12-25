@@ -2767,3 +2767,13 @@
 | `src/aot/ir/limits.cp` | `src/aot/ir/limits.rs` | 1.5.0-B145 | 新增 | 0.900x | standalone (AOT IR 限值常量) |
 | `src/aot/ir/type_constants.cp` | `src/aot/ir/type_constants.rs` | 1.5.0-B145 | 新增 | 1.167x | standalone (AOT IR 类型常量) |
 | `src/aot/ir/wtf8.cp` | `src/aot/ir/wtf8.rs` | 1.5.0-B145 | 新增 | 1.188x | standalone (AOT IR WTF-8 编解码) |
+| `src/aot/ir/ids.cp` | `src/aot/ir/ids.rs` | 1.5.0-B146 | 新增 | 0.539x | standalone (AOT IR 强类型 ID) |
+| `src/aot/ir/name_class.cp` | `src/aot/ir/name_class.rs` | 1.5.0-B146 | 新增 | 1.033x | standalone (AOT IR 名称分类) |
+| `src/aot/ir/entry_parameters.cp` | `src/aot/ir/entry_parameters.rs` | 1.5.0-B146 | 新增 | 1.038x | standalone (AOT IR 入口参数) |
+| `src/aot/ir/program.cp` | `src/aot/ir/program.rs` | 1.5.0-B146 | 新增 | 0.948x | standalone (AOT IR 程序结构) |
+| `src/aot/ir/sections.cp` | `src/aot/ir/sections.rs` | 1.5.0-B146 | 新增 | 1.113x | standalone (AOT IR 分段定义) |
+| `src/aot/ir/references.cp` | `src/aot/ir/references.rs` | 1.5.0-B146 | 新增 | 1.090x | standalone (AOT IR 引用追踪) |
+| `src/aot/ir/declared.cp` | `src/aot/ir/declared.rs` | 1.5.0-B146 | 新增 | 0.636x | standalone (AOT IR 声明集合) |
+| `src/aot/ir/type_union.cp` | `src/aot/ir/type_union.rs` | 1.5.0-B146 | 新增 | 1.191x | standalone (AOT IR 联合类型) |
+| `src/aot/ir/body_walk.cp` | `src/aot/ir/body_walk.rs` | 1.5.0-B146 | 新增 | 0.910x | standalone (AOT IR 函数体遍历) |
+| `src/aot/ir/print_body.cp` | `src/aot/ir/print_body.rs` | 1.5.0-B146 | 新增 | 1.087x | standalone (AOT IR 函数体打印) |
