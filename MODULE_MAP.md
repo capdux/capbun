@@ -3253,3 +3253,17 @@
 | `src/aot/lower/object.cp` | `src/aot/lower/object.rs` | 新增 | `decouple` | 104 | 122 | 1.173x |
 | `src/aot/lower/template.cp` | `src/aot/lower/template.rs` | 新增 | `decouple` | 114 | 134 | 1.175x |
 | `src/aot/lower/function_types.cp` | `src/aot/lower/function_types.rs` | 新增 | `decouple` | 148 | 173 | 1.169x |
+
+### Phase 3 · Batch 185（`src/aot/lower/` 10 个中小型根文件，累计 1,849 / 1,849，AOT 420 / 479 = 87.7%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/generator.cp` | `src/aot/lower/generator.rs` | 新增 | `decouple` | 150 | 173 | 1.153x |
+| `src/aot/lower/module.cp` | `src/aot/lower/module.rs` | 新增 | `decouple` | 159 | 182 | 1.145x |
+| `src/aot/lower/types.cp` | `src/aot/lower/types.rs` | 新增 | `decouple` | 159 | 174 | 1.094x |
+| `src/aot/lower/data.cp` | `src/aot/lower/data.rs` | 新增 | `decouple` | 189 | 218 | 1.153x |
+| `src/aot/lower/scope.cp` | `src/aot/lower/scope.rs` | 新增 | `decouple` | 199 | 202 | 1.015x |
+| `src/aot/lower/switch.cp` | `src/aot/lower/switch.rs` | 新增 | `decouple` | 217 | 234 | 1.078x |
+| `src/aot/lower/expected_result.cp` | `src/aot/lower/expected_result.rs` | 新增 | `decouple` | 222 | 264 | 1.189x |
+| `src/aot/lower/iteration.cp` | `src/aot/lower/iteration.rs` | 新增 | `decouple` | 241 | 257 | 1.066x |
+| `src/aot/lower/convert.cp` | `src/aot/lower/convert.rs` | 新增 | `decouple` | 246 | 277 | 1.126x |
+| `src/aot/lower/pattern.cp` | `src/aot/lower/pattern.rs` | 新增 | `decouple` | 255 | 220 | 0.863x |

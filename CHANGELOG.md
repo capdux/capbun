@@ -3673,3 +3673,5 @@
 - **Phase 3 Batch 183** (`src/aot/lower/` 5 千行级子模块 + 5 根文件，累计 1,829，AOT 突破 400): 新增 `statement/loose_loops`, `commonjs/variables`, `call/prototype_makers`, `quoted_source/functions`, `layouts/classes`, `typescript`, `commonjs`, `jsx`, `function`, `async_function` 的 `.cp`/`.zig`（RS 6,585L -> CP 7,427L，1.128x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 184** (`src/aot/lower/` 10 根文件，累计 1,839): 新增 `captures`, `parameters`, `exception`, `decorators`, `known_function`, `said_types`, `yield_star`, `object`, `template`, `function_types` 的 `.cp`/`.zig`（RS 834L -> CP 956L，1.146x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 185** (`src/aot/lower/` 10 根文件，累计 1,849): 新增 `generator`, `module`, `types`, `data`, `scope`, `switch`, `expected_result`, `iteration`, `convert`, `pattern` 的 `.cp`/`.zig`（RS 2,037L -> CP 2,201L，1.081x，10/10 0 违例 + `ast-check` PASS）。

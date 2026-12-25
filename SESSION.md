@@ -2304,3 +2304,5 @@
 - **[Phase 3 · Batch 183]** 验收并提交 5 个 `src/aot/lower/` 千行级子模块（`statement`/`commonjs`/`call`/`quoted_source` 全面闭环）+ 5 个 `lower` 根文件（RS 6,585L -> CP 7,427L，1.128x；0 静态违例 + `ast-check` 0 报错；`typescript.cp`/`commonjs.cp` 为 4L/14L 极短门面重导出文件），同时补派 `Phase3 AotA4_LowerRoot2 Migrator`；累计 **1,829 / 1,829 PASS**，**Phase 3 AOT 突破 400 / 479（83.5%）**！
 
 - **[Phase 3 · Batch 184]** 验收并提交 `src/aot/lower/` 10 个轻量根文件（RS 834L -> CP 956L，1.146x，10/10 全部在 `[1.000x, 1.200x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,839 / 1,839 PASS**（Phase 3 AOT **410 / 479 = 85.6%**）。
+
+- **[Phase 3 · Batch 185]** 验收并提交 `src/aot/lower/` 10 个中小型根文件（RS 2,037L -> CP 2,201L，1.081x，10/10 全部在 `[0.863x, 1.189x]` 且 0 静态违例 + `ast-check` 0 报错）；累计 **1,849 / 1,849 PASS**（Phase 3 AOT **420 / 479 = 87.7%**）。

@@ -2785,3 +2785,5 @@
 - **Phase 3 Batch 183 (`src/aot/lower/`)**: 完成 `statement` 4/4、`commonjs` 4/4、`call` 11/11、`quoted_source` 2/2 闭环及首批 5 个 `lower` 根门面文件，`typescript.cp`(4L->6L) 与 `commonjs.cp`(14L->24L) 因极短重导出+来源头注释导致比例超 1.2x；**Phase 3 AOT 突破 400/479（83.5%）**。
 
 - **Phase 3 Batch 184 (`src/aot/lower/` 根文件)**: 完成 `captures`/`parameters`/`exception`/`decorators`/`known_function`/`said_types`/`yield_star`/`object`/`template`/`function_types` 10 个根模块 1:1 迁移，10/10 严格在 `[1.000x, 1.200x]`。
+
+- **Phase 3 Batch 185 (`src/aot/lower/` 根文件)**: 完成 `generator`/`module`/`types`/`data`/`scope`/`switch`/`expected_result`/`iteration`/`convert`/`pattern` 10 个根模块 1:1 迁移，10/10 严格在 `[0.863x, 1.189x]`，Phase 3 AOT 达 **420 / 479（87.7%）**。
