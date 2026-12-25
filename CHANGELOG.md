@@ -3385,6 +3385,9 @@
 ## [2026-12-26] Phase 2 Batch 81（10 个 Layer 1 修改文件 `M`，0.786x，**100% 闭合 `ptr`/`sourcemap`/`s3_signing`/`semver` 4 目录**，`--strict-raii` 全绿，累计 **811 文件**！）
 - 增量同步 `src/ptr/weak_ptr.{cp,zig}`、`src/sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}.{cp,zig}`、`src/s3_signing/{credentials,error}.{cp,zig}` 与 `src/semver/{SemverQuery,Version}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 7,163 → CP 5,633）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 82（10 个 Layer 1 修改文件 `M`，1.596x，**100% 闭合 `sha_hmac`/`options_types`/`sys` 3 目录**，`--strict-raii` 全绿，累计 **821 文件**！）
+- 增量同步 `src/sha_hmac/sha.{cp,zig}`、`src/options_types/schema.{cp,zig}` 与 `src/sys/{Error,PosixStat,copy_file,dir,fd,tmp,walker_skippable,windows/env}.{cp,zig}`（7 `standalone` + 3 `decouple`，RS 2,953 → CP 4,714）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

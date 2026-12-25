@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sys/copy_file.rs | Eco: standalone
 // Transfer all the data between two file descriptors in the most efficient way.
 // The copy starts at offset 0, the initial offsets are preserved.
 // No metadata is transferred over.
@@ -124,6 +125,10 @@ pub fn copyFileWithState(in_fd: InputType, out_fd: InputType, copy_file_state: *
         }
 
         return CopyFileReturnType.success;
+    }
+
+    if (comptime Environment.isFreeBSD) {
+        * = std.c.posix_fadvise(in_fd.native(), 0, 0, std.c.POSIX_FADV.SEQUENTIAL);
     }
 
     while (true) {
@@ -283,7 +288,6 @@ pub fn copyFileReadWriteLoop(
                     .err e => return .initErr(e),
                 }
             }
-            if (amt_read == 0) return .initResult(0);
             return .initResult(amt_read);
         },
         .err e => return .initErr(e),

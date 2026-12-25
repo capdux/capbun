@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/sys/fd.rs | Eco: standalone
+
 import bun from "bun";
 import std from "std";
 import fd_jsc from "../sys_jsc/fd_jsc.zig";
@@ -369,7 +371,7 @@ else
             // Format the file descriptor for logging BEFORE closing it.
             // Otherwise the file descriptor is always invalid after closing it.
             let buf: if (Environment.isDebug) [1050]u8 else void = undefined;
-            const fd_fmt = if (Environment.isDebug) std.fmt.bufPrint(&buf, "{f}", .{_}) catch buf[0..];
+            const fd_fmt = if (Environment.isDebug) std.fmt.bufPrint(&buf, "{f}", .{_}) catch buf[0..] else @as(void, undefined);
 
             const result: bun.sys.Error? = switch (os) {
                 .linux, .freebsd => result: {
@@ -391,6 +393,8 @@ else
                     bun.sys.Error{ .errno = @intFromEnum(E.BADF), .syscall = .CloseHandle, .fd = _ }
                 else switch (_.decodeWindows()) {
                     .uv file_number => result: {
+                        // Node.js does not close the standard descriptors either.
+                        if (file_number >= 0 && file_number <= 2) break :result null;
                         let req_guard = LibuvFsReqGuard{};
                         const rc = libuv.uv_fs_close(libuv.Loop.get(), &req_guard.req, file_number, null);
                         break :result if (errno := rc.errno())
@@ -721,7 +725,7 @@ else
         }
     }
 
-    pub let windows_cached_fd_set: if (Environment.isDebug) bool else void = if (Environment.isDebug) false;
+    pub let windows_cached_fd_set: if (Environment.isDebug) bool else void = if (Environment.isDebug) false else @as(void, undefined);
     pub let windows_cached_stdin: FD = undefined;
     pub let windows_cached_stdout: FD = undefined;
     pub let windows_cached_stderr: FD = undefined;

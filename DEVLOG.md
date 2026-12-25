@@ -2576,6 +2576,8 @@
 - 完成 `io/{PipeReader,PipeWriter}`（`TurnBudget` 事件循环防饥饿与 `discardLast` 错误回滚）、`glob/{GlobWalker,matcher}`（`Globstar.stops_at_symlinks`/`PathStyle` 与去 `ArrayListUnmanaged`）、`paths/{EnvPath,Path,path_buffer_pool}`（接入 Phase 1 `path_backend` 与 `GenericResetScope`/`PoolGuard` RAII）与 `ptr/{parent_ref,ref_count,tagged_pointer}`（原子 `DebugData` 去 `AutoHashMapUnmanaged`、`CellRefCount`/`Attached` RAII），10/10 全绿，累计突破 **801/801**（Phase 2 40/683）！
 ## [2026-12-26] Phase 2 Batch 81（10 个 Layer 1 修改文件 `M`，**闭合 `ptr`/`sourcemap`/`s3_signing`/`semver` 4 目录**，累计 **811 文件**！）纪要
 - 完成 `ptr/weak_ptr`（饱和计数防 UAF）、`sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}`（SWAR 尾扫描、`findLineWithHint`、`fromBlob`/`fromInternal` 与去 `ArrayListUnmanaged`）、`s3_signing/{credentials,error}`（`EndpointHasNoHost`/`containsNewlineOrNul` 与清零 24 处 `raw_alloc`）与 `semver/{SemverQuery,Version}`（`VersionValidity.overflow`/`GroupFlags.skipped`），10/10 全绿，累计 **811/811**（Phase 2 50/683）！
+## [2026-12-26] Phase 2 Batch 82（10 个 Layer 1 修改文件 `M`，**闭合 `sha_hmac`/`options_types`/`sys` 3 目录**，累计 **821 文件**！）纪要
+- 完成 `sha_hmac/sha`（`NewEVP` `~init()`）、`options_types/schema`（`Loader`/`JsxOrigin`/`AllowedHosts`/`TransformOptions` 新选项）与 `sys/{Error,PosixStat,copy_file,dir,fd,tmp,walker_skippable,windows/env}`（`Dir`/`UnlinkOnDrop`/`DeleteTreeOnDrop` RAII、`jsErrno()`、`PosixStat.zero`、Windows CRT stdio 防误关），10/10 全绿，累计 **821/821**（Phase 2 60/683，已正式切入 Layer 2）！
 
 
 

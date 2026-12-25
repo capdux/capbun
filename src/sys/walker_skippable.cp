@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/sys/walker_skippable.rs | Eco: standalone
+
 import bun from "bun";
 import std from "std";
 
@@ -147,15 +149,21 @@ struct StackItem {
     fn deinit(*_) {
         if (_.stack.items.len > 0) {
             for (item of _.stack.items[1..]) {
-                if (_.stack.items.len != 0) {
-                    item.iter.iter.dir.close();
-                }
+                item.iter.iter.dir.close();
             }
             _.stack.deinit();
+            _.stack.items = [];
         }
 
-        _.name_buffer.allocator.free(_.skip_all);
+        if (_.skip_all.len > 0) {
+            unsafe { _.name_buffer.allocator.free(_.skip_all); }
+            _.skip_all = [];
+        }
         _.name_buffer.deinit();
+    }
+
+    ~init() {
+        _.deinit();
     }
 
     /// Recursively iterates over a directory.
@@ -170,10 +178,11 @@ struct StackItem {
         skip_dirnames: []const OSPathSlice,
     ): Walker!OOM {
         let name_buffer_guard = DeinitGuard<NameBufferList>{ val: NameBufferList.init(allocator) };
-        let stack_guard = DeinitGuard<std.array_list.Managed(StackItem)>{ val: std.array_list.Managed(StackItem).init(allocator) };
+        // An item holds the buffer of its iterator, so moving one is slow.
+        let stack_guard = DeinitGuard<std.array_list.Managed(StackItem)>{ val: std.array_list.Managed(StackItem).initCapacity(allocator, 4)? };
 
-        let skip_names = allocator.alloc(u64, skip_filenames.len + skip_dirnames.len)?;
-        errdefer allocator.free(skip_names);
+        let skip_names = unsafe { allocator.alloc(u64, skip_filenames.len + skip_dirnames.len) }?;
+        errdefer unsafe { allocator.free(skip_names); }
         const seed = skip_filenames.len + skip_dirnames.len;
         let skip_name_i: usize = 0;
 

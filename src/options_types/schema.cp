@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/options_types/schema.rs | Eco: decouple
 import std from "std";
 import bun from "bun";
 import { sourceMapModeFromJS } from "../bundler_jsc/source_map_mode_jsc.zig";
@@ -85,7 +86,7 @@ pub struct Reader {
                 return std.mem.readIntSliceNative(T, _.read(length * @sizeOf(T)));
             },
             ConstSentinelBytes | ConstBytes => {
-                let array = _.allocator.alloc(T, length)?;
+                let array = unsafe { _.allocator.alloc(T, length) }?;
                 for (i of 0..array.len) {
                     array[i] = _.readArray(u8)?;
                 }
@@ -112,7 +113,7 @@ pub struct Reader {
                     else => {},
                 }
 
-                let array = _.allocator.alloc(T, length)?;
+                let array = unsafe { _.allocator.alloc(T, length) }?;
                 for (i of 0..array.len) {
                     array[i] = _.readValue(T)?;
                 }
@@ -292,6 +293,11 @@ pub enum Loader: u8 {
     json5 = 20,
     md = 21,
     xml = 22,
+    binary = 23,
+    empty = 24,
+    copy = 25,
+    local_css = 26,
+    global_css = 27,
     _,
 
     pub fn jsonStringify(writer: auto)! {
@@ -589,11 +595,17 @@ pub enum JsxRuntime: u8 {
     }
 }
 
+pub enum JsxOrigin: u8 {
+    default = 0,
+    stated = 1,
+}
+
 pub struct Jsx {
     factory: []const u8,
     runtime: JsxRuntime,
     fragment: []const u8,
     development: bool = false,
+    development_origin: JsxOrigin = .default,
     import_source: []const u8,
     side_effects: bool = false,
 
@@ -1197,9 +1209,33 @@ pub enum UnhandledRejections: u8 {
     pub const map = unhandled_rejections_map;
 }
 
+/// `allowedHosts`: the dev server's `Host` check, from bunfig or `Bun.serve()`.
+pub union(enum) AllowedHosts {
+    /// Only `localhost`, `*.localhost`, IP literals, and the bound `hostname`.
+    built_in: void,
+    /// Hostnames without a port. A leading `.` also matches every subdomain.
+    list: []const []const u8,
+    /// `allowedHosts = true`: every `Host` header is accepted.
+    any_host: void,
+
+    /// Rejects `""`, `"."`, and entries with a scheme, port, path, or glob. A `Host` header has the `xn--` form of a name that is not ASCII.
+    pub static fn isValidEntry(entry: []const u8): bool {
+        if (entry.len == 0) return false;
+        if (std.mem.eql(u8, entry, ".")) return false;
+        for (c of entry) {
+            if (c >= 0x80) return false;
+        }
+        return bun.strings.indexOfAny(entry, ":/?#*\t\r\n ") == null;
+    }
+}
+
 pub struct TransformOptions {
     jsx: Jsx? = null,
+    /// `--jsx-side-effects`, which must not set `jsx`: that takes the place of the root tsconfig.json.
+    jsx_side_effects: bool = false,
     tsconfig_override: ([]const u8)? = null,
+    /// The text of a tsconfig.json, in place of `tsconfig_override`.
+    tsconfig_raw: ([]const u8)? = null,
     resolve: ResolveMode? = null,
     origin: ([]const u8)? = null,
     absolute_working_dir: ([:0]const u8)? = null,
@@ -1236,10 +1272,19 @@ pub struct TransformOptions {
     serve_splitting: bool = false,
     serve_public_path: ([]const u8)? = null,
     serve_hmr: bool? = null,
+    /// `[serve.static] allowedHosts = ["mybox.local"]` or `= true`
+    serve_allowed_hosts: AllowedHosts = .built_in,
     serve_define: StringMap? = null,
+    serve_css_target: []const []const u8 = [],
     serve_sourcemap: SourceMapMode? = null,
     allow_addons: bool? = null,
+    /// from `--no-ffi-cc`. `null` == `true`.
+    allow_ffi_cc: bool? = null,
     unhandled_rejections: UnhandledRejections? = null,
+    /// from `--console-depth` or `console.depth` in bunfig.toml.
+    console_depth: u16? = null,
+    /// from `--silent` or `run.silent` in bunfig.toml.
+    silent: bool = false,
     bunfig_path: []const u8,
 
     pub static fn decode(reader: auto): TransformOptions! {
@@ -2122,7 +2167,7 @@ pub struct NpmRegistry {
                 registry.username = username;
             } else {
                 const user = std.fmt.allocPrint(allocator, "{s}:", .{username})?;
-                let auth_buf = allocator.alloc(u8, bun.base64.encodeLen(user))?;
+                let auth_buf = unsafe { allocator.alloc(u8, bun.base64.encodeLen(user)) }?;
                 const len = bun.base64.encode(auth_buf, user);
                 registry.auth = auth_buf[0..len];
             }
@@ -2145,7 +2190,7 @@ pub struct NpmRegistry {
     }
 
     pub fn dupe(allocator: std.mem.Allocator): NpmRegistry {
-        let buf = bun.handleOom(allocator.alloc(u8, _.url.len + _.username.len + _.password.len + _.token.len + _.email.len + _.auth.len));
+        let buf = bun.handleOom(unsafe { allocator.alloc(u8, _.url.len + _.username.len + _.password.len + _.token.len + _.email.len + _.auth.len) });
 
         let out = NpmRegistry{
             url: "",
@@ -2381,6 +2426,7 @@ pub struct api {
     pub const Target = root.Target;
     pub const CssInJsBehavior = root.CssInJsBehavior;
     pub const JsxRuntime = root.JsxRuntime;
+    pub const JsxOrigin = root.JsxOrigin;
     pub const Jsx = root.Jsx;
     pub const StringPointer = root.StringPointer;
     pub const JavascriptBundledModule = root.JavascriptBundledModule;
@@ -2404,6 +2450,7 @@ pub struct api {
     pub const LoadedRouteConfig = root.LoadedRouteConfig;
     pub const RouteConfig = root.RouteConfig;
     pub const UnhandledRejections = root.UnhandledRejections;
+    pub const AllowedHosts = root.AllowedHosts;
     pub const TransformOptions = root.TransformOptions;
     pub const SourceMapMode = root.SourceMapMode;
     pub const PackagesMode = root.PackagesMode;

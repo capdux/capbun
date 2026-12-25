@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/sys/PosixStat.rs | Eco: standalone
+
 import bun from "bun";
 
 const Environment = bun.Environment;
@@ -7,6 +9,26 @@ fn toU64(value: auto): u64 {
         .signed => @bitCast(@as(i64, value)),
         .unsigned => value,
     };
+}
+
+pub fn statAtime(s: *const bun.Stat!): bun.timespec {
+    const t = s.atime();
+    return .{ sec: t.sec, nsec: t.nsec };
+}
+
+pub fn statMtime(s: *const bun.Stat!): bun.timespec {
+    const t = s.mtime();
+    return .{ sec: t.sec, nsec: t.nsec };
+}
+
+pub fn statCtime(s: *const bun.Stat!): bun.timespec {
+    const t = s.ctime();
+    return .{ sec: t.sec, nsec: t.nsec };
+}
+
+pub fn statBirthtime(s: *const bun.Stat!): bun.timespec {
+    const t = if (Environment.isLinux) s.ctime() else s.birthtime();
+    return .{ sec: t.sec, nsec: t.nsec };
 }
 
 @c pub struct PosixStat {
@@ -30,15 +52,9 @@ fn toU64(value: auto): u64 {
     /// Birth time (creation time) - may be zero if not supported
     birthtim: bun.timespec,
 
-    static fn init(stat_: *const bun.Stat!): PosixStat {
-        const atime_val = stat_.atime();
-        const mtime_val = stat_.mtime();
-        const ctime_val = stat_.ctime();
-        const birthtime_val = if (Environment.isLinux)
-            ctime_val
-        else
-            stat_.birthtime();
+    pub const zero: PosixStat = std.mem.zeroes(PosixStat);
 
+    static fn init(stat_: *const bun.Stat!): PosixStat {
         return PosixStat{
             dev: toU64(stat_.dev),
             ino: toU64(stat_.ino),
@@ -50,10 +66,10 @@ fn toU64(value: auto): u64 {
             size: toU64(stat_.size),
             blksize: toU64(stat_.blksize),
             blocks: toU64(stat_.blocks),
-            atim: .{ sec: atime_val.sec, nsec: atime_val.nsec },
-            mtim: .{ sec: mtime_val.sec, nsec: mtime_val.nsec },
-            ctim: .{ sec: ctime_val.sec, nsec: ctime_val.nsec },
-            birthtim: .{ sec: birthtime_val.sec, nsec: birthtime_val.nsec },
+            atim: statAtime(stat_),
+            mtim: statMtime(stat_),
+            ctim: statCtime(stat_),
+            birthtim: statBirthtime(stat_),
         };
     }
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sha_hmac/sha.rs | Eco: decouple
 const BoringSSL = bun.BoringSSL.c;
 import bun from "bun";
 
@@ -37,7 +38,7 @@ fn NewHasher(comptime digest_size: comptime_int, comptime ContextType: type, com
 
 fn NewEVP(comptime digest_size: comptime_int, comptime MDName: []const u8): type {
     return struct {
-        ctx: BoringSSL.EVP_MD_CTX = undefined,
+        ctx: BoringSSL.EVP_MD_CTX = std.mem.zeroes(BoringSSL.EVP_MD_CTX),
 
         pub const Digest = [digest_size]u8;
         pub const digest: comptime_int = digest_size;
@@ -47,20 +48,26 @@ fn NewEVP(comptime digest_size: comptime_int, comptime MDName: []const u8): type
 
             const md = @field(BoringSSL, MDName)();
             let res: @This() = .{
-                .ctx = undefined,
+                .ctx = std.mem.zeroes(BoringSSL.EVP_MD_CTX),
             };
-
-            BoringSSL.EVP_MD_CTX_init(&res.ctx);
 
             bun.assert(BoringSSL.EVP_DigestInit(&res.ctx, md) == 1);
 
             return res;
         }
 
+        /// BoringSSL ignores the `ENGINE` argument (passes `null` internally); `engine` parameter is retained for downstream compatibility.
         static fn hash(bytes: []const u8, out: *Digest, engine: (*BoringSSL.ENGINE)?) {
+            * = engine;
             const md = @field(BoringSSL, MDName)();
 
-            bun.assert(BoringSSL.EVP_Digest(bytes.ptr, bytes.len, out, null, md, engine) == 1);
+            bun.assert(BoringSSL.EVP_Digest(bytes.ptr, bytes.len, out, null, md, null) == 1);
+        }
+
+        static fn hashBytes(bytes: []const u8, out: *Digest) {
+            const md = @field(BoringSSL, MDName)();
+
+            bun.assert(BoringSSL.EVP_Digest(bytes.ptr, bytes.len, out, null, md, null) == 1);
         }
 
         fn update(*_, data: []const u8) {
@@ -72,6 +79,10 @@ fn NewEVP(comptime digest_size: comptime_int, comptime MDName: []const u8): type
         }
 
         fn deinit(*_) {
+            * = BoringSSL.EVP_MD_CTX_cleanup(&_.ctx);
+        }
+
+        ~init() {
             * = BoringSSL.EVP_MD_CTX_cleanup(&_.ctx);
         }
     };

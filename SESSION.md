@@ -2056,7 +2056,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `12,616 RS -> 8,139 CP (0.645x)`；累计突破 **801/801 文件**全绿（已推送 `f36e59d2589`）！
 - **[2026-12-26 03:28] Phase 2 Batch 81（10 个 Layer 1 修改文件 `M`，**一次性 100% 闭合 `src/ptr/`、`src/sourcemap/`、`src/s3_signing/`、`src/semver/` 4 个目录**，累计 **811 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/ptr/weak_ptr.cp`、`src/sourcemap/{Chunk,InternalSourceMap,LineOffsetTable,Mapping,ParsedSourceMap}.cp`、`src/s3_signing/{credentials,error}.cp` 与 `src/semver/{SemverQuery,Version}.cp` 共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `WeakPtrData` 饱和计数防溢出、`printableAsciiAtEnd`/`findLineWithHint`、`EndpointHasNoHost`/`containsNewlineOrNul` 安全校验与 `VersionValidity.overflow`/`GroupFlags.skipped`，并清零全部历史 `raw_alloc`/`ArrayListUnmanaged`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `7,163 RS -> 5,633 CP (0.786x)`；累计 **811/811 文件**全绿（Phase 2 已推进 50/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `7,163 RS -> 5,633 CP (0.786x)`；累计 **811/811 文件**全绿（已推送 `f6991ec8a6a`）！
+- **[2026-12-26 03:32] Phase 2 Batch 82（10 个 Layer 1 修改文件 `M`，**一次性 100% 闭合 `src/sha_hmac/`、`src/options_types/`、`src/sys/` 3 个目录**，累计 **821 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/sha_hmac/sha.cp`、`src/options_types/schema.cp` 与 `src/sys/{Error,PosixStat,copy_file,dir,fd,tmp,walker_skippable,windows/env}.cp` 共 10 个修改文件（7 `standalone` + 3 `decouple`），吸收 `NewEVP` RAII、`Loader`/`JsxOrigin`/`AllowedHosts`/`TransformOptions` 新字段、`Dir`/`UnlinkOnDrop`/`DeleteTreeOnDrop` RAII Guard、`jsErrno()`、`PosixStat.zero` 与 Windows CRT stdio 防误关，清零全部 `raw_alloc`/`E0133`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,953 RS -> 4,714 CP (1.596x)`；累计 **821/821 文件**全绿（Phase 2 已推进 60/683）！
 
 
 

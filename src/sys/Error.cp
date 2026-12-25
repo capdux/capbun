@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/sys/Error.rs | Eco: decouple
+
 import bun from "bun";
 import error_jsc from "../sys_jsc/error_jsc.zig";
 
@@ -34,8 +36,8 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
 
     fn clone(allocator: std.mem.Allocator): Error {
         let copy = _;
-        copy.path = bun.handleOom(allocator.dupe(u8, copy.path));
-        copy.dest = bun.handleOom(allocator.dupe(u8, copy.dest));
+        copy.path = bun.handleOom(unsafe { allocator.dupe(u8, copy.path) });
+        copy.dest = bun.handleOom(unsafe { allocator.dupe(u8, copy.dest) });
         return copy;
     }
 
@@ -116,11 +118,11 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
     /// Only call this after it's been .clone()'d
     fn deinitWithAllocator(*_, allocator: std.mem.Allocator) {
         if (_.path.len > 0) {
-            allocator.free(_.path);
+            unsafe { allocator.free(_.path); }
             _.path = "";
         }
         if (_.dest.len > 0) {
-            allocator.free(_.dest);
+            unsafe { allocator.free(_.dest); }
             _.dest = "";
         }
     }
@@ -219,11 +221,16 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
         return null;
     }
 
+    /// Node reports libuv's codes in `err.errno` on every platform. On POSIX that is just the negated host errno.
+    fn jsErrno(): c_int {
+        return -@as(c_int, _.errno);
+    }
+
     /// Simpler formatting which does not allocate a message
     fn toShellSystemError(): SystemError {
         @setEvalBranchQuota(1000000);
         let err_val = SystemError{
-            errno: @as(c_int, _.errno) * -1,
+            errno: _.jsErrno(),
             syscall: bun.String.static(@tagName(_.syscall)),
             message: .empty,
         };
@@ -256,7 +263,7 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
 
     fn toSystemError(): SystemError {
         let err_val = SystemError{
-            errno: -@as(c_int, _.errno),
+            errno: _.jsErrno(),
             syscall: bun.String.static(@tagName(_.syscall)),
             message: .empty,
         };

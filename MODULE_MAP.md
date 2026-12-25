@@ -2129,3 +2129,13 @@
 | `src/s3_signing/error.cp` | `src/s3_signing/error.rs` | 1.5.0-B81 | 修改 | 0.635x | decouple (去Bun桥接后可进生态) |
 | `src/semver/SemverQuery.cp` | `src/semver/SemverQuery.rs` | 1.5.0-B81 | 修改 | 0.910x | standalone (零JSC) |
 | `src/semver/Version.cp` | `src/semver/Version.rs` | 1.5.0-B81 | 修改 | 0.787x | standalone (零JSC) |
+| `src/sha_hmac/sha.cp` | `src/sha_hmac/sha.rs` | 1.5.0-B82 | 修改 | 0.769x | decouple (去Bun桥接后可进生态) |
+| `src/options_types/schema.cp` | `src/options_types/schema.rs` | 1.5.0-B82 | 修改 | 4.796x | decouple (去Bun桥接后可进生态) |
+| `src/sys/Error.cp` | `src/sys/Error.rs` | 1.5.0-B82 | 修改 | 0.738x | decouple (去Bun桥接后可进生态) |
+| `src/sys/PosixStat.cp` | `src/sys/PosixStat.rs` | 1.5.0-B82 | 修改 | 0.572x | standalone (零JSC) |
+| `src/sys/copy_file.cp` | `src/sys/copy_file.rs` | 1.5.0-B82 | 修改 | 0.691x | standalone (零JSC) |
+| `src/sys/dir.cp` | `src/sys/dir.rs` | 1.5.0-B82 | 修改 | 0.124x | standalone (零JSC) |
+| `src/sys/fd.cp` | `src/sys/fd.rs` | 1.5.0-B82 | 修改 | 3.182x | standalone (零JSC) |
+| `src/sys/tmp.cp` | `src/sys/tmp.rs` | 1.5.0-B82 | 修改 | 1.552x | standalone (零JSC) |
+| `src/sys/walker_skippable.cp` | `src/sys/walker_skippable.rs` | 1.5.0-B82 | 修改 | 0.924x | standalone (零JSC) |
+| `src/sys/windows/env.cp` | `src/sys/windows/env.rs` | 1.5.0-B82 | 修改 | 1.692x | standalone (零JSC) |
