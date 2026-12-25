@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/Task.rs | Eco: bun-only
 // JavaScriptCore Main Thread Task Union and Queue Dispatcher in CP
 import { Environment, Output, TaggedPointerUnion, Async, shell, jsc } from "bun";
 pub const VirtualMachine = jsc.VirtualMachine;

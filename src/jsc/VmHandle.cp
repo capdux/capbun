@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/VmHandle.rs | Eco: bun-only
 //! The door out of a VM's thread: `Ticket` and `VmHandle`.
 //!
 //! Invariant: a VM is destroyed only after everything that left its thread has
@@ -647,4 +648,28 @@ pub struct IsolatedPosterInner {
         }
         return .{ .refused = task };
     }
+}
+
+/// RAII keep-alive ticket (Bun 1.5.0): holds a Ticket while keeping the VM alive.
+pub struct KeepAliveTicket {
+    ticket: Ticket,
+    ~init() {
+        _.ticket.deinit();
+    }
+}
+
+/// Value bound to a specific VM thread (Bun 1.5.0), verified by VmHandle identity.
+pub fn VmBound(comptime T: type): type {
+    return struct {
+        handle: VmHandle,
+        value: T,
+
+        pub static fn init(handle: VmHandle, value: T): @This() {
+            return .{ .handle = handle, .value = value };
+        }
+
+        pub fn matches(other: VmHandle): bool {
+            return _.handle.shared == other.shared;
+        }
+    };
 }

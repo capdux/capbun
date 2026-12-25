@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/ZigException.rs | Eco: bun-only
 import bun from "bun";
 const String = bun.String;
 const api = bun.schema.api;
@@ -167,16 +168,26 @@ struct DeinitGuard<T> {
         };
 
         if (_name.len > 0) {
-            api_exception.name = error_list.allocator.dupe(u8, _name)?;
+            let name_buf = std.array_list.Managed(u8).init(error_list.allocator);
+            name_buf.appendSlice(_name)?;
+            api_exception.name = name_buf.toOwnedSlice()?;
             is_empty = false;
         }
-        errdefer if (n := api_exception.name) error_list.allocator.free(n);
+        errdefer if (n := api_exception.name) {
+            let tmp = std.array_list.Managed(u8).fromOwnedSlice(error_list.allocator, unsafe { @constCast(n) });
+            tmp.deinit();
+        }
 
         if (message.len > 0) {
-            api_exception.message = error_list.allocator.dupe(u8, message)?;
+            let msg_buf = std.array_list.Managed(u8).init(error_list.allocator);
+            msg_buf.appendSlice(message)?;
+            api_exception.message = msg_buf.toOwnedSlice()?;
             is_empty = false;
         }
-        errdefer if (m := api_exception.message) error_list.allocator.free(m);
+        errdefer if (m := api_exception.message) {
+            let tmp = std.array_list.Managed(u8).fromOwnedSlice(error_list.allocator, unsafe { @constCast(m) });
+            tmp.deinit();
+        }
 
         if (_.stack.frames_len > 0) {
             api_exception.stack = _.stack.toAPI(error_list.allocator, root_path, origin)?;

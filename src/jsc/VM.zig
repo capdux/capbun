@@ -82,6 +82,10 @@ pub fn reportExtraMemory(self: *VM, size: usize) void {
             _ = JSC__VM__reportExtraMemory(self, size);
     }
 
+pub fn reportExtraMemoryAllocated(self: *VM, owner: JSValue, size: usize) void {
+            _ = JSC__VM__reportExtraMemoryAllocated(self, owner, size);
+    }
+
 pub fn deleteAllCode(self: *VM, global_object: *JSGlobalObject) void {
             _ = JSC__VM__deleteAllCode(self, global_object);
     }
@@ -90,12 +94,25 @@ pub fn shrinkFootprint(self: *VM) void {
             _ = JSC__VM__shrinkFootprint(self);
     }
 
+pub fn shrinkFootprintNow(self: *VM) bool {
+            return JSC__VM__shrinkFootprintNow(self);
+    }
+
 pub fn runGC(self: *VM, sync: bool) usize {
+            _ = Bun__zeroStackBelow();
             return JSC__VM__runGC(self, sync);
     }
 
 pub fn heapSize(self: *VM) usize {
             return JSC__VM__heapSize(self);
+    }
+
+pub fn heapCapacity(self: *VM) usize {
+            return JSC__VM__heapCapacity(self);
+    }
+
+pub fn extraMemorySize(self: *VM) usize {
+            return JSC__VM__extraMemorySize(self);
     }
 
 pub fn collectAsync(self: *VM) void {
@@ -104,6 +121,10 @@ pub fn collectAsync(self: *VM) void {
 
 pub fn collectAsyncFull(self: *VM) void {
             _ = JSC__VM__collectAsyncFull(self);
+    }
+
+pub fn collectAsyncIdle(self: *VM) void {
+            _ = JSC__VM__collectAsyncIdle(self);
     }
 
 pub fn setExecutionForbidden(self: *VM, forbidden: bool) void {
@@ -158,8 +179,8 @@ pub fn throwError(self: *VM, global_object: *JSGlobalObject, value: JSValue) Thr
             var scope: bun.jsc.ExceptionValidationScope = undefined;
             _ = &scope;
             _ = scope.init(global_object, @src());
-            var _scope_guard = DeinitGuard(bun.jsc.ExceptionValidationScope){ .ptr = (blk: {
-            break :blk (&scope);
+            var _scope_guard = DeinitGuard(bun.jsc.ExceptionValidationScope){ .ptr = (blk_u_0: {
+            break :blk_u_0 (&scope);
 
 }) };
             _ = &_scope_guard;
@@ -217,17 +238,29 @@ extern "c" fn JSC__VM__deferGC(vm: *VM, ctx: ?*anyopaque, callback: APILockCallb
 
 extern "c" fn JSC__VM__reportExtraMemory(vm: *VM, size: usize) callconv(.c) void;
 
+extern "c" fn JSC__VM__reportExtraMemoryAllocated(vm: *VM, owner: JSValue, size: usize) callconv(.c) void;
+
 extern "c" fn JSC__VM__deleteAllCode(vm: *VM, global_object: *JSGlobalObject) callconv(.c) void;
 
 extern "c" fn JSC__VM__shrinkFootprint(vm: *VM) callconv(.c) void;
 
+extern "c" fn JSC__VM__shrinkFootprintNow(vm: *VM) callconv(.c) bool;
+
 extern "c" fn JSC__VM__runGC(vm: *VM, sync: bool) callconv(.c) usize;
 
+extern "c" fn Bun__zeroStackBelow() callconv(.c) void;
+
 extern "c" fn JSC__VM__heapSize(vm: *VM) callconv(.c) usize;
+
+extern "c" fn JSC__VM__heapCapacity(vm: *VM) callconv(.c) usize;
+
+extern "c" fn JSC__VM__extraMemorySize(vm: *VM) callconv(.c) usize;
 
 extern "c" fn JSC__VM__collectAsync(vm: *VM) callconv(.c) void;
 
 extern "c" fn JSC__VM__collectAsyncFull(vm: *VM) callconv(.c) void;
+
+extern "c" fn JSC__VM__collectAsyncIdle(vm: *VM) callconv(.c) void;
 
 extern "c" fn JSC__VM__setExecutionForbidden(vm: *VM, forbidden: bool) callconv(.c) void;
 

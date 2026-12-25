@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/JSValue.rs | Eco: bun-only
 import JSTypeModule from "./JSType.zig";
 import builtin from "builtin";
 
@@ -34,7 +35,7 @@ struct StringSliceFreeGuard {
         for (out of _.slice) {
             out.deref();
         }
-        bun.default_allocator.free(_.slice);
+        unsafe { bun.default_allocator.free(_.slice); }
     }
 }
 
@@ -167,6 +168,7 @@ pub struct _exposed_to_ffi {
     fn JSC__JSValue__isJSXElement(val: JSValue, global: *JSGlobalObject): bool;
     fn JSC__JSValue__getDirectIndex(val: JSValue, global: *JSGlobalObject, i: u32): JSValue;
     fn JSC__JSValue__forEachPropertyNonIndexed(JSValue0: JSValue, arg1: *JSGlobalObject, arg2: *!?, ArgFn3: (*const fn (*JSGlobalObject, *!?, *ZigString, JSValue, bool, bool) callconv(.c) void)?);
+    fn JSC__JSValue__forEachPropertyCallingOwnGetters(JSValue0: JSValue, arg1: *JSGlobalObject, arg2: *!?, ArgFn3: (*const fn (*JSGlobalObject, *!?, *ZigString, JSValue, bool, bool) callconv(.c) void)?);
     fn JSC__JSValue__forEachOwnIndexedProperty(JSValue0: JSValue, arg1: *JSGlobalObject, arg2: *!?, ArgFn3: (*const fn (*JSGlobalObject, *!?, u32, JSValue) callconv(.c) bool)?);
     fn Bun__JSValue__toNumber(value: JSValue, global: *JSGlobalObject): f64;
     fn Bun__JSValue__toNumeric(global: *JSGlobalObject, value: JSValue): JSValue;
@@ -394,6 +396,15 @@ pub enum JSValue: i64 {
         callback: PropertyIteratorFn,
     ): JSError!void {
         return bun.cpp.JSC__JSValue__forEachPropertyOrdered(_, globalThis, ctx, callback);
+    }
+
+    /// Like `forEachProperty`, but passes what an own getter returns, or the accessor itself if the getter throws.
+    pub fn forEachPropertyCallingOwnGetters(
+        globalThis: *jsc.JSGlobalObject,
+        ctx: *!?,
+        callback: PropertyIteratorFn,
+    ): JSError!void {
+        return bun.jsc.fromJSHostCallGeneric(globalThis, @src(), JSC__JSValue__forEachPropertyCallingOwnGetters, .{ _, globalThis, ctx, callback });
     }
 
 
@@ -1059,8 +1070,8 @@ pub enum JSValue: i64 {
             // ARMv8.3 FJCVTZS performs JS ToInt32 and sets Z=1 iff no rounding,
             // wrap, sign-flip or NaN/Inf occurred — i.e. iff the input was an
             // exact int32 (including +0.0 → 0; -0.0 clears Z).
-            let result: i32 = undefined;
-            let exact: u32 = undefined;
+            let result: i32 = 0;
+            let exact: u32 = 0;
             asm (
                 \\fjcvtzs %[out:w], %[in:d]
                 \\cset %[z:w], eq
@@ -2115,18 +2126,32 @@ pub enum JSValue: i64 {
         return null;
     }
 
+    /// `null` unless it is `true` or `false`.
+    pub fn getBoolean(): bool? {
+        return if (_.isBoolean()) _.asBoolean() else null;
+    }
+
+    /// `null` unless it is encoded as an int32.
+    pub fn getInt32(): i32? {
+        return if (_.isInt32()) _.asInt32() else null;
+    }
+
+    /// `null` unless it is encoded as a double.
+    pub fn getDouble(): f64? {
+        return if (_.isDouble()) _.asDouble() else null;
+    }
+
     /// Asserts this is a number, undefined, null, or a boolean
     pub fn asNumber(): f64 {
         bun.assert(_.isNumber() || _.isUndefinedOrNull() || _.isBoolean());
-        if (_.isInt32()) {
-            return @floatFromInt(_.asInt32());
-        } else if (JSValue.isNumber(_)) {
-            // Don't need to check for !isInt32() because above
-            return _.asDouble();
+        if (int := _.getInt32()) {
+            return @floatFromInt(int);
+        } else if (double := _.getDouble()) {
+            return double;
         } else if (_.isUndefinedOrNull()) {
             return 0.0;
-        } else if (_.isBoolean()) {
-            return @floatFromInt(@intFromBool(_.asBoolean()));
+        } else if (boolean := _.getBoolean()) {
+            return @floatFromInt(@intFromBool(boolean));
         }
         return std.math.nan(f64); // unreachable in assertion builds
     }

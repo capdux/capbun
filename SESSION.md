@@ -2152,7 +2152,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,834 RS -> 2,280 CP (0.595x)`；累计 **1,112/1,112 文件**全绿（已推送 `981a5b8c6cf`）！
 - **[2026-12-26 05:50] Phase 2 Batch 112（10 个 Layer 2 `src/jsc/` 修改文件 `M`，累计 **1,122 文件**！）里程碑完成与提交**：
   - 子智能体同步 `src/jsc/{NodeModuleModule,PosixSignalHandle,ProcessAutoKiller,ResolveMessage,ResolvedSource,RuntimeTranspilerCache,RuntimeTranspilerStore,SavedSourceMap,SourceProvider,Strong}.cp` 共 10 个 `bun-only` 修改文件，吸收 `forgetRequireExtensions`、`PosixSignalHandle` Windows 信号合并与 Unix 重启重发、`createModuleNotFound`、`expected_version = 69`、`OwnedSourceProvider` RAII 与 `StrongCell`，并清零 25 处 `raw_alloc`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,726 RS -> 3,220 CP (0.864x)`；累计 **1,122/1,122 文件**全绿（Phase 2 已推进 361/683 = 52.9%！）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,726 RS -> 3,220 CP (0.864x)`；累计 **1,122/1,122 文件**全绿（已推送 `a025de5532f`）！
+- **[2026-12-26 05:56] Phase 2 Batch 113（10 个 Layer 2 `src/jsc/` 核心大模块修改文件 `M`：含 4,383L `ConsoleObject`、2,678L `JSValue`、1,624L `ModuleLoader`，累计 **1,132 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/jsc/{SystemError,Task,TopExceptionScope,VM,ConsoleObject,JSValue,ModuleLoader,VmHandle,Weak,ZigException}.cp` 共 10 个 `bun-only` 修改文件，吸收 `ConsoleObject` `printOneText`/`groupCollapsed` 修复、`JSValue` `forEachPropertyCallingOwnGetters`/`getBoolean`/`getInt32`/`getDouble`、`ModuleLoader` `SourceFileState`/`.bunsh`、`VM.shrinkFootprintNow`/`KeepAliveTicket`/`Weak.~init()`，并清零全部 `raw_alloc`/`zig_unmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `11,245 RS -> 11,011 CP (0.979x)`；累计 **1,132/1,132 文件**全绿（Phase 2 已推进 371/683）！
 
 
 

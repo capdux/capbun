@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/VM.rs | Eco: bun-only
 import bun from "bun";
 
 const jsc = bun.jsc;
@@ -24,12 +25,18 @@ err ThrowError { JSError }
     fn JSC__VM__releaseAPILock(vm: *VM);
     fn JSC__VM__deferGC(vm: *VM, ctx: *!?, callback: APILockCallback);
     fn JSC__VM__reportExtraMemory(vm: *VM, size: usize);
+    fn JSC__VM__reportExtraMemoryAllocated(vm: *VM, owner: JSValue, size: usize);
     fn JSC__VM__deleteAllCode(vm: *VM, global_object: *JSGlobalObject);
     fn JSC__VM__shrinkFootprint(vm: *VM);
+    fn JSC__VM__shrinkFootprintNow(vm: *VM): bool;
     fn JSC__VM__runGC(vm: *VM, sync: bool): usize;
+    fn Bun__zeroStackBelow();
     fn JSC__VM__heapSize(vm: *VM): usize;
+    fn JSC__VM__heapCapacity(vm: *VM): usize;
+    fn JSC__VM__extraMemorySize(vm: *VM): usize;
     fn JSC__VM__collectAsync(vm: *VM);
     fn JSC__VM__collectAsyncFull(vm: *VM);
+    fn JSC__VM__collectAsyncIdle(vm: *VM);
     fn JSC__VM__setExecutionForbidden(vm: *VM, forbidden: bool);
     fn JSC__VM__setExecutionTimeLimit(vm: *VM, timeout: f64);
     fn JSC__VM__clearExecutionTimeLimit(vm: *VM);
@@ -106,6 +113,11 @@ pub enum VMHeapType: u8 {
         JSC__VM__reportExtraMemory(_, size);
     }
 
+    /// `Heap::reportExtraMemoryAllocated`, for memory that `owner` reports each time it is marked.
+    pub fn reportExtraMemoryAllocated(*_, owner: JSValue, size: usize) {
+        JSC__VM__reportExtraMemoryAllocated(_, owner, size);
+    }
+
     pub fn deleteAllCode(*_, global_object: *JSGlobalObject) {
         JSC__VM__deleteAllCode(_, global_object);
     }
@@ -114,12 +126,25 @@ pub enum VMHeapType: u8 {
         JSC__VM__shrinkFootprint(_);
     }
 
+    pub fn shrinkFootprintNow(*_): bool {
+        return JSC__VM__shrinkFootprintNow(_);
+    }
+
     pub fn runGC(*_, sync: bool): usize {
+        Bun__zeroStackBelow();
         return JSC__VM__runGC(_, sync);
     }
 
     pub fn heapSize(*_): usize {
         return JSC__VM__heapSize(_);
+    }
+
+    pub fn heapCapacity(*_): usize {
+        return JSC__VM__heapCapacity(_);
+    }
+
+    pub fn extraMemorySize(*_): usize {
+        return JSC__VM__extraMemorySize(_);
     }
 
     pub fn collectAsync(*_) {
@@ -128,6 +153,10 @@ pub enum VMHeapType: u8 {
 
     pub fn collectAsyncFull(*_) {
         JSC__VM__collectAsyncFull(_);
+    }
+
+    pub fn collectAsyncIdle(*_) {
+        JSC__VM__collectAsyncIdle(_);
     }
 
     pub fn setExecutionForbidden(*_, forbidden: bool) {

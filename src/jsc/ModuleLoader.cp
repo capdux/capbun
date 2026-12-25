@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/ModuleLoader.rs | Eco: bun-only
 import node_fallbacks from "../resolver/node_fallbacks.zig";
 import Fs from "../resolver/fs.zig";
 import Runtime from "../js_parser/runtime.zig";
@@ -77,7 +78,7 @@ struct ArenaReturnGuard {
                 _.jsc_vm.module_loader.transpile_source_code_arena = _.arena_ptr;
             } else {
                 _.arena_ptr.?.deinit();
-                _.jsc_vm.allocator.destroy(_.arena_ptr.?);
+                unsafe { _.jsc_vm.allocator.destroy(_.arena_ptr.?); }
             }
         }
     }
@@ -200,7 +201,7 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
     const filename = str.toUTF8(jsc_vm.allocator);
     const _guard_filename = DeinitValGuard<@TypeOf(filename)>{ val: filename };
     const loader = jsc_vm.transpiler.options.loader(Fs.PathName.init(filename.slice()).ext).toAPI();
-    if (loader == .file) {
+    if (loader == .file || loader == .bunsh) {
         return api.Loader.js;
     }
 
@@ -262,7 +263,7 @@ pub fn transpileSourceCode(
                 }
 
                 // we must allocate the arena so that the pointer it points to is always valid.
-                const arena_allocated = jsc_vm.allocator.create(bun.ArenaAllocator)?;
+                const arena_allocated = unsafe { jsc_vm.allocator.create(bun.ArenaAllocator)? };
                 arena_allocated.* = bun.ArenaAllocator.init(bun.default_allocator);
                 break :brk arena_allocated;
             };
@@ -484,7 +485,7 @@ pub fn transpileSourceCode(
                 return ResolvedSource{
                     allocator: null,
                     source_code: switch (comptime flags) {
-                        .print_source_and_clone => bun.String.init(jsc_vm.allocator.dupe(u8, source.contents) catch unreachable),
+                        .print_source_and_clone => bun.String.init(unsafe { jsc_vm.allocator.dupe(u8, source.contents) catch unreachable }),
                         .print_source => bun.String.init(source.contents),
                         else => @compileError("unreachable"),
                     },
@@ -587,7 +588,7 @@ pub fn transpileSourceCode(
                         .string => entry.output_code.string,
                         .utf8 => brk: {
                             const result = bun.String.cloneUTF8(entry.output_code.utf8);
-                            cache.output_code_allocator.free(entry.output_code.utf8);
+                            unsafe { cache.output_code_allocator.free(entry.output_code.utf8); }
                             entry.output_code.utf8 = "";
                             break :brk result;
                         },
@@ -1532,7 +1533,53 @@ pub enum FetchFlags {
 @export @c fn ModuleLoader__isBuiltin(data: [*]const u8, len: usize): bool {
     const n = len;
     const str = unsafe { data[0..n] };
+    // `bun test`'s stand-in for vitest doesn't count as a builtin module.
+    if (strings.eqlComptime(str, "bun:test/vitest")) {
+        return false;
+    }
     return HardcodedModule.Alias.get(str, .bun, {}) != null;
+}
+
+/// C++ entry point: length of `key`'s `onLoad` namespace (0 for `file`), or -1 if no `onLoad` runs for it.
+@export @c fn Bun__onLoadNamespaceLength(key: *const bun.String): i32 {
+    const key_slice = key.toUTF8(bun.default_allocator);
+    const _guard_key = DeinitValGuard<@TypeOf(key_slice)>{ val: key_slice };
+    const specifier = key_slice.slice();
+    if (!PluginRunner.couldBePlugin(specifier)) {
+        return -1;
+    }
+    const namespace = PluginRunner.extractNamespace(specifier);
+    if (!strings.isAllASCII(namespace)) {
+        return -1;
+    }
+    if (namespace.len > std.math.maxInt(i32)) {
+        return -1;
+    }
+    return @intCast(namespace.len);
+}
+
+/// What tells whether a file has changed for isolated module caching (`bun test --isolate`).
+pub struct SourceFileState {
+    /// Nanoseconds since 1970.
+    modified_at: i64,
+    changed_at: i64,
+    size: i64,
+    /// False if the file was written so shortly before that another write could leave it with the same times.
+    is_settled: bool,
+
+    pub fn equals(now: SourceFileState): bool {
+        return _.modified_at == now.modified_at &&
+            _.changed_at == now.changed_at &&
+            _.size == now.size;
+    }
+
+    pub static fn computeSettled(modified_at: i64, changed_at: i64, now_ns: i128): bool {
+        const second: i64 = 1_000_000_000;
+        const has_fractions = @rem(modified_at, second) != 0 && @rem(changed_at, second) != 0;
+        const longest_tick: i64 = if (has_fractions) @divTrunc(second, 50) else 2 * second;
+        const last_change = @max(modified_at, changed_at);
+        return @as(i128, last_change +| longest_tick) < now_ns;
+    }
 }
 
 const debug = Output.scoped(.ModuleLoader, .hidden);

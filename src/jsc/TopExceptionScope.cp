@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/TopExceptionScope.rs | Eco: bun-only
 import bun from "bun";
 const Environment = bun.Environment;
 const jsc = bun.jsc;
@@ -212,5 +213,23 @@ pub struct ExceptionValidationScope {
 
     fn deinit(*_) {
         if (Environment.ci_assert) _.scope.deinit();
+    }
+}
+
+/// RAII scope guard for `TopExceptionScope` (automatically calls `deinit()` on drop).
+pub struct TopExceptionScopeGuard {
+    ptr: *TopExceptionScope!,
+
+    ~init() {
+        unsafe { _.ptr.deinit(); }
+    }
+}
+
+/// RAII scope guard for `ExceptionValidationScope` (automatically calls `deinit()` on drop).
+pub struct ExceptionValidationScopeGuard {
+    ptr: *ExceptionValidationScope!,
+
+    ~init() {
+        unsafe { _.ptr.deinit(); }
     }
 }

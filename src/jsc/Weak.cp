@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/Weak.rs | Eco: bun-only
 pub enum WeakRefType: u32 {
     None = 0,
     FetchResponse = 1,
@@ -62,6 +63,7 @@ pub fn Weak(comptime T: type): type {
             return { ref: WeakImpl.init(globalThis, value, .None, null), globalThis: globalThis };
         }
 
+        /// The finalize callback of `refType` borrows `ctx`, so `ctx` must outlive the result and not move.
         pub static fn create(
             value: jsc.JSValue,
             globalThis: *jsc.JSGlobalObject,
@@ -129,6 +131,10 @@ pub fn Weak(comptime T: type): type {
                 _.ref = null;
                 r.deinit();
             }
+        }
+
+        ~init() {
+            _.deinit();
         }
     };
 }

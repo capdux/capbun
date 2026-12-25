@@ -53,6 +53,7 @@ pub fn Weak(comptime T: type) type {
         return struct {
     ref: ?*WeakImpl = null,
     globalThis: ?*jsc.JSGlobalObject = null,
+    __cp_dropped: bool = false,
 
 pub fn init() WeakType {
             return .{};
@@ -134,6 +135,12 @@ pub fn deinit(self: *@This()) void {
                 self.ref = null;
                 _ = r.deinit();
             }
+    }
+
+pub fn __cp_deinit(self: *@This()) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = self.deinit();
     }
     const WeakType = @This();
 };

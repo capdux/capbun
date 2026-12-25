@@ -2440,3 +2440,13 @@
 | `src/jsc/SavedSourceMap.cp` | `src/jsc/SavedSourceMap.rs` | 1.5.0-B112 | 修改 | 1.960x | bun-only (强绑JSC) |
 | `src/jsc/SourceProvider.cp` | `src/jsc/SourceProvider.rs` | 1.5.0-B112 | 修改 | 1.467x | bun-only (强绑JSC) |
 | `src/jsc/Strong.cp` | `src/jsc/Strong.rs` | 1.5.0-B112 | 修改 | 0.724x | bun-only (强绑JSC) |
+| `src/jsc/SystemError.cp` | `src/jsc/SystemError.rs` | 1.5.0-B113 | 修改 | 0.693x | bun-only (强绑JSC) |
+| `src/jsc/Task.cp` | `src/jsc/Task.rs` | 1.5.0-B113 | 修改 | 12.630x | bun-only (强绑JSC) |
+| `src/jsc/TopExceptionScope.cp` | `src/jsc/TopExceptionScope.rs` | 1.5.0-B113 | 修改 | 0.357x | bun-only (强绑JSC) |
+| `src/jsc/VM.cp` | `src/jsc/VM.rs` | 1.5.0-B113 | 修改 | 1.409x | bun-only (强绑JSC) |
+| `src/jsc/ConsoleObject.cp` | `src/jsc/ConsoleObject.rs` | 1.5.0-B113 | 修改 | 0.772x | bun-only (强绑JSC) |
+| `src/jsc/JSValue.cp` | `src/jsc/JSValue.rs` | 1.5.0-B113 | 修改 | 0.956x | bun-only (强绑JSC) |
+| `src/jsc/ModuleLoader.cp` | `src/jsc/ModuleLoader.rs` | 1.5.0-B113 | 修改 | 3.191x | bun-only (强绑JSC) |
+| `src/jsc/VmHandle.cp` | `src/jsc/VmHandle.rs` | 1.5.0-B113 | 修改 | 0.711x | bun-only (强绑JSC) |
+| `src/jsc/Weak.cp` | `src/jsc/Weak.rs` | 1.5.0-B113 | 修改 | 1.375x | bun-only (强绑JSC) |
+| `src/jsc/ZigException.cp` | `src/jsc/ZigException.rs` | 1.5.0-B113 | 修改 | 1.879x | bun-only (强绑JSC) |

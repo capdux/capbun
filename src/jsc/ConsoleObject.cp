@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/ConsoleObject.rs | Eco: bun-only
 import bun from "bun";
 import { ObjectPool } from "../collections/pool.zig";
 import CliMod from "../cli/cli.zig";
@@ -11,7 +12,7 @@ import { JestPrettyFormat } from "../test_runner/pretty_format.zig";
 /// Only --console-depth CLI flag and console.depth bunfig option should modify this
 const DEFAULT_CONSOLE_LOG_DEPTH: u16 = 2;
 
-const Counter = std.AutoHashMapUnmanaged(u64, u32);
+const Counter = std.AutoHashMap(u64, u32);
 
 stderr_buffer: [4096]u8,
 stdout_buffer: [4096]u8,
@@ -23,7 +24,7 @@ writer: *std.Io.Writer,
 
 default_indent: u16 = 0,
 
-counts: Counter = {},
+counts: Counter = undefined,
 
 pub fn format(_: @This(), comptime _: []const u8, _: auto, _: auto) !void {}
 
@@ -37,6 +38,7 @@ pub static fn init(out: *ConsoleObject, error_writer: Output.Source.StreamType, 
 
         error_writer: undefined,
         writer: undefined,
+        counts: Counter.init(bun.default_allocator),
     };
 
     out.error_writer_backing = error_writer.quietWriter().adaptToNewApi(&out.stderr_buffer);
@@ -106,7 +108,7 @@ pub struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     ptr: T,
     ~init() {
-        _.alloc.free(_.ptr);
+        unsafe { _.alloc.free(_.ptr); }
     }
 }
 
@@ -309,10 +311,12 @@ fn messageWithTypeAndLevel_(
     len: usize,
 ): bun.JSError!void {
     let console = global.bunVM().console;
-    const _indent_g = GroupIndentGuard{ console: console, inc: @as(u16, @intFromBool(message_type == .StartGroup)) };
+    const is_start_group = message_type == .StartGroup || message_type == .StartGroupCollapsed;
+    const _indent_g = GroupIndentGuard{ console: console, inc: @as(u16, @intFromBool(is_start_group)) };
 
-    if (message_type == .StartGroup && len == 0) {
-        // undefined is printed if passed explicitly.
+    if (is_start_group && len == 0) {
+        // No label prints nothing, so return before the before-print hook of
+        // `bun test` runs. An explicit `undefined` is a label and is printed.
         return;
     }
 
@@ -444,8 +448,7 @@ fn messageWithTypeAndLevel_(
     else if (message_type == .Log) {
         * = console.writer.write("\n") catch 0;
         console.writer.flush() catch {};
-    } else if (message_type != .Trace)
-        writer.writeAll("undefined\n") catch {};
+    }
 
     if (message_type == .Trace) {
         writeTrace(Writer, writer, global);
@@ -453,11 +456,71 @@ fn messageWithTypeAndLevel_(
     }
 }
 
+/// `console.log(text)` in AOT-compiled code: one string and nothing else.
+@callconv(jsc.conv)
+pub fn printOneText(
+    level: MessageLevel,
+    global: *JSGlobalObject,
+    text: JSValue,
+) {
+    printOneText_(level, global, text) catch e => bun.jsc.host_fn.voidFromJSError(e, global);
+}
+
+fn printOneText_(
+    level: MessageLevel,
+    global: *JSGlobalObject,
+    text: JSValue,
+): bun.JSError!void {
+    const use_stderr = level == .Warning || level == .Error;
+    if (use_stderr) {
+        if (stderr_lock_count == 0) {
+            stderr_mutex.lock();
+        }
+        stderr_lock_count += 1;
+    } else {
+        if (stdout_lock_count == 0) {
+            stdout_mutex.lock();
+        }
+        stdout_lock_count += 1;
+    }
+    const _mutex_g = ConsoleMutexGuard{ is_stderr: use_stderr };
+
+    let console = global.bunVM().console;
+    const is_red = level == .Error && Output.enable_ansi_colors_stderr;
+    const writer = if (use_stderr) console.error_writer else console.writer;
+
+    if (runner := bun.jsc.Jest.Jest.runner) {
+        runner.bun_test_root.onBeforePrint();
+    }
+
+    let remain: u32 = console.default_indent;
+    while (remain > 0) {
+        const chunk: usize = @min(remain, 32);
+        const spaces = "                                                                ";
+        writer.writeAll(spaces[0 .. chunk * 2]) catch return;
+        remain -= @as(u32, @intCast(chunk));
+    }
+
+    if (is_red) {
+        writer.writeAll(comptime Output.prettyFmt("<r><red>", true)) catch {};
+    }
+
+    const str_slice = text.toSliceOrNull(global)?;
+    const _str_g = ConditionalDeinitSliceGuard{ val: str_slice };
+    writer.writeAll(str_slice.slice()) catch {};
+
+    if (is_red) {
+        writer.writeAll(comptime Output.prettyFmt("<r>", true)) catch {};
+    }
+    writer.writeAll("\n") catch {};
+    writer.flush() catch {};
+}
+
 pub struct TablePrinterFirstPassContext {
     printer: *TablePrinter,
     columns: *std.array_list.Managed(TablePrinter.Column),
-    rows: *std.ArrayListUnmanaged(TablePrinterRow),
-    cells: *std.ArrayListUnmanaged(TablePrinterCell),
+    rows: *std.array_list.Managed(TablePrinterRow),
+    cells: *std.array_list.Managed(TablePrinterCell),
     cell_writer: *std.Io.Writer.Allocating,
     enable_ansi_colors: bool,
     idx: u32 = 0,
@@ -509,7 +572,6 @@ struct TablePrinterRow {
 pub struct TablePrinterRowsGuard<R, C> {
     rows: R,
     cells: C,
-    alloc: std.mem.Allocator,
     ~init() {
         unsafe {
             for (row of _.rows.items) {
@@ -517,8 +579,8 @@ pub struct TablePrinterRowsGuard<R, C> {
                     row.key.str.deref();
                 }
             }
-            _.rows.deinit(_.alloc);
-            _.cells.deinit(_.alloc);
+            _.rows.deinit();
+            _.cells.deinit();
         }
     }
 }
@@ -619,14 +681,13 @@ pub struct TablePrinter {
     fn updateColumnsForRow(
         *_,
         columns: *std.array_list.Managed(Column),
-        rows: *std.ArrayListUnmanaged(TablePrinterRow),
-        cells: *std.ArrayListUnmanaged(TablePrinterCell),
+        rows: *std.array_list.Managed(TablePrinterRow),
+        cells: *std.array_list.Managed(TablePrinterCell),
         cell_writer: *std.Io.Writer.Allocating,
         enable_ansi_colors: bool,
         row_key: RowKey,
         row_value: JSValue,
     ): bun.JSError!void {
-        const alloc = _.globalObject.allocator();
         const cell_start = cells.items.len;
 
         // update size of "(index)" column
@@ -642,10 +703,10 @@ pub struct TablePrinter {
             const entry_value = row_value.getIndex(_.globalObject, 1)?;
             const key_cell = _.formatCell(cell_writer, enable_ansi_colors, 1, entry_key)?;
             columns.items[1].width = @max(columns.items[1].width, key_cell.width);
-            cells.append(alloc, key_cell)?;
+            cells.append(key_cell)?;
             const val_cell = _.formatCell(cell_writer, enable_ansi_colors, VALUES_COL_SENTINEL, entry_value)?;
             _.values_col_width = @max(_.values_col_width ?? 0, val_cell.width);
-            cells.append(alloc, val_cell)?;
+            cells.append(val_cell)?;
         } else if (obj := row_value.getObject()) {
             // object ->
             //  - if "properties" arg was provided: iterate the already-created columns (except for the 0-th which is the index)
@@ -656,7 +717,7 @@ pub struct TablePrinter {
                     if (value := row_value.getOwn(_.globalObject, columns.items[col_idx].name)?) {
                         const cell = _.formatCell(cell_writer, enable_ansi_colors, col_idx, value)?;
                         columns.items[col_idx].width = @max(columns.items[col_idx].width, cell.width);
-                        cells.append(alloc, cell)?;
+                        cells.append(cell)?;
                     }
                 }
             } else {
@@ -691,20 +752,20 @@ pub struct TablePrinter {
 
                     const cell = _.formatCell(cell_writer, enable_ansi_colors, col_idx, value)?;
                     columns.items[col_idx].width = @max(columns.items[col_idx].width, cell.width);
-                    cells.append(alloc, cell)?;
+                    cells.append(cell)?;
                 }
             }
         } else if (_.properties.isUndefined()) {
             // not object -> the value will go to the special "Values" column
             const val_cell = _.formatCell(cell_writer, enable_ansi_colors, VALUES_COL_SENTINEL, row_value)?;
             _.values_col_width = @max(_.values_col_width ?? 1, val_cell.width);
-            cells.append(alloc, val_cell)?;
+            cells.append(val_cell)?;
         }
 
         if (row_key == .str) {
             row_key.str.ref();
         }
-        rows.append(alloc, {
+        rows.append({
             key: row_key,
             cell_start: cell_start,
             cell_len: cells.items.len - cell_start,
@@ -793,12 +854,11 @@ pub struct TablePrinter {
         const _cols_g = ColumnsGuard<@TypeOf(&columns)>{ columns: unsafe { &columns } };
 
         let cell_writer_g = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(alloc) };
-        let rows: std.ArrayListUnmanaged(TablePrinterRow) = .{};
-        let cells: std.ArrayListUnmanaged(TablePrinterCell) = .{};
+        let rows = std.array_list.Managed(TablePrinterRow).init(alloc);
+        let cells = std.array_list.Managed(TablePrinterCell).init(alloc);
         const _rows_g = TablePrinterRowsGuard<@TypeOf(&rows), @TypeOf(&cells)>{
             rows: unsafe { &rows },
             cells: unsafe { &cells },
-            alloc: alloc,
         };
 
         // create the first column " " which is always present
@@ -1945,6 +2005,8 @@ pub struct Formatter {
     /// If ArrayBuffer-like objects contain ascii text, the buffer is printed as a string.
     /// Set true in the error printer so that ShellError prints a more readable message.
     format_buffer_as_text: bool = false,
+    /// When true, invoke own getters while enumerating object properties (used by `bun:test` matchers).
+    call_own_getters: bool = false,
 
     fn deinit(*_) {
         if (node := bun.take(&_.map_node)) {
@@ -3801,6 +3863,8 @@ pub struct Formatter {
                     return;
                 } else if (_.ordered_properties) {
                     value.forEachPropertyOrdered(_.globalThis, &iter, Iterator.forEach)?;
+                } else if (_.call_own_getters) {
+                    value.forEachPropertyCallingOwnGetters(_.globalThis, &iter, Iterator.forEach)?;
                 } else {
                     value.forEachProperty(_.globalThis, &iter, Iterator.forEach)?;
                 }
@@ -4053,7 +4117,7 @@ pub fn count(
     const slice = unsafe { ptr[0..n] };
     const hash = bun.hash(slice);
     // we don't want to store these strings, it will take too much memory
-    const counter = console_obj.counts.getOrPut(globalThis.allocator(), hash) catch unreachable;
+    const counter = console_obj.counts.getOrPut(hash) catch unreachable;
     const current = @as(u32, if (counter.found_existing) counter.value_ptr.* else @as(u32, 0)) + 1;
     counter.value_ptr.* = current;
 
@@ -4285,6 +4349,7 @@ pub fn screenshot(
 
 comptime {
     @export(&messageWithTypeAndLevel, { name: "Bun__ConsoleObject__messageWithTypeAndLevel" });
+    @export(&printOneText, { name: "Bun__ConsoleObject__printOneText" });
     @export(&count, { name: "Bun__ConsoleObject__count" });
     @export(&countReset, { name: "Bun__ConsoleObject__countReset" });
     @export(&time, { name: "Bun__ConsoleObject__time" });

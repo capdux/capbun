@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/SystemError.rs | Eco: bun-only
 import bun from "bun";
 const String = bun.String;
 
