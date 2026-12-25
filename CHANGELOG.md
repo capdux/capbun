@@ -3140,6 +3140,11 @@
 - 新增 `src/http1/message/{chunks,fields,start_line,mod,texts}.{cp,zig}`（5 文件，RS 1,913 → CP 2,036, 1.064x，零 `unsafe` / 零堆分配，已通过 `zig test` GET/chunked POST/200 响应端到端验证）。
 - 新增 `src/http1/request/{error,chunks,framing,head,mod}.{cp,zig}`（5 文件，RS 1,186 → CP 1,275, 1.075x，完整保留 RFC 9112 防走私与 framing 校验）。
 - 10/10 全部 `Eco: standalone`、严格落入 `[0.80x, 1.20x]` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 9（10 文件，1.051x，`--strict-raii` 全绿，`http1`/`sort` 闭合）
+- 新增 `src/http1/{response,mod}.{cp,zig}`（2 文件，RS 295 → CP 338, 1.146x，闭合 `src/http1` 17/17 生产文件）。
+- 新增 `src/sort/{shared,by_text,by_number,index_sort,mod}.{cp,zig}`（5 文件，RS 1,680 → CP 1,707, 1.016x，闭合 `src/sort` 5/5，已通过 `zig test` Go 1.24 精确稳定排序哈希自检）。
+- 新增 `src/exe_format/{error,build_id,cut_model}.{cp,zig}`（3 文件，RS 382 → CP 433, 1.134x）。
+- 10/10 全部 `Eco: standalone` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`（`http1/mod.cp` `0.696x` 系 Rust 原文多 7 行 clippy lint 属性）。
 
 
 

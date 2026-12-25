@@ -1398,3 +1398,13 @@
 | `src/http1/request/framing.cp` | `src/http1/request/framing.rs` | 1.5.0-B8 | 新增 | 1.062x | standalone (零JSC) |
 | `src/http1/request/head.cp` | `src/http1/request/head.rs` | 1.5.0-B8 | 新增 | 1.044x | standalone (零JSC) |
 | `src/http1/request/mod.cp` | `src/http1/request/mod.rs` | 1.5.0-B8 | 新增 | 1.115x | standalone (零JSC) |
+| `src/http1/response.cp` | `src/http1/response.rs` | 1.5.0-B9 | 新增 | 1.184x | standalone (零JSC) |
+| `src/http1/mod.cp` | `src/http1/lib.rs` | 1.5.0-B9 | 新增 | 0.696x | standalone (零JSC) |
+| `src/sort/shared.cp` | `src/sort/shared.rs` | 1.5.0-B9 | 新增 | 0.811x | standalone (零JSC) |
+| `src/sort/by_text.cp` | `src/sort/by_text.rs` | 1.5.0-B9 | 新增 | 1.008x | standalone (零JSC) |
+| `src/sort/by_number.cp` | `src/sort/by_number.rs` | 1.5.0-B9 | 新增 | 0.955x | standalone (零JSC) |
+| `src/sort/index_sort.cp` | `src/sort/index_sort.rs` | 1.5.0-B9 | 新增 | 1.103x | standalone (零JSC) |
+| `src/sort/mod.cp` | `src/sort/lib.rs` | 1.5.0-B9 | 新增 | 0.938x | standalone (零JSC) |
+| `src/exe_format/error.cp` | `src/exe_format/error.rs` | 1.5.0-B9 | 新增 | 1.028x | standalone (零JSC) |
+| `src/exe_format/build_id.cp` | `src/exe_format/build_id.rs` | 1.5.0-B9 | 新增 | 1.151x | standalone (零JSC) |
+| `src/exe_format/cut_model.cp` | `src/exe_format/cut_model.rs` | 1.5.0-B9 | 新增 | 1.139x | standalone (零JSC) |

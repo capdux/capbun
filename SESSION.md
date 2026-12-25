@@ -1817,6 +1817,9 @@
 - **[2026-12-25 17:17] Bun 1.5.0 自底向上 Layer 1 Batch 8（10 文件）里程碑完成与提交**：
   - 三线并行完成 `src/http1/message/{chunks,fields,start_line,mod,texts}.cp` 与 `src/http1/request/{error,chunks,framing,head,mod}.cp` 共 10 个 `Eco: standalone` 文件迁移（`http1/message` 与 `http1/request` 双子目录 100% 闭合）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,099 RS -> 3,311 CP (1.068x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.881x~1.140x`）；累计 80 文件。
+- **[2026-12-25 17:23] Bun 1.5.0 自底向上 Layer 1 Batch 9（10 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/http1/{response,mod}.cp`（闭合 `src/http1` 17/17）、`src/sort/{shared,by_text,by_number,index_sort,mod}.cp`（闭合 `src/sort` 5/5，已通过 `zig test` Go 1.24 稳定排序精确哈希自检）与 `src/exe_format/{error,build_id,cut_model}.cp` 共 10 个 `Eco: standalone` 文件迁移。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,357 RS -> 2,478 CP (1.051x)`；9/10 落入 `[0.80x, 1.20x]`，`http1/mod.cp` (`0.696x`) 系 Rust 原文多 7 行 `#![deny(clippy::...)]` 属性；累计 90 文件。
 
 
 

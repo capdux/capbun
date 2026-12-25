@@ -2403,6 +2403,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 8（10 文件）`http1/{message,request}` 闭合纪要
 - **`src/http1/message/`（5 文件）**：采用无环 DAG + `auto` 泛型单态化，100% 零 `unsafe` / 零堆分配完成请求与响应起始行、头字段、chunked 与 `MessageParser` 状态机（已通过 `zig test` 3/3 端到端验证）。
 - **`src/http1/request/`（5 文件）**：完整迁移 `RequestParser` RAII（`~init()` 释放 `partial_head`/`trailers`，`take`/`continueHead` `move` 移交）、256-bit `NameFilter`、HTTP/2 preface 探测与防走私 framing 校验。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 9（10 文件）`http1`/`sort` 闭合与 `exe_format` 起步纪要
+- **`src/http1` 17/17 全量闭合**：`response.cp` 完整迁移 RFC 9112 §4/§5 响应流式解析与 interim 1xx 循环，使用 `OwnedBuf<T>` RAII 封装与 `move` 所有权移交。
+- **`src/sort` 5/5 全量闭合**：完整迁移单态化 `SharedSort` / `SortByNumber`（`u64`/`u128` 3 档基数排，用 `std.math.shl/shr(u128)` 避开 64-bit 移位截断）/ `SortByText` / `index_sort`（Go 1.24 `slices.SortStableFunc` 精确同构），已通过 `zig test` 端到端自检。
+- **`src/exe_format` 基础 3 文件**：完成 `ExeFormatError`、4MiB 分块 SHA-256 `build_id`（含 ELF `PT_NOTE` / Mach-O `LC_UUID` 原位定位）与 `CutModel`/`CutPlan` RAII 模型。
 
 
 
