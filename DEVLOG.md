@@ -2564,6 +2564,8 @@
 - 完成 `src/bundler/aot/` 剩余全部 10 个核心模块（`output`, `metafile`, `defines`, `page_bundles`, `data_values`, `data_loaders`, `options`, `assets`, `plugins`, `services`），整批 `1.023x`，至此 **`src/bundler/` 1.5.0 新增 100% 闭合**，累计达 **740/740** 文件全绿！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 0-2 Batch 75（10 文件，**连续第 3 批 10/10 满贯全部落入 `[0.80x, 1.20x]`**，累计 **750 文件**！）纪要
 - 一次性闭合全部 7 个 `*_jsc/generated_bindgen` 壳与 `executable`/`websocket`/`icu_macros` 入口，累计达 **750/750** 文件全绿（Plan A 1.5.0 新增仅剩最后 4 个超巨型文件 + 在飞 `typed_files`/`serializer`）！
+## [2026-12-26] Bun 1.5.0 Plan A 新增 100% 终局闭合 — Batch 76（11 文件，单批 34,807 行 CP，累计 **761/761** 全绿）纪要
+- 攻克最后 6 大巨无霸（`structured_clone/serializer` 2,962L、`resolver/compiled_program` 2,866L、`standalone_graph/compiled_program` 4,507L、`sema/driver/typed_files` 9,391L、`sema/check/aot/inferred_from_use` 7,021L、`sema/import_sites/alternatives` 7,841L）及 5 个 crate 入口，**Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件 100.0% 闭合（剩余 0 个）**！下一步转入 1.4.5→1.5.0 修改文件 (`M`) 增量特性筛选与同步。
 
 
 

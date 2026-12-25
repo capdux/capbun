@@ -3367,6 +3367,9 @@
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 0-2 Batch 75（10 文件，1.015x，**连续第 3 批 10/10 落入 ±20%**，`--strict-raii` 全绿，累计 **750 文件**！）
 - 新增 `src/{executable/lib,{css,http,install,js_parser,patch,sourcemap,sys}_jsc/generated_bindgen,websocket/lib,icu_macros/lib}.{cp,zig}`（3 `standalone` + 7 `bun-only`，RS 67 → CP 68），闭合全部 7 个 `*_jsc` bindgen 壳与 3 个 crate 入口。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Bun 1.5.0 Plan A 新增 100% 终局闭合 — Batch 76（11 文件，单批 34,807 行 CP，`--strict-raii` 全绿，累计 **761 文件**，`725/725` 零剩余！）
+- 新增 `src/{sort,http1,trim,cron,global_allocator}/lib.{cp,zig}`、`src/jsc/webcore/structured_clone/serializer.{cp,zig}`、`src/resolver/compiled_program.{cp,zig}`、`src/standalone_graph/compiled_program.{cp,zig}` 与 `src/sema/{driver/typed_files,check/aot/inferred_from_use,import_sites/alternatives}.{cp,zig}`（8 `standalone` + 2 `decouple` + 1 `bun-only`，RS 28,586 → CP 34,807）。
+- 11/11 通过 `cpc brief --strict-raii` 与 `zig ast-check`；**Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件 100.0% 闭合！**
 
 
 

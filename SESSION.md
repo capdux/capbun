@@ -2034,6 +2034,12 @@
 - **[2026-12-26 01:54] Bun 1.5.0 自底向上 Layer 0-2 Batch 75（10 文件，7 个 `*_jsc/generated_bindgen` + `executable`/`websocket`/`icu_macros` 入口闭合，**连续第 3 批 10/10 满贯落入 `[0.80x, 1.20x]`**，累计 **750 / 750** 文件里程碑！）完成与提交**：
   - 子智能体完成 `src/{executable/lib,{css,http,install,js_parser,patch,sourcemap,sys}_jsc/generated_bindgen,websocket/lib,icu_macros/lib}.cp` 共 10 个新增文件（3 `standalone` + 7 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `67 RS -> 68 CP (1.015x)`，**10/10 零超标**；累计达 **750/750 文件**全绿！
+- **[2026-12-26 02:42] Bun 1.5.0 Plan A 新增 100% 终局闭合 — Batch 76（11 文件，含全部最后 6 大超巨型文件，单批 **34,807 行 CP**，累计 **761 / 761** 全绿，`PLAN_A_ADDED = 725 / 725 (rem=0)`！）完成与提交**：
+  - 完成 `src/{sort,http1,trim,cron,global_allocator}/lib.cp`、`src/jsc/webcore/structured_clone/serializer.cp`、`src/resolver/compiled_program.cp`、`src/standalone_graph/compiled_program.cp` 与 `src/sema/{driver/typed_files,check/aot/inferred_from_use,import_sites/alternatives}.cp` 共 11 个收官文件（8 `standalone` + 2 `decouple` + 1 `bun-only`）。
+  - 独立复核 11/11 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `28,586 RS -> 34,807 CP (1.218x)`；至此 **Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件 100.0% 闭合（0 剩余）**！
+- **[2026-12-26 02:42] 用户提问 <-> 主智能体回应（Plan A 新增 100% 闭合盘点）**：
+  - **用户**：`已经迁移了多少个文件? 还剩多少个文件?`
+  - **主智能体**：汇报历史性里程碑：Batch 76 推送后累计已迁移 **761 个** `.cp` 文件（761/761 全绿），**Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件已 100.0% 闭合（剩余 0 个！）**；三档跳过 vendor C 563 个、Plan B (`aot`/`codegen`) 502 个、延后 `dns` 16 个；下一阶段将转入 1.4.5→1.5.0 修改文件 (`M`, Plan A 2,521 个) 的特性增量筛选与同步。
 
 
 

@@ -2068,3 +2068,14 @@
 | `src/sys_jsc/generated_bindgen.cp` | `src/sys_jsc/generated_bindgen.rs` | 1.5.0-B75 | 新增 | 1.000x | bun-only (紧耦合JSC/VM) |
 | `src/websocket/lib.cp` | `src/websocket/lib.rs` | 1.5.0-B75 | 新增 | 0.889x | standalone (零JSC) |
 | `src/icu_macros/lib.cp` | `src/icu_macros/lib.rs` | 1.5.0-B75 | 新增 | 1.167x | standalone (零JSC) |
+| `src/sort/lib.cp` | `src/sort/lib.rs` | 1.5.0-B76 | 新增 | 1.000x | standalone (零JSC) |
+| `src/http1/lib.cp` | `src/http1/lib.rs` | 1.5.0-B76 | 新增 | 0.739x | standalone (零JSC) |
+| `src/trim/lib.cp` | `src/trim/lib.rs` | 1.5.0-B76 | 新增 | 1.061x | standalone (零JSC) |
+| `src/cron/lib.cp` | `src/cron/lib.rs` | 1.5.0-B76 | 新增 | 1.133x | standalone (零JSC) |
+| `src/global_allocator/lib.cp` | `src/global_allocator/lib.rs` | 1.5.0-B76 | 新增 | 1.064x | standalone (零JSC) |
+| `src/jsc/webcore/structured_clone/serializer.cp` | `src/jsc/webcore/structured_clone/serializer.rs` | 1.5.0-B76 | 新增 | 1.342x | bun-only (紧耦合JSC/VM) |
+| `src/resolver/compiled_program.cp` | `src/resolver/compiled_program.rs` | 1.5.0-B76 | 新增 | 1.144x | decouple (去Bun桥接后可进生态) |
+| `src/standalone_graph/compiled_program.cp` | `src/standalone_graph/compiled_program.rs` | 1.5.0-B76 | 新增 | 1.147x | decouple (去Bun桥接后可进生态) |
+| `src/sema/driver/typed_files.cp` | `src/sema/driver/typed_files.rs` | 1.5.0-B76 | 新增 | 1.924x | standalone (零JSC) |
+| `src/sema/check/aot/inferred_from_use.cp` | `src/sema/check/aot/inferred_from_use.rs` | 1.5.0-B76 | 新增 | 1.128x | standalone (零JSC) |
+| `src/sema/import_sites/alternatives.cp` | `src/sema/import_sites/alternatives.rs` | 1.5.0-B76 | 新增 | 0.909x | standalone (零JSC) |
