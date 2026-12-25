@@ -3206,6 +3206,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 23（10 文件，1.061x，`--strict-raii` 全绿，`format/js/settled/emit` 10 模块，累计 230 文件）
 - 新增 `src/format/js/settled/emit/{class,object,types,member_chain,parentheses,comments,statement,binary,mod,jsx}.{cp,zig}`（10 文件 `standalone`，RS 4,081 → CP 4,329, 1.061x）。
 - 10/10 严格落入 `[0.80x, 1.20x]`（`0.887x~1.194x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 24（10 文件，1.058x，`--strict-raii` 全绿，闭合 `format/js/settled/emit` 17/17 + `parser` + `settled/mod`，累计 240 文件）
+- 新增 `src/format/js/settled/{emit/{assignment,follow,sink,function,call},parser/{class,types,mod,statement},mod}.{cp,zig}`（10 文件 `standalone`，RS 7,040 → CP 7,451, 1.058x）。
+- 10/10 严格落入 `[0.80x, 1.20x]`（`0.923x~1.186x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -1866,6 +1866,12 @@
 - **[2026-12-25 19:28] Bun 1.5.0 自底向上 Layer 2 Batch 23（10 文件，`src/format/js/settled/emit/` 10 个纯 `standalone` 发射器，累计 230 文件）里程碑完成与提交**：
   - 三线并行完成 `src/format/js/settled/emit/{class,object,types,member_chain,parentheses,comments,statement,binary,mod,jsx}.cp` 共 10 个 `Eco: standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,081 RS -> 4,329 CP (1.061x)`，**10/10 严格落入 `[0.80x, 1.20x]`**（`0.887x~1.194x`）；累计 **230/230 文件**全绿。
+- **[2026-12-25 19:29] 用户指令（升级为 3 路子智能体并行） <-> 主智能体回应**：
+  - **用户指令**：`"再加一路子智能体, 三路并行工作, 加快进度"`。
+  - **主智能体回应**：立即将并发策略升级为 **3 路全新短生命周期 `self` 子智能体 + 主智能体（4 路并行）**；即刻启动第 3 路子智能体（`Layer 2 Batch 25 Format Final Migrator`）抢跑 `src/format/js/settled/{lexer,parser/expression}.cp`（闭合全部 28/28 `src/format/` 新增文件），同时主智能体已完成 Batch 24 主责 2 文件（`parser/statement.cp` 980L `1.091x`、`mod.cp` 892L `0.923x`）的完整实现与 `cpc brief --strict-raii` + `ast-check` 验收。
+- **[2026-12-25 19:36] Bun 1.5.0 自底向上 Layer 2 Batch 24（10 文件，闭合全部 17/17 `format/js/settled/emit` + 4 个 `parser` + `settled/mod`，累计 240 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/format/js/settled/{emit/{assignment,follow,sink,function,call},parser/{class,types,mod,statement},mod}.cp` 共 10 个 `Eco: standalone` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `7,040 RS -> 7,451 CP (1.058x)`，**10/10 严格落入 `[0.80x, 1.20x]`**（`0.923x~1.186x`）；累计 **240/240 文件**全绿；已启动 3 路子智能体满载并行推进 Batch 25。
 
 
 

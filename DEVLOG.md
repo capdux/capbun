@@ -2454,6 +2454,9 @@
 - **`src/format/js/settled/` 首批 6 模块（`standalone`）**：`tree.cp` 沉淀共享 RAII `OwnedList<T>`/`ByteBuf` 与 135 项 `K`、`Flag`、`Tree`，供 `parser/{tailwind,jsx}`、`emit/{module,expression}` 与后续 `settled` 模块复用。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 23（10 文件，`format/js/settled/emit` 10 个 `standalone` 模块，累计 230 文件）纪要
 - 全部复用 `tree.cp` 的 `OwnedList<T>`/`Tree`/`Node`/`K`/`Flag`，完成 `class`/`object`/`types`/`member_chain`（`ChainMembers` `~init()` + `move` 转移）/`parentheses`/`comments`/`statement`（`Hole` 列表 RAII）/`binary`/`mod`（`shortcut`/`shortcutInGroup`）/`jsx`（POD `JsxTextSpan` 消除借用冲突），10/10 严格落入 `[0.80x, 1.20x]`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 24（10 文件，闭合 `format/js/settled/emit` 17/17 + `parser` 4 模块 + `settled/mod`，累计 240 文件）纪要
+- **发射器全闭合**：`follow.cp`/`sink.cp` 以 `Follow` + `SinkEmitter` 显式 `move` 接管 3 个 `OwnedList`、`function.cp` 以 `PartCache` + 排他借用通过 `cpc` 检查、`call.cp` 复用 `emit/expression.cp` 并以局部 `OwnedList` 替代 `SmallVec`。
+- **解析器与总控**：`parser/mod.cp` `Buffers` + `Parser` 显式 `move` 移入与 `~init()` 确定性析构，`parser/{class,types,statement}.cp` 以 `*Parser` 排他可变借用 + Hooks 解耦跨模块递归，`settled/mod.cp` 完整迁移 `Scratch`/`Elision`/`StatementList`/`UnchangedImports`/`Checker`（`item`/`statement`/`withoutHoles`/`printAndCompare`/`hole`/`listsIn`），10/10 严格落入 `[0.80x, 1.20x]`。
 
 
 

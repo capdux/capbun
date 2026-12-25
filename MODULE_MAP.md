@@ -1548,3 +1548,13 @@
 | `src/format/js/settled/emit/binary.cp` | `src/format/js/settled/emit/binary.rs` | 1.5.0-B23 | 新增 | 1.037x | standalone (零JSC) |
 | `src/format/js/settled/emit/mod.cp` | `src/format/js/settled/emit/mod.rs` | 1.5.0-B23 | 新增 | 0.932x | standalone (零JSC) |
 | `src/format/js/settled/emit/jsx.cp` | `src/format/js/settled/emit/jsx.rs` | 1.5.0-B23 | 新增 | 0.887x | standalone (零JSC) |
+| `src/format/js/settled/emit/assignment.cp` | `src/format/js/settled/emit/assignment.rs` | 1.5.0-B24 | 新增 | 1.024x | standalone (零JSC) |
+| `src/format/js/settled/emit/follow.cp` | `src/format/js/settled/emit/follow.rs` | 1.5.0-B24 | 新增 | 1.032x | standalone (零JSC) |
+| `src/format/js/settled/emit/sink.cp` | `src/format/js/settled/emit/sink.rs` | 1.5.0-B24 | 新增 | 1.154x | standalone (零JSC) |
+| `src/format/js/settled/emit/function.cp` | `src/format/js/settled/emit/function.rs` | 1.5.0-B24 | 新增 | 0.979x | standalone (零JSC) |
+| `src/format/js/settled/emit/call.cp` | `src/format/js/settled/emit/call.rs` | 1.5.0-B24 | 新增 | 1.050x | standalone (零JSC) |
+| `src/format/js/settled/parser/class.cp` | `src/format/js/settled/parser/class.rs` | 1.5.0-B24 | 新增 | 1.186x | standalone (零JSC) |
+| `src/format/js/settled/parser/types.cp` | `src/format/js/settled/parser/types.rs` | 1.5.0-B24 | 新增 | 1.185x | standalone (零JSC) |
+| `src/format/js/settled/parser/mod.cp` | `src/format/js/settled/parser/mod.rs` | 1.5.0-B24 | 新增 | 1.079x | standalone (零JSC) |
+| `src/format/js/settled/parser/statement.cp` | `src/format/js/settled/parser/statement.rs` | 1.5.0-B24 | 新增 | 1.091x | standalone (零JSC) |
+| `src/format/js/settled/mod.cp` | `src/format/js/settled/mod.rs` | 1.5.0-B24 | 新增 | 0.923x | standalone (零JSC) |
