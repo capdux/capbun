@@ -2491,6 +2491,8 @@
 - 完成 `cli/compile_command/{command,printing}`（2 `standalone`）、`test_runner/{expect/{numbers,equality,text},vi_utils}`、`webcore/blob/windows/{job_file,write_file,read_file}`（复用 `job_file.cp` 零泄漏 RAII 读写管道）与 `node/node_os_windows`（`ProcessorsHandle`/`InterfacesHandle` RAII）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 39（10 文件，`src/runtime/` bin_entry/napi/blob_win/expect，累计 390 文件）纪要
 - 完成 `bin_entry/bti`、`checker_queries_testing`、`napi/uv_windows`（`standalone`）、`webcore/blob/windows/blocking`、`test_runner/test_context_parameter` 与 `expect/{addEqualityTesters,getState,snapshots,predicates,to_throw}`（`Expect__runEqualityTesters` 导出与全链路 `~init()` Guard）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 40（10 文件，8 `standalone` + 2 `bun-only`，突破 **400 文件**）纪要
+- 闭合 `cli/compile_command` 全家桶（`compile_command`/`reports`/`library`/`typed_files`/`trimming` + `check_command/compile_check`）、零 `unsafe` 纯 RFC 9113 `h2/field_checks`、纯词法 `url_pattern/tokenizer`、`socket/FdPipe` 与 `api/bundler_plugin`，累计突破 **400/400** 文件全绿！
 
 
 

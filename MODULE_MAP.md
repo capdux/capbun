@@ -1708,3 +1708,13 @@
 | `src/runtime/test_runner/expect/snapshots.cp` | `src/runtime/test_runner/expect/snapshots.rs` | 1.5.0-B39 | 新增 | 3.015x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/expect/predicates.cp` | `src/runtime/test_runner/expect/predicates.rs` | 1.5.0-B39 | 新增 | 3.225x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/expect/to_throw.cp` | `src/runtime/test_runner/expect/to_throw.rs` | 1.5.0-B39 | 新增 | 2.576x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/compile_command/reports.cp` | `src/runtime/cli/compile_command/reports.rs` | 1.5.0-B40 | 新增 | 3.043x | standalone (零JSC) |
+| `src/runtime/cli/compile_command/library/typed_files.cp` | `src/runtime/cli/compile_command/library/typed_files.rs` | 1.5.0-B40 | 新增 | 3.617x | standalone (零JSC) |
+| `src/runtime/cli/compile_command/trimming.cp` | `src/runtime/cli/compile_command/trimming.rs` | 1.5.0-B40 | 新增 | 2.367x | standalone (零JSC) |
+| `src/runtime/socket/FdPipe.cp` | `src/runtime/socket/FdPipe.rs` | 1.5.0-B40 | 新增 | 1.452x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/url_pattern/tokenizer.cp` | `src/runtime/webcore/url_pattern/tokenizer.rs` | 1.5.0-B40 | 新增 | 1.853x | standalone (零JSC) |
+| `src/runtime/cli/compile_command.cp` | `src/runtime/cli/compile_command.rs` | 1.5.0-B40 | 新增 | 1.787x | standalone (零JSC) |
+| `src/runtime/cli/compile_command/library.cp` | `src/runtime/cli/compile_command/library.rs` | 1.5.0-B40 | 新增 | 3.063x | standalone (零JSC) |
+| `src/runtime/cli/check_command/compile_check.cp` | `src/runtime/cli/check_command/compile_check.rs` | 1.5.0-B40 | 新增 | 2.395x | standalone (零JSC) |
+| `src/runtime/api/bun/h2/field_checks.cp` | `src/runtime/api/bun/h2/field_checks.rs` | 1.5.0-B40 | 新增 | 1.626x | standalone (零JSC) |
+| `src/runtime/api/bundler_plugin.cp` | `src/runtime/api/bundler_plugin.rs` | 1.5.0-B40 | 新增 | 2.325x | bun-only (紧耦合JSC/VM) |
