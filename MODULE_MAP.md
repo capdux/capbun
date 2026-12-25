@@ -1808,3 +1808,13 @@
 | `src/sema/import_sites/exported_paths.cp` | `src/sema/import_sites/exported_paths.rs` | 1.5.0-B49 | 新增 | 2.930x | standalone (零JSC) |
 | `src/sema/bind/runtime/namespace_exports.cp` | `src/sema/bind/runtime/namespace_exports.rs` | 1.5.0-B49 | 新增 | 3.731x | standalone (零JSC) |
 | `src/sema/check/symbol_ids.cp` | `src/sema/check/symbol_ids.rs` | 1.5.0-B49 | 新增 | 1.361x | standalone (零JSC) |
+| `src/sema/import_sites/wrapper_variables.cp` | `src/sema/import_sites/wrapper_variables.rs` | 1.5.0-B50 | 新增 | 2.924x | standalone (零JSC) |
+| `src/sema/bind/runtime/private_names.cp` | `src/sema/bind/runtime/private_names.rs` | 1.5.0-B50 | 新增 | 3.887x | standalone (零JSC) |
+| `src/sema/import_sites/written_arms.cp` | `src/sema/import_sites/written_arms.rs` | 1.5.0-B50 | 新增 | 2.862x | standalone (零JSC) |
+| `src/sema/fold/folder_imports.cp` | `src/sema/fold/folder_imports.rs` | 1.5.0-B50 | 新增 | 3.522x | standalone (零JSC) |
+| `src/sema/parser/head.cp` | `src/sema/parser/head.rs` | 1.5.0-B50 | 新增 | 1.605x | standalone (零JSC) |
+| `src/sema/bind/binder/runtime_hooks.cp` | `src/sema/bind/binder/runtime_hooks.rs` | 1.5.0-B50 | 新增 | 2.452x | standalone (零JSC) |
+| `src/sema/parser/parser/json.cp` | `src/sema/parser/parser/json.rs` | 1.5.0-B50 | 新增 | 1.310x | standalone (零JSC) |
+| `src/sema/check/order.cp` | `src/sema/check/order.rs` | 1.5.0-B50 | 新增 | 0.966x | standalone (零JSC) |
+| `src/sema/messages.cp` | `src/sema/messages.rs` | 1.5.0-B50 | 新增 | 1.118x | standalone (零JSC) |
+| `src/sema/check/infer_traces.cp` | `src/sema/check/infer_traces.rs` | 1.5.0-B50 | 新增 | 1.097x | standalone (零JSC) |

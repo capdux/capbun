@@ -2512,6 +2512,8 @@
 - 完成 `bind/{runtime/bits,closed_module}`、`driver/compile/{parts,runtime_json,disk,queue,locator}`、`util/helpers`、`resolve/{project_resolvers,code/declarations}` 共 10 个纯零 JSC `standalone` 语义分析基础模块；全部以 `~init()` RAII 与只读/独占借用收窄落盘，累计达 **480/480** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 49（10 文件，`src/sema/` 10 个 `standalone` 模块，累计 490 文件）纪要
 - 完成 `check/{shared_indexes,symbol_ids}`、`hir_from_data`、`import_sites/{encoders,exported_paths}`、`driver/incremental/moved`、`parser/summarize/compile`、`file_analysis/top_level_await` 与 `bind/runtime/{type_only_code,namespace_exports}` 共 10 个 `standalone` 语义分析模块，累计达 **490/490** 文件全绿，逼近 500 文件大关！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 50（10 文件，`src/sema/` 10 个 `standalone` 模块，正式突破 **500 文件**大关！）纪要
+- 完成 `import_sites/{wrapper_variables,written_arms}`、`bind/{runtime/private_names,binder/runtime_hooks}`、`fold/folder_imports`、`parser/{head,parser/json}`、`check/{order,infer_traces}` 与 `messages`（零分配安全切片写入规避 `ArrayListUnmanaged`），其中 `order` (`0.966x`)、`messages` (`1.118x`)、`infer_traces` (`1.097x`) 严格落入 `[0.80x, 1.20x]`，累计正式突破 **500/500** 文件全绿！
 
 
 
