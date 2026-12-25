@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/lockfile_json_stringify_for_debugging.rs | Eco: decouple
 pub struct JsonScopeGuard<W> {
     w: W,
     is_array: bool,

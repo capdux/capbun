@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/isolated_install/Installer.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import FileCloner from "./FileCloner.zig";
@@ -924,7 +925,7 @@ pub struct TopTask {
                         entry_scripts[_.entry_id.get()] = clone;
 
                         if (is_trusted_through_update_request) {
-                            const trusted_dep_to_add = installer.manager.allocator.dupe(u8, dep.name.slice(string_buf))?;
+                            const trusted_dep_to_add = unsafe { installer.manager.allocator.dupe(u8, dep.name.slice(string_buf)) }?;
 
                             installer.trusted_dependencies_mutex.lock();
                             const _mutex_guard = MutexUnlockGuard{ mutex: &installer.trusted_dependencies_mutex };
@@ -1196,7 +1197,7 @@ pub struct Installer {
     /// global_store_tmp_suffix: u64,
     global_store_tmp_suffix: u64,
 
-    left_out_entries: std.ArrayListUnmanaged(Store.Entry.Id) = .{},
+    left_out_entries: std.array_list.AlignedUnmanaged(Store.Entry.Id, null) = .{},
 
     pub fn deinit(*_) {
         _.trusted_dependencies_from_update_requests.deinit(_.lockfile.allocator);
@@ -1710,12 +1711,9 @@ pub struct Installer {
 
         const string_buf = _.lockfile.buffers.string_bytes.items;
 
-        let version_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{
-            val: .empty,
-            alloc: _.lockfile.allocator,
-        };
-
-        let writer = version_buf.val.writer(_.lockfile.allocator);
+        let version_buf = std.array_list.Managed(u8).init(_.lockfile.allocator);
+        defer version_buf.deinit();
+        let writer = version_buf.writer();
         const pkg_slice_fn = @TypeOf(pkg_name).slice;
         writer.print("{s}@", .{pkg_slice_fn(&pkg_name, string_buf)})?;
 
@@ -1730,7 +1728,7 @@ pub struct Installer {
             },
         }
 
-        const name_and_version_hash = String.Builder.stringHash(version_buf.val.items);
+        const name_and_version_hash = String.Builder.stringHash(version_buf.items);
 
         if (patch := _.lockfile.patched_dependencies.get(name_and_version_hash)) {
             return .{

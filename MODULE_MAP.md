@@ -2520,3 +2520,13 @@
 | `src/install/lockfile/Package/WorkspaceMap.cp` | `src/install/lockfile/Package/WorkspaceMap.rs` | 1.5.0-B120 | 修改 | 0.814x | decouple (Workspace 映射) |
 | `src/install/lockfile/Tree.cp` | `src/install/lockfile/Tree.rs` | 1.5.0-B120 | 修改 | 0.404x | decouple (依赖树结构) |
 | `src/install/lockfile/bun.lockb.cp` | `src/install/lockfile/bun.lockb.rs` | 1.5.0-B120 | 修改 | 1.029x | decouple (二进制锁文件编解码) |
+| `src/install/lockfile/lockfile_json_stringify_for_debugging.cp` | `src/install/lockfile/lockfile_json_stringify_for_debugging.rs` | 1.5.0-B121 | 修改 | 0.640x | decouple (锁文件调试序列化) |
+| `src/install/lockfile/printer/Yarn.cp` | `src/install/lockfile/printer/Yarn.rs` | 1.5.0-B121 | 修改 | 0.918x | decouple (Yarn 锁文件打印) |
+| `src/install/lockfile/printer/tree_printer.cp` | `src/install/lockfile/printer/tree_printer.rs` | 1.5.0-B121 | 修改 | 0.612x | bun-only (依赖树打印) |
+| `src/install/lockfile/pruned_workspaces.cp` | `src/install/lockfile/pruned_workspaces.rs` | 1.5.0-B121 | 修改 | 1.148x | decouple (裁剪 Workspace) |
+| `src/install/lockfile/reachable.cp` | `src/install/lockfile/reachable.rs` | 1.5.0-B121 | 修改 | 0.495x | decouple (依赖可达性分析) |
+| `src/install/migration.cp` | `src/install/migration.rs` | 1.5.0-B121 | 修改 | 0.681x | bun-only (锁文件迁移) |
+| `src/install/migration/npm_lock.cp` | `src/install/migration/npm_lock.rs` | 1.5.0-B121 | 修改 | 0.819x | decouple (npm 锁文件迁移) |
+| `src/install/patch_install.cp` | `src/install/patch_install.rs` | 1.5.0-B121 | 修改 | 0.980x | bun-only (补丁安装任务) |
+| `src/install/isolated_install/Installer.cp` | `src/install/isolated_install/Installer.rs` | 1.5.0-B121 | 修改 | 0.842x | bun-only (隔离安装器核心) |
+| `src/install/lockfile.cp` | `src/install/lockfile.rs` | 1.5.0-B121 | 修改 | 0.680x | bun-only (锁文件主控核心) |

@@ -2657,3 +2657,5 @@
 - 完成 `extract_tarball`（`warnAboutSkippedHeader`）+ `integrity`（精确长度栈数组去 `unsafe @ptrCast`）+ `isolated_install/{FileCloner,FileCopier,Hardlinker,Store,Symlinker}`（`LinkForm`）+ `lifecycle_script_runner`（`stripBinDirs`）等 10 项，整批 `0.996x`，10/10 全绿，累计 **1,192/1,192**（Phase 2 **431/683 = 63.1%**）！
 ## [2026-12-26] Phase 2 Batch 120（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,202 文件**！）纪要
 - 完成 `padding_checker` + `postinstall_optimizer`（`isNativeDependency`）+ `lockfile/{Buffers,CatalogMap,OverrideMap,Package/{Meta,Scripts,WorkspaceMap},Tree,bun.lockb}` 10 项（清零 `bun.lockb` 33 处 `zig_unmanaged`），10/10 全绿，总累计突破 **1,202/1,202**（Phase 2 **441/683 = 64.6%**）！
+## [2026-12-26] Phase 2 Batch 121（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,212 文件**！）纪要
+- 完成 `lockfile.cp`（2,530L，吸收 #49588 动态扩容防 override 迁移崩溃）+ `isolated_install/Installer.cp`（2,452L，#49518）+ `lockfile` 子模块与 `migration`/`patch_install` 共 10 项，10/10 全绿，累计 **1,212/1,212**（Phase 2 **451/683 = 66.0%**）！

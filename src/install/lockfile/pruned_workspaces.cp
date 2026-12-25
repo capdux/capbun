@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/pruned_workspaces.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -38,6 +39,32 @@ pub fn lockfileListsWorkspacePath(lockfile: *const Lockfile, workspace_path: str
     const string_bytes = lockfile.buffers.string_bytes.items;
     for (path of lockfile.workspace_paths.values()) {
         if (strings.eqlLong(path.slice(string_bytes), workspace_path, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn skipsLinkToPrunedWorkspace(
+    lockfile: *const Lockfile,
+    pruned: []const PackageNameHash,
+    dependent: PackageID,
+    target: PackageID,
+): bool {
+    if (pruned.len == 0) {
+        return false;
+    }
+    const pkgs = lockfile.packages.slice();
+    const resolutions: []const Resolution = pkgs.items(.resolution);
+    const name_hashes: []const PackageNameHash = pkgs.items(.name_hash);
+    if (resolutions[target].tag != .workspace) {
+        return false;
+    }
+    if (resolutions[dependent].tag.isLocalPackage()) {
+        return false;
+    }
+    for (h of pruned) {
+        if (h == name_hashes[target]) {
             return true;
         }
     }

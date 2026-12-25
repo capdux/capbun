@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/reachable.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -9,9 +10,16 @@ import PackageManager from "../PackageManager.zig";
 const Allocator = std.mem.Allocator;
 const DynamicBitSet = bun.bit_set.DynamicBitSet;
 const PackageID = install.PackageID;
+const DependencyID = install.DependencyID;
 const DependencySlice = Lockfile.DependencySlice;
 const Meta = MetaMod.Meta;
 const Behavior = Dependency.Behavior;
+
+pub union(enum) Skip {
+    none: void,
+    workspace_edges: void,
+    edge: DependencyID,
+}
 
 pub const Platform = struct {
     cpu: Npm.Architecture,

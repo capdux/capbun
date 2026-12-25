@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/install/lockfile/printer/Yarn.rs | Eco: decouple
 import bun from "bun";
 
 const Environment = bun.Environment;
@@ -17,14 +17,14 @@ const Behavior = Dependency.Behavior;
 const Lockfile = bun.install.Lockfile;
 const Printer = bun.install.Lockfile.Printer;
 
-const DependencyVersions = std.ArrayListUnmanaged(Dependency.Version).Slice;
+type DependencyVersions = []Dependency.Version;
 
 struct FreeGuard<T> {
     slice: []const T,
     alloc: std.mem.Allocator,
 
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -68,7 +68,7 @@ fn packages(
     printer: *Printer,
     comptime Writer: type,
     writer: Writer,
-): !void {
+)! {
     let slice = printer.lockfile.packages.slice();
     const names: []const String = slice.items(.name);
     const resolved: []const Resolution = slice.items(.resolution);
@@ -79,11 +79,11 @@ fn packages(
     const dependencies_buffer = printer.lockfile.buffers.dependencies.items;
     const RequestedVersion = std.HashMap(PackageID, DependencyVersions, IdentityContext(PackageID), 80);
     let requested_versions = RequestedVersion.init(printer.lockfile.allocator);
-    const all_requested_versions_buf = printer.lockfile.allocator.alloc(Dependency.Version, resolutions_buffer.len)?;
+    const all_requested_versions_buf = (unsafe { printer.lockfile.allocator.alloc(Dependency.Version, resolutions_buffer.len) })?;
     let all_requested_versions = all_requested_versions_buf;
     const _all_requested_versions_guard = FreeGuard<Dependency.Version>{ slice: all_requested_versions_buf, alloc: printer.lockfile.allocator };
     const package_count = @as(PackageID, @truncate(names.len));
-    let alphabetized_names = printer.lockfile.allocator.alloc(PackageID, package_count - 1)?;
+    let alphabetized_names = (unsafe { printer.lockfile.allocator.alloc(PackageID, package_count - 1) })?;
     const _alphabetized_names_guard = FreeGuard<PackageID>{ slice: alphabetized_names, alloc: printer.lockfile.allocator };
 
     const string_buf = printer.lockfile.buffers.string_bytes.items;

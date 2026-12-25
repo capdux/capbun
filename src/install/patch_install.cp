@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/patch_install.rs | Eco: bun-only
 pub const PackageID = bun.install.PackageID;
 pub const DependencyID = bun.install.DependencyID;
 
@@ -32,7 +33,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -105,16 +106,20 @@ pub struct PatchTask {
     fn deinit(*_) {
         switch (_.callback) {
             .apply => {
-                _.manager.allocator.free(_.callback.apply.patchfilepath);
-                _.manager.allocator.free(_.callback.apply.cache_dir_subpath);
+                unsafe {
+                    _.manager.allocator.free(_.callback.apply.patchfilepath);
+                    _.manager.allocator.free(_.callback.apply.cache_dir_subpath);
+                }
                 if (ictx := _.callback.apply.install_context) ictx.path.deinit();
                 _.callback.apply.logger.deinit();
             },
             .calc_hash => {
                 // TODO: how to deinit `this.callback.calc_hash.network_task`
-                if (state := _.callback.calc_hash.state) _.manager.allocator.free(state.url);
+                if (state := _.callback.calc_hash.state) {
+                    unsafe { _.manager.allocator.free(state.url); }
+                }
                 _.callback.calc_hash.logger.deinit();
-                _.manager.allocator.free(_.callback.calc_hash.patchfile_path);
+                unsafe { _.manager.allocator.free(_.callback.calc_hash.patchfile_path); }
             },
         }
         bun.destroy(_);
@@ -583,7 +588,7 @@ pub struct PatchTask {
         state: PatchEnqueueAfterState?,
     ): *PatchTask {
         const patchdep = manager.lockfile.patched_dependencies.get(name_and_version_hash) ?? @panic("This is a bug");
-        const patchfile_path = bun.handleOom(manager.allocator.dupeZ(u8, patchdep.path.slice(manager.lockfile.buffers.string_bytes.items)));
+        const patchfile_path = bun.handleOom(unsafe { manager.allocator.dupeZ(u8, patchdep.path.slice(manager.lockfile.buffers.string_bytes.items)) });
 
         const pt = bun.new(PatchTask, {
             tempdir: manager.getTemporaryDirectory().handle,
@@ -620,7 +625,7 @@ pub struct PatchTask {
             patch_hash,
         );
 
-        const patchfilepath = bun.handleOom(pkg_manager.allocator.dupe(u8, pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items)));
+        const patchfilepath = bun.handleOom(unsafe { pkg_manager.allocator.dupe(u8, pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items)) });
 
         const pt = bun.new(PatchTask, {
             tempdir: pkg_manager.getTemporaryDirectory().handle,
@@ -636,8 +641,8 @@ pub struct PatchTask {
                     // need to dupe this as it's calculated using
                     // `PackageManager.cached_package_folder_name_buf` which may be
                     // modified
-                    cache_dir_subpath: bun.handleOom(pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath)),
-                    cache_dir_subpath_without_patch_hash: bun.handleOom(pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath[0 .. std.mem.indexOf(u8, stuff.cache_dir_subpath, "_patch_hash=") ?? @panic("This is a bug in Bun.")])),
+                    cache_dir_subpath: bun.handleOom(unsafe { pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath) }),
+                    cache_dir_subpath_without_patch_hash: bun.handleOom(unsafe { pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath[0 .. std.mem.indexOf(u8, stuff.cache_dir_subpath, "_patch_hash=") ?? @panic("This is a bug in Bun.")]) }),
                 },
             },
             manager: pkg_manager,

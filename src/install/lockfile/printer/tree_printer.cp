@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/install/lockfile/printer/tree_printer.rs | Eco: bun-only
 import bun from "bun";
 
 const Environment = bun.Environment;
@@ -41,7 +41,7 @@ pub struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []T,
     ~init() {
-        if (_.slice.len > 0) { _.alloc.free(_.slice); }
+        if (_.slice.len > 0) { unsafe { _.alloc.free(_.slice); } }
     }
 }
 
@@ -325,7 +325,7 @@ pub fn printImpl(
     const resolutions_buffer: []const PackageID = printer.lockfile.buffers.resolutions.items;
     const dependencies_buffer: []const Dependency = printer.lockfile.buffers.dependencies.items;
     if (dependencies_buffer.len == 0) return;
-    const id_map = default_allocator.alloc(DependencyID, printer.updates.len)?;
+    const id_map = (unsafe { default_allocator.alloc(DependencyID, printer.updates.len) })?;
     @memset(id_map, invalid_package_id);
     const _id_map_guard = FreeGuard<DependencyID>{ alloc: default_allocator, slice: id_map };
 
@@ -334,14 +334,14 @@ pub fn printImpl(
     let had_printed_new_install = false;
     if (installed := printer.successfully_installed) {
         if (log_level.isVerbose()) {
-            let workspaces_to_print: std.ArrayListUnmanaged(DependencyID) = .{};
-            const _workspaces_guard = DeinitWithAllocGuard<@TypeOf(workspaces_to_print)>{ ptr: unsafe { &workspaces_to_print }, alloc: allocator };
+            let workspaces_to_print = std.array_list.Managed(DependencyID).init(allocator);
+            defer workspaces_to_print.deinit();
 
             let dep_id: u32 = resolutions_list[0].begin();
             while (dep_id < resolutions_list[0].end()) : (dep_id += 1) {
                 const dep = dependencies_buffer[dep_id];
                 if (dep.behavior.isWorkspace()) {
-                    bun.handleOom(workspaces_to_print.append(allocator, @intCast(dep_id)));
+                    bun.handleOom(workspaces_to_print.append(@intCast(dep_id)));
                 }
             }
 
@@ -514,7 +514,7 @@ pub fn printImpl(
                     if (manager.track_installed_bin == .pending) {
                         if (bin_name := iterator.next() catch null) {
                             manager.track_installed_bin = {
-                                basename: bun.handleOom(bun.default_allocator.dupe(u8, bin_name)),
+                                basename: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bin_name) }),
                             };
 
                             writer.print(fmt, .{bin_name})?;

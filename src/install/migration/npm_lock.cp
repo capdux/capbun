@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/install/migration/npm_lock.rs | Eco: decouple
 import bun from "bun";
 import Install from "../install.zig";
 import DependencyMod from "../dependency.zig";
@@ -194,7 +194,7 @@ struct Migrator {
         _.link_entries.deinit();
         _.shadowed.deinit();
         _.skipped_external.deinit();
-        _.allocator.free(_.entry_package_ids);
+        unsafe { _.allocator.free(_.entry_package_ids); }
         _.queue.deinit();
         _.probe.deinit();
         _.url.deinit();
@@ -803,7 +803,7 @@ struct Migrator {
         if (count == 0) return;
         if (count > 5) {
             const extra = bun.handleOom(std.fmt.allocPrint(_.allocator, " and {d} more", .{count - 5}));
-            defer _.allocator.free(extra);
+            defer unsafe { _.allocator.free(extra); }
             bun.handleOom(list.appendSlice(extra));
         }
         const noun: string = if (count == 1) "entry" else "entries";
@@ -878,7 +878,7 @@ pub fn migratePackages(
     let index = IndexMap{};
     index.ensureTotalCapacity(allocator, @as(u32, @intCast(entry_count)))?;
 
-    const entry_package_ids = bun.handleOom(allocator.alloc(PackageID, entry_count));
+    const entry_package_ids = bun.handleOom(unsafe { allocator.alloc(PackageID, entry_count) });
     @memset(entry_package_ids, invalid_package_id);
 
     let migrator = Migrator{
@@ -933,7 +933,7 @@ pub fn applyRootOverrides(
     const file = File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap() catch return;
     defer file.close();
     const contents = file.readToEnd(allocator).unwrap() catch return;
-    defer allocator.free(contents);
+    defer unsafe { allocator.free(contents); }
 
     let path_buf: bun.PathBuffer = undefined;
     const parts: [2]string = [ bun.path.dirname(abs_lockfile_path, .auto), "package.json" ];

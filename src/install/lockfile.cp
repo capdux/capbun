@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile.rs | Eco: bun-only
 import Buffers from "./lockfile/Buffers.zig";
 import Serializer from "./lockfile/bun.lockb.zig";
 import CatalogMap from "./lockfile/CatalogMap.zig";
@@ -116,7 +117,7 @@ struct FreeGuard<T> {
     allocator: Allocator,
     slice: ([]T)? = null,
     ~init() {
-        if (s := _.slice) _.allocator.free(s);
+        if (s := _.slice) unsafe { _.allocator.free(s); }
     }
 }
 
@@ -334,7 +335,7 @@ pub struct DepSorter {
 
 pub struct Scripts {
     const MAX_PARALLEL_PROCESSES = 10;
-    pub const Entries = std.ArrayListUnmanaged(string);
+    pub const Entries = std.array_list.AlignedUnmanaged(string, null);
 
     pub const names = [_]string{
         "preinstall",
@@ -373,7 +374,7 @@ pub struct Scripts {
         inline for (hook of Scripts.names) {
             const list = &@field(_, hook);
             for (entry of list.items) {
-                allocator.free(entry);
+                unsafe { allocator.free(entry); }
             }
             list.deinit(allocator);
         }
@@ -411,7 +412,7 @@ pub struct Cloner {
     trees: Tree.List = .empty,
     trees_count: u32 = 1,
     log: *logger.Log,
-    old_preinstall_state: std.ArrayListUnmanaged(Install.PreinstallState),
+    old_preinstall_state: std.array_list.AlignedUnmanaged(Install.PreinstallState, null),
     manager: *PackageManager,
 
     fn flush(*_): anyerror!void {
@@ -501,7 +502,7 @@ pub struct Printer {
 
         * = FileSystem.init(null)?;
 
-        let lockfile = allocator.create(Lockfile)?;
+        let lockfile = unsafe { allocator.create(Lockfile) }?;
 
         const load_from_disk = lockfile.loadFromCwd(null, allocator, log, false);
         switch (load_from_disk) {
@@ -566,10 +567,10 @@ pub struct Printer {
         }
 
         let env_loader: *DotEnv.Loader = brk: {
-            const map = allocator.create(DotEnv.Map)?;
+            const map = unsafe { allocator.create(DotEnv.Map) }?;
             map.* = DotEnv.Map.init(allocator);
 
-            const loader = allocator.create(DotEnv.Loader)?;
+            const loader = unsafe { allocator.create(DotEnv.Loader) }?;
             loader.* = DotEnv.Loader.init(map, allocator);
             loader.quiet = true;
             break :brk loader;
@@ -713,20 +714,24 @@ pub struct StringBuilder {
         }
 
         if (comptime Environment.allow_assert) {
-            assert(_.len <= _.cap); // didn't count everything
             assert(_.ptr != null); // must call allocate first
         }
 
         const string_entry = _.lockfile.string_pool.getOrPut(real_hash) catch unreachable;
         if (!string_entry.found_existing) {
+            // Bun 1.5.0 (#49588): grow buffer if count() was too low (e.g. $name override migration)
+            if (_.len + slice.len > _.cap) {
+                const new_cap = _.len + slice.len;
+                bun.handleOom(_.lockfile.buffers.string_bytes.resize(_.lockfile.allocator, _.off + new_cap));
+                _.cap = new_cap;
+                _.ptr = unsafe { _.lockfile.buffers.string_bytes.items.ptr + _.off };
+            }
             bun.copy(u8, unsafe { _.ptr.?[_.len.._.cap] }, slice);
             const final_slice = unsafe { _.ptr.?[_.len.._.cap][0..slice.len] };
             _.len += slice.len;
 
             string_entry.value_ptr.* = String.init(_.lockfile.buffers.string_bytes.items, final_slice);
         }
-
-        if (comptime Environment.allow_assert) assert(_.len <= _.cap);
 
         return switch (Type) {
             String => string_entry.value_ptr.*,
@@ -1402,8 +1407,8 @@ pub fn cleanWithLogger(
         preprocessUpdateRequests(old, manager, updates, exact_versions)?;
     }
 
-    let new_lf: *Lockfile = old.allocator.create(Lockfile)?;
-    errdefer old.allocator.destroy(new_lf);
+    let new_lf: *Lockfile = unsafe { old.allocator.create(Lockfile) }?;
+    errdefer unsafe { old.allocator.destroy(new_lf); }
     initEmpty(
         new_lf,
         old.allocator,
@@ -1433,8 +1438,8 @@ pub fn cleanWithLogger(
     }
     const root = root_opt.?;
 
-    const package_id_mapping = old.allocator.alloc(PackageID, old.packages.len)?;
-    defer old.allocator.free(package_id_mapping);
+    const package_id_mapping = unsafe { old.allocator.alloc(PackageID, old.packages.len) }?;
+    defer unsafe { old.allocator.free(package_id_mapping); }
     @memset(
         package_id_mapping,
         invalid_package_id,
@@ -2143,12 +2148,12 @@ pub const PackageIDSlice = ExternalSlice(PackageID);
 pub const DependencySlice = ExternalSlice(Dependency);
 pub const DependencyIDSlice = ExternalSlice(DependencyID);
 
-pub const PackageIDList = std.ArrayListUnmanaged(PackageID);
-pub const DependencyList = std.ArrayListUnmanaged(Dependency);
-pub const DependencyIDList = std.ArrayListUnmanaged(DependencyID);
+pub const PackageIDList = std.array_list.AlignedUnmanaged(PackageID, null);
+pub const DependencyList = std.array_list.AlignedUnmanaged(Dependency, null);
+pub const DependencyIDList = std.array_list.AlignedUnmanaged(DependencyID, null);
 
-pub const StringBuffer = std.ArrayListUnmanaged(u8);
-pub const ExternalStringBuffer = std.ArrayListUnmanaged(ExternalString);
+pub const StringBuffer = std.array_list.AlignedUnmanaged(u8, null);
+pub const ExternalStringBuffer = std.array_list.AlignedUnmanaged(ExternalString, null);
 
 pub const jsonStringify = LockfileJsonStringify.jsonStringify;
 pub const assertNoUninitializedPadding = PaddingChecker.assertNoUninitializedPadding;
@@ -2182,7 +2187,7 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
 
     if (l_len != r_len) return false;
 
-    const sort_buf = allocator.alloc(EqlSorter.PathToId, l_len + r_len)?;
+    const sort_buf = unsafe { allocator.alloc(EqlSorter.PathToId, l_len + r_len) }?;
     const _sort_buf_guard = FreeGuard<EqlSorter.PathToId>{ allocator: l.allocator, slice: sort_buf };
     let l_buf = sort_buf[0..l_len];
     let r_buf = sort_buf[r_len..];
@@ -2194,7 +2199,7 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
     for (l_tree of l.buffers.trees.items) {
         const rel_path_res = Tree.relativePathAndDepth(l, l_tree.id, &path_buf, &depth_buf, .pkg_path);
         const rel_path = rel_path_res[0];
-        const tree_path = allocator.dupe(u8, rel_path)?;
+        const tree_path = unsafe { allocator.dupe(u8, rel_path) }?;
         for (l_dep_id of l_tree.dependencies.get(l_hoisted_deps)) {
             if (l_dep_id == invalid_dependency_id) continue;
             const l_pkg_id = l.buffers.resolutions.items[l_dep_id];
@@ -2212,7 +2217,7 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
     for (r_tree of r.buffers.trees.items) {
         const rel_path_res = Tree.relativePathAndDepth(r, r_tree.id, &path_buf, &depth_buf, .pkg_path);
         const rel_path = rel_path_res[0];
-        const tree_path = allocator.dupe(u8, rel_path)?;
+        const tree_path = unsafe { allocator.dupe(u8, rel_path) }?;
         for (r_dep_id of r_tree.dependencies.get(r_hoisted_deps)) {
             if (r_dep_id == invalid_dependency_id) continue;
             const r_pkg_id = r.buffers.resolutions.items[r_dep_id];
@@ -2319,7 +2324,7 @@ pub static fn generateMetaHash(client: *Lockfile, print_name_version_string: boo
     const names: []const String = client.packages.items(.name)[0..packages_len];
     const resolutions: []const Resolution = client.packages.items(.resolution)[0..packages_len];
     const bytes = client.buffers.string_bytes.items;
-    let alphabetized_names = client.allocator.alloc(PackageID, packages_len -| 1)?;
+    let alphabetized_names = unsafe { client.allocator.alloc(PackageID, packages_len -| 1) }?;
     const _names_guard = FreeGuard<PackageID>{ allocator: client.allocator, slice: alphabetized_names };
 
     const hash_prefix = "\n-- BEGIN SHA512/256(`${alphabetize(name)}@${order(version)}`) --\n";
@@ -2510,10 +2515,10 @@ pub static fn hasTrustedDependency(client: *const Lockfile, name: []const u8, re
     return resolution.tag == .npm && default_trusted_dependencies.has(name);
 }
 
-pub const NameHashMap = std.ArrayHashMapUnmanaged(PackageNameHash, String, ArrayIdentityContext.U64, false);
-pub const TrustedDependenciesSet = std.ArrayHashMapUnmanaged(TruncatedPackageNameHash, void, ArrayIdentityContext, false);
-pub const VersionHashMap = std.ArrayHashMapUnmanaged(PackageNameHash, Semver.Version, ArrayIdentityContext.U64, false);
-pub const PatchedDependenciesMap = std.ArrayHashMapUnmanaged(PackageNameAndVersionHash, PatchedDep, ArrayIdentityContext.U64, false);
+pub const NameHashMap = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, String, ArrayIdentityContext.U64, false);
+pub const TrustedDependenciesSet = std.array_hash_map.ArrayHashMapUnmanaged(TruncatedPackageNameHash, void, ArrayIdentityContext, false);
+pub const VersionHashMap = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Semver.Version, ArrayIdentityContext.U64, false);
+pub const PatchedDependenciesMap = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameAndVersionHash, PatchedDep, ArrayIdentityContext.U64, false);
 
 const MetaHash = [std.crypto.hash.sha2.Sha512T256.digest_length]u8;
 const zero_hash = std.mem.zeroes(MetaHash);

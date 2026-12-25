@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/install/migration.rs | Eco: bun-only
 import bun from "bun";
 import Dependency from "./dependency.zig";
 import Install from "./install.zig";
