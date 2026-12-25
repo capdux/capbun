@@ -2457,6 +2457,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 24（10 文件，闭合 `format/js/settled/emit` 17/17 + `parser` 4 模块 + `settled/mod`，累计 240 文件）纪要
 - **发射器全闭合**：`follow.cp`/`sink.cp` 以 `Follow` + `SinkEmitter` 显式 `move` 接管 3 个 `OwnedList`、`function.cp` 以 `PartCache` + 排他借用通过 `cpc` 检查、`call.cp` 复用 `emit/expression.cp` 并以局部 `OwnedList` 替代 `SmallVec`。
 - **解析器与总控**：`parser/mod.cp` `Buffers` + `Parser` 显式 `move` 移入与 `~init()` 确定性析构，`parser/{class,types,statement}.cp` 以 `*Parser` 排他可变借用 + Hooks 解耦跨模块递归，`settled/mod.cp` 完整迁移 `Scratch`/`Elision`/`StatementList`/`UnchangedImports`/`Checker`（`item`/`statement`/`withoutHoles`/`printAndCompare`/`hole`/`listsIn`），10/10 严格落入 `[0.80x, 1.20x]`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 25（10 文件，闭合 `src/format/` 28/28 + `sys/windows_format` 首批 8 模块，突破 250 文件）纪要
+- **`src/format/js/settled/` 彻底闭合（28/28）**：`lexer.cp`（1,307L, `1.147x`）完整迁移完美哈希关键词表、64B 块位掩码扫描、`Stops` RAII 停顿表、Prettier 数字规范化与全部回溯重扫；`parser/expression.cp`（1,660L, `1.151x`）完整迁移运算符优先级、解构/箭头函数/模板/类型实参前瞻。
+- **`src/sys/windows_format/` 首批 8 个纯 `standalone` 无系统调用编解码器**：`wtf16`、`addr_info`、`priority_class`、`crt_descriptors`、`icon`、`directory_changes`、`cpu_time`（`@c` + `@assertLayout`）、`environment`（稳定排序 + 二分查找 + 双 NUL 块），均采用 `~init()` RAII 容器并有 7 个额外通过 `zig test` 运行时单测。
 
 
 

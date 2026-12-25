@@ -1558,3 +1558,13 @@
 | `src/format/js/settled/parser/mod.cp` | `src/format/js/settled/parser/mod.rs` | 1.5.0-B24 | 新增 | 1.079x | standalone (零JSC) |
 | `src/format/js/settled/parser/statement.cp` | `src/format/js/settled/parser/statement.rs` | 1.5.0-B24 | 新增 | 1.091x | standalone (零JSC) |
 | `src/format/js/settled/mod.cp` | `src/format/js/settled/mod.rs` | 1.5.0-B24 | 新增 | 0.923x | standalone (零JSC) |
+| `src/format/js/settled/lexer.cp` | `src/format/js/settled/lexer.rs` | 1.5.0-B25 | 新增 | 1.147x | standalone (零JSC) |
+| `src/format/js/settled/parser/expression.cp` | `src/format/js/settled/parser/expression.rs` | 1.5.0-B25 | 新增 | 1.151x | standalone (零JSC) |
+| `src/sys/windows_format/wtf16.cp` | `src/sys/windows_format/wtf16.rs` | 1.5.0-B25 | 新增 | 1.261x | standalone (零JSC) |
+| `src/sys/windows_format/addr_info.cp` | `src/sys/windows_format/addr_info.rs` | 1.5.0-B25 | 新增 | 1.000x | standalone (零JSC) |
+| `src/sys/windows_format/priority_class.cp` | `src/sys/windows_format/priority_class.rs` | 1.5.0-B25 | 新增 | 1.129x | standalone (零JSC) |
+| `src/sys/windows_format/crt_descriptors.cp` | `src/sys/windows_format/crt_descriptors.rs` | 1.5.0-B25 | 新增 | 3.099x | standalone (零JSC) |
+| `src/sys/windows_format/icon.cp` | `src/sys/windows_format/icon.rs` | 1.5.0-B25 | 新增 | 2.039x | standalone (零JSC) |
+| `src/sys/windows_format/directory_changes.cp` | `src/sys/windows_format/directory_changes.rs` | 1.5.0-B25 | 新增 | 1.361x | standalone (零JSC) |
+| `src/sys/windows_format/cpu_time.cp` | `src/sys/windows_format/cpu_time.rs` | 1.5.0-B25 | 新增 | 0.723x | standalone (零JSC) |
+| `src/sys/windows_format/environment.cp` | `src/sys/windows_format/environment.rs` | 1.5.0-B25 | 新增 | 1.944x | standalone (零JSC) |

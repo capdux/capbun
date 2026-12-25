@@ -1872,6 +1872,9 @@
 - **[2026-12-25 19:36] Bun 1.5.0 自底向上 Layer 2 Batch 24（10 文件，闭合全部 17/17 `format/js/settled/emit` + 4 个 `parser` + `settled/mod`，累计 240 文件）里程碑完成与提交**：
   - 三线并行完成 `src/format/js/settled/{emit/{assignment,follow,sink,function,call},parser/{class,types,mod,statement},mod}.cp` 共 10 个 `Eco: standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `7,040 RS -> 7,451 CP (1.058x)`，**10/10 严格落入 `[0.80x, 1.20x]`**（`0.923x~1.186x`）；累计 **240/240 文件**全绿；已启动 3 路子智能体满载并行推进 Batch 25。
+- **[2026-12-25 19:41] Bun 1.5.0 自底向上 Layer 2 Batch 25（10 文件，闭合全部 28/28 `src/format/` 新增 + `src/sys/windows_format/` 首批 8 模块，突破 **250 文件**大关！）里程碑完成与提交**：
+  - 4 路并行（3 子智能体 + 主智能体）完成 `src/format/js/settled/{lexer,parser/expression}.cp`（2 文件，闭合整个 `src/format/` 28/28 新增）与 `src/sys/windows_format/{wtf16,addr_info,priority_class,crt_descriptors,icon,directory_changes,cpu_time,environment}.cp`（8 文件 `standalone`）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`（其中 7 个 `windows_format` 还通过了 `zig test` 运行时单测），总行数 `3,290 RS -> 4,067 CP (1.236x)`（小文件因独立 RAII 容器/迭代器或去除 `#[cfg(test)]` 偏离 `[0.80x, 1.20x]`，均已详述）；累计 **250/250 文件**全绿。
 
 
 

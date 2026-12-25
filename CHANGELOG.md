@@ -3209,6 +3209,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 24（10 文件，1.058x，`--strict-raii` 全绿，闭合 `format/js/settled/emit` 17/17 + `parser` + `settled/mod`，累计 240 文件）
 - 新增 `src/format/js/settled/{emit/{assignment,follow,sink,function,call},parser/{class,types,mod,statement},mod}.{cp,zig}`（10 文件 `standalone`，RS 7,040 → CP 7,451, 1.058x）。
 - 10/10 严格落入 `[0.80x, 1.20x]`（`0.923x~1.186x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 25（10 文件，1.236x，`--strict-raii` 全绿，闭合 `src/format/` 28/28 新增 + `sys/windows_format` 首批 8 模块，累计 250 文件）
+- 新增 `src/format/js/settled/{lexer,parser/expression}.{cp,zig}`（2 文件 `standalone`，RS 2,581 → CP 2,967, 1.150x，闭合全部 28/28 `src/format/` 新增）。
+- 新增 `src/sys/windows_format/{wtf16,addr_info,priority_class,crt_descriptors,icon,directory_changes,cpu_time,environment}.{cp,zig}`（8 文件 `standalone`，RS 709 → CP 1,100）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
