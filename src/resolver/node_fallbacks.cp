@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolver/node_fallbacks.rs | Eco: standalone
 import Fs from "./fs.zig";
 import { PackageJSON } from "./package_json.zig";
 import bun from "bun";
@@ -8,6 +9,11 @@ pub const import_path = "/bun-vfs$$/node_modules/";
 
 comptime {
     bun.assert(import_path.len % 8 == 0);
+}
+
+/// On Windows, the resolver gives `import_path` a drive and backslashes.
+pub fn isPolyfillDir(dir: string): bool {
+    return bun.strings.contains(dir, "bun-vfs$$");
 }
 
 fn createSourceCodeGetter(comptime code_path: string): *const fn (): string {

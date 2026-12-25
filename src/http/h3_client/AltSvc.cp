@@ -1,4 +1,4 @@
-// src/http/h3_client/AltSvc.cp
+// Source: bun-v1.5.0 src/http/h3_client/AltSvc.rs | Eco: standalone
 // Alt-Svc (RFC 7838) header handling for the HTTP/3 client in CP language
 
 import bun from "bun";
@@ -13,9 +13,11 @@ pub struct Entry {
 struct Record {
     h3_port: u16,
     expires_at: i64,
+    broken_until: i64 = 0,
 }
 
 const max_entries: usize = 256;
+const broken_secs: i64 = 300;
 
 pub fn key(buf: *[]u8, hostname: string, port: u16): string {
     return std.fmt.bufPrint(buf, "{s}:{d}", [hostname, port]) catch "";
@@ -27,7 +29,7 @@ fn sweepExpired(now: i64) {
         if (now >= kv.value_ptr.expires_at) {
             const owned = kv.key_ptr.*;
             cache.removeByPtr(kv.key_ptr);
-            bun.default_allocator.free(owned);
+            unsafe { bun.default_allocator.free(owned); }
             it = cache.iterator();
         }
     }
@@ -85,8 +87,8 @@ pub fn forget(origin_host: string, origin_port: u16) {
     let buf: [u8; 264] = undefined;
     if (origin_host.len > 256) return;
     const k = key(&buf, origin_host, origin_port);
-    if (kv := cache.fetchRemove(k)) {
-        bun.default_allocator.free(kv.key);
+    if (rec := cache.getPtr(k)) {
+        rec.expires_at = rec.broken_until;
     }
 }
 
@@ -97,7 +99,7 @@ pub fn record(origin_host: string, origin_port: u16, field_value: string): bool 
 
     const entry_opt = parse(field_value) catch {
         if (kv := cache.fetchRemove(k)) {
-            bun.default_allocator.free(kv.key);
+            unsafe { bun.default_allocator.free(kv.key); }
         }
         return false;
     };
@@ -105,15 +107,20 @@ pub fn record(origin_host: string, origin_port: u16, field_value: string): bool 
         const now = std.time.timestamp();
         if (cache.count() >= max_entries && !cache.contains(k)) {
             sweepExpired(now);
-            if (cache.count() >= max_entries) return false;
+            if (cache.count() >= max_entries) return true;
+        }
+        let broken_until: i64 = 0;
+        if (existing := cache.get(k)) {
+            if (existing.h3_port == entry.port) broken_until = existing.broken_until;
         }
         let gop = bun.handleOom(cache.getOrPut(bun.default_allocator, k));
         if (!gop.found_existing) {
-            gop.key_ptr.* = bun.handleOom(bun.default_allocator.dupe(u8, k));
+            gop.key_ptr.* = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, k) });
         }
         gop.value_ptr.* = {
             h3_port: entry.port,
             expires_at: now + (entry.ma as i64),
+            broken_until: broken_until,
         };
         return true;
     }
@@ -125,13 +132,31 @@ pub fn lookup(origin_host: string, origin_port: u16): u16? {
     if (origin_host.len > 256) return null;
     const k = key(&buf, origin_host, origin_port);
     if (rec := cache.get(k)) {
-        if (std.time.timestamp() >= rec.expires_at) {
+        const now = std.time.timestamp();
+        if (now < rec.broken_until) return null;
+        if (now >= rec.expires_at) {
             if (kv := cache.fetchRemove(k)) {
-                bun.default_allocator.free(kv.key);
+                unsafe { bun.default_allocator.free(kv.key); }
             }
             return null;
         }
         return rec.h3_port;
     }
     return null;
+}
+
+pub fn reportUnreachable(host: string, port: u16) {
+    const until = std.time.timestamp() + broken_secs;
+    let it = cache.iterator();
+    while (kv := it.next()) {
+        const origin = kv.key_ptr.*;
+        const colon = std.mem.lastIndexOfScalar(u8, origin, ':') ?? 0;
+        let origin_host = origin[0..colon];
+        if (origin_host.len >= 2 && origin_host[0] == '[' && origin_host[origin_host.len - 1] == ']') {
+            origin_host = origin_host[1..origin_host.len - 1];
+        }
+        if (kv.value_ptr.h3_port == port && bun.strings.eqlLong(origin_host, host, true)) {
+            kv.value_ptr.broken_until = until;
+        }
+    }
 }

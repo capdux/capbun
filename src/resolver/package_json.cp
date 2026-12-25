@@ -1,9 +1,10 @@
 
+// Source: bun-v1.5.0 src/resolver/package_json.rs | Eco: decouple
 struct FreeGuard {
     allocator: std.mem.Allocator,
     ptr: []const u8,
     ~init() {
-        _.allocator.free(_.ptr);
+        unsafe { _.allocator.free(_.ptr); }
     }
 }
 
@@ -61,10 +62,10 @@ pub const MacroMap = bun.StringArrayHashMapUnmanaged(MacroImportReplacementMap);
 const ScriptsMap = bun.StringArrayHashMap(string);
 
 pub struct DependencyMap {
-    map: HashMap = {},
+    map: HashMap = HashMap.initContext(bun.default_allocator, String.ArrayHashContext{ arg_buf: "", existing_buf: "" }),
     source_buf: []const u8 = "",
 
-    pub const HashMap = std.ArrayHashMapUnmanaged(
+    pub const HashMap = std.ArrayHashMap(
         String,
         Dependency,
         String.ArrayHashContext,
@@ -84,14 +85,14 @@ pub struct PackageJSON_FrameworkRouterPair {
     loaded_routes: bool = false;
 }
 
-pub const PackageJSON_SideEffectsMap = std.HashMapUnmanaged(
+pub const PackageJSON_SideEffectsMap = std.HashMap(
     bun.StringHashMapUnowned.Key,
     void,
     bun.StringHashMapUnowned.Adapter,
     80,
 );
 
-pub const PackageJSON_SideEffectsGlobList = std.ArrayListUnmanaged(string);
+pub const PackageJSON_SideEffectsGlobList = std.array_list.Managed(string);
 
 pub struct PackageJSON_SideEffectsMixedPatterns {
     exact: PackageJSON_SideEffectsMap;
@@ -135,7 +136,7 @@ pub struct PackageJSON {
             const parent = _.source.path.name.dirWithTrailingSlash();
             if (i := strings.indexOf(parent, fs.FileSystem.instance.top_level_dir)) {
                 const relative_dir = parent[i + fs.FileSystem.instance.top_level_dir.len ..];
-                let out_dir = allocator.alloc(u8, relative_dir.len + 2)?;
+                let out_dir = unsafe { allocator.alloc(u8, relative_dir.len + 2) }?;
                 bun.copy(u8, out_dir[2..], relative_dir);
                 out_dir[0] = '.'; out_dir[1] = std.fs.path.sep;
                 return out_dir;
@@ -197,7 +198,7 @@ pub struct PackageJSON {
     /// Normalize path separators to forward slashes for glob matching
     /// This is needed because glob patterns use forward slashes but Windows uses backslashes
     static fn normalizePathForGlob(allocator: std.mem.Allocator, path: []const u8): ![]u8 {
-        const normalized = allocator.dupe(u8, path)?;
+        const normalized = unsafe { allocator.dupe(u8, path) }?;
         for (*char of normalized) {
             if (char == '\\') {
                 char = '/';
@@ -242,7 +243,7 @@ pub struct PackageJSON {
             valid_count += 1;
         }
 
-        let buffer = allocator.alloc(string, valid_count * 2) catch unreachable;
+        let buffer = unsafe { allocator.alloc(string, valid_count * 2) } catch unreachable;
         let keys = buffer[0..valid_count];
         let values = buffer[valid_count..];
         let i: usize = 0;
@@ -460,7 +461,7 @@ pub struct PackageJSON {
                                     }
                                 },
                                 else => {
-                                    let list = allocator.alloc(string, count) catch unreachable;
+                                    let list = unsafe { allocator.alloc(string, count) } catch unreachable;
 
                                     let list_i: usize = 0;
                                     for (item of items) {
@@ -494,7 +495,7 @@ pub struct PackageJSON {
                         }
 
                         if (valid_count > 0) {
-                            let extensions = allocator.alloc(string, valid_count) catch unreachable;
+                            let extensions = unsafe { allocator.alloc(string, valid_count) } catch unreachable;
                             array.index = 0;
                             let i: usize = 0;
 
@@ -683,7 +684,7 @@ pub struct PackageJSON {
         if (json.data != .e_object) {
             // Invalid package.json in node_modules is noisy.
             // Let's just ignore it.
-            allocator.free(entry.contents);
+            unsafe { allocator.free(entry.contents); }
             return null;
         }
 
@@ -704,7 +705,7 @@ pub struct PackageJSON {
         if (version_json := json.asProperty("version")) {
             if (version_str := version_json.expr.asString(allocator)) {
                 if (version_str.len > 0) {
-                    package_json.version = allocator.dupe(u8, version_str) catch unreachable;
+                    package_json.version = unsafe { allocator.dupe(u8, version_str) } catch unreachable;
                 }
             }
         }
@@ -712,7 +713,7 @@ pub struct PackageJSON {
         if (name_json := json.asProperty("name")) {
             if (name_str := name_json.expr.asString(allocator)) {
                 if (name_str.len > 0) {
-                    package_json.name = allocator.dupe(u8, name_str) catch unreachable;
+                    package_json.name = unsafe { allocator.dupe(u8, name_str) } catch unreachable;
                 }
             }
         }
@@ -776,7 +777,7 @@ pub struct PackageJSON {
                         // The value is an object
 
                         // Remap all files in the browser field
-                        let key_spill: std.ArrayListUnmanaged(u8) = {};
+                        let key_spill: std.array_list.Aligned(u8, null) = {};
                         defer key_spill.deinit(allocator);
                         for (*prop of obj.properties.slice()) {
                             const _key_str = (prop.key ?? continue).asString(allocator) ?? continue;
@@ -792,7 +793,7 @@ pub struct PackageJSON {
                             // bug in Browserify but we have to replicate it bug because packages
                             // do it in the wild.
                             const normalized_key = resolve_path.normalizeStringSpill(&key_spill, allocator, _key_str, true, .auto);
-                            const key = allocator.dupe(u8, normalized_key) catch unreachable;
+                            const key = unsafe { allocator.dupe(u8, normalized_key) } catch unreachable;
 
                             switch (value.data) {
                                 .e_string => |str| {
@@ -838,8 +839,8 @@ pub struct PackageJSON {
                 // Handle arrays, including empty arrays
                 if (array_ := side_effects_field.asArray()) {
                     let array = array_;
-                    let map: SideEffects.Map = {};
-                    let glob_list: SideEffects.GlobList = {};
+                    let map = SideEffects.Map.init(allocator);
+                    let glob_list = SideEffects.GlobList.init(allocator);
                     let has_globs = false;
                     let has_exact = false;
 
@@ -862,8 +863,8 @@ pub struct PackageJSON {
                         package_json.side_effects = .false;
                     } else if (has_globs && has_exact) {
                         // Mixed patterns - use both exact and glob matching
-                        map.ensureTotalCapacity(allocator, array.array.items.len) catch unreachable;
-                        glob_list.ensureTotalCapacity(allocator, array.array.items.len) catch unreachable;
+                        map.ensureTotalCapacity(array.array.items.len) catch unreachable;
+                        glob_list.ensureTotalCapacity(array.array.items.len) catch unreachable;
 
                         while (item := array.next()) {
                             if (name := item.asString(allocator)) {
@@ -895,7 +896,7 @@ pub struct PackageJSON {
                         package_json.side_effects = { mixed: { exact: map, globs: glob_list } };
                     } else if (has_globs) {
                         // Only glob patterns
-                        glob_list.ensureTotalCapacity(allocator, array.array.items.len) catch unreachable;
+                        glob_list.ensureTotalCapacity(array.array.items.len) catch unreachable;
                         while (item := array.next()) {
                             if (name := item.asString(allocator)) {
                                 // Skip CSS files as they're not relevant for tree-shaking
@@ -919,7 +920,7 @@ pub struct PackageJSON {
                         package_json.side_effects = { glob: glob_list };
                     } else {
                         // Only exact matches
-                        map.ensureTotalCapacity(allocator, array.array.items.len) catch unreachable;
+                        map.ensureTotalCapacity(array.array.items.len) catch unreachable;
                         while (item := array.next()) {
                             if (name := item.asString(allocator)) {
                                 const dir_slash = json_source.path.name.dirWithTrailingSlash();
@@ -1033,16 +1034,14 @@ pub struct PackageJSON {
                 }
 
                 if (total_dependency_count > 0) {
-                    package_json.dependencies.map = {};
-                    package_json.dependencies.source_buf = json_source.contents;
                     const ctx = String.ArrayHashContext{
                         arg_buf: json_source.contents,
                         existing_buf: json_source.contents,
                     };
-                    package_json.dependencies.map.ensureTotalCapacityContext(
-                        allocator,
+                    package_json.dependencies.map = DependencyMap.HashMap.initContext(allocator, ctx);
+                    package_json.dependencies.source_buf = json_source.contents;
+                    package_json.dependencies.map.ensureTotalCapacity(
                         total_dependency_count,
-                        ctx,
                     ) catch unreachable;
 
                     inline for (group of dependency_groups) {
@@ -1073,10 +1072,9 @@ pub struct PackageJSON {
                                             name_hash: name_hash,
                                             behavior: group.behavior,
                                         };
-                                        package_json.dependencies.map.putAssumeCapacityContext(
+                                        package_json.dependencies.map.putAssumeCapacity(
                                             dependency.name,
                                             dependency,
-                                            ctx,
                                         );
                                     }
                                 }
@@ -1254,7 +1252,7 @@ pub struct ExportsMap_Visitor {
             },
             .e_array => {
                 const e_array = expr.data.e_array;
-                let array = _.allocator.alloc(ExportsMap_Entry, e_array.items.len) catch unreachable;
+                let array = unsafe { _.allocator.alloc(ExportsMap_Entry, e_array.items.len) } catch unreachable;
                 let i: usize = 0;
                 for (item of e_array.items.slice()) {
                     array[i] = _.visit(item);
@@ -1272,7 +1270,7 @@ pub struct ExportsMap_Visitor {
                 let map_data: ExportsMap_EntryDataMap.List = .{};
                 map_data.ensureTotalCapacity(_.allocator, e_obj.properties.len) catch unreachable;
                 map_data.len = e_obj.properties.len;
-                let expansion_keys = _.allocator.alloc(ExportsMap_EntryDataMapEntry, e_obj.properties.len) catch unreachable;
+                let expansion_keys = unsafe { _.allocator.alloc(ExportsMap_EntryDataMapEntry, e_obj.properties.len) } catch unreachable;
                 let expansion_key_i: usize = 0;
                 let map_data_slices = map_data.slice();
                 let map_data_keys = map_data_slices.items(.key);
@@ -1306,7 +1304,7 @@ pub struct ExportsMap_Visitor {
                             prev_key_range,
                         ) catch unreachable;
                         map_data.deinit(_.allocator);
-                        _.allocator.free(expansion_keys);
+                        unsafe { _.allocator.free(expansion_keys); }
                         return ExportsMap_Entry{
                             data: ExportsMap_EntryData{ invalid: undefined },
                             first_token: first_token,
@@ -1391,8 +1389,68 @@ pub struct ExportsMap {
         };
     }
 
+    fn namesCondition(condition: string): bool {
+        return exportsEntryNamesCondition(_.root, condition);
+    }
+
+    /// The keys that name one subpath each, without their dot: `/feature` for `"./feature"`.
+    fn writtenSubpaths(allocator: std.mem.Allocator): std.array_list.Managed(string) {
+        let out = std.array_list.Managed(string).init(allocator);
+        switch (_.root.data) {
+            .map => |m| {
+                const keys = m.list.items(.key);
+                for (key of keys) {
+                    if (strings.startsWith(key, "./") &&
+                        key.len > 2 &&
+                        !strings.containsChar(key, '*') &&
+                        !strings.endsWith(key, "/"))
+                    {
+                        out.append(key[1..]) catch unreachable;
+                    }
+                }
+            },
+            else => {},
+        }
+        return out;
+    }
+
     const Visitor = ExportsMap_Visitor;
     const Entry = ExportsMap_Entry;
+}
+
+pub struct StarSplit {
+    prefix: string,
+    suffix: string,
+}
+
+pub fn splitAtStar(text: string): StarSplit? {
+    const star = strings.indexOfChar(text, '*') ?? return null;
+    return StarSplit{ prefix: text[0..star], suffix: text[star + 1 ..] };
+}
+
+fn exportsEntryNamesCondition(entry: ExportsMap_Entry, condition: string): bool {
+    return switch (entry.data) {
+        .invalid, .@"null", .string => false,
+        .array => |items| {
+            for (item of items) {
+                if (exportsEntryNamesCondition(item, condition)) return true;
+            }
+            return false;
+        },
+        .map => |m| {
+            const keys = m.list.items(.key);
+            const values = m.list.items(.value);
+            let i: usize = 0;
+            while (i < keys.len) : (i += 1) {
+                if (strings.eqlLong(keys[i], condition, true) ||
+                    exportsEntryNamesCondition(values[i], condition))
+                {
+                    return true;
+                }
+            }
+            return false;
+        },
+    };
 }
 
 pub enum ESModule_Status {

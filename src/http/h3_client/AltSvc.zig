@@ -61,10 +61,12 @@ pub const Entry = struct {
 pub const Record = struct {
     h3_port: u16,
     expires_at: i64,
+    broken_until: i64 = 0,
 };
 
 var cache: bun.StringHashMapUnmanaged(Record) = .{};
 const max_entries: usize = 256;
+const broken_secs: i64 = 300;
 
 pub fn key(buf: []u8, hostname: []const u8, port: u16) []const u8 {
         return (blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint(buf, "{s}:{d}", .{ hostname, port })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
@@ -77,7 +79,9 @@ pub fn sweepExpired(now: i64) void {
             if ((now >= kv.value_ptr.expires_at)) {
                 const owned = kv.key_ptr.*;
                 _ = cache.removeByPtr(kv.key_ptr);
-                _ = bun.default_allocator.free(owned);
+                {
+                    _ = bun.default_allocator.free(owned);
+                }
                 it = cache.iterator();
             }
         }
@@ -151,9 +155,9 @@ pub fn forget(origin_host: []const u8, origin_port: u16) void {
             return;
         }
         const k = key((&buf), origin_host, origin_port);
-        if (cache.fetchRemove(k)) |kv| {
-            _ = &kv;
-            _ = bun.default_allocator.free(kv.key);
+        if (cache.getPtr(k)) |rec| {
+            _ = &rec;
+            rec.expires_at = rec.broken_until;
         }
 }
 
@@ -166,7 +170,9 @@ pub fn record(origin_host: []const u8, origin_port: u16, field_value: []const u8
         const k = key((&buf), origin_host, origin_port);
         const entry_opt = (blk_catch_3: { break :blk_catch_3 ((parse(field_value)) catch |__ce_3| { _ = &__ce_3; if (cache.fetchRemove(k)) |kv| {
             _ = &kv;
-            _ = bun.default_allocator.free(kv.key);
+            {
+                _ = bun.default_allocator.free(kv.key);
+            }
         }
         return false; }); });
         if (entry_opt) |entry| {
@@ -175,15 +181,26 @@ pub fn record(origin_host: []const u8, origin_port: u16, field_value: []const u8
             if (((cache.count() >= max_entries) and (!cache.contains(k)))) {
                 _ = sweepExpired(now);
                 if ((cache.count() >= max_entries)) {
-                    return false;
+                    return true;
+                }
+            }
+            var broken_until: i64 = 0;
+            _ = &broken_until;
+            if (cache.get(k)) |existing| {
+                _ = &existing;
+                if ((existing.h3_port == entry.port)) {
+                    broken_until = existing.broken_until;
                 }
             }
             var gop = bun.handleOom(cache.getOrPut(bun.default_allocator, k));
             _ = &gop;
             if ((!gop.found_existing)) {
-                gop.key_ptr.* = bun.handleOom(bun.default_allocator.dupe(u8, k));
+                gop.key_ptr.* = bun.handleOom((blk_u_0: {
+                break :blk_u_0 bun.default_allocator.dupe(u8, k);
+
+}));
             }
-            gop.value_ptr.* = .{ .h3_port = entry.port, .expires_at = (now + (if (comptime @typeInfo(@TypeOf(entry.ma)) == .@"enum") cp_cast_int(i64, @intFromEnum(entry.ma)) else if (comptime @typeInfo(@TypeOf(entry.ma)) == .pointer and @typeInfo(@TypeOf(entry.ma)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(entry.ma)) else cp_cast_int(i64, entry.ma))) };
+            gop.value_ptr.* = .{ .h3_port = entry.port, .expires_at = (now + (if (comptime @typeInfo(@TypeOf(entry.ma)) == .@"enum") cp_cast_int(i64, @intFromEnum(entry.ma)) else if (comptime @typeInfo(@TypeOf(entry.ma)) == .pointer and @typeInfo(@TypeOf(entry.ma)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(entry.ma)) else cp_cast_int(i64, entry.ma))), .broken_until = broken_until };
             return true;
         }
         return false;
@@ -198,14 +215,38 @@ pub fn lookup(origin_host: []const u8, origin_port: u16) ?u16 {
         const k = key((&buf), origin_host, origin_port);
         if (cache.get(k)) |rec| {
             _ = &rec;
-            if ((std.time.timestamp() >= rec.expires_at)) {
+            const now = std.time.timestamp();
+            if ((now < rec.broken_until)) {
+                return null;
+            }
+            if ((now >= rec.expires_at)) {
                 if (cache.fetchRemove(k)) |kv| {
                     _ = &kv;
-                    _ = bun.default_allocator.free(kv.key);
+                    {
+                        _ = bun.default_allocator.free(kv.key);
+                    }
                 }
                 return null;
             }
             return rec.h3_port;
         }
         return null;
+}
+
+pub fn reportUnreachable(host: []const u8, port: u16) void {
+        const until = (std.time.timestamp() + broken_secs);
+        var it = cache.iterator();
+        _ = &it;
+        while (it.next()) |kv| {
+            const origin = kv.key_ptr.*;
+            const colon = ((std.mem.lastIndexOfScalar(u8, origin, 58)) orelse (0));
+            var origin_host = origin[0..colon];
+            _ = &origin_host;
+            if ((((origin_host.len >= 2) and (origin_host[0] == 91)) and (origin_host[@as(usize, @intCast((origin_host.len - 1)))] == 93))) {
+                origin_host = origin_host[1..(origin_host.len - 1)];
+            }
+            if (((kv.value_ptr.h3_port == port) and bun.strings.eqlLong(origin_host, host, true))) {
+                kv.value_ptr.broken_until = until;
+            }
+        }
 }

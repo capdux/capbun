@@ -2071,7 +2071,13 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,278 RS -> 3,857 CP (0.902x)`；累计 **852/852 文件**全绿（已推送 `6760f11026e`）！
 - **[2026-12-26 03:50] Phase 2 Batch 86（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/md/`（13/13）** + `src/resolver/` 前 4 项，累计 **862 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/md/{parser,line_analysis,links,blocks,inlines,ansi_renderer}.cp`（6）与 `src/resolver/{data_url,dir_info,fs,fs/stat_hash}.cp`（4）共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `DEFAULT_BLOCK_BYTES_LIMIT`/`chargeRefDef` 资源耗尽防护、`AnsiList`/`MdList` 根除 68 处历史违例、`encodeSvgAsDataURL`/`ByteOrderMark`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `9,680 RS -> 8,329 CP (0.860x)`；累计 **862/862 文件**全绿（Phase 2 已推进 101/683，突破 100 项修改文件同步！）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `9,680 RS -> 8,329 CP (0.860x)`；累计 **862/862 文件**全绿（已推送 `bc591053417`）！
+- **[2026-12-26 03:52] 用户指令 <-> 主智能体回应（确认三阶段不停机路线：Phase 2 修改全清 → Phase 3 AOT 本体 → Phase 4 解冻 AOT 测试文件）**：
+  - **用户**：`全部完成修改文件后, 再完成 AOT部分,解冻 AOT的测试文件, 不要停!`
+  - **主智能体**：收到并锁定全程不停机路线：① 保持 3 路满载并行完成剩余全部 Phase 2 修改文件（当前 101/683 已推送，4 个 `resolver` 已验收，34 个 `http`/`uws_sys` 在飞）；② 全部修改文件闭合后立即解冻并 1:1 迁移 `src/aot/` + `src/codegen/` 全部 502 个非测试 `.rs` 文件；③ AOT 本体完成后紧接着解冻并迁移 AOT 测试文件，全程按每 10 文件汇报+提交+推送推进，绝不中断。
+- **[2026-12-26 03:58] Phase 2 Batch 87（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/resolver/`（8/8）与 `src/http/h2_client/`（5/5）**，累计 **872 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/resolver/{node_fallbacks,package_json,tsconfig_json,resolver}.cp`（4）与 `src/http/h2_client/{ClientSession,PendingConnect,Stream,dispatch,encode}.cp`（5）+ `src/http/h3_client/AltSvc.cp`（1）共 10 个修改文件（3 `standalone` + 7 `decouple`），吸收 `resolver.cp` 5,189 行全部 1.5.0 并发 symlink 锁保护/`bustDirCacheOfNewFile`/`rewrittenFileExtensions`、`package_json`/`tsconfig_json` 通配符与去 `zig_unmanaged`、`h2_client` `ping_cap_armed`/`http1_required`/16KiB HPACK 预检与 `AltSvc.reportUnreachable`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `11,973 RS -> 10,294 CP (0.860x)`；累计 **872/872 文件**全绿（Phase 2 已推进 111/683）！
 
 
 

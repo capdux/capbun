@@ -1,4 +1,4 @@
-// src/http/h2_client/ClientSession.cp
+// Source: bun-v1.5.0 src/http/h2_client/ClientSession.rs | Eco: decouple
 // One TCP+TLS connection running the HTTP/2 protocol for `fetch()`.
 
 import bun from "bun";
@@ -19,13 +19,12 @@ enum HeaderResult {
     finished,
 }
 
-struct DeinitWithAllocGuard<T> {
+struct DeinitGuard<T> {
     ptr: (*T)? = null,
-    allocator: std.mem.Allocator,
 
     ~init() {
         if (p := _.ptr) {
-            p.deinit(_.allocator);
+            p.deinit();
             _.ptr = null;
         }
     }
@@ -61,12 +60,12 @@ export @root struct ClientSession {
     host_header_hash: u64 = 0,
 
     write_buffer: bun.io.StreamBuffer = {},
-    read_buffer: std.ArrayListUnmanaged(u8) = {},
-    streams: std.AutoArrayHashMapUnmanaged(u31, *Stream) = {},
+    read_buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    streams: std.AutoArrayHashMap(u31, *Stream) = std.AutoArrayHashMap(u31, *Stream).init(bun.default_allocator),
     next_stream_id: u31 = 1,
     expecting_continuation: u31 = 0,
     continuation_count: u8 = 0,
-    pending_attach: std.ArrayListUnmanaged(*HTTPClient) = {},
+    pending_attach: std.array_list.Managed(*HTTPClient) = std.array_list.Managed(*HTTPClient).init(bun.default_allocator),
 
     preface_sent: bool = false,
     settings_received: bool = false,
@@ -76,8 +75,8 @@ export @root struct ClientSession {
     stream_progressed: bool = false,
     goaway_last_stream_id: u31 = 0,
     fatal_error: anyerror? = null,
-    orphan_header_block: std.ArrayListUnmanaged(u8) = {},
-    encode_scratch: std.ArrayListUnmanaged(u8) = {},
+    orphan_header_block: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    encode_scratch: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 
     remote_max_frame_size: u24 = H2FrameParser.DEFAULT_MAX_FRAME_SIZE,
     remote_max_concurrent_streams: u32 = 100,
@@ -88,6 +87,7 @@ export @root struct ClientSession {
     registry_index: u32 = 4294967295,
     last_rx_ns: u64 = 0,
     awaiting_ping_ack: bool = false,
+    ping_cap_armed: bool = false,
     liveness_ping_used: bool = false,
     pool_id: u64 = 0,
 
@@ -96,17 +96,17 @@ export @root struct ClientSession {
         bun.debugAssert(_.registry_index == std.math.maxInt(u32));
         _.hpack.deinit();
         _.write_buffer.deinit();
-        _.read_buffer.deinit(bun.default_allocator);
+        _.read_buffer.deinit();
         let it = _.streams.iterator();
         while (e := it.next()) {
             let s = e.value_ptr.*;
             s.deinit();
         }
-        _.streams.deinit(bun.default_allocator);
-        _.pending_attach.deinit(bun.default_allocator);
-        _.orphan_header_block.deinit(bun.default_allocator);
-        _.encode_scratch.deinit(bun.default_allocator);
-        bun.default_allocator.free(_.hostname);
+        _.streams.deinit();
+        _.pending_attach.deinit();
+        _.orphan_header_block.deinit();
+        _.encode_scratch.deinit();
+        unsafe { bun.default_allocator.free(_.hostname); }
         if (_.ssl_config != null) {
             _.ssl_config.?.deinit();
         }
@@ -127,7 +127,7 @@ export @root struct ClientSession {
             hpack: HPACK.init(4096),
             socket: socket,
             ctx: ctx,
-            hostname: bun.handleOom(bun.default_allocator.dupe(u8, client.connected_url.hostname)),
+            hostname: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, client.connected_url.hostname) }),
             port: client.connected_url.getPortAuto(),
             ssl_config: ssl_config,
             did_have_handshaking_error: client.flags.did_have_handshaking_error,
@@ -157,7 +157,7 @@ export @root struct ClientSession {
     fn adopt(*_, client: *HTTPClient) {
         client.registerAbortTracker(true, _.socket);
         if (_.delivering || !_.settings_received) {
-            bun.handleOom(_.pending_attach.append(bun.default_allocator, client));
+            bun.handleOom(_.pending_attach.append(client));
             _.rearmTimeout();
             return;
         }
@@ -174,7 +174,7 @@ export @root struct ClientSession {
 
     fn enqueue(*_, client: *HTTPClient) {
         client.registerAbortTracker(true, _.socket);
-        bun.handleOom(_.pending_attach.append(bun.default_allocator, client));
+        bun.handleOom(_.pending_attach.append(client));
         _.rearmTimeout();
     }
 
@@ -183,8 +183,8 @@ export @root struct ClientSession {
             return;
         }
         let waiters = _.pending_attach;
-        _.pending_attach = {};
-        let _waiters_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(*HTTPClient)>{ ptr: &waiters, allocator: bun.default_allocator };
+        _.pending_attach = std.array_list.Managed(*HTTPClient).init(bun.default_allocator);
+        let _waiters_guard = DeinitGuard<std.array_list.Managed(*HTTPClient)>{ ptr: &waiters };
         for (let client of waiters.items) {
             if (err := _.fatal_error) {
                 client.failFromH2(err);
@@ -239,7 +239,7 @@ export @root struct ClientSession {
         });
         bun.http.H2.live_streams.fetchAdd(1, .monotonic);
         _.next_stream_id += 2;
-        bun.handleOom(_.streams.put(bun.default_allocator, stream.id, stream));
+        bun.handleOom(_.streams.put(stream.id, stream));
         client.h2 = stream;
         client.flags.protocol = .http2;
         client.allow_retry = false;
@@ -288,9 +288,9 @@ export @root struct ClientSession {
 
     fn removeStream(*_, stream: *Stream) {
         if (_.expecting_continuation == stream.id) {
-            _.orphan_header_block.deinit(bun.default_allocator);
+            _.orphan_header_block.deinit();
             _.orphan_header_block = stream.header_block;
-            stream.header_block = {};
+            stream.header_block = std.array_list.Managed(u8).init(bun.default_allocator);
         }
         _.streams.swapRemove(stream.id);
         stream.deinit();
@@ -310,10 +310,30 @@ export @root struct ClientSession {
         }
     }
 
+    fn waitsForOrigin(): bool {
+        if (_.pending_attach.items.len > 0) return true;
+        for (s of _.streams.values()) {
+            if (c := s.client) {
+                if (!c.holdsOffReceiving()) return true;
+            }
+        }
+        return false;
+    }
+
+    fn outlivesTimeout(): bool {
+        return !_.awaiting_ping_ack && _.streams.count() > 0 && !_.waitsForOrigin();
+    }
+
     fn rearmTimeout(*_) {
+        _.ping_cap_armed = false;
+        if (!_.awaiting_ping_ack && !_.waitsForOrigin()) {
+            _.socket.setTimeout(0);
+            return;
+        }
         let max_timeout: u32 = 0;
         for (s of _.streams.values()) {
             if (c := s.client) {
+                if (c.holdsOffReceiving()) continue;
                 if (!_.awaiting_ping_ack && (c.flags.disable_timeout || (c.timeout_seconds == 0 && bun.http.idle_timeout_seconds == 0))) {
                     _.socket.setTimeout(0);
                     return;
@@ -332,7 +352,10 @@ export @root struct ClientSession {
         }
         if (_.awaiting_ping_ack) {
             const ping_timeout: u32 = if (bun.http.idle_timeout_seconds > 0) @min(bun.http.idle_timeout_seconds, 16) else 16;
-            max_timeout = if (max_timeout > 0) @min(max_timeout, ping_timeout) else ping_timeout;
+            if (max_timeout == 0 || ping_timeout < max_timeout) {
+                _.ping_cap_armed = true;
+                max_timeout = ping_timeout;
+            }
         }
         _.socket.setTimeout(max_timeout);
     }
@@ -382,6 +405,9 @@ export @root struct ClientSession {
         let it = _.streams.iterator();
         while (e := it.next()) {
             let s = e.value_ptr.*;
+            if (c := s.client) {
+                if (c.holdsOffReceiving()) continue;
+            }
             if (s.unacked_bytes >= threshold && !s.remoteClosed()) {
                 _.writeWindowUpdate(s.id, @intCast(s.unacked_bytes));
                 s.unacked_bytes = 0;
@@ -432,10 +458,10 @@ export @root struct ClientSession {
         if (_.read_buffer.items.len == 0) {
             const consumed = dispatch.parseFrames(_, incoming);
             if (consumed < incoming.len && _.fatal_error == null) {
-                bun.handleOom(_.read_buffer.appendSlice(bun.default_allocator, incoming[consumed..]));
+                bun.handleOom(_.read_buffer.appendSlice(incoming[consumed..]));
             }
         } else {
-            bun.handleOom(_.read_buffer.appendSlice(bun.default_allocator, incoming));
+            bun.handleOom(_.read_buffer.appendSlice(incoming));
             const consumed = dispatch.parseFrames(_, _.read_buffer.items);
             const tail = _.read_buffer.items.len - consumed;
             if (tail > 0 && consumed > 0) {
@@ -513,7 +539,7 @@ export @root struct ClientSession {
     }
 
     fn onIdleData(*_, incoming: string) {
-        bun.handleOom(_.read_buffer.appendSlice(bun.default_allocator, incoming));
+        bun.handleOom(_.read_buffer.appendSlice(incoming));
         const consumed = dispatch.parseFrames(_, _.read_buffer.items);
         const tail = _.read_buffer.items.len - consumed;
         if (tail > 0 && consumed > 0) {
@@ -565,6 +591,10 @@ export @root struct ClientSession {
     fn onTimeout(*_) {
         if (!_.awaiting_ping_ack) {
             _.onClose(error.Timeout);
+            return;
+        }
+        if (_.ping_cap_armed) {
+            _.onClose(error.ConnectionClosed);
             return;
         }
         const ping_timeout: u32 = if (bun.http.idle_timeout_seconds > 0) @min(bun.http.idle_timeout_seconds, 16) else 16;

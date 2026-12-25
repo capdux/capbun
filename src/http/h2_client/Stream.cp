@@ -1,4 +1,4 @@
-// src/http/h2_client/Stream.cp
+// Source: bun-v1.5.0 src/http/h2_client/Stream.rs | Eco: decouple
 // One in-flight request on a multiplexed HTTP/2 ClientSession in CP language
 
 import bun from "bun";
@@ -20,10 +20,10 @@ export @root struct Stream {
     session: *ClientSession,
     client: *bun.http.HTTPClient? = null,
 
-    header_block: std.ArrayListUnmanaged(u8) = .{},
-    body_buffer: std.ArrayListUnmanaged(u8) = .{},
-    decoded_bytes: std.ArrayListUnmanaged(u8) = .{},
-    decoded_headers: std.ArrayListUnmanaged(bun.picohttp.Header) = .{},
+    header_block: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    body_buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    decoded_bytes: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    decoded_headers: std.array_list.Managed(bun.picohttp.Header) = std.array_list.Managed(bun.picohttp.Header).init(bun.default_allocator),
     status_code: u32 = 0,
 
     state: State = .open,
@@ -32,6 +32,7 @@ export @root struct Stream {
     headers_end_stream: bool = false,
     awaiting_continue: bool = false,
     fatal_error: anyerror? = null,
+    http1_required: bool = false,
     unacked_bytes: u32 = 0,
     data_bytes_received: u64 = 0,
     send_window: i32,
@@ -40,10 +41,10 @@ export @root struct Stream {
 
     pub fn release(*_) {
         bun.http.H2.live_streams.fetchSub(1, .monotonic);
-        _.header_block.deinit(bun.default_allocator);
-        _.body_buffer.deinit(bun.default_allocator);
-        _.decoded_bytes.deinit(bun.default_allocator);
-        _.decoded_headers.deinit(bun.default_allocator);
+        _.header_block.deinit();
+        _.body_buffer.deinit();
+        _.decoded_bytes.deinit();
+        _.decoded_headers.deinit();
         bun.destroy(_);
     }
 

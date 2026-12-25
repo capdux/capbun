@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolver/tsconfig_json.rs | Eco: decouple
 import cache from "../bundler/cache.zig";
 import options from "../bundler/options.zig";
 import std from "std";
@@ -22,7 +23,7 @@ pub struct FreeSliceGuard<T> {
 
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 };
@@ -37,7 +38,7 @@ pub struct FreeConstSliceGuard<T> {
 
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 };
@@ -77,6 +78,12 @@ pub enum ImportsNotUsedAsValueEnum {
     pub const List = ImportsNotUsedAsValueList;
 }
 
+pub struct PathsWildcardMatch {
+    prefix: string,
+    suffix: string,
+    original_paths: []const string,
+};
+
 pub struct TSConfigJSON {
     pub const @"new" = bun.TrivialNew(TSConfigJSON);
     pub const ImportsNotUsedAsValue = ImportsNotUsedAsValueEnum;
@@ -92,9 +99,65 @@ pub struct TSConfigJSON {
     preserve_imports_not_used_as_values: bool? = false,
     emit_decorator_metadata: bool = false,
     experimental_decorators: bool = false,
+    has_compiler_options: bool = false,
 
     pub fn hasBaseURL(): bool {
         return _.base_url.len > 0;
+    }
+
+    pub fn absBaseURLForPaths(): string {
+        if (_.hasBaseURL()) {
+            return _.base_url;
+        }
+        return _.base_url_for_paths;
+    }
+
+    pub fn matchPathsWildcard(path: string): PathsWildcardMatch? {
+        let longest_match: PathsWildcardMatch? = null;
+        const keys = _.paths.keys();
+        const values = _.paths.values();
+        let i: usize = 0;
+        while (i < keys.len) : (i += 1) {
+            const key = keys[i];
+            if (star := strings.indexOfChar(key, '*')) {
+                const prefix = key[0..star];
+                const suffix = key[star + 1 ..];
+                if (path.len >= prefix.len + suffix.len &&
+                    strings.startsWith(path, prefix) &&
+                    strings.endsWith(path, suffix))
+                {
+                    let is_better = true;
+                    if (longest := longest_match) {
+                        if (prefix.len < longest.prefix.len ||
+                            (prefix.len == longest.prefix.len && suffix.len <= longest.suffix.len))
+                        {
+                            is_better = false;
+                        }
+                    }
+                    if (is_better) {
+                        longest_match = PathsWildcardMatch{
+                            prefix: prefix,
+                            suffix: suffix,
+                            original_paths: values[i],
+                        };
+                    }
+                }
+            }
+        }
+        return longest_match;
+    }
+
+    /// A key other than "*", which is "baseUrl" by another name.
+    pub fn hasPathsKeyFor(path: string): bool {
+        for (key of _.paths.keys()) {
+            if (strings.eqlLong(key, path, true)) {
+                return true;
+            }
+        }
+        if (matched := _.matchPathsWildcard(path)) {
+            return matched.prefix.len > 0 || matched.suffix.len > 0;
+        }
+        return false;
     }
 
     pub fn mergeJSX(let current: options.JSX.Pragma): options.JSX.Pragma {
@@ -108,6 +171,7 @@ pub struct TSConfigJSON {
 
         if (_.jsx_flags.contains(.import_source)) {
             current.import_source = _.jsx.import_source;
+            current.package_name = _.jsx.package_name;
         }
 
         if (_.jsx_flags.contains(.runtime)) {
@@ -173,6 +237,7 @@ pub struct TSConfigJSON {
         let has_base_url = false;
 
         if (compiler_opts := json.asProperty("compilerOptions")) {
+            result.has_compiler_options = true;
             if (base_url_prop := compiler_opts.expr.asProperty("baseUrl")) {
                 if (base_url := base_url_prop.expr.asString(allocator)) {
                     result.base_url = strReplacingTemplates(allocator, base_url, source) catch {
@@ -214,7 +279,7 @@ pub struct TSConfigJSON {
 
             if (jsx_prop := compiler_opts.expr.asProperty("jsx")) {
                 if (str := jsx_prop.expr.asString(allocator)) {
-                    const str_lower = allocator.alloc(u8, str.len) catch unreachable;
+                    const str_lower = unsafe { allocator.alloc(u8, str.len) } catch unreachable;
                     const str_lower_guard = FreeSliceGuard<u8>{ allocator: allocator, slice: str_lower };
                     * = str_lower_guard;
                     * = strings.copyLowercase(str, str_lower);
@@ -299,7 +364,7 @@ pub struct TSConfigJSON {
                                     const array = value_prop.data.e_array.slice();
 
                                     if (array.len > 0) {
-                                        let values = allocator.alloc(string, array.len) catch unreachable;
+                                        let values = unsafe { allocator.alloc(string, array.len) } catch unreachable;
                                         let values_guard = FreeSliceGuard<string>{ allocator: allocator, slice: values };
                                         let count: usize = 0;
                                         for (expr of array) {
@@ -332,7 +397,7 @@ pub struct TSConfigJSON {
                                         }
                                         if (count > 0) {
                                             if (count < values.len) {
-                                                values = allocator.realloc(values, count) catch values;
+                                                values = unsafe { allocator.realloc(values, count) } catch values;
                                             }
                                             result.paths.put(
                                                 key,
@@ -341,7 +406,7 @@ pub struct TSConfigJSON {
                                             values_guard.disarm();
                                         } else {
                                             values_guard.disarm();
-                                            allocator.free(values);
+                                            unsafe { allocator.free(values); }
                                         }
                                     }
                                 },
@@ -446,7 +511,7 @@ pub struct TSConfigJSON {
 
         if (c1 == ':' && TSConfigJSON.isSlash(c2)) {
             switch (c0) {
-                'a'...'z', 'A'...'Z' => {
+                'a'..='z', 'A'..='Z' => {
                     return true;
                 },
                 else => {},
@@ -458,7 +523,7 @@ pub struct TSConfigJSON {
         }
 
         const r = source.rangeOfString(loc);
-        log.addRangeWarningFmt(source, r, allocator, "Non-relative path \"{s}\" is not allowed when \"baseUrl\" is not set (did you forget a leading \"./\"?)", .{text}) catch {};
+        log.addRangeWarningFmt(source, r, allocator, "Non-relative path \"{s}\" is not allowed when \"baseUrl\" is not set (did you forget a leading \"./\"?)", [text]) catch {};
         return false;
     }
 

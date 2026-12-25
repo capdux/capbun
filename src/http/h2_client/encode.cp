@@ -1,4 +1,4 @@
-// src/http/h2_client/encode.cp
+// Source: bun-v1.5.0 src/http/h2_client/encode.rs | Eco: standalone
 // Outbound request encoding for the fetch() HTTP/2 client in CP language
 
 import { ClientSession } from "./ClientSession.cp";
@@ -8,10 +8,12 @@ import * as H2FrameParser from "../H2FrameParser.cp";
 import bun from "bun";
 import { HPACK } from "../lshpack.cp";
 
+const max_hpack_field_len: usize = 16384;
+
 pub struct FreeDefaultOptGuard<T> {
     slice: T? = null,
     ~init() {
-        if (buf := _.slice) bun.default_allocator.free(buf);
+        if (buf := _.slice) unsafe { bun.default_allocator.free(buf); }
     }
 }
 
@@ -54,18 +56,10 @@ pub fn writePreface(session: *ClientSession) {
 }
 
 pub fn writeRequest(session: *ClientSession, client: *bun.http.HTTPClient, stream: *Stream, request: bun.picohttp.Request): ! {
-    session.encode_scratch.clearRetainingCapacity();
-
-    if (cap := session.pending_hpack_enc_capacity) {
-        session.pending_hpack_enc_capacity = null;
-        session.hpack.setEncoderMaxCapacity(cap);
-        session.encode_scratch.ensureUnusedCapacity(bun.default_allocator, 8)?;
-        encodeHpackTableSizeUpdate(&session.encode_scratch, cap);
-    }
-
     let authority: string = client.url.host;
     let has_expect_continue = false;
     for (h of request.headers) {
+        if (h.name.len + h.value.len > max_hpack_field_len) return error.UnableToEncode;
         if (kind := classifyHeader(h.name)) {
             switch (kind) {
                 .host => authority = h.value,
@@ -78,6 +72,22 @@ pub fn writeRequest(session: *ClientSession, client: *bun.http.HTTPClient, strea
     let path_str: string = "/";
     if (request.path.len > 0) {
         path_str = request.path;
+    }
+    if (":method".len + request.method.len > max_hpack_field_len ||
+        ":scheme".len + "https".len > max_hpack_field_len ||
+        ":authority".len + authority.len > max_hpack_field_len ||
+        ":path".len + path_str.len > max_hpack_field_len)
+    {
+        return error.UnableToEncode;
+    }
+
+    session.encode_scratch.clearRetainingCapacity();
+
+    if (cap := session.pending_hpack_enc_capacity) {
+        session.pending_hpack_enc_capacity = null;
+        session.hpack.setEncoderMaxCapacity(cap);
+        session.encode_scratch.ensureUnusedCapacity(8)?;
+        encodeHpackTableSizeUpdate(&session.encode_scratch, cap);
     }
 
     encodeHeader(session.hpack, &session.encode_scratch, ":method", request.method, false)?;
@@ -92,7 +102,7 @@ pub fn writeRequest(session: *ClientSession, client: *bun.http.HTTPClient, strea
         if (h.name.len <= lower_buf.len) {
             name = bun.strings.copyLowercaseIfNeeded(h.name, &lower_buf);
         } else {
-            const hbuf = bun.handleOom(bun.default_allocator.alloc(u8, h.name.len));
+            const hbuf = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, h.name.len) });
             name = bun.strings.copyLowercaseIfNeeded(h.name, hbuf);
             _heap_guard.slice = hbuf;
         }
@@ -127,10 +137,12 @@ pub fn writeRequest(session: *ClientSession, client: *bun.http.HTTPClient, strea
     if (has_expect_continue && (has_inline_body || is_streaming)) stream.awaiting_continue = true;
 
     writeHeaderBlock(session, stream.id, session.encode_scratch.items, !has_inline_body && !is_streaming);
-    if (session.encode_scratch.capacity > 64 * 1024) session.encode_scratch.clearAndFree(bun.default_allocator);
+    if (session.encode_scratch.capacity > 64 * 1024) session.encode_scratch.clearAndFree();
     if (has_inline_body) {
         stream.pending_body = body;
-        drainSendBody(session, stream, std.math.maxInt(usize));
+        if (!stream.awaiting_continue) {
+            drainSendBody(session, stream, std.math.maxInt(usize));
+        }
     } else if (!is_streaming) {
         stream.sentEndStream();
     }
@@ -227,8 +239,9 @@ pub fn drainSendBody(session: *ClientSession, stream: *Stream, cap: usize) {
 
 pub fn drainSendBodies(session: *ClientSession): bool {
     const slice: usize = session.remote_max_frame_size;
-    let any_progress = false;
-    while (session.conn_send_window > 0 && session.write_buffer.size() < bun.http.H2.write_buffer_high_water) {
+    while (true) {
+        if (session.conn_send_window <= 0) return false;
+        if (session.write_buffer.size() >= bun.http.H2.write_buffer_high_water) return true;
         let progressed = false;
         for (stream of session.streams.values()) {
             if (stream.localClosed() || stream.send_window <= 0) continue;
@@ -236,22 +249,20 @@ pub fn drainSendBodies(session: *ClientSession): bool {
             drainSendBody(session, stream, slice);
             if (session.conn_send_window != before || stream.localClosed()) {
                 progressed = true;
-                any_progress = true;
             }
         }
-        if (!progressed) break;
+        if (!progressed) return false;
     }
-    return any_progress;
 }
 
-pub fn encodeHeader(hpack: *HPACK, encoded: *std.ArrayListUnmanaged(u8), name: string, value: string, never_index: bool): ! {
+pub fn encodeHeader(hpack: *HPACK, encoded: *std.array_list.Managed(u8), name: string, value: string, never_index: bool): ! {
     const required = encoded.items.len + name.len + value.len + 32;
-    encoded.ensureTotalCapacity(bun.default_allocator, required)?;
+    encoded.ensureTotalCapacity(required)?;
     const written = hpack.encode(name, value, never_index, encoded.allocatedSlice(), encoded.items.len)?;
     encoded.items.len += written;
 }
 
-pub fn encodeHpackTableSizeUpdate(encoded: *std.ArrayListUnmanaged(u8), value: u32) {
+pub fn encodeHpackTableSizeUpdate(encoded: *std.array_list.Managed(u8), value: u32) {
     if (value < 31) {
         encoded.appendAssumeCapacity(0x20 | (value as u8));
         return;

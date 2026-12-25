@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolver/resolver.rs | Eco: decouple
 import data_url_mod from "./data_url.zig";
 pub const DataURL = data_url_mod.DataURL;
 import DirInfo from "./dir_info.zig";
@@ -47,7 +48,7 @@ struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -441,11 +442,11 @@ pub struct DebugLogs {
         let text = _text;
         const len = _.indent.len();
         if (len > 0) {
-            let __text = _.notes.allocator.alloc(u8, text.len + len) catch unreachable;
+            let __text = unsafe { _.notes.allocator.alloc(u8, text.len + len) } catch unreachable;
             bun.copy(u8, __text, _.indent.list.items);
             bun.copy(u8, __text[len..], _text);
             text = __text;
-            _.notes.allocator.free(_text);
+            unsafe { _.notes.allocator.free(_text); }
         }
 
         _.notes.append(logger.rangeData(null, logger.Range.None, text)) catch unreachable;
@@ -491,13 +492,13 @@ pub struct PendingResolution {
         }
 
         for (string_buf of string_bufs) {
-            allocator.free(string_buf);
+            unsafe { allocator.free(string_buf); }
         }
     }
 
     fn deinit(*_, allocator: std.mem.Allocator) {
         _.dependency.deinit();
-        allocator.free(_.string_buf);
+        unsafe { allocator.free(_.string_buf); }
     }
 
     static fn init(
@@ -669,6 +670,8 @@ pub struct Resolver {
 
     care_about_bin_folder: bool = false,
     care_about_scripts: bool = false,
+    /// Fill in what package.json and tsconfig.json say of the resolved file?
+    care_about_path_attributes: bool = true,
 
     /// Read the "browser" field in package.json files?
     /// For Bun's runtime, we don't.
@@ -1304,6 +1307,73 @@ pub struct Resolver {
             const primary = is_primary;
             is_primary = false;
             let dir: *DirInfo = (r.readDirInfo(path.name.dir) catch continue) ?? continue;
+            const found_in = dir;
+
+            if (entries := dir.getEntries(r.generation)) {
+                if (query := entries.get(path.name.filename)) {
+                    const symlink_path = query.entry.symlink(&r.fs.fs, r.store_fd);
+                    if (symlink_path.len > 0) {
+                        path.setRealpath(symlink_path);
+                        if (!result.file_fd.isValid()) result.file_fd = query.entry.cache.fd;
+
+                        if (*debug := r.debug_logs) {
+                            debug.addNoteFmt("Resolved symlink \"{s}\" to \"{s}\"", .{ path.text, symlink_path });
+                        }
+                    } else if (dir.abs_real_path.len > 0) {
+                        // When the directory is a symlink, we don't need to call getFdPath.
+                        let parts = [dir.abs_real_path, query.entry.base()];
+                        let buf: bun.PathBuffer = undefined;
+
+                        const out = r.fs.absBuf(&parts, &buf);
+
+                        const store_fd = r.store_fd;
+
+                        if (!query.entry.cache.fd.isValid() && store_fd) {
+                            buf[out.len] = 0;
+                            const span = buf[0..out.len :0];
+                            let file: bun.FD = .fromStdFile(std.fs.openFileAbsoluteZ(span, { mode: .read_only })?);
+                            {
+                                query.entry.mutex.lock();
+                                const _entry_guard = UnlockGuard<@TypeOf(query.entry.mutex)>{ ptr: &query.entry.mutex };
+                                query.entry.cache.fd = file;
+                            }
+                            Fs.FileSystem.setMaxFd(file.native());
+                        }
+
+                        const _guard_cache_fd = CacheFdCloseGuard<@TypeOf(r.*), @TypeOf(query.entry.*)>{ r: r, entry: query.entry };
+
+                        const symlink = Fs.FileSystem.FilenameStore.instance.append(@TypeOf(out), out)?;
+                        if (*debug := r.debug_logs) {
+                            debug.addNoteFmt("Resolved symlink \"{s}\" to \"{s}\"", .{ symlink, path.text });
+                        }
+                        {
+                            r.fs.fs.entries_mutex.lock();
+                            const _entries_guard = UnlockGuard<@TypeOf(r.fs.fs.entries_mutex)>{ ptr: &r.fs.fs.entries_mutex };
+                            if (cached := r.dir_cache.get(dir.abs_path)) {
+                                if (cached == dir) {
+                                    query.entry.mutex.lock();
+                                    const _entry_guard = UnlockGuard<@TypeOf(query.entry.mutex)>{ ptr: &query.entry.mutex };
+                                    query.entry.cache.symlink = PathString.init(symlink);
+                                }
+                            }
+                        }
+                        if (!result.file_fd.isValid() && store_fd) result.file_fd = query.entry.cache.fd;
+
+                        path.setRealpath(symlink);
+                    }
+                }
+            }
+
+            if (!r.care_about_path_attributes) continue;
+
+            // Look up the directory over again if it was changed via symlink,
+            // except for an isolated-install package inside node_modules.
+            if (path.is_symlink && !(result.package_json != null && dir.isInsideNodeModules() && path.isNodeModule())) {
+                if (real_dir := (r.readDirInfo(path.name.dir) catch null)) {
+                    dir = real_dir;
+                }
+            }
+
             // If you use mjs or mts, then you're using esm
             // If you use cjs or cts, then you're using cjs
             // This should win out over the module type from package.json
@@ -1357,53 +1427,18 @@ pub struct Resolver {
                 if (v := tsconfig.use_define_for_class_fields) {
                     result.flags.use_define_for_class_fields = v;
                 }
-            }
-
-            if (entries := dir.getEntries(r.generation)) {
-                if (query := entries.get(path.name.filename)) {
-                    const symlink_path = query.entry.symlink(&r.fs.fs, r.store_fd);
-                    if (symlink_path.len > 0) {
-                        path.setRealpath(symlink_path);
-                        if (!result.file_fd.isValid()) result.file_fd = query.entry.cache.fd;
-
-                        if (*debug := r.debug_logs) {
-                            debug.addNoteFmt("Resolved symlink \"{s}\" to \"{s}\"", .{ path.text, symlink_path });
-                        }
-                    } else if (dir.abs_real_path.len > 0) {
-                        // When the directory is a symlink, we don't need to call getFdPath.
-                        let parts = [dir.abs_real_path, query.entry.base()];
-                        let buf: bun.PathBuffer = undefined;
-
-                        const out = r.fs.absBuf(&parts, &buf);
-
-                        const store_fd = r.store_fd;
-
-                        if (!query.entry.cache.fd.isValid() && store_fd) {
-                            buf[out.len] = 0;
-                            const span = buf[0..out.len :0];
-                            let file: bun.FD = .fromStdFile(std.fs.openFileAbsoluteZ(span, { mode: .read_only })?);
-                            {
-                                query.entry.mutex.lock();
-                                const _entry_guard = UnlockGuard<@TypeOf(query.entry.mutex)>{ ptr: &query.entry.mutex };
-                                query.entry.cache.fd = file;
+                // Inherit decorators from a linked source folder if the target tsconfig does not set them.
+                if (!tsconfig.experimental_decorators && dir != found_in && !found_in.isInsideNodeModules()) {
+                    if (of_link := found_in.enclosing_tsconfig_json) {
+                        if (of_link.experimental_decorators) {
+                            result.flags.experimental_decorators = true;
+                            result.flags.emit_decorator_metadata = result.flags.emit_decorator_metadata || of_link.emit_decorator_metadata;
+                            if (tsconfig.use_define_for_class_fields == null) {
+                                if (v := of_link.use_define_for_class_fields) {
+                                    result.flags.use_define_for_class_fields = v;
+                                }
                             }
-                            Fs.FileSystem.setMaxFd(file.native());
                         }
-
-                        const _guard_cache_fd = CacheFdCloseGuard<@TypeOf(r.*), @TypeOf(query.entry.*)>{ r: r, entry: query.entry };
-
-                        const symlink = Fs.FileSystem.FilenameStore.instance.append(@TypeOf(out), out)?;
-                        if (*debug := r.debug_logs) {
-                            debug.addNoteFmt("Resolved symlink \"{s}\" to \"{s}\"", .{ symlink, path.text });
-                        }
-                        {
-                            query.entry.mutex.lock();
-                            const _entry_guard = UnlockGuard<@TypeOf(query.entry.mutex)>{ ptr: &query.entry.mutex };
-                            query.entry.cache.symlink = PathString.init(symlink);
-                        }
-                        if (!result.file_fd.isValid() && store_fd) result.file_fd = query.entry.cache.fd;
-
-                        path.setRealpath(symlink);
                     }
                 }
             }
@@ -1529,8 +1564,11 @@ pub struct Resolver {
 
         // Check both relative and package paths for CSS URL tokens, with relative
         // paths taking precedence over package paths to match Webpack behavior.
+        // An entry point needs no "./" if it has an extension and matches an existing file.
         const is_package_path = kind != .entry_point_run && isPackagePathNotAbsolute(import_path);
-        const check_relative = !is_package_path || kind.isFromCSS();
+        const entry_names_file = (kind == .entry_point_build || kind == .entry_point_run) &&
+            std.fs.path.extension(import_path).len > 0;
+        const check_relative = !is_package_path || kind.isFromCSS() || entry_names_file;
         const check_package = is_package_path;
 
         if (check_relative) {
@@ -2088,6 +2126,33 @@ pub struct Resolver {
         const a = r.bustDirCache(dir);
         const b = r.bustDirCache(joined);
         return a || b;
+    }
+
+    /// For a file that was not found at `path`: bust directories from `path` up to `source_dir`.
+    static fn bustDirCacheOfNewFile(r: *ThisResolver, source_dir: string, path: string): bool {
+        let busted = r.bustDirCache(path);
+        let cur = path;
+        while (parent := std.fs.path.dirname(cur)) : (cur = parent) {
+            if (strings.eql(cur, parent)) break;
+            if (r.bustDirCache(parent)) {
+                busted = true;
+            }
+            if (parent.len <= source_dir.len) break;
+        }
+        return busted;
+    }
+
+    /// Bust directories of a newly created file inside an installed package.
+    static fn bustDirCacheOfNewFileOfPackage(r: *ThisResolver, package: string, path: string): bool {
+        let busted = r.bustDirCache(path);
+        let cur = path;
+        while (parent := std.fs.path.dirname(cur)) : (cur = parent) {
+            if (strings.eql(cur, parent) || parent.len < package.len) break;
+            if (r.bustDirCache(parent)) {
+                busted = true;
+            }
+        }
+        return busted;
     }
 
     static fn loadNodeModules(
@@ -2716,7 +2781,7 @@ pub struct Resolver {
                                         {
                                             pkg_id: resolved_package_id,
                                             dependency_id: dep_id,
-                                            url: bun.handleOom(manager.allocator.dupe(u8, manager.lockfile.str(&resolution.value.npm.url))),
+                                            url: bun.handleOom(unsafe { manager.allocator.dupe(u8, manager.lockfile.str(&resolution.value.npm.url)) }),
                                         },
                                     ));
                                     * = manager.scheduleTasks();
@@ -2964,7 +3029,7 @@ pub struct Resolver {
                 existing.data.clearAndFree(allocator);
             }
 
-            let dir_entries_ptr = in_place ?? allocator.create(Fs.FileSystem.DirEntry) catch unreachable;
+            let dir_entries_ptr = in_place ?? unsafe { allocator.create(Fs.FileSystem.DirEntry) } catch unreachable;
             dir_entries_ptr.* = new_entry;
 
             if (r.store_fd) {
@@ -3741,7 +3806,7 @@ pub struct Resolver {
                     existing.data.clearAndFree(allocator);
                 }
                 new_entry.fd = if (r.store_fd) open_dir else .invalid;
-                let dir_entries_ptr = in_place ?? allocator.create(Fs.FileSystem.DirEntry) catch unreachable;
+                let dir_entries_ptr = in_place ?? unsafe { allocator.create(Fs.FileSystem.DirEntry) } catch unreachable;
                 dir_entries_ptr.* = new_entry;
                 dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
                     entries: dir_entries_ptr,
@@ -4100,7 +4165,7 @@ pub struct Resolver {
                     )) {
                         // Is the path disabled?
                         if (remap.len == 0) {
-                            const new_path = r.allocator.dupe(u8, field_abs_path) catch unreachable;
+                            const new_path = unsafe { r.allocator.dupe(u8, field_abs_path) } catch unreachable;
                             let _path = Path.init(new_path);
                             _path.is_disabled = true;
                             return MatchResult{
@@ -4968,7 +5033,9 @@ pub struct Resolver {
                             // deeper config doesn't leak. Each value is a []string slice
                             // that was separately heap-allocated in TSConfigJSON.parse()
                             // (tsconfig_json.zig), so free those before the map itself.
-                            for (v of merged_config.paths.values()) bun.default_allocator.free(v);
+                            for (v of merged_config.paths.values()) {
+                                unsafe { bun.default_allocator.free(v); }
+                            }
                             merged_config.paths.deinit();
                             merged_config.paths = parent_config.paths;
                             merged_config.base_url_for_paths = parent_config.base_url_for_paths;
@@ -5105,7 +5172,7 @@ fn isTypeOnlyTSConfigPath(r: *Resolver, substitution: string): bool {
     return false;
 }
 
-fn rewrittenFileExtensions(ext: string, inside_node_modules: bool): []const string {
+pub fn rewrittenFileExtensions(ext: string, inside_node_modules: bool): []const string {
     if (strings.eqlComptime(ext, ".js") || strings.eqlComptime(ext, ".jsx")) {
         return &.{ ".ts", ".tsx", ".mts" };
     }

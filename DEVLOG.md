@@ -2586,6 +2586,8 @@
 - 完成 `watcher/{Watcher,WatcherTrace,WindowsWatcher}`（`wake`/`TraceUnlockGuard`/`read_pending` 与清零 7 处 `raw_alloc`）及 `md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}`（`AutolinkKind`/`HtmlBlockType`/`Strikethrough`/`extractLanguage` 并根除全部 `ArrayListUnmanaged`），10/10 全绿且 10/10 `ratio_ok=True`，累计 **852/852**（Phase 2 91/683）！
 ## [2026-12-26] Phase 2 Batch 86（10 个 Layer 2 修改文件 `M`，**闭合 `md`（13/13）** + `resolver` 前 4 项，累计 **862 文件**！）纪要
 - 完成 `md/{parser,line_analysis,links,blocks,inlines,ansi_renderer}`（`DEFAULT_BLOCK_BYTES_LIMIT`/`chargeRefDef` 资源耗尽防护，仅 `ansi_renderer` 即清零 50 处历史违例）及 `resolver/{data_url,dir_info,fs,fs/stat_hash}`（`encodeSvgAsDataURL`/`ByteOrderMark` 与清零 23 处 `raw_alloc`），10/10 全绿，累计 **862/862**（Phase 2 突破 101/683）！
+## [2026-12-26] Phase 2 Batch 87（10 个 Layer 2 修改文件 `M`，**闭合 `resolver`（8/8）与 `http/h2_client`（5/5）**，累计 **872 文件**！）纪要
+- 完成 5,189 行 `resolver/resolver`（并发 symlink 锁保护、`bustDirCacheOfNewFile`、`rewrittenFileExtensions`）及 `node_fallbacks`/`package_json`/`tsconfig_json`（全部 `ArrayListUnmanaged`/`HashMapUnmanaged` 清零），同时闭合 `http/h2_client/*`（5 项：`ping_cap_armed`/`http1_required`/16KiB HPACK 校验）与 `http/h3_client/AltSvc`，10/10 全绿且 `ratio_ok=True`，累计 **872/872**（Phase 2 111/683）！
 
 
 

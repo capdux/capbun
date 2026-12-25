@@ -2180,3 +2180,13 @@
 | `src/resolver/dir_info.cp` | `src/resolver/dir_info.rs` | 1.5.0-B86 | 修改 | 0.260x | decouple (去Bun桥接后可进生态) |
 | `src/resolver/fs.cp` | `src/resolver/fs.rs` | 1.5.0-B86 | 修改 | 2.977x | decouple (去Bun桥接后可进生态) |
 | `src/resolver/fs/stat_hash.cp` | `src/resolver/fs/stat_hash.rs` | 1.5.0-B86 | 修改 | 0.828x | standalone (零JSC) |
+| `src/resolver/node_fallbacks.cp` | `src/resolver/node_fallbacks.rs` | 1.5.0-B87 | 修改 | 0.495x | standalone (零JSC) |
+| `src/resolver/package_json.cp` | `src/resolver/package_json.rs` | 1.5.0-B87 | 修改 | 1.060x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/tsconfig_json.cp` | `src/resolver/tsconfig_json.rs` | 1.5.0-B87 | 修改 | 0.539x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/resolver.cp` | `src/resolver/resolver.rs` | 1.5.0-B87 | 修改 | 0.850x | decouple (去Bun桥接后可进生态) |
+| `src/http/h2_client/ClientSession.cp` | `src/http/h2_client/ClientSession.rs` | 1.5.0-B87 | 修改 | 0.842x | decouple (去Bun桥接后可进生态) |
+| `src/http/h2_client/PendingConnect.cp` | `src/http/h2_client/PendingConnect.rs` | 1.5.0-B87 | 修改 | 0.726x | decouple (去Bun桥接后可进生态) |
+| `src/http/h2_client/Stream.cp` | `src/http/h2_client/Stream.rs` | 1.5.0-B87 | 修改 | 0.759x | decouple (去Bun桥接后可进生态) |
+| `src/http/h2_client/dispatch.cp` | `src/http/h2_client/dispatch.rs` | 1.5.0-B87 | 修改 | 1.207x | decouple (去Bun桥接后可进生态) |
+| `src/http/h2_client/encode.cp` | `src/http/h2_client/encode.rs` | 1.5.0-B87 | 修改 | 0.698x | standalone (零JSC) |
+| `src/http/h3_client/AltSvc.cp` | `src/http/h3_client/AltSvc.rs` | 1.5.0-B87 | 修改 | 0.574x | standalone (零JSC) |

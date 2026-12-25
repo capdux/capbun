@@ -1,4 +1,4 @@
-// src/http/h2_client/dispatch.cp
+// Source: bun-v1.5.0 src/http/h2_client/dispatch.rs | Eco: decouple
 // HTTP/2 frame dispatcher in CP language
 
 import { ClientSession } from "./ClientSession.cp";
@@ -20,15 +20,18 @@ pub struct ClearRetainingCapacityGuard<T> {
     }
 }
 
-pub struct DeinitWithAllocGuard<T> {
+pub struct DeinitGuard<T> {
     ptr: *T!,
-    allocator: std.mem.Allocator,
 
     ~init() {
         unsafe {
-            _.ptr.deinit(_.allocator);
+            _.ptr.deinit();
         }
     }
+}
+
+fn isIdleStream(session: *ClientSession, stream_id: u31): bool {
+    return (stream_id & 1) == 0 || stream_id >= session.next_stream_id;
 }
 
 pub fn parseFrames(session: *ClientSession, buf: string): usize {
@@ -165,7 +168,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 session.stream_progressed = true;
             } else {
                 const sid: u31 = @intCast(header.streamIdentifier);
-                if ((sid & 1) == 0 || sid >= session.next_stream_id) {
+                if (isIdleStream(session, sid)) {
                     session.fatal_error = error.HTTP2ProtocolError;
                     return;
                 }
@@ -234,7 +237,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     return;
                 }
                 stream.header_block.clearRetainingCapacity();
-                bun.handleOom(stream.header_block.appendSlice(bun.default_allocator, fragment));
+                bun.handleOom(stream.header_block.appendSlice(fragment));
                 stream.headers_end_stream = (header.flags & @intFromEnum(wire.HeadersFrameFlags.END_STREAM)) != 0;
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.END_HEADERS)) != 0) {
                     if (stream.headers_end_stream) {
@@ -245,7 +248,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     session.expecting_continuation = stream.id;
                 }
             } else {
-                if (stream_id == 0 || (stream_id & 1) == 0 || stream_id >= session.next_stream_id) {
+                if (stream_id == 0 || isIdleStream(session, stream_id)) {
                     session.fatal_error = error.HTTP2ProtocolError;
                     return;
                 }
@@ -270,7 +273,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 }
                 session.liveness_ping_used = false;
                 session.orphan_header_block.clearRetainingCapacity();
-                bun.handleOom(session.orphan_header_block.appendSlice(bun.default_allocator, fragment));
+                bun.handleOom(session.orphan_header_block.appendSlice(fragment));
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.END_HEADERS)) != 0) {
                     decodeDiscardOrphan(session);
                 } else {
@@ -293,7 +296,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     session.fatal_error = error.HTTP2HeaderListTooLarge;
                     return;
                 }
-                bun.handleOom(stream.header_block.appendSlice(bun.default_allocator, payload));
+                bun.handleOom(stream.header_block.appendSlice(payload));
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.END_HEADERS)) != 0) {
                     session.expecting_continuation = 0;
                     if (stream.headers_end_stream) {
@@ -306,7 +309,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     session.fatal_error = error.HTTP2HeaderListTooLarge;
                     return;
                 }
-                bun.handleOom(session.orphan_header_block.appendSlice(bun.default_allocator, payload));
+                bun.handleOom(session.orphan_header_block.appendSlice(payload));
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.END_HEADERS)) != 0) {
                     session.expecting_continuation = 0;
                     decodeDiscardOrphan(session);
@@ -316,7 +319,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
         .HTTP_FRAME_DATA => {
             session.conn_unacked_bytes += header.length;
             const stream_id: u31 = @intCast(header.streamIdentifier);
-            if (stream_id == 0 || (stream_id & 1) == 0 || stream_id >= session.next_stream_id) {
+            if (stream_id == 0 || isIdleStream(session, stream_id)) {
                 session.fatal_error = error.HTTP2ProtocolError;
                 return;
             }
@@ -348,7 +351,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 }
                 stream.data_bytes_received += fragment.len;
                 if (fragment.len > 0) {
-                    bun.handleOom(stream.body_buffer.appendSlice(bun.default_allocator, fragment));
+                    bun.handleOom(stream.body_buffer.appendSlice(fragment));
                 }
             } else {
                 return;
@@ -360,7 +363,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 return;
             }
             const stream_id: u31 = @intCast(header.streamIdentifier);
-            if (stream_id == 0 || (stream_id & 1) == 0 || stream_id >= session.next_stream_id) {
+            if (stream_id == 0 || isIdleStream(session, stream_id)) {
                 session.fatal_error = error.HTTP2ProtocolError;
                 return;
             }
@@ -370,6 +373,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 stream.rst_done = true;
                 stream.state = .closed;
                 const code: u32 = wire.u32FromBytes(payload[0..4]);
+                stream.http1_required = code == @intFromEnum(wire.ErrorCode.HTTP_1_1_REQUIRED);
                 if (code == @intFromEnum(wire.ErrorCode.NO_ERROR)) {
                     if (had_response) {
                         stream.fatal_error = null;
@@ -396,16 +400,19 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
             session.goaway_last_stream_id = wire.UInt31WithReserved.fromBytes(payload[0..4]).uint31;
             const code: u32 = wire.u32FromBytes(payload[4..8]);
             const graceful = code == @intFromEnum(wire.ErrorCode.NO_ERROR);
+            const http1_required = code == @intFromEnum(wire.ErrorCode.HTTP_1_1_REQUIRED);
             let it = session.streams.iterator();
             while (e := it.next()) {
                 let s = e.value_ptr.*;
                 if (s.id > session.goaway_last_stream_id) {
+                    s.http1_required = s.http1_required || http1_required;
                     if (graceful) {
                         s.fatal_error = error.HTTP2RefusedStream;
                     } else {
                         s.fatal_error = error.HTTP2GoAway;
                     }
                 } else if (!graceful && !s.remoteClosed()) {
+                    s.http1_required = s.http1_required || http1_required;
                     s.fatal_error = error.HTTP2GoAway;
                 }
             }
@@ -439,10 +446,9 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) {
     * = &_header_guard;
 
     let status: u32 = 0;
-    let bounds: std.ArrayListUnmanaged([3]u32) = {};
-    const _bounds_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged([3]u32)>{
+    let bounds = std.array_list.Managed([3]u32).init(bun.default_allocator);
+    const _bounds_guard = DeinitGuard<std.array_list.Managed([3]u32)>{
         ptr: unsafe { &bounds },
-        allocator: bun.default_allocator,
     };
     * = &_bounds_guard;
     const start_len = stream.decoded_bytes.items.len;
@@ -486,10 +492,10 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) {
             return;
         }
         const name_start: u32 = @intCast(stream.decoded_bytes.items.len);
-        bun.handleOom(stream.decoded_bytes.appendSlice(bun.default_allocator, result.name));
+        bun.handleOom(stream.decoded_bytes.appendSlice(result.name));
         const value_start: u32 = @intCast(stream.decoded_bytes.items.len);
-        bun.handleOom(stream.decoded_bytes.appendSlice(bun.default_allocator, result.value));
-        bun.handleOom(bounds.append(bun.default_allocator, [name_start, value_start, @intCast(stream.decoded_bytes.items.len)]));
+        bun.handleOom(stream.decoded_bytes.appendSlice(result.value));
+        bun.handleOom(bounds.append([name_start, value_start, @intCast(stream.decoded_bytes.items.len)]));
     }
 
     if (malformed) {
@@ -530,7 +536,7 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) {
         stream.sentEndStream();
     }
     const bytes = stream.decoded_bytes.items;
-    bun.handleOom(stream.decoded_headers.ensureTotalCapacityPrecise(bun.default_allocator, bounds.items.len));
+    bun.handleOom(stream.decoded_headers.ensureTotalCapacityPrecise(bounds.items.len));
     for (b of bounds.items) {
         const trimmed_val = bun.strings.trim(bytes[b[1]..b[2]], " \t");
         stream.decoded_headers.appendAssumeCapacity({ name: bytes[b[0]..b[1]], value: trimmed_val });
