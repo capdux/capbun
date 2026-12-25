@@ -3448,6 +3448,9 @@
 ## [2026-12-26] Phase 2 Batch 102（10 个 Layer 2 `css` 修改文件 `M`，1.260x，**100% 闭合 `css/properties`（19/19）**，`--strict-raii` 10/10 全绿，累计 **1,022 文件**！）
 - 增量同步 `src/css/properties/{masking,prefix_handler}.{cp,zig}`、`src/css/selectors/{builder,selector}.{cp,zig}`、`src/css/{small_list,targets}.{cp,zig}` 与 `src/css/values/{angle,css_string,easing,ident}.{cp,zig}`（10 文件全 `standalone`，RS 3,857 → CP 4,859）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 103（10 个 Layer 2 `css` 修改文件 `M`，1.017x，**100% 闭合 `css/selectors`（3/3）**，`--strict-raii` 10/10 全绿，累计 **1,032 文件**！）
+- 增量同步 `src/css/values/{image,length,number,percentage,position,rect,size,syntax,url}.{cp,zig}` 与 `src/css/selectors/parser.{cp,zig}`（10 文件全 `standalone`，RS 7,139 → CP 7,263）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

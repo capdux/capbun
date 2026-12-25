@@ -1,9 +1,12 @@
+// Source: bun-v1.5.0 src/css/values/syntax.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
 const PrintErr = css.PrintErr;
 const CSSNumber = css.css_values.number.CSSNumber;
 const CSSNumberFns = css.css_values.number.CSSNumberFns;
+const CSSString = css.css_values.css_string.CSSString;
+const CSSStringFns = css.css_values.css_string.CSSStringFns;
 const LengthPercentage = css.css_values.length.LengthPercentage;
 const Length = css.css_values.length.Length;
 const Percentage = css.css_values.percentage.Percentage;
@@ -82,7 +85,7 @@ pub enum SyntaxString {
     /// Parses a syntax string.
     pub static fn parseString(allocator: std.mem.Allocator, input: []const u8): css.Maybe(SyntaxString, void) {
         // https://drafts.css-houdini.org/css-properties-values-api/#parsing-syntax
-        let trimmed_input = std.mem.trimLeft(u8, input, SPACE_CHARACTERS);
+        let trimmed_input = std.mem.trim(u8, input, SPACE_CHARACTERS);
         if (trimmed_input.len == 0) {
             return { err: undefined };
         }
@@ -122,17 +125,9 @@ pub enum SyntaxString {
 
     /// Parses a value according to the syntax grammar.
     pub fn parseValue(input: *css.Parser): Result(ParsedComponent) {
+        input.skipWhitespace();
         switch (_) {
-            .universal => return { result: ParsedComponent{
-                token_list: switch (css.css_properties.custom.TokenList.parse(
-                    input,
-                    &css.ParserOptions.default(input.allocator(), null),
-                    0,
-                )) {
-                    .result => |v| v,
-                    .err => |e| return { err: e },
-                },
-            } },
+            .universal => {},
             .components => |components| {
                 // Loop through each component, and return the first one that parses successfully.
                 for (component of components.items) {
@@ -203,6 +198,10 @@ pub enum SyntaxString {
                                         .result => |vv| vv,
                                         .err => |e| return { err: e },
                                     } },
+                                    .@"string" => ParsedComponent{ .@"string" = switch (i.expectString()) {
+                                        .result => |vv| vv,
+                                        .err => |e| return { err: e },
+                                    } },
                                     .literal => |value| blk: {
                                         const location = i.currentSourceLocation();
                                         const ident = switch (i.expectIdent()) {
@@ -221,7 +220,12 @@ pub enum SyntaxString {
 
                         if (value := value_result.asValue()) {
                             switch (component.multiplier) {
-                                .none => return { result: value },
+                                .none => {
+                                    if (input.isExhausted()) {
+                                        return { result: value };
+                                    }
+                                    break;
+                                },
                                 .space => {
                                     bun.handleOom(parsed.append(input.allocator(), value));
                                     if (input.isExhausted()) {
@@ -252,9 +256,21 @@ pub enum SyntaxString {
                     input.reset(&state);
                 }
 
-                return { err: input.newErrorForNextToken() };
+                if (input.isExhausted()) {
+                    return { err: input.newErrorForNextToken() };
+                }
             },
         }
+        return { result: ParsedComponent{
+            token_list: switch (css.css_properties.custom.TokenList.parse(
+                input,
+                &css.ParserOptions.default(input.allocator(), null),
+                0,
+            )) {
+                .result => |v| v,
+                .err => |e| return { err: e },
+            },
+        } };
     }
 }
 
@@ -338,6 +354,8 @@ pub enum SyntaxComponentKind {
     transform_list,
     /// A `<custom-ident>` component.
     custom_ident,
+    /// A `<string>` component.
+    @"string",
     /// A literal component.
     literal: string,
 
@@ -378,6 +396,8 @@ pub enum SyntaxComponentKind {
                 component = .transform_list;
             } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(type_name, "custom-ident")) {
                 component = .custom_ident;
+            } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(type_name, "string")) {
+                component = .@"string";
             } else {
                 return { err: undefined };
             }
@@ -415,6 +435,7 @@ pub enum SyntaxComponentKind {
             .transform_function => dest.writeStr("<transform-function>")?,
             .transform_list => dest.writeStr("<transform-list>")?,
             .custom_ident => dest.writeStr("<custom-ident>")?,
+            .@"string" => dest.writeStr("<string>")?,
             .literal => |l| dest.writeStr(l)?,
         };
     }
@@ -468,6 +489,8 @@ pub enum ParsedComponent {
     transform_list: css.css_properties.transform.TransformList,
     /// A `<custom-ident>` value.
     custom_ident: CustomIdent,
+    /// A `<string>` value.
+    @"string": CSSString,
     /// A literal value.
     literal: Ident,
     /// A repeated component value.
@@ -493,6 +516,7 @@ pub enum ParsedComponent {
             .transform_function => |*v| v.toCss(dest)?,
             .transform_list => |*v| v.toCss(dest)?,
             .custom_ident v => CustomIdentFns.toCss(v, dest)?,
+            .@"string" => |*v| CSSStringFns.toCss(v, dest)?,
             .literal => |*v| css.serializer.serializeIdentifier(v.v, dest) catch return dest.addFmtError(),
             .repeated => |*r| {
                 let first = true;
@@ -532,4 +556,4 @@ pub enum Multiplier {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };

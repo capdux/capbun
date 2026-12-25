@@ -2122,7 +2122,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `10,373 RS -> 10,054 CP (0.969x)`；累计 **1,012/1,012 文件**全绿（已推送 `fc59c3dbb5b`）！
 - **[2026-12-26 04:57] Phase 2 Batch 102（10 个 Layer 2 `src/css/` 修改文件 `M`，**100% 闭合 `src/css/properties/`（19/19）** + `selectors`/`targets`/`values` 前 4 项，累计 **1,022 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/css/properties/{masking,prefix_handler}.cp`（2）、`src/css/selectors/{builder,selector}.cp`（2）、`src/css/{small_list,targets}.cp`（2）与 `src/css/values/{angle,css_string,easing,ident}.cp`（4）共 10 个纯零 JSC `standalone` 修改文件，吸收 `AnyLowering`/`NestingPosition`/Vite 8 `Browsers.browserDefault`/`Features.light_dark`/`DashedIdent.new` 并清零全部历史违例。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `3,857 RS -> 4,859 CP (1.260x)`；累计 **1,022/1,022 文件**全绿（Phase 2 已推进 261/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `3,857 RS -> 4,859 CP (1.260x)`；累计 **1,022/1,022 文件**全绿（已推送 `1712ac0f1f0`）！
+- **[2026-12-26 05:05] Phase 2 Batch 103（10 个 Layer 2 `src/css/` 修改文件 `M`，**100% 闭合 `src/css/selectors/`（3/3）** + `values` 9 项，累计 **1,032 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/css/values/{image,length,number,percentage,position,rect,size,syntax,url}.cp`（9）与 4,092 行 `src/css/selectors/parser.cp`（1）共 10 个纯零 JSC `standalone` 修改文件，吸收 `eatScopeSwitch`/`eatGlobalOrLocal`/Sass `&` 诊断/`PseudoElement.isElementBacked`、`syntax` `<string>` 支持、`Length.parse` 拒绝 `calc(0)`、`Position.toCss` 6 处修复并清零全部违例。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `7,139 RS -> 7,263 CP (1.017x)`；累计 **1,032/1,032 文件**全绿（Phase 2 已推进 271/683）！
 
 
 

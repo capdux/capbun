@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/length.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -278,7 +279,10 @@ pub enum LengthValue {
                     }
                 }
             },
-            .number => |*num| return .{ .result = { px: num.value } },
+            // Outside of quirks mode only `0` is a length without a unit.
+            .number => |*num| {
+                if (num.value == 0.0) return .{ .result = { px: num.value } };
+            },
             else => {},
         }
         return .{ .err = location.newUnexpectedTokenError(token.*) };
@@ -554,6 +558,10 @@ pub enum Length {
                 const ret = calc_value.value.*;
                 input.allocator().destroy(calc_value.value);
                 return .{ .result = ret };
+            }
+            // `calc(0)` is a number, and unlike `0` not a length.
+            if (calc_value == .number) {
+                return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
             }
             return .{ .result = {
                 calc: bun.create(

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/size.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -24,11 +25,15 @@ pub fn Size2D(comptime T: type): type {
         const This = @This();
 
         pub static fn parse(input: *css.Parser): Result(Size2D(T)) {
-            const first = switch (parseVal(input)) {
+            return This.parseWith(input, parseVal);
+        }
+
+        pub static fn parseWith(input: *css.Parser, comptime parse_fn: auto): Result(Size2D(T)) {
+            const first = switch (parse_fn(input)) {
                 .result => |vv| vv,
                 .err => |e| return { err: e },
             };
-            const second = input.tryParse(parseVal, {}).unwrapOr(first);
+            const second = input.tryParse(parse_fn, {}).unwrapOr(first);
             return { result: This{
                 a: first,
                 b: second,
@@ -67,8 +72,8 @@ pub fn Size2D(comptime T: type): type {
 
         pub static inline fn eql(lhs: *const @This(), rhs: *const @This()): bool {
             return switch (T) {
-                f32 => lhs.a == rhs.b,
-                else => lhs.a.eql(&rhs.b),
+                f32 => lhs.a == rhs.a && lhs.b == rhs.b,
+                else => lhs.a.eql(&rhs.a) && lhs.b.eql(&rhs.b),
             };
         }
     };

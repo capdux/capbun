@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/url.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -13,12 +14,18 @@ struct DeinitGuard<T> {
 
 /// A CSS [url()](https://www.w3.org/TR/css-values-4/#urls) value and its source location.
 pub struct Url {
+    /// The url as written.
+    text: []const u8 = "",
     /// The url string.
     import_record_idx: u32,
     /// The location where the `url()` was seen in the CSS source file.
-    loc: css.dependencies.Location,
+    loc: css.dependencies.Location = .{ .source_index = 0, .line = 0, .column = 1 },
 
     const This = @This();
+
+    static fn new(text: []const u8, import_record_idx: u32): Url {
+        return Url{ .text = text, .import_record_idx = import_record_idx };
+    }
 
     static fn parse(input: *css.Parser): Result(Url) {
         input.skipWhitespace();
@@ -32,7 +39,7 @@ pub struct Url {
             .result => |idx| idx,
             .err => |e| return { err: e },
         };
-        return { result: Url{ .import_record_idx = import_record_idx, loc: css.dependencies.Location.fromSourceLocation(loc) } };
+        return { result: Url{ .text = url, .import_record_idx = import_record_idx, loc: css.dependencies.Location.fromSourceLocation(loc) } };
     }
 
     /// Returns whether the URL is absolute, and not relative.
@@ -130,15 +137,19 @@ pub struct Url {
         return css.implementDeepClone(@This(), _, allocator);
     }
 
-    // TODO: dedupe import records??
-    // This might not fucking work
+    /// Each `url()` has its own import record, so the text decides when present.
     fn eql(other: *const Url): bool {
+        if (_.text.len > 0 || other.text.len > 0) {
+            return bun.strings.eql(_.text, other.text);
+        }
         return _.import_record_idx == other.import_record_idx;
     }
 
-    // TODO: dedupe import records??
-    // This might not fucking work
     fn hash(hasher: *std.hash.Wyhash) {
+        if (_.text.len > 0) {
+            hasher.update(_.text);
+            return;
+        }
         const v = _;
         return css.implementHash(@This(), &v, hasher);
     }

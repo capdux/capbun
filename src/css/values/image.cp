@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/image.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -322,6 +323,7 @@ pub struct ImageSetOption {
                 .err => |e| return .{ .err = e },
             };
             image = Image{ .url = Url{
+                .text = url,
                 .import_record_idx = record_idx,
                 .loc = css.dependencies.Location.fromSourceLocation(loc),
             } };
@@ -417,5 +419,5 @@ fn parseFileType(input: *css.Parser): Result(Str) {
 
 import bun from "bun";
 
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

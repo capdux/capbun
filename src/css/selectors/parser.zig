@@ -33,39 +33,61 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -73,9 +95,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -83,7 +109,7 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val >> shift;
 }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const css = @import("../css_parser.zig");
 pub const selector_builder = @import("./builder.zig");
@@ -312,6 +338,7 @@ pub const NestingRequirement = enum {
     prefixed,
     contained,
     implicit,
+    scoped,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -585,7 +612,7 @@ pub const Specificity = struct {
     element_selectors: u32 = 0,
 
 pub fn toU32(self: Specificity) u32 {
-            return (((if (comptime @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else cp_cast_int(u32, 20))))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else cp_cast_int(u32, 20))))) else cp_cast_int(u32, cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else cp_cast_int(u32, 20))))) | (if (comptime @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else cp_cast_int(u32, 10))))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else cp_cast_int(u32, 10))))) else cp_cast_int(u32, cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else cp_cast_int(u32, 10)))))) | @min(self.element_selectors, MAX_10BIT));
+            return (((if (comptime @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else if (comptime @typeInfo(@TypeOf(20)) == .pointer and @typeInfo(@TypeOf(20)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(20)) else cp_cast_int(u32, 20))))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else if (comptime @typeInfo(@TypeOf(20)) == .pointer and @typeInfo(@TypeOf(20)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(20)) else cp_cast_int(u32, 20))))) else if (comptime @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else if (comptime @typeInfo(@TypeOf(20)) == .pointer and @typeInfo(@TypeOf(20)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(20)) else cp_cast_int(u32, 20))))) == .pointer and @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else if (comptime @typeInfo(@TypeOf(20)) == .pointer and @typeInfo(@TypeOf(20)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(20)) else cp_cast_int(u32, 20))))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else if (comptime @typeInfo(@TypeOf(20)) == .pointer and @typeInfo(@TypeOf(20)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(20)) else cp_cast_int(u32, 20))))) else cp_cast_int(u32, cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.id_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.id_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.id_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.id_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(20)) == .@"enum") cp_cast_int(u32, @intFromEnum(20)) else if (comptime @typeInfo(@TypeOf(20)) == .pointer and @typeInfo(@TypeOf(20)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(20)) else cp_cast_int(u32, 20))))) | (if (comptime @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else if (comptime @typeInfo(@TypeOf(10)) == .pointer and @typeInfo(@TypeOf(10)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(10)) else cp_cast_int(u32, 10))))) == .@"enum") cp_cast_int(u32, @intFromEnum(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else if (comptime @typeInfo(@TypeOf(10)) == .pointer and @typeInfo(@TypeOf(10)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(10)) else cp_cast_int(u32, 10))))) else if (comptime @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else if (comptime @typeInfo(@TypeOf(10)) == .pointer and @typeInfo(@TypeOf(10)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(10)) else cp_cast_int(u32, 10))))) == .pointer and @typeInfo(@TypeOf(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else if (comptime @typeInfo(@TypeOf(10)) == .pointer and @typeInfo(@TypeOf(10)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(10)) else cp_cast_int(u32, 10))))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else if (comptime @typeInfo(@TypeOf(10)) == .pointer and @typeInfo(@TypeOf(10)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(10)) else cp_cast_int(u32, 10))))) else cp_cast_int(u32, cp_shl((if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .@"enum") cp_cast_int(u32, @intFromEnum(@min(self.class_like_selectors, MAX_10BIT))) else if (comptime @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))) == .pointer and @typeInfo(@TypeOf(@min(self.class_like_selectors, MAX_10BIT))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@min(self.class_like_selectors, MAX_10BIT))) else cp_cast_int(u32, @min(self.class_like_selectors, MAX_10BIT))), (if (comptime @typeInfo(@TypeOf(10)) == .@"enum") cp_cast_int(u32, @intFromEnum(10)) else if (comptime @typeInfo(@TypeOf(10)) == .pointer and @typeInfo(@TypeOf(10)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(10)) else cp_cast_int(u32, 10)))))) | @min(self.element_selectors, MAX_10BIT));
     }
 
 pub fn fromU32(value: u32) Specificity {
@@ -734,6 +761,7 @@ pub const PseudoClass = union(enum) {
     local: PseudoClassSelector,
     global: PseudoClassSelector,
     webkit_scrollbar: WebKitScrollbarPseudoClass,
+    window_inactive: void,
     custom: PseudoClassCustom,
     custom_function: PseudoClassCustomFunction,
 
@@ -830,7 +858,7 @@ else => false,
 
 pub fn isValidAfterWebkitScrollbar(self: PseudoClass) bool {
             return (switch (self) {
-.webkit_scrollbar, .enabled, .disabled, .hover, .active => true,
+.webkit_scrollbar, .window_inactive, .enabled, .disabled, .hover, .active => true,
 else => false,
 });
     }
@@ -843,7 +871,7 @@ pub const SelectorParser = struct {
     allocator: Allocator,
 
 pub fn newLocalIdentifier(_: *SelectorParser, input: *css.Parser, tag: css.CssRef.Tag, raw: []const u8, loc: usize) Impl.SelectorImpl.LocalIdentifier {
-            if (input.flags.css_modules) {
+            if (input.flags.localScope()) {
                 return Impl.SelectorImpl.LocalIdentifier.fromRef(input.addSymbolForName(raw, tag, bun.logger.Loc{ .start = @intCast(loc) }), (if (comptime bun.Environment.isDebug) .{ raw, input.allocator() } else ({
 })));
             }
@@ -914,7 +942,7 @@ return .{ .err = e };
                 if ((!bun.strings.startsWith(name, "-"))) {
                     _ = self.options.warn(input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.{ .unsupported_pseudo_class_or_element = name })));
                 }
-                var args: std.ArrayListUnmanaged(css.css_properties.custom.TokenOrValue) = .{};
+                var args: ArrayList(css.css_properties.custom.TokenOrValue) = .{};
                 _ = &args;
                 if (css.TokenList.parseRaw(input, (&args), self.options, 0).asErr()) |e| {
                     _ = &e;
@@ -938,17 +966,13 @@ pub fn parseAnyPrefix(self: SelectorParser, name: []const u8) ?css.VendorPrefix 
 
 pub fn parseNonTsPseudoClass(self: *SelectorParser, loc: css.SourceLocation, name: []const u8) Result(PseudoClass) {
             const pseudo_class: PseudoClass = pseudo_class: {
-            const Map = (comptime bun.ComptimeStringMap(PseudoClass, .{ .{ "hover", PseudoClass.hover }, .{ "active", PseudoClass.active }, .{ "focus", PseudoClass.focus }, .{ "focus-visible", PseudoClass.focus_visible }, .{ "focus-within", PseudoClass.focus_within }, .{ "current", PseudoClass.current }, .{ "past", PseudoClass.past }, .{ "future", PseudoClass.future }, .{ "playing", PseudoClass.playing }, .{ "paused", PseudoClass.paused }, .{ "seeking", PseudoClass.seeking }, .{ "buffering", PseudoClass.buffering }, .{ "stalled", PseudoClass.stalled }, .{ "muted", PseudoClass.muted }, .{ "volume-locked", PseudoClass.volume_locked }, .{ "fullscreen", PseudoClass{ .fullscreen = css.VendorPrefix{ .none = true } } }, .{ "-webkit-full-screen", PseudoClass{ .fullscreen = css.VendorPrefix{ .webkit = true } } }, .{ "-moz-full-screen", PseudoClass{ .fullscreen = css.VendorPrefix{ .moz = true } } }, .{ "-ms-fullscreen", PseudoClass{ .fullscreen = css.VendorPrefix{ .ms = true } } }, .{ "open", PseudoClass.open }, .{ "closed", PseudoClass.closed }, .{ "modal", PseudoClass.modal }, .{ "picture-in-picture", PseudoClass.picture_in_picture }, .{ "popover-open", PseudoClass.popover_open }, .{ "defined", PseudoClass.defined }, .{ "any-link", PseudoClass{ .any_link = css.VendorPrefix{ .none = true } } }, .{ "-webkit-any-link", PseudoClass{ .any_link = css.VendorPrefix{ .webkit = true } } }, .{ "-moz-any-link", PseudoClass{ .any_link = css.VendorPrefix{ .moz = true } } }, .{ "link", PseudoClass.link }, .{ "local-link", PseudoClass.local_link }, .{ "target", PseudoClass.target }, .{ "target-within", PseudoClass.target_within }, .{ "visited", PseudoClass.visited }, .{ "enabled", PseudoClass.enabled }, .{ "disabled", PseudoClass.disabled }, .{ "read-only", PseudoClass{ .read_only = css.VendorPrefix{ .none = true } } }, .{ "-moz-read-only", PseudoClass{ .read_only = css.VendorPrefix{ .moz = true } } }, .{ "read-write", PseudoClass{ .read_write = css.VendorPrefix{ .none = true } } }, .{ "-moz-read-write", PseudoClass{ .read_write = css.VendorPrefix{ .moz = true } } }, .{ "placeholder-shown", PseudoClass{ .placeholder_shown = css.VendorPrefix{ .none = true } } }, .{ "-moz-placeholder-shown", PseudoClass{ .placeholder_shown = css.VendorPrefix{ .moz = true } } }, .{ "-ms-placeholder-shown", PseudoClass{ .placeholder_shown = css.VendorPrefix{ .ms = true } } }, .{ "default", PseudoClass.default }, .{ "checked", PseudoClass.checked }, .{ "indeterminate", PseudoClass.indeterminate }, .{ "blank", PseudoClass.blank }, .{ "valid", PseudoClass.valid }, .{ "invalid", PseudoClass.invalid }, .{ "in-range", PseudoClass.in_range }, .{ "out-of-range", PseudoClass.out_of_range }, .{ "required", PseudoClass.required }, .{ "optional", PseudoClass.optional }, .{ "user-valid", PseudoClass.user_valid }, .{ "user-invalid", PseudoClass.user_invalid }, .{ "autofill", PseudoClass{ .autofill = css.VendorPrefix{ .none = true } } }, .{ "-webkit-autofill", PseudoClass{ .autofill = css.VendorPrefix{ .webkit = true } } }, .{ "-o-autofill", PseudoClass{ .autofill = css.VendorPrefix{ .o = true } } }, .{ "horizontal", PseudoClass{ .webkit_scrollbar = .horizontal } }, .{ "vertical", PseudoClass{ .webkit_scrollbar = .vertical } }, .{ "decrement", PseudoClass{ .webkit_scrollbar = .decrement } }, .{ "increment", PseudoClass{ .webkit_scrollbar = .increment } }, .{ "start", PseudoClass{ .webkit_scrollbar = .start } }, .{ "end", PseudoClass{ .webkit_scrollbar = .end } }, .{ "double-button", PseudoClass{ .webkit_scrollbar = .double_button } }, .{ "single-button", PseudoClass{ .webkit_scrollbar = .single_button } }, .{ "no-button", PseudoClass{ .webkit_scrollbar = .no_button } }, .{ "corner-present", PseudoClass{ .webkit_scrollbar = .corner_present } }, .{ "window-inactive", PseudoClass{ .webkit_scrollbar = .window_inactive } } }));
+            const Map = (comptime bun.ComptimeStringMap(PseudoClass, .{ .{ "hover", PseudoClass.hover }, .{ "active", PseudoClass.active }, .{ "focus", PseudoClass.focus }, .{ "focus-visible", PseudoClass.focus_visible }, .{ "focus-within", PseudoClass.focus_within }, .{ "current", PseudoClass.current }, .{ "past", PseudoClass.past }, .{ "future", PseudoClass.future }, .{ "playing", PseudoClass.playing }, .{ "paused", PseudoClass.paused }, .{ "seeking", PseudoClass.seeking }, .{ "buffering", PseudoClass.buffering }, .{ "stalled", PseudoClass.stalled }, .{ "muted", PseudoClass.muted }, .{ "volume-locked", PseudoClass.volume_locked }, .{ "fullscreen", PseudoClass{ .fullscreen = css.VendorPrefix{ .none = true } } }, .{ "-webkit-full-screen", PseudoClass{ .fullscreen = css.VendorPrefix{ .webkit = true } } }, .{ "-moz-full-screen", PseudoClass{ .fullscreen = css.VendorPrefix{ .moz = true } } }, .{ "-ms-fullscreen", PseudoClass{ .fullscreen = css.VendorPrefix{ .ms = true } } }, .{ "open", PseudoClass.open }, .{ "closed", PseudoClass.closed }, .{ "modal", PseudoClass.modal }, .{ "picture-in-picture", PseudoClass.picture_in_picture }, .{ "popover-open", PseudoClass.popover_open }, .{ "defined", PseudoClass.defined }, .{ "any-link", PseudoClass{ .any_link = css.VendorPrefix{ .none = true } } }, .{ "-webkit-any-link", PseudoClass{ .any_link = css.VendorPrefix{ .webkit = true } } }, .{ "-moz-any-link", PseudoClass{ .any_link = css.VendorPrefix{ .moz = true } } }, .{ "link", PseudoClass.link }, .{ "local-link", PseudoClass.local_link }, .{ "target", PseudoClass.target }, .{ "target-within", PseudoClass.target_within }, .{ "visited", PseudoClass.visited }, .{ "enabled", PseudoClass.enabled }, .{ "disabled", PseudoClass.disabled }, .{ "read-only", PseudoClass{ .read_only = css.VendorPrefix{ .none = true } } }, .{ "-moz-read-only", PseudoClass{ .read_only = css.VendorPrefix{ .moz = true } } }, .{ "read-write", PseudoClass{ .read_write = css.VendorPrefix{ .none = true } } }, .{ "-moz-read-write", PseudoClass{ .read_write = css.VendorPrefix{ .moz = true } } }, .{ "placeholder-shown", PseudoClass{ .placeholder_shown = css.VendorPrefix{ .none = true } } }, .{ "-moz-placeholder-shown", PseudoClass{ .placeholder_shown = css.VendorPrefix{ .moz = true } } }, .{ "-ms-placeholder-shown", PseudoClass{ .placeholder_shown = css.VendorPrefix{ .ms = true } } }, .{ "default", PseudoClass.default }, .{ "checked", PseudoClass.checked }, .{ "indeterminate", PseudoClass.indeterminate }, .{ "blank", PseudoClass.blank }, .{ "valid", PseudoClass.valid }, .{ "invalid", PseudoClass.invalid }, .{ "in-range", PseudoClass.in_range }, .{ "out-of-range", PseudoClass.out_of_range }, .{ "required", PseudoClass.required }, .{ "optional", PseudoClass.optional }, .{ "user-valid", PseudoClass.user_valid }, .{ "user-invalid", PseudoClass.user_invalid }, .{ "autofill", PseudoClass{ .autofill = css.VendorPrefix{ .none = true } } }, .{ "-webkit-autofill", PseudoClass{ .autofill = css.VendorPrefix{ .webkit = true } } }, .{ "-o-autofill", PseudoClass{ .autofill = css.VendorPrefix{ .o = true } } }, .{ "horizontal", PseudoClass{ .webkit_scrollbar = .horizontal } }, .{ "vertical", PseudoClass{ .webkit_scrollbar = .vertical } }, .{ "decrement", PseudoClass{ .webkit_scrollbar = .decrement } }, .{ "increment", PseudoClass{ .webkit_scrollbar = .increment } }, .{ "start", PseudoClass{ .webkit_scrollbar = .start } }, .{ "end", PseudoClass{ .webkit_scrollbar = .end } }, .{ "double-button", PseudoClass{ .webkit_scrollbar = .double_button } }, .{ "single-button", PseudoClass{ .webkit_scrollbar = .single_button } }, .{ "no-button", PseudoClass{ .webkit_scrollbar = .no_button } }, .{ "corner-present", PseudoClass{ .webkit_scrollbar = .corner_present } }, .{ "window-inactive", PseudoClass.window_inactive } }));
             if (Map.getAnyCase(name)) |pseudo| {
                 _ = &pseudo;
                 break :pseudo_class pseudo;
             } else {
                 if (bun.strings.startsWithChar(name, 95)) {
                     _ = self.options.warn(loc.newCustomError(SelectorParseErrorKind{ .unsupported_pseudo_class_or_element = name }));
-                } else {
-                    if ((((self.options.css_modules != null) and bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "local")) or bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "global"))) {
-                        return .{ .err = loc.newCustomError(SelectorParseErrorKind{ .ambiguous_css_module_class = name }) };
-                    }
                 }
                 return .{ .result = PseudoClass{ .custom = .{ .name = name } } };
             }
@@ -983,7 +1007,12 @@ return .{ .err = e };
                 } else {
                     if ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "local") and (self.options.css_modules != null))) {
                         break :pseudo_class PseudoClass{ .local = .{ .selector = brk: {
-                        const selector = (switch (Selector.parse(self, parser)) {
+                        const saved_flags = parser.flags;
+                        parser.flags.global_scope = false;
+                        parser.flags.global_block = false;
+                        const parsed = Selector.parse(self, parser);
+                        parser.flags = saved_flags;
+                        const selector = (switch (parsed) {
 .err => |e| {
 return .{ .err = e };
 },
@@ -994,7 +1023,12 @@ return .{ .err = e };
                     } else {
                         if ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "global") and (self.options.css_modules != null))) {
                             break :pseudo_class PseudoClass{ .global = .{ .selector = brk: {
-                            const selector = (switch (Selector.parse(self, parser)) {
+                            const saved_flags = parser.flags;
+                            parser.flags.global_scope = true;
+                            parser.flags.global_block = true;
+                            const parsed = Selector.parse(self, parser);
+                            parser.flags = saved_flags;
+                            const selector = (switch (parsed) {
 .err => |e| {
 return .{ .err = e };
 },
@@ -1081,7 +1115,9 @@ pub fn ParseSelectorWithStateClosure(comptime Impl: type) type {
 pub fn parsefn(c: *ParseSelectorWithStateClosure(Impl), input2: *css.Parser) Result(GenericSelector(Impl)) {
                 var selector_state = c.original_state;
                 _ = &selector_state;
+                const saved_flags = input2.flags;
                 const result = parse_selector(Impl, c.parser, input2, (&selector_state), c.nesting_requirement);
+                input2.flags = saved_flags;
                 if (selector_state.after_nesting) {
                     c.outer_state.after_nesting = true;
                 }
@@ -1100,7 +1136,9 @@ pub fn ParseRelativeSelectorWithStateClosure(comptime Impl: type) type {
 pub fn parsefn(c: *ParseRelativeSelectorWithStateClosure(Impl), input2: *css.Parser) Result(GenericSelector(Impl)) {
                 var selector_state = c.original_state;
                 _ = &selector_state;
+                const saved_flags = input2.flags;
                 const result = parse_relative_selector(Impl, c.parser, input2, (&selector_state), c.nesting_requirement);
+                input2.flags = saved_flags;
                 if (selector_state.after_nesting) {
                     c.outer_state.after_nesting = true;
                 }
@@ -1152,19 +1190,19 @@ pub fn ParsePartClosure(comptime Impl: type) type {
 pub fn parsefn(c: *const ParsePartClosure(Impl), input2: *css.Parser) Result(Slice) {
                 var result = ((ArrayList(Impl.SelectorImpl.Identifier).initCapacity(c.parser.allocator, 1)) catch unreachable);
                 _ = &result;
-                _ = ((result.append(c.parser.allocator, (switch (input2.expectIdent()) {
+                _ = (result.append(c.parser.allocator, (switch (input2.expectIdent()) {
 .err => |e| {
 return .{ .err = e };
 },
 .result => |v| .{ .v = v },
-}))) catch unreachable);
+}))) catch unreachable;
                 while ((!input2.isExhausted())) {
-                    _ = ((result.append(c.parser.allocator, (switch (input2.expectIdent()) {
+                    _ = (result.append(c.parser.allocator, (switch (input2.expectIdent()) {
 .err => |e| {
 return .{ .err = e };
 },
 .result => |v| .{ .v = v },
-}))) catch unreachable);
+}))) catch unreachable;
                 }
                 return .{ .result = result.items };
         }
@@ -1190,7 +1228,7 @@ pub fn ParsePseudoClassClosure(comptime Impl: type) type {
         state: *SelectorParsingState,
 
 pub fn parsefn(c: *ParsePseudoClassClosure(Impl), input2: *css.Parser) Result(GenericComponent(Impl)) {
-                return parse_functional_pseudo_class(Impl, c.parser, input2, (if (@typeInfo(@TypeOf(c)) == .@"enum" or @typeInfo(@TypeOf(c)) == .@"union") @tagName(c) else c.name), c.state);
+                return parse_functional_pseudo_class(Impl, c.parser, input2, (if (@typeInfo(@TypeOf(c)) == .@"enum" or @typeInfo(@TypeOf(c)) == .@"union") @tagName(c) else if (@typeInfo(@TypeOf(c)) == .pointer and @typeInfo(@TypeOf(c)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(c)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(c)).pointer.child) == .@"union")) @tagName(c.*) else c.name), c.state);
         }
     };
 }
@@ -1240,7 +1278,7 @@ pub fn writeStart(self: NthSelectorData, dest: *Printer, is_function: bool) Prin
     }
 
 pub fn isFunction(self: NthSelectorData) bool {
-            return ((self.a != 0) or (self.b != 1));
+            return ((((self.ty == .col) or (self.ty == .last_col)) or (self.a != 0)) or (self.b != 1));
     }
 
 pub fn numberSign(num: i32) []const u8 {
@@ -1308,7 +1346,9 @@ pub const SelectorParsingState = packed struct(u16) {
     after_webkit_scrollbar: bool = false,
     after_view_transition: bool = false,
     after_unknown_pseudo_element: bool = false,
-    __unused: u5 = 0,
+    after_selection: bool = false,
+    after_element_backed: bool = false,
+    __unused: u3 = 0,
     pub const afterAnyPseudo = parsingStateAfterAnyPseudo;
     pub const allowsPseudos = parsingStateAllowsPseudos;
     pub const allowsPart = parsingStateAllowsPart;
@@ -1328,7 +1368,7 @@ pub fn eql(this_val: *const SpecificityAndFlags, other: *const SpecificityAndFla
     }
 
 pub fn hasPseudoElement(self: SpecificityAndFlags) bool {
-            return self.flags.has_pseudo;
+            return ((self.flags.has_pseudo or self.flags.has_slotted) or self.flags.has_part);
     }
 
 pub fn hash(self: SpecificityAndFlags, hasher: *std.hash.Wyhash) void {
@@ -1599,6 +1639,10 @@ else => false,
 });
     }
 
+pub fn isElementBacked(self: PseudoElement) bool {
+            return ((self == .details_content) or (self == .picker_function));
+    }
+
 pub fn toCss(self: PseudoElement, dest: *Printer) PrintErr!void {
             var s = std.Io.Writer.Allocating.init(dest.allocator);
             _ = &s;
@@ -1621,11 +1665,13 @@ pub fn toCss(self: PseudoElement, dest: *Printer) PrintErr!void {
 pub const ViewTransitionPartName = union(enum) {
     all: void,
     name: css.css_values.ident.CustomIdent,
+    global_name: css.css_values.ident.CustomIdent,
 
 pub fn toCss(self: ViewTransitionPartName, dest: *css.Printer) css.PrintErr!void {
             return (switch (self) {
 .all => try dest.writeStr("*"),
 .name => |name| try css.CustomIdentFns.toCss(name, dest),
+.global_name => |name| try css.CustomIdentFns.toCssWithOptions(name, dest, false),
 });
     }
 
@@ -1633,12 +1679,17 @@ pub fn parse(input: *css.Parser) Result(ViewTransitionPartName) {
             if (input.tryParse(css.Parser.expectDelim, .{ 42 }).isOk()) {
                 return .{ .result = .all };
             }
-            return .{ .result = .{ .name = (switch (css.css_values.ident.CustomIdent.parse(input)) {
+            const name = (switch (css.css_values.ident.CustomIdent.parse(input)) {
 .result => |v| v,
 .err => |e| {
 return .{ .err = e };
 },
-}) } };
+});
+            const is_declared_local = ((!input.flags.global_block) and (!bun.strings.eqlComptime(name.v, "root")));
+            if ((input.flags.localScope() or is_declared_local)) {
+                return .{ .result = .{ .name = name } };
+            }
+            return .{ .result = .{ .global_name = name } };
     }
 
 pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
@@ -1675,7 +1726,7 @@ pub fn toCss(self: ViewTransitionPartSelector, dest: *css.Printer) css.PrintErr!
 pub fn parse(parser: *SelectorParser, input: *css.Parser) Result(ViewTransitionPartSelector) {
             _ = input.skipWhitespace();
             const name_res = input.tryParse(ViewTransitionPartName.parse, .{});
-            var classes: std.ArrayListUnmanaged(css.css_values.ident.IdentOrRef) = .{};
+            var classes: ArrayList(css.css_values.ident.IdentOrRef) = .{};
             _ = &classes;
             while (true) {
                 const start = input.state();
@@ -1699,10 +1750,8 @@ return .{ .err = e };
                 const class_name = (switch (class_tok) {
 .ident => |c| c,
 else => {
-{
-                    const e = SelectorParseErrorKind{ .class_needs_ident = class_tok };
-                    return .{ .err = location.newCustomError(e.intoDefaultParserError()) };
-                }
+const e = SelectorParseErrorKind{ .class_needs_ident = class_tok };
+                return .{ .err = location.newCustomError(e.intoDefaultParserError()) };
 },
 });
                 if (isReservedCustomIdent(class_name)) {
@@ -1718,7 +1767,7 @@ else => {
     }
 
 pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
-            const names_eql = (if ((((if (@typeInfo(@TypeOf(lhs)) == .@"enum" or @typeInfo(@TypeOf(lhs)) == .@"union") @tagName(lhs) else lhs.name) != null) and ((if (@typeInfo(@TypeOf(rhs)) == .@"enum" or @typeInfo(@TypeOf(rhs)) == .@"union") @tagName(rhs) else rhs.name) != null))) ViewTransitionPartName.eql((&(if (@typeInfo(@TypeOf(lhs)) == .@"enum" or @typeInfo(@TypeOf(lhs)) == .@"union") @tagName(lhs) else lhs.name).?), (&(if (@typeInfo(@TypeOf(rhs)) == .@"enum" or @typeInfo(@TypeOf(rhs)) == .@"union") @tagName(rhs) else rhs.name).?)) else (((if (@typeInfo(@TypeOf(lhs)) == .@"enum" or @typeInfo(@TypeOf(lhs)) == .@"union") @tagName(lhs) else lhs.name) == null) and ((if (@typeInfo(@TypeOf(rhs)) == .@"enum" or @typeInfo(@TypeOf(rhs)) == .@"union") @tagName(rhs) else rhs.name) == null)));
+            const names_eql = (if ((((if (@typeInfo(@TypeOf(lhs)) == .@"enum" or @typeInfo(@TypeOf(lhs)) == .@"union") @tagName(lhs) else if (@typeInfo(@TypeOf(lhs)) == .pointer and @typeInfo(@TypeOf(lhs)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(lhs)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(lhs)).pointer.child) == .@"union")) @tagName(lhs.*) else lhs.name) != null) and ((if (@typeInfo(@TypeOf(rhs)) == .@"enum" or @typeInfo(@TypeOf(rhs)) == .@"union") @tagName(rhs) else if (@typeInfo(@TypeOf(rhs)) == .pointer and @typeInfo(@TypeOf(rhs)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(rhs)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(rhs)).pointer.child) == .@"union")) @tagName(rhs.*) else rhs.name) != null))) ViewTransitionPartName.eql((&(if (@typeInfo(@TypeOf(lhs)) == .@"enum" or @typeInfo(@TypeOf(lhs)) == .@"union") @tagName(lhs) else if (@typeInfo(@TypeOf(lhs)) == .pointer and @typeInfo(@TypeOf(lhs)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(lhs)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(lhs)).pointer.child) == .@"union")) @tagName(lhs.*) else lhs.name).?), (&(if (@typeInfo(@TypeOf(rhs)) == .@"enum" or @typeInfo(@TypeOf(rhs)) == .@"union") @tagName(rhs) else if (@typeInfo(@TypeOf(rhs)) == .pointer and @typeInfo(@TypeOf(rhs)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(rhs)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(rhs)).pointer.child) == .@"union")) @tagName(rhs.*) else rhs.name).?)) else (((if (@typeInfo(@TypeOf(lhs)) == .@"enum" or @typeInfo(@TypeOf(lhs)) == .@"union") @tagName(lhs) else if (@typeInfo(@TypeOf(lhs)) == .pointer and @typeInfo(@TypeOf(lhs)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(lhs)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(lhs)).pointer.child) == .@"union")) @tagName(lhs.*) else lhs.name) == null) and ((if (@typeInfo(@TypeOf(rhs)) == .@"enum" or @typeInfo(@TypeOf(rhs)) == .@"union") @tagName(rhs) else if (@typeInfo(@TypeOf(rhs)) == .pointer and @typeInfo(@TypeOf(rhs)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(rhs)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(rhs)).pointer.child) == .@"union")) @tagName(rhs.*) else rhs.name) == null)));
             if (((!names_eql) or (lhs.classes.len != rhs.classes.len))) {
                 return false;
             }
@@ -1739,13 +1788,16 @@ pub fn hash(self: ViewTransitionPartSelector, hasher: *std.hash.Wyhash) void {
             }
             for (cp_iter_slice(self.classes)) |cls| {
                 _ = &cls;
-                _ = hasher.update((&@as([4]u8, @bitCast((if (comptime @typeInfo(@TypeOf(2)) == .@"enum") cp_cast_int(u32, @intFromEnum(2)) else cp_cast_int(u32, 2))))));
+                _ = hasher.update((&@as([4]u8, @bitCast((if (comptime @typeInfo(@TypeOf(2)) == .@"enum") cp_cast_int(u32, @intFromEnum(2)) else if (comptime @typeInfo(@TypeOf(2)) == .pointer and @typeInfo(@TypeOf(2)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(2)) else cp_cast_int(u32, 2))))));
                 _ = cls.hash(hasher);
             }
     }
 
-pub fn deepClone(self: ViewTransitionPartSelector, allocator: Allocator) @This() {
-            const cloned_classes: []const css.css_values.ident.IdentOrRef = (if ((self.classes.len > 0)) bun.handleOom(allocator.dupe(css.css_values.ident.IdentOrRef, self.classes)) else &.{});
+pub fn deepClone(self: *const ViewTransitionPartSelector, allocator: Allocator) @This() {
+            const cloned_classes: []const css.css_values.ident.IdentOrRef = (if ((self.classes.len > 0)) bun.handleOom((blk_u_2: {
+            break :blk_u_2 allocator.dupe(css.css_values.ident.IdentOrRef, self.classes);
+
+})) else &.{});
             var cloned_name: ?ViewTransitionPartName = null;
             _ = &cloned_name;
             if (self.name) |name| {
@@ -1770,7 +1822,10 @@ pub const SELECTOR_WHITESPACE: []const u8 = " \t\n\r\x0C";
 const TreeStructuralPseudoClassMap = bun.ComptimeEnumMap(TreeStructuralPseudoClass);
 const SelectorBuilder = selector_builder.SelectorBuilder;
 const logger = bun.logger;
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = (blk_u_3: {
+    break :blk_u_3 std.ArrayListUnmanaged;
+
+});
 const Allocator = std.mem.Allocator;
 
 pub fn ValidSelectorImpl(comptime T: type) void {
@@ -1901,6 +1956,8 @@ return .{ .err = e };
             var any_whitespace = false;
             _ = &any_whitespace;
             while (true) {
+                while (eatScopeSwitch(input)) {
+                }
                 const before_this_token = input.state();
                 const tok: *css.Token = (switch (input.nextIncludingWhitespace()) {
 .result => |vv| vv,
@@ -2001,6 +2058,9 @@ else => {
 
 pub fn parse_compound_selector(comptime Impl: type, parser: *SelectorParser, state: *SelectorParsingState, input: *css.Parser, builder: *SelectorBuilder(Impl)) Result(bool) {
         _ = input.skipWhitespace();
+        while (eatScopeSwitch(input)) {
+            _ = input.skipWhitespace();
+        }
         var empty: bool = true;
         _ = &empty;
         if ((parser.isNestingAllowed() and (if (input.tryParse(css.Parser.expectDelim, .{ 38 }).isOk()) true else false))) {
@@ -2008,6 +2068,9 @@ pub fn parse_compound_selector(comptime Impl: type, parser: *SelectorParser, sta
             _ = builder.pushSimpleSelector(.nesting);
             empty = false;
         }
+        const location = input.currentSourceLocation();
+        const next_b = input.nextByte();
+        const is_sass_suffix = ((!empty) and ((next_b == 45) or (next_b == 95)));
         const had_type_selector = (switch (parse_type_selector(Impl, parser, input, state.*, builder)) {
 .result => |v| v,
 .err => |e| {
@@ -2015,13 +2078,23 @@ return .{ .err = e };
 },
 });
         if (had_type_selector) {
+            const msg: []const u8 = "A type selector cannot follow \"&\": CSS nesting does not join names like Sass does";
+            if (is_sass_suffix) {
+                _ = parser.options.reject(msg, location);
+            } else {
+                if ((!empty)) {
+                    _ = parser.options.warnFmt(msg, .{}, location.line, location.column);
+                }
+            }
             empty = false;
         }
         parse_loop: while (true) {
+            while (eatScopeSwitch(input)) {
+            }
             var result: SimpleSelectorParseResult(Impl) = undefined;
             _ = &result;
             {
-                const ret = (switch (parse_one_simple_selector(Impl, parser, input, state)) {
+                const ret = (switch (parse_one_simple_selector(Impl, parser, input, state, builder)) {
 .result => |r| r,
 .err => |e| {
 return .{ .err = e };
@@ -2061,7 +2134,12 @@ state.after_slotted = true;
 },
 .pseudo_element => |p| {
 if ((!p.isUnknown())) {
-                state.after_pseudo_element = true;
+                if (p.isElementBacked()) {
+                    state.after_part = true;
+                    state.after_element_backed = true;
+                } else {
+                    state.after_pseudo_element = true;
+                }
                 _ = builder.pushCombinator(.pseudo_element);
             } else {
                 state.after_unknown_pseudo_element = true;
@@ -2075,6 +2153,9 @@ if ((!p.isUnknown())) {
             if (p.isViewTransition()) {
                 state.after_view_transition = true;
             }
+            if (((((((p == .selection) and p.selection.none) and (!p.selection.webkit)) and (!p.selection.moz)) and (!p.selection.ms)) and (!p.selection.o))) {
+                state.after_selection = true;
+            }
             _ = builder.pushSimpleSelector(.{ .pseudo_element = p });
 },
 }
@@ -2082,9 +2163,56 @@ if ((!p.isUnknown())) {
         return .{ .result = empty };
 }
 
+pub fn eatScopeSwitch(input: *css.Parser) bool {
+        if ((!input.flags.css_modules)) {
+            return false;
+        }
+        if (input.input.tokenizer.nextByte()) |b| {
+            _ = &b;
+            if (((b != 58) and (b != 47))) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        return eatGlobalOrLocal(input);
+}
+
+pub fn eatGlobalOrLocal(input: *css.Parser) bool {
+        const start = input.state();
+        if (input.nextIncludingWhitespace().asValue()) |tok1| {
+            _ = &tok1;
+            if ((tok1.* == .colon)) {
+                if (input.nextIncludingWhitespace().asValue()) |tok2| {
+                    _ = &tok2;
+                    if ((tok2.* == .ident)) {
+                        const name = tok2.ident;
+                        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "global")) {
+                            input.flags.global_scope = true;
+                            input.input.has_scope_switch = true;
+                            return true;
+                        } else {
+                            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "local")) {
+                                input.flags.global_scope = false;
+                                input.input.has_scope_switch = true;
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ = input.reset((&start));
+        return false;
+}
+
 pub fn parse_relative_selector(comptime Impl: type, parser: *SelectorParser, input: *css.Parser, state: *SelectorParsingState, nesting_requirement_: NestingRequirement) Result(GenericSelector(Impl)) {
         var nesting_requirement = nesting_requirement_;
         _ = &nesting_requirement;
+        _ = input.skipWhitespace();
+        while (eatScopeSwitch(input)) {
+            _ = input.skipWhitespace();
+        }
         const s = input.state();
         const combinator: ?Combinator = combinator: {
         const tok = (switch (input.next()) {
@@ -2117,7 +2245,7 @@ else => {
         _ = input.reset((&s));
         break :combinator null;
 };
-        const scope: GenericComponent(Impl) = (if ((nesting_requirement == .implicit)) .nesting else .scope);
+        const scope: GenericComponent(Impl) = (if (((nesting_requirement == .implicit) or (nesting_requirement == .scoped))) .nesting else .scope);
         if ((combinator != null)) {
             nesting_requirement = .none;
         }
@@ -2130,8 +2258,8 @@ return .{ .err = e };
         _ = &selector;
         if (combinator) |wombo_combo| {
             _ = &wombo_combo;
-            _ = ((selector.components.append(parser.allocator, .{ .combinator = wombo_combo })) catch unreachable);
-            _ = ((selector.components.append(parser.allocator, scope)) catch unreachable);
+            _ = (selector.components.append(parser.allocator, .{ .combinator = wombo_combo })) catch unreachable;
+            _ = (selector.components.append(parser.allocator, scope)) catch unreachable;
         }
         return .{ .result = selector };
 }
@@ -2379,10 +2507,10 @@ pub fn selectorDebugFormat(this_val: anytype, writer: *std.Io.Writer) !void {
         defer {
         css.Printer.in_debug_fmt = false;
         }
-        _ = (blk_catch_5: { break :blk_catch_5 ((css.selector.tocss_servo.toCss_Selector(this_val.this, (blk: {
-        break :blk (&_guard_printer.val);
+        if (css.selector.tocss_servo.toCss_Selector(this_val.this, (blk_u_4: {
+        break :blk_u_4 (&_guard_printer.val);
 
-}))) catch |e| { _ = &e; return try writer.print("<error writing selector: {s}>\n", .{ @errorName(e) }); }); });
+}))) |_| {} else |e| { _ = &e; return try writer.print("<error writing selector: {s}>\n", .{ @errorName(e) }); }
         return writer.writeAll(_guard_arraylist.val.written());
 }
 
@@ -2611,7 +2739,7 @@ else => null,
 });
     }
 
-pub fn deepClone(self: @This(), allocator: Allocator) @This() {
+pub fn deepClone(self: *const @This(), allocator: Allocator) @This() {
             const self_val = self;
             return css.implementDeepClone(@This(), (&self_val), allocator);
     }
@@ -2623,7 +2751,7 @@ pub fn eql(lhs: *const This, rhs: *const This) bool {
 pub fn format(self: @This(), writer: *std.Io.Writer) !void {
             switch (self) {
 .local_name => {
-return try writer.print("local_name={s}", .{ (if (@typeInfo(@TypeOf(self.local_name)) == .@"enum" or @typeInfo(@TypeOf(self.local_name)) == .@"union") @tagName(self.local_name) else self.local_name.name).v });
+return try writer.print("local_name={s}", .{ (if (@typeInfo(@TypeOf(self.local_name)) == .@"enum" or @typeInfo(@TypeOf(self.local_name)) == .@"union") @tagName(self.local_name) else if (@typeInfo(@TypeOf(self.local_name)) == .pointer and @typeInfo(@TypeOf(self.local_name)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.local_name)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.local_name)).pointer.child) == .@"union")) @tagName(self.local_name.*) else self.local_name.name).v });
 },
 .combinator => {
 return try writer.print("combinator='{f}'", .{ self.combinator });
@@ -2693,7 +2821,7 @@ pub fn hash(self: @This(), hasher: *std.hash.Wyhash) void {
             return css.implementHash(@This(), (&self_val), hasher);
     }
 
-pub fn deepClone(self: @This(), allocator: Allocator) @This() {
+pub fn deepClone(self: *const @This(), allocator: Allocator) @This() {
             const self_val = self;
             return css.implementDeepClone(@This(), (&self_val), allocator);
     }
@@ -2732,8 +2860,8 @@ pub fn parsingStateAllowsCombinators(this_val: SelectorParsingState) bool {
         return (!this_val.disallow_combinators);
 }
 
-pub fn parsingStateAllowsCustomFunctionalPseudoClasses(this_val: SelectorParsingState) bool {
-        return (!this_val.afterAnyPseudo());
+pub fn parsingStateAllowsCustomFunctionalPseudoClasses(this_val: SelectorParsingState, is_valid_after_part: bool) bool {
+        return (((!this_val.after_slotted) and (!this_val.after_pseudo_element)) and (is_valid_after_part or (!this_val.after_part)));
 }
 
 pub fn SimpleSelectorParseResult(comptime Impl: type) type {
@@ -2782,12 +2910,10 @@ pub fn parse_type_selector(comptime Impl: type, parser: *SelectorParser, input: 
         const result = (switch (parse_qualified_name(Impl, parser, input, false)) {
 .result => |v| v,
 .err => |e| {
-{
-            if (((e.kind == .basic) and (e.kind.basic == .end_of_input))) {
-                return .{ .result = false };
-            }
-            return .{ .err = e };
+if (((e.kind == .basic) and (e.kind.basic == .end_of_input))) {
+            return .{ .result = false };
         }
+        return .{ .err = e };
 },
 });
         if ((result == .none)) {
@@ -2833,7 +2959,10 @@ _ = bun.unreachablePanic("Should not be returned with in_attr_selector = false",
             _ = &name;
             const LN = LocalName(Impl);
             _ = sink.pushSimpleSelector(.{ .local_name = LN{ .lower_name = brk: {
-            var lowercase = ((parser.allocator.alloc(u8, name.len)) catch unreachable);
+            var lowercase = (((blk_u_5: {
+            break :blk_u_5 parser.allocator.alloc(u8, name.len);
+
+})) catch unreachable);
             _ = &lowercase;
             break :brk .{ .v = bun.strings.copyLowercase(name, lowercase[0..]) };
 }, .name = .{ .v = name } } });
@@ -2843,7 +2972,7 @@ _ = bun.unreachablePanic("Should not be returned with in_attr_selector = false",
         return .{ .result = true };
 }
 
-pub fn parse_one_simple_selector(comptime Impl: type, parser: *SelectorParser, input: *css.Parser, state: *SelectorParsingState) Result(?SimpleSelectorParseResult(Impl)) {
+pub fn parse_one_simple_selector(comptime Impl: type, parser: *SelectorParser, input: *css.Parser, state: *SelectorParsingState, builder: *const SelectorBuilder(Impl)) Result(?SimpleSelectorParseResult(Impl)) {
         const S = SimpleSelectorParseResult(Impl);
         const start = input.state();
         const token_location = input.currentSourceLocation();
@@ -2851,10 +2980,8 @@ pub fn parse_one_simple_selector(comptime Impl: type, parser: *SelectorParser, i
         const token = (switch (input.nextIncludingWhitespace()) {
 .result => |v| v.*,
 .err => {
-{
-            _ = input.reset((&start));
-            return .{ .result = null };
-        }
+_ = input.reset((&start));
+        return .{ .result = null };
 },
 });
         switch (token) {
@@ -2930,8 +3057,22 @@ const e = SelectorParseErrorKind{ .pseudo_element_expected_ident = t };
 }
         const is_pseudo_element = ((!is_single_colon) or is_css2_pseudo_element(name));
         if (is_pseudo_element) {
-            if ((!state.allowsPseudos())) {
-                return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
+            var is_marker_of_generated_content = false;
+            _ = &is_marker_of_generated_content;
+            if (((!is_functional) and bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "marker"))) {
+                if (builder.lastSimpleSelector()) |last| {
+                    _ = &last;
+                    if (((last.* == .pseudo_element) and ((last.pseudo_element == .before) or (last.pseudo_element == .after)))) {
+                        is_marker_of_generated_content = true;
+                    }
+                }
+            }
+            if (is_marker_of_generated_content) {
+                state.after_non_stateful_pseudo_element = true;
+            } else {
+                if ((!state.allowsPseudos())) {
+                    return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
+                }
             }
             const pseudo_element: Impl.SelectorImpl.PseudoElement = (if (is_functional) pseudo_element: {
             if ((parser.parsePart() and bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "part"))) {
@@ -2964,8 +3105,8 @@ return .{ .err = e };
             }
             break :pseudo_element (switch (input.parseNestedBlock(Impl.SelectorImpl.PseudoElement, (&ParseFunctionalPseudoElementClosure{ .parser = parser, .state = state, .name = name }), (struct {
 
-pub fn parseFn(closure: *const ParseFunctionalPseudoElementClosure, i: *css.Parser) Result(Impl.SelectorImpl.PseudoElement) {
-            return closure.parser.parseFunctionalPseudoElement(closure.name, i);
+pub fn parseFn(_p_closure: *const ParseFunctionalPseudoElementClosure, i: *css.Parser) Result(Impl.SelectorImpl.PseudoElement) {
+            return _p_closure.parser.parseFunctionalPseudoElement(_p_closure.name, i);
     }
 }).parseFn)) {
 .result => |v| v,
@@ -2981,6 +3122,9 @@ return .{ .err = e };
 .result => |v| v,
 });
 });
+            if (((state.after_element_backed and pseudo_element.isUnknown()) and (!bun.strings.startsWith(name, "-webkit-")))) {
+                return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
+            }
             if ((state.after_slotted and pseudo_element.validAfterSlotted())) {
                 return .{ .result = .{ .pseudo_element = pseudo_element } };
             }
@@ -3019,10 +3163,8 @@ return .{ .err = e };
 })).*) {
 .ident => |c| c,
 else => |t| {
-{
-            const e = SelectorParseErrorKind{ .class_needs_ident = t };
-            return .{ .err = location.newCustomError(e.intoDefaultParserError()) };
-        }
+const e = SelectorParseErrorKind{ .class_needs_ident = t };
+        return .{ .err = location.newCustomError(e.intoDefaultParserError()) };
 },
 });
         return .{ .result = .{ .simple_selector = .{ .class = parser.newLocalIdentifier(input, .CLASS, class_name, token_loc) } } };
@@ -3084,20 +3226,21 @@ if ((qname[1] == null)) {
         const tok = (switch (input.next()) {
 .result => |v| v,
 .err => {
-{
-            const local_name_lower = local_name_lower: {
-            const lower = ((parser.allocator.alloc(u8, local_name.len)) catch unreachable);
-            _ = bun.strings.copyLowercase(local_name, lower);
-            break :local_name_lower lower;
+const local_name_lower = local_name_lower: {
+        const lower = (((blk_u_6: {
+        break :blk_u_6 parser.allocator.alloc(u8, local_name.len);
+
+})) catch unreachable);
+        _ = bun.strings.copyLowercase(local_name, lower);
+        break :local_name_lower lower;
 };
-            if (namespace) |ns| {
-                _ = &ns;
-                const AttrWithNs = attrs.AttrSelectorWithOptionalNamespace(Impl);
-                const x = AttrWithNs{ .namespace = ns, .local_name = .{ .v = local_name }, .local_name_lower = .{ .v = local_name_lower }, .never_matches = false, .operation = .exists };
-                return .{ .result = .{ .attribute_other = bun.create(parser.allocator, attrs.AttrSelectorWithOptionalNamespace(Impl), x) } };
-            } else {
-                return .{ .result = .{ .attribute_in_no_namespace_exists = .{ .local_name = .{ .v = local_name }, .local_name_lower = .{ .v = local_name_lower } } } };
-            }
+        if (namespace) |ns| {
+            _ = &ns;
+            const AttrWithNs = attrs.AttrSelectorWithOptionalNamespace(Impl);
+            const x = AttrWithNs{ .namespace = ns, .local_name = .{ .v = local_name }, .local_name_lower = .{ .v = local_name_lower }, .never_matches = false, .operation = .exists };
+            return .{ .result = .{ .attribute_other = bun.create(parser.allocator, attrs.AttrSelectorWithOptionalNamespace(Impl), x) } };
+        } else {
+            return .{ .result = .{ .attribute_in_no_namespace_exists = .{ .local_name = .{ .v = local_name }, .local_name_lower = .{ .v = local_name_lower } } } };
         }
 },
 });
@@ -3131,12 +3274,10 @@ else => {
         const value_str: []const u8 = (switch (input.expectIdentOrString()) {
 .result => |v| v,
 .err => |e| {
-{
-            if (((e.kind == .basic) and (e.kind.basic == .unexpected_token))) {
-                return .{ .err = e.location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.{ .bad_value_in_attr = e.kind.basic.unexpected_token })) };
-            }
-            return .{ .err = .{ .kind = e.kind, .location = e.location } };
+if (((e.kind == .basic) and (e.kind.basic == .unexpected_token))) {
+            return .{ .err = e.location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.{ .bad_value_in_attr = e.kind.basic.unexpected_token })) };
         }
+        return .{ .err = .{ .kind = e.kind, .location = e.location } };
 },
 });
         const never_matches = (switch (operator) {
@@ -3171,7 +3312,10 @@ return .{ .err = e };
             if (first_uppercase) |first_up| {
                 _ = &first_up;
                 const str = local_name[first_up..];
-                const lower = ((parser.allocator.alloc(u8, str.len)) catch unreachable);
+                const lower = (((blk_u_7: {
+                break :blk_u_7 parser.allocator.alloc(u8, str.len);
+
+})) catch unreachable);
                 local_name_lower = .{ .v = bun.strings.copyLowercase(str, lower) };
                 local_name_is_ascii_lowercase = false;
             } else {
@@ -3179,8 +3323,9 @@ return .{ .err = e };
                 local_name_is_ascii_lowercase = true;
             }
         }
+        _ = &local_name_is_ascii_lowercase;
         const case_sensitivity: attrs.ParsedCaseSensitivity = attribute_flags.toCaseSensitivity(local_name_lower.v, (namespace != null));
-        if (((namespace != null) and (!local_name_is_ascii_lowercase))) {
+        if ((namespace != null)) {
             return .{ .result = .{ .attribute_other = brk: {
             const AttrWithNs = attrs.AttrSelectorWithOptionalNamespace(Impl);
             const x = AttrWithNs{ .namespace = (namespace.?), .local_name = .{ .v = local_name }, .local_name_lower = local_name_lower, .never_matches = never_matches, .operation = .{ .with_value = .{ .operator = operator, .case_sensitivity = case_sensitivity, .expected_value = value } } };
@@ -3204,7 +3349,10 @@ pub fn parse_inner_compound_selector(comptime Impl: type, parser: *SelectorParse
         break :brk child_state;
 };
         _ = &child_state;
-        const result = (switch (parse_selector(Impl, parser, input, (&child_state), NestingRequirement.none)) {
+        const saved_flags = input.flags;
+        const parsed = parse_selector(Impl, parser, input, (&child_state), NestingRequirement.none);
+        input.flags = saved_flags;
+        const result = (switch (parsed) {
 .err => |e| {
 return .{ .err = e };
 },
@@ -3223,22 +3371,22 @@ pub fn parse_functional_pseudo_class(comptime Impl: type, parser: *SelectorParse
             _ = &functional_pseudo_class;
             switch (functional_pseudo_class) {
 .@"nth-child" => {
-return parse_nth_pseudo_class(Impl, parser, input, state.*, .child);
+return parse_nth_pseudo_class(Impl, parser, input, state, .child);
 },
 .@"nth-of-type" => {
-return parse_nth_pseudo_class(Impl, parser, input, state.*, .of_type);
+return parse_nth_pseudo_class(Impl, parser, input, state, .of_type);
 },
 .@"nth-last-child" => {
-return parse_nth_pseudo_class(Impl, parser, input, state.*, .last_child);
+return parse_nth_pseudo_class(Impl, parser, input, state, .last_child);
 },
 .@"nth-last-of-type" => {
-return parse_nth_pseudo_class(Impl, parser, input, state.*, .last_of_type);
+return parse_nth_pseudo_class(Impl, parser, input, state, .last_of_type);
 },
 .@"nth-col" => {
-return parse_nth_pseudo_class(Impl, parser, input, state.*, .col);
+return parse_nth_pseudo_class(Impl, parser, input, state, .col);
 },
 .@"nth-last-col" => {
-return parse_nth_pseudo_class(Impl, parser, input, state.*, .last_col);
+return parse_nth_pseudo_class(Impl, parser, input, state, .last_col);
 },
 .is => {
 if (parser.parseIsAndWhere()) {
@@ -3274,7 +3422,8 @@ return parse_negation(Impl, parser, input, state);
             _ = &prefix;
             return parse_is_or_where(Impl, parser, input, state, GenericComponent(Impl).convertHelper_any, .{ prefix });
         }
-        if ((!state.allowsCustomFunctionalPseudoClasses())) {
+        const is_valid_after_part = ((bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "dir") or bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "lang")) or bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "state"));
+        if ((!state.allowsCustomFunctionalPseudoClasses(is_valid_after_part))) {
             return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
         }
         const result = (switch (parser.parseNonTsFunctionalPseudoClass(name, input)) {
@@ -3346,19 +3495,25 @@ return .{ .err = e };
             }
         } else {
             if (state.after_pseudo_element) {
-                if ((!pseudo_class.isUserActionState())) {
+                if (((!pseudo_class.isUserActionState()) and (!(state.after_selection and (pseudo_class == .window_inactive))))) {
                     return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_after_pseudo_element)) };
                 }
             } else {
-                if ((!pseudo_class.isValidBeforeWebkitScrollbar())) {
-                    return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_before_webkit_scrollbar)) };
+                const disallowed = (switch (pseudo_class) {
+.webkit_scrollbar => (state.after_part or state.after_unknown_pseudo_element),
+.window_inactive => state.after_unknown_pseudo_element,
+.custom => state.after_element_backed,
+else => false,
+});
+                if (disallowed) {
+                    return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_after_pseudo_element)) };
                 }
             }
         }
         return .{ .result = .{ .non_ts_pseudo_class = pseudo_class } };
 }
 
-pub fn parse_nth_pseudo_class(comptime Impl: type, parser: *SelectorParser, input: *css.Parser, state: SelectorParsingState, ty: NthType) Result(GenericComponent(Impl)) {
+pub fn parse_nth_pseudo_class(comptime Impl: type, parser: *SelectorParser, input: *css.Parser, state: *SelectorParsingState, ty: NthType) Result(GenericComponent(Impl)) {
         if ((!state.allowsTreeStructuralPseudoClasses())) {
             return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
         }
@@ -3383,7 +3538,7 @@ a = v[0];
             return .{ .result = .{ .nth = nth_data } };
         }
         var child_state = child_state: {
-        var s = ((&state)).*;
+        var s = state.*;
         _ = &s;
         s.skip_default_namespace = true;
         s.disallow_pseudos = true;
@@ -3396,6 +3551,9 @@ return .{ .err = e };
 },
 .result => |v| v,
 });
+        if (child_state.after_nesting) {
+            state.after_nesting = true;
+        }
         const NthOf = NthOfSelectorData(Impl);
         return .{ .result = .{ .nth_of = NthOf{ .data = nth_data, .selectors = selectors.v.toOwnedSlice(input.allocator()) } } };
 }
@@ -3496,10 +3654,8 @@ pub fn parse_qualified_name(comptime Impl: type, parser: *SelectorParser, input:
         const tok = (switch (input.nextIncludingWhitespace()) {
 .result => |v| v,
 .err => |e| {
-{
-            _ = input.reset((&start));
-            return .{ .err = e };
-        }
+_ = input.reset((&start));
+        return .{ .err = e };
 },
 });
         switch (tok.*) {
@@ -3635,14 +3791,12 @@ pub fn attributeFlagsToCaseSensitivity(this_val: AttributeFlags, local_name: []c
 .case_sensitive => .explicit_case_sensitive,
 .ascii_case_insensitive => .ascii_case_insensitive,
 .case_sensitivity_depends_on_name => {
-{
-            const AsciiCaseInsensitiveHtmlAttributes = _AsciiCaseInsensitiveHtmlAttributes;
-            const Map = (comptime bun.ComptimeEnumMap(AsciiCaseInsensitiveHtmlAttributes));
-            if (((!have_namespace) and Map.has(local_name))) {
-                return .ascii_case_insensitive_if_in_html_element_in_html_document;
-            }
-            return .case_sensitive;
+const AsciiCaseInsensitiveHtmlAttributes = _AsciiCaseInsensitiveHtmlAttributes;
+        const Map = (comptime bun.ComptimeEnumMap(AsciiCaseInsensitiveHtmlAttributes));
+        if (((!have_namespace) and Map.has(local_name))) {
+            return .ascii_case_insensitive_if_in_html_element_in_html_document;
         }
+        return .case_sensitive;
 },
 });
 }

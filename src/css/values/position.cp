@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/position.rs | Eco: standalone
 import css from "../css_parser.zig";
 const Result = css.Result;
 const Printer = css.Printer;
@@ -142,15 +143,15 @@ pub struct Position {
     }
 
     fn toCss(dest: *css.Printer): css.PrintErr!void {
-        if (_.x == .side && _.y == .length && _.x.side.side != .left) {
+        if (_.x == .side && _.x.side.offset != null && _.y == .length && _.x.side.side != .left) {
             _.x.toCss(dest)?;
             dest.writeStr(" top ")?;
             _.y.length.toCss(dest)?;
-        } else if (_.x == .side && _.x.side.side != .left && _.y.isCenter()) {
+        } else if (_.x == .side && _.x.side.offset != null && _.x.side.side != .left && _.y.isCenter()) {
             // If there is a side keyword with an offset, "center" must be a keyword not a percentage.
             _.x.toCss(dest)?;
             dest.writeStr(" center")?;
-        } else if (_.x == .length && _.y == .side && _.y.side.side != .top) {
+        } else if (_.x == .length && _.y == .side && _.y.side.offset != null && _.y.side.side != .top) {
             dest.writeStr("left ")?;
             _.x.length.toCss(dest)?;
             dest.writeStr(" ")?;
@@ -161,10 +162,17 @@ pub struct Position {
         } else if (_.x == .length && _.y.isCenter()) {
             // `center` is assumed if omitted.
             _.x.length.toCss(dest)?;
+        } else if (_.x == .side && _.x.side.side == .left && _.x.side.offset != null && _.y.isCenter()) {
+            // `left 10px center` => `10px`
+            _.x.side.offset.?.toCss(dest)?;
         } else if (_.x == .side && _.x.side.offset == null && _.y.isCenter()) {
             const p: LengthPercentage = _.x.side.side.intoLengthPercentage();
             p.toCss(dest)?;
         } else if (_.y == .side && _.y.side.offset == null && _.x.isCenter()) {
+            _.y.toCss(dest)?;
+        } else if (_.x == .center && _.y == .side && _.y.side.side == .bottom && _.y.side.offset != null) {
+            // `center bottom 10px` must keep the keyword: `50% bottom 10px` is not valid.
+            dest.writeStr("center ")?;
             _.y.toCss(dest)?;
         } else if (_.x == .side && _.x.side.offset == null && _.y == .side && _.y.side.offset == null) {
             const x: LengthPercentage = _.x.side.side.intoLengthPercentage();
@@ -191,9 +199,11 @@ pub struct Position {
                             }
                         }
                     },
-                    .length => |len| {
+                    .length => |*len| {
                         if (len.isZero()) {
                             break :x_len &zero;
+                        } else {
+                            break :x_len len;
                         }
                     },
                     .center => break :x_len &fifty,
@@ -217,9 +227,11 @@ pub struct Position {
                             }
                         }
                     },
-                    .length => |len| {
+                    .length => |*len| {
                         if (len.isZero()) {
                             break :y_len &zero;
+                        } else {
+                            break :y_len len;
                         }
                     },
                     .center => break :y_len &fifty,
@@ -264,7 +276,8 @@ pub struct Position {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 }
 

@@ -2340,3 +2340,13 @@
 | `src/css/values/css_string.cp` | `src/css/values/css_string.rs` | 1.5.0-B102 | 修改 | 1.308x | standalone (零JSC) |
 | `src/css/values/easing.cp` | `src/css/values/easing.rs` | 1.5.0-B102 | 修改 | 1.104x | standalone (零JSC) |
 | `src/css/values/ident.cp` | `src/css/values/ident.rs` | 1.5.0-B102 | 修改 | 1.161x | standalone (零JSC) |
+| `src/css/values/image.cp` | `src/css/values/image.rs` | 1.5.0-B103 | 修改 | 0.922x | standalone (零JSC) |
+| `src/css/values/length.cp` | `src/css/values/length.rs` | 1.5.0-B103 | 修改 | 1.174x | standalone (零JSC) |
+| `src/css/values/number.cp` | `src/css/values/number.rs` | 1.5.0-B103 | 修改 | 1.000x | standalone (零JSC) |
+| `src/css/values/percentage.cp` | `src/css/values/percentage.rs` | 1.5.0-B103 | 修改 | 1.385x | standalone (零JSC) |
+| `src/css/values/position.cp` | `src/css/values/position.rs` | 1.5.0-B103 | 修改 | 1.009x | standalone (零JSC) |
+| `src/css/values/rect.cp` | `src/css/values/rect.rs` | 1.5.0-B103 | 修改 | 0.847x | standalone (零JSC) |
+| `src/css/values/size.cp` | `src/css/values/size.rs` | 1.5.0-B103 | 修改 | 1.025x | standalone (零JSC) |
+| `src/css/values/syntax.cp` | `src/css/values/syntax.rs` | 1.5.0-B103 | 修改 | 1.047x | standalone (零JSC) |
+| `src/css/values/url.cp` | `src/css/values/url.rs` | 1.5.0-B103 | 修改 | 1.837x | standalone (零JSC) |
+| `src/css/selectors/parser.cp` | `src/css/selectors/parser.rs` | 1.5.0-B103 | 修改 | 0.960x | standalone (零JSC) |

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/selectors/parser.rs | Eco: standalone
 import css from "../css_parser.zig";
 import selector_builder from "./builder.zig";
 const CSSStringFns = css.CSSStringFns;
@@ -500,6 +501,7 @@ fn parse_selector(
         let combinator: Combinator = undefined;
         let any_whitespace = false;
         while (true) {
+            while (eatScopeSwitch(input)) {}
             const before_this_token = input.state();
             const tok: *css.Token = switch (input.nextIncludingWhitespace()) {
                 .result => |vv| vv,
@@ -608,6 +610,10 @@ fn parse_compound_selector(
 ): Result(bool) {
     input.skipWhitespace();
 
+    while (eatScopeSwitch(input)) {
+        input.skipWhitespace();
+    }
+
     let empty: bool = true;
     if (parser.isNestingAllowed() && if (input.tryParse(css.Parser.expectDelim, .{'&'}).isOk()) true else false) {
         state.after_nesting = true;
@@ -615,18 +621,29 @@ fn parse_compound_selector(
         empty = false;
     }
 
+    const location = input.currentSourceLocation();
+    const next_b = input.nextByte();
+    // `&div` matches something once it is flattened. No element is named `-b` or `__b`.
+    const is_sass_suffix = !empty && (next_b == '-' || next_b == '_');
     const had_type_selector = switch (parse_type_selector(Impl, parser, input, state.*, builder)) {
         .result => |v| v,
         .err => |e| return .{ .err = e },
     };
     if (had_type_selector) {
+        const msg = "A type selector cannot follow \"&\": CSS nesting does not join names like Sass does";
+        if (is_sass_suffix) {
+            parser.options.reject(msg, location);
+        } else if (!empty) {
+            parser.options.warnFmt(msg, .{}, location.line, location.column);
+        }
         empty = false;
     }
 
     parse_loop: while (true) {
+        while (eatScopeSwitch(input)) {}
         let result: SimpleSelectorParseResult(Impl) = undefined;
         {
-            const ret = switch (parse_one_simple_selector(Impl, parser, input, state)) {
+            const ret = switch (parse_one_simple_selector(Impl, parser, input, state, builder)) {
                 .result => |r| r,
                 .err => |e| return .{ .err = e },
             };
@@ -693,7 +710,12 @@ fn parse_compound_selector(
             },
             .pseudo_element => |p| {
                 if (!p.isUnknown()) {
-                    state.after_pseudo_element = true;
+                    if (p.isElementBacked()) {
+                        state.after_part = true;
+                        state.after_element_backed = true;
+                    } else {
+                        state.after_pseudo_element = true;
+                    }
                     builder.pushCombinator(.pseudo_element);
                 } else {
                     state.after_unknown_pseudo_element = true;
@@ -711,12 +733,51 @@ fn parse_compound_selector(
                     state.after_view_transition = true;
                 }
 
+                if (p == .selection && p.selection.none && !p.selection.webkit && !p.selection.moz && !p.selection.ms && !p.selection.o) {
+                    state.after_selection = true;
+                }
+
                 builder.pushSimpleSelector(.{ .pseudo_element = p });
             },
         }
     }
 
     return .{ .result = empty };
+}
+
+/// In a CSS module, consumes a bare `:global` or `:local` and switches to that scope.
+pub fn eatScopeSwitch(input: *css.Parser): bool {
+    if (!input.flags.css_modules) return false;
+    if (b := input.input.tokenizer.nextByte()) {
+        if (b != ':' && b != '/') return false;
+    } else {
+        return false;
+    }
+    return eatGlobalOrLocal(input);
+}
+
+fn eatGlobalOrLocal(input: *css.Parser): bool {
+    const start = input.state();
+    if (tok1 := input.nextIncludingWhitespace().asValue()) {
+        if (tok1.* == .colon) {
+            if (tok2 := input.nextIncludingWhitespace().asValue()) {
+                if (tok2.* == .ident) {
+                    const name = tok2.ident;
+                    if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "global")) {
+                        input.flags.global_scope = true;
+                        input.input.has_scope_switch = true;
+                        return true;
+                    } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "local")) {
+                        input.flags.global_scope = false;
+                        input.input.has_scope_switch = true;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    input.reset(&start);
+    return false;
 }
 
 fn parse_relative_selector(
@@ -728,6 +789,10 @@ fn parse_relative_selector(
 ): Result(GenericSelector(Impl)) {
     // https://www.w3.org/TR/selectors-4/#parse-relative-selector
     let nesting_requirement = nesting_requirement_;
+    input.skipWhitespace();
+    while (eatScopeSwitch(input)) {
+        input.skipWhitespace();
+    }
     const s = input.state();
 
     const combinator: (Combinator)? = combinator: {
@@ -750,7 +815,7 @@ fn parse_relative_selector(
         break :combinator null;
     };
 
-    const scope: GenericComponent(Impl) = if (nesting_requirement == .implicit) .nesting else .scope;
+    const scope: GenericComponent(Impl) = if (nesting_requirement == .implicit || nesting_requirement == .scoped) .nesting else .scope;
 
     if (combinator != null) {
         nesting_requirement = .none;
@@ -1014,6 +1079,8 @@ pub union(enum) PseudoClass {
     /// A [webkit scrollbar](https://webkit.org/blog/363/styling-scrollbars/) pseudo class.
     // https://webkit.org/blog/363/styling-scrollbars/
     webkit_scrollbar: WebKitScrollbarPseudoClass,
+    /// The non-standard `:window-inactive` pseudo class of WebKit and Blink.
+    window_inactive: void,
     /// An unknown pseudo class.
     custom: PseudoClassCustom,
     /// An unknown functional pseudo class.
@@ -1087,7 +1154,7 @@ pub union(enum) PseudoClass {
 
     pub fn isValidAfterWebkitScrollbar(): bool {
         return switch (_) {
-            .webkit_scrollbar, .enabled, .disabled, .hover, .active => true,
+            .webkit_scrollbar, .window_inactive, .enabled, .disabled, .hover, .active => true,
             else => false,
         };
     }
@@ -1149,7 +1216,7 @@ pub struct SelectorParser {
     pub const Impl = selector_impl.Selectors;
 
     pub static fn newLocalIdentifier(_: *SelectorParser, input: *css.Parser, tag: css.CssRef.Tag, raw: []const u8, loc: usize): Impl.SelectorImpl.LocalIdentifier {
-        if (input.flags.css_modules) {
+        if (input.flags.localScope()) {
             return Impl.SelectorImpl.LocalIdentifier.fromRef(input.addSymbolForName(raw, tag, bun.logger.Loc{
                 .start = @intCast(loc),
             }), if (comptime bun.Environment.isDebug) .{ raw, input.allocator() } else {});
@@ -1207,7 +1274,7 @@ pub struct SelectorParser {
                 })));
             }
 
-            let args: std.ArrayListUnmanaged(css.css_properties.custom.TokenOrValue) = .{};
+            let args: ArrayList(css.css_properties.custom.TokenOrValue) = .{};
             if (e := css.TokenList.parseRaw(input, &args, _.options, 0).asErr()) return .{ .err = e };
 
             return .{ .result = .{ .custom_function = .{
@@ -1329,7 +1396,8 @@ pub struct SelectorParser {
                 .{ "single-button", PseudoClass{ .webkit_scrollbar = .single_button } },
                 .{ "no-button", PseudoClass{ .webkit_scrollbar = .no_button } },
                 .{ "corner-present", PseudoClass{ .webkit_scrollbar = .corner_present } },
-                .{ "window-inactive", PseudoClass{ .webkit_scrollbar = .window_inactive } },
+                // Not a scrollbar state: WebKit and Blink also take it after `::selection` and `::part()`.
+                .{ "window-inactive", PseudoClass.window_inactive },
             });
 
             if (pseudo := Map.getAnyCase(name)) {
@@ -1337,8 +1405,6 @@ pub struct SelectorParser {
             } else {
                 if (bun.strings.startsWithChar(name, '_')) {
                     _.options.warn(loc.newCustomError(SelectorParseErrorKind{ .unsupported_pseudo_class_or_element = name }));
-                } else if (_.options.css_modules != null && bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "local") || bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "global")) {
-                    return .{ .err = loc.newCustomError(SelectorParseErrorKind{ .ambiguous_css_module_class = name }) };
                 }
                 return .{ .result = PseudoClass{ .custom = .{ .name = name } } };
             }
@@ -1382,7 +1448,12 @@ pub struct SelectorParser {
                 break :pseudo_class PseudoClass{
                     .local = .{
                         .selector = brk: {
-                            const selector = switch (Selector.parse(_, parser)) {
+                            const saved_flags = parser.flags;
+                            parser.flags.global_scope = false;
+                            parser.flags.global_block = false;
+                            const parsed = Selector.parse(_, parser);
+                            parser.flags = saved_flags;
+                            const selector = switch (parsed) {
                                 .err => |e| return .{ .err = e },
                                 .result => |v| v,
                             };
@@ -1395,7 +1466,12 @@ pub struct SelectorParser {
                 break :pseudo_class PseudoClass{
                     .global = .{
                         .selector = brk: {
-                            const selector = switch (Selector.parse(_, parser)) {
+                            const saved_flags = parser.flags;
+                            parser.flags.global_scope = true;
+                            parser.flags.global_block = true;
+                            const parsed = Selector.parse(_, parser);
+                            parser.flags = saved_flags;
+                            const selector = switch (parsed) {
                                 .err => |e| return .{ .err = e },
                                 .result => |v| v,
                             };
@@ -1526,7 +1602,10 @@ struct ParseSelectorWithStateClosure<Impl> {
 
     static fn parsefn(c: *ParseSelectorWithStateClosure<Impl>, input2: *css.Parser): Result(GenericSelector(Impl)) {
         let selector_state = c.original_state;
+        // A bare `:global` ends with its selector.
+        const saved_flags = input2.flags;
         const result = parse_selector(Impl, c.parser, input2, &selector_state, c.nesting_requirement);
+        input2.flags = saved_flags;
         if (selector_state.after_nesting) {
             c.outer_state.after_nesting = true;
         }
@@ -1542,7 +1621,10 @@ struct ParseRelativeSelectorWithStateClosure<Impl> {
 
     static fn parsefn(c: *ParseRelativeSelectorWithStateClosure<Impl>, input2: *css.Parser): Result(GenericSelector(Impl)) {
         let selector_state = c.original_state;
+        // A bare `:global` ends with its selector.
+        const saved_flags = input2.flags;
         const result = parse_relative_selector(Impl, c.parser, input2, &selector_state, c.nesting_requirement);
+        input2.flags = saved_flags;
         if (selector_state.after_nesting) {
             c.outer_state.after_nesting = true;
         }
@@ -2226,7 +2308,8 @@ pub struct NthSelectorData {
     }
 
     pub fn isFunction(): bool {
-        return _.a != 0 || _.b != 1;
+        // There is no `:first-col`.
+        return _.ty == .col || _.ty == .last_col || _.a != 0 || _.b != 1;
     }
 
     static fn numberSign(num: i32): []const u8 {
@@ -2324,8 +2407,8 @@ fn parsingStateAllowsCombinators(this_val: SelectorParsingState): bool {
     return !this_val.disallow_combinators;
 }
 
-fn parsingStateAllowsCustomFunctionalPseudoClasses(this_val: SelectorParsingState): bool {
-    return !this_val.afterAnyPseudo();
+fn parsingStateAllowsCustomFunctionalPseudoClasses(this_val: SelectorParsingState, is_valid_after_part: bool): bool {
+    return !this_val.after_slotted && !this_val.after_pseudo_element && (is_valid_after_part || !this_val.after_part);
 }
 
 @packed(u16) pub struct SelectorParsingState {
@@ -2371,7 +2454,10 @@ fn parsingStateAllowsCustomFunctionalPseudoClasses(this_val: SelectorParsingStat
     after_webkit_scrollbar: bool = false,
     after_view_transition: bool = false,
     after_unknown_pseudo_element: bool = false,
-    __unused: u5 = 0,
+    after_selection: bool = false,
+    /// Set with `after_part`, which alone lets unknown pseudo-classes and pseudo-elements through.
+    after_element_backed: bool = false,
+    __unused: u3 = 0,
 
     pub const afterAnyPseudo = parsingStateAfterAnyPseudo;
     pub const allowsPseudos = parsingStateAllowsPseudos;
@@ -2394,8 +2480,9 @@ pub struct SpecificityAndFlags {
         return css.implementEql(@This(), this_val, other);
     }
 
+    /// Also true for `::part()` and `::slotted()`.
     pub fn hasPseudoElement(): bool {
-        return _.flags.has_pseudo;
+        return _.flags.has_pseudo || _.flags.has_slotted || _.flags.has_part;
     }
 
     pub fn hash(hasher: *std.hash.Wyhash) {
@@ -2432,6 +2519,8 @@ pub enum NestingRequirement {
     prefixed,
     contained,
     implicit,
+    /// Directly in `@scope`: a leading combinator follows `&`, and nothing else is added.
+    scoped,
 }
 
 pub enum Combinator {
@@ -2743,6 +2832,11 @@ pub union(enum) PseudoElement {
         };
     }
 
+    /// Whether pseudo-classes and pseudo-elements can follow, as after `::part()`.
+    pub fn isElementBacked(): bool {
+        return _ == .details_content || _ == .picker_function;
+    }
+
     pub fn toCss(dest: *Printer): PrintErr!void {
         let s = std.Io.Writer.Allocating.init(dest.allocator);
         defer s.deinit();
@@ -2874,7 +2968,7 @@ pub fn parse_type_selector(
         sink.pushSimpleSelector(.{
             .local_name = LN{
                 .lower_name = brk: {
-                    let lowercase = parser.allocator.alloc(u8, name.len) catch unreachable; // PERF: check if it's already lowercase
+                    let lowercase = unsafe { parser.allocator.alloc(u8, name.len) } catch unreachable; // PERF: check if it's already lowercase
                     break :brk .{ .v = bun.strings.copyLowercase(name, lowercase[0..]) };
                 },
                 .name = .{ .v = name },
@@ -2897,6 +2991,7 @@ pub fn parse_one_simple_selector(
     parser: *SelectorParser,
     input: *css.Parser,
     state: *SelectorParsingState,
+    builder: *const SelectorBuilder(Impl),
 ): Result(SimpleSelectorParseResult(Impl)?) {
     const S = SimpleSelectorParseResult(Impl);
 
@@ -2977,7 +3072,18 @@ pub fn parse_one_simple_selector(
             }
             const is_pseudo_element = !is_single_colon || is_css2_pseudo_element(name);
             if (is_pseudo_element) {
-                if (!state.allowsPseudos()) {
+                // css-pseudo-4 allows `::before::marker` and `::after::marker`.
+                let is_marker_of_generated_content = false;
+                if (!is_functional && bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "marker")) {
+                    if (last := builder.lastSimpleSelector()) {
+                        if (last.* == .pseudo_element && (last.pseudo_element == .before || last.pseudo_element == .after)) {
+                            is_marker_of_generated_content = true;
+                        }
+                    }
+                }
+                if (is_marker_of_generated_content) {
+                    state.after_non_stateful_pseudo_element = true;
+                } else if (!state.allowsPseudos()) {
                     return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
                 }
                 const pseudo_element: Impl.SelectorImpl.PseudoElement = if (is_functional) pseudo_element: {
@@ -3024,6 +3130,10 @@ pub fn parse_one_simple_selector(
                         .result => |v| v,
                     };
                 };
+
+                if (state.after_element_backed && pseudo_element.isUnknown() && !bun.strings.startsWith(name, "-webkit-")) {
+                    return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
+                }
 
                 if (state.after_slotted && pseudo_element.validAfterSlotted()) {
                     return .{ .result = .{ .pseudo_element = pseudo_element } };
@@ -3125,7 +3235,7 @@ pub fn parse_attribute_selector(comptime Impl: type, parser: *SelectorParser, in
             .err => {
                 // [foo]
                 const local_name_lower = local_name_lower: {
-                    const lower = parser.allocator.alloc(u8, local_name.len) catch unreachable;
+                    const lower = unsafe { parser.allocator.alloc(u8, local_name.len) } catch unreachable;
                     * = bun.strings.copyLowercase(local_name, lower);
                     break :local_name_lower lower;
                 };
@@ -3213,7 +3323,7 @@ pub fn parse_attribute_selector(comptime Impl: type, parser: *SelectorParser, in
         }
         if (first_up := first_uppercase) {
             const str = local_name[first_up..];
-            const lower = parser.allocator.alloc(u8, str.len) catch unreachable;
+            const lower = unsafe { parser.allocator.alloc(u8, str.len) } catch unreachable;
             local_name_lower = .{ .v = bun.strings.copyLowercase(str, lower) };
             local_name_is_ascii_lowercase = false;
         } else {
@@ -3221,8 +3331,9 @@ pub fn parse_attribute_selector(comptime Impl: type, parser: *SelectorParser, in
             local_name_is_ascii_lowercase = true;
         }
     }
+    * = local_name_is_ascii_lowercase;
     const case_sensitivity: attrs.ParsedCaseSensitivity = attribute_flags.toCaseSensitivity(local_name_lower.v, namespace != null);
-    if (namespace != null && !local_name_is_ascii_lowercase) {
+    if (namespace != null) {
         return .{ .result = .{
             .attribute_other = brk: {
                 const AttrWithNs = attrs.AttrSelectorWithOptionalNamespace(Impl);
@@ -3280,7 +3391,11 @@ pub fn parse_inner_compound_selector(
         child_state.disallow_combinators = true;
         break :brk child_state;
     };
-    const result = switch (parse_selector(Impl, parser, input, &child_state, NestingRequirement.none)) {
+    // A bare `:global` ends with its selector.
+    const saved_flags = input.flags;
+    const parsed = parse_selector(Impl, parser, input, &child_state, NestingRequirement.none);
+    input.flags = saved_flags;
+    const result = switch (parsed) {
         .err => |e| return .{ .err = e },
         .result => |v| v,
     };
@@ -3302,12 +3417,12 @@ pub fn parse_functional_pseudo_class(
 
     if (functional_pseudo_class := Map.getASCIIICaseInsensitive(name)) {
         switch (functional_pseudo_class) {
-            .@"nth-child" => return parse_nth_pseudo_class(Impl, parser, input, state.*, .child),
-            .@"nth-of-type" => return parse_nth_pseudo_class(Impl, parser, input, state.*, .of_type),
-            .@"nth-last-child" => return parse_nth_pseudo_class(Impl, parser, input, state.*, .last_child),
-            .@"nth-last-of-type" => return parse_nth_pseudo_class(Impl, parser, input, state.*, .last_of_type),
-            .@"nth-col" => return parse_nth_pseudo_class(Impl, parser, input, state.*, .col),
-            .@"nth-last-col" => return parse_nth_pseudo_class(Impl, parser, input, state.*, .last_col),
+            .@"nth-child" => return parse_nth_pseudo_class(Impl, parser, input, state, .child),
+            .@"nth-of-type" => return parse_nth_pseudo_class(Impl, parser, input, state, .of_type),
+            .@"nth-last-child" => return parse_nth_pseudo_class(Impl, parser, input, state, .last_child),
+            .@"nth-last-of-type" => return parse_nth_pseudo_class(Impl, parser, input, state, .last_of_type),
+            .@"nth-col" => return parse_nth_pseudo_class(Impl, parser, input, state, .col),
+            .@"nth-last-col" => return parse_nth_pseudo_class(Impl, parser, input, state, .last_col),
             .is => {
                 if (parser.parseIsAndWhere()) return parse_is_or_where(Impl, parser, input, state, GenericComponent(Impl).convertHelper_is, .{});
             },
@@ -3335,7 +3450,11 @@ pub fn parse_functional_pseudo_class(
         return parse_is_or_where(Impl, parser, input, state, GenericComponent(Impl).convertHelper_any, .{prefix});
     }
 
-    if (!state.allowsCustomFunctionalPseudoClasses()) {
+    // Of these, `::part()` takes `:dir()`, `:lang()` and `:state()`.
+    const is_valid_after_part = bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "dir") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "lang") ||
+        bun.strings.eqlCaseInsensitiveASCIIICheckLength(name, "state");
+    if (!state.allowsCustomFunctionalPseudoClasses(is_valid_after_part)) {
         return .{ .err = input.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_state)) };
     }
 
@@ -3395,11 +3514,20 @@ pub fn parse_simple_pseudo_class(
             return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_after_webkit_scrollbar)) };
         }
     } else if (state.after_pseudo_element) {
-        if (!pseudo_class.isUserActionState()) {
+        // WebKit and Blink take `:window-inactive` after `::selection`.
+        if (!pseudo_class.isUserActionState() && !(state.after_selection && pseudo_class == .window_inactive)) {
             return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_after_pseudo_element)) };
         }
-    } else if (!pseudo_class.isValidBeforeWebkitScrollbar()) {
-        return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_before_webkit_scrollbar)) };
+    } else {
+        const disallowed = switch (pseudo_class) {
+            .webkit_scrollbar => state.after_part || state.after_unknown_pseudo_element,
+            .window_inactive => state.after_unknown_pseudo_element,
+            .custom => state.after_element_backed,
+            else => false,
+        };
+        if (disallowed) {
+            return .{ .err = location.newCustomError(SelectorParseErrorKind.intoDefaultParserError(.invalid_pseudo_class_after_pseudo_element)) };
+        }
     }
 
     return .{ .result = .{ .non_ts_pseudo_class = pseudo_class } };
@@ -3409,7 +3537,7 @@ pub fn parse_nth_pseudo_class(
     comptime Impl: type,
     parser: *SelectorParser,
     input: *css.Parser,
-    state: SelectorParsingState,
+    state: *SelectorParsingState,
     ty: NthType,
 ): Result(GenericComponent(Impl)) {
     if (!state.allowsTreeStructuralPseudoClasses()) {
@@ -3444,7 +3572,7 @@ pub fn parse_nth_pseudo_class(
     // Whitespace between "of" && the selector list is optional
     // https://github.com/w3c/csswg-drafts/issues/8285
     let child_state = child_state: {
-        let s = (&state).*;
+        let s = state.*;
         s.skip_default_namespace = true;
         s.disallow_pseudos = true;
         break :child_state s;
@@ -3460,6 +3588,9 @@ pub fn parse_nth_pseudo_class(
         .err => |e| return .{ .err = e },
         .result => |v| v,
     };
+    if (child_state.after_nesting) {
+        state.after_nesting = true;
+    }
 
     const NthOf = NthOfSelectorData(Impl);
     return .{ .result = .{
@@ -3773,11 +3904,14 @@ pub union(enum) ViewTransitionPartName {
     all: void,
     /// <custom-ident>
     name: css.css_values.ident.CustomIdent,
+    /// A name that a CSS module does not scope.
+    global_name: css.css_values.ident.CustomIdent,
 
     pub fn toCss(dest: *css.Printer): css.PrintErr!void {
         return switch (_) {
             .all => dest.writeStr("*")?,
             .name => |name| css.CustomIdentFns.toCss(name, dest)?,
+            .global_name => |name| css.CustomIdentFns.toCssWithOptions(name, dest, false)?,
         };
     }
 
@@ -3786,10 +3920,17 @@ pub union(enum) ViewTransitionPartName {
             return .{ .result = .all };
         }
 
-        return .{ .result = .{ .name = switch (css.css_values.ident.CustomIdent.parse(input)) {
+        const name = switch (css.css_values.ident.CustomIdent.parse(input)) {
             .result => |v| v,
             .err => |e| return .{ .err = e },
-        } } };
+        };
+        // It has to match a `view-transition-name`, which a bare `:global` does not reach.
+        // esbuild scopes neither of them. The browser declares `root`.
+        const is_declared_local = !input.flags.global_block && !bun.strings.eqlComptime(name.v, "root");
+        if (input.flags.localScope() || is_declared_local) {
+            return .{ .result = .{ .name = name } };
+        }
+        return .{ .result = .{ .global_name = name } };
     }
 
     static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -3838,7 +3979,7 @@ pub struct ViewTransitionPartSelector {
         const name_res = input.tryParse(ViewTransitionPartName.parse, {});
 
         // White space is not allowed between the name and a class, or inside the classes.
-        let classes: std.ArrayListUnmanaged(css.css_values.ident.IdentOrRef) = .{};
+        let classes: ArrayList(css.css_values.ident.IdentOrRef) = .{};
         while (true) {
             const start = input.state();
             const loc = input.position();
@@ -3904,7 +4045,7 @@ pub struct ViewTransitionPartSelector {
 
     pub fn deepClone(allocator: Allocator): @This() {
         const cloned_classes: []const css.css_values.ident.IdentOrRef = if (_.classes.len > 0)
-            bun.handleOom(allocator.dupe(css.css_values.ident.IdentOrRef, _.classes))
+            bun.handleOom(unsafe { allocator.dupe(css.css_values.ident.IdentOrRef, _.classes) })
         else
             [];
         let cloned_name: ViewTransitionPartName? = null;
@@ -3947,5 +4088,5 @@ import bun from "bun";
 const logger = bun.logger;
 
 import std from "std";
-const ArrayList = std.ArrayListUnmanaged;
+const ArrayList = unsafe { std.ArrayListUnmanaged };
 const Allocator = std.mem.Allocator;

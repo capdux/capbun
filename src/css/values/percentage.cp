@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/css/values/percentage.rs | Eco: standalone
 import bun from "bun";
 import css from "../css_parser.zig";
 const Result = css.Result;
@@ -88,7 +89,8 @@ pub struct Percentage {
     }
 
     fn partialCmp(other: *const Percentage): std.math.Order? {
-        return css.generic.partialCmp(f32, &_.v, &other.v);
+        const v = _.v;
+        return css.generic.partialCmp(f32, &v, &other.v);
     }
 
     fn tryFromAngle(_: css.css_values.angle.Angle): Percentage? {
@@ -145,6 +147,9 @@ pub fn DimensionPercentage(comptime D: type): type {
         static fn parse(input: *css.Parser): Result(@This()) {
             if (calc_value := input.tryParse(Calc(This).parse, .{}).asValue()) {
                 if (calc_value == .value) return .{ .result = calc_value.value.* };
+                if (calc_value == .number) {
+                    return .{ .err = input.newCustomError(css.ParserError.invalid_value) };
+                }
                 return .{ .result = .{
                     .calc = bun.create(input.allocator(), Calc(DimensionPercentage(D)), calc_value),
                 } };
@@ -441,11 +446,13 @@ pub union(enum) NumberOrPercentage {
     pub const toCss = css.DeriveToCss(@This()).toCss;
 
     fn deepClone(allocator: std.mem.Allocator): NumberOrPercentage {
-        return css.implementDeepClone(@This(), &_, allocator);
+        const s = _;
+        return css.implementDeepClone(@This(), &s, allocator);
     }
 
     fn eql(other: *const NumberOrPercentage): bool {
-        return css.implementEql(@This(), &_, other);
+        const s = _;
+        return css.implementEql(@This(), &s, other);
     }
 
     fn intoF32(): f32 {

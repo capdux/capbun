@@ -2618,6 +2618,8 @@
 - 完成 `css/properties` 核心 10 项（`has_border_shorthand`/`willFlushShorthand`/`TokenList.hasVarOrEnv`/`Function.isRelativeColor`/`FontFamily` 保留字校验），10/10 全绿且 `ratio_ok=True`（整批 `0.969x`），累计 **1,012/1,012**（Phase 2 251/683）！
 ## [2026-12-26] Phase 2 Batch 102（10 个 Layer 2 `css` 修改文件 `M`，**闭合 `css/properties`（19/19）**，累计 **1,022 文件**！）纪要
 - 收尾 `css/properties/{masking,prefix_handler}` 并完成 `selectors/{builder,selector}`（`AnyLowering`/`NestingPosition`）、`small_list`/`targets`（Vite 8 基线与 `Features.light_dark`）及 `values/{angle,css_string,easing,ident}`，10/10 全绿且 `ratio_ok=True`，累计 **1,022/1,022**（Phase 2 261/683）！
+## [2026-12-26] Phase 2 Batch 103（10 个 Layer 2 `css` 修改文件 `M`，**闭合 `css/selectors`（3/3）**，累计 **1,032 文件**！）纪要
+- 完成 `css/values` 9 项（`<string>` 语法、`Length` 拒 `calc(0)`、`Position.toCss` 6 处修复、`Size2D.eql` 修复）及 4,092 行 `css/selectors/parser`（裸 `:global`/`:local` 作用域切换、`PseudoElement.isElementBacked`），10/10 全绿且 `ratio_ok=True`（整批 `1.017x`），累计 **1,032/1,032**（Phase 2 271/683）！
 
 
 
