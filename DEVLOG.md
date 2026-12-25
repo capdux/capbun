@@ -2807,3 +2807,5 @@
 - **Phase 4 Batch 194 (AOT 测试文件)**: 落盘第 3 批 10 个 AOT 测试模块（`emit/tests/positions.cp` 与 `modules/tests/code_unit_order.cp` 标注 `standalone`），10/10 严格在 `[0.862x, 1.171x]`。
 
 - **Phase 4 Batch 195 (AOT 测试文件)**: 落盘第 4 批 10 个 AOT 测试模块，10/10 严格在 `[0.829x, 1.138x]`。
+
+- **Phase 4 Batch 196 (AOT 测试文件)**: 落盘第 5 批 10 个 AOT 测试模块，10/10 严格在 `[0.812x, 1.097x]`，Phase 4 达到 **50 / 201（24.9%）**。

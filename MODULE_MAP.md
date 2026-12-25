@@ -3406,3 +3406,17 @@
 | `src/aot/modules/classes_passed_to_mixins/tests.cp` | `src/aot/modules/classes_passed_to_mixins/tests.rs` | 新增 | `decouple` | 123 | 102 | 0.829x |
 | `src/aot/builtins/resolve/tests/calls_for_texts.cp` | `src/aot/builtins/resolve/tests/calls_for_texts.rs` | 新增 | `decouple` | 125 | 109 | 0.872x |
 | `src/aot/modules/known_members/tests.cp` | `src/aot/modules/known_members/tests.rs` | 新增 | `decouple` | 125 | 122 | 0.976x |
+
+### Phase 4 · Batch 196（AOT 测试文件第 5 批 10 文件，累计 1,958 / 1,958，Phase 4：50 / 201 = 24.9%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/link/definitions/family_tests.cp` | `src/aot/link/definitions/family_tests.rs` | 新增 | `decouple` | 131 | 134 | 1.023x |
+| `src/aot/builtins/resolve/tests/quiet_calls.cp` | `src/aot/builtins/resolve/tests/quiet_calls.rs` | 新增 | `decouple` | 132 | 120 | 0.909x |
+| `src/aot/modules/written_descriptor/tests.cp` | `src/aot/modules/written_descriptor/tests.rs` | 新增 | `decouple` | 133 | 143 | 1.075x |
+| `src/aot/emit/tests/tasks.cp` | `src/aot/emit/tests/tasks.rs` | 新增 | `decouple` | 144 | 117 | 0.812x |
+| `src/aot/ir/tests/sections.cp` | `src/aot/ir/tests/sections.rs` | 新增 | `decouple` | 144 | 139 | 0.965x |
+| `src/aot/engine/testing.cp` | `src/aot/engine/testing.rs` | 新增 | `decouple` | 145 | 159 | 1.097x |
+| `src/aot/lower/call/intrinsic/tests/misuses.cp` | `src/aot/lower/call/intrinsic/tests/misuses.rs` | 新增 | `decouple` | 146 | 124 | 0.849x |
+| `src/aot/compile/imported_constant_tests.cp` | `src/aot/compile/imported_constant_tests.rs` | 新增 | `decouple` | 147 | 137 | 0.932x |
+| `src/aot/report/statistics/tests.cp` | `src/aot/report/statistics/tests.rs` | 新增 | `decouple` | 147 | 139 | 0.946x |
+| `src/aot/builtins/resolve/tests/module_cache.cp` | `src/aot/builtins/resolve/tests/module_cache.rs` | 新增 | `decouple` | 148 | 126 | 0.851x |
