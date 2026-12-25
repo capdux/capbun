@@ -1,5 +1,16 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/socket/udp_socket.rs | Eco: bun-only
 import bun from "bun";
+const ByteList = std.array_list.Managed(u8);
+
+fn dupeZManaged(bytes: []const u8): [:0]const u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
+}
+
+fn badFd(): bun.sys.Error {
+    return bun.sys.Error.fromCode(.BADF, .getsockopt);
+}
 
 const Async = bun.Async;
 const Output = bun.Output;
@@ -33,7 +44,7 @@ struct DerefGuard<T> {
 struct FreeGuard<T> {
     slice: T,
     ~init() {
-        bun.default_allocator.free(_.slice);
+        bun.freeSensitive(bun.default_allocator, _.slice);
     }
 }
 
@@ -451,7 +462,7 @@ export class UDPSocket {
 
         let hostname_slice = this_ptr.config.hostname.toUTF8(bun.default_allocator);
         const _guard_hostname_slice = DeinitGuard<@TypeOf(hostname_slice)>{ ptr: &hostname_slice };
-        const hostname_z = bun.handleOom(bun.default_allocator.dupeZ(u8, hostname_slice.slice()));
+        const hostname_z = dupeZManaged(hostname_slice.slice());
         const _guard_hostname_z = FreeGuard<@TypeOf(hostname_z)>{ slice: hostname_z };
 
         if (fd_val := this_ptr.config.fd) {
@@ -510,7 +521,7 @@ export class UDPSocket {
         if (*connect := this_ptr.config.connect) {
             let address_slice = connect.address.toUTF8(bun.default_allocator);
             const _guard_address_slice = DeinitGuard<@TypeOf(address_slice)>{ ptr: &address_slice };
-            const address_z = bun.handleOom(bun.default_allocator.dupeZ(u8, address_slice.slice()));
+            const address_z = dupeZManaged(address_slice.slice());
             const _guard_address_z = FreeGuard<@TypeOf(address_z)>{ slice: address_z };
             if (!bun.dns.isValidHostname(address_slice.slice())) {
                 return throwGetaddrinfoNotFound(globalThis, address_slice.slice());
@@ -805,11 +816,21 @@ export class UDPSocket {
         const _guard_arena = DeinitGuard<std.heap.ArenaAllocator>{ ptr: &temp_arena };
         const alloc = temp_arena.allocator();
 
-        let payload_vals = bun.handleOom(alloc.alloc(JSValue, len));
-        let payloads = bun.handleOom(alloc.alloc([*]const u8, len));
-        let lens = bun.handleOom(alloc.alloc(usize, len));
-        let addr_ptrs = bun.handleOom(alloc.alloc(ConstOpaquePtr, len));
-        let addrs = bun.handleOom(alloc.alloc(std.posix.sockaddr.storage, len));
+        let payload_vals_list = bun.handleOom(std.array_list.Managed(JSValue).initCapacity(alloc, len));
+        payload_vals_list.expandToCapacity();
+        let payload_vals = payload_vals_list.items;
+        let payloads_list = bun.handleOom(std.array_list.Managed([*]const u8).initCapacity(alloc, len));
+        payloads_list.expandToCapacity();
+        let payloads = payloads_list.items;
+        let lens_list = bun.handleOom(std.array_list.Managed(usize).initCapacity(alloc, len));
+        lens_list.expandToCapacity();
+        let lens = lens_list.items;
+        let addr_ptrs_list = bun.handleOom(std.array_list.Managed(ConstOpaquePtr).initCapacity(alloc, len));
+        addr_ptrs_list.expandToCapacity();
+        let addr_ptrs = addr_ptrs_list.items;
+        let addrs_list = bun.handleOom(std.array_list.Managed(std.posix.sockaddr.storage).initCapacity(alloc, len));
+        addrs_list.expandToCapacity();
+        let addrs = addrs_list.items;
 
         let iter = arg.arrayIterator(globalThis)?;
 

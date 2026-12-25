@@ -1,75 +1,40 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/socket/tls_socket_functions.rs | Eco: bun-only
 import bun from "bun";
 import X509 from "../api/bun/x509.zig";
 
 const default_allocator = bun.default_allocator;
 const strings = bun.strings;
 const BoringSSL = bun.BoringSSL.c;
-
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 const This = jsc.API.TLSSocket;
+const ByteList = std.array_list.Managed(u8);
 type OpaquePtr = *!;
 
-pub struct DeinitGuard<T> {
-    ptr: (*T!)? = null,
-    ~init() {
-        if (p := _.ptr) {
-            unsafe { p.deinit(); }
-            _.ptr = null;
-        }
-    }
-}
+pub struct DeinitGuard<T> { ptr: (*T!)? = null, ~init() { if (p := _.ptr) { unsafe { p.deinit(); } _.ptr = null; } } }
+pub struct FreeSliceGuard<T> { slice: ([]const T)? = null, alloc: std.mem.Allocator = default_allocator, ~init() { if (s := _.slice) { bun.freeSensitive(_.alloc, s); _.slice = null; } } }
+pub struct FreeObjGuard<T> { ptr: (*T!)? = null, ~init() { if (p := _.ptr) { unsafe { p.free(); } _.ptr = null; } } }
+pub struct SSLSessionGuard { ptr: (*BoringSSL.SSL_SESSION!)? = null, ~init() { if (p := _.ptr) { BoringSSL.SSL_SESSION_free(p); _.ptr = null; } } }
 
-pub struct FreeSliceGuard<T> {
-    slice: ([]const T)? = null,
-    alloc: std.mem.Allocator = default_allocator,
-    ~init() {
-        if (s := _.slice) {
-            _.alloc.free(s);
-            _.slice = null;
-        }
-    }
-}
-
-pub struct FreeObjGuard<T> {
-    ptr: (*T!)? = null,
-    ~init() {
-        if (p := _.ptr) {
-            unsafe { p.free(); }
-            _.ptr = null;
-        }
-    }
-}
-
-pub struct SSLSessionGuard {
-    ptr: (*BoringSSL.SSL_SESSION!)? = null,
-    ~init() {
-        if (p := _.ptr) {
-            BoringSSL.SSL_SESSION_free(p);
-            _.ptr = null;
-        }
-    }
+fn dupeZManaged(bytes: []const u8): [:0]const u8 {
+    let list = bun.handleOom(ByteList.initCapacity(default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
 }
 
 pub fn getServername(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-    const ssl_ptr_opt = _.socket.ssl();
-    if (ssl_ptr_opt == null) return JSValue.js_undefined;
-    const ssl_ptr = ssl_ptr_opt.?;
-
+    const ssl_ptr = _.socket.ssl() ?? return JSValue.js_undefined;
     const servername = BoringSSL.SSL_get_servername(ssl_ptr, BoringSSL.TLSEXT_NAMETYPE_host_name);
-    if (servername == null) {
-        return JSValue.js_undefined;
-    }
+    if (servername == null) return JSValue.js_undefined;
     return ZigString.fromUTF8(unsafe { servername[0..bun.len(servername)] }).toJS(globalObject);
 }
 
 fn applyVerifyHost(ssl_ptr: *BoringSSL.SSL, verify_host: []const u8) {
     if (verify_host.len == 0) return;
     if (param := BoringSSL.SSL_get0_param(ssl_ptr)) {
-        const vh_z = bun.handleOom(default_allocator.dupeZ(u8, verify_host));
+        const vh_z = dupeZManaged(verify_host);
         let _vh_guard = FreeSliceGuard<u8>{ slice: vh_z };
         if (bun.strings.isIPAddress(verify_host)) {
             * = BoringSSL.X509_VERIFY_PARAM_set1_ip_asc(param, vh_z.ptr);
@@ -98,7 +63,7 @@ pub fn setServername(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *j
     const slice = server_name_zs.toOwnedSlice(bun.default_allocator)?;
     if (old := _.server_name) {
         _.server_name = slice;
-        default_allocator.free(old);
+        bun.freeSensitive(default_allocator, old);
     } else {
         _.server_name = slice;
     }
@@ -112,7 +77,7 @@ pub fn setServername(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *j
         return globalObject.throw("Already started.", .{});
     }
     if (host.len > 0) {
-        const host__ = bun.handleOom(default_allocator.dupeZ(u8, host));
+        const host__ = dupeZManaged(host);
         let _host_guard = FreeSliceGuard<u8>{ slice: host__ };
         ssl_ptr.setHostname(host__);
     }
@@ -256,27 +221,23 @@ fn getPeerCertificateFromSSL(ssl_ptr: *BoringSSL.SSL!, is_server: bool, detailed
                 defer BoringSSL.X509_STORE_CTX_free(store_ctx);
                 if (BoringSSL.X509_STORE_CTX_init(store_ctx, store, first_cert, cert_chain) == 1) {
                     let owned_guard = FreeObjGuard<BoringSSL.X509>{ ptr: null };
-                    let cur_x509: *BoringSSL.X509 = last_x509;
+                    let cur_x509: *BoringSSL.X509! = last_x509;
                     let depth: usize = 0;
                     while (depth < 32 && !isSelfIssuedX509(cur_x509)) : (depth += 1) {
-                        let issuer_opt: (*BoringSSL.X509)? = null;
+                        let issuer_opt: (*BoringSSL.X509!)? = null;
                         const rc = unsafe { BoringSSL.X509_STORE_CTX_get1_issuer(&issuer_opt, store_ctx, cur_x509) };
                         if (rc != 1) break;
                         const issuer = issuer_opt ?? break;
                         let next_guard = FreeObjGuard<BoringSSL.X509>{ ptr: issuer };
-                        const next_js = X509.toJS(issuer, globalObject)?;
+                        const next_js = X509.toJS(next_guard.ptr.?, globalObject)?;
                         current_js.put(globalObject, ZigString.static("issuerCertificate"), next_js);
                         current_js = next_js;
-                        if (prev := owned_guard.ptr) {
-                            unsafe { prev.free(); }
-                        }
-                        owned_guard.ptr = issuer;
+                        if (prev := owned_guard.ptr) unsafe { prev.free(); }
+                        owned_guard.ptr = next_guard.ptr;
+                        cur_x509 = next_guard.ptr.?;
                         next_guard.ptr = null;
-                        cur_x509 = issuer;
                     }
-                    if (isSelfIssuedX509(cur_x509)) {
-                        current_js.put(globalObject, ZigString.static("issuerCertificate"), current_js);
-                    }
+                    if (isSelfIssuedX509(cur_x509)) current_js.put(globalObject, ZigString.static("issuerCertificate"), current_js);
                 }
             }
         }
@@ -396,20 +357,18 @@ pub fn getSharedSigalgs(*_: *This, globalObject: *jsc.JSGlobalObject, callframe:
         if (unsafe { @intFromPtr(hash_str) } != 0) {
             const hash_str_len = bun.len(hash_str);
             const hash_slice = unsafe { hash_str[0..hash_str_len] };
-            let buffer = bun.handleOom(bun.default_allocator.alloc(u8, sig_with_md.len + hash_str_len + 1));
-            let _buf_guard = FreeSliceGuard<u8>{ slice: buffer, alloc: bun.default_allocator };
-
-            bun.copy(u8, buffer, sig_with_md);
-            buffer[sig_with_md.len] = '+';
-            bun.copy(u8, buffer[sig_with_md.len + 1 ..], hash_slice);
-            array.putIndex(globalObject, @as(u32, @intCast(i)), jsc.ZigString.fromUTF8(buffer).toJS(globalObject))?;
+            let buf = bun.handleOom(ByteList.initCapacity(bun.default_allocator, sig_with_md.len + hash_str_len + 1));
+            defer buf.deinit();
+            buf.appendSliceAssumeCapacity(sig_with_md);
+            buf.appendAssumeCapacity('+');
+            buf.appendSliceAssumeCapacity(hash_slice);
+            array.putIndex(globalObject, @as(u32, @intCast(i)), jsc.ZigString.fromUTF8(buf.items).toJS(globalObject))?;
         } else {
-            let buffer = bun.handleOom(bun.default_allocator.alloc(u8, sig_with_md.len + 6));
-            let _buf_guard = FreeSliceGuard<u8>{ slice: buffer, alloc: bun.default_allocator };
-
-            bun.copy(u8, buffer, sig_with_md);
-            bun.copy(u8, buffer[sig_with_md.len..], "+UNDEF");
-            array.putIndex(globalObject, @as(u32, @intCast(i)), jsc.ZigString.fromUTF8(buffer).toJS(globalObject))?;
+            let buf = bun.handleOom(ByteList.initCapacity(bun.default_allocator, sig_with_md.len + 6));
+            defer buf.deinit();
+            buf.appendSliceAssumeCapacity(sig_with_md);
+            buf.appendSliceAssumeCapacity("+UNDEF");
+            array.putIndex(globalObject, @as(u32, @intCast(i)), jsc.ZigString.fromUTF8(buf.items).toJS(globalObject))?;
         }
     }
     return array;

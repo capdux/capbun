@@ -3547,3 +3547,6 @@
 ## [2026-12-26] Phase 2 Batch 134（`image` 11/11 闭合 + `socket` 前 5 项，0.897x，`--strict-raii` 全绿，累计 **1,342 文件**！）
 - 增量同步 `src/runtime/{image/{codec_webp,codecs,exif,quantize,thumbhash},socket/{Handlers,JSSocketHandlers,Listener,SSLConfig,SocketAddress}}.{cp,zig}`（`standalone` ×1 + `decouple` ×3 + `bun-only` ×6），RS 4,949 → CP 4,438。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **85.1% (581/683)**！
+## [2026-12-26] Phase 2 Batch 135（`socket` 12/12 闭合 + `server` 3 项，0.782x，`--strict-raii` 全绿，累计 **1,352 文件**！）
+- 增量同步 `src/runtime/{socket/{UpgradedDuplex,WindowsNamedPipe,tls_socket_functions,udp_socket,uws_dispatch,uws_handlers,uws_jsc},server/{AnyRequestContext,DevErrorPage,DirectoryRoute}}.{cp,zig}`（`bun-only` ×10），RS 6,281 → CP 4,911。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,352/1,352**（Phase 2 **591/683 = 86.5%**）！

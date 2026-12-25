@@ -1,7 +1,15 @@
+// Source: bun-v1.5.0 src/runtime/socket/UpgradedDuplex.rs | Eco: bun-only
 // UpgradedDuplex provides TLS/SSL encryption for duplex streams in CP language
-// Converted from src/runtime/socket/UpgradedDuplex.zig
 
 import bun from "bun";
+const ByteList = std.array_list.Managed(u8);
+pub let live_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
+
+fn dupeZManaged(bytes: []const u8): [:0]const u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
+}
 import ssl_wrapper from "./ssl_wrapper.zig";
 const SSLWrapper = ssl_wrapper.SSLWrapper;
 const jsc = bun.jsc;
@@ -12,23 +20,11 @@ const uws = bun.uws;
 type us_bun_verify_error_t = uws.us_bun_verify_error_t;
 const log = bun.Output.scoped(.UpgradedDuplex, .visible);
 
-pub struct ReleaseGuard<T> {
-    ptr: *T!,
-    ~init() {
-        _.ptr.release();
-    }
-}
-
+pub struct ReleaseGuard<T> { ptr: *T!, ~init() { _.ptr.release(); } }
 pub struct SslCtxGuard {
     ctx: (*bun.BoringSSL.c.SSL_CTX)?,
-    pub fn disarm(*_) {
-        _.ctx = null;
-    }
-    ~init() {
-        if (c := _.ctx) {
-            bun.BoringSSL.c.SSL_CTX_free(c);
-        }
-    }
+    pub fn disarm(*_) { _.ctx = null; }
+    ~init() { if (c := _.ctx) bun.BoringSSL.c.SSL_CTX_free(c); }
 }
 
 pub struct CertError {
@@ -38,10 +34,10 @@ pub struct CertError {
 
     pub fn release(_: *CertError) {
         if (_.code.len > 0) {
-            bun.default_allocator.free(_.code);
+            bun.freeSensitive(bun.default_allocator, _.code);
         }
         if (_.reason.len > 0) {
-            bun.default_allocator.free(_.reason);
+            bun.freeSensitive(bun.default_allocator, _.reason);
         }
     }
 
@@ -82,7 +78,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         .tag = .UpgradedDuplex,
     },
     current_timeout: u32 = 0,
-    pending_receive_data: std.ArrayListUnmanaged(u8) = .{},
+    pending_receive_data: ByteList = ByteList.init(bun.default_allocator),
 
     fn onOpen(_: *UpgradedDuplex) {
         log("onOpen", .{});
@@ -110,8 +106,8 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         log("onHandshake", .{});
         _.ssl_error = .{
             .error_no = ssl_error.error_no,
-            .code = if (ssl_error.code == null || ssl_error.error_no == 0) "" else bun.handleOom(bun.default_allocator.dupeZ(u8, ssl_error.code[0..bun.len(ssl_error.code) :0])),
-            .reason = if (ssl_error.reason == null || ssl_error.error_no == 0) "" else bun.handleOom(bun.default_allocator.dupeZ(u8, ssl_error.reason[0..bun.len(ssl_error.reason) :0])),
+            .code = if (ssl_error.code == null || ssl_error.error_no == 0) "" else dupeZManaged(ssl_error.code[0..bun.len(ssl_error.code) :0]),
+            .reason = if (ssl_error.reason == null || ssl_error.error_no == 0) "" else dupeZManaged(ssl_error.reason[0..bun.len(ssl_error.reason) :0]),
         };
         _.handlers.onHandshake(_.handlers.ctx, handshake_success, ssl_error);
     }
@@ -192,15 +188,15 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
             _.resetTimeout();
             wrapper.receiveData(data);
         } else if (data.len > 0 && !_.closed) {
-            bun.handleOom(_.pending_receive_data.appendSlice(bun.default_allocator, data));
+            bun.handleOom(_.pending_receive_data.appendSlice(data));
         }
     }
 
     fn flushPendingReceiveData(_: *UpgradedDuplex) {
         if (_.pending_receive_data.items.len == 0) return;
         let pending = _.pending_receive_data;
-        _.pending_receive_data = .{};
-        defer pending.deinit(bun.default_allocator);
+        _.pending_receive_data = ByteList.init(bun.default_allocator);
+        defer pending.deinit();
         if (*wrapper := _.wrapper) {
             _.resetTimeout();
             wrapper.receiveData(pending.items);
@@ -588,8 +584,8 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         let ssl_error = _.ssl_error;
         ssl_error.release();
         _.ssl_error = .{};
-        _.pending_receive_data.deinit(bun.default_allocator);
-        _.pending_receive_data = .{};
+        _.pending_receive_data.deinit();
+        _.pending_receive_data = ByteList.init(bun.default_allocator);
     }
 
     pub fn deinit(_: *UpgradedDuplex) {

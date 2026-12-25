@@ -2660,3 +2660,13 @@
 | `src/runtime/socket/Listener.cp` | `src/runtime/socket/Listener.rs` | 1.5.0-B134 | 修改 | 1.030x | bun-only (TCP/TLS 监听器) |
 | `src/runtime/socket/SSLConfig.cp` | `src/runtime/socket/SSLConfig.rs` | 1.5.0-B134 | 修改 | 1.438x | bun-only (TLS SSLConfig 注册表) |
 | `src/runtime/socket/SocketAddress.cp` | `src/runtime/socket/SocketAddress.rs` | 1.5.0-B134 | 修改 | 0.692x | decouple (Socket 地址解析) |
+| `src/runtime/socket/UpgradedDuplex.cp` | `src/runtime/socket/UpgradedDuplex.rs` | 1.5.0-B135 | 修改 | 0.758x | bun-only (升级双工 Socket) |
+| `src/runtime/socket/WindowsNamedPipe.cp` | `src/runtime/socket/WindowsNamedPipe.rs` | 1.5.0-B135 | 修改 | 0.823x | bun-only (Windows 命名管道) |
+| `src/runtime/socket/tls_socket_functions.cp` | `src/runtime/socket/tls_socket_functions.rs` | 1.5.0-B135 | 修改 | 0.775x | bun-only (TLS Socket 函数) |
+| `src/runtime/socket/udp_socket.cp` | `src/runtime/socket/udp_socket.rs` | 1.5.0-B135 | 修改 | 0.640x | bun-only (Bun.udpSocket) |
+| `src/runtime/socket/uws_dispatch.cp` | `src/runtime/socket/uws_dispatch.rs` | 1.5.0-B135 | 修改 | 0.402x | bun-only (uWS 事件分发) |
+| `src/runtime/socket/uws_handlers.cp` | `src/runtime/socket/uws_handlers.rs` | 1.5.0-B135 | 修改 | 4.507x | bun-only (uWS 监听器处理器) |
+| `src/runtime/socket/uws_jsc.cp` | `src/runtime/socket/uws_jsc.rs` | 1.5.0-B135 | 修改 | 0.681x | bun-only (uWS JSC 桥接) |
+| `src/runtime/server/AnyRequestContext.cp` | `src/runtime/server/AnyRequestContext.rs` | 1.5.0-B135 | 修改 | 0.379x | bun-only (HTTP 请求上下文抽象) |
+| `src/runtime/server/DevErrorPage.cp` | `src/runtime/server/DevErrorPage.rs` | 1.5.0-B135 | 修改 | 0.950x | bun-only (开发错误页渲染) |
+| `src/runtime/server/DirectoryRoute.cp` | `src/runtime/server/DirectoryRoute.rs` | 1.5.0-B135 | 修改 | 1.167x | bun-only (目录路由服务) |

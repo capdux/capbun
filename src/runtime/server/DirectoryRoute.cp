@@ -1,6 +1,19 @@
+// Source: bun-v1.5.0 src/runtime/server/DirectoryRoute.rs | Eco: bun-only
 //! Serve a directory tree at a URL prefix: `"/static/*": { dir: "./public" }`.
-import std from "std";
 import bun from "bun";
+const ByteList = std.array_list.Managed(u8);
+const CacheList = std.array_list.Managed(StatCacheEntry);
+
+fn dupeBytes(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn freeBytes(bytes: []u8) {
+    let list = ByteList.fromOwnedSlice(bun.default_allocator, bytes);
+    list.deinit();
+}
 const jsc = bun.jsc;
 const strings = bun.strings;
 const AnyServer = jsc.API.AnyServer;
@@ -133,16 +146,18 @@ struct StatLookupResult {
             if (bun.Environment.isWindows) bun.Async.Closer.close(root_fd, bun.windows.libuv.Loop.get()) else bun.Async.Closer.close(root_fd, empty_loop);
         }
 
-        const owned_prefix = bun.handleOom(bun.default_allocator.dupe(u8, url_prefix));
-        errdefer bun.default_allocator.free(owned_prefix);
+        const owned_prefix = dupeBytes(url_prefix);
+        errdefer freeBytes(owned_prefix);
 
         const slots: usize = if (enable_stat_cache) STAT_CACHE_SLOTS else 0;
         let cache: []StatCacheEntry = [];
         if (slots > 0) {
-            cache = bun.handleOom(bun.default_allocator.alloc(StatCacheEntry, slots));
-            for (*entry of cache) {
-                entry = StatCacheEntry{};
+            let list = bun.handleOom(CacheList.initCapacity(bun.default_allocator, slots));
+            let si: usize = 0;
+            while (si < slots) : (si += 1) {
+                list.appendAssumeCapacity(StatCacheEntry{});
             }
+            cache = bun.handleOom(list.toOwnedSlice());
         }
 
         return bun.new(DirectoryRoute, DirectoryRoute{
@@ -158,14 +173,15 @@ struct StatLookupResult {
     fn deinit(*_) {
         const empty_loop: void = undefined;
         if (bun.Environment.isWindows) bun.Async.Closer.close(_.root_fd, bun.windows.libuv.Loop.get()) else bun.Async.Closer.close(_.root_fd, empty_loop);
-        bun.default_allocator.free(_.url_prefix);
+        freeBytes(_.url_prefix);
         for (entry of _.stat_cache) {
             if (entry.path.len > 0) {
-                bun.default_allocator.free(entry.path);
+                freeBytes(entry.path);
             }
         }
         if (_.stat_cache.len > 0) {
-            bun.default_allocator.free(_.stat_cache);
+            let clist = CacheList.fromOwnedSlice(bun.default_allocator, _.stat_cache);
+            clist.deinit();
         }
         bun.destroy(_);
     }
@@ -433,9 +449,9 @@ struct StatLookupResult {
         if (!std.mem.eql(u8, entry.path, rel)) {
             const old_len = entry.path.len;
             if (old_len > 0) {
-                bun.default_allocator.free(entry.path);
+                freeBytes(entry.path);
             }
-            entry.path = bun.handleOom(bun.default_allocator.dupe(u8, rel));
+            entry.path = dupeBytes(rel);
             entry.stat_hash = {};
             _.stat_cache_path_bytes = _.stat_cache_path_bytes + entry.path.len - old_len;
         }

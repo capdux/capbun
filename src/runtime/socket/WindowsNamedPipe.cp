@@ -1,6 +1,14 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/socket/WindowsNamedPipe.rs | Eco: bun-only
 import bun from "bun";
 import ssl_wrapper from "./ssl_wrapper.zig";
+const ByteList = std.array_list.Managed(u8);
+pub let live_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
+
+fn dupeZManaged(bytes: []const u8): [:0]const u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSliceSentinel(0));
+}
 
 const Environment = bun.Environment;
 const jsc = bun.jsc;
@@ -172,8 +180,8 @@ export class WindowsNamedPipe {
 
         _.ssl_error = .{
             .error_no = ssl_error.error_no,
-            .code = if (ssl_error.code == null || ssl_error.error_no == 0) "" else bun.handleOom(bun.default_allocator.dupeZ(u8, ssl_error.code[0..bun.len(ssl_error.code) :0])),
-            .reason = if (ssl_error.reason == null || ssl_error.error_no == 0) "" else bun.handleOom(bun.default_allocator.dupeZ(u8, ssl_error.reason[0..bun.len(ssl_error.reason) :0])),
+            .code = if (ssl_error.code == null || ssl_error.error_no == 0) "" else dupeZManaged(ssl_error.code[0..bun.len(ssl_error.code) :0]),
+            .reason = if (ssl_error.reason == null || ssl_error.error_no == 0) "" else dupeZManaged(ssl_error.reason[0..bun.len(ssl_error.reason) :0]),
         };
         _.handlers.onHandshake(_.handlers.ctx, handshake_success, ssl_error);
     }

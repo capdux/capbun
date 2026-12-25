@@ -1,7 +1,7 @@
+// Source: bun-v1.5.0 src/runtime/server/DevErrorPage.rs | Eco: bun-only
 //! The HTML error page `Bun.serve({ development: true })` responds with when a
 //! request handler throws. The page embeds the captured errors as JSON and is
 //! rendered in the browser by `packages/bun-error`.
-import std from "std";
 import bun from "bun";
 import runtime_mod from "../../js_parser/runtime.zig";
 
@@ -9,6 +9,7 @@ const api = bun.schema.api;
 const logger = bun.logger;
 const strings = bun.strings;
 const Fallback = runtime_mod.Fallback;
+const ByteBuf = std.array_list.Managed(u8);
 
 const HTML_TEMPLATE = @embedFile("dev-error-page.html");
 
@@ -17,167 +18,175 @@ const HTML_TEMPLATE = @embedFile("dev-error-page.html");
     message: []const u8,
     cwd: []const u8,
     exceptions: []const api.JsException,
-    /// Build/resolve errors logged while handling the request.
+    /// Build/resolve errors logged while handling the request (v1.5.0 direct msgs slice).
+    msgs: ([]const logger.Msg)? = null,
+    /// Legacy log pointer preserved for backward compatibility.
     log: (*const logger.Log)? = null,
 
     fn render(allocator: std.mem.Allocator): ![]u8 {
-        let json: std.ArrayListUnmanaged(u8) = .{};
-        defer json.deinit(allocator);
-        _.writeJson(allocator, &json)?;
-        const escaped = escapeForScriptElement(allocator, json.items)?;
-        defer allocator.free(escaped);
+        let json = ByteBuf.init(allocator);
+        defer json.deinit();
+        _.writeJson(&json)?;
+        let escaped = escapeForScriptElement(allocator, json.items)?;
+        defer escaped.deinit();
         const args: [3][2][]const u8 = .{
-            .{ "error_json", escaped },
+            .{ "error_json", escaped.items },
             .{ "bun_error_css", Fallback.errorCSS() },
             .{ "bun_error_js", Fallback.errorJS() },
         };
         return bun.fmt.substituteNamed(allocator, HTML_TEMPLATE, &args);
     }
 
-    fn writeJson(allocator: std.mem.Allocator, w: *std.ArrayListUnmanaged(u8))! {
-        try w.appendSlice(allocator, "{\"message\":");
-        try writeString(allocator, w, _.message);
-        try w.appendSlice(allocator, ",\"cwd\":");
-        try writeString(allocator, w, _.cwd);
+    fn writeJson(w: *ByteBuf)! {
+        w.appendSlice("{\"message\":")?;
+        writeString(w, _.message)?;
+        w.appendSlice(",\"cwd\":")?;
+        writeString(w, _.cwd)?;
 
-        try w.appendSlice(allocator, ",\"problems\":{\"exceptions\":[");
+        w.appendSlice(",\"problems\":{\"exceptions\":[")?;
         let ei: usize = 0;
         for (exception of _.exceptions) {
-            if (ei > 0) try w.append(allocator, ',');
+            if (ei > 0) w.append(',')?;
             ei += 1;
-            try w.appendSlice(allocator, "{\"name\":");
-            try writeString(allocator, w, exception.name ?? "");
-            try w.appendSlice(allocator, ",\"message\":");
-            try writeString(allocator, w, exception.message ?? "");
-            try w.writer(allocator).print(
+            w.appendSlice("{\"name\":")?;
+            writeString(w, exception.name ?? "")?;
+            w.appendSlice(",\"message\":")?;
+            writeString(w, exception.message ?? "")?;
+            w.writer().print(
                 ",\"runtime_type\":{d},\"code\":{d}",
                 .{ exception.runtime_type ?? 0, exception.code ?? 0 },
-            );
+            )?;
             if (stack := exception.stack) {
                 if (stack.frames.len > 0) {
-                    try w.appendSlice(allocator, ",\"stack\":");
-                    try writeStackTrace(allocator, w, stack);
+                    w.appendSlice(",\"stack\":")?;
+                    writeStackTrace(w, stack)?;
                 }
             }
-            try w.append(allocator, '}');
+            w.append('}')?;
         }
 
-        const msgs: []const logger.Msg = if (l := _.log) l.msgs.items else &.{};
+        let empty_msgs: [0]logger.Msg = undefined;
+        let msgs: []const logger.Msg = empty_msgs[0..0];
+        if (m := _.msgs) {
+            msgs = m;
+        } else if (l := _.log) {
+            msgs = l.msgs.items;
+        }
         let errors: u32 = 0;
         let warnings: u32 = 0;
         for (msg of msgs) {
             if (msg.kind == .err) errors += 1;
             if (msg.kind == .warn) warnings += 1;
         }
-        try w.writer(allocator).print(
+        w.writer().print(
             "],\"build\":{{\"errors\":{d},\"warnings\":{d},\"msgs\":[",
             .{ errors, warnings },
-        );
+        )?;
         let mi: usize = 0;
         for (msg of msgs) {
-            if (mi > 0) try w.append(allocator, ',');
+            if (mi > 0) w.append(',')?;
             mi += 1;
-            try writeMessage(allocator, w, msg);
+            writeMessage(w, msg)?;
         }
-        try w.appendSlice(allocator, "]}}}");
+        w.appendSlice("]}}}")?;
     }
 }
 
-fn writeStackTrace(allocator: std.mem.Allocator, w: *std.ArrayListUnmanaged(u8), stack: api.StackTrace)! {
-    try w.appendSlice(allocator, "{\"frames\":[");
+fn writeStackTrace(w: *ByteBuf, stack: api.StackTrace)! {
+    w.appendSlice("{\"frames\":[")?;
     let fi: usize = 0;
     for (frame of stack.frames) {
-        if (fi > 0) try w.append(allocator, ',');
+        if (fi > 0) w.append(',')?;
         fi += 1;
-        try w.appendSlice(allocator, "{\"function_name\":");
-        try writeString(allocator, w, frame.function_name);
-        try w.appendSlice(allocator, ",\"file\":");
-        try writeString(allocator, w, frame.file);
-        try w.writer(allocator).print(
+        w.appendSlice("{\"function_name\":")?;
+        writeString(w, frame.function_name)?;
+        w.appendSlice(",\"file\":")?;
+        writeString(w, frame.file)?;
+        w.writer().print(
             ",\"scope\":{d},\"position\":{{\"line\":{d},\"column\":{d}}}}}",
             .{
                 @intFromEnum(frame.scope),
                 oneBasedOrMissing(frame.position.line),
                 oneBasedOrMissing(frame.position.column),
             },
-        );
+        )?;
     }
-    try w.appendSlice(allocator, "],\"source_lines\":[");
+    w.appendSlice("],\"source_lines\":[")?;
     let si: usize = 0;
     for (source_line of stack.source_lines) {
-        if (si > 0) try w.append(allocator, ',');
+        if (si > 0) w.append(',')?;
         si += 1;
-        try w.writer(allocator).print("{{\"line\":{d},\"text\":", .{source_line.line + 1});
-        try writeString(allocator, w, source_line.text);
-        try w.append(allocator, '}');
+        w.writer().print("{{\"line\":{d},\"text\":", .{source_line.line + 1})?;
+        writeString(w, source_line.text)?;
+        w.append('}')?;
     }
-    try w.appendSlice(allocator, "]}");
+    w.appendSlice("]}")?;
 }
 
 fn oneBasedOrMissing(ordinal: bun.Ordinal): i32 {
     return if (ordinal.isValid()) ordinal.oneBased() else -1;
 }
 
-fn writeMessage(allocator: std.mem.Allocator, w: *std.ArrayListUnmanaged(u8), msg: logger.Msg)! {
+fn writeMessage(w: *ByteBuf, msg: logger.Msg)! {
     const level: u8 = switch (msg.kind) {
         .err => 1,
         .warn => 2,
         .note => 3,
         .debug, .verbose => 5,
     };
-    try w.writer(allocator).print("{{\"level\":{d},\"data\":", .{level});
-    try writeMessageData(allocator, w, msg.data.text, msg.data.location);
-    try w.appendSlice(allocator, ",\"notes\":[");
+    w.writer().print("{{\"level\":{d},\"data\":", .{level})?;
+    writeMessageData(w, msg.data.text, msg.data.location)?;
+    w.appendSlice(",\"notes\":[")?;
     let ni: usize = 0;
     for (note of msg.notes) {
-        if (ni > 0) try w.append(allocator, ',');
+        if (ni > 0) w.append(',')?;
         ni += 1;
-        try writeMessageData(allocator, w, note.text, note.location);
+        writeMessageData(w, note.text, note.location)?;
     }
-    try w.appendSlice(allocator, "],\"on\":{\"resolve\":");
+    w.appendSlice("],\"on\":{\"resolve\":")?;
     const specifier: []const u8 = switch (msg.metadata) {
-        .resolve => |r| r.specifier.slice(msg.data.text),
+        .resolve r => r.specifier.slice(msg.data.text),
         .build => "",
     };
-    try writeString(allocator, w, specifier);
-    try w.writer(allocator).print(",\"build\":{}}}", .{specifier.len == 0});
-    try w.append(allocator, '}');
+    writeString(w, specifier)?;
+    w.writer().print(",\"build\":{}}}", .{specifier.len == 0})?;
+    w.append('}')?;
 }
 
-fn writeMessageData(allocator: std.mem.Allocator, w: *std.ArrayListUnmanaged(u8), text: []const u8, location_opt: logger.Location?)! {
-    try w.appendSlice(allocator, "{\"text\":");
-    try writeString(allocator, w, text);
+fn writeMessageData(w: *ByteBuf, text: []const u8, location_opt: logger.Location?)! {
+    w.appendSlice("{\"text\":")?;
+    writeString(w, text)?;
     if (loc := location_opt) {
-        try w.appendSlice(allocator, ",\"location\":{\"file\":");
-        try writeString(allocator, w, loc.file);
-        try w.appendSlice(allocator, ",\"namespace\":");
-        try writeString(allocator, w, loc.namespace);
-        try w.appendSlice(allocator, ",\"line_text\":");
-        try writeString(allocator, w, loc.line_text ?? "");
-        try w.writer(allocator).print(
+        w.appendSlice(",\"location\":{\"file\":")?;
+        writeString(w, loc.file)?;
+        w.appendSlice(",\"namespace\":")?;
+        writeString(w, loc.namespace)?;
+        w.appendSlice(",\"line_text\":")?;
+        writeString(w, loc.line_text ?? "")?;
+        w.writer().print(
             ",\"line\":{d},\"column\":{d},\"offset\":{d}}}",
             .{ loc.line, loc.column, loc.offset },
-        );
+        )?;
     }
-    try w.append(allocator, '}');
+    w.append('}')?;
 }
 
-fn writeString(allocator: std.mem.Allocator, w: *std.ArrayListUnmanaged(u8), bytes: []const u8)! {
-    try w.writer(allocator).print(
+fn writeString(w: *ByteBuf, bytes: []const u8)! {
+    w.writer().print(
         "{f}",
         .{bun.fmt.formatJSONStringUTF8(bytes, .{})},
-    );
+    )?;
 }
 
-fn escapeForScriptElement(allocator: std.mem.Allocator, json: []const u8): ![]u8 {
-    let out = try std.ArrayListUnmanaged(u8).initCapacity(allocator, json.len);
-    errdefer out.deinit(allocator);
+fn escapeForScriptElement(allocator: std.mem.Allocator, json: []const u8): !ByteBuf {
+    let out = ByteBuf.initCapacity(allocator, json.len)?;
+    errdefer out.deinit();
     let remaining: []const u8 = json;
     while (i := strings.indexOfChar(remaining, '<')) {
-        try out.appendSlice(allocator, remaining[0..i]);
-        try out.appendSlice(allocator, "\\u003c");
+        out.appendSlice(remaining[0..i])?;
+        out.appendSlice("\\u003c")?;
         remaining = remaining[i + 1 ..];
     }
-    try out.appendSlice(allocator, remaining);
-    return out.toOwnedSlice(allocator);
+    out.appendSlice(remaining)?;
+    return out;
 }

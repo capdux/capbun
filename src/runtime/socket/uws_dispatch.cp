@@ -1,9 +1,6 @@
-// Socket event dispatch in CP language
-// Converted from src/runtime/socket/uws_dispatch.zig
-
+// Source: bun-v1.5.0 src/runtime/socket/uws_dispatch.rs | Eco: bun-only
 import bun from "bun";
 import handlers from "./uws_handlers.zig";
-import std from "std";
 import vtable from "../../uws_sys/vtable.zig";
 import mysql from "../../sql_jsc/mysql.zig";
 
@@ -17,40 +14,28 @@ type OptVTable = *const VTable?;
 const TLSSocket = bun.jsc.API.NewSocket(true);
 type TLSSocketPtr = *TLSSocket;
 type ValkeyClientPtrOpt = *bun.valkey.JSValkeyClient?;
-type ValkeyClientSlot = *ValkeyClientPtrOpt;
 type PostgresConnPtrOpt = *bun.api.Postgres.PostgresSQLConnection?;
 type MySQLConnPtrOpt = *mysql.MySQLConnectionMod?;
 
 const tables = ({
     let t = std.EnumArray(SocketKind, OptVTable).initFill(null);
-
-    // Bun.connect / Bun.listen
     t.set(.bun_socket_tcp, vtable.make(handlers.BunSocket(false)));
     t.set(.bun_socket_tls, vtable.make(handlers.BunSocket(true)));
     t.set(.bun_listener_tcp, vtable.make(handlers.BunListener(false)));
     t.set(.bun_listener_tls, vtable.make(handlers.BunListener(true)));
-
-    // HTTP client thread
     t.set(.http_client, vtable.make(handlers.HTTPClient(false)));
     t.set(.http_client_tls, vtable.make(handlers.HTTPClient(true)));
-
-    // WebSocket client
     t.set(.ws_client_upgrade, vtable.make(handlers.WSUpgrade(false)));
     t.set(.ws_client_upgrade_tls, vtable.make(handlers.WSUpgrade(true)));
     t.set(.ws_client, vtable.make(handlers.WSClient(false)));
     t.set(.ws_client_tls, vtable.make(handlers.WSClient(true)));
-
-    // SQL drivers
     t.set(.postgres, vtable.make(handlers.Postgres(false)));
     t.set(.postgres_tls, vtable.make(handlers.Postgres(true)));
     t.set(.mysql, vtable.make(handlers.MySQL(false)));
     t.set(.mysql_tls, vtable.make(handlers.MySQL(true)));
     t.set(.valkey, vtable.make(handlers.Valkey(false)));
     t.set(.valkey_tls, vtable.make(handlers.Valkey(true)));
-
-    // IPC
     t.set(.spawn_ipc, vtable.make(handlers.SpawnIPC));
-
     break t;
 });
 
@@ -73,19 +58,13 @@ const tables = ({
 }
 
 @export pub fn us_dispatch_open(s: *us_socket_t, is_client: i32, ip: [*c]u8, ip_len: i32): *us_socket_t? {
-    if (f := vt(s).on_open) {
-        return f(s, is_client, ip, ip_len);
-    }
+    if (f := vt(s).on_open) return f(s, is_client, ip, ip_len);
     return s;
 }
-
 @export pub fn us_dispatch_data(s: *us_socket_t, data: [*c]u8, len: i32): *us_socket_t? {
-    if (f := vt(s).on_data) {
-        return f(s, data, len);
-    }
+    if (f := vt(s).on_data) return f(s, data, len);
     return s;
 }
-
 @export pub fn us_dispatch_fd(s: *us_socket_t, fd: i32): *us_socket_t? {
     if (f := vt(s).on_fd) return f(s, fd);
     return s;
@@ -118,8 +97,8 @@ const tables = ({
     if (f := vtc(c).on_connecting_error) return f(c, code);
     return c;
 }
-@export pub fn us_dispatch_handshake(s: *us_socket_t, ok: i32, err: uws.us_bun_verify_error_t) {
-    if (f := vt(s).on_handshake) f(s, ok, err, null);
+@export pub fn us_dispatch_handshake(s: *us_socket_t, ok: i32, e: uws.us_bun_verify_error_t) {
+    if (f := vt(s).on_handshake) f(s, ok, e, null);
 }
 
 @c {
@@ -163,17 +142,9 @@ const tables = ({
 }
 
 @{
-    * = us_dispatch_open;
-    * = us_dispatch_data;
-    * = us_dispatch_fd;
-    * = us_dispatch_writable;
-    * = us_dispatch_close;
-    * = us_dispatch_timeout;
-    * = us_dispatch_long_timeout;
-    * = us_dispatch_end;
-    * = us_dispatch_connect_error;
-    * = us_dispatch_connecting_error;
-    * = us_dispatch_handshake;
-    * = us_dispatch_ssl_error;
-    * = us_dispatch_ssl_raw_tap;
+    * = us_dispatch_open; * = us_dispatch_data; * = us_dispatch_fd;
+    * = us_dispatch_writable; * = us_dispatch_close; * = us_dispatch_timeout;
+    * = us_dispatch_long_timeout; * = us_dispatch_end; * = us_dispatch_connect_error;
+    * = us_dispatch_connecting_error; * = us_dispatch_handshake;
+    * = us_dispatch_ssl_error; * = us_dispatch_ssl_raw_tap;
 }

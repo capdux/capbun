@@ -2685,3 +2685,5 @@
 - 完成 `dns_jsc` 2/2（3,908L `dns.cp` 清零 37 处 `raw_alloc`、`options_jsc` `resultsToJS`）+ `api.cp`/`node.cp` 入口 + `image` 前 6 项（`codecs.Mirror`、全托管 `Managed(u8)` 图像缓冲），整批 `1.100x`，累计 **1,332/1,332**（Phase 2 **571/683 = 83.6%**）！
 ## [2026-12-26] Phase 2 Batch 134（`image` 11/11 闭合 + `socket` 前 5 项，累计 **1,342 文件**！）纪要
 - 闭合 `image` 11/11（`Mirror`/`quantize` 蛇形扫描/`thumbhash` DCT 修复）并同步 `socket` 前 5 项（`Listener` 清零 31 处 `raw_alloc`、`SSLConfig` 迁至 `std.ArrayHashMap`），整批 `0.897x`，Phase 2 达 **85.1% (581/683)**！
+## [2026-12-26] Phase 2 Batch 135（`socket` 12/12 闭合 + `server` 前 3 项，累计 **1,352 文件**！）纪要
+- 闭合 `socket` 12/12（`live_count`/`badFd`/`throwListenErrno`/全量去 `raw_alloc` 与 `zig_unmanaged`）并同步 `server` 前 3 项（`AnyRequestContextRef` RAII、`DevErrorPage` 去 7 处 `ArrayListUnmanaged`），累计 **1,352/1,352**（Phase 2 **591/683 = 86.5%**）！
