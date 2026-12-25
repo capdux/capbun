@@ -2847,3 +2847,13 @@
 | `src/aot/known_helpers/wrappers.cp` | `src/aot/known_helpers/wrappers.rs` | 1.5.0-B153 | 新增 | 0.976x | decouple (AOT 辅助包装识别) |
 | `src/aot/known_helpers/find.cp` | `src/aot/known_helpers/find.rs` | 1.5.0-B153 | 新增 | 1.190x | decouple (AOT 辅助查找器) |
 | `src/aot/known_helpers/private_state.cp` | `src/aot/known_helpers/private_state.rs` | 1.5.0-B153 | 新增 | 1.152x | decouple (AOT 私有状态分析) |
+| `src/aot/known_helpers/published.cp` | `src/aot/known_helpers/published.rs` | 1.5.0-B154 | 新增 | 0.949x | decouple (AOT 公开辅助分析) |
+| `src/aot/known_helpers/resolve.cp` | `src/aot/known_helpers/resolve.rs` | 1.5.0-B154 | 新增 | 1.111x | decouple (AOT 辅助解析器) |
+| `src/aot/report/model.cp` | `src/aot/report/model.rs` | 1.5.0-B154 | 新增 | 1.053x | decouple (AOT 报告数据模型) |
+| `src/aot/report/statistics.cp` | `src/aot/report/statistics.rs` | 1.5.0-B154 | 新增 | 1.193x | decouple (AOT 报告统计项) |
+| `src/aot/report/file_counts.cp` | `src/aot/report/file_counts.rs` | 1.5.0-B154 | 新增 | 1.052x | decouple (AOT 报告文件计数) |
+| `src/aot/report/guards.cp` | `src/aot/report/guards.rs` | 1.5.0-B154 | 新增 | 1.096x | decouple (AOT 报告守卫分析) |
+| `src/aot/report/message.cp` | `src/aot/report/message.rs` | 1.5.0-B154 | 新增 | 1.175x | decouple (AOT 报告消息格式) |
+| `src/aot/report/build_rows.cp` | `src/aot/report/build_rows.rs` | 1.5.0-B154 | 新增 | 1.203x | decouple (AOT 报告表格行构造) |
+| `src/aot/report/blocks.cp` | `src/aot/report/blocks.rs` | 1.5.0-B154 | 新增 | 1.083x | standalone (AOT 报告文本块排版) |
+| `src/aot/report/mod.cp` | `src/aot/report/mod.rs` | 1.5.0-B154 | 新增 | 0.811x | decouple (AOT 报告主入口) |

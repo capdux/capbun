@@ -2723,3 +2723,5 @@
 - 完成 `builtins/resolve` 8 项与 `known_helpers/{canonical,held_early}`，整批 `1.090x`，累计 **1,519/1,519**（Phase 3: **90/479 = 18.8%**），第 3 路已切入 Layer A2 `src/aot/report/`！
 ## [2026-12-26] Phase 3 Batch 153（`builtins/**` 30/30 闭合 + 5 个 `known_helpers`，Phase 3 破百！）纪要
 - 闭合 `src/aot/builtins/**`（30/30）并同步 5 个 `known_helpers` 核心分析模块，整批 10,367 RS → 11,960 CP (`1.154x`，10/10 精准落入 ±20%)，Phase 3 突破 **100/479 (20.9%)**！
+## [2026-12-26] Phase 3 Batch 154（**AOT Layer A1 69/69 100% 闭合** + `report` 8 项，累计 **1,539 文件**！）纪要
+- 闭合 `known_helpers` 9/9（`published`/`resolve`）实现 **AOT Layer A1（`ir` 30 + `builtins` 30 + `known_helpers` 9 = 69/69）100% 闭合**，并入库 `report` 首 8 项，整批 `1.029x`，Phase 3 达 **110/479 (23.0%)**！

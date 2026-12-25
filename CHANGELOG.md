@@ -3604,3 +3604,6 @@
 ## [2026-12-26] Phase 3 Batch 153（`src/aot/builtins/**` 30/30 闭合 + 5 个 `known_helpers`，1.154x，`--strict-raii` 全绿，累计 **1,529 文件**！）
 - 1:1 迁移 `src/aot/{builtins/{runtime_uses,resolve/{mentions,resolver,unnamed_uses,written_members}},known_helpers/{quiet,table,wrappers,find,private_state}}.{cp,zig}`（`decouple` ×10），RS 10,367 → CP 11,960。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，10/10 全部落入 `[0.976x, 1.198x]`，Phase 3 突破 **100/479 (20.9%)**！
+## [2026-12-26] Phase 3 Batch 154（`known_helpers` 9/9 闭合 = AOT Layer A1 69/69 闭合 + `report` 8 项，1.029x，`--strict-raii` 全绿，累计 **1,539 文件**！）
+- 1:1 迁移 `src/aot/{known_helpers/{published,resolve},report/{model,statistics,file_counts,guards,message,build_rows,blocks,mod}}.{cp,zig}`（`standalone` ×1 + `decouple` ×9），RS 3,460 → CP 3,561。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，**AOT Layer A1（69/69）100% 闭合**，Phase 3 达 **110/479 (23.0%)**！
