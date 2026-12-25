@@ -2757,3 +2757,13 @@
 | `src/aot/interface/engine.cp` | `src/aot/interface/engine.rs` | 1.5.0-B144 | 新增 | 1.103x | decouple (AOT 引擎接口) |
 | `src/aot/interface/generated.cp` | `src/aot/interface/generated.rs` | 1.5.0-B144 | 新增 | 1.750x | standalone (AOT 生成表接口) |
 | `src/aot/interface/ir.cp` | `src/aot/interface/ir.rs` | 1.5.0-B144 | 新增 | 1.200x | standalone (AOT IR 接口) |
+| `src/aot/interface/lib.cp` | `src/aot/interface/lib.rs` | 1.5.0-B145 | 新增 | 1.160x | standalone (AOT 接口主入口) |
+| `src/aot/interface/linked.cp` | `src/aot/interface/linked.rs` | 1.5.0-B145 | 新增 | 1.196x | decouple (AOT 链接产物接口) |
+| `src/aot/interface/load.cp` | `src/aot/interface/load.rs` | 1.5.0-B145 | 新增 | 1.300x | standalone (AOT 加载接口) |
+| `src/aot/interface/opaque.cp` | `src/aot/interface/opaque.rs` | 1.5.0-B145 | 新增 | 1.235x | standalone (AOT 不透明句柄接口) |
+| `src/aot/interface/report.cp` | `src/aot/interface/report.rs` | 1.5.0-B145 | 新增 | 1.080x | standalone (AOT 报告接口) |
+| `src/aot/interface/statistics.cp` | `src/aot/interface/statistics.rs` | 1.5.0-B145 | 新增 | 1.200x | standalone (AOT 统计接口) |
+| `src/aot/ir/generated.cp` | `src/aot/ir/generated.rs` | 1.5.0-B145 | 新增 | 0.818x | standalone (AOT IR 生成表) |
+| `src/aot/ir/limits.cp` | `src/aot/ir/limits.rs` | 1.5.0-B145 | 新增 | 0.900x | standalone (AOT IR 限值常量) |
+| `src/aot/ir/type_constants.cp` | `src/aot/ir/type_constants.rs` | 1.5.0-B145 | 新增 | 1.167x | standalone (AOT IR 类型常量) |
+| `src/aot/ir/wtf8.cp` | `src/aot/ir/wtf8.rs` | 1.5.0-B145 | 新增 | 1.188x | standalone (AOT IR WTF-8 编解码) |

@@ -2224,3 +2224,5 @@
   - 独立复核 7/7 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 `quic/stream.InboundState`、`quic/tls.EarlyData`/`SessionTicket`、`parse_args.OptionForm`、`Native{Brotli,Zlib,Zstd}.isEncoder`/`flushValueIsValid`，清零 44 处 `raw_alloc` + 10 处 `zig_unmanaged`），总行数 `6,263 RS -> 5,210 CP (0.832x)`；累计 **1,429/1,429 文件**全绿（**Phase 1 725/725 100% + Phase 2 668/668 实存修改文件 100% 全部闭合！**），3 路子智能体已全面转入 **Phase 3（AOT 479 文件 1:1 迁移）**！
 - **[2026-12-26] Phase 3 Batch 144（AOT 1:1 迁移首战 10 个 Layer A0 叶模块 `A`，整批 1.114x！）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（`prelude`/`statistics`/`standalone`/`interface/{build,builtins,compile,diagnostics,engine,generated,ir}`），总行数 `255 RS -> 284 CP (1.114x)`；累计 **1,439/1,439 文件**全绿（Phase 3: **10/479**，3 路全速推进 AOT Layer A0 & Layer A1 `ir`！）。
+- **[2026-12-26] Phase 3 Batch 145（`src/aot/interface/` 13/13 闭合 + `src/aot/ir/` 首 4 项，整批 1.150x）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `280 RS -> 322 CP (1.150x)`；累计 **1,449/1,449 文件**全绿（Phase 3: **20/479**）。

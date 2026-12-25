@@ -3577,3 +3577,6 @@
 ## [2026-12-26] Phase 3 Batch 144（10 个 AOT Layer A0 新增模块 `A`，1.114x，`--strict-raii` 全绿，累计 **1,439 文件**！）
 - 1:1 迁移 `src/aot/{prelude/mod,statistics/limit_values,standalone/engine_stubs,interface/{build,builtins,compile,diagnostics,engine,generated,ir}}.{cp,zig}`（`standalone` ×8 + `decouple` ×1 + `bun-only` ×1），RS 255 → CP 284。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 3（AOT）正式首战告捷！
+## [2026-12-26] Phase 3 Batch 145（`src/aot/interface/` 13/13 闭合 + `src/aot/ir/` 4 项，1.150x，`--strict-raii` 全绿，累计 **1,449 文件**！）
+- 1:1 迁移 `src/aot/{interface/{lib,linked,load,opaque,report,statistics},ir/{generated,limits,type_constants,wtf8}}.{cp,zig}`（`standalone` ×9 + `decouple` ×1），RS 280 → CP 322。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，`src/aot/interface/` 13/13 100% 闭合！
