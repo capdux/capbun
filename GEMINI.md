@@ -413,8 +413,12 @@
     - **(c) 双向 ±20% 行数对标红线（`0.80x <= CP / RS <= 1.20x`）**：每个修改或新增的 `.cp` 文件必须与上游对应 `.rs` 文件对比行数，既不得膨胀超过 `+20%`（`> 1.20x`），也不得缩水超过 `-20%`（`< 0.80x`，防偷工减料）；凡超出该区间者，必须在汇报表格中**详细说明原因**。
     - **(d) 每 10 个文件作为一个阶段性里程碑**：每完成 10 个 `.cp` 文件的迁移/修改，必须：① 输出 10 文件对比表格（CP 文件、对应 RS 文件、RS 行数、CP 行数、比例、是否达标、超标原因、门禁状态）；② 向用户汇报一次；③ 更新 `SESSION.md`/`CHANGELOG.md`/`DEVLOG.md`；④ 执行一次原子 `git commit && git push`。
     - **(e) 迁移与测试解耦**：吸收迁移阶段优先保证高吞吐迁移进度（单文件 `cpc brief --strict-raii` + 阶段 `bun run zig:check`），不因频繁 `bun bd` / 单测打断迁移；测试统一后置，或单独开一路并行测试子智能体不耽搁迁移。
-    - **(f) 双向文件映射与源码头来源标记（2026-12-25 补充铁律）**：
-      1. 每个新建或更新同步的 `.cp` 文件顶部第 1 行**必须**标注上游来源：`// Source: bun-v1.5.0 <relative/path/in/bun-ref.rs>`，方便后续版本增量对齐；
-      2. 每完成 1 批（10 文件），同步将 `capbun (.cp) <-> bun-ref (.rs)` 精确映射关系追加登记至 `MODULE_MAP.md`（含版本号与行数比例）。
+    - **(f) 双向文件映射、源码头来源标记与 CP 生态分级（2026-12-25 补充铁律）**：
+      1. 每个新建或更新同步的 `.cp` 文件顶部第 1 行**必须**标注上游来源与 CP 生态可迁移性标签：`// Source: bun-v1.5.0 <relative/path/in/bun-ref.rs> | Eco: standalone|decouple|bun-only`（`standalone` = 零 JSC 耦合可直接沉入 CP 生态；`decouple` = 剥离少量 Bun 包装后可迁；`bun-only` = 紧耦 JSC/Bun 仅留 `capbun`）；
+      2. 每完成 1 批（10 文件），汇报表格与 `MODULE_MAP.md` 同步包含**「类型（新增/修改）」**与**「CP 生态适配」**两列；
+    - **(g) `vendor/` C 依赖三档策略（用户已拍板）**：
+      1. **保留成熟 `vendor/` C 库（不重写 CP、不引入 Rust 构建链）**：`icu`/`zstd`/`malloc`/`webp`/`brotli`/`zlib`/`zip`/`tar`/`jpeg`/`iocp`/`archive`/`deflate`/`png`（13 crate, 593 文件 / 157K LOC，仅回移植安全/功能补丁）；
+      2. **精选轻量协议库迁纯 Safe CP（反哺 CP 生态）**：`histogram` (1)、`websocket` (7)、`hpack` (9)、`http1` (20) 及已完成的 `text_diff`；
+      3. **延后评估**：`dns` (`vendor/cares` 已就位，待 1.5.0 全量收敛后再评估)。
 
 

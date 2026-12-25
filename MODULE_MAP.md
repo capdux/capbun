@@ -1363,3 +1363,18 @@
 | `src/io/source/owners.cp` | `src/io/source/owners.rs` | 1.5.0-B5 | 1.121x |
 | `src/bun_alloc/miri.cp` | `src/bun_alloc/miri.rs` | 1.5.0-B5 | 1.181x |
 | `src/sys/native_test_shims.cp` | `src/sys/native_test_shims.rs` | 1.5.0-B5 | 0.871x |
+
+### Batch 6（Layer 1 轻量协议/算法库，含类型与 CP 生态适配标注）
+
+| CapBun (`.cp`) | 上游 `bun-v1.5.0` (`.rs`) | 批次 | 类型 | 行数比 | CP 生态适配 |
+| :--- | :--- | :---: | :---: | ---: | :--- |
+| `src/histogram/mod.cp` | `src/histogram/lib.rs` | 1.5.0-B6 | 新增 | 1.353x | standalone (零JSC) |
+| `src/websocket/deflate.cp` | `src/websocket/deflate.rs` | 1.5.0-B6 | 新增 | 1.476x | standalone (零JSC) |
+| `src/websocket/frame.cp` | `src/websocket/frame.rs` | 1.5.0-B6 | 新增 | 1.081x | standalone (零JSC) |
+| `src/websocket/handshake.cp` | `src/websocket/handshake.rs` | 1.5.0-B6 | 新增 | 1.194x | standalone (零JSC) |
+| `src/websocket/reader.cp` | `src/websocket/reader.rs` | 1.5.0-B6 | 新增 | 1.188x | standalone (零JSC) |
+| `src/websocket/topics.cp` | `src/websocket/topics.rs` | 1.5.0-B6 | 新增 | 1.180x | standalone (零JSC) |
+| `src/hpack/error.cp` | `src/hpack/error.rs` | 1.5.0-B6 | 新增 | 1.111x | standalone (零JSC) |
+| `src/hpack/integer.cp` | `src/hpack/integer.rs` | 1.5.0-B6 | 新增 | 1.188x | standalone (零JSC) |
+| `src/hpack/static_table.cp` | `src/hpack/static_table.rs` | 1.5.0-B6 | 新增 | 1.099x | standalone (零JSC) |
+| `src/hpack/huffman.cp` | `src/hpack/huffman.rs` | 1.5.0-B6 | 新增 | 1.049x | standalone (零JSC) |

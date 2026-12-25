@@ -2393,6 +2393,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 5（10 文件）所有权与借用迁移纪要
 - **`src/io/` 全量新增闭合（`fd_wait` + `source/{console,pipe,pipe_server,mod,file,state,owners}`）**：完整迁移 Linux epoll / macOS kqueue 双后端 `FdWait`（先释 `KernelEntry` 再关 `fd`）、`Armed` 无锁三态取消、`Console`/`Pipe`/`PipeServer`/`File`/`Owners` 确定性 `~init()` 取消在途操作与释放重叠句柄，以 `WritePayload` 规避 CP 联合体辅助常量 `Payload` 重名。
 - **`bun_alloc/miri` & `sys/native_test_shims`**：完整迁移每堆分配追踪 `Heap`/`SlotList` 的 `~init()` 级联释放与 C ABI 独立单测桩函数。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 6（10 文件）轻量纯协议/算法库迁移纪要
+- **`src/histogram/mod.cp`**：纯 Safe CP HdrHistogram（512-slot 惰性分块 `ChunkTable` + `~init()` 级联销毁、零 `libm` 依赖、`take(*_)` 所有权移交）。
+- **`src/websocket/`（5 文件）**：完整迁移 RFC 6455 帧/掩码/握手/UTF-8 校验/主题路由与 RFC 7692 permessage-deflate（底层对接 `vendor/zlib` `z_stream` + `~init()` 自动 `deflateEnd`/`inflateEnd`）；规避 `cpc` 顶层 `Message` 重名问题（改用 `FrameMessage`）。
+- **`src/hpack/` 基础 4 文件**：零 `unsafe`、零堆分配实现 RFC 7541 整数编解码、61 项静态表完美哈希与完整 Huffman 编解码器（已独立通过 `zig test` RFC 7541 C.1/C.4.1 用例）。
 
 
 

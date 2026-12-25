@@ -3126,6 +3126,11 @@
 - 新增 `src/io/fd_wait.{cp,zig}`、`src/io/source/{console,pipe,pipe_server,mod,file,state,owners}.{cp,zig}`（8 文件，RS 3,851 → CP 4,061, 1.055x，`src/io/` 1.5.0 新增模块全部闭合）。
 - 新增 `src/bun_alloc/miri.{cp,zig}`（RS 193 → CP 228, 1.181x）、`src/sys/native_test_shims.{cp,zig}`（RS 70 → CP 61, 0.871x）。
 - 为 Batch 1–5 全部 50 个 `.cp` 首行补齐 `// Source: bun-v1.5.0 <path>`，并在 `MODULE_MAP.md` 登记 58 条 `CP <-> bun-v1.5.0 RS` 映射；10/10 通过 `cpc brief --strict-raii` 与 `[0.80x, 1.20x]`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 6（10 文件，1.200x，`--strict-raii` 全绿，全员 `Eco: standalone`）
+- 新增 `src/histogram/mod.{cp,zig}`（RS 346 → CP 468, 1.353x，含手写 `ChunkTable`/`PercentileList` RAII 容器）。
+- 新增 `src/websocket/{deflate,frame,handshake,reader,topics}.{cp,zig}`（5 文件，RS 1,242 → CP 1,504, 1.211x；`deflate.cp` 对接 `vendor/zlib` C `z_stream`）。
+- 新增 `src/hpack/{error,integer,static_table,huffman}.{cp,zig}`（4 文件，RS 537 → CP 577, 1.074x，零 `unsafe` / 零堆分配）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`，同步更新 `MODULE_MAP.md` 新增「类型」与「CP 生态适配」两列。
 
 
 

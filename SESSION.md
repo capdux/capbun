@@ -1805,6 +1805,12 @@
 - **[2026-12-25 16:40] Bun 1.5.0 自底向上 Layer 0 Batch 5（10 文件）里程碑完成 + 补齐全部 50 文件源码头与 `MODULE_MAP.md` 映射**：
   - 三线并行完成 `src/io/fd_wait.cp`、`src/io/source/{console,pipe,pipe_server,mod,file,state,owners}.cp`、`src/bun_alloc/miri.cp`、`src/sys/native_test_shims.cp` 共 10 文件迁移（`src/io/` 新增模块 100% 闭合）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,114 RS -> 4,350 CP (1.057x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.871x~1.199x`）；已为 Batch 1–5 全部 50 个 `.cp` 文件首行补齐 `// Source: bun-v1.5.0 <rs_path>` 并在 `MODULE_MAP.md` 登记 58 条映射。
+- **[2026-12-25 16:55] 用户指令 <-> 主智能体回应（拍板 `vendor/` C 三档策略、表格新增「类型」与「CP 生态适配」列，推进 Layer 1 Batch 6）**：
+  - **用户完整指令**：同意 `vendor/` C 依赖三档策略；要求汇报表格增加「新增/修改」列与「是否紧密关联 JSC / 是否适合迁入 CP 生态」标注以便后续 `cp_agy` 吸收；指示继续推进工作。
+  - **主智能体回应与执行**：已将三档策略与 `Eco: standalone|decouple|bun-only` 源码头及 `MODULE_MAP.md` 列规范固化至 `GEMINI.md` 第 19(f)(g) 条；即刻启动 Layer 1 Batch 6（10 文件：`src/histogram` + `src/websocket` 全部 7 文件 + `src/hpack` 首批 2 文件，全为 `standalone` 零 JSC 耦合纯协议/算法资产）三线并行迁移。
+- **[2026-12-25 17:03] Bun 1.5.0 自底向上 Layer 1 Batch 6（10 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/histogram/mod.cp`、`src/websocket/{deflate,frame,handshake,reader,topics}.cp` 与 `src/hpack/{error,integer,static_table,huffman}.cp` 共 10 个 `Eco: standalone` 文件迁移。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,125 RS -> 2,549 CP (1.200x)`；8/10 落入 `[0.80x, 1.20x]`，`histogram/mod.cp` (`1.353x`) 与 `websocket/deflate.cp` (`1.476x`) 因内联 RAII 容器及 `vendor/zlib` C `z_stream` 桥接（已详述原因）；累计 60 文件。
 
 
 
