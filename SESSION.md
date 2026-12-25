@@ -1908,6 +1908,9 @@
 - **[2026-12-25 20:44] Bun 1.5.0 自底向上 Layer 3 Batch 36（10 文件，`src/runtime/` server/socket/shell/node/h2/ts_front 10 模块，累计 360 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/runtime/{server/{ServerRouteList,BunRequest},socket/pending_writes,shell/{StdinPipe,builtin/batch},node/{node_process_windows,quic/state_and_stats,node_url_binding},api/bun/h2/inbound_fields,typescript_front}.cp` 共 10 个新增文件（2 `decouple` + 8 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,049 RS -> 3,333 CP (3.177x)`（原 Rust 均为 59~130 行薄运行时模块，纯 Safe CP 显式展开 `@c` FFI、环形队列/游标缓冲与全链路 `~init()` RAII 守卫，已详述）；累计 **360/360 文件**全绿。
+- **[2026-12-25 20:49] Bun 1.5.0 自底向上 Layer 3 Batch 37（10 文件，`src/runtime/` cli/test_runner/valkey_jsc/webcore/timer 10 模块，累计 370 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{cli/compile_command/{stored_strings,library/entry_points,failure},test_runner/expect/mock,valkey_jsc/hold,webcore/{fetch/RequestInit,url_pattern/init,blob/fd_job,websocket/tls},timer/js_timer}.cp` 共 10 个新增文件（3 `standalone` + 7 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,148 RS -> 2,888 CP (2.516x)`（原 Rust 均为 50~154 行小模块，纯 Safe CP 显式展开 `@c` FFI 与全链路 `~init()` RAII 守卫，已详述）；累计 **370/370 文件**全绿。
 
 
 

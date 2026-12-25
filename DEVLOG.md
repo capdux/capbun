@@ -2485,6 +2485,8 @@
 - **正式切入 Layer 3 `src/runtime/`**：完成 `webcore/{serializable,url_pattern/component,websocket/{WebSocketProxy,native,payload,WebSocketDeflate},blob/memfd}` 与 `server/PendingRequest`，全量 `~init()` 确定性析构。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 36（10 文件，`src/runtime/` server/socket/shell/node/h2/ts_front，累计 360 文件）纪要
 - 完成 `server/{ServerRouteList,BunRequest}`（参数 shape 懒缓存 + 幂等 Guard）、`socket/pending_writes`（游标 `StreamBuffer` + Windows 重试排水，`decouple`）、`shell/{StdinPipe,builtin/batch}`（512KB 缓冲 + 环形 `WriteQueue`）、`node/{node_process_windows,quic/state_and_stats,node_url_binding}`、`api/bun/h2/inbound_fields` 与 `typescript_front`（`decouple`）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 37（10 文件，`src/runtime/` cli/test_runner/valkey_jsc/webcore/timer，累计 370 文件）纪要
+- 完成 `cli/compile_command/{stored_strings,library/entry_points,failure}`（3 个纯 `standalone` 编译产物字符串/入口/错误模型）、`test_runner/expect/mock`、`valkey_jsc/hold`、`webcore/{fetch/RequestInit,url_pattern/init,blob/fd_job,websocket/tls}` 与 `timer/js_timer`（全链路 `~init()` RAII 守卫）。
 
 
 

@@ -1678,3 +1678,13 @@
 | `src/runtime/node/node_url_binding.cp` | `src/runtime/node/node_url_binding.rs` | 1.5.0-B36 | 新增 | 3.683x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/api/bun/h2/inbound_fields.cp` | `src/runtime/api/bun/h2/inbound_fields.rs` | 1.5.0-B36 | 新增 | 3.423x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/typescript_front.cp` | `src/runtime/typescript_front.rs` | 1.5.0-B36 | 新增 | 4.514x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/cli/compile_command/stored_strings.cp` | `src/runtime/cli/compile_command/stored_strings.rs` | 1.5.0-B37 | 新增 | 3.440x | standalone (零JSC) |
+| `src/runtime/cli/compile_command/library/entry_points.cp` | `src/runtime/cli/compile_command/library/entry_points.rs` | 1.5.0-B37 | 新增 | 3.932x | standalone (零JSC) |
+| `src/runtime/cli/compile_command/failure.cp` | `src/runtime/cli/compile_command/failure.rs` | 1.5.0-B37 | 新增 | 2.031x | standalone (零JSC) |
+| `src/runtime/test_runner/expect/mock.cp` | `src/runtime/test_runner/expect/mock.rs` | 1.5.0-B37 | 新增 | 3.217x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/valkey_jsc/hold.cp` | `src/runtime/valkey_jsc/hold.rs` | 1.5.0-B37 | 新增 | 2.217x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/fetch/RequestInit.cp` | `src/runtime/webcore/fetch/RequestInit.rs` | 1.5.0-B37 | 新增 | 2.353x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/url_pattern/init.cp` | `src/runtime/webcore/url_pattern/init.rs` | 1.5.0-B37 | 新增 | 3.059x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/blob/fd_job.cp` | `src/runtime/webcore/blob/fd_job.rs` | 1.5.0-B37 | 新增 | 2.761x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/tls.cp` | `src/runtime/webcore/websocket/tls.rs` | 1.5.0-B37 | 新增 | 2.045x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/timer/js_timer.cp` | `src/runtime/timer/js_timer.rs` | 1.5.0-B37 | 新增 | 1.462x | bun-only (紧耦合JSC/VM) |

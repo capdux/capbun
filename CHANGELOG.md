@@ -3249,6 +3249,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 36（10 文件，3.177x，`--strict-raii` 全绿，`src/runtime/` 10 模块，累计 360 文件）
 - 新增 `src/runtime/{server/{ServerRouteList,BunRequest},socket/pending_writes,shell/{StdinPipe,builtin/batch},node/{node_process_windows,quic/state_and_stats,node_url_binding},api/bun/h2/inbound_fields,typescript_front}.{cp,zig}`（10 文件：2 `decouple` + 8 `bun-only`，RS 1,049 → CP 3,333）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 37（10 文件，2.516x，`--strict-raii` 全绿，`src/runtime/` 10 模块，累计 370 文件）
+- 新增 `src/runtime/{cli/compile_command/{stored_strings,library/entry_points,failure},test_runner/expect/mock,valkey_jsc/hold,webcore/{fetch/RequestInit,url_pattern/init,blob/fd_job,websocket/tls},timer/js_timer}.{cp,zig}`（10 文件：3 `standalone` + 7 `bun-only`，RS 1,148 → CP 2,888）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
