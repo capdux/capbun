@@ -1518,3 +1518,13 @@
 | `src/bundler/resolve_for_plugin.cp` | `src/bundler/resolve_for_plugin.rs` | 1.5.0-B20 | 新增 | 1.021x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/entry_point_globs.cp` | `src/bundler/entry_point_globs.rs` | 1.5.0-B20 | 新增 | 1.080x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/overwrite.cp` | `src/bundler/overwrite.rs` | 1.5.0-B20 | 新增 | 1.339x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/resolve_import.cp` | `src/bundler/resolve_import.rs` | 1.5.0-B21 | 新增 | 1.160x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/scanned_imports.cp` | `src/bundler/scanned_imports.rs` | 1.5.0-B21 | 新增 | 1.194x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/source_map.cp` | `src/bundler/source_map.rs` | 1.5.0-B21 | 新增 | 1.149x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/source_phase_imports.cp` | `src/bundler/source_phase_imports.rs` | 1.5.0-B21 | 新增 | 0.980x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/encoded_file.cp` | `src/bundler/encoded_file.rs` | 1.5.0-B21 | 新增 | 1.190x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/legal_comments.cp` | `src/bundler/legal_comments.rs` | 1.5.0-B21 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/linker_context/findDuplicateCSSRules.cp` | `src/bundler/linker_context/findDuplicateCSSRules.rs` | 1.5.0-B21 | 新增 | 1.167x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/native_test_shims.cp` | `src/bundler/native_test_shims.rs` | 1.5.0-B21 | 新增 | 0.860x | bun-only (紧耦合JSC/Bun) |
+| `src/uws_sys/Router.cp` | `src/uws_sys/Router.rs` | 1.5.0-B21 | 新增 | 0.960x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/http1.cp` | `src/uws_sys/http1.rs` | 1.5.0-B21 | 新增 | 1.043x | decouple (去Bun桥接后可进生态) |

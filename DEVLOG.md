@@ -2446,6 +2446,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 20（10 文件，`js_parser` 15/15 新增闭合 + `bundler` 起步，突破 200 文件！）纪要
 - **`src/js_parser/lower/lower_class.cp`（2,399L）**：完整迁移 `LowerClassContext`（参数属性、标准/实验装饰器、`accessor`、计算属性提升、`super()` 顶层切分与箭头 shim），以 `OwnedVec<T>`/`OwnedSlicePool<T>`/`ClassAstStore` 全链路 RAII 实现；避开变量名 `reflect` 触发的 `cpc` 反射 preamble 注入。
 - **`src/bundler/` 首批 9 模块**：`input_source_map.cp` 沉淀共享 `OwnedBytes`/`OwnedList<T>` 供 `css_module_graph`/`css_stubs`/`inline_runtime`/`no_bundle` 直接复用；`plugin_data`/`resolve_for_plugin`/`entry_point_globs`/`overwrite` 复用 `OwnedPathBuf` 完成插件数据槽、resolve 回退、glob 展开与覆写防护。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 21（10 文件，`bundler` 17/17 非 AOT 新增闭合 + `uws_sys`，累计 210 文件）纪要
+- **`src/bundler/` 余下 8 模块**：全部复用 `input_source_map.cp` 共享 RAII 容器，零 `raw_alloc` 完成 `resolve_import`、`scanned_imports`、`source_map`（VLQ/Base64/SWAR 8B 转义/DebugID）、`source_phase_imports`（`__importSource`/Wasm copy 链接）、`encoded_file`（WHATWG MIME 探测/DataURL）、`legal_comments`（Wyhash 去重）、`findDuplicateCSSRules` 与 `native_test_shims`。
+- **`src/uws_sys/{Router,http1}`**：完成作用域路由注册 vtable 与直连 `src/http1/request/mod.cp` 的 C-ABI `Bun__RequestParser__*`/`Bun__Http1Request__*` 桥接。
 
 
 

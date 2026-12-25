@@ -1857,6 +1857,9 @@
 - **[2026-12-25 19:05] Bun 1.5.0 自底向上 Layer 2 Batch 20（10 文件，闭合 `js_parser` 15/15 新增，突破 **200 文件**大关！）里程碑完成与提交**：
   - 三线并行完成 `src/js_parser/lower/lower_class.cp`（2,026L→2,399L = `1.184x`）与 `src/bundler/{css_module_graph,css_stubs,inline_runtime,input_source_map,no_bundle,plugin_data,resolve_for_plugin,entry_point_globs,overwrite}.cp`（9 文件）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,679 RS -> 4,255 CP (1.157x)`；7/10 严格落入 `[0.80x, 1.20x]`（`0.935x~1.184x`），`input_source_map`/`plugin_data`/`overwrite` 因承载共享/内联 RAII 容器略超（已详述）；累计 **200/200 文件**全绿。
+- **[2026-12-25 19:13] Bun 1.5.0 自底向上 Layer 2 Batch 21（10 文件，闭合 `src/bundler/` 全部 17 个非 AOT 新增模块，累计 210 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/bundler/{resolve_import,scanned_imports,source_map,source_phase_imports,encoded_file,legal_comments,linker_context/findDuplicateCSSRules,native_test_shims}.cp`（8 文件）与 `src/uws_sys/{Router,http1}.cp`（2 文件）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,186 RS -> 2,379 CP (1.088x)`，**10/10 严格落入 `[0.80x, 1.20x]`**（`0.860x~1.194x`）；累计 **210/210 文件**全绿。
 
 
 
