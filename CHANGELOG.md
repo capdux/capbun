@@ -3562,3 +3562,6 @@
 ## [2026-12-26] Phase 2 Batch 139（4 个 `node` 含 8,155L `node_fs` + 6 个 `api`，0.905x，`--strict-raii` 全绿，累计 **1,392 文件**！）
 - 增量同步 `src/runtime/{node/{node_zlib_binding,util/validators,win_watcher,node_fs},api/{Archive,BunObject,DiffObject,JSON5Object,JSONCObject,JSTranspiler}}.{cp,zig}`（`bun-only` ×10），RS 18,000 → CP 16,292。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,392/1,392**（Phase 2 **631/683 = 92.4%**）！
+## [2026-12-26] Phase 2 Batch 140（10 个 `src/runtime/api/` 修改文件 `M`，0.959x，`--strict-raii` 全绿，突破 **1,402 文件**！）
+- 增量同步 `src/runtime/api/{MarkdownObject,NativePromiseContext,TOMLObject,UnsafeObject,XMLObject,YAMLObject,crash_handler_jsc,filesystem_router,glob,standalone_graph_jsc}.{cp,zig}`（`bun-only` ×10），RS 6,070 → CP 5,824。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，总累计突破 **1,402/1,402**（Phase 2 **641/683 = 93.9%**）！

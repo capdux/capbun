@@ -2710,3 +2710,13 @@
 | `src/runtime/api/JSON5Object.cp` | `src/runtime/api/JSON5Object.rs` | 1.5.0-B139 | 修改 | 1.200x | bun-only (Bun.JSON5) |
 | `src/runtime/api/JSONCObject.cp` | `src/runtime/api/JSONCObject.rs` | 1.5.0-B139 | 修改 | 1.032x | bun-only (Bun.JSONC) |
 | `src/runtime/api/JSTranspiler.cp` | `src/runtime/api/JSTranspiler.rs` | 1.5.0-B139 | 修改 | 1.024x | bun-only (Bun.Transpiler) |
+| `src/runtime/api/MarkdownObject.cp` | `src/runtime/api/MarkdownObject.rs` | 1.5.0-B140 | 修改 | 0.869x | bun-only (Bun.markdown) |
+| `src/runtime/api/NativePromiseContext.cp` | `src/runtime/api/NativePromiseContext.rs` | 1.5.0-B140 | 修改 | 0.651x | bun-only (原生 Promise 上下文) |
+| `src/runtime/api/TOMLObject.cp` | `src/runtime/api/TOMLObject.rs` | 1.5.0-B140 | 修改 | 0.843x | bun-only (Bun.TOML) |
+| `src/runtime/api/UnsafeObject.cp` | `src/runtime/api/UnsafeObject.rs` | 1.5.0-B140 | 修改 | 1.115x | bun-only (Bun.unsafe) |
+| `src/runtime/api/XMLObject.cp` | `src/runtime/api/XMLObject.rs` | 1.5.0-B140 | 修改 | 0.861x | bun-only (Bun.XML) |
+| `src/runtime/api/YAMLObject.cp` | `src/runtime/api/YAMLObject.rs` | 1.5.0-B140 | 修改 | 1.051x | bun-only (Bun.YAML) |
+| `src/runtime/api/crash_handler_jsc.cp` | `src/runtime/api/crash_handler_jsc.rs` | 1.5.0-B140 | 修改 | 0.449x | bun-only (崩溃处理 JSC 桥接) |
+| `src/runtime/api/filesystem_router.cp` | `src/runtime/api/filesystem_router.rs` | 1.5.0-B140 | 修改 | 1.790x | bun-only (Bun.FileSystemRouter) |
+| `src/runtime/api/glob.cp` | `src/runtime/api/glob.rs` | 1.5.0-B140 | 修改 | 1.092x | bun-only (Bun.Glob) |
+| `src/runtime/api/standalone_graph_jsc.cp` | `src/runtime/api/standalone_graph_jsc.rs` | 1.5.0-B140 | 修改 | 0.667x | bun-only (单文件模块图桥接) |

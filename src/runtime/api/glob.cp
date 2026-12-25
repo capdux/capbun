@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/glob.rs | Eco: bun-only
 import ResolvePath from "../../paths/resolve_path.zig";
 import Syscall from "../../sys/sys.zig";
 import bun from "bun";
@@ -37,7 +38,7 @@ pub struct DestroyGuard<T> {
     ptr: (*T)?,
     ~init() {
         if (p := _.ptr) {
-            _.alloc.destroy(p);
+            unsafe { _.alloc.destroy(p); }
         }
     }
 }
@@ -48,7 +49,7 @@ pub struct GlobWalkerGuard {
     ~init() {
         if (w := _.walker) {
             w.deinit(true);
-            _.alloc.destroy(w);
+            unsafe { _.alloc.destroy(w); }
         }
     }
 }
@@ -84,7 +85,7 @@ pub struct ScanOpts {
             if (!absolute) {
                 const parts: []const []const u8 = &[ cwd_utf8.slice() ];
                 const joined = ResolvePath.joinStringBuf(&path_buf2, parts, .auto);
-                break :cwd_str (allocator.dupe(u8, joined))?;
+                break :cwd_str unsafe { (allocator.dupe(u8, joined))? };
             }
 
             // Convert to an absolute path
@@ -101,7 +102,7 @@ pub struct ScanOpts {
                 cwd,
                 cwd_utf8.slice(),
             ], .auto);
-            break :cwd_str (allocator.dupe(u8, joined))?;
+            break :cwd_str unsafe { (allocator.dupe(u8, joined))? };
         };
 
         if (cwd_str.len > bun.MAX_PATH_BYTES) {
@@ -217,7 +218,7 @@ pub struct WalkTask {
         globWalker: *GlobWalker,
         has_pending_activity: *std.atomic.Value(usize),
     ): !*AsyncGlobWalkTask {
-        const walkTask = alloc.create(WalkTask)?;
+        const walkTask = unsafe { alloc.create(WalkTask)? };
         walkTask.* = WalkTask{
             walker: globWalker,
             alloc: alloc,
@@ -258,8 +259,10 @@ pub struct WalkTask {
 
     fn deinit(*_) {
         _.walker.deinit(true);
-        _.alloc.destroy(_.walker);
-        _.alloc.destroy(_);
+        unsafe {
+            _.alloc.destroy(_.walker);
+            _.alloc.destroy(_);
+        }
     }
 }
 
@@ -300,7 +303,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
         const error_on_broken_symlinks = matchOpts.error_on_broken_symlinks;
         const only_files = matchOpts.only_files;
 
-        let globWalker = alloc.create(GlobWalker)?;
+        let globWalker = unsafe { alloc.create(GlobWalker)? };
         let _walker_guard = DestroyGuard<GlobWalker>{ alloc: alloc, ptr: globWalker };
         globWalker.* = GlobWalker{};
 
@@ -364,7 +367,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
 
     @callconv("c")
     static fn finalize(client: *Glob) {
-        bun.default_allocator.free(client.pattern);
+        unsafe { bun.default_allocator.free(client.pattern); }
         bun.destroy(client);
     }
 
@@ -395,7 +398,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
         let task = WalkTask.create(globalThis, alloc, globWalker, &client.has_pending_activity) catch {
             decrPendingActivityFlag(&client.has_pending_activity);
             globWalker.deinit(true);
-            alloc.destroy(globWalker);
+            unsafe { alloc.destroy(globWalker); }
             return globalThis.throwOutOfMemory();
         };
         task.schedule();

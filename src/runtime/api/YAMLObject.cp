@@ -1,11 +1,5 @@
-pub struct DeinitGuard<T> {
-    ptr: (*T)?,
-    ~init() {
-        if (p := _.ptr) {
-            p.deinit();
-        }
-    }
-}
+// Source: bun-v1.5.0 src/runtime/api/YAMLObject.rs | Eco: bun-only
+pub struct DeinitGuard<T> { ptr: (*T)?, ~init() { if (p := _.ptr) { p.deinit(); } } }
 
 pub struct DerefGuard<T> {
     ptr: (*T)?,
@@ -246,7 +240,7 @@ pub struct Stringifier {
     value_anchor_counter: usize,
     prop_names: bun.StringHashMap(usize),
     used_anchor_names: bun.StringHashMap(void),
-    owned_anchor_names: std.ArrayListUnmanaged([]const u8),
+    owned_anchor_names: std.array_list.Managed([]const u8),
 
     space: Space,
 
@@ -267,7 +261,7 @@ pub struct Stringifier {
             value_anchor_counter: 0,
             prop_names: prop_names,
             used_anchor_names: used_anchor_names,
-            owned_anchor_names: .{},
+            owned_anchor_names: std.array_list.Managed([]const u8).init(allocator),
             space: Space.init(global, space_value)?,
         };
     }
@@ -282,9 +276,9 @@ pub struct Stringifier {
         _.prop_names.deinit();
         _.used_anchor_names.deinit();
         for (k of _.owned_anchor_names.items) {
-            _.allocator.free(k);
+            unsafe { _.allocator.free(k); }
         }
-        _.owned_anchor_names.deinit(_.allocator);
+        _.owned_anchor_names.deinit();
         _.space.deinit();
     }
 
@@ -295,14 +289,14 @@ pub struct Stringifier {
             counter.* += 1;
             const candidate = std.fmt.allocPrint(_.allocator, "{s}{d}", { prefix, c })?;
             if (!_.used_anchor_names.contains(candidate)) {
-                _.owned_anchor_names.append(_.allocator, candidate) catch e => {
-                    _.allocator.free(candidate);
+                _.owned_anchor_names.append(candidate) catch e => {
+                    unsafe { _.allocator.free(candidate); }
                     return e;
                 };
                 _.used_anchor_names.put(candidate, unit_val)?;
                 return c;
             }
-            _.allocator.free(candidate);
+            unsafe { _.allocator.free(candidate); }
         }
     }
 
@@ -336,8 +330,8 @@ pub struct Stringifier {
                     if (name_entry := _.prop_names.getEntry(utf8)) {
                         object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(name_entry.key_ptr.*, name_entry.value_ptr)?;
                     } else {
-                        const owned = _.allocator.dupe(u8, utf8)?;
-                        _.owned_anchor_names.append(_.allocator, owned) catch e => { _.allocator.free(owned); return e; };
+                        const owned = unsafe { _.allocator.dupe(u8, utf8)? };
+                        _.owned_anchor_names.append(owned) catch e => { unsafe { _.allocator.free(owned); } return e; };
                         const name_entry = _.prop_names.getOrPut(owned)?;
                         if (!_.used_anchor_names.contains(owned)) {
                             name_entry.value_ptr.* = 1; _.used_anchor_names.put(owned, unit_val)?; object_entry.value_ptr.name.prop_value.counter = 0;
@@ -409,7 +403,7 @@ pub struct Stringifier {
             } else if (std.math.isNegativeZero(num)) {
                 _.builder.append(.latin1, "-0");
             } else if (std.math.isPositiveZero(num)) {
-                _.builder.append(.latin1, "+0");
+                _.builder.append(.latin1, "0");
             } else {
                 let num_str = unwrapped.toBunString(global)?;
                 let _num_str_guard = DerefGuard<String>{ ptr: unsafe { &num_str } };
@@ -1064,7 +1058,7 @@ pub struct Stringifier {
     let _arena_guard = DeinitGuard<bun.ArenaAllocator>{ ptr: unsafe { &arena_allocator } };
     const allocator = arena_allocator.allocator();
 
-    let ast_memory_allocator = bun.handleOom(allocator.create(ast.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(ast.ASTMemoryAllocator)) };
     let ast_scope = ast_memory_allocator.enter(allocator);
     let _ast_scope_guard = ExitGuard<@TypeOf(ast_scope)>{ ptr: unsafe { &ast_scope } };
 
@@ -1090,7 +1084,7 @@ pub struct Stringifier {
     let input_bytes = input.slice();
     if (ab := input_value.asArrayBuffer(global)) {
         if (ab.shared) {
-            input_bytes = bun.handleOom(arena_allocator.allocator().dupe(u8, input_bytes));
+            input_bytes = unsafe { bun.handleOom(arena_allocator.allocator().dupe(u8, input_bytes)) };
         }
     }
     if (input_bytes.len > std.math.maxInt(i32)) {
@@ -1119,6 +1113,7 @@ pub struct Stringifier {
         global: global,
         root: root,
         result: .zero,
+        pending: std.array_list.Managed(PendingProperty).init(arena_allocator.allocator()),
     };
     let _ctx_guard = DeinitGuard<ParserCtx>{ ptr: unsafe { &ctx } };
 
@@ -1143,10 +1138,11 @@ struct ParserCtx {
     root: Expr,
 
     result: JSValue,
-    pending: std.ArrayListUnmanaged(PendingProperty) = .{},
+    pending: std.array_list.Managed(PendingProperty),
 
     static fn deinit(ctx: *ParserCtx) {
         ctx.seen_objects.deinit();
+        ctx.pending.deinit();
     }
 
     @callconv("c") static fn run(ctx: *ParserCtx, args: *MarkedArgumentBuffer) {
@@ -1242,7 +1238,7 @@ struct ParserCtx {
                     if (is_pending) {
                         args.append(key);
                         args.append(value);
-                        ctx.pending.append(ctx.seen_objects.allocator, PendingProperty{
+                        ctx.pending.append(PendingProperty{
                             mapping: obj,
                             key: key,
                             value: value,

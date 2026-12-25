@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/UnsafeObject.rs | Eco: bun-only
 pub fn create(globalThis: *jsc.JSGlobalObject): jsc.JSValue {
     const object = JSValue.createEmptyObject(globalThis, 5);
     object.put(globalThis, comptime ZigString.static("gcAggressionLevel"), jsc.JSFunction.create(globalThis, "gcAggressionLevel", gcAggressionLevel, 0, {}));

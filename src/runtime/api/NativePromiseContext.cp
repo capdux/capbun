@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/NativePromiseContext.rs | Eco: bun-only
 //! Zig bindings for the NativePromiseContext JSCell.
 //!
 //! See src/jsc/bindings/NativePromiseContext.h for the rationale. Short

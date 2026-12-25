@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/standalone_graph_jsc.rs | Eco: bun-only
 //! JSC bridges for `StandaloneModuleGraph.File`. The graph itself stays in
 //! `standalone_graph/` (used by the bundler with no JS in the loop); only the
 //! `Blob` accessor that needs a `*JSGlobalObject` lives here.

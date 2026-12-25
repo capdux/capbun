@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/filesystem_router.rs | Eco: bun-only
 const default_extensions: []const []const u8 = &["tsx", "jsx", "ts", "mjs", "cjs", "js"];
 const max_path_x2 = bun.MAX_PATH_BYTES * 2;
 
@@ -25,7 +26,7 @@ struct FreeSliceGuard<T> {
     allocator: std.mem.Allocator,
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 }
@@ -97,7 +98,7 @@ pub struct FileSystemRouter {
             // dir is not optional
             return globalThis.throwInvalidArguments("FileSystemRouterOptions.dir is required", {});
         }
-        let arena_ = globalThis.allocator().create(bun.ArenaAllocator) catch unreachable;
+        let arena_ = unsafe { globalThis.allocator().create(bun.ArenaAllocator) catch unreachable };
         arena_.* = bun.ArenaAllocator.init(globalThis.allocator());
         const allocator = arena_.allocator();
         let extensions = std.array_list.Managed(string).init(allocator);
@@ -105,7 +106,7 @@ pub struct FileSystemRouter {
             if (!file_extensions.jsType().isArray()) {
                 origin_str.deinit();
                 arena_.deinit();
-                globalThis.allocator().destroy(arena_);
+                unsafe { globalThis.allocator().destroy(arena_); }
                 return globalThis.throwInvalidArguments("Expected fileExtensions to be an Array", {});
             }
 
@@ -115,7 +116,7 @@ pub struct FileSystemRouter {
                 if (!val.isString()) {
                     origin_str.deinit();
                     arena_.deinit();
-                    globalThis.allocator().destroy(arena_);
+                    unsafe { globalThis.allocator().destroy(arena_); }
                     return globalThis.throwInvalidArguments("Expected fileExtensions to be an Array of strings", {});
                 }
                 const bytes = val.toUTF8Bytes(globalThis, allocator)?;
@@ -128,7 +129,7 @@ pub struct FileSystemRouter {
             if (!asset_prefix.isString()) {
                 origin_str.deinit();
                 arena_.deinit();
-                globalThis.allocator().destroy(arena_);
+                unsafe { globalThis.allocator().destroy(arena_); }
                 return globalThis.throwInvalidArguments("Expected assetPrefix to be a string", {});
             }
 
@@ -137,7 +138,7 @@ pub struct FileSystemRouter {
             if (asset_prefix_slice.len > bun.String.max_length()) {
                 origin_str.deinit();
                 arena_.deinit();
-                globalThis.allocator().destroy(arena_);
+                unsafe { globalThis.allocator().destroy(arena_); }
                 return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
             }
         }
@@ -160,13 +161,13 @@ pub struct FileSystemRouter {
             const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
             origin_str.deinit();
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throwValue(err_value?);
         };
         if (maybe_root_dir_info == null) {
             origin_str.deinit();
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throw("Unable to find directory: {s}", [root_dir_path.slice()]);
         }
         const root_dir_info = maybe_root_dir_info.?;
@@ -185,21 +186,21 @@ pub struct FileSystemRouter {
             const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             origin_str.deinit();
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throwValue(err_value?);
         };
 
         if (origin := argument.get(globalThis, "origin")?) {
             if (!origin.isString()) {
                 arena_.deinit();
-                globalThis.allocator().destroy(arena_);
+                unsafe { globalThis.allocator().destroy(arena_); }
                 return globalThis.throwInvalidArguments("FileSystemRouterOptions.origin must be a string", {});
             }
             origin_str = origin.toSlice(globalThis, globalThis.allocator())?;
             if (origin_str.len > bun.String.max_length()) {
                 origin_str.deinit();
                 arena_.deinit();
-                globalThis.allocator().destroy(arena_);
+                unsafe { globalThis.allocator().destroy(arena_); }
                 return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
             }
         }
@@ -210,11 +211,11 @@ pub struct FileSystemRouter {
             const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             origin_str.deinit();
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throwValue(err_value?);
         }
 
-        let fs_router = globalThis.allocator().create(FileSystemRouter) catch unreachable;
+        let fs_router = unsafe { globalThis.allocator().create(FileSystemRouter) catch unreachable };
         fs_router.* = {
             origin: if (origin_str.len > 0) vm.refCountedString(origin_str.slice(), null, true) else null,
             base_dir: vm.refCountedString(raw_dir, null, true),
@@ -237,12 +238,12 @@ pub struct FileSystemRouter {
     ) {
         let vm = globalThis.bunVM();
         const root_dir_info = vm.transpiler.resolver.readDirInfo(path) catch return;
-        let sub_dirs: std.ArrayListUnmanaged(string) = .{};
+        let sub_dirs = std.array_list.Managed(string).init(bun.default_allocator);
         defer {
             for (sub_dir of sub_dirs.items) {
-                bun.default_allocator.free(sub_dir);
+                unsafe { bun.default_allocator.free(sub_dir); }
             }
-            sub_dirs.deinit(bun.default_allocator);
+            sub_dirs.deinit();
         }
         if (dir := root_dir_info) {
             vm.transpiler.fs.fs.entries_mutex.lock();
@@ -263,8 +264,8 @@ pub struct FileSystemRouter {
 
                         let abs_parts_con = [ entry.dir, entry.base() ];
                         const full_path = vm.transpiler.fs.abs(&abs_parts_con);
-                        if (duped := bun.default_allocator.dupe(u8, full_path) catch null) {
-                            sub_dirs.append(bun.default_allocator, duped) catch bun.default_allocator.free(duped);
+                        if (duped := unsafe { bun.default_allocator.dupe(u8, full_path) catch null }) {
+                            sub_dirs.append(duped) catch unsafe { bun.default_allocator.free(duped); };
                         }
                     }
                 }
@@ -286,7 +287,7 @@ pub struct FileSystemRouter {
     fn reload(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         const this_value = callframe.this();
 
-        let arena_ = globalThis.allocator().create(bun.ArenaAllocator) catch unreachable;
+        let arena_ = unsafe { globalThis.allocator().create(bun.ArenaAllocator) catch unreachable };
         arena_.* = bun.ArenaAllocator.init(globalThis.allocator());
 
         let allocator = arena_.allocator();
@@ -304,25 +305,25 @@ pub struct FileSystemRouter {
             // Capture the error union so cleanup runs even if toJS itself fails.
             const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throwValue(err_value?);
         };
         if (maybe_root_dir_info == null) {
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throw("Unable to find directory: {s}", [_.router.config.dir]);
         }
         const root_dir_info = maybe_root_dir_info.?;
 
-        let extensions = allocator.alloc(string, _.router.config.extensions.len) catch unreachable;
+        let extensions = unsafe { allocator.alloc(string, _.router.config.extensions.len) catch unreachable };
         let ext_i: usize = 0;
         for (ext of _.router.config.extensions) {
-            extensions[ext_i] = allocator.dupe(u8, ext) catch unreachable;
+            extensions[ext_i] = unsafe { allocator.dupe(u8, ext) catch unreachable };
             ext_i += 1;
         }
-        const asset_prefix_path = allocator.dupe(u8, _.router.config.asset_prefix_path) catch unreachable;
+        const asset_prefix_path = unsafe { allocator.dupe(u8, _.router.config.asset_prefix_path) catch unreachable };
         let router = Router.init(vm.transpiler.fs, allocator, {
-            dir: allocator.dupe(u8, _.router.config.dir) catch unreachable,
+            dir: unsafe { allocator.dupe(u8, _.router.config.dir) catch unreachable },
             extensions: extensions,
             asset_prefix_path: asset_prefix_path,
         }) catch unreachable;
@@ -331,13 +332,13 @@ pub struct FileSystemRouter {
             // Capture the error union so cleanup runs even if toJS itself fails.
             const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             arena_.deinit();
-            globalThis.allocator().destroy(arena_);
+            unsafe { globalThis.allocator().destroy(arena_); }
             return globalThis.throwValue(err_value?);
         };
 
         _.router.deinit();
         _.@"arena".deinit();
-        globalThis.allocator().destroy(_.@"arena");
+        unsafe { globalThis.allocator().destroy(_.@"arena"); }
 
         _.@"arena" = arena_;
         js.routesSetCached(this_value, globalThis, jsc.JSValue.zero);
@@ -439,7 +440,7 @@ pub struct FileSystemRouter {
     fn getRoutes(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!JSValue {
         const paths = _.router.getEntryPoints();
         const names = _.router.getNames();
-        let name_strings = bun.default_allocator.alloc(ZigString, names.len * 2)?;
+        let name_strings = unsafe { bun.default_allocator.alloc(ZigString, names.len * 2)? };
         const name_strings_guard = FreeSliceGuard<ZigString>{ slice: name_strings, allocator: bun.default_allocator };
         let paths_strings = name_strings[names.len..];
         for (i of 0..names.len) {
@@ -557,7 +558,7 @@ pub struct MatchedRoute {
         base_dir: *jsc.RefString,
     ): !*MatchedRoute {
         let params_list = match_.params.clone(allocator)?;
-        let route = allocator.create(MatchedRoute)?;
+        let route = unsafe { allocator.create(MatchedRoute)? };
 
         route.* = MatchedRoute{
             route_holder: match_,
@@ -567,7 +568,7 @@ pub struct MatchedRoute {
             base_dir: base_dir,
         };
         if (match_.pathname.len > 0) {
-            const owned_pathname = allocator.dupe(u8, match_.pathname)?;
+            const owned_pathname = unsafe { allocator.dupe(u8, match_.pathname)? };
             if (r := bun.rangeOfSliceInBuffer(match_.query_string, match_.pathname)) {
                 route.route_holder.query_string = owned_pathname[r[0]..][0..r[1]];
             }
@@ -627,7 +628,7 @@ pub struct MatchedRoute {
             dir.deref();
         }
 
-        bun.default_allocator.destroy(_);
+        unsafe { bun.default_allocator.destroy(_); }
     }
 
     fn getQueryString(*_, globalThis: *jsc.JSGlobalObject): JSValue {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/crash_handler_jsc.rs | Eco: bun-only
 //! JS testing/debugging bindings for the crash handler. Keeps
 //! `src/crash_handler/` free of JSC types.
 
@@ -6,7 +7,7 @@ pub struct js_bindings {
     const JSValue = jsc.JSValue;
 
     static fn generate(global: *jsc.JSGlobalObject): jsc.JSValue {
-        const obj = jsc.JSValue.createEmptyObject(global, 9);
+        const obj = jsc.JSValue.createEmptyObject(global, 10);
         inline for (tuple of [ 
             [ "getMachOImageZeroOffset", jsGetMachOImageZeroOffset ],
             [ "getFeaturesAsVLQ", jsGetFeaturesAsVLQ ],
@@ -17,6 +18,7 @@ pub struct js_bindings {
             [ "outOfMemory", jsOutOfMemory ],
             [ "fastfail", jsFastfail ],
             [ "raiseIgnoringPanicHandler", jsRaiseIgnoringPanicHandler ],
+            [ "stackTraceStartsAtSignedReturnAddress", jsStackTraceStartsAtSignedReturnAddress ],
         ]) {
             const name = jsc.ZigString.static(tuple[0]);
             obj.put(global, name, jsc.JSFunction.create(global, tuple[0], tuple[1], 1, {}));
@@ -26,14 +28,8 @@ pub struct js_bindings {
 
     static fn jsGetMachOImageZeroOffset(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame): bun.JSError!JSValue {
         if (!bun.Environment.isMac) return jsc.JSValue.js_undefined;
-
         const header = std.c._dyld_get_image_header(0) ?? return jsc.JSValue.js_undefined;
-        unsafe {
-            const base_address = @intFromPtr(header);
-            const vmaddr_slide = std.c._dyld_get_image_vmaddr_slide(0);
-
-            return JSValue.jsNumber(base_address - vmaddr_slide);
-        }
+        unsafe { return JSValue.jsNumber(@intFromPtr(header) - std.c._dyld_get_image_vmaddr_slide(0)); }
     }
 
     static fn jsSegfault(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -75,6 +71,8 @@ pub struct js_bindings {
         }
     }
 
+    static fn jsStackTraceStartsAtSignedReturnAddress(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame): bun.JSError!jsc.JSValue { return jsc.JSValue.js_undefined; }
+
     static fn jsGetFeaturesAsVLQ(global: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const bits = bun.analytics.packedFeatures();
         const Buf16 = bun.BoundedArray(u8, 16);
@@ -93,7 +91,8 @@ pub struct js_bindings {
         const array = (JSValue.createEmptyArray(global, list.len))?;
         let i: usize = 0;
         for (feature of list) {
-            (array.putIndex(global, @as(u32, @truncate(i)), (bun.String.static(feature).toJS(global))?))?;
+            let feat_str = bun.String.cloneLatin1(feature);
+            (array.putIndex(global, @as(u32, @truncate(i)), (feat_str.transferToJS(global))?))?;
             i += 1;
         }
         obj.put(global, jsc.ZigString.static("features"), array);

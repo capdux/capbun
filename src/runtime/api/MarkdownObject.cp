@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/MarkdownObject.rs | Eco: bun-only
 import bun from "bun";
 const md = bun.md;
 const jsc = bun.jsc;
@@ -107,7 +108,7 @@ pub fn renderToAnsi(
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
     else
         buffer.slice();
 
@@ -168,7 +169,7 @@ pub fn renderToHTML(
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
     else
         buffer.slice();
 
@@ -288,7 +289,7 @@ pub fn render(
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
     else
         buffer.slice();
 
@@ -373,7 +374,7 @@ fn renderAST(
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
     else
         buffer.slice();
 
@@ -458,7 +459,7 @@ struct ParseRenderer {
 
     #globalObject: *jsc.JSGlobalObject,
     #marked_args: *jsc.MarkedArgumentBuffer,
-    #stack: std.ArrayListUnmanaged(StackEntry) = {},
+    #stack: std.array_list.Managed(StackEntry),
     #stack_check: bun.StackCheck,
     #src_text: []const u8,
     #heading_tracker: md.helpers.HeadingIdTracker = md.helpers.HeadingIdTracker.init(false),
@@ -475,6 +476,7 @@ struct ParseRenderer {
         let r = ParseRenderer{
             #globalObject: globalObject,
             #marked_args: marked_args,
+            #stack: std.array_list.Managed(StackEntry).init(bun.default_allocator),
             #src_text: src_text,
             #heading_tracker: md.helpers.HeadingIdTracker.init(heading_ids),
             #stack_check: bun.StackCheck.init(),
@@ -483,16 +485,18 @@ struct ParseRenderer {
         // Root entry — its children array becomes the return value
         const root_array = JSValue.createEmptyArray(globalObject, 0) catch return error.OutOfMemory;
         marked_args.append(root_array);
-        (r.#stack.append(bun.default_allocator, { children: root_array, block_type: .doc }))?;
+        (r.#stack.append({ children: root_array, block_type: .doc }))?;
         return r;
     }
 
     fn deinit(*_) {
         for (entry of _.#stack.items) {
-            if (entry.detail.href.len > 0) bun.default_allocator.free(entry.detail.href);
-            if (entry.detail.title.len > 0) bun.default_allocator.free(entry.detail.title);
+            unsafe {
+                if (entry.detail.href.len > 0) bun.default_allocator.free(entry.detail.href);
+                if (entry.detail.title.len > 0) bun.default_allocator.free(entry.detail.title);
+            }
         }
-        _.#stack.deinit(bun.default_allocator);
+        _.#stack.deinit();
         _.#heading_tracker.deinit(bun.default_allocator);
     }
 
@@ -603,7 +607,7 @@ struct ParseRenderer {
 
         const array = JSValue.createEmptyArray(r.#globalObject, 0)?;
         r.#marked_args.append(array);
-        (r.#stack.append(bun.default_allocator, {
+        (r.#stack.append({
             children: array,
             block_type: block_type,
             data: data,
@@ -721,24 +725,28 @@ struct ParseRenderer {
 
         let owned_detail = detail;
         if (detail.href.len > 0) {
-            owned_detail.href = bun.default_allocator.dupe(u8, detail.href) catch return r.#globalObject.throwOutOfMemory();
+            owned_detail.href = unsafe { bun.default_allocator.dupe(u8, detail.href) catch return r.#globalObject.throwOutOfMemory() };
         }
         if (detail.title.len > 0) {
-            owned_detail.title = bun.default_allocator.dupe(u8, detail.title) catch {
+            owned_detail.title = unsafe { bun.default_allocator.dupe(u8, detail.title) catch {
                 if (detail.href.len > 0) bun.default_allocator.free(owned_detail.href);
                 return r.#globalObject.throwOutOfMemory();
-            };
+            } };
         }
 
         const array = JSValue.createEmptyArray(r.#globalObject, 0) catch {
-            if (owned_detail.href.len > 0) bun.default_allocator.free(owned_detail.href);
-            if (owned_detail.title.len > 0) bun.default_allocator.free(owned_detail.title);
+            unsafe {
+                if (owned_detail.href.len > 0) bun.default_allocator.free(owned_detail.href);
+                if (owned_detail.title.len > 0) bun.default_allocator.free(owned_detail.title);
+            }
             return error.OutOfMemory;
         };
         r.#marked_args.append(array);
-        r.#stack.append(bun.default_allocator, { children: array, detail: owned_detail }) catch {
-            if (owned_detail.href.len > 0) bun.default_allocator.free(owned_detail.href);
-            if (owned_detail.title.len > 0) bun.default_allocator.free(owned_detail.title);
+        r.#stack.append({ children: array, detail: owned_detail }) catch {
+            unsafe {
+                if (owned_detail.href.len > 0) bun.default_allocator.free(owned_detail.href);
+                if (owned_detail.title.len > 0) bun.default_allocator.free(owned_detail.title);
+            }
             return error.OutOfMemory;
         };
     }
@@ -750,8 +758,10 @@ struct ParseRenderer {
         if (r.#stack.items.len <= 1) return;
         const entry = r.#stack.pop().?;
         defer {
-            if (entry.detail.href.len > 0) bun.default_allocator.free(entry.detail.href);
-            if (entry.detail.title.len > 0) bun.default_allocator.free(entry.detail.title);
+            unsafe {
+                if (entry.detail.href.len > 0) bun.default_allocator.free(entry.detail.href);
+                if (entry.detail.title.len > 0) bun.default_allocator.free(entry.detail.title);
+            }
         }
         const g = r.#globalObject;
 
@@ -813,14 +823,14 @@ struct ParseRenderer {
                 }
             } else if (len > 1) {
                 // Multiple children — concatenate string parts
-                let alt_buf: std.ArrayListUnmanaged(u8) = {};
-                const _g_alt_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ ptr: &alt_buf, alloc: bun.default_allocator };
+                let alt_buf = std.array_list.Managed(u8).init(bun.default_allocator);
+                defer alt_buf.deinit();
                 for (i of 0..len) {
                     const child = entry.children.getIndex(g, @as(u32, @intCast(i)))?;
                     if (child.isString()) {
                         let str = child.toSlice(g, bun.default_allocator)?;
                         const _g_str = DeinitGuard<@TypeOf(str)>{ ptr: &str };
-                        alt_buf.appendSlice(bun.default_allocator, str.slice()) catch {};
+                        alt_buf.appendSlice(str.slice()) catch {};
                     }
                 }
                 if (alt_buf.items.len > 0) {
@@ -920,7 +930,7 @@ struct JsCallbacks {
 }
 
 struct JsStackEntry {
-    buffer: std.ArrayListUnmanaged(u8) = {},
+    buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     block_type: md.BlockType = .doc,
     data: u32 = 0,
     flags: u32 = 0,
@@ -937,7 +947,7 @@ struct JsCallbackRenderer {
     #globalObject: *jsc.JSGlobalObject,
     #allocator: std.mem.Allocator,
     #src_text: []const u8,
-    #stack: std.ArrayListUnmanaged(StackEntry) = {},
+    #stack: std.array_list.Managed(StackEntry),
     #callbacks: Callbacks = {},
     #heading_tracker: md.helpers.HeadingIdTracker = md.helpers.HeadingIdTracker.init(false),
     #stack_check: bun.StackCheck,
@@ -947,10 +957,11 @@ struct JsCallbackRenderer {
             #globalObject: globalObject,
             #allocator: bun.default_allocator,
             #src_text: src_text,
+            #stack: std.array_list.Managed(StackEntry).init(bun.default_allocator),
             #heading_tracker: md.helpers.HeadingIdTracker.init(heading_ids),
             #stack_check: bun.StackCheck.init(),
         };
-        (r.#stack.append(bun.default_allocator, {}))?;
+        (r.#stack.append({}))?;
         return r;
     }
 
@@ -967,11 +978,13 @@ struct JsCallbackRenderer {
 
     fn deinit(*_) {
         for (*entry of _.#stack.items) {
-            entry.buffer.deinit(_.#allocator);
-            if (entry.detail.href.len > 0) _.#allocator.free(entry.detail.href);
-            if (entry.detail.title.len > 0) _.#allocator.free(entry.detail.title);
+            entry.buffer.deinit();
+            unsafe {
+                if (entry.detail.href.len > 0) _.#allocator.free(entry.detail.href);
+                if (entry.detail.title.len > 0) _.#allocator.free(entry.detail.title);
+            }
         }
-        _.#stack.deinit(_.#allocator);
+        _.#stack.deinit();
         _.#heading_tracker.deinit(_.#allocator);
     }
 
@@ -995,16 +1008,18 @@ struct JsCallbackRenderer {
     fn appendToTop(*_, data: []const u8)! {
         if (_.#stack.items.len == 0) return;
         const top = &_.#stack.items[_.#stack.items.len - 1];
-        top.buffer.appendSlice(_.#allocator, data)?;
+        top.buffer.appendSlice(data)?;
     }
 
     fn popAndCallback(*_, callback: JSValue, meta_val: JSValue?): bun.JSError!void {
         if (_.#stack.items.len <= 1) return; // don't pop root
         let entry = _.#stack.pop().?;
-        const _g_entry_buf = DeinitWithAllocGuard<@TypeOf(entry.buffer)>{ ptr: &entry.buffer, alloc: _.#allocator };
         defer {
-            if (entry.detail.href.len > 0) _.#allocator.free(entry.detail.href);
-            if (entry.detail.title.len > 0) _.#allocator.free(entry.detail.title);
+            entry.buffer.deinit();
+            unsafe {
+                if (entry.detail.href.len > 0) _.#allocator.free(entry.detail.href);
+                if (entry.detail.title.len > 0) _.#allocator.free(entry.detail.title);
+            }
         }
 
         const children = entry.buffer.items;
@@ -1064,7 +1079,7 @@ struct JsCallbackRenderer {
             parent.child_index += 1;
         }
 
-        (r.#stack.append(r.#allocator, {
+        (r.#stack.append({
             block_type: block_type,
             data: data,
             flags: flags,
@@ -1095,17 +1110,19 @@ struct JsCallbackRenderer {
         if (!r.#stack_check.isSafeToRecurse()) return r.#globalObject.throwStackOverflow();
         let owned_detail = detail;
         if (detail.href.len > 0) {
-            owned_detail.href = r.#allocator.dupe(u8, detail.href) catch return r.#globalObject.throwOutOfMemory();
+            owned_detail.href = unsafe { r.#allocator.dupe(u8, detail.href) catch return r.#globalObject.throwOutOfMemory() };
         }
         if (detail.title.len > 0) {
-            owned_detail.title = r.#allocator.dupe(u8, detail.title) catch {
+            owned_detail.title = unsafe { r.#allocator.dupe(u8, detail.title) catch {
                 if (detail.href.len > 0) r.#allocator.free(owned_detail.href);
                 return r.#globalObject.throwOutOfMemory();
-            };
+            } };
         }
-        r.#stack.append(r.#allocator, { detail: owned_detail }) catch {
-            if (owned_detail.href.len > 0) r.#allocator.free(owned_detail.href);
-            if (owned_detail.title.len > 0) r.#allocator.free(owned_detail.title);
+        r.#stack.append({ detail: owned_detail }) catch {
+            unsafe {
+                if (owned_detail.href.len > 0) r.#allocator.free(owned_detail.href);
+                if (owned_detail.title.len > 0) r.#allocator.free(owned_detail.title);
+            }
             return error.OutOfMemory;
         };
     }

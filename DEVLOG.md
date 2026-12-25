@@ -2695,3 +2695,5 @@
 - 完成 `node_crypto_binding`/`node_fs_*`/`node_http_binding`/`node_net_binding`/`node_os`/`node_process`/`node_quic_binding`/`node_util_binding` 10 项（清零 26 处 `raw_alloc` + 2 处 `zig_unmanaged`），整批 `0.844x`，Phase 2 正式突破 **90.9% (621/683)**！
 ## [2026-12-26] Phase 2 Batch 139（`node_fs` 8,155L + `Archive`/`BunObject`/`JSTranspiler` 等 10 项，累计 **1,392 文件**！）纪要
 - 完成 8,155L `node_fs.cp`（PR #49185 `mkdtemp` 修复 + `DeleteTreeStack` 纯栈 RAII 清零 48 处违例）+ `Archive`/`BunObject`/`DiffObject`/`JSON5`/`JSONC`/`JSTranspiler` 等 10 项，整批 `0.905x`，Phase 2 达 **92.4% (631/683)**；第 3 路已正式启动 **Phase 3 AOT 1:1 迁移**！
+## [2026-12-26] Phase 2 Batch 140（10 个 `src/runtime/api/` 修改文件 `M`，累计 **1,402 文件**！）纪要
+- 完成 `Markdown`/`TOML`/`XML`（`Space.init`）/`YAML`（`+0` 修复）/`crash_handler_jsc`/`filesystem_router`/`glob` 等 10 项，整批 `0.959x`，总累计突破 **1,402/1,402**（Phase 2 **641/683 = 93.9%**）！

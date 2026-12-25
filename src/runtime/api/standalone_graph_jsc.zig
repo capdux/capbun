@@ -10,25 +10,25 @@ const strings = bun.strings;
 const File = bun.StandaloneModuleGraph.File;
 
 pub fn fileBlob(client: *File, globalObject: *bun.jsc.JSGlobalObject) *bun.webcore.Blob {
-        const store = (blk: {
-        break :blk bun.webcore.Blob.Store.init(@constCast(client.contents), bun.default_allocator);
+        const store = (blk_u_0: {
+        break :blk_u_0 bun.webcore.Blob.Store.init(@constCast(client.contents), bun.default_allocator);
 
 });
         _ = store.ref();
         const b = bun.webcore.Blob.initWithStore(store, globalObject).new();
-        if (bun.http.MimeType.byExtensionNoDefault(bun.strings.trimLeadingChar(std.fs.path.extension((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else client.name)), 46))) |mime| {
+        if (bun.http.MimeType.byExtensionNoDefault(bun.strings.trimLeadingChar(std.fs.path.extension((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else if (@typeInfo(@TypeOf(client)) == .pointer and @typeInfo(@TypeOf(client)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"union")) @tagName(client.*) else client.name)), 46))) |mime| {
             _ = &mime;
             store.mime_type = mime;
             b.content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
             b.content_type_was_set = true;
             b.content_type_allocated = false;
         }
-        store.data.bytes.stored_name = bun.PathString.init((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else client.name));
-        if (strings.hasPrefixComptime((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else client.name), bun.StandaloneModuleGraph.base_public_path_with_default_suffix)) {
-            (if (@typeInfo(@TypeOf(b)) == .@"enum" or @typeInfo(@TypeOf(b)) == .@"union") @tagName(b) else b.name) = bun.String.cloneUTF8((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else client.name)[bun.StandaloneModuleGraph.base_public_path_with_default_suffix.len..]);
+        store.data.bytes.stored_name = bun.PathString.init((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else if (@typeInfo(@TypeOf(client)) == .pointer and @typeInfo(@TypeOf(client)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"union")) @tagName(client.*) else client.name));
+        if (strings.hasPrefixComptime((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else if (@typeInfo(@TypeOf(client)) == .pointer and @typeInfo(@TypeOf(client)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"union")) @tagName(client.*) else client.name), bun.StandaloneModuleGraph.base_public_path_with_default_suffix)) {
+            (if (@typeInfo(@TypeOf(b)) == .@"enum" or @typeInfo(@TypeOf(b)) == .@"union") @tagName(b) else if (@typeInfo(@TypeOf(b)) == .pointer and @typeInfo(@TypeOf(b)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(b)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(b)).pointer.child) == .@"union")) @tagName(b.*) else b.name) = bun.String.cloneUTF8((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else if (@typeInfo(@TypeOf(client)) == .pointer and @typeInfo(@TypeOf(client)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"union")) @tagName(client.*) else client.name)[bun.StandaloneModuleGraph.base_public_path_with_default_suffix.len..]);
         } else {
-            if (((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else client.name).len > 0)) {
-                (if (@typeInfo(@TypeOf(b)) == .@"enum" or @typeInfo(@TypeOf(b)) == .@"union") @tagName(b) else b.name) = bun.String.cloneUTF8((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else client.name));
+            if (((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else if (@typeInfo(@TypeOf(client)) == .pointer and @typeInfo(@TypeOf(client)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"union")) @tagName(client.*) else client.name).len > 0)) {
+                (if (@typeInfo(@TypeOf(b)) == .@"enum" or @typeInfo(@TypeOf(b)) == .@"union") @tagName(b) else if (@typeInfo(@TypeOf(b)) == .pointer and @typeInfo(@TypeOf(b)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(b)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(b)).pointer.child) == .@"union")) @tagName(b.*) else b.name) = bun.String.cloneUTF8((if (@typeInfo(@TypeOf(client)) == .@"enum" or @typeInfo(@TypeOf(client)) == .@"union") @tagName(client) else if (@typeInfo(@TypeOf(client)) == .pointer and @typeInfo(@TypeOf(client)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(client)).pointer.child) == .@"union")) @tagName(client.*) else client.name));
             }
         }
         return b;

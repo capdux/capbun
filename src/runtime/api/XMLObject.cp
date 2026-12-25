@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/XMLObject.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 
@@ -79,7 +80,7 @@ pub fn parse(global: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSErro
             let input_bytes = input.slice();
             if (ab := input_value.asArrayBuffer(global)) {
                 if (ab.shared) {
-                    input_bytes = bun.handleOom(allocator.dupe(u8, input_bytes));
+                    input_bytes = unsafe { bun.handleOom(allocator.dupe(u8, input_bytes)) };
                 }
             }
             if (input_bytes.len > std.math.maxInt(i32)) {
@@ -223,6 +224,15 @@ pub union(enum) Space {
                 str.deref();
                 return .{ minified: undefined };
             }
+            const max_len: usize = @min(str.length(), 10);
+            let i: usize = 0;
+            while (i < max_len) : (i += 1) {
+                const c = str.charAt(i);
+                if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+                    str.deref();
+                    return global.throw("XML.stringify: a 'space' string can only contain XML whitespace (space, tab, newline, carriage return)", {});
+                }
+            }
             return .{ .str = str };
         }
         return .{ minified: undefined };
@@ -257,7 +267,7 @@ struct Stringifier {
     builder: wtf.StringBuilder.StringBuilder,
     indent: usize,
     space: Space,
-    visiting: std.AutoHashMapUnmanaged(i64, void),
+    visiting: std.AutoHashMap(i64, void),
     depth: usize,
 
     static fn init(global: *jsc.JSGlobalObject, space_value: JSValue): bun.JSError!Stringifier {
@@ -265,7 +275,7 @@ struct Stringifier {
             builder: wtf.StringBuilder.StringBuilder.init(),
             indent: 0,
             space: Space.init(global, space_value)?,
-            visiting: .{},
+            visiting: std.AutoHashMap(i64, void).init(bun.default_allocator),
             depth: 0,
         };
     }
@@ -273,12 +283,12 @@ struct Stringifier {
     fn deinit(*_) {
         _.builder.deinit();
         _.space.deinit();
-        _.visiting.deinit(bun.default_allocator);
+        _.visiting.deinit();
     }
 
     fn markVisiting(*_, global: *jsc.JSGlobalObject, value: JSValue): StringifyError!void {
         const key = @intFromEnum(value);
-        const gop = _.visiting.getOrPut(bun.default_allocator, key) catch return error.OutOfMemory;
+        const gop = _.visiting.getOrPut(key) catch return error.OutOfMemory;
         if (gop.found_existing) {
             return global.throw("Converting circular structure to XML", {});
         }

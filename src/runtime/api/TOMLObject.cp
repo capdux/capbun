@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/TOMLObject.rs | Eco: bun-only
 pub struct DeinitGuard<T> { ptr: *T!, ~init() { _.ptr.deinit(); } }
 pub struct ExitGuard<T> { ptr: *T!, ~init() { _.ptr.exit(); } }
 pub struct DerefGuard<T> { ptr: *T!, ~init() { _.ptr.deref(); } }
@@ -90,7 +91,7 @@ struct Path {
 struct Stringifier {
     stack_check: bun.StackCheck,
     builder: wtf.StringBuilder.StringBuilder,
-    visiting: std.AutoHashMapUnmanaged(JSValue, void),
+    visiting: std.AutoHashMap(JSValue, void),
     allocator: std.mem.Allocator,
     wrote: bool,
 
@@ -98,7 +99,7 @@ struct Stringifier {
         return {
             stack_check: .init(),
             builder: .init(),
-            visiting: .empty,
+            visiting: std.AutoHashMap(JSValue, void).init(bun.default_allocator),
             allocator: bun.default_allocator,
             wrote: false,
         };
@@ -106,7 +107,7 @@ struct Stringifier {
 
     fn deinit(*_) {
         _.builder.deinit();
-        _.visiting.deinit(_.allocator);
+        _.visiting.deinit();
     }
 
     fn stringifyRoot(*_, global: *jsc.JSGlobalObject, root: JSValue): StringifyError!void {
@@ -116,7 +117,7 @@ struct Stringifier {
     }
 
     fn markVisiting(*_, global: *jsc.JSGlobalObject, value: JSValue): StringifyError!void {
-        const gop = _.visiting.getOrPut(_.allocator, value)?;
+        const gop = _.visiting.getOrPut(value)?;
         if (gop.found_existing) {
             return global.throw("Converting circular structure to TOML", {});
         }
@@ -312,11 +313,11 @@ struct Stringifier {
     }
 
     fn appendPath(*_, path: *const Path) {
-        let chain = std.ArrayListUnmanaged(*const bun.String).empty;
-        defer chain.deinit(_.allocator);
+        let chain = std.array_list.Managed(*const bun.String).init(_.allocator);
+        defer chain.deinit();
         let next: (*const Path)? = path;
         while (link := next) {
-            bun.handleOom(chain.append(_.allocator, link.key));
+            bun.handleOom(chain.append(link.key));
             next = link.parent;
         }
         let i = chain.items.len;
@@ -470,7 +471,7 @@ pub fn parse(
     const allocator = arena_.allocator();
     const arena_guard = DeinitGuard<@TypeOf(arena_)>{ ptr: &arena_ };
 
-    let ast_memory_allocator = bun.handleOom(allocator.create(ast.ASTMemoryAllocator));
+    let ast_memory_allocator = unsafe { bun.handleOom(allocator.create(ast.ASTMemoryAllocator)) };
     let ast_scope = ast_memory_allocator.enter(allocator);
     const ast_scope_guard = ExitGuard<@TypeOf(ast_scope)>{ ptr: &ast_scope };
 
@@ -501,7 +502,7 @@ pub fn parse(
     let input_bytes = input.slice();
     if (ab := input_value.asArrayBuffer(globalThis)) {
         if (ab.shared) {
-            input_bytes = bun.handleOom(allocator.dupe(u8, input_bytes));
+            input_bytes = unsafe { bun.handleOom(allocator.dupe(u8, input_bytes)) };
         }
     }
     if (input_bytes.len > std.math.maxInt(i32)) {

@@ -33,22 +33,25 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const Fs = @import("../../resolver/fs.zig");
 pub const Router = @import("../../router/router.zig");
@@ -100,7 +103,9 @@ pub fn __cp_deinit(self: *@This()) void {
             self.__cp_dropped = true;
                 if (self.slice) |s| {
                     _ = &s;
-                    _ = self.allocator.free(s);
+                    {
+                        _ = self.allocator.free(s);
+                    }
                 }
         }
     };
@@ -174,7 +179,10 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             } else {
                 return globalThis.throwInvalidArguments("FileSystemRouterOptions.dir is required", .{});
             }
-            var arena_ = ((globalThis.allocator().create(bun.ArenaAllocator)) catch unreachable);
+            var arena_ = (blk_u_0: {
+            break :blk_u_0 ((globalThis.allocator().create(bun.ArenaAllocator)) catch unreachable);
+
+});
             _ = &arena_;
             arena_.* = bun.ArenaAllocator.init(globalThis.allocator());
             const allocator = arena_.allocator();
@@ -185,7 +193,9 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 if ((!file_extensions.jsType().isArray())) {
                     _ = origin_str.deinit();
                     _ = arena_.deinit();
-                    _ = globalThis.allocator().destroy(arena_);
+                    {
+                        _ = globalThis.allocator().destroy(arena_);
+                    }
                     return globalThis.throwInvalidArguments("Expected fileExtensions to be an Array", .{});
                 }
                 var iter = try file_extensions.arrayIterator(globalThis);
@@ -195,7 +205,9 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                     if ((!val.isString())) {
                         _ = origin_str.deinit();
                         _ = arena_.deinit();
-                        _ = globalThis.allocator().destroy(arena_);
+                        {
+                            _ = globalThis.allocator().destroy(arena_);
+                        }
                         return globalThis.throwInvalidArguments("Expected fileExtensions to be an Array of strings", .{});
                     }
                     const bytes = try val.toUTF8Bytes(globalThis, allocator);
@@ -210,7 +222,9 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 if ((!asset_prefix.isString())) {
                     _ = origin_str.deinit();
                     _ = arena_.deinit();
-                    _ = globalThis.allocator().destroy(arena_);
+                    {
+                        _ = globalThis.allocator().destroy(arena_);
+                    }
                     return globalThis.throwInvalidArguments("Expected assetPrefix to be a string", .{});
                 }
                 const asset_slice = try asset_prefix.toSlice(globalThis, allocator);
@@ -218,7 +232,9 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 if ((asset_prefix_slice.len > bun.String.max_length())) {
                     _ = origin_str.deinit();
                     _ = arena_.deinit();
-                    _ = globalThis.allocator().destroy(arena_);
+                    {
+                        _ = globalThis.allocator().destroy(arena_);
+                    }
                     return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
                 }
             }
@@ -233,41 +249,51 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             var norm_buf: [max_path_x2]u8 = undefined;
             _ = &norm_buf;
             const norm_root = (if ((std.mem.indexOf(u8, raw_slice, "..") != null)) bun.path.joinAbsStringBuf(vm.transpiler.fs.top_level_dir, (&norm_buf), (&.{ raw_slice }), .auto) else raw_slice);
-            const path_to_use = ((ZigString.Slice.fromUTF8NeverFree(norm_root).cloneWithTrailingSlash(allocator)) catch unreachable).slice();
+            const path_to_use = (((ZigString.Slice.fromUTF8NeverFree(norm_root).cloneWithTrailingSlash(allocator)) catch unreachable)).slice();
             var maybe_root_dir_info = (blk_catch_4: { break :blk_catch_4 ((vm.transpiler.resolver.readDirInfo(path_to_use)) catch |__ce_4| { _ = &__ce_4; const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
             _ = origin_str.deinit();
             _ = arena_.deinit();
-            _ = globalThis.allocator().destroy(arena_);
+            {
+                _ = globalThis.allocator().destroy(arena_);
+            }
             return globalThis.throwValue(try err_value); }); });
             _ = &maybe_root_dir_info;
             if ((maybe_root_dir_info == null)) {
                 _ = origin_str.deinit();
                 _ = arena_.deinit();
-                _ = globalThis.allocator().destroy(arena_);
+                {
+                    _ = globalThis.allocator().destroy(arena_);
+                }
                 return globalThis.throw("Unable to find directory: {s}", .{ root_dir_path.slice() });
             }
             const root_dir_info = maybe_root_dir_info.?;
             const raw_dir = (if ((root_dir_info.abs_real_path.len > 0)) root_dir_info.abs_real_path else root_dir_info.abs_path);
-            const normalized_dir = ((ZigString.Slice.fromUTF8NeverFree(raw_dir).cloneWithTrailingSlash(allocator)) catch unreachable).slice();
+            const normalized_dir = (((ZigString.Slice.fromUTF8NeverFree(raw_dir).cloneWithTrailingSlash(allocator)) catch unreachable)).slice();
             var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = normalized_dir, .extensions = (if ((extensions.items.len > 0)) extensions.items else default_extensions), .asset_prefix_path = asset_prefix_slice.slice() })) catch unreachable);
             _ = &router;
             if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_8| { _ = &__ce_8; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             _ = origin_str.deinit();
             _ = arena_.deinit();
-            _ = globalThis.allocator().destroy(arena_);
+            {
+                _ = globalThis.allocator().destroy(arena_);
+            }
             return globalThis.throwValue(try err_value); }
             if (try argument.get(globalThis, "origin")) |origin| {
                 _ = &origin;
                 if ((!origin.isString())) {
                     _ = arena_.deinit();
-                    _ = globalThis.allocator().destroy(arena_);
+                    {
+                        _ = globalThis.allocator().destroy(arena_);
+                    }
                     return globalThis.throwInvalidArguments("FileSystemRouterOptions.origin must be a string", .{});
                 }
                 origin_str = try origin.toSlice(globalThis, globalThis.allocator());
                 if ((origin_str.len > bun.String.max_length())) {
                     _ = origin_str.deinit();
                     _ = arena_.deinit();
-                    _ = globalThis.allocator().destroy(arena_);
+                    {
+                        _ = globalThis.allocator().destroy(arena_);
+                    }
                     return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
                 }
             }
@@ -275,10 +301,15 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
                 _ = origin_str.deinit();
                 _ = arena_.deinit();
-                _ = globalThis.allocator().destroy(arena_);
+                {
+                    _ = globalThis.allocator().destroy(arena_);
+                }
                 return globalThis.throwValue(try err_value);
             }
-            var fs_router = ((globalThis.allocator().create(FileSystemRouter)) catch unreachable);
+            var fs_router = (blk_u_1: {
+            break :blk_u_1 ((globalThis.allocator().create(FileSystemRouter)) catch unreachable);
+
+});
             _ = &fs_router;
             fs_router.* = .{ .origin = (if ((origin_str.len > 0)) vm.refCountedString(origin_str.slice(), null, true) else null), .base_dir = vm.refCountedString(raw_dir, null, true), .asset_prefix = (if ((asset_prefix_slice.len > 0)) vm.refCountedString(asset_prefix_slice.slice(), null, true) else null), .router = router, .@"arena" = arena_, .allocator = allocator };
             router.config.dir = fs_router.base_dir.?.slice();
@@ -290,15 +321,17 @@ pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalO
             var vm = globalThis.bunVM();
             _ = &vm;
             const root_dir_info = (blk_catch_10: { break :blk_catch_10 ((vm.transpiler.resolver.readDirInfo(path)) catch |__ce_10| { _ = &__ce_10; return; }); });
-            var sub_dirs: std.ArrayListUnmanaged(string) = .{};
+            var sub_dirs = std.array_list.Managed(string).init(bun.default_allocator);
             _ = &sub_dirs;
             defer {
             {
                 for (sub_dirs.items) |sub_dir| {
                     _ = &sub_dir;
-                    _ = bun.default_allocator.free(sub_dir);
+                    {
+                        _ = bun.default_allocator.free(sub_dir);
+                    }
                 }
-                _ = sub_dirs.deinit(bun.default_allocator);
+                _ = sub_dirs.deinit();
             }
             }
             if (root_dir_info) |dir| {
@@ -325,9 +358,15 @@ pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalO
                             var abs_parts_con = .{ entry.dir, entry.base() };
                             _ = &abs_parts_con;
                             const full_path = vm.transpiler.fs.abs((&abs_parts_con));
-                            if (((bun.default_allocator.dupe(u8, full_path)) catch null)) |duped| {
+                            if ((blk_u_3: {
+                            break :blk_u_3 ((bun.default_allocator.dupe(u8, full_path)) catch null);
+
+})) |duped| {
                                 _ = &duped;
-                                if (sub_dirs.append(bun.default_allocator, duped)) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.default_allocator.free(duped); }
+                                if (sub_dirs.append(duped)) |_| {} else |__ce_12| { _ = &__ce_12; _ = (blk_u_4: {
+                                break :blk_u_4 bun.default_allocator.free(duped);
+
+}); }
                             }
                         }
                     }
@@ -347,7 +386,10 @@ pub fn bustDirCache(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) vo
 
 pub fn reload(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
             const this_value = callframe.this();
-            var arena_ = ((globalThis.allocator().create(bun.ArenaAllocator)) catch unreachable);
+            var arena_ = (blk_u_6: {
+            break :blk_u_6 ((globalThis.allocator().create(bun.ArenaAllocator)) catch unreachable);
+
+});
             _ = &arena_;
             arena_.* = bun.ArenaAllocator.init(globalThis.allocator());
             var allocator = arena_.allocator();
@@ -364,33 +406,53 @@ pub fn reload(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfram
             _ = self.bustDirCache(globalThis);
             const maybe_root_dir_info = (blk_catch_14: { break :blk_catch_14 ((vm.transpiler.resolver.readDirInfo(self.router.config.dir)) catch |__ce_14| { _ = &__ce_14; const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
             _ = arena_.deinit();
-            _ = globalThis.allocator().destroy(arena_);
+            {
+                _ = globalThis.allocator().destroy(arena_);
+            }
             return globalThis.throwValue(try err_value); }); });
             if ((maybe_root_dir_info == null)) {
                 _ = arena_.deinit();
-                _ = globalThis.allocator().destroy(arena_);
+                {
+                    _ = globalThis.allocator().destroy(arena_);
+                }
                 return globalThis.throw("Unable to find directory: {s}", .{ self.router.config.dir });
             }
             const root_dir_info = maybe_root_dir_info.?;
-            var extensions = ((allocator.alloc(string, self.router.config.extensions.len)) catch unreachable);
+            var extensions = (blk_u_7: {
+            break :blk_u_7 ((allocator.alloc(string, self.router.config.extensions.len)) catch unreachable);
+
+});
             _ = &extensions;
             var ext_i: usize = 0;
             _ = &ext_i;
             for (cp_iter_slice(self.router.config.extensions)) |ext| {
                 _ = &ext;
-                extensions[cp_cast_int(usize, ext_i)] = ((allocator.dupe(u8, ext)) catch unreachable);
+                extensions[cp_cast_int(usize, ext_i)] = (blk_u_9: {
+                break :blk_u_9 ((allocator.dupe(u8, ext)) catch unreachable);
+
+});
                 ext_i = (ext_i + 1);
             }
-            const asset_prefix_path = ((allocator.dupe(u8, self.router.config.asset_prefix_path)) catch unreachable);
-            var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = ((allocator.dupe(u8, self.router.config.dir)) catch unreachable), .extensions = extensions, .asset_prefix_path = asset_prefix_path })) catch unreachable);
+            const asset_prefix_path = (blk_u_10: {
+            break :blk_u_10 ((allocator.dupe(u8, self.router.config.asset_prefix_path)) catch unreachable);
+
+});
+            var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = (blk_u_11: {
+            break :blk_u_11 ((allocator.dupe(u8, self.router.config.dir)) catch unreachable);
+
+}), .extensions = extensions, .asset_prefix_path = asset_prefix_path })) catch unreachable);
             _ = &router;
             if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_20| { _ = &__ce_20; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             _ = arena_.deinit();
-            _ = globalThis.allocator().destroy(arena_);
+            {
+                _ = globalThis.allocator().destroy(arena_);
+            }
             return globalThis.throwValue(try err_value); }
             _ = self.router.deinit();
             _ = self.@"arena".deinit();
-            _ = globalThis.allocator().destroy(self.@"arena");
+            {
+                _ = globalThis.allocator().destroy(self.@"arena");
+            }
             self.@"arena" = arena_;
             _ = js.routesSetCached(this_value, globalThis, jsc.JSValue.zero);
             self.allocator = allocator;
@@ -479,7 +541,10 @@ pub fn getAssetPrefix(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) 
 pub fn getRoutes(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) bun.JSError!JSValue {
             const paths = self.router.getEntryPoints();
             const names = self.router.getNames();
-            var name_strings = try bun.default_allocator.alloc(ZigString, (names.len * 2));
+            var name_strings = (blk_u_12: {
+            break :blk_u_12 try bun.default_allocator.alloc(ZigString, (names.len * 2));
+
+});
             _ = &name_strings;
             var name_strings_guard = FreeSliceGuard(ZigString){ .slice = name_strings, .allocator = bun.default_allocator };
             _ = &name_strings_guard;
@@ -488,10 +553,10 @@ pub fn getRoutes(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) bun.J
             var paths_strings = name_strings[names.len..];
             _ = &paths_strings;
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_3 = names.len;
-                while (i < __end_3) : (i += 1) {
+                const __end_13 = names.len;
+                while (i < __end_13) : (i += 1) {
                     name_strings[cp_cast_int(usize, i)] = ZigString.init(names[@as(usize, @intCast(i))]).withEncoding();
                     paths_strings[cp_cast_int(usize, i)] = ZigString.init(paths[@as(usize, @intCast(i))]).withEncoding();
                 }
@@ -562,7 +627,7 @@ pub fn create(self: *QueryObjectCreator, obj: *JSObject, global: *JSGlobalObject
                     break;
                 }
                 count = (count + 1);
-                const entry_name = (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name);
+                const entry_name = (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name);
                 var str = ZigString.init(entry_name).withEncoding();
                 _ = &str;
                 _ = bun.assert((entry.values.len > 0));
@@ -570,10 +635,10 @@ pub fn create(self: *QueryObjectCreator, obj: *JSObject, global: *JSGlobalObject
                     var values = query_string_value_refs_buf[0..entry.values.len];
                     _ = &values;
                     {
-                        var i: i32 = 0;
+                        var i: usize = 0;
                         _ = &i;
-                        const __end_4 = entry.values.len;
-                        while (i < __end_4) : (i += 1) {
+                        const __end_14 = entry.values.len;
+                        while (i < __end_14) : (i += 1) {
                             values[cp_cast_int(usize, i)] = ZigString.init(entry.values[@as(usize, @intCast(i))]).withEncoding();
                         }
                     }
@@ -598,17 +663,23 @@ pub const MatchedRoute = struct {
     base_dir: ?*jsc.RefString = null,
 
 pub fn getName(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue {
-            return ZigString.init((if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else self.route.name)).withEncoding().toJS(globalThis);
+            return ZigString.init((if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else if (@typeInfo(@TypeOf(self.route)) == .pointer and @typeInfo(@TypeOf(self.route)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"union")) @tagName(self.route.*) else self.route.name)).withEncoding().toJS(globalThis);
     }
 
 pub fn init(allocator: std.mem.Allocator, match_: Router.Match, origin: ?*jsc.RefString, asset_prefix: ?*jsc.RefString, base_dir: *jsc.RefString) !*MatchedRoute {
             var params_list = try match_.params.clone(allocator);
             _ = &params_list;
-            var route = try allocator.create(MatchedRoute);
+            var route = (blk_u_15: {
+            break :blk_u_15 try allocator.create(MatchedRoute);
+
+});
             _ = &route;
             route.* = MatchedRoute{ .route_holder = match_, .route = undefined, .asset_prefix = asset_prefix, .origin = origin, .base_dir = base_dir };
             if ((match_.pathname.len > 0)) {
-                const owned_pathname = try allocator.dupe(u8, match_.pathname);
+                const owned_pathname = (blk_u_16: {
+                break :blk_u_16 try allocator.dupe(u8, match_.pathname);
+
+});
                 if (bun.rangeOfSliceInBuffer(match_.query_string, match_.pathname)) |r| {
                     _ = &r;
                     route.route_holder.query_string = owned_pathname[r[0]..][0..r[1]];
@@ -616,10 +687,10 @@ pub fn init(allocator: std.mem.Allocator, match_: Router.Match, origin: ?*jsc.Re
                 var values = params_list.items(.value);
                 _ = &values;
                 {
-                    var idx: i32 = 0;
+                    var idx: usize = 0;
                     _ = &idx;
-                    const __end_5 = values.len;
-                    while (idx < __end_5) : (idx += 1) {
+                    const __end_17 = values.len;
+                    while (idx < __end_17) : (idx += 1) {
                         if (bun.rangeOfSliceInBuffer(values[@as(usize, @intCast(idx))], match_.pathname)) |r| {
                             _ = &r;
                             values[cp_cast_int(usize, idx)] = owned_pathname[r[0]..][0..r[1]];
@@ -675,7 +746,9 @@ pub fn deinit(self: *MatchedRoute) void {
                 _ = &dir;
                 _ = dir.deref();
             }
-            _ = bun.default_allocator.destroy(self);
+            {
+                _ = bun.default_allocator.destroy(self);
+            }
     }
 
 pub fn getQueryString(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue {
@@ -695,11 +768,11 @@ pub fn getPathname(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue
     }
 
 pub fn getRoute(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue {
-            return ZigString.init((if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else self.route.name)).withEncoding().toJS(globalThis);
+            return ZigString.init((if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else if (@typeInfo(@TypeOf(self.route)) == .pointer and @typeInfo(@TypeOf(self.route)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"union")) @tagName(self.route.*) else self.route.name)).withEncoding().toJS(globalThis);
     }
 
 pub fn getKind(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue {
-            return KindEnum.init((if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else self.route.name)).toJS(globalThis);
+            return KindEnum.init((if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else if (@typeInfo(@TypeOf(self.route)) == .pointer and @typeInfo(@TypeOf(self.route)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"union")) @tagName(self.route.*) else self.route.name)).toJS(globalThis);
     }
 
 pub fn createQueryObject(ctx: *jsc.JSGlobalObject, map: *QueryStringMap) JSValue {
@@ -745,7 +818,7 @@ pub fn getParams(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) bun.JSErr
                 return JSValue.createEmptyObject(globalThis, 0);
             }
             if ((self.param_map == null)) {
-                self.param_map = try QueryStringMap.initWithScanner(globalThis.allocator(), CombinedScanner.init("", self.route.pathnameWithoutLeadingSlash(), (if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else self.route.name), self.route.params));
+                self.param_map = try QueryStringMap.initWithScanner(globalThis.allocator(), CombinedScanner.init("", self.route.pathnameWithoutLeadingSlash(), (if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else if (@typeInfo(@TypeOf(self.route)) == .pointer and @typeInfo(@TypeOf(self.route)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"union")) @tagName(self.route.*) else self.route.name), self.route.params));
             }
             return MatchedRoute.createQueryObject(globalThis, (&self.param_map.?));
     }
@@ -760,7 +833,7 @@ pub fn getQuery(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) bun.JSErro
             }
             if ((self.query_string_map == null)) {
                 if ((self.route.params.len > 0)) {
-                    self.query_string_map = try QueryStringMap.initWithScanner(globalThis.allocator(), CombinedScanner.init(self.route.query_string, self.route.pathnameWithoutLeadingSlash(), (if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else self.route.name), self.route.params));
+                    self.query_string_map = try QueryStringMap.initWithScanner(globalThis.allocator(), CombinedScanner.init(self.route.query_string, self.route.pathnameWithoutLeadingSlash(), (if (@typeInfo(@TypeOf(self.route)) == .@"enum" or @typeInfo(@TypeOf(self.route)) == .@"union") @tagName(self.route) else if (@typeInfo(@TypeOf(self.route)) == .pointer and @typeInfo(@TypeOf(self.route)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.route)).pointer.child) == .@"union")) @tagName(self.route.*) else self.route.name), self.route.params));
                 } else {
                     self.query_string_map = try QueryStringMap.init(globalThis.allocator(), self.route.query_string);
                 }
