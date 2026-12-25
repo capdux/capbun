@@ -1929,6 +1929,9 @@
 - **[2026-12-25 21:05] Bun 1.5.0 自底向上 Layer 3 Batch 42（10 文件，`src/runtime/` napi/ws/h2/fetch/url_pattern/expect/formdata/socket/dns_jsc，累计 420 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/runtime/{napi/uv_stubs,webcore/{websocket/request,fetch/FetchTrace,url_pattern/canonicalize,DOMFormData},api/bun/h2/outbound_fields,test_runner/expect/{mock_calls,collections},socket/node_http_socket,dns_jsc/answer_jsc}.cp` 共 10 个新增文件（2 `standalone` + 8 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,235 RS -> 6,555 CP (2.026x)`（`uv_stubs.cp` `1.084x` 落入 `[0.80x, 1.20x]`，`node_http_socket.cp` `1.221x`）；累计 **420/420 文件**全绿。
+- **[2026-12-25 21:12] Bun 1.5.0 自底向上 Layer 3 Batch 43（10 文件，`src/runtime/` cli/node/ws/api/blob_win/test_runner 10 大模块，累计 430 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{test_runner/test_context_around,cli/{check_command/typed_files,test/ShardsByReach,compile_command/entry_points},node/{histogram,MIMEType},webcore/{websocket/{diagnostics,WebSocketProxyTunnel},blob/windows/copy_file},api/bundle_thread}.cp` 共 10 个新增文件（2 `standalone` + 1 `decouple` + 7 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,609 RS -> 8,184 CP (1.776x)`；累计 **430/430 文件**全绿。
 
 
 

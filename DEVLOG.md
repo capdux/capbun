@@ -2497,6 +2497,8 @@
 - 完成 `websocket/{for_ws,options}`、`cli/pm_diff_unseen`（`standalone`）、`url_pattern/constructor_string`、`server/node_http_headers`、`api/{compile_ahead_of_time,JSSourceMap,trim_testing}` 与 `test_runner/{expect/matcher,environment}`（UTF-8 docblock pragma 解析 + 全链路 `~init()` 守卫）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 42（10 文件，`src/runtime/` napi/ws/h2/fetch/url_pattern/expect/formdata/socket/dns_jsc，累计 420 文件）纪要
 - 完成 `napi/uv_stubs`（253 个 `uv_*` 导出，`1.084x` `standalone`）、`url_pattern/canonicalize`（`standalone`）、`websocket/request`、`h2/outbound_fields`、`fetch/FetchTrace`、`webcore/DOMFormData`、`socket/node_http_socket`（12 个 `Bun__NodeHTTPSocket__*` + `@assertLayout(SocketHandleRef, 16, 8)`）、`dns_jsc/answer_jsc` 与 `expect/{mock_calls,collections}`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 43（10 文件，`src/runtime/` cli/node/ws/api/blob_win/test_runner，累计 430 文件）纪要
+- 完成 `cli/test/ShardsByReach`（`standalone` 分片调度器）、`cli/compile_command/entry_points`（`standalone`）、`cli/check_command/typed_files`（`decouple`）、`node/{histogram,MIMEType}`、`websocket/{diagnostics,WebSocketProxyTunnel}`、`api/bundle_thread`、`test_context_around` 与 `blob/windows/copy_file`（复用 `job_file.cp`）。
 
 
 

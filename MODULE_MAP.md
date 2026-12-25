@@ -1738,3 +1738,13 @@
 | `src/runtime/socket/node_http_socket.cp` | `src/runtime/socket/node_http_socket.rs` | 1.5.0-B42 | 新增 | 1.221x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/dns_jsc/answer_jsc.cp` | `src/runtime/dns_jsc/answer_jsc.rs` | 1.5.0-B42 | 新增 | 1.427x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/expect/collections.cp` | `src/runtime/test_runner/expect/collections.rs` | 1.5.0-B42 | 新增 | 2.106x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/test_context_around.cp` | `src/runtime/test_runner/test_context_around.rs` | 1.5.0-B43 | 新增 | 1.436x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/check_command/typed_files.cp` | `src/runtime/cli/check_command/typed_files.rs` | 1.5.0-B43 | 新增 | 1.834x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/cli/test/ShardsByReach.cp` | `src/runtime/cli/test/ShardsByReach.rs` | 1.5.0-B43 | 新增 | 2.392x | standalone (零JSC) |
+| `src/runtime/node/histogram.cp` | `src/runtime/node/histogram.rs` | 1.5.0-B43 | 新增 | 1.658x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/diagnostics.cp` | `src/runtime/webcore/websocket/diagnostics.rs` | 1.5.0-B43 | 新增 | 1.367x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/compile_command/entry_points.cp` | `src/runtime/cli/compile_command/entry_points.rs` | 1.5.0-B43 | 新增 | 2.238x | standalone (零JSC) |
+| `src/runtime/webcore/websocket/WebSocketProxyTunnel.cp` | `src/runtime/webcore/websocket/WebSocketProxyTunnel.rs` | 1.5.0-B43 | 新增 | 1.390x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/MIMEType.cp` | `src/runtime/node/MIMEType.rs` | 1.5.0-B43 | 新增 | 1.561x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/api/bundle_thread.cp` | `src/runtime/api/bundle_thread.rs` | 1.5.0-B43 | 新增 | 1.774x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/blob/windows/copy_file.cp` | `src/runtime/webcore/blob/windows/copy_file.rs` | 1.5.0-B43 | 新增 | 2.133x | bun-only (紧耦合JSC/VM) |
