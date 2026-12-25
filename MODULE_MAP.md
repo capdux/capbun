@@ -1888,3 +1888,13 @@
 | `src/sema/check/aot/compiled_file.cp` | `src/sema/check/aot/compiled_file.rs` | 1.5.0-B57 | 新增 | 1.192x | standalone (零JSC) |
 | `src/sema/parser/parser/pattern.cp` | `src/sema/parser/parser/pattern.rs` | 1.5.0-B57 | 新增 | 1.047x | standalone (零JSC) |
 | `src/sema/program/trim.cp` | `src/sema/program/trim.rs` | 1.5.0-B57 | 新增 | 1.107x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/patterns.cp` | `src/sema/check/aot/early_errors/patterns.rs` | 1.5.0-B58 | 新增 | 1.179x | standalone (零JSC) |
+| `src/sema/standalone/main.cp` | `src/sema/standalone/main.rs` | 1.5.0-B58 | 新增 | 1.185x | standalone (零JSC) |
+| `src/sema/parser/parser/js_syntax.cp` | `src/sema/parser/parser/js_syntax.rs` | 1.5.0-B58 | 新增 | 1.181x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/error_classes.cp` | `src/sema/check/aot/early_errors/error_classes.rs` | 1.5.0-B58 | 新增 | 1.145x | standalone (零JSC) |
+| `src/sema/import_sites/import_uses.cp` | `src/sema/import_sites/import_uses.rs` | 1.5.0-B58 | 新增 | 1.191x | standalone (零JSC) |
+| `src/sema/import_sites/touched_exports.cp` | `src/sema/import_sites/touched_exports.rs` | 1.5.0-B58 | 新增 | 1.188x | standalone (零JSC) |
+| `src/sema/bind/runtime/block_functions.cp` | `src/sema/bind/runtime/block_functions.rs` | 1.5.0-B58 | 新增 | 1.167x | standalone (零JSC) |
+| `src/sema/fold/dead_code.cp` | `src/sema/fold/dead_code.rs` | 1.5.0-B58 | 新增 | 1.181x | standalone (零JSC) |
+| `src/sema/fold/data_literals.cp` | `src/sema/fold/data_literals.rs` | 1.5.0-B58 | 新增 | 1.187x | standalone (零JSC) |
+| `src/sema/standalone/type_writer.cp` | `src/sema/standalone/type_writer.rs` | 1.5.0-B58 | 新增 | 1.164x | standalone (零JSC) |
