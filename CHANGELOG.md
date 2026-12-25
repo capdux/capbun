@@ -3159,6 +3159,10 @@
 - 新增 `src/pod/{foreign,mod}.{cp,zig}`（2 文件 `standalone`，RS 436 → CP 516, 1.183x，闭合 `src/pod` 2/2）。
 - 新增 `src/global_allocator/{c_library,sorted,mod}.{cp,zig}`（3 文件 `decouple`，RS 225 → CP 249, 1.107x，闭合 `src/global_allocator` 3/3）。
 - 10/10 严格落入 `[0.80x, 1.20x]`（`1.064x~1.190x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 13（10 文件，1.114x，`--strict-raii` 全绿，`crash_handler`/`ast` 新增闭合，累计 130 文件）
+- 新增 `src/crash_handler/{build_id,compiled_frames,fault_registers,packed_text,program_file,stopped_builds}.{cp,zig}`（6 文件，RS 1,219 → CP 1,262, 1.035x，闭合 `src/crash_handler/` 全部新增）。
+- 新增 `src/ast/{number_literal,trivia,known_value,simplify}.{cp,zig}`（4 文件，RS 1,523 → CP 1,792, 1.177x，闭合 `src/ast/` 全部新增）。
+- 10/10 严格落入 `[0.80x, 1.20x]`（`0.848x~1.200x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

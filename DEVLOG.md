@@ -2418,6 +2418,9 @@
 - **`src/cron`（5/5 闭合）**：完整迁移 cron 5 字段解析、DST 重复/跳变小时与 8 年上限 `next()` 推演，以及 Linux crontab / macOS launchd plist / Windows schtasks XML 生成；以 `ByteBuf` + `DayList` 栈定长容器实现零泄漏 RAII。
 - **`src/pod`（2/2 闭合）**：以编译期 `@typeInfo` 证明实现 `isZeroable`/`isNoUninit`/`isAnyBitPattern`/`isPod`、`Unaligned(T)`、`castSlice`/`tryCastSlice`、`OwnedPodSlice<T>` RAII 及 Unix/Windows 外来 C 结构体 `ForeignPodKind` 登记表；顺手向 `cp_agy` 提单 `task-bun-20261225-comptime-type-return-escape`。
 - **`src/global_allocator`（3/3 闭合）**：完成 21 个 C/C++ mimalloc 符号桥接、按对齐分域无锁懒初始化双堆 `Sorted` 及 `OwnedBlock` 幂等 `~init()` 封装。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 13（10 文件，`crash_handler`/`ast` 新增模块闭合）纪要
+- **`src/crash_handler`（6/6 新增闭合）**：完整迁移跨平台 `build_id` 抽取、`compiled_frames` VLQ 解码与 RAII `DecodedReport`、`fault_registers` 零分配寄存器/指令格式化、`packed_text` 纯栈 RFC 1950/1951 固定霍夫曼压缩、`program_file` 私有映射页覆写监测及 `stopped_builds` 信号安全构建状态汇报与 `BuildUnderWay` RAII 守卫。
+- **`src/ast`（4/4 新增闭合）**：完整迁移 `number_literal`、`trivia`（`ByteBuf` RAII）、`known_value` 常量折叠与 `simplify`（20+ 布尔/无用表达式/逗号链/模板/展开混淆变换 + `OwnedBuf<T>`/`AstStore` RAII）。
 
 
 

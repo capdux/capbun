@@ -1438,3 +1438,13 @@
 | `src/global_allocator/c_library.cp` | `src/global_allocator/c_library.rs` | 1.5.0-B12 | 新增 | 1.190x | decouple (去Bun桥接后可进生态) |
 | `src/global_allocator/sorted.cp` | `src/global_allocator/sorted.rs` | 1.5.0-B12 | 新增 | 1.105x | decouple (去Bun桥接后可进生态) |
 | `src/global_allocator/mod.cp` | `src/global_allocator/lib.rs` | 1.5.0-B12 | 新增 | 1.064x | decouple (去Bun桥接后可进生态) |
+| `src/crash_handler/build_id.cp` | `src/crash_handler/build_id.rs` | 1.5.0-B13 | 新增 | 1.067x | standalone (零JSC) |
+| `src/crash_handler/compiled_frames.cp` | `src/crash_handler/compiled_frames.rs` | 1.5.0-B13 | 新增 | 1.171x | decouple (去Bun桥接后可进生态) |
+| `src/crash_handler/fault_registers.cp` | `src/crash_handler/fault_registers.rs` | 1.5.0-B13 | 新增 | 1.157x | decouple (去Bun桥接后可进生态) |
+| `src/crash_handler/packed_text.cp` | `src/crash_handler/packed_text.rs` | 1.5.0-B13 | 新增 | 0.943x | standalone (零JSC) |
+| `src/crash_handler/program_file.cp` | `src/crash_handler/program_file.rs` | 1.5.0-B13 | 新增 | 1.118x | decouple (去Bun桥接后可进生态) |
+| `src/crash_handler/stopped_builds.cp` | `src/crash_handler/stopped_builds.rs` | 1.5.0-B13 | 新增 | 0.848x | decouple (去Bun桥接后可进生态) |
+| `src/ast/number_literal.cp` | `src/ast/number_literal.rs` | 1.5.0-B13 | 新增 | 1.200x | standalone (零JSC) |
+| `src/ast/trivia.cp` | `src/ast/trivia.rs` | 1.5.0-B13 | 新增 | 1.155x | standalone (零JSC) |
+| `src/ast/known_value.cp` | `src/ast/known_value.rs` | 1.5.0-B13 | 新增 | 1.190x | decouple (去Bun桥接后可进生态) |
+| `src/ast/simplify.cp` | `src/ast/simplify.rs` | 1.5.0-B13 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |

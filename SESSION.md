@@ -1830,6 +1830,12 @@
 - **[2026-12-25 17:52] Bun 1.5.0 自底向上 Layer 1 Batch 12（10 文件，闭合 `cron` / `pod` / `global_allocator` 三大库，累计 120 文件）里程碑完成与提交**：
   - 三线并行完成 `src/cron/{crontab,expression,launchd,schtasks,mod}.cp`（5 文件 `standalone`）、`src/pod/{foreign,mod}.cp`（2 文件 `standalone`）、`src/global_allocator/{c_library,sorted,mod}.cp`（3 文件 `decouple`）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,337 RS -> 1,535 CP (1.148x)`，10/10 严格落入 `[0.80x, 1.20x]`（`1.064x~1.190x`）；累计 **120/120 文件**全绿。
+- **[2026-12-25 17:52] 收到并验收 `cp_agy` 结单通知 `task-bun-20261225-comptime-type-return-escape`（delivery 1030，已完成 `ack`）**：
+  - **修复结论**：`cpc/src/codegen/borrow.rs` 自由函数调用借用来源推导跳过 `comptime`/`type`/`anytype` 参数与内置类型名实参，且 `cpc/src/codegen/stmt.rs` return 逃逸检查过滤内置类型名/枚举/类型别名/函数符号（保留局部栈变量逃逸严格拦截）；已部署 Release `cpc` 并同步 `cpc_dev`。
+  - **本地复现验证**：`/data/dev/cp/temp/repro_comptime_type_return_escape.cp` 经 `cpc --lib` + `vendor/zig/zig ast-check` **REPRO_PASS**，已执行 `ack`。
+- **[2026-12-25 17:59] Bun 1.5.0 自底向上 Layer 1 Batch 13（10 文件，闭合 `crash_handler` / `ast` 全部新增模块，累计 130 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/crash_handler/{build_id,compiled_frames,fault_registers,packed_text,program_file,stopped_builds}.cp`（6 文件）与 `src/ast/{number_literal,trivia,known_value,simplify}.cp`（4 文件）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,742 RS -> 3,054 CP (1.114x)`，10/10 严格落入 `[0.80x, 1.20x]`（`0.848x~1.200x`）；累计 **130/130 文件**全绿。
 
 
 
