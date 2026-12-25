@@ -3295,3 +3295,17 @@
 | `src/aot/lower/context.cp` | `src/aot/lower/context.rs` | 新增 | `decouple` | 640 | 596 | 0.931x |
 | `src/aot/lower/definitions_of_getters.cp` | `src/aot/lower/definitions_of_getters.rs` | 新增 | `decouple` | 675 | 796 | 1.179x |
 | `src/aot/lower/call.cp` | `src/aot/lower/call.rs` | 新增 | `decouple` | 869 | 916 | 1.054x |
+
+### Phase 3 · Batch 188（**`src/aot/lower/**` 191/191 全部闭环** + 4 个 `src/aot/compile/` 起步，累计 1,879 / 1,879，AOT 450 / 479 = 93.9%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/counted_places.cp` | `src/aot/lower/counted_places.rs` | 新增 | `decouple` | 874 | 1,032 | 1.181x |
+| `src/aot/lower/parts.cp` | `src/aot/lower/parts.rs` | 新增 | `decouple` | 875 | 870 | 0.994x |
+| `src/aot/lower/fragment.cp` | `src/aot/lower/fragment.rs` | 新增 | `decouple` | 1,012 | 1,201 | 1.187x |
+| `src/aot/lower/expression.cp` | `src/aot/lower/expression.rs` | 新增 | `decouple` | 1,039 | 1,238 | 1.192x |
+| `src/aot/lower/quoted_source.cp` | `src/aot/lower/quoted_source.rs` | 新增 | `decouple` | 2,214 | 2,636 | 1.191x |
+| `src/aot/lower/known_call.cp` | `src/aot/lower/known_call.rs` | 新增 | `decouple` | 2,219 | 2,412 | 1.087x |
+| `src/aot/compile/paths.cp` | `src/aot/compile/paths.rs` | 新增 | `standalone` | 18 | 20 | 1.111x |
+| `src/aot/compile/order_names.cp` | `src/aot/compile/order_names.rs` | 新增 | `decouple` | 94 | 109 | 1.160x |
+| `src/aot/compile/removable/heritage.cp` | `src/aot/compile/removable/heritage.rs` | 新增 | `decouple` | 127 | 139 | 1.094x |
+| `src/aot/compile/runtime_reach/module_reads.cp` | `src/aot/compile/runtime_reach/module_reads.rs` | 新增 | `decouple` | 189 | 212 | 1.122x |
