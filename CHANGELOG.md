@@ -3526,3 +3526,6 @@
 ## [2026-12-26] Phase 2 Batch 127（3 个独立 crate 闭合 + 7 个 `src/runtime/webcore/` 修改文件 `M`，0.590x，`--strict-raii` 全绿，累计 **1,272 文件**！）
 - 增量同步 `src/{text_diff/tokens,valkey/valkey_protocol,windows_sys/externs}.{cp,zig}`（**全仓 39 个独立 crate 100% 闭合！**）与 `src/runtime/webcore/{ArrayBufferSink,ByteBlobLoader,CookieMap,Crypto,EncodingLabel,ObjectURLRegistry,TextDecoder}.{cp,zig}`，RS 6,251 → CP 3,689。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,272/1,272**（Phase 2 **511/683 = 74.8%**）！
+## [2026-12-26] Phase 2 Batch 128（10 个 `src/runtime/webcore/` 修改文件 `M`，1.572x，`--strict-raii` 全绿，累计 **1,282 文件**！）
+- 增量同步 `src/runtime/webcore/{TextEncoder,TextEncoderStreamEncoder,blob/{Store,copy_file,read_file,write_file},encoding,fetch/compress_body,prompt,s3/credentials_jsc}.{cp,zig}`（`decouple` ×2 + `bun-only` ×8），RS 3,217 → CP 5,056。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **76.3% (521/683)**！

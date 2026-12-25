@@ -1,6 +1,7 @@
+// Source: bun-v1.5.0 src/runtime/webcore/fetch/compress_body.rs | Eco: decouple
 //! JS-side parsing of `fetch({ compress })`. The actual compression runs on
 //! the HTTP thread (`bun.http.compress_body`) so it can reuse
-//! `LibdeflateState`'s shared scratch buffer.
+//! `CompressorState`'s shared scratch buffer.
 
 import bun from "bun";
 

@@ -1,4 +1,4 @@
-// src/runtime/webcore/blob/write_file.cp
+// Source: bun-v1.5.0 src/runtime/webcore/blob/write_file.rs | Eco: bun-only
 import bun from "bun";
 import { default_allocator, destroy, assert, cast, Environment, invalid_fd, io, Output, FD, O, sys, errnoToZigErr, isRegularFile, isWritable, JSTerminated } from "bun";
 
@@ -42,7 +42,10 @@ pub const WriteFileTask = WorkTask(WriteFile);
 
 struct DefaultAllocFreeGuard<T> {
     ptr: T,
-    ~init() { default_allocator.free(_.ptr); }
+    ~init() {
+        let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.ptr) });
+        bl.deinit(default_allocator);
+    }
 }
 
 struct EventLoopExitGuard {

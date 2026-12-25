@@ -33,35 +33,51 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
@@ -71,7 +87,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 const default_allocator = @import("bun").default_allocator;
@@ -143,6 +159,7 @@ pub fn init(self: *ReadFileRead, buf: []u8, is_temporary: bool, total_size: Size
             self.buf = buf;
             self.is_temporary = is_temporary;
             self.total_size = total_size;
+            __total_size_moved = true;
     }
 };
 
@@ -157,7 +174,7 @@ pub const ReadFile = struct {
     read_off: SizeType = 0,
     read_eof: bool = false,
     size: SizeType = 0,
-    buffer: ArrayListUnmanaged(u8) = .{},
+    buffer: ManagedList(u8) = ManagedList(u8).init(default_allocator),
     task: bun.ThreadPool.Task = undefined,
     system_error: ?SystemError = null,
     errno: ?anyerror = null,
@@ -170,9 +187,9 @@ pub const ReadFile = struct {
     close_after_io: bool = false,
     state: ClosingStateAtomic,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.byte_store = ByteStore{ .allocator = default_allocator }; self_ptr.store = null; self_ptr.offset = 0; self_ptr.max_length = Blob.max_size; self_ptr.total_size = Blob.max_size; self_ptr.opened_fd = invalid_fd; self_ptr.read_off = 0; self_ptr.read_eof = false; self_ptr.size = 0; self_ptr.buffer = .{}; self_ptr.task = undefined; self_ptr.system_error = null; self_ptr.errno = null; self_ptr.onCompleteCtx = undefined; self_ptr.onCompleteCallback = undefined; self_ptr.io_task = null; self_ptr.io_poll = .{}; self_ptr.could_block = false; self_ptr.close_after_io = false; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.byte_store = ByteStore{ .allocator = default_allocator }; self_ptr.store = null; self_ptr.offset = 0; self_ptr.max_length = Blob.max_size; self_ptr.total_size = Blob.max_size; self_ptr.opened_fd = invalid_fd; self_ptr.read_off = 0; self_ptr.read_eof = false; self_ptr.size = 0; self_ptr.buffer = ManagedList(u8).init(default_allocator); self_ptr.task = undefined; self_ptr.system_error = null; self_ptr.errno = null; self_ptr.onCompleteCtx = undefined; self_ptr.onCompleteCallback = undefined; self_ptr.io_task = null; self_ptr.io_poll = .{}; self_ptr.could_block = false; self_ptr.close_after_io = false; return self_ptr; }
 
-pub fn init(self: *ReadFile, file_store: FileStore, byte_store: ByteStore, store: ?*Store, offset: SizeType, max_length: SizeType, total_size: SizeType, opened_fd: FD, read_off: SizeType, read_eof: bool, size: SizeType, buffer: ArrayListUnmanaged(u8), task: bun.ThreadPool.Task, system_error: ?SystemError, errno: ?anyerror, onCompleteCtx: *anyopaque, onCompleteCallback: ReadFileOnReadFileCallback, io_task: ?*ReadFileTask, io_poll: io.Poll, io_request: io.Request, could_block: bool, close_after_io: bool, state: ClosingStateAtomic) void {
+pub fn init(self: *ReadFile, file_store: FileStore, byte_store: ByteStore, store: ?*Store, offset: SizeType, max_length: SizeType, total_size: SizeType, opened_fd: FD, read_off: SizeType, read_eof: bool, size: SizeType, buffer: ManagedList(u8), task: bun.ThreadPool.Task, system_error: ?SystemError, errno: ?anyerror, onCompleteCtx: *anyopaque, onCompleteCallback: ReadFileOnReadFileCallback, io_task: ?*ReadFileTask, io_poll: io.Poll, io_request: io.Request, could_block: bool, close_after_io: bool, state: ClosingStateAtomic) void {
         var __file_store_moved = false; _ = &__file_store_moved;
         defer if (!__file_store_moved) { __file_store_moved = true; const __T = @TypeOf(file_store); if (@typeInfo(__T) == .optional) { if (file_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_store; _drop_val.__cp_deinit(); } };
         var __byte_store_moved = false; _ = &__byte_store_moved;
@@ -202,27 +219,41 @@ pub fn init(self: *ReadFile, file_store: FileStore, byte_store: ByteStore, store
         var __state_moved = false; _ = &__state_moved;
         defer if (!__state_moved) { __state_moved = true; const __T = @TypeOf(state); if (@typeInfo(__T) == .optional) { if (state) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { state.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = state; _drop_val.__cp_deinit(); } };
             self.file_store = file_store;
+            __file_store_moved = true;
             self.byte_store = byte_store;
+            __byte_store_moved = true;
             self.store = store;
             self.offset = offset;
+            __offset_moved = true;
             self.max_length = max_length;
+            __max_length_moved = true;
             self.total_size = total_size;
+            __total_size_moved = true;
             self.opened_fd = opened_fd;
+            __opened_fd_moved = true;
             self.read_off = read_off;
+            __read_off_moved = true;
             self.read_eof = read_eof;
             self.size = size;
+            __size_moved = true;
             self.buffer = buffer;
+            __buffer_moved = true;
             self.task = task;
+            __task_moved = true;
             self.system_error = system_error;
             self.errno = errno;
             self.onCompleteCtx = onCompleteCtx;
             self.onCompleteCallback = onCompleteCallback;
+            __onCompleteCallback_moved = true;
             self.io_task = io_task;
             self.io_poll = io_poll;
+            __io_poll_moved = true;
             self.io_request = io_request;
+            __io_request_moved = true;
             self.could_block = could_block;
             self.close_after_io = close_after_io;
             self.state = state;
+            __state_moved = true;
     }
 
 pub fn update(self: *ReadFile) void {
@@ -243,7 +274,7 @@ pub fn createWithCtx(_: Allocator, store: *Store, onReadFileContext: *anyopaque,
             if (Environment.isWindows) {
                 _ = @compileError("Do not call ReadFile.createWithCtx on Windows, see ReadFileUV");
             }
-            var read_file = bun.new(ReadFile, .{ .file_store = store.data.file, .byte_store = ByteStore{ .allocator = default_allocator }, .store = store, .offset = off, .max_length = max_len, .total_size = Blob.max_size, .opened_fd = invalid_fd, .read_off = 0, .read_eof = false, .size = 0, .buffer = .{}, .task = undefined, .system_error = null, .errno = null, .onCompleteCtx = onReadFileContext, .onCompleteCallback = onCompleteCallback, .io_task = null, .io_poll = .{}, .io_request = .{ .callback = (&onRequestReadable) }, .could_block = false, .close_after_io = false, .state = ClosingStateAtomic.init(.running) });
+            var read_file = bun.new(ReadFile, .{ .file_store = store.data.file, .byte_store = ByteStore{ .allocator = default_allocator }, .store = store, .offset = off, .max_length = max_len, .total_size = Blob.max_size, .opened_fd = invalid_fd, .read_off = 0, .read_eof = false, .size = 0, .buffer = ManagedList(u8).init(default_allocator), .task = undefined, .system_error = null, .errno = null, .onCompleteCtx = onReadFileContext, .onCompleteCallback = onCompleteCallback, .io_task = null, .io_poll = .{}, .io_request = .{ .callback = (&onRequestReadable) }, .could_block = false, .close_after_io = false, .state = ClosingStateAtomic.init(.running) });
             _ = &read_file;
             _ = store.ref();
             return read_file;
@@ -254,8 +285,8 @@ pub fn create(allocator: Allocator, store: *Store, off: SizeType, max_len: SizeT
                 _ = @compileError("dont call this function on windows");
             }
             const Handler = ReadFileHandler(Context, callback);
-            return try ReadFile.createWithCtx(allocator, store, (blk: {
-            break :blk @ptrCast(context);
+            return try ReadFile.createWithCtx(allocator, store, (blk_u_0: {
+            break :blk_u_0 @ptrCast(context);
 
 }), Handler.run, off, max_len);
     }
@@ -289,13 +320,13 @@ pub fn onIOError(self: *ReadFile, err: sys.Error) void {
 pub fn onRequestReadable(request: *io.Request) io.Action {
             _ = bloblog("ReadFile.onRequestReadable", .{});
             request.scheduled = false;
-            var self_rf: *ReadFile = (blk: {
-            break :blk @alignCast(@fieldParentPtr("io_request", request));
+            var self_rf: *ReadFile = (blk_u_1: {
+            break :blk_u_1 @alignCast(@fieldParentPtr("io_request", request));
 
 });
             _ = &self_rf;
-            return io.Action{ .readable = .{ .onError = (blk: {
-            break :blk @ptrCast((&onIOError));
+            return io.Action{ .readable = .{ .onError = (blk_u_2: {
+            break :blk_u_2 @ptrCast((&onIOError));
 
 }), .ctx = self_rf, .fd = self_rf.opened_fd, .poll = (&self_rf.io_poll), .tag = ReadFile.io_tag } };
     }
@@ -310,8 +341,8 @@ pub fn waitForReadable(self: *ReadFile) void {
     }
 
 pub fn remainingBuffer(self: *const ReadFile, stack_buffer: []u8) []u8 {
-            const unused = (blk: {
-            break :blk self.buffer.items.ptr[self.buffer.items.len..self.buffer.capacity];
+            const unused = (blk_u_3: {
+            break :blk_u_3 self.buffer.items.ptr[self.buffer.items.len..self.buffer.capacity];
 
 });
             var remaining = (if ((unused.len < stack_buffer.len)) stack_buffer else unused);
@@ -442,11 +473,9 @@ pub fn resolveSizeAndLastModified(self: *ReadFile, fd: FD) void {
             var stat: bun.Stat = (switch (sys.fstat(fd)) {
 .result => |result| result,
 .err => |err| {
-{
-                self.errno = errnoToZigErr(err.errno);
-                self.system_error = err.toSystemError();
-                return;
-            }
+self.errno = errnoToZigErr(err.errno);
+            self.system_error = err.toSystemError();
+            return;
 },
 });
             _ = &stat;
@@ -489,13 +518,13 @@ pub fn runAsyncWithFD(self: *ReadFile, fd: FD) void {
                 return self.onFinish();
             }
             if (((self.max_length == 0) or ((self.size == 0) and isRegularFile(self.file_store.mode)))) {
-                self.buffer = .{};
+                self.buffer = ManagedList(u8).init(default_allocator);
                 self.byte_store = ByteStore.init(self.buffer.items, default_allocator);
                 _ = self.onFinish();
                 return;
             }
             if (((!self.could_block) or ((self.size > 0) and (self.size != Blob.max_size)))) {
-                self.buffer = (blk_catch_0: { break :blk_catch_0 ((ArrayListUnmanaged(u8).initCapacity(default_allocator, (self.size +| 16))) catch |e| { _ = &e; self.errno = e;
+                self.buffer = (blk_catch_0: { break :blk_catch_0 ((ManagedList(u8).initCapacity(default_allocator, (self.size +| 16))) catch |e| { _ = &e; self.errno = e;
                 self.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                 _ = self.onFinish();
                 return; }); });
@@ -511,8 +540,8 @@ pub fn runAsyncWithFD(self: *ReadFile, fd: FD) void {
     }
 
 pub fn doReadLoopTask(task: *WorkPoolTask) void {
-            var self_rf: *ReadFile = (blk: {
-            break :blk @alignCast(@fieldParentPtr("task", task));
+            var self_rf: *ReadFile = (blk_u_4: {
+            break :blk_u_4 @alignCast(@fieldParentPtr("task", task));
 
 });
             _ = &self_rf;
@@ -539,9 +568,9 @@ pub fn doReadLoop(self: *ReadFile) void {
                     _ = &read;
                     if ((read.ptr == (&stack_buffer))) {
                         if ((self.buffer.capacity == 0)) {
-                            _ = handleOom(self.buffer.ensureTotalCapacityPrecise(default_allocator, read.len));
+                            _ = handleOom(self.buffer.ensureTotalCapacityPrecise(read.len));
                         } else {
-                            _ = handleOom(self.buffer.ensureUnusedCapacity(default_allocator, read.len));
+                            _ = handleOom(self.buffer.ensureUnusedCapacity(read.len));
                         }
                         _ = self.buffer.appendSliceAssumeCapacity(read);
                     } else {
@@ -573,10 +602,10 @@ _ = continue;
                 break;
             }
             if ((self.system_error != null)) {
-                _ = self.buffer.clearAndFree(default_allocator);
+                _ = self.buffer.clearAndFree();
             }
             if (((self.buffer.items.len + 16000) < self.buffer.capacity)) {
-                _ = self.buffer.shrinkAndFree(default_allocator, self.buffer.items.len);
+                _ = self.buffer.shrinkAndFree(self.buffer.items.len);
             }
             self.byte_store = ByteStore.init(self.buffer.items, default_allocator);
             _ = self.onFinish();
@@ -600,7 +629,7 @@ pub const ReadFileUV = struct {
     read_off: SizeType = 0,
     read_eof: bool = false,
     size: SizeType = 0,
-    buffer: ArrayListUnmanaged(u8) = .{},
+    buffer: ManagedList(u8) = ManagedList(u8).init(default_allocator),
     system_error: ?SystemError = null,
     errno: ?anyerror = null,
     on_complete_data: *anyopaque = undefined,
@@ -608,9 +637,9 @@ pub const ReadFileUV = struct {
     is_regular_file: bool = false,
     req: libuv.fs_t,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.byte_store = ByteStore{ .allocator = default_allocator }; self_ptr.offset = 0; self_ptr.max_length = Blob.max_size; self_ptr.total_size = Blob.max_size; self_ptr.opened_fd = invalid_fd; self_ptr.read_len = 0; self_ptr.read_off = 0; self_ptr.read_eof = false; self_ptr.size = 0; self_ptr.buffer = .{}; self_ptr.system_error = null; self_ptr.errno = null; self_ptr.on_complete_data = undefined; self_ptr.is_regular_file = false; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.byte_store = ByteStore{ .allocator = default_allocator }; self_ptr.offset = 0; self_ptr.max_length = Blob.max_size; self_ptr.total_size = Blob.max_size; self_ptr.opened_fd = invalid_fd; self_ptr.read_len = 0; self_ptr.read_off = 0; self_ptr.read_eof = false; self_ptr.size = 0; self_ptr.buffer = ManagedList(u8).init(default_allocator); self_ptr.system_error = null; self_ptr.errno = null; self_ptr.on_complete_data = undefined; self_ptr.is_regular_file = false; return self_ptr; }
 
-pub fn init(self: *ReadFileUV, loop: *libuv.Loop, event_loop: *EventLoop, file_store: FileStore, byte_store: ByteStore, store: *Store, offset: SizeType, max_length: SizeType, total_size: SizeType, opened_fd: FD, read_len: SizeType, read_off: SizeType, read_eof: bool, size: SizeType, buffer: ArrayListUnmanaged(u8), system_error: ?SystemError, errno: ?anyerror, on_complete_data: *anyopaque, on_complete_fn: ReadFileOnReadFileCallback, is_regular_file: bool, req: libuv.fs_t) void {
+pub fn init(self: *ReadFileUV, loop: *libuv.Loop, event_loop: *EventLoop, file_store: FileStore, byte_store: ByteStore, store: *Store, offset: SizeType, max_length: SizeType, total_size: SizeType, opened_fd: FD, read_len: SizeType, read_off: SizeType, read_eof: bool, size: SizeType, buffer: ManagedList(u8), system_error: ?SystemError, errno: ?anyerror, on_complete_data: *anyopaque, on_complete_fn: ReadFileOnReadFileCallback, is_regular_file: bool, req: libuv.fs_t) void {
         var __file_store_moved = false; _ = &__file_store_moved;
         defer if (!__file_store_moved) { __file_store_moved = true; const __T = @TypeOf(file_store); if (@typeInfo(__T) == .optional) { if (file_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_store; _drop_val.__cp_deinit(); } };
         var __byte_store_moved = false; _ = &__byte_store_moved;
@@ -638,29 +667,41 @@ pub fn init(self: *ReadFileUV, loop: *libuv.Loop, event_loop: *EventLoop, file_s
             self.loop = loop;
             self.event_loop = event_loop;
             self.file_store = file_store;
+            __file_store_moved = true;
             self.byte_store = byte_store;
+            __byte_store_moved = true;
             self.store = store;
             self.offset = offset;
+            __offset_moved = true;
             self.max_length = max_length;
+            __max_length_moved = true;
             self.total_size = total_size;
+            __total_size_moved = true;
             self.opened_fd = opened_fd;
+            __opened_fd_moved = true;
             self.read_len = read_len;
+            __read_len_moved = true;
             self.read_off = read_off;
+            __read_off_moved = true;
             self.read_eof = read_eof;
             self.size = size;
+            __size_moved = true;
             self.buffer = buffer;
+            __buffer_moved = true;
             self.system_error = system_error;
             self.errno = errno;
             self.on_complete_data = on_complete_data;
             self.on_complete_fn = on_complete_fn;
+            __on_complete_fn_moved = true;
             self.is_regular_file = is_regular_file;
             self.req = req;
+            __req_moved = true;
     }
 
 pub fn start(event_loop: *EventLoop, store: *Store, off: SizeType, max_len: SizeType, comptime Handler: type, handler: *anyopaque) void {
             _ = log("ReadFileUV.start", .{});
-            var read_file_uv = bun.new(ReadFileUV, .{ .loop = event_loop.virtual_machine.uvLoop(), .event_loop = event_loop, .file_store = store.data.file, .byte_store = ByteStore{ .allocator = default_allocator }, .store = store, .offset = off, .max_length = max_len, .total_size = Blob.max_size, .opened_fd = invalid_fd, .read_len = 0, .read_off = 0, .read_eof = false, .size = 0, .buffer = .{}, .system_error = null, .errno = null, .on_complete_data = handler, .on_complete_fn = (blk: {
-            break :blk @ptrCast((&Handler.run));
+            var read_file_uv = bun.new(ReadFileUV, .{ .loop = event_loop.virtual_machine.uvLoop(), .event_loop = event_loop, .file_store = store.data.file, .byte_store = ByteStore{ .allocator = default_allocator }, .store = store, .offset = off, .max_length = max_len, .total_size = Blob.max_size, .opened_fd = invalid_fd, .read_len = 0, .read_off = 0, .read_eof = false, .size = 0, .buffer = ManagedList(u8).init(default_allocator), .system_error = null, .errno = null, .on_complete_data = handler, .on_complete_fn = (blk_u_5: {
+            break :blk_u_5 @ptrCast((&Handler.run));
 
 }), .is_regular_file = false, .req = std.mem.zeroes(libuv.fs_t) });
             _ = &read_file_uv;
@@ -727,8 +768,8 @@ pub fn onFileOpen(self: *ReadFileUV, opened_fd: FD) void {
 
 pub fn onFileInitialStat(req: *libuv.fs_t) callconv(.c) void {
             _ = log("ReadFileUV.onFileInitialStat", .{});
-            var self_uv: *ReadFileUV = (blk: {
-            break :blk @ptrCast(@alignCast(req.data));
+            var self_uv: *ReadFileUV = (blk_u_6: {
+            break :blk_u_6 @ptrCast(@alignCast(req.data));
 
 });
             _ = &self_uv;
@@ -771,13 +812,13 @@ pub fn onFileInitialStat(req: *libuv.fs_t) callconv(.c) void {
                 _ = self_uv.onFinish();
                 return;
             }
-            if ((self_uv.size > (if (comptime @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.math.maxInt(bun.windows.ULONG))) else cp_cast_int(usize, std.math.maxInt(bun.windows.ULONG))))) {
+            if ((self_uv.size > (if (comptime @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.math.maxInt(bun.windows.ULONG))) else if (comptime @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))) == .pointer and @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.math.maxInt(bun.windows.ULONG))) else cp_cast_int(usize, std.math.maxInt(bun.windows.ULONG))))) {
                 self_uv.errno = errnoToZigErr(sys.E.NOMEM);
                 self_uv.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                 _ = self_uv.onFinish();
                 return;
             }
-            if (self_uv.buffer.ensureTotalCapacityPrecise(self_uv.byte_store.allocator, @min((self_uv.size +| 16), (if (comptime @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.math.maxInt(bun.windows.ULONG))) else cp_cast_int(usize, std.math.maxInt(bun.windows.ULONG)))))) |_| {} else |__ce_1| { _ = &__ce_1; self_uv.errno = error.OutOfMemory;
+            if (self_uv.buffer.ensureTotalCapacityPrecise(@min((self_uv.size +| 16), (if (comptime @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.math.maxInt(bun.windows.ULONG))) else if (comptime @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))) == .pointer and @typeInfo(@TypeOf(std.math.maxInt(bun.windows.ULONG))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.math.maxInt(bun.windows.ULONG))) else cp_cast_int(usize, std.math.maxInt(bun.windows.ULONG)))))) |_| {} else |__ce_1| { _ = &__ce_1; self_uv.errno = error.OutOfMemory;
             self_uv.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
             _ = self_uv.onFinish();
             return; }
@@ -797,7 +838,7 @@ pub fn queueRead(self: *ReadFileUV) void {
             if (((((self.remainingBuffer().len > 0) or (!self.is_regular_file)) and (self.errno == null)) and (!self.read_eof))) {
                 _ = log("ReadFileUV.queueRead - this.remainingBuffer().len = {d}", .{ self.remainingBuffer().len });
                 if ((!self.is_regular_file)) {
-                    if (self.buffer.ensureUnusedCapacity(self.byte_store.allocator, 4096)) |_| {} else |__ce_2| { _ = &__ce_2; self.errno = error.OutOfMemory;
+                    if (self.buffer.ensureUnusedCapacity(4096)) |_| {} else |__ce_2| { _ = &__ce_2; self.errno = error.OutOfMemory;
                     self.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                     _ = self.onFinish();
                     return; }
@@ -818,7 +859,7 @@ pub fn queueRead(self: *ReadFileUV) void {
                 }
             } else {
                 _ = log("ReadFileUV.queueRead done", .{});
-                self.byte_store = ByteStore.init((blk_catch_3: { break :blk_catch_3 ((self.buffer.toOwnedSlice(self.byte_store.allocator)) catch |__ce_3| { _ = &__ce_3; self.errno = error.OutOfMemory;
+                self.byte_store = ByteStore.init((blk_catch_3: { break :blk_catch_3 ((self.buffer.toOwnedSlice()) catch |__ce_3| { _ = &__ce_3; self.errno = error.OutOfMemory;
                 self.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                 _ = self.onFinish();
                 return; }); }), default_allocator);
@@ -827,8 +868,8 @@ pub fn queueRead(self: *ReadFileUV) void {
     }
 
 pub fn onRead(req: *libuv.fs_t) callconv(.c) void {
-            var self_uv: *ReadFileUV = (blk: {
-            break :blk @ptrCast(@alignCast(req.data));
+            var self_uv: *ReadFileUV = (blk_u_7: {
+            break :blk_u_7 @ptrCast(@alignCast(req.data));
 
 });
             _ = &self_uv;
@@ -842,7 +883,7 @@ pub fn onRead(req: *libuv.fs_t) callconv(.c) void {
                 return;
             }
             if ((result.int() == 0)) {
-                self_uv.byte_store = ByteStore.init((blk_catch_4: { break :blk_catch_4 ((self_uv.buffer.toOwnedSlice(self_uv.byte_store.allocator)) catch |__ce_4| { _ = &__ce_4; self_uv.errno = error.OutOfMemory;
+                self_uv.byte_store = ByteStore.init((blk_catch_4: { break :blk_catch_4 ((self_uv.buffer.toOwnedSlice()) catch |__ce_4| { _ = &__ce_4; self_uv.errno = error.OutOfMemory;
                 self_uv.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                 _ = self_uv.onFinish();
                 return; }); }), default_allocator);
@@ -863,7 +904,7 @@ const BunString = bun.String;
 const jsc = bun.jsc;
 const atomic = std.atomic;
 const Allocator = std.mem.Allocator;
-const ArrayListUnmanaged = std.ArrayListUnmanaged;
+const ManagedList = std.array_list.Managed;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSPromise = jsc.JSPromise;
 const SystemError = jsc.SystemError;

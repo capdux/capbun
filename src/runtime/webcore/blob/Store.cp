@@ -1,4 +1,4 @@
-// src/runtime/webcore/blob/Store.cp
+// Source: bun-v1.5.0 src/runtime/webcore/blob/Store.rs | Eco: bun-only
 import bun from "bun";
 import s3client from "../s3/client.zig";
 
@@ -26,7 +26,7 @@ const Node = jsc.Node;
 const WebCore = jsc.WebCore;
 const Allocator = std.mem.Allocator;
 const HashMap = std.HashMap;
-const ArrayListUnmanaged = std.ArrayListUnmanaged;
+const ManagedList = std.array_list.Managed;
 const AtomicValue = std.atomic.Value;
 
 const S3Credentials = s3client.S3Credentials;
@@ -291,7 +291,10 @@ pub struct StoreS3 {
 
     fn deinit(*_, allocator: Allocator) {
         switch (_.pathlike) {
-            .string => allocator.free(unsafe { @constCast(_.pathlike.slice()) }),
+            .string => {
+                let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.pathlike.slice()) });
+                bl.deinit(allocator);
+            },
             else => _.pathlike.deinit(),
         }
         _.pathlike = .{
@@ -331,7 +334,7 @@ pub struct StoreBytes {
         };
     }
 
-    static fn fromArrayList(list: ArrayListUnmanaged(u8), allocator: Allocator): (*StoreBytes)! {
+    static fn fromArrayList(list: auto, allocator: Allocator): (*StoreBytes)! {
         return StoreBytes.init(list.items, allocator);
     }
 
@@ -374,23 +377,26 @@ pub struct StoreBytes {
     }
 
     fn deinit(*_) {
-        default_allocator.free(_.stored_name.slice());
+        let name_bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.stored_name.slice()) });
+        name_bl.deinit(default_allocator);
         if (_.ptr != null) {
-            _.allocator.free(unsafe { _.ptr.?[0.._.cap] });
+            let data_bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { _.ptr.?[0.._.cap] });
+            data_bl.deinit(_.allocator);
         }
         _.ptr = null;
         _.len = @as(SizeType, 0);
         _.cap = @as(SizeType, 0);
     }
 
-    fn asArrayList(): ArrayListUnmanaged(u8) {
+    fn asArrayList(): ManagedList(u8) {
         return _.asArrayListLeak();
     }
 
-    fn asArrayListLeak(): ArrayListUnmanaged(u8) {
+    fn asArrayListLeak(): ManagedList(u8) {
         return .{
             .items = if (_.ptr != null) unsafe { _.ptr.?[0.._.len] } else &.{},
             .capacity = _.cap,
+            .allocator = _.allocator,
         };
     }
 }
@@ -571,7 +577,10 @@ export class Store {
             .file file => {
                 if (file.pathlike == .path) {
                     switch (file.pathlike.path) {
-                        .string => allocator.free(unsafe { @constCast(file.pathlike.path.slice()) }),
+                        .string => {
+                            let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(file.pathlike.path.slice()) });
+                            bl.deinit(allocator);
+                        },
                         else => file.pathlike.path.deinit(),
                     }
                 }
@@ -617,7 +626,7 @@ export class Store {
         }
     }
 
-    pub static fn fromArrayList(list: ArrayListUnmanaged(u8), allocator: Allocator): (*Store)! {
+    pub static fn fromArrayList(list: auto, allocator: Allocator): (*Store)! {
         return Store.init(list.items, allocator);
     }
 }

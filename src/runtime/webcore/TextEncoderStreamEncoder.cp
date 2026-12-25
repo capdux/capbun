@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/TextEncoderStreamEncoder.rs | Eco: bun-only
 import {
     default_allocator,
     destroy,

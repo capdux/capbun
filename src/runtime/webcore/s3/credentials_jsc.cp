@@ -1,4 +1,4 @@
-// S3 credentials options parser in CP
+// Source: bun-v1.5.0 src/runtime/webcore/s3/credentials_jsc.rs | Eco: bun-only
 import * as MultiPartOptionsMod from "./multipart_options.zig";
 const MultiPartUploadOptions = MultiPartOptionsMod.MultiPartUploadOptions;
 
@@ -232,8 +232,8 @@ pub fn getCredentialsWithOptions(
                         if (str.tag != .Empty && str.tag != .Dead) {
                             new_credentials._contentDispositionSlice = str.toUTF8(bun.default_allocator);
                             const slice = new_credentials._contentDispositionSlice.?.slice();
-                            if (containsNewlineOrCR(slice)) {
-                                return globalObject.throwInvalidArguments("contentDisposition must not contain newline characters (CR/LF)", .{});
+                            if (containsNewlineOrNul(slice)) {
+                                return globalObject.throwInvalidArguments("contentDisposition must not contain newline characters (CR/LF) or null bytes", .{});
                             }
                             new_credentials.content_disposition = slice;
                         }
@@ -251,8 +251,8 @@ pub fn getCredentialsWithOptions(
                         if (str.tag != .Empty && str.tag != .Dead) {
                             new_credentials._contentTypeSlice = str.toUTF8(bun.default_allocator);
                             const slice = new_credentials._contentTypeSlice.?.slice();
-                            if (containsNewlineOrCR(slice)) {
-                                return globalObject.throwInvalidArguments("type must not contain newline characters (CR/LF)", .{});
+                            if (containsNewlineOrNul(slice)) {
+                                return globalObject.throwInvalidArguments("type must not contain newline characters (CR/LF) or null bytes", .{});
                             }
                             new_credentials.content_type = slice;
                         }
@@ -270,8 +270,8 @@ pub fn getCredentialsWithOptions(
                         if (str.tag != .Empty && str.tag != .Dead) {
                             new_credentials._contentEncodingSlice = str.toUTF8(bun.default_allocator);
                             const slice = new_credentials._contentEncodingSlice.?.slice();
-                            if (containsNewlineOrCR(slice)) {
-                                return globalObject.throwInvalidArguments("contentEncoding must not contain newline characters (CR/LF)", .{});
+                            if (containsNewlineOrNul(slice)) {
+                                return globalObject.throwInvalidArguments("contentEncoding must not contain newline characters (CR/LF) or null bytes", .{});
                             }
                             new_credentials.content_encoding = slice;
                         }
@@ -290,6 +290,23 @@ pub fn getCredentialsWithOptions(
     return new_credentials;
 }
 
-fn containsNewlineOrCR(value: []const u8): bool {
-    return strings.indexOfAny(value, "\r\n") != null;
+/// Snapshot S3 options read by `getCredentialsWithOptions` for a write that begins later.
+pub fn copyOptions(options: jsc.JSValue, global: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
+    if (!options.isObject()) return options;
+    const names: [17][]const u8 = [
+        "accessKeyId", "secretAccessKey", "region", "endpoint", "bucket",
+        "virtualHostedStyle", "sessionToken", "pageSize", "partSize", "queueSize",
+        "retry", "acl", "storageClass", "contentDisposition", "type",
+        "contentEncoding", "requestPayer",
+    ];
+    const copy = jsc.JSValue.createEmptyObject(global, names.len);
+    for (name of names) {
+        if (val := options.get(global, name)?) {
+            const snapped = if (val.isString()) (val.toJSString(global)?).toJS() else val;
+            copy.put(global, name, snapped);
+        }
+    }
+    return copy;
 }
+
+fn containsNewlineOrNul(value: []const u8): bool { return strings.indexOfAny(value, "\r\n\x00") != null; }

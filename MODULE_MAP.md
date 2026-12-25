@@ -2590,3 +2590,13 @@
 | `src/runtime/webcore/EncodingLabel.cp` | `src/runtime/webcore/EncodingLabel.rs` | 1.5.0-B127 | 修改 | 0.361x | standalone (WHATWG 编码标签) |
 | `src/runtime/webcore/ObjectURLRegistry.cp` | `src/runtime/webcore/ObjectURLRegistry.rs` | 1.5.0-B127 | 修改 | 1.444x | bun-only (Blob URL 注册表) |
 | `src/runtime/webcore/TextDecoder.cp` | `src/runtime/webcore/TextDecoder.rs` | 1.5.0-B127 | 修改 | 0.729x | bun-only (Web TextDecoder) |
+| `src/runtime/webcore/TextEncoder.cp` | `src/runtime/webcore/TextEncoder.rs` | 1.5.0-B128 | 修改 | 2.430x | bun-only (Web TextEncoder) |
+| `src/runtime/webcore/TextEncoderStreamEncoder.cp` | `src/runtime/webcore/TextEncoderStreamEncoder.rs` | 1.5.0-B128 | 修改 | 0.707x | bun-only (流式 UTF-8 编码器) |
+| `src/runtime/webcore/blob/Store.cp` | `src/runtime/webcore/blob/Store.rs` | 1.5.0-B128 | 修改 | 2.358x | bun-only (Blob 存储后端) |
+| `src/runtime/webcore/blob/copy_file.cp` | `src/runtime/webcore/blob/copy_file.rs` | 1.5.0-B128 | 修改 | 2.265x | bun-only (Blob 异步拷贝) |
+| `src/runtime/webcore/blob/read_file.cp` | `src/runtime/webcore/blob/read_file.rs` | 1.5.0-B128 | 修改 | 2.589x | bun-only (Blob 异步读文件) |
+| `src/runtime/webcore/blob/write_file.cp` | `src/runtime/webcore/blob/write_file.rs` | 1.5.0-B128 | 修改 | 2.963x | bun-only (Blob 异步写文件) |
+| `src/runtime/webcore/encoding.cp` | `src/runtime/webcore/encoding.rs` | 1.5.0-B128 | 修改 | 0.780x | decouple (字符集编解码) |
+| `src/runtime/webcore/fetch/compress_body.cp` | `src/runtime/webcore/fetch/compress_body.rs` | 1.5.0-B128 | 修改 | 0.969x | decouple (Fetch 请求体压缩) |
+| `src/runtime/webcore/prompt.cp` | `src/runtime/webcore/prompt.rs` | 1.5.0-B128 | 修改 | 0.855x | bun-only (alert/prompt/confirm) |
+| `src/runtime/webcore/s3/credentials_jsc.cp` | `src/runtime/webcore/s3/credentials_jsc.rs` | 1.5.0-B128 | 修改 | 1.023x | bun-only (S3 凭据 JSC 桥接) |

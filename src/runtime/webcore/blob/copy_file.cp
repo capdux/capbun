@@ -1,4 +1,4 @@
-// src/runtime/webcore/blob/copy_file.cp
+// Source: bun-v1.5.0 src/runtime/webcore/blob/copy_file.rs | Eco: bun-only
 import bun from "bun";
 import { default_allocator, destroy, assert, handleOom, Environment, invalid_fd, Output, FD, Mode, O, sys, errnoToZigErr, JSTerminated, canUseCopyFileRangeSyscall } from "bun";
 const BunString = bun.String;
@@ -118,7 +118,8 @@ export class CopyFile {
             switch (_.source_file_store.pathlike.path) {
                 .string => {
                     if (_.system_error == null) {
-                        default_allocator.free(unsafe { @constCast(_.source_file_store.pathlike.path.slice()) });
+                        let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.source_file_store.pathlike.path.slice()) });
+                        bl.deinit(default_allocator);
                     }
                 },
                 else => {},

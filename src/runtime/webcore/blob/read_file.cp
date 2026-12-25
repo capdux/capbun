@@ -1,11 +1,11 @@
-// src/runtime/webcore/blob/read_file.cp
+// Source: bun-v1.5.0 src/runtime/webcore/blob/read_file.rs | Eco: bun-only
 import bun from "bun";
 import { default_allocator, destroy, cast, handleOom, Environment, invalid_fd, io, Output, FD, sys, errnoToZigErr, isRegularFile, isReadable, JSTerminated } from "bun";
 const BunString = bun.String;
 const jsc = bun.jsc;
 const atomic = std.atomic;
 const Allocator = std.mem.Allocator;
-const ArrayListUnmanaged = std.ArrayListUnmanaged;
+const ManagedList = std.array_list.Managed;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSPromise = jsc.JSPromise;
 const SystemError = jsc.SystemError;
@@ -119,7 +119,7 @@ export class ReadFile {
     read_off: SizeType = 0;
     read_eof: bool = false;
     size: SizeType = 0;
-    buffer: ArrayListUnmanaged(u8) = .{};
+    buffer: ManagedList(u8) = ManagedList(u8).init(default_allocator);
     task: bun.ThreadPool.Task = undefined;
     system_error: SystemError? = null;
     errno: anyerror? = null;
@@ -168,7 +168,7 @@ export class ReadFile {
             .read_off = 0,
             .read_eof = false,
             .size = 0,
-            .buffer = .{},
+            .buffer = ManagedList(u8).init(default_allocator),
             .task = undefined,
             .system_error = null,
             .errno = null,
@@ -431,14 +431,14 @@ export class ReadFile {
             return _.onFinish();
 
         if (_.max_length == 0 || (_.size == 0 && isRegularFile(_.file_store.mode))) {
-            _.buffer = .{};
+            _.buffer = ManagedList(u8).init(default_allocator);
             _.byte_store = ByteStore.init(_.buffer.items, default_allocator);
             _.onFinish();
             return;
         }
 
         if (!_.could_block || (_.size > 0 && _.size != Blob.max_size))
-            _.buffer = ArrayListUnmanaged(u8).initCapacity(default_allocator, _.size +| 16) catch e => {
+            _.buffer = ManagedList(u8).initCapacity(default_allocator, _.size +| 16) catch e => {
                 _.errno = e;
                 _.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                 _.onFinish();
@@ -475,9 +475,9 @@ export class ReadFile {
 
                 if (read.ptr == &stack_buffer) {
                     if (_.buffer.capacity == 0) {
-                        handleOom(_.buffer.ensureTotalCapacityPrecise(default_allocator, read.len));
+                        handleOom(_.buffer.ensureTotalCapacityPrecise(read.len));
                     } else {
-                        handleOom(_.buffer.ensureUnusedCapacity(default_allocator, read.len));
+                        handleOom(_.buffer.ensureUnusedCapacity(read.len));
                     }
                     _.buffer.appendSliceAssumeCapacity(read);
                 } else {
@@ -509,11 +509,11 @@ export class ReadFile {
         }
 
         if (_.system_error != null) {
-            _.buffer.clearAndFree(default_allocator);
+            _.buffer.clearAndFree();
         }
 
         if (_.buffer.items.len + 16000 < _.buffer.capacity) {
-            _.buffer.shrinkAndFree(default_allocator, _.buffer.items.len);
+            _.buffer.shrinkAndFree(_.buffer.items.len);
         }
         _.byte_store = ByteStore.init(_.buffer.items, default_allocator);
         _.onFinish();
@@ -537,7 +537,7 @@ export class ReadFileUV {
     read_off: SizeType = 0;
     read_eof: bool = false;
     size: SizeType = 0;
-    buffer: ArrayListUnmanaged(u8) = .{};
+    buffer: ManagedList(u8) = ManagedList(u8).init(default_allocator);
     system_error: SystemError? = null;
     errno: anyerror? = null;
     on_complete_data: *! = undefined;
@@ -561,7 +561,7 @@ export class ReadFileUV {
             .read_off = 0,
             .read_eof = false,
             .size = 0,
-            .buffer = .{},
+            .buffer = ManagedList(u8).init(default_allocator),
             .system_error = null,
             .errno = null,
             .on_complete_data = handler,
@@ -688,7 +688,7 @@ export class ReadFileUV {
             self_uv.onFinish();
             return;
         }
-        self_uv.buffer.ensureTotalCapacityPrecise(self_uv.byte_store.allocator, @min(self_uv.size +| 16, @as(usize, std.math.maxInt(bun.windows.ULONG)))) catch {
+        self_uv.buffer.ensureTotalCapacityPrecise(@min(self_uv.size +| 16, @as(usize, std.math.maxInt(bun.windows.ULONG)))) catch {
             self_uv.errno = error.OutOfMemory;
             self_uv.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
             self_uv.onFinish();
@@ -710,7 +710,7 @@ export class ReadFileUV {
         if ((_.remainingBuffer().len > 0 || !_.is_regular_file) && _.errno == null && !_.read_eof) {
             log("ReadFileUV.queueRead - this.remainingBuffer().len = {d}", .{_.remainingBuffer().len});
             if (!_.is_regular_file) {
-                _.buffer.ensureUnusedCapacity(_.byte_store.allocator, 4096) catch {
+                _.buffer.ensureUnusedCapacity(4096) catch {
                     _.errno = error.OutOfMemory;
                     _.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                     _.onFinish();
@@ -741,7 +741,7 @@ export class ReadFileUV {
         } else {
             log("ReadFileUV.queueRead done", .{});
             _.byte_store = ByteStore.init(
-                _.buffer.toOwnedSlice(_.byte_store.allocator) catch {
+                _.buffer.toOwnedSlice() catch {
                     _.errno = error.OutOfMemory;
                     _.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                     _.onFinish();
@@ -766,7 +766,7 @@ export class ReadFileUV {
 
         if (result.int() == 0) {
             self_uv.byte_store = ByteStore.init(
-                self_uv.buffer.toOwnedSlice(self_uv.byte_store.allocator) catch {
+                self_uv.buffer.toOwnedSlice() catch {
                     self_uv.errno = error.OutOfMemory;
                     self_uv.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
                     self_uv.onFinish();

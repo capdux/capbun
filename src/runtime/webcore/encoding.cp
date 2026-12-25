@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/encoding.rs | Eco: decouple
 import bun from "bun";
 import {
     default_allocator,
@@ -6,11 +7,13 @@ import {
     base64,
     simdutf,
     memmove,
+    ByteList,
     JSError,
     jsc,
 } from "bun";
 import { mem, ascii } from "std";
 
+const ManagedList = std.array_list.Managed;
 const BunString = bun.String;
 const Allocator = std.mem.Allocator;
 
@@ -18,13 +21,19 @@ const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
 const Encoding = jsc.Node.Encoding;
 
-struct FreeGuard<T> {
-    slice: ([]const T)?,
+struct OwnedBytesGuard {
+    bytes: []u8,
     allocator: Allocator,
     ~init() {
-        if (s := _.slice) {
-            _.allocator.free(s);
-        }
+        let bl = ByteList.fromBorrowedSliceDangerous(_.bytes);
+        bl.deinit(_.allocator);
+    }
+}
+
+struct DeinitGuard<T> {
+    ptr: *T!,
+    ~init() {
+        unsafe { _.ptr.deinit(); }
     }
 }
 
@@ -130,7 +139,7 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
             const res = BunString.createUninitialized(.latin1, input.len);
             const str = res[0];
             const chars = res[1];
-            const _input_guard = FreeGuard<u8>{ slice: input, allocator: default_allocator };
+            const _input_guard = OwnedBytesGuard{ bytes: input, allocator: default_allocator };
             if (str.tag == .Dead) {
                 return str;
             }
@@ -142,12 +151,13 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
         },
         .buffer, .utf8 => {
             const converted = strings.toUTF16Alloc(default_allocator, input, false, false) catch {
-                default_allocator.free(input);
+                let bl = ByteList.fromBorrowedSliceDangerous(input);
+                bl.deinit(default_allocator);
                 return BunString.dead;
             };
 
             if (utf16 := converted) {
-                const _input_guard = FreeGuard<u8>{ slice: input, allocator: default_allocator };
+                const _input_guard = OwnedBytesGuard{ bytes: input, allocator: default_allocator };
                 return BunString.createExternalGloballyAllocated(.utf16, utf16);
             }
 
@@ -157,7 +167,8 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
             const usable_len = if (input.len % 2 != 0) input.len - 1 else input.len;
 
             if (usable_len == 0) {
-                default_allocator.free(input);
+                let bl = ByteList.fromBorrowedSliceDangerous(input);
+                bl.deinit(default_allocator);
                 return BunString.empty;
             }
 
@@ -166,7 +177,7 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
         },
 
         .hex => {
-            const _input_guard = FreeGuard<u8>{ slice: input, allocator: default_allocator };
+            const _input_guard = OwnedBytesGuard{ bytes: input, allocator: default_allocator };
             const res = BunString.createUninitialized(.latin1, input.len * 2);
             const str = res[0];
             const chars = res[1];
@@ -186,7 +197,7 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
         },
 
         .base64url => {
-            const _input_guard = FreeGuard<u8>{ slice: input, allocator: default_allocator };
+            const _input_guard = OwnedBytesGuard{ bytes: input, allocator: default_allocator };
             const res = BunString.createUninitialized(.latin1, base64.urlSafeEncodeLen(input));
             const out = res[0];
             const chars = res[1];
@@ -197,11 +208,12 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
         },
 
         .base64 => {
-            const _input_guard = FreeGuard<u8>{ slice: input, allocator: default_allocator };
+            const _input_guard = OwnedBytesGuard{ bytes: input, allocator: default_allocator };
             const to_len = base64.encodeLen(input);
-            const to = default_allocator.alloc(u8, to_len) catch return BunString.dead;
-            const wrote = base64.encode(to, input);
-            return BunString.createExternalGloballyAllocated(.latin1, to[0..wrote]);
+            let to_list = ManagedList(u8).initCapacity(default_allocator, to_len) catch return BunString.dead;
+            to_list.items.len = to_len;
+            const wrote = base64.encode(to_list.items, input);
+            return BunString.createExternalGloballyAllocated(.latin1, to_list.items[0..wrote]);
         },
     }
 }
@@ -287,16 +299,18 @@ pub fn toBunStringComptime(input: []const u8, comptime encoding: Encoding): BunS
 
         .base64url => {
             const to_len = base64.urlSafeEncodeLen(input);
-            const to = default_allocator.alloc(u8, to_len) catch return BunString.dead;
-            const wrote = base64.encodeURLSafe(to, input);
-            return BunString.createExternalGloballyAllocated(.latin1, to[0..wrote]);
+            let to_list = ManagedList(u8).initCapacity(default_allocator, to_len) catch return BunString.dead;
+            to_list.items.len = to_len;
+            const wrote = base64.encodeURLSafe(to_list.items, input);
+            return BunString.createExternalGloballyAllocated(.latin1, to_list.items[0..wrote]);
         },
 
         .base64 => {
             const to_len = base64.encodeLen(input);
-            const to = default_allocator.alloc(u8, to_len) catch return BunString.dead;
-            const wrote = base64.encode(to, input);
-            return BunString.createExternalGloballyAllocated(.latin1, to[0..wrote]);
+            let to_list = ManagedList(u8).initCapacity(default_allocator, to_len) catch return BunString.dead;
+            to_list.items.len = to_len;
+            const wrote = base64.encode(to_list.items, input);
+            return BunString.createExternalGloballyAllocated(.latin1, to_list.items[0..wrote]);
         },
     }
 }
@@ -443,10 +457,11 @@ pub fn writeU16(input: [*]const u16, len: usize, to: [*]u8, to_len: usize, compt
             if (to_len == 0 || len == 0)
                 return 0;
 
-            const narrowed = default_allocator.alloc(u8, len) catch return 0;
-            const _narrowed_guard = FreeGuard<u8>{ slice: narrowed, allocator: default_allocator };
-            strings.copyU16IntoU8(narrowed, unsafe { input[0..len] });
-            return writeU8(narrowed.ptr, narrowed.len, to, to_len, encoding, false);
+            let narrowed = ManagedList(u8).initCapacity(default_allocator, len) catch return 0;
+            const _narrowed_guard = DeinitGuard<@TypeOf(narrowed)>{ ptr: unsafe { &narrowed } };
+            narrowed.items.len = len;
+            strings.copyU16IntoU8(narrowed.items, unsafe { input[0..len] });
+            return writeU8(narrowed.items.ptr, narrowed.items.len, to, to_len, encoding, false);
         },
     }
 }
@@ -468,45 +483,49 @@ pub fn constructFromU8(input: [*]const u8, len: usize, allocator: Allocator, com
 
     switch (encoding) {
         .buffer, .latin1, .ascii => {
-            let to = allocator.alloc(u8, len) catch return empty_u8[0..0];
-            @memcpy(to[0..len], unsafe { input[0..len] });
-            return to;
+            let to = ManagedList(u8).initCapacity(allocator, len) catch return empty_u8[0..0];
+            to.items.len = len;
+            @memcpy(to.items[0..len], unsafe { input[0..len] });
+            return to.items;
         },
         .utf8 => {
             return strings.allocateLatin1IntoUTF8(allocator, unsafe { input[0..len] }) catch return empty_u8[0..0];
         },
         .ucs2, .utf16le => {
-            let to = allocator.alloc(u16, len) catch return empty_u8[0..0];
-            const _copied = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, to, unsafe { input[0..len] });
+            let to = ManagedList(u16).initCapacity(allocator, len) catch return empty_u8[0..0];
+            to.items.len = len;
+            const _copied = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, to.items, unsafe { input[0..len] });
             * = _copied;
-            return mem.sliceAsBytes(to[0..len]);
+            return mem.sliceAsBytes(to.items[0..len]);
         },
 
         .hex => {
             if (len < 2)
                 return empty_u8[0..0];
 
-            let to = allocator.alloc(u8, len / 2) catch return empty_u8[0..0];
-            const wrote = strings.decodeHexToBytesTruncate(to, u8, unsafe { input[0..len] });
+            let to = ManagedList(u8).initCapacity(allocator, len / 2) catch return empty_u8[0..0];
+            to.items.len = len / 2;
+            const wrote = strings.decodeHexToBytesTruncate(to.items, u8, unsafe { input[0..len] });
             if (wrote == 0) {
-                allocator.free(to);
+                to.deinit();
                 return empty_u8[0..0];
             }
-            return to[0..wrote];
+            return to.items[0..wrote];
         },
 
         .base64, .base64url => {
             const is_urlsafe = encoding == .base64url;
             const outlen = base64.decodeLenientLen(len);
             if (outlen == 0) return empty_u8[0..0];
-            const to = allocator.alloc(u8, outlen) catch return empty_u8[0..0];
+            let to = ManagedList(u8).initCapacity(allocator, outlen) catch return empty_u8[0..0];
+            to.items.len = outlen;
 
-            const wrote = base64.decodeLenient(to[0..outlen], unsafe { input[0..len] }, is_urlsafe);
+            const wrote = base64.decodeLenient(to.items[0..outlen], unsafe { input[0..len] }, is_urlsafe);
             if (wrote == 0) {
-                allocator.free(to);
+                to.deinit();
                 return empty_u8[0..0];
             }
-            return to[0..wrote];
+            return to.items[0..wrote];
         },
     }
 }
@@ -519,12 +538,15 @@ pub fn constructFromU16(input: [*]const u16, len: usize, allocator: Allocator, c
             return strings.toUTF8AllocWithType(allocator, unsafe { input[0..len] }) catch return empty_u8[0..0];
         },
         .latin1, .buffer, .ascii => {
-            let to = allocator.alloc(u8, len) catch return empty_u8[0..0];
-            strings.copyU16IntoU8(to[0..len], unsafe { input[0..len] });
-            return to;
+            let to = ManagedList(u8).initCapacity(allocator, len) catch return empty_u8[0..0];
+            to.items.len = len;
+            strings.copyU16IntoU8(to.items[0..len], unsafe { input[0..len] });
+            return to.items;
         },
         .ucs2, .utf16le => {
-            let to = mem.sliceAsBytes(allocator.alloc(u16, len) catch return empty_u8[0..0]);
+            let to_u16 = ManagedList(u16).initCapacity(allocator, len) catch return empty_u8[0..0];
+            to_u16.items.len = len;
+            let to = mem.sliceAsBytes(to_u16.items);
             const bytes = mem.sliceAsBytes(unsafe { input[0..len] });
             @memcpy(to[0..bytes.len], bytes);
             return to;
@@ -534,20 +556,22 @@ pub fn constructFromU16(input: [*]const u16, len: usize, allocator: Allocator, c
             if (len < 2)
                 return empty_u8[0..0];
 
-            let to = allocator.alloc(u8, len / 2) catch return empty_u8[0..0];
-            const wrote = strings.decodeHexToBytesTruncate(to, u16, unsafe { input[0..len] });
+            let to = ManagedList(u8).initCapacity(allocator, len / 2) catch return empty_u8[0..0];
+            to.items.len = len / 2;
+            const wrote = strings.decodeHexToBytesTruncate(to.items, u16, unsafe { input[0..len] });
             if (wrote == 0) {
-                allocator.free(to);
+                to.deinit();
                 return empty_u8[0..0];
             }
-            return to[0..wrote];
+            return to.items[0..wrote];
         },
 
         .base64, .base64url => {
-            const narrowed = allocator.alloc(u8, len) catch return empty_u8[0..0];
-            const _narrowed_guard = FreeGuard<u8>{ slice: narrowed, allocator: allocator };
-            strings.copyU16IntoU8(narrowed, unsafe { input[0..len] });
-            return constructFromU8(narrowed.ptr, narrowed.len, allocator, encoding);
+            let narrowed = ManagedList(u8).initCapacity(allocator, len) catch return empty_u8[0..0];
+            const _narrowed_guard = DeinitGuard<@TypeOf(narrowed)>{ ptr: unsafe { &narrowed } };
+            narrowed.items.len = len;
+            strings.copyU16IntoU8(narrowed.items, unsafe { input[0..len] });
+            return constructFromU8(narrowed.items.ptr, narrowed.items.len, allocator, encoding);
         },
     }
 }
