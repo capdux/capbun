@@ -1928,3 +1928,13 @@
 | `src/sema/check/aot/kept_answers.cp` | `src/sema/check/aot/kept_answers.rs` | 1.5.0-B61 | 新增 | 1.070x | standalone (零JSC) |
 | `src/sema/check/aot/early_errors/statements.cp` | `src/sema/check/aot/early_errors/statements.rs` | 1.5.0-B61 | 新增 | 0.989x | standalone (零JSC) |
 | `src/sema/program/ambient_patterns.cp` | `src/sema/program/ambient_patterns.rs` | 1.5.0-B61 | 新增 | 1.155x | standalone (零JSC) |
+| `src/sema/bind/runtime/declaration_kinds.cp` | `src/sema/bind/runtime/declaration_kinds.rs` | 1.5.0-B62 | 新增 | 1.119x | standalone (零JSC) |
+| `src/sema/fold/folder_enums.cp` | `src/sema/fold/folder_enums.rs` | 1.5.0-B62 | 新增 | 1.065x | standalone (零JSC) |
+| `src/sema/bind/static_referent/stored_by_calls.cp` | `src/sema/bind/static_referent/stored_by_calls.rs` | 1.5.0-B62 | 新增 | 1.050x | standalone (零JSC) |
+| `src/sema/driver/compile.cp` | `src/sema/driver/compile.rs` | 1.5.0-B62 | 新增 | 1.084x | standalone (零JSC) |
+| `src/sema/import_sites/parameters.cp` | `src/sema/import_sites/parameters.rs` | 1.5.0-B62 | 新增 | 1.086x | standalone (零JSC) |
+| `src/sema/import_sites/statements.cp` | `src/sema/import_sites/statements.rs` | 1.5.0-B62 | 新增 | 1.171x | standalone (零JSC) |
+| `src/sema/check/aot/enum_constants.cp` | `src/sema/check/aot/enum_constants.rs` | 1.5.0-B62 | 新增 | 1.169x | standalone (零JSC) |
+| `src/sema/baselines/content_mappers.cp` | `src/sema/baselines/content_mappers.rs` | 1.5.0-B62 | 新增 | 1.179x | standalone (零JSC) |
+| `src/sema/driver/compile/check.cp` | `src/sema/driver/compile/check.rs` | 1.5.0-B62 | 新增 | 1.193x | standalone (零JSC) |
+| `src/sema/program/code_finish.cp` | `src/sema/program/code_finish.rs` | 1.5.0-B62 | 新增 | 1.138x | standalone (零JSC) |
