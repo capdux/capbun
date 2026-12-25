@@ -2797,3 +2797,13 @@
 | `src/aot/engine/used_features.cp` | `src/aot/engine/used_features.rs` | 1.5.0-B148 | 新增 | 1.534x | decouple (AOT 特性使用追踪) |
 | `src/aot/ir/mod.cp` | `src/aot/ir/mod.rs` | 1.5.0-B148 | 新增 | 0.925x | standalone (AOT IR 根入口) |
 | `src/aot/ir/body.cp` | `src/aot/ir/body.rs` | 1.5.0-B148 | 新增 | 1.184x | standalone (AOT IR 函数体编码) |
+| `src/aot/ir/body_decode.cp` | `src/aot/ir/body_decode.rs` | 1.5.0-B149 | 新增 | 0.933x | standalone (AOT IR 函数体解码) |
+| `src/aot/ir/keys.cp` | `src/aot/ir/keys.rs` | 1.5.0-B149 | 新增 | 0.857x | standalone (AOT IR 键集合) |
+| `src/aot/ir/packed_body.cp` | `src/aot/ir/packed_body.rs` | 1.5.0-B149 | 新增 | 1.007x | standalone (AOT IR 紧凑函数体) |
+| `src/aot/ir/packed_function.cp` | `src/aot/ir/packed_function.rs` | 1.5.0-B149 | 新增 | 0.982x | standalone (AOT IR 紧凑函数) |
+| `src/aot/ir/packed_layout.cp` | `src/aot/ir/packed_layout.rs` | 1.5.0-B149 | 新增 | 0.959x | standalone (AOT IR 紧凑布局) |
+| `src/aot/ir/parallel.cp` | `src/aot/ir/parallel.rs` | 1.5.0-B149 | 新增 | 1.118x | standalone (AOT IR 并行构造) |
+| `src/aot/ir/print_names.cp` | `src/aot/ir/print_names.rs` | 1.5.0-B149 | 新增 | 1.165x | standalone (AOT IR 符号名打印) |
+| `src/aot/ir/property_keys.cp` | `src/aot/ir/property_keys.rs` | 1.5.0-B149 | 新增 | 0.930x | standalone (AOT IR 属性键池) |
+| `src/aot/ir/strings.cp` | `src/aot/ir/strings.rs` | 1.5.0-B149 | 新增 | 1.086x | standalone (AOT IR 字符串池) |
+| `src/aot/builtins/build.cp` | `src/aot/builtins/build.rs` | 1.5.0-B149 | 新增 | 1.049x | standalone (AOT 内置表构建) |
