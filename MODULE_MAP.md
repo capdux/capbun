@@ -2897,3 +2897,13 @@
 | `src/aot/load/installed_packages.cp` | `src/aot/load/installed_packages.rs` | 1.5.0-B158 | 新增 | 0.990x | decouple (AOT 已安装包索引) |
 | `src/aot/load/import_functions.cp` | `src/aot/load/import_functions.rs` | 1.5.0-B158 | 新增 | 1.199x | decouple (AOT 导入函数解析) |
 | `src/aot/load/format_grid.cp` | `src/aot/load/format_grid.rs` | 1.5.0-B158 | 新增 | 1.110x | decouple (AOT 格式网格映射) |
+| `src/aot/load/sources/freeze.cp` | `src/aot/load/sources/freeze.rs` | 1.5.0-B159 | 新增 | 1.112x | decouple (AOT 源码冻结表) |
+| `src/aot/load/sources.cp` | `src/aot/load/sources.rs` | 1.5.0-B159 | 新增 | 1.076x | decouple (AOT 源码管理器) |
+| `src/aot/load/react_compiler.cp` | `src/aot/load/react_compiler.rs` | 1.5.0-B159 | 新增 | 1.099x | decouple (AOT React 编译器入口) |
+| `src/aot/load/react_compiler/module_items.cp` | `src/aot/load/react_compiler/module_items.rs` | 1.5.0-B159 | 新增 | 1.162x | decouple (React 编译器模块项) |
+| `src/aot/load/react_compiler/names_bound_again.cp` | `src/aot/load/react_compiler/names_bound_again.rs` | 1.5.0-B159 | 新增 | 1.194x | decouple (React 编译器重绑定检查) |
+| `src/aot/load/react_compiler/write_bindings.cp` | `src/aot/load/react_compiler/write_bindings.rs` | 1.5.0-B159 | 新增 | 1.119x | decouple (React 编译器绑定输出) |
+| `src/aot/load/react_compiler/write_expressions.cp` | `src/aot/load/react_compiler/write_expressions.rs` | 1.5.0-B159 | 新增 | 0.816x | decouple (React 编译器表达式输出) |
+| `src/aot/load/react_compiler/write_statements.cp` | `src/aot/load/react_compiler/write_statements.rs` | 1.5.0-B159 | 新增 | 0.908x | decouple (React 编译器语句输出) |
+| `src/aot/load/react_compiler/writer.cp` | `src/aot/load/react_compiler/writer.rs` | 1.5.0-B159 | 新增 | 1.085x | decouple (React 编译器代码写入器) |
+| `src/aot/load/import_meta_glob.cp` | `src/aot/load/import_meta_glob.rs` | 1.5.0-B159 | 新增 | 0.991x | decouple (AOT import.meta.glob) |
