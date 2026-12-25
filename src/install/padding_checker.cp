@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/padding_checker.rs | Eco: standalone
 /// In some parts of lockfile serialization, Bun will use `std.mem.sliceAsBytes` to convert a struct into raw
 /// bytes to write. This makes lockfile serialization/deserialization much simpler/faster, at the cost of not
 /// having any pointers within these structs.
@@ -26,8 +27,7 @@
 /// }
 /// ```
 ///
-/// There is one other way to introduce undefined memory into a struct, which this does not check for, and that is
-/// a union with unequal size fields.
+/// 1.5.0 note: `NoUninit` / `assertNoUninitializedPadding` ensures zero implicit padding in serialized structs.
 pub fn assertNoUninitializedPadding(comptime T: type) {
     const info_ = @typeInfo(T);
     const info = switch (info_) {

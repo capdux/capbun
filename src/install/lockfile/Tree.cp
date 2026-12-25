@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/Tree.rs | Eco: decouple
 import bun from "bun";
 
 type string = []const u8;
@@ -48,13 +49,14 @@ pub struct DeinitWithAllocGuard<T> {
 
 pub type Id = u32;
 
+pub const root_id: Id = 0;
 pub const root_dep_id: DependencyID = invalid_package_id - 1;
 pub const invalid_id: Id = std.math.maxInt(Id);
 
 pub const external_size = @sizeOf(Id) + @sizeOf(PackageID) + @sizeOf(Id) + @sizeOf(Lockfile.DependencyIDSlice);
 pub const External = [external_size]u8;
 pub const Slice = ExternalSlice(Tree);
-pub const List = std.ArrayListUnmanaged(Tree);
+pub const List = std.array_list.AlignedUnmanaged(Tree, null);
 
 pub struct HoistResolveReplace {
     id: Id,
@@ -275,8 +277,8 @@ pub struct BuilderEntry {
 }
 
 pub struct BuilderCleanResult {
-    trees: std.ArrayListUnmanaged(Tree),
-    dep_ids: std.ArrayListUnmanaged(DependencyID),
+    trees: List,
+    dep_ids: DependencyIDList,
 }
 
 pub fn Builder(comptime method: BuilderMethod): type {
@@ -296,7 +298,7 @@ pub fn Builder(comptime method: BuilderMethod): type {
         // could be visited multiple times before it's resolved.
         pending_optional_peers: std.AutoArrayHashMap(PackageNameHash, std.AutoArrayHashMap(DependencyID, void)),
         manager: if (is_filter) *const PackageManager else void,
-        sort_buf: std.ArrayListUnmanaged(DependencyID) = {},
+        sort_buf: DependencyIDList = {},
         workspace_filters: if (is_filter) []const WorkspaceFilter else void = if (is_filter) [] else {},
         install_root_dependencies: if (is_filter) bool else void,
         packages_to_install: if (is_filter) ([]const PackageID)? else void,
@@ -372,7 +374,7 @@ pub fn Builder(comptime method: BuilderMethod): type {
             }
 
             return {
-                trees: std.ArrayListUnmanaged(Tree).fromOwnedSlice(trees),
+                trees: List.fromOwnedSlice(trees),
                 dep_ids: dep_ids,
             };
         }

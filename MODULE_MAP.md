@@ -2510,3 +2510,13 @@
 | `src/install/isolated_install/Store.cp` | `src/install/isolated_install/Store.rs` | 1.5.0-B119 | 修改 | 1.096x | bun-only (隔离安装存储) |
 | `src/install/isolated_install/Symlinker.cp` | `src/install/isolated_install/Symlinker.rs` | 1.5.0-B119 | 修改 | 0.914x | bun-only (隔离安装符号链接) |
 | `src/install/lifecycle_script_runner.cp` | `src/install/lifecycle_script_runner.rs` | 1.5.0-B119 | 修改 | 0.624x | bun-only (生命周期脚本运行器) |
+| `src/install/padding_checker.cp` | `src/install/padding_checker.rs` | 1.5.0-B120 | 修改 | 1.069x | standalone (结构体布局填充检查) |
+| `src/install/postinstall_optimizer.cp` | `src/install/postinstall_optimizer.rs` | 1.5.0-B120 | 修改 | 0.747x | bun-only (postinstall 优化器) |
+| `src/install/lockfile/Buffers.cp` | `src/install/lockfile/Buffers.rs` | 1.5.0-B120 | 修改 | 1.071x | decouple (锁文件二进制缓冲) |
+| `src/install/lockfile/CatalogMap.cp` | `src/install/lockfile/CatalogMap.rs` | 1.5.0-B120 | 修改 | 0.822x | decouple (Catalog 映射) |
+| `src/install/lockfile/OverrideMap.cp` | `src/install/lockfile/OverrideMap.rs` | 1.5.0-B120 | 修改 | 0.276x | decouple (Override 映射) |
+| `src/install/lockfile/Package/Meta.cp` | `src/install/lockfile/Package/Meta.rs` | 1.5.0-B120 | 修改 | 0.765x | decouple (锁文件包元数据) |
+| `src/install/lockfile/Package/Scripts.cp` | `src/install/lockfile/Package/Scripts.rs` | 1.5.0-B120 | 修改 | 0.894x | decouple (锁文件包脚本) |
+| `src/install/lockfile/Package/WorkspaceMap.cp` | `src/install/lockfile/Package/WorkspaceMap.rs` | 1.5.0-B120 | 修改 | 0.814x | decouple (Workspace 映射) |
+| `src/install/lockfile/Tree.cp` | `src/install/lockfile/Tree.rs` | 1.5.0-B120 | 修改 | 0.404x | decouple (依赖树结构) |
+| `src/install/lockfile/bun.lockb.cp` | `src/install/lockfile/bun.lockb.rs` | 1.5.0-B120 | 修改 | 1.029x | decouple (二进制锁文件编解码) |

@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/install/lockfile/Package/Scripts.rs | Eco: decouple
 import bun from "bun";
 
 const Allocator = std.mem.Allocator;
@@ -159,7 +159,7 @@ pub struct ScriptsList {
             {
                 script_index += 1;
                 if (first_script_index == -1) first_script_index = @intCast(script_index);
-                scripts[script_index] = allocator.dupe(u8, "node-gyp rebuild") catch unreachable;
+                scripts[script_index] = unsafe { allocator.dupe(u8, "node-gyp rebuild") } catch unreachable;
                 script_index += 1;
                 counter += 1;
             }
@@ -167,7 +167,7 @@ pub struct ScriptsList {
             // missing install && preinstall, only need to check postinstall
             if (!_.postinstall.isEmpty()) {
                 if (first_script_index == -1) first_script_index = @intCast(script_index);
-                scripts[script_index] = allocator.dupe(u8, sliceFn(&_.preinstall, lockfile_buf)) catch unreachable;
+                scripts[script_index] = unsafe { allocator.dupe(u8, sliceFn(&_.preinstall, lockfile_buf)) } catch unreachable;
                 counter += 1;
             }
             script_index += 1;
@@ -182,7 +182,7 @@ pub struct ScriptsList {
                 const script = @field(_, hook);
                 if (!script.isEmpty()) {
                     if (first_script_index == -1) first_script_index = @intCast(script_index);
-                    scripts[script_index] = allocator.dupe(u8, sliceFn(&script, lockfile_buf)) catch unreachable;
+                    scripts[script_index] = unsafe { allocator.dupe(u8, sliceFn(&script, lockfile_buf)) } catch unreachable;
                     counter += 1;
                 }
                 script_index += 1;
@@ -201,7 +201,7 @@ pub struct ScriptsList {
                     const script = @field(_, hook);
                     if (!script.isEmpty()) {
                         if (first_script_index == -1) first_script_index = @intCast(script_index);
-                        scripts[script_index] = allocator.dupe(u8, sliceFn(&script, lockfile_buf)) catch unreachable;
+                        scripts[script_index] = unsafe { allocator.dupe(u8, sliceFn(&script, lockfile_buf)) } catch unreachable;
                         counter += 1;
                     }
                     script_index += 1;
@@ -211,7 +211,7 @@ pub struct ScriptsList {
                 script_index += 1;
                 if (!_.prepare.isEmpty()) {
                     if (first_script_index == -1) first_script_index = @intCast(script_index);
-                    scripts[script_index] = allocator.dupe(u8, sliceFn(&_.prepare, lockfile_buf)) catch unreachable;
+                    scripts[script_index] = unsafe { allocator.dupe(u8, sliceFn(&_.prepare, lockfile_buf)) } catch unreachable;
                     counter += 1;
                 }
                 script_index += 2;
@@ -250,12 +250,21 @@ pub struct ScriptsList {
                 items: scripts,
                 first_index: @intCast(first_index),
                 total: total,
-                cwd: bun.handleOom(allocator.dupeZ(u8, cwd)),
-                package_name: bun.handleOom(lockfile.allocator.dupe(u8, package_name)),
+                cwd: bun.handleOom(unsafe { allocator.dupeZ(u8, cwd) }),
+                package_name: bun.handleOom(unsafe { lockfile.allocator.dupe(u8, package_name) }),
             };
         }
 
         return null;
+    }
+
+    pub static fn gypfileFromJson(json: Expr): bool {
+        if (gypfile := json.get("gypfile")) {
+            if (gypfile.data == .e_boolean) {
+                return gypfile.data.e_boolean.value;
+            }
+        }
+        return true;
     }
 
     pub static fn parseCount(allocator: Allocator, builder: *Lockfile.StringBuilder, json: Expr) {

@@ -3502,3 +3502,6 @@
 ## [2026-12-26] Phase 2 Batch 119（10 个 Layer 3 `src/install/` 修改文件 `M`，0.996x，`--strict-raii` 全绿，累计 **1,192 文件**！）
 - 增量同步 `src/install/{extract_tarball,hoisted_install,hosted_git_info,integrity,isolated_install/{FileCloner,FileCopier,Hardlinker,Store,Symlinker},lifecycle_script_runner}.{cp,zig}`（`bun-only` ×9 + `decouple` ×1），RS 4,868 → CP 4,849。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,192/1,192**（Phase 2 **431/683 = 63.1%**）！
+## [2026-12-26] Phase 2 Batch 120（10 个 Layer 3 `src/install/` 修改文件 `M`，0.617x，`--strict-raii` 全绿，突破 **1,202 文件**！）
+- 增量同步 `src/install/{padding_checker,postinstall_optimizer,lockfile/{Buffers,CatalogMap,OverrideMap,Package/{Meta,Scripts,WorkspaceMap},Tree,bun.lockb}}.{cp,zig}`（`standalone` ×1 + `decouple` ×8 + `bun-only` ×1），RS 6,742 → CP 4,157。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，总累计突破 **1,202/1,202**（Phase 2 **441/683 = 64.6%**）！

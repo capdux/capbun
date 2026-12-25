@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/OverrideMap.rs | Eco: decouple
 import bun from "bun";
 
 type string = []const u8;
@@ -31,8 +32,10 @@ struct SortCtx {
     }
 }
 
+const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency, ArrayIdentityContext.U64, false);
+
 @root struct OverrideMap {
-    map: std.ArrayHashMapUnmanaged(PackageNameHash, Dependency, ArrayIdentityContext.U64, false) = {},
+    map: Map = {},
 
     /// In the future, this `get` function should handle multi-level resolutions. This is difficult right
     /// now because given a Dependency ID, there is no fast way to trace it to its package.

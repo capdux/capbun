@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/install/lockfile/Package/WorkspaceMap.rs | Eco: decouple
 import bun from "bun";
 
 const Allocator = std.mem.Allocator;
@@ -26,6 +26,7 @@ pub struct Entry {
 }
 
 const Map = bun.StringArrayHashMap(Entry);
+const SpillList = std.array_list.AlignedUnmanaged(u8, null);
 
 pub struct WorkspaceSortContext {
     values: []const Entry,
@@ -68,7 +69,7 @@ pub struct DestroyGuard<T> {
     allocator: Allocator,
     ptr: *T!,
     ~init() {
-        _.allocator.destroy(_.ptr);
+        unsafe { _.allocator.destroy(_.ptr); }
     }
 }
 
@@ -109,9 +110,9 @@ pub struct ArenaResetGuard {
 
         const entry = _.map.getOrPut(key)?;
         if (!entry.found_existing) {
-            entry.key_ptr.* = _.map.allocator.dupe(u8, key)?;
+            entry.key_ptr.* = (unsafe { _.map.allocator.dupe(u8, key) })?;
         } else {
-            _.map.allocator.free(entry.value_ptr.name);
+            unsafe { _.map.allocator.free(entry.value_ptr.name); }
         }
 
         entry.value_ptr.* = Entry{
@@ -126,11 +127,11 @@ pub struct ArenaResetGuard {
 
     pub fn deinit(*_) {
         for (value of _.map.values()) {
-            _.map.allocator.free(value.name);
+            unsafe { _.map.allocator.free(value.name); }
         }
 
         for (key of _.map.keys()) {
-            _.map.allocator.free(key);
+            unsafe { _.map.allocator.free(key); }
         }
 
         _.map.deinit();
@@ -211,7 +212,7 @@ pub fn processNamesArray(
     let workspace_globs = DeinitGuard<std.array_list.Managed(string)>{
         val: std.array_list.Managed(string).init(allocator),
     };
-    const filepath_bufOS = allocator.create(bun.PathBuffer) catch unreachable;
+    const filepath_bufOS = unsafe { allocator.create(bun.PathBuffer) } catch unreachable;
     const filepath_buf_guard = DestroyGuard<bun.PathBuffer>{
         allocator: allocator,
         ptr: filepath_bufOS,
@@ -334,10 +335,10 @@ pub fn processNamesArray(
 
             const glob_pattern = if (user_pattern.len == 0) "package.json" else brk: {
                 const parts: [2][]const u8 = [ user_pattern, "package.json" ];
-                let spill: std.ArrayListUnmanaged(u8) = {};
+                let spill: SpillList = {};
                 defer spill.deinit(arena_alloc.val.allocator());
                 const joined_glob = bun.handleOom(Path.joinSpill(&spill, arena_alloc.val.allocator(), &parts, .auto));
-                break :brk bun.handleOom(arena_alloc.val.allocator().dupe(u8, joined_glob));
+                break :brk bun.handleOom(unsafe { arena_alloc.val.allocator().dupe(u8, joined_glob) });
             };
 
             let walker: GlobWalker = {};

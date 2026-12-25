@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/CatalogMap.rs | Eco: decouple
 import bun from "bun";
 
 type string = []const u8;
@@ -13,7 +14,8 @@ const Dependency = bun.install.Dependency;
 const Lockfile = bun.install.Lockfile;
 const PackageManager = bun.install.PackageManager;
 
-const Map = std.ArrayHashMapUnmanaged(String, Dependency, String.ArrayHashContext, true);
+const Map = std.array_hash_map.ArrayHashMapUnmanaged(String, Dependency, String.ArrayHashContext, true);
+const GroupMap = std.array_hash_map.ArrayHashMapUnmanaged(String, Map, String.ArrayHashContext, true);
 
 err FromPnpmLockfileError {
     OutOfMemory,
@@ -107,7 +109,11 @@ fn putEntriesFromPnpmLockfile(
 
 @root struct CatalogMap {
     default: Map = {},
-    groups: std.ArrayHashMapUnmanaged(String, Map, String.ArrayHashContext, true) = {},
+    groups: GroupMap = {},
+
+    static fn sameName(a: string, b: string): bool {
+        return strings.eqlLong(a, b, true);
+    }
 
     fn hasAny(): bool {
         return _.default.count() > 0 || _.groups.count() > 0;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/Buffers.rs | Eco: decouple
 import bun from "bun";
 
 const Allocator = std.mem.Allocator;
@@ -27,7 +28,8 @@ const StringBuffer = Lockfile.StringBuffer;
 const Tree = Lockfile.Tree;
 const assertNoUninitializedPadding = Lockfile.assertNoUninitializedPadding;
 
-const ExternalDepList = std.ArrayListUnmanaged(Dependency.External);
+const ExternalDepList = std.array_list.AlignedUnmanaged(Dependency.External, null);
+const ExternalTreeList = std.array_list.AlignedUnmanaged(Tree.External, null);
 
 struct DeinitWithAllocGuard<T> {
     ptr: *T!,
@@ -141,9 +143,13 @@ fn readArray(stream: *Stream, allocator: Allocator, comptime ArrayList: type): A
 
     if (byte_len == 0) return ArrayList{};
 
+    if (start_pos % @alignOf(PointerType) != 0 || byte_len % @sizeOf(PointerType) != 0) {
+        return error.CorruptLockfile;
+    }
+
     const misaligned = std.mem.bytesAsSlice(PointerType, stream.buffer[start_pos..end_pos]);
 
-    const duped = (allocator.dupe(PointerType, unsafe { @as([*]PointerType, misaligned.ptr)[0..misaligned.len] })?);
+    const duped = (unsafe { allocator.dupe(PointerType, @as([*]PointerType, misaligned.ptr)[0..misaligned.len]) })?;
     return ArrayList{
         items: duped,
         capacity: misaligned.len,
@@ -290,9 +296,8 @@ fn writeArray(comptime StreamType: type, stream: StreamType, comptime Writer: ty
                 }
 
                 // It would be faster to buffer these instead of one big allocation
-                let to_clone = std.ArrayListUnmanaged(Dependency.External).initCapacity(allocator, remaining.len)?;
-
-                const _guard_to_clone = DeinitWithAllocGuard<ExternalDepList>{ ptr: unsafe { &to_clone }, alloc: allocator };
+                let to_clone = std.array_list.Managed(Dependency.External).initCapacity(allocator, remaining.len)?;
+                defer to_clone.deinit();
                 for (dep of remaining) {
                     to_clone.appendAssumeCapacity(Dependency.toExternal(dep));
                 }
@@ -304,18 +309,18 @@ fn writeArray(comptime StreamType: type, stream: StreamType, comptime Writer: ty
                 const Type = @TypeOf(items);
                 if (comptime Type == Tree) {
                     // We duplicate it here so that alignment bytes are zeroed out
-                    let clone = std.ArrayListUnmanaged(Tree.External).initCapacity(allocator, list.items.len)?;
+                    let clone = std.array_list.Managed(Tree.External).initCapacity(allocator, list.items.len)?;
+                    defer clone.deinit();
                     for (item of list.items) {
                         clone.appendAssumeCapacity(Tree.toExternal(item));
                     }
-                    const _guard_tree_clone = DeinitWithAllocGuard<std.ArrayListUnmanaged(Tree.External)>{ ptr: unsafe { &clone }, alloc: allocator };
 
                     writeArray(StreamType, stream, Writer, writer, Tree.External, clone.items)?;
                 } else {
                     // We duplicate it here so that alignment bytes are zeroed out
-                    let clone = std.ArrayListUnmanaged(std.@"meta".Child(Type)).initCapacity(allocator, list.items.len)?;
+                    let clone = std.array_list.Managed(std.@"meta".Child(Type)).initCapacity(allocator, list.items.len)?;
+                    defer clone.deinit();
                     clone.appendSliceAssumeCapacity(items);
-                    const _guard_clone = DeinitWithAllocGuard<@TypeOf(clone)>{ ptr: unsafe { &clone }, alloc: allocator };
 
                     writeArray(StreamType, stream, Writer, writer, Type, clone.items)?;
                 }
@@ -347,8 +352,8 @@ fn writeArray(comptime StreamType: type, stream: StreamType, comptime Writer: ty
                     }
                 }
             } else if (comptime Type == @TypeOf(buffers.trees)) {
-                let tree_list = (readArray(stream, allocator, std.ArrayListUnmanaged(Tree.External))?);
-                const _guard_tree_list = DeinitWithAllocGuard<std.ArrayListUnmanaged(Tree.External)>{ ptr: unsafe { &tree_list }, alloc: allocator };
+                let tree_list = (readArray(stream, allocator, ExternalTreeList)?);
+                const _guard_tree_list = DeinitWithAllocGuard<ExternalTreeList>{ ptr: unsafe { &tree_list }, alloc: allocator };
                 buffers.trees = (Tree.List.initCapacity(allocator, tree_list.items.len)?);
                 buffers.trees.items.len = tree_list.items.len;
 

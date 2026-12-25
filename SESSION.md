@@ -2174,3 +2174,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 `binTargetEscapesPackageDir`/`binTargetInPackage` 路径逃逸校验、`pushJsonString`、`NpmRange`、`startsWithDriveLetter`，清零 63+ 处 `raw_alloc` 与 4 处 `zig_unmanaged`），总行数 `6,951 RS -> 6,344 CP (0.913x)`；累计 **1,182/1,182 文件**全绿（Phase 2 **421/683 = 61.6%**）。
 - **[2026-12-26] Phase 2 Batch 119（10 个 Layer 3 `src/install/` 修改文件 `M`）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 `warnAboutSkippedHeader`、`integrity.verifyByTag` 精确栈数组去 `unsafe @ptrCast`、`Store.pkgId/depId`、`Symlinker.LinkForm` Windows 绝对 junction、`lifecycle_script_runner.stripBinDirs`），总行数 `4,868 RS -> 4,849 CP (0.996x)`；累计 **1,192/1,192 文件**全绿（Phase 2 **431/683 = 63.1%**）。
+- **[2026-12-26] Phase 2 Batch 120（10 个 Layer 3 `src/install/` 修改文件 `M`，突破 1,200 大关！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（吸收 `Buffers.readArray` 对齐校验、`CatalogMap.sameName`、`Meta.NOT_APPENDED`、`Scripts.gypfileFromJson`、`Tree.root_id`、`postinstall_optimizer.isNativeDependency`，清零 `bun.lockb` 33 处 `zig_unmanaged` 等），总行数 `6,742 RS -> 4,157 CP (0.617x)`；累计 **1,202/1,202 文件**全绿（Phase 2 **441/683 = 64.6%**！）。

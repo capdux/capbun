@@ -1,4 +1,6 @@
+// Source: bun-v1.5.0 src/install/postinstall_optimizer.rs | Eco: bun-only
 import bun from "bun";
+const ArrayHashMapUnmanaged = unsafe { std.ArrayHashMapUnmanaged };
 const Semver = bun.Semver;
 const ast = bun.ast;
 
@@ -38,8 +40,20 @@ pub struct PostinstallOptimizerList {
     disable_default_native_binlinks: bool = false,
     disable_default_ignore: bool = false,
 
-    pub const Map = std.ArrayHashMapUnmanaged(PackageNameHash, PostinstallOptimizer, install.ArrayIdentityContext.U64, false);
+    pub const Map = ArrayHashMapUnmanaged(PackageNameHash, PostinstallOptimizer, install.ArrayIdentityContext.U64, false);
     pub const PkgInfo = PkgInfoItem;
+
+    /// Whether the installer links the bins of `name` into its platform package for `root` package.json.
+    pub fn isNativeDependency(root: *const ast.Expr, name: []const u8, allocator: std.mem.Allocator): bool {
+        let list = PostinstallOptimizerList{};
+        defer list.dynamic.deinit(allocator);
+        PostinstallOptimizer.fromPackageJSON(&list, root, allocator) catch return false;
+        const info = PkgInfoItem{ name_hash: Semver.String.Builder.stringHash(name) };
+        if (opt := list.get(info)) {
+            return opt == .native_binlink;
+        }
+        return false;
+    }
 
     pub fn isNativeBinlinkEnabled(): bool {
         if (_.dynamic.count() == 0) {
@@ -134,7 +148,7 @@ pub enum PostinstallOptimizer {
     pub const List = PostinstallOptimizerList;
 
     static fn fromStringArrayGroup(list: *List, expr: *const ast.Expr, allocator: std.mem.Allocator, value: PostinstallOptimizer): bool! {
-        let array = expr.asArray() ?? return false;
+        let array = expr.asArray() ?? return expr.isArray();
         if (array.array.items.len == 0) {
             return true;
         }

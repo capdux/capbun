@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/bun.lockb.rs | Eco: decouple
 import bun from "bun";
 
 type string = []const u8;
@@ -8,6 +9,15 @@ const assert = bun.assert;
 const logger = bun.logger;
 const strings = bun.strings;
 const z_allocator = bun.z_allocator;
+
+const DepExtList = std.array_list.AlignedUnmanaged(Dependency.External, null);
+const PkgNameHashList = std.array_list.AlignedUnmanaged(PackageNameHash, null);
+const SemverVerList = std.array_list.AlignedUnmanaged(Semver.Version, null);
+const OldSemverVerList = std.array_list.AlignedUnmanaged(Semver.VersionType(u32), null);
+const StringList = std.array_list.AlignedUnmanaged(String, null);
+const U32List = std.array_list.AlignedUnmanaged(u32, null);
+const PkgNameVerHashList = std.array_list.AlignedUnmanaged(PackageNameAndVersionHash, null);
+const PatchedDepExtList = std.array_list.AlignedUnmanaged(PatchedDepExternal, null);
 
 const Semver = bun.Semver;
 const String = bun.Semver.String;
@@ -190,8 +200,8 @@ pub struct SerializerLoadResult {
                 @TypeOf(lockfile.overrides.map.keys()),
                 lockfile.overrides.map.keys(),
             )?);
-            let external_overrides = (std.ArrayListUnmanaged(Dependency.External).initCapacity(z_allocator, lockfile.overrides.map.count())?);
-            const _guard_external_overrides = DeinitWithAllocGuard<std.ArrayListUnmanaged(Dependency.External)>{ ptr: &external_overrides, alloc: z_allocator };
+            let external_overrides = (std.array_list.Managed(Dependency.External).initCapacity(z_allocator, lockfile.overrides.map.count())?);
+            defer external_overrides.deinit();
             external_overrides.items.len = lockfile.overrides.map.count();
             const over_vals = lockfile.overrides.map.values();
             for (i of 0..external_overrides.items.len) {
@@ -241,8 +251,8 @@ pub struct SerializerLoadResult {
                 lockfile.catalogs.default.keys(),
             )?);
 
-            let external_deps_buf: std.ArrayListUnmanaged(Dependency.External) = (.initCapacity(z_allocator, lockfile.catalogs.default.count())?);
-            const _guard_external_deps_buf = DeinitWithAllocGuard<std.ArrayListUnmanaged(Dependency.External)>{ ptr: &external_deps_buf, alloc: z_allocator };
+            let external_deps_buf = (std.array_list.Managed(Dependency.External).initCapacity(z_allocator, lockfile.catalogs.default.count())?);
+            defer external_deps_buf.deinit();
             external_deps_buf.items.len = lockfile.catalogs.default.count();
             const cat_vals = lockfile.catalogs.default.values();
             for (i of 0..external_deps_buf.items.len) {
@@ -388,27 +398,27 @@ pub struct SerializerLoadResult {
                         let workspace_package_name_hashes = (Lockfile.Buffers.readArray(
                             stream,
                             allocator,
-                            std.ArrayListUnmanaged(PackageNameHash),
+                            PkgNameHashList,
                         )?);
-                        const _guard_workspace_pkg_hashes = DeinitWithAllocGuard<std.ArrayListUnmanaged(PackageNameHash)>{ ptr: &workspace_package_name_hashes, alloc: allocator };
+                        const _guard_workspace_pkg_hashes = DeinitWithAllocGuard<PkgNameHashList>{ ptr: &workspace_package_name_hashes, alloc: allocator };
 
                         let workspace_versions_list = workspace_versions_list: {
                             if (!migrate_from_v2) {
                                 break :workspace_versions_list (Lockfile.Buffers.readArray(
                                     stream,
                                     allocator,
-                                    std.ArrayListUnmanaged(Semver.Version),
+                                    SemverVerList,
                                 )?);
                             }
 
                             let old_versions_list = (Lockfile.Buffers.readArray(
                                 stream,
                                 allocator,
-                                std.ArrayListUnmanaged(Semver.VersionType(u32)),
+                                OldSemverVerList,
                             )?);
-                            const _guard_old_versions_list = DeinitWithAllocGuard<std.ArrayListUnmanaged(Semver.VersionType(u32))>{ ptr: &old_versions_list, alloc: allocator };
+                            const _guard_old_versions_list = DeinitWithAllocGuard<OldSemverVerList>{ ptr: &old_versions_list, alloc: allocator };
 
-                            let versions_list: std.ArrayListUnmanaged(Semver.Version) = (.initCapacity(allocator, old_versions_list.items.len)?);
+                            let versions_list: SemverVerList = (.initCapacity(allocator, old_versions_list.items.len)?);
                             for (old_version of old_versions_list.items) {
                                 versions_list.appendAssumeCapacity(old_version.migrate());
                             }
@@ -424,7 +434,7 @@ pub struct SerializerLoadResult {
                                 @compileError("VersionHashMap must be in sync with serialization");
                             }
                         }
-                        const _guard_workspace_versions_list = DeinitWithAllocGuard<std.ArrayListUnmanaged(Semver.Version)>{ ptr: &workspace_versions_list, alloc: allocator };
+                        const _guard_workspace_versions_list = DeinitWithAllocGuard<SemverVerList>{ ptr: &workspace_versions_list, alloc: allocator };
                         lockfile.workspace_versions.ensureTotalCapacity(allocator, workspace_versions_list.items.len)?;
                         lockfile.workspace_versions.entries.len = workspace_versions_list.items.len;
                         @memcpy(lockfile.workspace_versions.keys(), workspace_package_name_hashes.items);
@@ -436,15 +446,15 @@ pub struct SerializerLoadResult {
                         let workspace_paths_hashes = (Lockfile.Buffers.readArray(
                             stream,
                             allocator,
-                            std.ArrayListUnmanaged(PackageNameHash),
+                            PkgNameHashList,
                         )?);
-                        const _guard_workspace_paths_hashes = DeinitWithAllocGuard<std.ArrayListUnmanaged(PackageNameHash)>{ ptr: &workspace_paths_hashes, alloc: allocator };
+                        const _guard_workspace_paths_hashes = DeinitWithAllocGuard<PkgNameHashList>{ ptr: &workspace_paths_hashes, alloc: allocator };
                         let workspace_paths_strings = (Lockfile.Buffers.readArray(
                             stream,
                             allocator,
-                            std.ArrayListUnmanaged(String),
+                            StringList,
                         )?);
-                        const _guard_workspace_paths_strings = DeinitWithAllocGuard<std.ArrayListUnmanaged(String)>{ ptr: &workspace_paths_strings, alloc: allocator };
+                        const _guard_workspace_paths_strings = DeinitWithAllocGuard<StringList>{ ptr: &workspace_paths_strings, alloc: allocator };
 
                         lockfile.workspace_paths.ensureTotalCapacity(allocator, workspace_paths_strings.items.len)?;
 
@@ -469,9 +479,9 @@ pub struct SerializerLoadResult {
                     let trusted_dependencies_hashes = (Lockfile.Buffers.readArray(
                         stream,
                         allocator,
-                        std.ArrayListUnmanaged(u32),
+                        U32List,
                     )?);
-                    const _guard_trusted_deps = DeinitWithAllocGuard<std.ArrayListUnmanaged(u32)>{ ptr: &trusted_dependencies_hashes, alloc: allocator };
+                    const _guard_trusted_deps = DeinitWithAllocGuard<U32List>{ ptr: &trusted_dependencies_hashes, alloc: allocator };
 
                     lockfile.trusted_dependencies = {};
                     lockfile.trusted_dependencies.?.ensureTotalCapacity(allocator, trusted_dependencies_hashes.items.len)?;
@@ -497,9 +507,9 @@ pub struct SerializerLoadResult {
                     let overrides_name_hashes = (Lockfile.Buffers.readArray(
                         stream,
                         allocator,
-                        std.ArrayListUnmanaged(PackageNameHash),
+                        PkgNameHashList,
                     )?);
-                    const _guard_overrides_name_hashes = DeinitWithAllocGuard<std.ArrayListUnmanaged(PackageNameHash)>{ ptr: &overrides_name_hashes, alloc: allocator };
+                    const _guard_overrides_name_hashes = DeinitWithAllocGuard<PkgNameHashList>{ ptr: &overrides_name_hashes, alloc: allocator };
 
                     let map = lockfile.overrides.map;
                     defer lockfile.overrides.map = map;
@@ -508,7 +518,7 @@ pub struct SerializerLoadResult {
                     const override_versions_external = (Lockfile.Buffers.readArray(
                         stream,
                         allocator,
-                        std.ArrayListUnmanaged(Dependency.External),
+                        DepExtList,
                     )?);
                     const context: Dependency.Context = {
                         allocator: allocator,
@@ -535,9 +545,9 @@ pub struct SerializerLoadResult {
                         (Lockfile.Buffers.readArray(
                             stream,
                             allocator,
-                            std.ArrayListUnmanaged(PackageNameAndVersionHash),
+                            PkgNameVerHashList,
                         )?);
-                    const _guard_patched_deps_hashes = DeinitWithAllocGuard<std.ArrayListUnmanaged(PackageNameAndVersionHash)>{ ptr: &patched_dependencies_name_and_version_hashes, alloc: allocator };
+                    const _guard_patched_deps_hashes = DeinitWithAllocGuard<PkgNameVerHashList>{ ptr: &patched_dependencies_name_and_version_hashes, alloc: allocator };
 
                     let map = lockfile.patched_dependencies;
                     defer lockfile.patched_dependencies = map;
@@ -546,7 +556,7 @@ pub struct SerializerLoadResult {
                     const patched_dependencies_paths = (Lockfile.Buffers.readArray(
                         stream,
                         allocator,
-                        std.ArrayListUnmanaged(PatchedDepExternal),
+                        PatchedDepExtList,
                     )?);
 
                     for (i of 0..patched_dependencies_name_and_version_hashes.items.len) {
@@ -573,11 +583,11 @@ pub struct SerializerLoadResult {
                 if (next_num == has_catalogs_tag) {
                     lockfile.catalogs = {};
 
-                    let default_dep_names = (Lockfile.Buffers.readArray(stream, allocator, std.ArrayListUnmanaged(String))?);
-                    const _guard_default_dep_names = DeinitWithAllocGuard<std.ArrayListUnmanaged(String)>{ ptr: &default_dep_names, alloc: allocator };
+                    let default_dep_names = (Lockfile.Buffers.readArray(stream, allocator, StringList)?);
+                    const _guard_default_dep_names = DeinitWithAllocGuard<StringList>{ ptr: &default_dep_names, alloc: allocator };
 
-                    let default_deps = (Lockfile.Buffers.readArray(stream, allocator, std.ArrayListUnmanaged(Dependency.External))?);
-                    const _guard_default_deps = DeinitWithAllocGuard<std.ArrayListUnmanaged(Dependency.External)>{ ptr: &default_deps, alloc: allocator };
+                    let default_deps = (Lockfile.Buffers.readArray(stream, allocator, DepExtList)?);
+                    const _guard_default_deps = DeinitWithAllocGuard<DepExtList>{ ptr: &default_deps, alloc: allocator };
 
                     lockfile.catalogs.default.ensureTotalCapacity(allocator, default_deps.items.len)?;
 
@@ -592,17 +602,17 @@ pub struct SerializerLoadResult {
                         lockfile.catalogs.default.putAssumeCapacityContext(default_dep_names.items[i], Dependency.toDependency(default_deps.items[i], context), String.arrayHashContext(lockfile, null));
                     }
 
-                    let catalog_names = (Lockfile.Buffers.readArray(stream, allocator, std.ArrayListUnmanaged(String))?);
-                    const _guard_catalog_names = DeinitWithAllocGuard<std.ArrayListUnmanaged(String)>{ ptr: &catalog_names, alloc: allocator };
+                    let catalog_names = (Lockfile.Buffers.readArray(stream, allocator, StringList)?);
+                    const _guard_catalog_names = DeinitWithAllocGuard<StringList>{ ptr: &catalog_names, alloc: allocator };
 
                     lockfile.catalogs.groups.ensureTotalCapacity(allocator, catalog_names.items.len)?;
 
                     for (catalog_name of catalog_names.items) {
-                        let catalog_dep_names = (Lockfile.Buffers.readArray(stream, allocator, std.ArrayListUnmanaged(String))?);
-                        const _guard_catalog_dep_names = DeinitWithAllocGuard<std.ArrayListUnmanaged(String)>{ ptr: &catalog_dep_names, alloc: allocator };
+                        let catalog_dep_names = (Lockfile.Buffers.readArray(stream, allocator, StringList)?);
+                        const _guard_catalog_dep_names = DeinitWithAllocGuard<StringList>{ ptr: &catalog_dep_names, alloc: allocator };
 
-                        let catalog_deps = (Lockfile.Buffers.readArray(stream, allocator, std.ArrayListUnmanaged(Dependency.External))?);
-                        const _guard_catalog_deps = DeinitWithAllocGuard<std.ArrayListUnmanaged(Dependency.External)>{ ptr: &catalog_deps, alloc: allocator };
+                        let catalog_deps = (Lockfile.Buffers.readArray(stream, allocator, DepExtList)?);
+                        const _guard_catalog_deps = DeinitWithAllocGuard<DepExtList>{ ptr: &catalog_deps, alloc: allocator };
 
                         const group = (lockfile.catalogs.getOrPutGroup(lockfile, catalog_name)?);
 

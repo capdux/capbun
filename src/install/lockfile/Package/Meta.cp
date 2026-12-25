@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/lockfile/Package/Meta.rs | Eco: decouple
 import bun from "bun";
 import integrity_mod from "../../integrity.zig";
 
@@ -45,6 +46,9 @@ pub enum HasInstallScript: u8 {
 
     _padding_integrity: [2]u8 = [0, 0],
 
+    /// `id` until the package is a row of `Lockfile.packages`.
+    pub const NOT_APPENDED: PackageID = invalid_package_id;
+
     /// Does the `cpu` arch && `os` match the requirements listed in the package?
     /// This is completely unrelated to "devDependencies", "peerDependencies", "optionalDependencies" etc
     pub fn isDisabled(cpu: Npm.Architecture, os: Npm.OperatingSystem): bool {
@@ -64,7 +68,8 @@ pub enum HasInstallScript: u8 {
     }
 
     pub fn count(buf: []const u8, comptime StringBuilderType: type, builder: StringBuilderType) {
-        builder.count(sliceFn(&_.man_dir, buf));
+        const man_dir = _.man_dir;
+        builder.count(sliceFn(&man_dir, buf));
     }
 
     pub static fn init(): Meta {
@@ -72,9 +77,10 @@ pub enum HasInstallScript: u8 {
     }
 
     pub fn clone(id: PackageID, buf: []const u8, comptime StringBuilderType: type, builder: StringBuilderType): Meta {
+        const man_dir = _.man_dir;
         return Meta{
             id: id,
-            man_dir: builder.append(String, sliceFn(&_.man_dir, buf)),
+            man_dir: builder.append(String, sliceFn(&man_dir, buf)),
             integrity: _.integrity,
             arch: _.arch,
             os: _.os,
