@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/h2_frame_parser.rs | Eco: standalone
 const MAX_PAYLOAD_SIZE_WITHOUT_FRAME = 16384 - FrameHeader.byteSize - 1;
 const JSPropIter = jsc.JSPropertyIterator({
     skip_empty_name: false,
@@ -427,7 +428,7 @@ const HeaderValueBytes = struct {
     static fn from(value_str: *jsc.JSString, globalObject: *jsc.JSGlobalObject): HeaderValueBytes {
         const zs = value_str.getZigString(globalObject);
         if (!zs.is16Bit()) {
-            const dup = bun.default_allocator.dupe(u8, zs.slice()) catch bun.outOfMemory();
+            const dup = unsafe { bun.default_allocator.dupe(u8, zs.slice()) } catch bun.outOfMemory();
             return HeaderValueBytes{ bytes: dup, owned: dup };
         }
         const units = zs.utf16SliceAligned();
@@ -439,12 +440,12 @@ const HeaderValueBytes = struct {
             }
         }
         if (all_latin1) {
-            const buf = bun.default_allocator.alloc(u8, units.len) catch bun.outOfMemory();
+            const buf = unsafe { bun.default_allocator.alloc(u8, units.len) } catch bun.outOfMemory();
             bun.strings.copyU16IntoU8(buf, units);
             return HeaderValueBytes{ bytes: buf, owned: buf };
         }
         const slice_res = value_str.toSlice(globalObject, bun.default_allocator);
-        const dup = bun.default_allocator.dupe(u8, slice_res.slice()) catch bun.outOfMemory();
+        const dup = unsafe { bun.default_allocator.dupe(u8, slice_res.slice()) } catch bun.outOfMemory();
         slice_res.deinit();
         return HeaderValueBytes{ bytes: dup, owned: dup };
     }
@@ -454,7 +455,7 @@ const HeaderValueBytes = struct {
     }
 
     ~init() {
-        if (buf := _.owned) { bun.default_allocator.free(buf); }
+        if (buf := _.owned) { unsafe { bun.default_allocator.free(buf); } }
     }
 };
 const SingleValueHeaders = bun.ComptimeStringMap(void, .{
@@ -905,7 +906,7 @@ struct PendingFrame {
 
     fn deinit(*_, allocator: Allocator) {
         if (_.buffer.len > 0) {
-            allocator.free(_.buffer);
+            unsafe { allocator.free(_.buffer); }
             _.buffer = "";
         }
         _.len = 0;
@@ -918,22 +919,22 @@ struct PendingFrame {
 }
 
 struct PendingQueue {
-    data: std.ArrayListUnmanaged(PendingFrame) = {},
+    data: std.array_list.Managed(PendingFrame) = std.array_list.Managed(PendingFrame).init(bun.default_allocator),
     front: usize = 0,
     len: usize = 0,
 
     fn deinit(*_, allocator: Allocator) {
+        * = allocator;
         _.front = 0;
         _.len = 0;
-        let data = _.data;
-        if (data.capacity > 0) {
-            _.data = {};
-            data.clearAndFree(allocator);
+        if (_.data.capacity > 0) {
+            _.data.clearAndFree();
         }
     }
 
     fn enqueue(*_, value: PendingFrame, allocator: Allocator) {
-        bun.handleOom(_.data.append(allocator, value));
+        * = allocator;
+        bun.handleOom(_.data.append(value));
         _.len += 1;
         h2_log("PendingQueue.enqueue {}", .{_.len});
     }
@@ -993,7 +994,7 @@ struct Stream {
     receivedContentLength: u64 = 0,
     headerBlockSize: usize = 0,
     headerBlockCount: usize = 0,
-    headerBlockBuffer: std.ArrayListUnmanaged(u8) = .{},
+    headerBlockBuffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     padding: u8? = null,
     paddingStrategy: PaddingStrategy = .none,
     rstCode: u32 = 0,
@@ -1158,7 +1159,7 @@ struct Stream {
             }
             if (last_frame.len == 0) {
                 // we have an empty frame with means we can just use this frame with a new buffer
-                last_frame.buffer = bun.handleOom(client.allocator.alloc(u8, MAX_PAYLOAD_SIZE_WITHOUT_FRAME));
+                last_frame.buffer = bun.handleOom(unsafe { client.allocator.alloc(u8, MAX_PAYLOAD_SIZE_WITHOUT_FRAME) });
             }
             const max_size = MAX_PAYLOAD_SIZE_WITHOUT_FRAME;
             const remaining = max_size - last_frame.len;
@@ -1194,7 +1195,7 @@ struct Stream {
             end_stream: end_stream,
             len: @intCast(bytes.len),
             // we need to clone this data to send it later
-            buffer: if (bytes.len == 0) "" else bun.handleOom(client.allocator.alloc(u8, MAX_PAYLOAD_SIZE_WITHOUT_FRAME)),
+            buffer: if (bytes.len == 0) "" else bun.handleOom(unsafe { client.allocator.alloc(u8, MAX_PAYLOAD_SIZE_WITHOUT_FRAME) }),
             callback: if (callback.isCallable()) jsc.Strong.Optional.create(callback, globalThis) else .empty,
         };
         if (bytes.len > 0) {
@@ -1288,15 +1289,14 @@ struct Stream {
     fn freeResources(*_, client: *H2FrameParser, comptime finalizing: bool) {
         _.detachContext();
         _.cleanQueue(client, finalizing);
-        _.headerBlockBuffer.deinit(bun.default_allocator);
-        _.headerBlockBuffer = .{};
+        _.headerBlockBuffer.clearAndFree();
         if (signal := _.signal) {
             _.signal = null;
             signal.deinit();
         }
         // unsafe to ask GC to run if we are already inside GC
         if (!finalizing) {
-            client.pending_engine_stream_closes.append(client.allocator, _.id) catch {};
+            client.pending_engine_stream_closes.append(_.id) catch {};
             jsc.VirtualMachine.get().eventLoop().processGCTimer();
         }
     }
@@ -1334,14 +1334,14 @@ const HdrEntry = struct {
     value: []u8,
     never_index: bool,
 };
-const HdrEntryList = std.ArrayListUnmanaged(HdrEntry);
-const ByteList = std.ArrayListUnmanaged(u8);
-const U32List = std.ArrayListUnmanaged(u32);
+const HdrEntryList = std.array_list.Managed(HdrEntry);
+const ByteList = std.array_list.Managed(u8);
+const U32List = std.array_list.Managed(u32);
 const StreamConsumeItem = struct {
     id: u32,
     n: u64,
 };
-const StreamConsumeList = std.ArrayListUnmanaged(StreamConsumeItem);
+const StreamConsumeList = std.array_list.Managed(StreamConsumeItem);
 
 pub struct H2FrameParser {
     pub const log = h2_log;
@@ -1414,15 +1414,15 @@ pub struct H2FrameParser {
 
     engine: h2.Connection? = null,
     engine_busy: bool = false,
-    rewrite_tail: ByteList = .{},
+    rewrite_tail: ByteList = ByteList.init(bun.default_allocator),
     rewrite_pending_push: u32 = 0,
     pending_recv_window_growth: i64 = 0,
     pending_send_window_consumed: u64 = 0,
-    pending_stream_send_consumed: StreamConsumeList = .{},
-    pending_engine_stream_closes: U32List = .{},
+    pending_stream_send_consumed: StreamConsumeList = StreamConsumeList.init(bun.default_allocator),
+    pending_engine_stream_closes: U32List = U32List.init(bun.default_allocator),
     dispatch_depth: u32 = 0,
-    deferred_closes: U32List = .{},
-    hdr_entries: HdrEntryList = .{},
+    deferred_closes: U32List = U32List.init(bun.default_allocator),
+    hdr_entries: HdrEntryList = HdrEntryList.init(bun.default_allocator),
     maxSettings: u32 = 32,
     maxSessionInvalidFrames: u32 = 1000,
     streamResetBurst: u32 = 1000,
@@ -1450,14 +1450,15 @@ pub struct H2FrameParser {
     /// encoding and ensures we never underallocate, even with very large headers.
     fn encodeHeaderIntoList(
         *_,
-        encoded_headers: *std.ArrayListUnmanaged(u8),
+        encoded_headers: *std.array_list.Managed(u8),
         alloc: std.mem.Allocator,
         name: []const u8,
         value: []const u8,
         never_index: bool,
     ): !usize {
+        * = alloc;
         const required = encoded_headers.items.len + name.len + value.len + HPACK_ENTRY_OVERHEAD;
-        encoded_headers.ensureTotalCapacity(alloc, required)?;
+        encoded_headers.ensureTotalCapacity(required)?;
         const bytes_written = _.encode(encoded_headers.allocatedSlice(), encoded_headers.items.len, name, value, never_index)?;
         encoded_headers.items.len += bytes_written;
         return bytes_written;
@@ -1609,7 +1610,7 @@ pub struct H2FrameParser {
         }
 
         * = _.write(&buffer);
-        if (_.dispatch_depth > 0) { _.deferred_closes.append(_.allocator, stream.id) catch {}; } else _.closeStreamEntry(stream.id);
+        if (_.dispatch_depth > 0) { _.deferred_closes.append(stream.id) catch {}; } else _.closeStreamEntry(stream.id);
     }
 
     fn closeStreamEntry(*_, stream_id: u32) { if (entry := _.streams.fetchRemove(stream_id)) { entry.value.freeResources(_, false); bun.destroy(entry.value); } }
@@ -2747,12 +2748,12 @@ pub struct H2FrameParser {
         if (content := _.handleIncommingPayload(data, frame.streamIdentifier)) {
             const payload = content.data;
             _.readBuffer.reset();
-            bun.handleOom(stream.headerBlockBuffer.appendSlice(bun.default_allocator, payload));
+            bun.handleOom(stream.headerBlockBuffer.appendSlice(payload));
             const end_headers = (frame.flags & @intFromEnum(HeadersFrameFlags.END_HEADERS)) != 0;
             stream.isWaitingMoreHeaders = !end_headers;
             if (!end_headers) { return content.end; }
-            const owned_block = bun.handleOom(stream.headerBlockBuffer.toOwnedSlice(bun.default_allocator));
-            defer bun.default_allocator.free(owned_block);
+            const owned_block = bun.handleOom(stream.headerBlockBuffer.toOwnedSlice());
+            defer unsafe { bun.default_allocator.free(owned_block); }
             const combined_flags: u8 = if (stream.endAfterHeaders)
                 frame.flags | @intFromEnum(HeadersFrameFlags.END_STREAM)
             else
@@ -2845,7 +2846,7 @@ pub struct H2FrameParser {
             if (!end_headers) {
                 stream.isWaitingMoreHeaders = true;
                 stream.headerBlockBuffer.clearRetainingCapacity();
-                bun.handleOom(stream.headerBlockBuffer.appendSlice(bun.default_allocator, payload[offset..end]));
+                bun.handleOom(stream.headerBlockBuffer.appendSlice(payload[offset..end]));
                 if (stream.endAfterHeaders) { stream.state = .HALF_CLOSED_REMOTE; }
                 return content.end;
             }
@@ -4036,12 +4037,11 @@ pub struct H2FrameParser {
         let buf_fallback = bun.allocators.BufferFallbackAllocator.init(&shared_request_buffer, bun.default_allocator);
         const alloc = buf_fallback.allocator();
         // Use ArrayList with initial capacity of shared buffer size, doubling when needed
-        let encoded_headers_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{
-            val: {},
-            alloc: alloc,
+        let encoded_headers_guard = DeinitGuard<std.array_list.Managed(u8)>{
+            val: std.array_list.Managed(u8).init(alloc),
         };
         // Pre-allocate to shared buffer size (this uses the stack buffer via BufferFallbackAllocator)
-        encoded_headers_guard.val.ensureTotalCapacity(alloc, shared_request_buffer.len) catch {
+        encoded_headers_guard.val.ensureTotalCapacity(shared_request_buffer.len) catch {
             return globalObject.throw("Failed to allocate header buffer", {});
         };
         // max header name length for lshpack
@@ -4524,12 +4524,11 @@ pub struct H2FrameParser {
         let buf_fallback = bun.allocators.BufferFallbackAllocator.init(&shared_request_buffer, bun.default_allocator);
         const alloc = buf_fallback.allocator();
         // Use ArrayList with initial capacity of shared buffer size, doubling when needed
-        let encoded_headers_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{
-            val: {},
-            alloc: alloc,
+        let encoded_headers_guard = DeinitGuard<std.array_list.Managed(u8)>{
+            val: std.array_list.Managed(u8).init(alloc),
         };
         // Pre-allocate to shared buffer size (this uses the stack buffer via BufferFallbackAllocator)
-        encoded_headers_guard.val.ensureTotalCapacity(alloc, shared_request_buffer.len) catch {
+        encoded_headers_guard.val.ensureTotalCapacity(shared_request_buffer.len) catch {
             return globalObject.throw("Failed to allocate header buffer", {});
         };
         // max header name length for lshpack
@@ -4913,7 +4912,7 @@ pub struct H2FrameParser {
             // Handle padding
             if (padding != 0) {
                 // Need extra capacity for padding length byte and padding bytes
-                encoded_headers_guard.val.ensureTotalCapacity(alloc, encoded_size + padding_overhead) catch {
+                encoded_headers_guard.val.ensureTotalCapacity(encoded_size + padding_overhead) catch {
                     return globalObject.throw("Failed to allocate padding buffer", {});
                 };
                 let buffer = encoded_headers_guard.val.allocatedSlice();
@@ -5124,7 +5123,7 @@ pub struct H2FrameParser {
         let parser = brk: {
             if (ENABLE_ALLOCATOR_POOL) {
                 if (h2_pool == null) {
-                    h2_pool = bun.handleOom(bun.default_allocator.create(H2FrameParserHiveAllocator));
+                    h2_pool = bun.handleOom(unsafe { bun.default_allocator.create(H2FrameParserHiveAllocator) });
                     h2_pool.?.* = H2FrameParserHiveAllocator.init(bun.default_allocator);
                 }
                 const p = bun.handleOom(h2_pool.?.tryGet());
@@ -5317,13 +5316,13 @@ pub struct H2FrameParser {
         if (len > 0 && _.pending_stream_send_consumed.items[len - 1].id == stream_id) {
             _.pending_stream_send_consumed.items[len - 1].n += n;
         } else {
-            _.pending_stream_send_consumed.append(_.allocator, StreamConsumeItem{ id: stream_id, n: n }) catch {};
+            _.pending_stream_send_consumed.append(StreamConsumeItem{ id: stream_id, n: n }) catch {};
         }
     }
 
     fn rewriteRead(*_, bytes: []const u8) {
         if (_.engine_busy) {
-            _.rewrite_tail.appendSlice(_.allocator, bytes) catch {};
+            _.rewrite_tail.appendSlice(bytes) catch {};
             return;
         }
         _.engine_busy = true;
@@ -5363,7 +5362,7 @@ pub struct H2FrameParser {
                 if (_.dispatch_depth <= 1) {
                     _.closeStreamEntry(id);
                 } else {
-                    _.deferred_closes.append(_.allocator, id) catch {};
+                    _.deferred_closes.append(id) catch {};
                 }
             }
             _.pending_engine_stream_closes.clearRetainingCapacity();
@@ -5378,12 +5377,12 @@ pub struct H2FrameParser {
                 return;
             }
             if (feed.consumed < bytes.len) {
-                _.rewrite_tail.insertSlice(_.allocator, 0, bytes[feed.consumed..]) catch {};
+                _.rewrite_tail.insertSlice(0, bytes[feed.consumed..]) catch {};
             }
         } else {
-            _.rewrite_tail.appendSlice(_.allocator, bytes) catch {};
-            let combined = _.rewrite_tail.toOwnedSlice(_.allocator) catch return;
-            defer _.allocator.free(combined);
+            _.rewrite_tail.appendSlice(bytes) catch {};
+            let combined = _.rewrite_tail.toOwnedSlice() catch return;
+            defer unsafe { _.allocator.free(combined); }
             let feed = h2.Feed{ consumed: 0, fatal: false };
             if (*eng := _.engine) { feed = eng.receive(_, combined); }
             if (feed.fatal) {
@@ -5392,13 +5391,13 @@ pub struct H2FrameParser {
                 return;
             }
             if (feed.consumed < combined.len) {
-                _.rewrite_tail.insertSlice(_.allocator, 0, combined[feed.consumed..]) catch {};
+                _.rewrite_tail.insertSlice(0, combined[feed.consumed..]) catch {};
             }
         }
 
         while (_.rewrite_tail.items.len > 0) {
-            let pending = _.rewrite_tail.toOwnedSlice(_.allocator) catch break;
-            defer _.allocator.free(pending);
+            let pending = _.rewrite_tail.toOwnedSlice() catch break;
+            defer unsafe { _.allocator.free(pending); }
             let feed = h2.Feed{ consumed: 0, fatal: false };
             if (*eng := _.engine) { feed = eng.receive(_, pending); }
             if (feed.fatal) {
@@ -5407,7 +5406,7 @@ pub struct H2FrameParser {
                 return;
             }
             if (feed.consumed < pending.len) {
-                _.rewrite_tail.insertSlice(_.allocator, 0, pending[feed.consumed..]) catch {};
+                _.rewrite_tail.insertSlice(0, pending[feed.consumed..]) catch {};
             }
             if (feed.consumed == 0) break;
         }
@@ -5573,25 +5572,29 @@ pub struct H2FrameParser {
 
     fn sinkOnHeader(*_, _stream_id: u32, name: []const u8, value: []const u8, never_index: bool) {
         * = _stream_id;
-        const name_copy = _.allocator.dupe(u8, name) catch return;
-        const value_copy = _.allocator.dupe(u8, value) catch {
-            _.allocator.free(name_copy);
+        const name_copy = unsafe { _.allocator.dupe(u8, name) } catch return;
+        const value_copy = unsafe { _.allocator.dupe(u8, value) } catch {
+            unsafe { _.allocator.free(name_copy); }
             return;
         };
-        _.hdr_entries.append(_.allocator, HdrEntry{
+        _.hdr_entries.append(HdrEntry{
             name: name_copy,
             value: value_copy,
             never_index: never_index,
         }) catch {
-            _.allocator.free(name_copy);
-            _.allocator.free(value_copy);
+            unsafe {
+                _.allocator.free(name_copy);
+                _.allocator.free(value_copy);
+            }
         };
     }
 
     fn clearHdrEntries(*_) {
         for (entry of _.hdr_entries.items) {
-            _.allocator.free(entry.name);
-            _.allocator.free(entry.value);
+            unsafe {
+                _.allocator.free(entry.name);
+                _.allocator.free(entry.value);
+            }
         }
         _.hdr_entries.clearRetainingCapacity();
     }
@@ -5639,7 +5642,7 @@ pub struct H2FrameParser {
                     defer prev.deinit();
                     const joined = std.fmt.allocPrint(_.allocator, "{s}; {s}", .{ prev.slice(), entry.value }) catch null;
                     if (j := joined) {
-                        defer _.allocator.free(j);
+                        defer unsafe { _.allocator.free(j); }
                         headers_obj.put(g, "cookie", jsc.ZigString.init(j).toJS(g));
                     }
                 } else {
@@ -5780,12 +5783,12 @@ pub struct H2FrameParser {
             eng.deinit();
             _.engine = null;
         }
-        _.rewrite_tail.deinit(_.allocator);
-        _.pending_stream_send_consumed.deinit(_.allocator);
-        _.pending_engine_stream_closes.deinit(_.allocator);
-        _.deferred_closes.deinit(_.allocator);
+        _.rewrite_tail.deinit();
+        _.pending_stream_send_consumed.deinit();
+        _.pending_engine_stream_closes.deinit();
+        _.deferred_closes.deinit();
         _.clearHdrEntries();
-        _.hdr_entries.deinit(_.allocator);
+        _.hdr_entries.deinit();
         let it = _.streams.valueIterator();
         while (item := it.next()) {
             let stream = item.*;

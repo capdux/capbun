@@ -226,7 +226,9 @@ pub const OwnedSliceGuard = struct {
 pub fn __cp_deinit(self: *OwnedSliceGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            _ = self.allocator.free(self.slice);
+            {
+                _ = self.allocator.free(self.slice);
+            }
     }
 };
 
@@ -238,7 +240,9 @@ pub const OwnedZSliceGuard = struct {
 pub fn __cp_deinit(self: *OwnedZSliceGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            _ = self.allocator.free(self.slice);
+            {
+                _ = self.allocator.free(self.slice);
+            }
     }
 };
 
@@ -375,7 +379,9 @@ pub fn __cp_deinit(self: *FieldValuesGuard) void {
                 _ = &fv;
                 if (fv) |v| {
                     _ = &v;
-                    _ = bun.default_allocator.free(v);
+                    {
+                        _ = bun.default_allocator.free(v);
+                    }
                 }
             }
     }
@@ -501,7 +507,9 @@ pub fn finish(self: *CronRegisterJob) void {
             if (self.tmp_path) |p| {
                 _ = &p;
                 _ = bun.sys.unlink(p);
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
                 self.tmp_path = null;
             }
             const vm = jsc.VirtualMachine.get();
@@ -527,7 +535,9 @@ pub fn releaseForVmTeardown(self: *CronRegisterJob, vm: *jsc.VirtualMachine) voi
             _ = self.promise.deinit();
             if (self.tmp_path) |p| {
                 _ = &p;
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
                 self.tmp_path = null;
             }
             _ = self.deinit();
@@ -544,16 +554,28 @@ pub fn deinit(self: *CronRegisterJob) void {
             if (self.tmp_path) |p| {
                 _ = &p;
                 _ = bun.sys.unlink(p);
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
             }
             if (self.err_msg) |msg| {
                 _ = &msg;
-                _ = bun.default_allocator.free(msg);
+                {
+                    _ = bun.default_allocator.free(msg);
+                }
             }
-            _ = bun.default_allocator.free(self.abs_path);
-            _ = bun.default_allocator.free(self.schedule);
-            _ = bun.default_allocator.free(self.title);
-            _ = bun.default_allocator.destroy(self);
+            {
+                _ = bun.default_allocator.free(self.abs_path);
+            }
+            {
+                _ = bun.default_allocator.free(self.schedule);
+            }
+            {
+                _ = bun.default_allocator.free(self.title);
+            }
+            {
+                _ = bun.default_allocator.destroy(self);
+            }
     }
 
 pub fn spawnCmd(self: *CronRegisterJob, argv: anytype, stdin_opt: bun.spawn.SpawnOptions.Stdio, stdout_opt: bun.spawn.SpawnOptions.Stdio) void {
@@ -819,32 +841,53 @@ pub fn cronRegister(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             for (cp_iter_slice(abs_path)) |c| {
                 _ = &c;
                 if ((c == 39)) {
-                    _ = bun.default_allocator.free(abs_path);
+                    {
+                        _ = bun.default_allocator.free(abs_path);
+                    }
                     return globalObject.throwInvalidArguments("Path must not contain single quotes", .{});
                 }
                 if ((c == 37)) {
-                    _ = bun.default_allocator.free(abs_path);
+                    {
+                        _ = bun.default_allocator.free(abs_path);
+                    }
                     return globalObject.throwInvalidArguments("Path must not contain percent signs (cron interprets % as newline)", .{});
                 }
                 if (((c == 10) or (c == 13))) {
-                    _ = bun.default_allocator.free(abs_path);
+                    {
+                        _ = bun.default_allocator.free(abs_path);
+                    }
                     return globalObject.throwInvalidArguments("Path must not contain line breaks", .{});
                 }
             }
             if (comptime (!bun.Environment.isWindows)) {
                 if (((bun.strings.indexOf(abs_path, "\\\\") != null) or bun.strings.endsWithChar(abs_path, 92))) {
-                    _ = bun.default_allocator.free(abs_path);
+                    {
+                        _ = bun.default_allocator.free(abs_path);
+                    }
                     return globalObject.throwInvalidArguments("Path must not end with a backslash or contain two in a row", .{});
                 }
             }
-            const bun_exe = (blk_catch_26: { break :blk_catch_26 ((bun.selfExePath()) catch |__ce_26| { _ = &__ce_26; _ = bun.default_allocator.free(abs_path);
+            const bun_exe = (blk_catch_26: { break :blk_catch_26 ((bun.selfExePath()) catch |__ce_26| { _ = &__ce_26; {
+                _ = bun.default_allocator.free(abs_path);
+            }
             return globalObject.throw("Failed to get bun executable path", .{}); }); });
             if ((bun.strings.indexOfAny(bun_exe, "'%\n\r") != null)) {
-                _ = bun.default_allocator.free(abs_path);
+                {
+                    _ = bun.default_allocator.free(abs_path);
+                }
                 return globalObject.throwInvalidArguments("Bun executable path '{s}' contains characters (', % or a line break) that cannot be safely embedded in a crontab entry", .{ bun_exe });
             }
-            const job = bun.handleOom(bun.default_allocator.create(CronRegisterJob));
-            job.* = .{ .global = globalObject, .bun_exe = bun_exe, .abs_path = abs_path, .schedule = bun.handleOom(bun.default_allocator.dupeZ(u8, normalized_schedule)), .title = bun.handleOom(bun.default_allocator.dupeZ(u8, title_slice.slice())), .parsed_cron = parsed, .promise = jsc.JSPromise.Strong.init(globalObject) };
+            const job = bun.handleOom((blk_u_2: {
+            break :blk_u_2 bun.default_allocator.create(CronRegisterJob);
+
+}));
+            job.* = .{ .global = globalObject, .bun_exe = bun_exe, .abs_path = abs_path, .schedule = bun.handleOom((blk_u_3: {
+            break :blk_u_3 bun.default_allocator.dupeZ(u8, normalized_schedule);
+
+})), .title = bun.handleOom((blk_u_4: {
+            break :blk_u_4 bun.default_allocator.dupeZ(u8, title_slice.slice());
+
+})), .parsed_cron = parsed, .promise = jsc.JSPromise.Strong.init(globalObject) };
             const promise_value = job.promise.value();
             const vm = jsc.VirtualMachine.get();
             _ = job.poll.ref(vm);
@@ -981,7 +1024,9 @@ const home_opt = bun.env_var.HOME.get();
                 _ = self.finish();
                 return; }); });
                 _ = bun.sys.unlink(plist_path);
-                _ = bun.default_allocator.free(plist_path);
+                {
+                    _ = bun.default_allocator.free(plist_path);
+                }
                 _ = self.finish();
 },
 else => {
@@ -1010,7 +1055,9 @@ pub fn finish(self: *CronRemoveJob) void {
             if (self.tmp_path) |p| {
                 _ = &p;
                 _ = bun.sys.unlink(p);
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
                 self.tmp_path = null;
             }
             const vm = jsc.VirtualMachine.get();
@@ -1036,7 +1083,9 @@ pub fn releaseForVmTeardown(self: *CronRemoveJob, vm: *jsc.VirtualMachine) void 
             _ = self.promise.deinit();
             if (self.tmp_path) |p| {
                 _ = &p;
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
                 self.tmp_path = null;
             }
             _ = self.deinit();
@@ -1053,14 +1102,22 @@ pub fn deinit(self: *CronRemoveJob) void {
             if (self.tmp_path) |p| {
                 _ = &p;
                 _ = bun.sys.unlink(p);
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
             }
             if (self.err_msg) |msg| {
                 _ = &msg;
-                _ = bun.default_allocator.free(msg);
+                {
+                    _ = bun.default_allocator.free(msg);
+                }
             }
-            _ = bun.default_allocator.free(self.title);
-            _ = bun.default_allocator.destroy(self);
+            {
+                _ = bun.default_allocator.free(self.title);
+            }
+            {
+                _ = bun.default_allocator.destroy(self);
+            }
     }
 
 pub fn spawnCmd(self: *CronRemoveJob, argv: anytype, stdin_opt: bun.spawn.SpawnOptions.Stdio, stdout_opt: bun.spawn.SpawnOptions.Stdio) void {
@@ -1147,8 +1204,14 @@ pub fn cronRemove(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             if ((!validateTitle(title_slice.slice()))) {
                 return globalObject.throwInvalidArguments("Cron title must contain only alphanumeric characters, hyphens, and underscores", .{});
             }
-            const job = bun.handleOom(bun.default_allocator.create(CronRemoveJob));
-            job.* = .{ .global = globalObject, .title = bun.handleOom(bun.default_allocator.dupeZ(u8, title_slice.slice())), .promise = jsc.JSPromise.Strong.init(globalObject) };
+            const job = bun.handleOom((blk_u_5: {
+            break :blk_u_5 bun.default_allocator.create(CronRemoveJob);
+
+}));
+            job.* = .{ .global = globalObject, .title = bun.handleOom((blk_u_6: {
+            break :blk_u_6 bun.default_allocator.dupeZ(u8, title_slice.slice());
+
+})), .promise = jsc.JSPromise.Strong.init(globalObject) };
             const promise_value = job.promise.value();
             const vm = jsc.VirtualMachine.get();
             _ = job.poll.ref(vm);
@@ -1747,17 +1810,17 @@ pub fn spawnCmdGeneric(comptime Self: type, job: *Self, argv: anytype, stdin_opt
         _ = &envp_arena_guard;
         var __envp_arena_guard_moved = false; _ = &__envp_arena_guard_moved;
         defer if (!__envp_arena_guard_moved) { __envp_arena_guard_moved = true; const __T = @TypeOf(envp_arena_guard); if (@typeInfo(__T) == .optional) { if (envp_arena_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { envp_arena_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = envp_arena_guard; _drop_val.__cp_deinit(); } };
-        const envp: [*:null]OptConstCString = (if (comptime bun.Environment.isPosix) (blk_u_3: {
-        break :blk_u_3 @ptrCast(@constCast(std.c.environ));
+        const envp: [*:null]OptConstCString = (if (comptime bun.Environment.isPosix) (blk_u_8: {
+        break :blk_u_8 @ptrCast(@constCast(std.c.environ));
 
-}) else (blk_u_4: {
-        break :blk_u_4 @ptrCast(@constCast(((blk_catch_54: { break :blk_catch_54 ((jsc.VirtualMachine.get().transpiler.env.map.createNullDelimitedEnvMap(envp_arena_guard.@"arena".allocator())) catch |__ce_54| { _ = &__ce_54; _ = job.setErr("Failed to create environment block", .{});
+}) else (blk_u_9: {
+        break :blk_u_9 @ptrCast(@constCast(((blk_catch_54: { break :blk_catch_54 ((jsc.VirtualMachine.get().transpiler.env.map.createNullDelimitedEnvMap(envp_arena_guard.@"arena".allocator())) catch |__ce_54| { _ = &__ce_54; _ = job.setErr("Failed to create environment block", .{});
         _ = job.finish();
         return; }); })).ptr));
 
 }));
-        var spawned = (blk_catch_57: { break :blk_catch_57 ((((blk_catch_55: { break :blk_catch_55 (((blk_u_5: {
-        break :blk_u_5 bun.spawn.spawnProcess((&spawn_options), @ptrCast(@constCast(argv)), envp);
+        var spawned = (blk_catch_57: { break :blk_catch_57 ((((blk_catch_55: { break :blk_catch_55 (((blk_u_10: {
+        break :blk_u_10 bun.spawn.spawnProcess((&spawn_options), @ptrCast(@constCast(argv)), envp);
 
 })) catch |e| { _ = &e; _ = job.setErr("Failed to spawn process: {s}", .{ @errorName(e) });
         _ = job.finish();
@@ -1886,7 +1949,10 @@ pub fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame,
         if (comptime (!bun.Environment.isWindows)) {
             if ((std.mem.indexOfScalar(u8, path, 92) != null)) {
                 if (((path.len > 0) and (path[0] == 47))) {
-                    return bun.default_allocator.dupeZ(u8, path);
+                    return (blk_u_13: {
+                    break :blk_u_13 bun.default_allocator.dupeZ(u8, path);
+
+});
                 }
                 const joined = (blk_catch_60: { break :blk_catch_60 ((std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/{s}", .{ source_dir, path }, 0)) catch |__ce_60| { _ = &__ce_60; return error.OutOfMemory; }); });
                 return joined;
@@ -1899,7 +1965,10 @@ pub fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame,
             return error.ModuleNotFound;
         }
         const entry_path = entry_path_opt.?;
-        return bun.default_allocator.dupeZ(u8, entry_path.text);
+        return (blk_u_14: {
+        break :blk_u_14 bun.default_allocator.dupeZ(u8, entry_path.text);
+
+});
 }
 
 pub fn xmlEscape(input: []const u8) ![]const u8 {
@@ -1913,7 +1982,10 @@ pub fn xmlEscape(input: []const u8) ![]const u8 {
             }
         }
         if ((!needs_escape)) {
-            return bun.default_allocator.dupe(u8, input);
+            return (blk_u_16: {
+            break :blk_u_16 bun.default_allocator.dupe(u8, input);
+
+});
         }
         var result_guard = ManagedU8Guard{ .list = std.array_list.Managed(u8).init(bun.default_allocator) };
         _ = &result_guard;
@@ -1971,8 +2043,8 @@ pub fn cronToCalendarInterval(schedule: []const u8) ![]const u8 {
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_10 = 5;
-            while (i < __end_10) : (i += 1) {
+            const __end_18 = 5;
+            while (i < __end_18) : (i += 1) {
                 const field = fields[@as(usize, @intCast(i))];
                 if (bun.strings.eql(field, "*")) {
                     continue;
@@ -2018,8 +2090,8 @@ pub fn cronToCalendarInterval(schedule: []const u8) ![]const u8 {
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_12 = 5;
-                while (i < __end_12) : (i += 1) {
+                const __end_20 = 5;
+                while (i < __end_20) : (i += 1) {
                     if (fv_guard.values[@as(usize, @intCast(i))]) |vals| {
                         _ = &vals;
                         if ((vals.len == 1)) {
@@ -2230,8 +2302,8 @@ pub fn appendDaysOfMonthXml(xml: *std.array_list.Managed(u8), days: u32) !void {
         {
             var day: i32 = 1;
             _ = &day;
-            const __end_18 = 32;
-            while (day < __end_18) : (day += 1) {
+            const __end_26 = 32;
+            while (day < __end_26) : (day += 1) {
                 if (((days & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), @as(u5, @intCast(day)))) != 0)) {
                     const line = (blk_catch_68: { break :blk_catch_68 ((std.fmt.bufPrint((&buf), "          <Day>{d}</Day>\n", .{ day })) catch |__ce_68| { _ = &__ce_68; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
@@ -2249,8 +2321,8 @@ pub fn appendMonthsXml(xml: *std.array_list.Managed(u8), months: u16) !void {
         {
             var mo: i32 = 1;
             _ = &mo;
-            const __end_19 = 13;
-            while (mo < __end_19) : (mo += 1) {
+            const __end_27 = 13;
+            while (mo < __end_27) : (mo += 1) {
                 if (((months & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u16, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(1)) else cp_cast_int(u16, 1)), @as(u4, @intCast(mo)))) != 0)) {
                     const line = (blk_catch_69: { break :blk_catch_69 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ month_names[@as(usize, @intCast(mo))] })) catch |__ce_69| { _ = &__ce_69; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
@@ -2268,8 +2340,8 @@ pub fn appendDaysOfWeekXml(xml: *std.array_list.Managed(u8), weekdays: u8) !void
         {
             var d: i32 = 0;
             _ = &d;
-            const __end_20 = 7;
-            while (d < __end_20) : (d += 1) {
+            const __end_28 = 7;
+            while (d < __end_28) : (d += 1) {
                 if (((weekdays & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(1)) else cp_cast_int(u8, 1)), @as(u3, @intCast(d)))) != 0)) {
                     const line = (blk_catch_70: { break :blk_catch_70 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ day_names[@as(usize, @intCast(d))] })) catch |__ce_70| { _ = &__ce_70; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
@@ -2356,5 +2428,8 @@ pub fn makeTempPath(comptime prefix: []const u8) ![:0]const u8 {
         const name = (blk_catch_72: { break :blk_catch_72 ((bun.fs.FileSystem.tmpname((prefix ++ "tmp"), (&name_buf), bun.fastRandom())) catch |__ce_72| { _ = &__ce_72; return error.OutOfMemory; }); });
         const dir = bun.fs.FileSystem.RealFS.platformTempDir();
         const parts: [2][]const u8 = [2][]const u8{ dir, name };
-        return bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, (&parts), .auto));
+        return (blk_u_29: {
+        break :blk_u_29 bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, (&parts), .auto));
+
+});
 }

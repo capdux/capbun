@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/SSLContextCache.rs | Eco: bun-only
 import bun from "bun";
 
 const jsc = bun.jsc;
@@ -61,7 +62,7 @@ pub struct Entry {
     //! `tls.ts` SHA-256/WeakRef memo: every path that turns an `SSLConfig` into an
     //! `SSL_CTX*` goes through here, so one config = one CTX per process.
 
-    map: std.ArrayHashMapUnmanaged(Digest, *Entry, DigestContext, false) = .empty,
+    map: std.ArrayHashMap(Digest, *Entry, DigestContext, false) = std.ArrayHashMap(Digest, *Entry, DigestContext, false).init(bun.default_allocator),
     mutex: bun.Mutex = {},
     ops_since_compact: u32 = 0,
 
@@ -116,7 +117,7 @@ pub struct Entry {
 
         // Re-check: another caller may have inserted while we were building.
         // Prefer the already-cached one and drop ours so callers converge.
-        const gop = bun.handleOom(_.map.getOrPut(bun.default_allocator, d));
+        const gop = bun.handleOom(_.map.getOrPut(d));
         if (gop.found_existing) {
             const entry = gop.value_ptr.*;
             if (existing := entry.ctx) {
@@ -173,7 +174,7 @@ pub struct Entry {
             }
             bun.destroy(entry);
         }
-        _.map.deinit(bun.default_allocator);
+        _.map.deinit();
     }
 }
 

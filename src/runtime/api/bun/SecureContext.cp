@@ -1,33 +1,22 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/SecureContext.rs | Eco: bun-only
 import bun from "bun";
-
 const jsc = bun.jsc;
 const uws = bun.uws;
 const BoringSSL = bun.BoringSSL.c;
 const SSLConfig = jsc.API.ServerConfig.SSLConfig;
-
 pub const js = jsc.Codegen.JSSecureContext;
 pub const toJS = js.toJS;
 pub const fromJS = js.fromJS;
 pub const fromJSDirect = js.fromJSDirect;
-
 const ssl_ctx_base_cost: usize = 50 * 1024;
-
-struct SSLConfigGuard {
-    config: SSLConfig,
-    ~init() { _.config.deinit(); }
-}
-
+struct SSLConfigGuard { config: SSLConfig, ~init() { _.config.deinit(); } }
 struct cpp {
     static {
         extern fn Bun__SecureContextCache__get(global: *jsc.JSGlobalObject, key: u64): jsc.JSValue;
         extern fn Bun__SecureContextCache__set(global: *jsc.JSGlobalObject, key: u64, value: jsc.JSValue);
     }
 }
-
-@c {
-    fn us_ssl_ctx_ensure_private_cert_store(ctx: *BoringSSL.SSL_CTX): (*BoringSSL.X509_STORE)?;
-}
-
+@c { fn us_ssl_ctx_ensure_private_cert_store(ctx: *BoringSSL.SSL_CTX): (*BoringSSL.X509_STORE)?; }
 fn extractEcdhCurve(global: *jsc.JSGlobalObject, opts: jsc.JSValue): bun.JSError!(([:0]const u8)?) {
     if (!opts.isObject()) return null;
     const ecdh_val = (opts.getTruthy(global, "ecdhCurve")?) ?? return null;
@@ -36,7 +25,7 @@ fn extractEcdhCurve(global: *jsc.JSGlobalObject, opts: jsc.JSValue): bun.JSError
     defer s.deref();
     const utf8 = s.toOwnedSliceZ(bun.default_allocator) catch return global.throwOutOfMemory();
     if (bun.strings.eqlComptime(utf8, "auto") || utf8.len == 0) {
-        bun.default_allocator.free(utf8);
+        unsafe { bun.default_allocator.free(utf8); }
         return null;
     }
     return utf8;
@@ -87,24 +76,20 @@ fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.Bun
 
         const config_guard = SSLConfigGuard{ config: (SSLConfig.fromJS(global.bunVM(), global, opts)?) ?? SSLConfig.zero };
         const ecdh_curve = extractEcdhCurve(global, opts)?;
-        defer if (c := ecdh_curve) bun.default_allocator.free(c);
-
+        defer if (c := ecdh_curve) unsafe { bun.default_allocator.free(c); }
         const ctx_opts = config_guard.config.asUSockets();
         return createWithDigestAndCurve(global, ctx_opts, ctx_opts.digest(), ecdh_curve, false)?;
     }
-
     pub static fn create(global: *jsc.JSGlobalObject, config: *const SSLConfig): bun.JSError!*SecureContext {
         const ctx_opts = config.asUSockets();
         return createWithDigest(global, ctx_opts, ctx_opts.digest());
     }
-
     pub static fn intern(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const args = callframe.arguments();
         const opts = if (args.len > 0) args[0] else .js_undefined;
-
         const config_guard = SSLConfigGuard{ config: (SSLConfig.fromJS(global.bunVM(), global, opts)?) ?? SSLConfig.zero };
         const ecdh_curve = extractEcdhCurve(global, opts)?;
-        defer if (c := ecdh_curve) bun.default_allocator.free(c);
+        defer if (c := ecdh_curve) unsafe { bun.default_allocator.free(c); }
 
         const ctx_opts = config_guard.config.asUSockets();
         let d = ctx_opts.digest();

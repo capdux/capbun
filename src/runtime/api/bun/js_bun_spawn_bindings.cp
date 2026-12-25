@@ -1,17 +1,16 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/js_bun_spawn_bindings.rs | Eco: bun-only
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe { _.ptr.deinit(); }
     }
 }
-
 pub struct DerefGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe { _.ptr.deref(); }
     }
 }
-
 pub struct DestroyGuard<T> {
     ptr: *T!,
     alloc: std.mem.Allocator,
@@ -19,32 +18,25 @@ pub struct DestroyGuard<T> {
         unsafe { _.alloc.destroy(_.ptr); }
     }
 }
-
 // This is split into a separate function to conserve stack space.
 // On Windows, a single path buffer can take 64 KB.
 pub struct GetArgv0Result {
     argv0: [:0]const u8,
     arg0: [:0]u8,
 }
-
 type NullableStringZ = ([*:0]const u8)?;
-
 fn getArgv0(globalThis: *jsc.JSGlobalObject, PATH: []const u8, cwd: []const u8, pretend_argv0: NullableStringZ, first_cmd: JSValue, allocator: std.mem.Allocator): bun.JSError!GetArgv0Result {
     let arg0 = first_cmd.toSliceOrNullWithAllocator(globalThis, allocator)?;
     const _guard_arg0 = DeinitGuard<@TypeOf(arg0)>{ ptr: unsafe { &arg0 } };
-
     // Check for null bytes in command (security: prevent null byte injection)
     if (strings.indexOfChar(arg0.slice(), 0) != null) {
         return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'args[0]' must be a string without null bytes. Received {f}", .{ bun.fmt.quote(arg0.slice()) }).throw();
     }
     // Heap allocate it to ensure we don't run out of stack space.
-    const path_buf: *bun.PathBuffer = bun.default_allocator.create(bun.PathBuffer)?;
+    const path_buf: *bun.PathBuffer = unsafe { bun.default_allocator.create(bun.PathBuffer) }?;
     const _guard_path_buf = DestroyGuard<bun.PathBuffer>{ ptr: path_buf, alloc: bun.default_allocator };
-
     let actual_argv0: [:0]const u8 = "";
-
     const argv0_to_use: []const u8 = arg0.slice();
-
     // This mimicks libuv's behavior, which mimicks execvpe
     // Only resolve from $PATH when the command is not an absolute path
     const PATH_to_use: []const u8 = if (strings.containsChar(argv0_to_use, '/'))
@@ -58,26 +50,22 @@ fn getArgv0(globalThis: *jsc.JSGlobalObject, PATH: []const u8, cwd: []const u8, 
         bun.sliceTo(BUN_DEFAULT_PATH_FOR_SPAWN, 0)
     else
         "";
-
     if (PATH_to_use.len == 0) {
-        actual_argv0 = allocator.dupeZ(u8, argv0_to_use)?;
+        actual_argv0 = unsafe { allocator.dupeZ(u8, argv0_to_use) }?;
     } else if (resolved := which(path_buf, PATH_to_use, cwd, argv0_to_use)) {
-        actual_argv0 = allocator.dupeZ(u8, resolved)?;
+        actual_argv0 = unsafe { allocator.dupeZ(u8, resolved) }?;
     } else {
         return throwCommandNotFound(globalThis, argv0_to_use);
     }
-
     const actual_arg0 = if (pretend_argv0 != null)
-        allocator.dupeZ(u8, bun.sliceTo(pretend_argv0.?, 0))?
+        unsafe { allocator.dupeZ(u8, bun.sliceTo(pretend_argv0.?, 0)) }?
     else
-        allocator.dupeZ(u8, arg0.slice())?;
-
+        unsafe { allocator.dupeZ(u8, arg0.slice()) }?;
     return GetArgv0Result{
         argv0: actual_argv0,
         arg0: actual_arg0,
     };
 }
-
 fn isBatchFile(path: []const u8): bool {
     let end = path.len;
     while (end > 0 && (path[end - 1] == ' ' || path[end - 1] == '.')) : (end -= 1) {}
@@ -85,7 +73,6 @@ fn isBatchFile(path: []const u8): bool {
     const ext = path[end - 3..end];
     return strings.eqlCaseInsensitiveASCIIICheckLength(ext, "cmd") || strings.eqlCaseInsensitiveASCIIICheckLength(ext, "bat");
 }
-
 fn batchArgHasCmdMetachars(arg: []const u8): bool {
     for (c of arg) {
         switch (c) {
@@ -95,47 +82,36 @@ fn batchArgHasCmdMetachars(arg: []const u8): bool {
     }
     return false;
 }
-
 /// `argv` for `Bun.spawn` & `Bun.spawnSync`
 fn getArgv(globalThis: *jsc.JSGlobalObject, args: JSValue, PATH: []const u8, cwd: []const u8, argv0: *NullableStringZ, allocator: std.mem.Allocator, argv: *std.array_list.Managed(NullableStringZ)): bun.JSError!void {
     if (args.isEmptyOrUndefinedOrNull()) {
         return globalThis.throwInvalidArguments("cmd must be an array of strings", .{});
     }
-
     let cmds_array = args.arrayIterator(globalThis)?;
-
     if (cmds_array.len == 0) {
         return globalThis.throwInvalidArguments("cmd must not be empty", .{});
     }
-
     if (cmds_array.len > std.math.maxInt(u32) - 2) {
         return globalThis.throwInvalidArguments("cmd array is too large", .{});
     }
-
     // + 1 for argv0
     // + 1 for null terminator
     argv.* = @TypeOf(argv.*).initCapacity(allocator, @as(usize, cmds_array.len) + 2)?;
-
     const argv0_result = getArgv0(globalThis, PATH, cwd, argv0.*, (cmds_array.next()?).?, allocator)?;
-
     const is_batch_file = (comptime Environment.isWindows) && isBatchFile(argv0_result.argv0);
     if (is_batch_file && batchArgHasCmdMetachars(argv0_result.arg0)) {
         return globalThis.ERR(.INVALID_ARG_VALUE, "The command name contains a cmd.exe special character and cannot be safely passed to a .bat/.cmd file. Received {f}", .{ bun.fmt.quote(argv0_result.arg0) }).throw();
     }
-
     argv0.* = argv0_result.argv0.ptr;
     argv.append(argv0_result.arg0.ptr)?;
-
     let arg_index: usize = 1;
     while (value := cmds_array.next()?) {
         let arg = value.toBunString(globalThis)?;
         const _guard_arg = DerefGuard<@TypeOf(arg)>{ ptr: unsafe { &arg } };
-
         // Check for null bytes in argument (security: prevent null byte injection)
         if (arg.indexOfAsciiChar(0) != null) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'args[{d}]' must be a string without null bytes. Received \"{f}\"", .{ arg_index, arg.toZigString() }).throw();
         }
-
         const owned = arg.toOwnedSliceZ(allocator)?;
         if (is_batch_file && batchArgHasCmdMetachars(owned)) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'args[{d}]' contains a cmd.exe special character and cannot be safely passed to a .bat/.cmd file. Received {f}", .{ arg_index, bun.fmt.quote(owned) }).throw();
@@ -143,22 +119,18 @@ fn getArgv(globalThis: *jsc.JSGlobalObject, args: JSValue, PATH: []const u8, cwd
         argv.append(owned.ptr)?;
         arg_index += 1;
     }
-
     if (argv.items.len == 0) {
         return globalThis.throwInvalidArguments("cmd must be an array of strings", .{});
     }
 }
-
 /// Bun.spawn() calls this.
 pub fn @"spawn"(globalThis: *jsc.JSGlobalObject, args: JSValue, secondaryArgsValue: JSValue?): bun.JSError!JSValue {
     return spawnMaybeSync(globalThis, args, secondaryArgsValue, false);
 }
-
 /// Bun.spawnSync() calls this.
 pub fn spawnSync(globalThis: *jsc.JSGlobalObject, args: JSValue, secondaryArgsValue: JSValue?): bun.JSError!JSValue {
     return spawnMaybeSync(globalThis, args, secondaryArgsValue, true);
 }
-
 pub fn spawnMaybeSync(
     globalThis: *jsc.JSGlobalObject,
     args_: JSValue,
@@ -174,23 +146,18 @@ pub fn spawnMaybeSync(
             }
         }
     }
-
     let arena_ = bun.ArenaAllocator.init(bun.default_allocator);
     const _guard_arena = DeinitGuard<@TypeOf(arena_)>{ ptr: unsafe { &arena_ } };
     const allocator = arena_.allocator();
-
     let override_env = false;
-    let env_array: std.ArrayListUnmanaged(NullableStringZ) = .{};
+    let env_array = std.array_list.Managed(NullableStringZ).init(allocator);
     let jsc_vm = globalThis.bunVM();
-
     let cwd = jsc_vm.transpiler.fs.top_level_dir;
     let spawn_cwd: []const u8 = "";
-
     let stdio: [3]Stdio = undefined;
     stdio[0] = Stdio.ignore;
     stdio[1] = Stdio.pipe;
     stdio[2] = Stdio.inherit;
-
     if (comptime is_sync) {
         stdio[1] = Stdio.pipe;
         stdio[2] = Stdio.pipe;
@@ -214,7 +181,6 @@ pub fn spawnMaybeSync(
     let timeout: i32? = null;
     let killSignal: SignalCode = SignalCode.default;
     let maxBuffer: i64? = null;
-
     let windows_hide: bool = false;
     let windows_verbatim_arguments: bool = false;
     let abort_signal: (*jsc.WebCore.AbortSignal)? = null;
@@ -236,12 +202,10 @@ pub fn spawnMaybeSync(
             info.terminal.closeInternal();
         }
     }
-
     {
         if (args.isEmptyOrUndefinedOrNull()) {
             return globalThis.throwInvalidArguments("cmd must be an array", .{});
         }
-
         const args_type = args.jsType();
         if (args_type.isArray()) {
             cmd_value = args;
@@ -253,7 +217,6 @@ pub fn spawnMaybeSync(
         } else {
             return globalThis.throwInvalidArguments("cmd must be an array", .{});
         }
-
         if (args.isObject()) {
             if (argv0_ := args.getTruthy(globalThis, "argv0")?) {
                 const argv0_str = argv0_.getZigString(globalThis)?;
@@ -265,7 +228,6 @@ pub fn spawnMaybeSync(
                     argv0 = owned_argv0;
                 }
             }
-
             // need to update `cwd` before searching for executable with `Which.which`
             if (cwd_ := args.getTruthy(globalThis, "cwd")?) {
                 const cwd_str = cwd_.getZigString(globalThis)?;
@@ -279,7 +241,6 @@ pub fn spawnMaybeSync(
                 }
             }
         }
-
         if (args != .zero && args.isObject()) {
             // Reject terminal option on spawnSync
             if (comptime is_sync) {
@@ -287,7 +248,6 @@ pub fn spawnMaybeSync(
                     return globalThis.throwInvalidArguments("terminal option is only supported for Bun.spawn, not Bun.spawnSync", .{});
                 }
             }
-
             // This must run before the stdio parsing happens
             if (!is_sync) {
                 if (val := args.getTruthy(globalThis, "ipc")?) {
@@ -309,12 +269,10 @@ pub fn spawnMaybeSync(
                             }
                             break :ipc_mode .advanced;
                         };
-
                         ipc_callback = val.withAsyncContextIfNeeded(globalThis);
                     }
                 }
             }
-
             if (signal_val := args.getTruthy(globalThis, "signal")?) {
                 if (signal := signal_val.@"as"(jsc.WebCore.AbortSignal)) {
                     if (err := signal.nodeAbortErrorIfAborted(globalThis)) {
@@ -325,29 +283,24 @@ pub fn spawnMaybeSync(
                     return globalThis.throwInvalidArgumentTypeValue("signal", "AbortSignal", signal_val);
                 }
             }
-
             if (onDisconnect_ := args.getTruthy(globalThis, "onDisconnect")?) {
                 if (!onDisconnect_.isCell() || !onDisconnect_.isCallable()) {
                     return globalThis.throwInvalidArguments("onDisconnect must be a function or undefined", .{});
                 }
-
                 on_disconnect_callback = if (comptime is_sync)
                     onDisconnect_
                 else
                     onDisconnect_.withAsyncContextIfNeeded(globalThis);
             }
-
             if (onExit_ := args.getTruthy(globalThis, "onExit")?) {
                 if (!onExit_.isCell() || !onExit_.isCallable()) {
                     return globalThis.throwInvalidArguments("onExit must be a function or undefined", .{});
                 }
-
                 on_exit_callback = if (comptime is_sync)
                     onExit_
                 else
                     onExit_.withAsyncContextIfNeeded(globalThis);
             }
-
             if (env_arg := args.getTruthy(globalThis, "env")?) {
                 env_arg.ensureStillAlive();
                 const maybe_object = env_arg.getObject();
@@ -355,18 +308,13 @@ pub fn spawnMaybeSync(
                     return globalThis.throwInvalidArguments("env must be an object", .{});
                 }
                 const object = maybe_object.?;
-
                 override_env = true;
                 // If the env object does not include a $PATH, it must disable path lookup for argv[0]
                 let new_path_buf: [1][]const u8 = [""];
-                let envp_managed = env_array.toManaged(allocator);
-                appendEnvpFromJS(globalThis, object, &envp_managed, unsafe { @ptrCast(&new_path_buf) })?;
-                env_array = envp_managed.moveToUnmanaged();
+                appendEnvpFromJS(globalThis, object, &env_array, unsafe { @ptrCast(&new_path_buf) })?;
                 PATH = new_path_buf[0];
             }
-
             getArgv(globalThis, cmd_value, PATH, cwd, &argv0, allocator, &argv)?;
-
             if (stdio_val := args.get(globalThis, "stdio")?) {
                 if (!stdio_val.isEmptyOrUndefinedOrNull()) {
                     if (stdio_val.jsType().isArray()) {
@@ -378,14 +326,12 @@ pub fn spawnMaybeSync(
                                 break;
                         }
                         i += 1;
-
                         while (value := stdio_iter.next()?) : (i += 1) {
                             // extract() leaves `out_stdio` untouched when `value` is undefined, so this
                             // must be initialized to a sane default instead of `undefined`.
                             let new_item: Stdio = .ignore;
                             defer new_item.deinit();
                             new_item.extract(globalThis, i, value, is_sync)?;
-
                             const opt = switch (new_item.asSpawnOption(i)) {
                                 .result => |opt| opt,
                                 .err => |e| {
@@ -405,16 +351,13 @@ pub fn spawnMaybeSync(
                 if (value := args.get(globalThis, "stdin")?) {
                     stdio[0].extract(globalThis, 0, value, is_sync)?;
                 }
-
                 if (value := args.get(globalThis, "stderr")?) {
                     stdio[2].extract(globalThis, 2, value, is_sync)?;
                 }
-
                 if (value := args.get(globalThis, "stdout")?) {
                     stdio[1].extract(globalThis, 1, value, is_sync)?;
                 }
             }
-
             if (comptime !is_sync) {
                 if (lazy_val := args.get(globalThis, "lazy")?) {
                     if (lazy_val.isBoolean()) {
@@ -422,41 +365,35 @@ pub fn spawnMaybeSync(
                     }
                 }
             }
-
             if (detached_val := args.get(globalThis, "detached")?) {
                 if (detached_val.isBoolean()) {
                     detached = detached_val.toBoolean();
                 }
             }
-
             if (uid_val := args.get(globalThis, "uid")?) {
                 if (!uid_val.isNull()) {
                     const uid_int = bun.validators.validateInt32(globalThis, uid_val, "uid", {}, null, null)?;
                     uid = @as(u32, @bitCast(uid_int));
                 }
             }
-
             if (gid_val := args.get(globalThis, "gid")?) {
                 if (!gid_val.isNull()) {
                     const gid_int = bun.validators.validateInt32(globalThis, gid_val, "gid", {}, null, null)?;
                     gid = @as(u32, @bitCast(gid_int));
                 }
             }
-
             if (Environment.isWindows) {
                 if (val := args.get(globalThis, "windowsHide")?) {
                     if (val.isBoolean()) {
                         windows_hide = val.asBoolean();
                     }
                 }
-
                 if (val := args.get(globalThis, "windowsVerbatimArguments")?) {
                     if (val.isBoolean()) {
                         windows_verbatim_arguments = val.asBoolean();
                     }
                 }
             }
-
             if (timeout_value := args.get(globalThis, "timeout")?) brk: {
                 if (!timeout_value.isNull()) {
                     if (timeout_value.isNumber()) {
@@ -468,20 +405,17 @@ pub fn spawnMaybeSync(
                             break :brk;
                         }
                     }
-
                     const timeout_int = globalThis.validateIntegerRange(timeout_value, u64, 0, .{ .min = 0, .field_name = "timeout" })?;
                     if (timeout_int > 0)
                         timeout = i32(@as(u31, @truncate(timeout_int)));
                 }
             }
-
             if (val := args.get(globalThis, "killSignal")?) {
                 killSignal = bun.SignalCode.fromJS(val, globalThis)?;
                 if (@intFromEnum(killSignal) == 0) {
                     return globalThis.ERR(.UNKNOWN_SIGNAL, "Unknown signal: 0", .{}).throw();
                 }
             }
-
             if (val := args.get(globalThis, "maxBuffer")?) {
                 if (val.isNumber() && val.isFinite()) { // 'Infinity' does not set maxBuffer
                     const value = val.coerce(i64, globalThis)?;
@@ -490,7 +424,6 @@ pub fn spawnMaybeSync(
                     }
                 }
             }
-
             if (comptime !is_sync) {
                 if (terminal_val := args.getTruthy(globalThis, "terminal")?) {
                     // Check if it's an existing Terminal object
@@ -532,7 +465,6 @@ pub fn spawnMaybeSync(
                     } else {
                         return globalThis.throwInvalidArguments("terminal must be a Terminal object or options object", .{});
                     }
-
                     if (comptime Environment.isPosix) {
                         const terminal = if (existing_terminal != null) existing_terminal.? else terminal_info.?.terminal;
                         const slave_fd = terminal.getSlaveFd();
@@ -557,14 +489,11 @@ pub fn spawnMaybeSync(
             getArgv(globalThis, cmd_value, PATH, cwd, &argv0, allocator, &argv)?;
         }
     }
-
     log("spawn maxBuffer: {?d}", .{ maxBuffer });
-
     if (!override_env && env_array.items.len == 0) {
         env_array.items = jsc_vm.transpiler.env.map.createNullDelimitedEnvMap(allocator) catch e => return globalThis.throwError(e, "in Bun.spawn");
         env_array.capacity = env_array.items.len;
     }
-
     inline for (fd_index of 0..stdio.len) {
         if (stdio[fd_index].canUseMemfd()) {
             if (stdio[fd_index].useMemfd(fd_index)) {
@@ -573,7 +502,6 @@ pub fn spawnMaybeSync(
         }
     }
     let should_close_memfd = Environment.isLinux;
-
     defer {
         if (should_close_memfd) {
             inline for (fd_index of 0..stdio.len) {
@@ -587,7 +515,7 @@ pub fn spawnMaybeSync(
     //"NODE_CHANNEL_FD=" is 16 bytes long, 15 bytes for the number, and 1 byte for the null terminator should be enough/safe
     let ipc_env_buf: [32]u8 = undefined;
     if (!is_sync) if (ipc_mode := maybe_ipc_mode) {
-        env_array.ensureUnusedCapacity(allocator, 3) catch e => return globalThis.throwError(e, "in Bun.spawn");
+        env_array.ensureUnusedCapacity(3) catch e => return globalThis.throwError(e, "in Bun.spawn");
         const ipc_fd: i32 = brk: {
             if (ipc_channel == -1) {
                 // If the user didn't specify an IPC channel, we need to add one
@@ -607,7 +535,6 @@ pub fn spawnMaybeSync(
                 break :brk i32(ipc_channel + 3);
             }
         };
-
         const pipe_env = std.fmt.bufPrintZ(
             &ipc_env_buf,
             "NODE_CHANNEL_FD={d}",
@@ -616,15 +543,12 @@ pub fn spawnMaybeSync(
             return globalThis.throwOutOfMemory();
         };
         env_array.appendAssumeCapacity(pipe_env);
-
         env_array.appendAssumeCapacity(switch (ipc_mode) {
             inline else => |t| "NODE_CHANNEL_SERIALIZATION_MODE=" ++ @tagName(t),
         });
     }
-
-    env_array.append(allocator, null)?;
+    env_array.append(null)?;
     argv.append(null)?;
-
     if (comptime is_sync) {
         let i: usize = 0;
         for (*io of stdio) {
@@ -632,7 +556,6 @@ pub fn spawnMaybeSync(
             i += 1;
         }
     }
-
     // If the whole thread is supposed to do absolutely nothing while waiting,
     // we can block the thread which reduces CPU usage.
     //
@@ -658,7 +581,6 @@ pub fn spawnMaybeSync(
         !jsc_vm.jsc_vm.hasExecutionTimeLimit() &&
         !jsc_vm.isInspectorEnabled() &&
         !bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_SPAWNSYNC_FAST_PATH.get();
-
     // For spawnSync, use an isolated event loop to prevent JavaScript timers from firing
     // and to avoid interfering with the main event loop
     const sync_event_loop = if (comptime is_sync)
@@ -672,24 +594,19 @@ pub fn spawnMaybeSync(
         }
     else
         null;
-
     const event_loop: *jsc.EventLoop = if (comptime is_sync)
         &sync_event_loop.event_loop
     else
         jsc_vm.eventLoop();
-
     if (comptime is_sync) {
         sync_event_loop.prepare(jsc_vm);
     }
-
     defer {
         if (comptime is_sync) {
             sync_event_loop.cleanup(jsc_vm, jsc_vm.eventLoop());
         }
     }
-
     const loop_handle = jsc.EventLoopHandle.init(event_loop);
-
     const spawn_options = bun.spawn.SpawnOptions{
         cwd: spawn_cwd,
         detached: detached,
@@ -721,14 +638,12 @@ pub fn spawnMaybeSync(
             if (ti := terminal_info) break :blk ti.terminal.getPseudoconsole();
             break :blk null;
         } else {},
-
         windows: if (Environment.isWindows) .{
             .hide_window = windows_hide,
             .verbatim_arguments = windows_verbatim_arguments,
             .loop = loop_handle,
         } else {},
     };
-
     const spawn_res = bun.spawn.spawnProcess(
         &spawn_options,
         unsafe { @ptrCast(argv.items.ptr) },
@@ -747,7 +662,6 @@ pub fn spawnMaybeSync(
             return globalThis.throwError(e, ": failed to spawn process");
         }
     };
-
     let spawned = switch (spawn_res) {
         .err => |e| {
             spawn_options.deinit();
@@ -835,7 +749,7 @@ pub fn spawnMaybeSync(
         // 1. JavaScript.
         // 2. Process.
         ref_count: .initExactRefs(2),
-        stdio_pipes: spawned.extra_pipes.moveToUnmanaged(),
+        stdio_pipes: spawned.extra_pipes,
         ipc_data: ipc_data_val,
 
         flags: Subprocess.Flags{

@@ -32,39 +32,55 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const flow_control = @import("./flow_control.zig");
@@ -102,24 +118,24 @@ pub const Connection = struct {
     max_invalid_frames: u32 = 1000,
     strict_field_whitespace: bool = true,
     acked_local_initial_window: u32 = 65535,
-    pending_local_window_acks: std.ArrayListUnmanaged(u32) = .{},
+    pending_local_window_acks: std.array_list.Managed(u32),
     invalid_frame_count: u32 = 0,
     max_settings: u32 = 32,
     send_window: SendWindow,
     recv_window: RecvWindow,
     hpack_coder: hpack.Coder,
-    streams: std.AutoHashMapUnmanaged(u32, Stream) = .{},
+    streams: std.AutoHashMap(u32, Stream),
     continuation_stream: u32 = 0,
-    header_block: std.ArrayListUnmanaged(u8) = .{},
+    header_block: std.array_list.Managed(u8),
     data_in_flight: ?DataInFlight = null,
     header_end_stream: bool = false,
     header_flags: u8 = 0,
     header_target: u32 = 0,
     header_push_parent: u32 = 0,
     header_disposition: BlockDisposition = .Deliver,
-    enc_buf: std.ArrayListUnmanaged(u8) = .{},
-    replenish_buf: std.ArrayListUnmanaged(ReplenishItem) = .{},
-    evict_buf: std.ArrayListUnmanaged(u32) = .{},
+    enc_buf: std.array_list.Managed(u8),
+    replenish_buf: std.array_list.Managed(ReplenishItem),
+    evict_buf: std.array_list.Managed(u32),
     preface_received: usize = 0,
     last_stream_id: u32 = 0,
     going_away: bool = false,
@@ -133,17 +149,17 @@ pub const Connection = struct {
     max_outbound_ack: u32 = 1000,
 
 pub fn init(allocator: Allocator, is_server: bool, local: Settings) Connection {
-            return Connection{ .allocator = allocator, .is_server = is_server, .local_settings = local, .remote_settings = Settings.initDefault(), .send_window = SendWindow.initDefault(), .recv_window = RecvWindow.initDefault(), .hpack_coder = hpack.Coder.init(local.header_table_size) };
+            return Connection{ .allocator = allocator, .is_server = is_server, .local_settings = local, .remote_settings = Settings.initDefault(), .pending_local_window_acks = std.array_list.Managed(u32).init(allocator), .send_window = SendWindow.initDefault(), .recv_window = RecvWindow.initDefault(), .hpack_coder = hpack.Coder.init(local.header_table_size), .streams = std.AutoHashMap(u32, Stream).init(allocator), .header_block = std.array_list.Managed(u8).init(allocator), .enc_buf = std.array_list.Managed(u8).init(allocator), .replenish_buf = std.array_list.Managed(ReplenishItem).init(allocator), .evict_buf = std.array_list.Managed(u32).init(allocator) };
     }
 
 pub fn deinit(self: *Connection) void {
             _ = self.hpack_coder.deinit();
-            _ = self.streams.deinit(self.allocator);
-            _ = self.header_block.deinit(self.allocator);
-            _ = self.enc_buf.deinit(self.allocator);
-            _ = self.replenish_buf.deinit(self.allocator);
-            _ = self.evict_buf.deinit(self.allocator);
-            _ = self.pending_local_window_acks.deinit(self.allocator);
+            _ = self.streams.deinit();
+            _ = self.header_block.deinit();
+            _ = self.enc_buf.deinit();
+            _ = self.replenish_buf.deinit();
+            _ = self.evict_buf.deinit();
+            _ = self.pending_local_window_acks.deinit();
     }
 
 pub fn writeFrame(self: *Connection, sink: anytype, ftype: FrameType, f: u8, stream_id: u32, payload: []const u8) WriteResult {
@@ -166,7 +182,7 @@ pub fn sendSettings(self: *Connection, sink: anytype) void {
             var buf: [42]u8 = undefined;
             _ = &buf;
             const n = self.local_settings.packStandard((&buf));
-            if (self.pending_local_window_acks.append(self.allocator, self.local_settings.initial_window_size)) |_| {} else |__ce_0| { _ = &__ce_0;  }
+            if (self.pending_local_window_acks.append(self.local_settings.initial_window_size)) |_| {} else |__ce_0| { _ = &__ce_0;  }
             _ = self.writeFrame(sink, .Settings, 0, 0, buf[0..n]);
     }
 
@@ -185,14 +201,14 @@ pub fn sendPingAck(self: *Connection, sink: anytype, payload: []const u8) WriteR
 
 pub fn localConnectionError(self: *Connection, sink: anytype, code: ErrorCode, lib_code: i32, debug: []const u8) void {
             self.going_away = true;
-            var payload = ByteList{  };
+            var payload = ByteList.init(self.allocator);
             _ = &payload;
             defer {
-            _ = payload.deinit(self.allocator);
+            _ = payload.deinit();
             }
             var cap_ok = true;
             _ = &cap_ok;
-            if (payload.ensureTotalCapacity(self.allocator, (8 + debug.len))) |_| {} else |__ce_1| { _ = &__ce_1; cap_ok = false; }
+            if (payload.ensureTotalCapacity((8 + debug.len))) |_| {} else |__ce_1| { _ = &__ce_1; cap_ok = false; }
             if (cap_ok) {
                 var prefix: [8]u8 = undefined;
                 _ = &prefix;
@@ -251,8 +267,8 @@ pub fn receive(self: *Connection, sink: anytype, bytes: []const u8) Feed {
                 var inflight = inflight_val;
                 _ = &inflight;
                 self.data_in_flight = null;
-                const avail = @min((bytes.len - offset), (if (comptime @typeInfo(@TypeOf(inflight.payload_remaining)) == .@"enum") cp_cast_int(usize, @intFromEnum(inflight.payload_remaining)) else cp_cast_int(usize, inflight.payload_remaining)));
-                const data_now = @min(avail, (if (comptime @typeInfo(@TypeOf(inflight.data_remaining)) == .@"enum") cp_cast_int(usize, @intFromEnum(inflight.data_remaining)) else cp_cast_int(usize, inflight.data_remaining)));
+                const avail = @min((bytes.len - offset), (if (comptime @typeInfo(@TypeOf(inflight.payload_remaining)) == .@"enum") cp_cast_int(usize, @intFromEnum(inflight.payload_remaining)) else if (comptime @typeInfo(@TypeOf(inflight.payload_remaining)) == .pointer and @typeInfo(@TypeOf(inflight.payload_remaining)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(inflight.payload_remaining)) else cp_cast_int(usize, inflight.payload_remaining)));
+                const data_now = @min(avail, (if (comptime @typeInfo(@TypeOf(inflight.data_remaining)) == .@"enum") cp_cast_int(usize, @intFromEnum(inflight.data_remaining)) else if (comptime @typeInfo(@TypeOf(inflight.data_remaining)) == .pointer and @typeInfo(@TypeOf(inflight.data_remaining)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(inflight.data_remaining)) else cp_cast_int(usize, inflight.data_remaining)));
                 if (((data_now > 0) and (!inflight.discard))) {
                     _ = sink.sinkOnData(inflight.stream_id, bytes[offset..(offset + data_now)]);
                 }
@@ -277,7 +293,7 @@ pub fn receive(self: *Connection, sink: anytype, bytes: []const u8) Feed {
                     _ = self.sendGoAway(sink, .FrameSizeError, "frame exceeds SETTINGS_MAX_FRAME_SIZE");
                     return Feed{ .consumed = offset, .fatal = true };
                 }
-                const total = (wire.FRAME_HEADER_SIZE + (if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else cp_cast_int(usize, hdr.length)));
+                const total = (wire.FRAME_HEADER_SIZE + (if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(hdr.length)) else cp_cast_int(usize, hdr.length)));
                 if ((remaining.len < total)) {
                     if (((((hdr.typ() == .Data) and (self.continuation_stream == 0)) and (hdr.stream_id != 0)) and (hdr.length > 0))) {
                         const padded = wire.flags.has(hdr.flags, wire.flags.PADDED);
@@ -320,7 +336,7 @@ pub fn replenishWindows(self: *Connection, sink: anytype) void {
                 if ((((entry.value_ptr.state != .Closed) and entry.value_ptr.recv_window.needsUpdate()) and sink.sinkIsStreamReading(entry.key_ptr.*))) {
                     const inc = entry.value_ptr.recv_window.takeUpdate();
                     if ((inc > 0)) {
-                        if (self.replenish_buf.append(self.allocator, ReplenishItem{ .id = entry.key_ptr.*, .inc = inc })) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                        if (self.replenish_buf.append(ReplenishItem{ .id = entry.key_ptr.*, .inc = inc })) |_| {} else |__ce_2| { _ = &__ce_2;  }
                     }
                 }
             }
@@ -333,7 +349,7 @@ pub fn replenishWindows(self: *Connection, sink: anytype) void {
             _ = &it2;
             while (it2.next()) |entry| {
                 if ((entry.value_ptr.state == .Closed)) {
-                    if (self.evict_buf.append(self.allocator, entry.key_ptr.*)) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                    if (self.evict_buf.append(entry.key_ptr.*)) |_| {} else |__ce_3| { _ = &__ce_3;  }
                 }
             }
             for (self.evict_buf.items) |id| {
@@ -499,7 +515,7 @@ pub fn handleGoAway(self: *Connection, sink: anytype, payload: []const u8) bool 
 
 pub fn chargePeerReset(self: *Connection, sink: anytype) bool {
             const now = std.time.timestamp();
-            const burst = (if (comptime @typeInfo(@TypeOf(@max(1, self.reset_burst))) == .@"enum") cp_cast_int(u64, @intFromEnum(@max(1, self.reset_burst))) else cp_cast_int(u64, @max(1, self.reset_burst)));
+            const burst = (if (comptime @typeInfo(@TypeOf(@max(1, self.reset_burst))) == .@"enum") cp_cast_int(u64, @intFromEnum(@max(1, self.reset_burst))) else if (comptime @typeInfo(@TypeOf(@max(1, self.reset_burst))) == .pointer and @typeInfo(@TypeOf(@max(1, self.reset_burst))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(@max(1, self.reset_burst))) else cp_cast_int(u64, @max(1, self.reset_burst)));
             if ((!self.reset_initialized)) {
                 self.reset_initialized = true;
                 self.reset_tokens = burst;
@@ -507,7 +523,7 @@ pub fn chargePeerReset(self: *Connection, sink: anytype) bool {
             } else {
                 if ((now > self.reset_last_sec)) {
                     const elapsed = @as(u64, @intCast((now - self.reset_last_sec)));
-                    const rate = (if (comptime @typeInfo(@TypeOf(@max(1, self.reset_rate))) == .@"enum") cp_cast_int(u64, @intFromEnum(@max(1, self.reset_rate))) else cp_cast_int(u64, @max(1, self.reset_rate)));
+                    const rate = (if (comptime @typeInfo(@TypeOf(@max(1, self.reset_rate))) == .@"enum") cp_cast_int(u64, @intFromEnum(@max(1, self.reset_rate))) else if (comptime @typeInfo(@TypeOf(@max(1, self.reset_rate))) == .pointer and @typeInfo(@TypeOf(@max(1, self.reset_rate))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(@max(1, self.reset_rate))) else cp_cast_int(u64, @max(1, self.reset_rate)));
                     self.reset_tokens = @min(burst, (self.reset_tokens +| (elapsed *| rate)));
                     self.reset_last_sec = now;
                 }
@@ -584,7 +600,7 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
                     _ = self.sendGoAway(sink, .FrameSizeError, "HEADERS padded but empty");
                     return true;
                 }
-                const pad = (if (comptime @typeInfo(@TypeOf(payload[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload[0])) else cp_cast_int(usize, payload[0]));
+                const pad = (if (comptime @typeInfo(@TypeOf(payload[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload[0])) else if (comptime @typeInfo(@TypeOf(payload[0])) == .pointer and @typeInfo(@TypeOf(payload[0])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(payload[0])) else cp_cast_int(usize, payload[0]));
                 off = 1;
                 if (((off + pad) > end)) {
                     _ = self.sendGoAway(sink, .ProtocolError, "HEADERS padding too large");
@@ -614,7 +630,7 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
                     self.last_stream_id = hdr.stream_id;
                 }
                 _ = self.header_block.clearRetainingCapacity();
-                if (self.header_block.appendSlice(self.allocator, payload[off..end])) |_| {} else |__ce_4| { _ = &__ce_4; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+                if (self.header_block.appendSlice(payload[off..end])) |_| {} else |__ce_4| { _ = &__ce_4; _ = self.sendGoAway(sink, .InternalError, "out of memory");
                 return true; }
                 self.header_end_stream = end_stream;
                 self.header_flags = hdr.flags;
@@ -627,7 +643,7 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
                 }
                 return self.finishHeaderBlock(sink);
             }
-            const gop = (blk_catch_5: { break :blk_catch_5 ((self.streams.getOrPut(self.allocator, hdr.stream_id)) catch |__ce_5| { _ = &__ce_5; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            const gop = (blk_catch_5: { break :blk_catch_5 ((self.streams.getOrPut(hdr.stream_id)) catch |__ce_5| { _ = &__ce_5; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }); });
             if ((!gop.found_existing)) {
                 gop.value_ptr.* = Stream.init(send_init, recv_init);
@@ -674,12 +690,12 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
     }
 
 pub fn handleContinuation(self: *Connection, sink: anytype, hdr: FrameHeader, payload: []const u8) bool {
-            const cap = @max((if (comptime @typeInfo(@TypeOf(self.local_settings.max_header_list_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.local_settings.max_header_list_size)) else cp_cast_int(usize, self.local_settings.max_header_list_size)), (if (comptime @typeInfo(@TypeOf(65536)) == .@"enum") cp_cast_int(usize, @intFromEnum(65536)) else cp_cast_int(usize, 65536)));
+            const cap = @max((if (comptime @typeInfo(@TypeOf(self.local_settings.max_header_list_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.local_settings.max_header_list_size)) else if (comptime @typeInfo(@TypeOf(self.local_settings.max_header_list_size)) == .pointer and @typeInfo(@TypeOf(self.local_settings.max_header_list_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.local_settings.max_header_list_size)) else cp_cast_int(usize, self.local_settings.max_header_list_size)), (if (comptime @typeInfo(@TypeOf(65536)) == .@"enum") cp_cast_int(usize, @intFromEnum(65536)) else if (comptime @typeInfo(@TypeOf(65536)) == .pointer and @typeInfo(@TypeOf(65536)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(65536)) else cp_cast_int(usize, 65536)));
             if (((self.header_block.items.len + payload.len) > cap)) {
                 _ = self.sendGoAway(sink, .EnhanceYourCalm, "header block too large");
                 return true;
             }
-            if (self.header_block.appendSlice(self.allocator, payload)) |_| {} else |__ce_8| { _ = &__ce_8; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            if (self.header_block.appendSlice(payload)) |_| {} else |__ce_8| { _ = &__ce_8; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
             if ((!wire.flags.has(hdr.flags, wire.flags.END_HEADERS))) {
                 return false;
@@ -701,8 +717,8 @@ pub fn finishHeaderBlock(self: *Connection, sink: anytype) bool {
             _ = &off;
             var fatal = false;
             _ = &fatal;
-            const max_list_size = (if (comptime @typeInfo(@TypeOf(self.local_settings.max_header_list_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.local_settings.max_header_list_size)) else cp_cast_int(usize, self.local_settings.max_header_list_size));
-            const max_pairs = (if (comptime @typeInfo(@TypeOf(self.max_header_list_pairs)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.max_header_list_pairs)) else cp_cast_int(usize, self.max_header_list_pairs));
+            const max_list_size = (if (comptime @typeInfo(@TypeOf(self.local_settings.max_header_list_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.local_settings.max_header_list_size)) else if (comptime @typeInfo(@TypeOf(self.local_settings.max_header_list_size)) == .pointer and @typeInfo(@TypeOf(self.local_settings.max_header_list_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.local_settings.max_header_list_size)) else cp_cast_int(usize, self.local_settings.max_header_list_size));
+            const max_pairs = (if (comptime @typeInfo(@TypeOf(self.max_header_list_pairs)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.max_header_list_pairs)) else if (comptime @typeInfo(@TypeOf(self.max_header_list_pairs)) == .pointer and @typeInfo(@TypeOf(self.max_header_list_pairs)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.max_header_list_pairs)) else cp_cast_int(usize, self.max_header_list_pairs));
             var list_size: usize = 0;
             _ = &list_size;
             var field_count: usize = 0;
@@ -739,7 +755,7 @@ pub fn finishHeaderBlock(self: *Connection, sink: anytype) bool {
                 fatal = true;
                 break; }); });
                 off = (off + h.next);
-                list_size = (list_size + (((if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else h.name).len + (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value).len) + 32));
+                list_size = (list_size + (((if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (@typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name).len + (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value).len) + 32));
                 field_count = (field_count + 1);
                 if (((rejected or (list_size > max_list_size)) or (field_count > max_pairs))) {
                     rejected = true;
@@ -749,7 +765,7 @@ pub fn finishHeaderBlock(self: *Connection, sink: anytype) bool {
                     continue;
                 }
                 if ((!malformed)) {
-                    const name_b = (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else h.name);
+                    const name_b = (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (@typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name);
                     const value_b = (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value);
                     if ((isMalformedFieldName(name_b) or isMalformedFieldValue(value_b))) {
                         malformed = true;
@@ -851,7 +867,7 @@ pub fn finishHeaderBlock(self: *Connection, sink: anytype) bool {
                 if (malformed) {
                     continue;
                 }
-                _ = sink.sinkOnHeader(target, (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else h.name), (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value), h.never_index);
+                _ = sink.sinkOnHeader(target, (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (@typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name), (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value), h.never_index);
             }
             if (((is_request and (!rejected)) and (!malformed))) {
                 if (is_trailer) {
@@ -971,15 +987,15 @@ pub fn beginStreamedData(self: *Connection, sink: anytype, hdr: FrameHeader, rem
             var off: usize = 0;
             _ = &off;
             if (padded) {
-                pad = (if (comptime @typeInfo(@TypeOf(payload_avail[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload_avail[0])) else cp_cast_int(usize, payload_avail[0]));
+                pad = (if (comptime @typeInfo(@TypeOf(payload_avail[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload_avail[0])) else if (comptime @typeInfo(@TypeOf(payload_avail[0])) == .pointer and @typeInfo(@TypeOf(payload_avail[0])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(payload_avail[0])) else cp_cast_int(usize, payload_avail[0]));
                 off = 1;
-                if (((1 + pad) > (if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else cp_cast_int(usize, hdr.length)))) {
+                if (((1 + pad) > (if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(hdr.length)) else cp_cast_int(usize, hdr.length)))) {
                     _ = self.sendGoAway(sink, .ProtocolError, "DATA padding too large");
                     return .fatal;
                 }
             }
-            const data_total = (((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else cp_cast_int(usize, hdr.length)) - off) - pad);
-            _ = self.recv_window.onData((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(i64, @intFromEnum(hdr.length)) else cp_cast_int(i64, hdr.length)));
+            const data_total = (((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(hdr.length)) else cp_cast_int(usize, hdr.length)) - off) - pad);
+            _ = self.recv_window.onData((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(i64, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(hdr.length)) else cp_cast_int(i64, hdr.length)));
             if (self.recv_window.isOverflowed()) {
                 _ = self.sendGoAway(sink, .FlowControlError, "connection flow-control window exceeded");
                 return .fatal;
@@ -990,14 +1006,14 @@ pub fn beginStreamedData(self: *Connection, sink: anytype, hdr: FrameHeader, rem
                 var s = Stream.init(send_init, recv_init);
                 _ = &s;
                 s.state = .Open;
-                if (self.streams.put(self.allocator, hdr.stream_id, s)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_10| { _ = &__ce_10;  }
             }
             var discard = false;
             _ = &discard;
             if (self.isClosedStream(sink, hdr.stream_id)) {
                 discard = true;
             } else {
-                const recv_limit = (if (comptime @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) == .@"enum") cp_cast_int(i64, @intFromEnum(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) else cp_cast_int(i64, @max(self.acked_local_initial_window, self.local_settings.initial_window_size)));
+                const recv_limit = (if (comptime @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) == .@"enum") cp_cast_int(i64, @intFromEnum(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) else if (comptime @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) == .pointer and @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) else cp_cast_int(i64, @max(self.acked_local_initial_window, self.local_settings.initial_window_size)));
                 if (self.streams.getPtr(hdr.stream_id)) |st| {
                     _ = &st;
                     if ((!stream.canReceiveData(st.state))) {
@@ -1006,14 +1022,14 @@ pub fn beginStreamedData(self: *Connection, sink: anytype, hdr: FrameHeader, rem
                         _ = sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.StreamClosed.asU32());
                         discard = true;
                     } else {
-                        _ = st.recv_window.onData((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(i64, @intFromEnum(hdr.length)) else cp_cast_int(i64, hdr.length)));
+                        _ = st.recv_window.onData((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(i64, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(hdr.length)) else cp_cast_int(i64, hdr.length)));
                         if (st.recv_window.isOverflowedWith(recv_limit)) {
                             _ = self.sendRstStream(sink, hdr.stream_id, .FlowControlError);
                             st.state = .Closed;
                             _ = sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.FlowControlError.asU32());
                             discard = true;
                         } else {
-                            st.recv_body_bytes = (st.recv_body_bytes +| (if (comptime @typeInfo(@TypeOf(data_total)) == .@"enum") cp_cast_int(u64, @intFromEnum(data_total)) else cp_cast_int(u64, data_total)));
+                            st.recv_body_bytes = (st.recv_body_bytes +| (if (comptime @typeInfo(@TypeOf(data_total)) == .@"enum") cp_cast_int(u64, @intFromEnum(data_total)) else if (comptime @typeInfo(@TypeOf(data_total)) == .pointer and @typeInfo(@TypeOf(data_total)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(data_total)) else cp_cast_int(u64, data_total)));
                             if (st.bodyExceedsContentLength()) {
                                 _ = self.sendRstStream(sink, hdr.stream_id, .ProtocolError);
                                 st.state = .Closed;
@@ -1034,7 +1050,7 @@ pub fn beginStreamedData(self: *Connection, sink: anytype, hdr: FrameHeader, rem
                 _ = sink.sinkOnData(hdr.stream_id, body_avail[0..data_now]);
             }
             const consumed_payload = (off + body_avail.len);
-            const inflight = DataInFlight{ .stream_id = hdr.stream_id, .payload_remaining = @as(u32, @intCast(((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else cp_cast_int(usize, hdr.length)) - consumed_payload))), .data_remaining = @as(u32, @intCast((data_total - data_now))), .end_stream = wire.flags.has(hdr.flags, wire.flags.END_STREAM), .discard = discard };
+            const inflight = DataInFlight{ .stream_id = hdr.stream_id, .payload_remaining = @as(u32, @intCast(((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(usize, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(hdr.length)) else cp_cast_int(usize, hdr.length)) - consumed_payload))), .data_remaining = @as(u32, @intCast((data_total - data_now))), .end_stream = wire.flags.has(hdr.flags, wire.flags.END_STREAM), .discard = discard };
             _ = std.debug.assert((inflight.payload_remaining > 0));
             self.data_in_flight = inflight;
             return StreamedDataStart{ .consumed = (wire.FRAME_HEADER_SIZE + consumed_payload) };
@@ -1072,7 +1088,7 @@ pub fn handleData(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
                     _ = self.sendGoAway(sink, .FrameSizeError, "DATA padded but empty");
                     return true;
                 }
-                const pad = (if (comptime @typeInfo(@TypeOf(payload[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload[0])) else cp_cast_int(usize, payload[0]));
+                const pad = (if (comptime @typeInfo(@TypeOf(payload[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload[0])) else if (comptime @typeInfo(@TypeOf(payload[0])) == .pointer and @typeInfo(@TypeOf(payload[0])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(payload[0])) else cp_cast_int(usize, payload[0]));
                 off = 1;
                 if (((off + pad) > end)) {
                     _ = self.sendGoAway(sink, .ProtocolError, "DATA padding too large");
@@ -1100,12 +1116,12 @@ pub fn handleData(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
                 var s = Stream.init(send_init, recv_init);
                 _ = &s;
                 s.state = .Open;
-                if (self.streams.put(self.allocator, hdr.stream_id, s)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_12| { _ = &__ce_12;  }
             }
             if (self.isClosedStream(sink, hdr.stream_id)) {
                 return false;
             }
-            const recv_limit = (if (comptime @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) == .@"enum") cp_cast_int(i64, @intFromEnum(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) else cp_cast_int(i64, @max(self.acked_local_initial_window, self.local_settings.initial_window_size)));
+            const recv_limit = (if (comptime @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) == .@"enum") cp_cast_int(i64, @intFromEnum(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) else if (comptime @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) == .pointer and @typeInfo(@TypeOf(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(@max(self.acked_local_initial_window, self.local_settings.initial_window_size))) else cp_cast_int(i64, @max(self.acked_local_initial_window, self.local_settings.initial_window_size)));
             var decision: DataDecision = DataDecision{ .deliver = 0 };
             _ = &decision;
             if (self.streams.getPtr(hdr.stream_id)) |s| {
@@ -1117,7 +1133,7 @@ pub fn handleData(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
                     if (s.recv_window.isOverflowedWith(recv_limit)) {
                         decision = DataDecision{ .rst = .FlowControlError };
                     } else {
-                        s.recv_body_bytes = (s.recv_body_bytes +| (if (comptime @typeInfo(@TypeOf((end - off))) == .@"enum") cp_cast_int(u64, @intFromEnum((end - off))) else cp_cast_int(u64, (end - off))));
+                        s.recv_body_bytes = (s.recv_body_bytes +| (if (comptime @typeInfo(@TypeOf((end - off))) == .@"enum") cp_cast_int(u64, @intFromEnum((end - off))) else if (comptime @typeInfo(@TypeOf((end - off))) == .pointer and @typeInfo(@TypeOf((end - off))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((end - off))) else cp_cast_int(u64, (end - off))));
                         if (s.bodyExceedsContentLength()) {
                             decision = DataDecision{ .rst = .ProtocolError };
                         } else {
@@ -1205,7 +1221,7 @@ pub fn handleRstStream(self: *Connection, sink: anytype, hdr: FrameHeader, paylo
                 var s = Stream.init(send_init, recv_init);
                 _ = &s;
                 s.state = .Closed;
-                if (self.streams.put(self.allocator, hdr.stream_id, s)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 on_idle = false;
             }
             if ((on_idle and self.hasExisted(sink, hdr.stream_id))) {
@@ -1240,7 +1256,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
                     _ = self.sendGoAway(sink, .FrameSizeError, "PUSH_PROMISE padded but empty");
                     return true;
                 }
-                const pad = (if (comptime @typeInfo(@TypeOf(payload[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload[0])) else cp_cast_int(usize, payload[0]));
+                const pad = (if (comptime @typeInfo(@TypeOf(payload[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(payload[0])) else if (comptime @typeInfo(@TypeOf(payload[0])) == .pointer and @typeInfo(@TypeOf(payload[0])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(payload[0])) else cp_cast_int(usize, payload[0]));
                 off = 1;
                 if (((off + pad) > end)) {
                     _ = self.sendGoAway(sink, .ProtocolError, "PUSH_PROMISE padding too large");
@@ -1263,7 +1279,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
             var entry = Stream.init(send_init, recv_init);
             _ = &entry;
             entry.state = .ReservedRemote;
-            if (self.streams.put(self.allocator, promised, entry)) |_| {} else |__ce_15| { _ = &__ce_15; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            if (self.streams.put(promised, entry)) |_| {} else |__ce_15| { _ = &__ce_15; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
             if ((promised > self.last_stream_id)) {
                 self.last_stream_id = promised;
@@ -1288,7 +1304,7 @@ pub fn handleAltsvc(self: *Connection, sink: anytype, hdr: FrameHeader, payload:
             if ((payload.len < 2)) {
                 return false;
             }
-            const origin_len = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u16, payload[0..2], .big))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u16, payload[0..2], .big))) else cp_cast_int(usize, std.mem.readInt(u16, payload[0..2], .big)));
+            const origin_len = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u16, payload[0..2], .big))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u16, payload[0..2], .big))) else if (comptime @typeInfo(@TypeOf(std.mem.readInt(u16, payload[0..2], .big))) == .pointer and @typeInfo(@TypeOf(std.mem.readInt(u16, payload[0..2], .big))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.mem.readInt(u16, payload[0..2], .big))) else cp_cast_int(usize, std.mem.readInt(u16, payload[0..2], .big)));
             if (((2 + origin_len) > payload.len)) {
                 return false;
             }
@@ -1315,14 +1331,14 @@ pub fn beginHeaderBlock(self: *Connection) void {
             _ = &tmp;
             const n = self.hpack_coder.takePendingSizeUpdate((&tmp), 0);
             if ((n > 0)) {
-                if (self.enc_buf.appendSlice(self.allocator, tmp[0..n])) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                if (self.enc_buf.appendSlice(tmp[0..n])) |_| {} else |__ce_17| { _ = &__ce_17;  }
             }
     }
 
 pub fn encodeHeader(self: *Connection, name: []const u8, value: []const u8, never_index: bool) bool {
             const old = self.enc_buf.items.len;
             const need = (((old + name.len) + value.len) + 16);
-            if (self.enc_buf.resize(self.allocator, need)) |_| {} else |__ce_18| { _ = &__ce_18; return false; }
+            if (self.enc_buf.resize(need)) |_| {} else |__ce_18| { _ = &__ce_18; return false; }
             const n = (blk_catch_19: { break :blk_catch_19 ((self.hpack_coder.encode(name, value, never_index, self.enc_buf.items, old)) catch |__ce_19| { _ = &__ce_19; _ = self.enc_buf.shrinkRetainingCapacity(old);
             return false; }); });
             _ = self.enc_buf.shrinkRetainingCapacity((old + n));
@@ -1331,7 +1347,7 @@ pub fn encodeHeader(self: *Connection, name: []const u8, value: []const u8, neve
 
 pub fn sendHeaderBlock(self: *Connection, sink: anytype, stream_id: u32, end_stream: bool) void {
             const block = self.enc_buf.items;
-            const max = @max((if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.remote_settings.max_frame_size)) else cp_cast_int(usize, self.remote_settings.max_frame_size)), (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1)));
+            const max = @max((if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.remote_settings.max_frame_size)) else if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .pointer and @typeInfo(@TypeOf(self.remote_settings.max_frame_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.remote_settings.max_frame_size)) else cp_cast_int(usize, self.remote_settings.max_frame_size)), (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1)));
             const total = block.len;
             const first_len = @min(total, max);
             var f: u8 = 0;
@@ -1354,7 +1370,7 @@ pub fn sendHeaderBlock(self: *Connection, sink: anytype, stream_id: u32, end_str
             _ = self.enc_buf.clearRetainingCapacity();
             const send_init = self.remote_settings.initial_window_size;
             const recv_init = self.local_settings.initial_window_size;
-            const gop = (blk_catch_20: { break :blk_catch_20 ((self.streams.getOrPut(self.allocator, stream_id)) catch |__ce_20| { _ = &__ce_20; return; }); });
+            const gop = (blk_catch_20: { break :blk_catch_20 ((self.streams.getOrPut(stream_id)) catch |__ce_20| { _ = &__ce_20; return; }); });
             if ((!gop.found_existing)) {
                 gop.value_ptr.* = Stream.init(send_init, recv_init);
                 gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
@@ -1382,9 +1398,9 @@ pub fn sendData(self: *Connection, sink: anytype, stream_id: u32, data: []const 
             } else {
                 return 0;
             }
-            const max_frame = (if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .@"enum") cp_cast_int(i64, @intFromEnum(self.remote_settings.max_frame_size)) else cp_cast_int(i64, self.remote_settings.max_frame_size));
+            const max_frame = (if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .@"enum") cp_cast_int(i64, @intFromEnum(self.remote_settings.max_frame_size)) else if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .pointer and @typeInfo(@TypeOf(self.remote_settings.max_frame_size)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(self.remote_settings.max_frame_size)) else cp_cast_int(i64, self.remote_settings.max_frame_size));
             const allowed_raw = @min(@min(conn_avail, stream_avail), max_frame);
-            const allowed = @as(usize, @intCast(@max(allowed_raw, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i64, @intFromEnum(0)) else cp_cast_int(i64, 0)))));
+            const allowed = @as(usize, @intCast(@max(allowed_raw, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(0)) else cp_cast_int(i64, 0)))));
             const to_send = @min(allowed, data.len);
             const send_all = (to_send == data.len);
             if (((to_send == 0) and (!((data.len == 0) and end_stream)))) {
@@ -1424,17 +1440,17 @@ pub fn sendReset(self: *Connection, sink: anytype, stream_id: u32, code: ErrorCo
 
 pub fn sendPushPromise(self: *Connection, sink: anytype, parent_id: u32, promised_id: u32) void {
             const block = self.enc_buf.items;
-            const max = @max((if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.remote_settings.max_frame_size)) else cp_cast_int(usize, self.remote_settings.max_frame_size)), (if (comptime @typeInfo(@TypeOf(5)) == .@"enum") cp_cast_int(usize, @intFromEnum(5)) else cp_cast_int(usize, 5)));
+            const max = @max((if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.remote_settings.max_frame_size)) else if (comptime @typeInfo(@TypeOf(self.remote_settings.max_frame_size)) == .pointer and @typeInfo(@TypeOf(self.remote_settings.max_frame_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.remote_settings.max_frame_size)) else cp_cast_int(usize, self.remote_settings.max_frame_size)), (if (comptime @typeInfo(@TypeOf(5)) == .@"enum") cp_cast_int(usize, @intFromEnum(5)) else if (comptime @typeInfo(@TypeOf(5)) == .pointer and @typeInfo(@TypeOf(5)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(5)) else cp_cast_int(usize, 5)));
             const first_cap = (max - 4);
             const first_len = @min(block.len, first_cap);
-            var first = ByteList{  };
+            var first = ByteList.init(self.allocator);
             _ = &first;
             defer {
-            _ = first.deinit(self.allocator);
+            _ = first.deinit();
             }
             var first_ok = true;
             _ = &first_ok;
-            if (first.ensureTotalCapacity(self.allocator, (4 + first_len))) |_| {} else |__ce_23| { _ = &__ce_23; first_ok = false; }
+            if (first.ensureTotalCapacity((4 + first_len))) |_| {} else |__ce_23| { _ = &__ce_23; first_ok = false; }
             if (first_ok) {
                 var pid_buf: [4]u8 = undefined;
                 _ = &pid_buf;
@@ -1455,7 +1471,7 @@ pub fn sendPushPromise(self: *Connection, sink: anytype, parent_id: u32, promise
             _ = self.enc_buf.clearRetainingCapacity();
             const send_init = self.remote_settings.initial_window_size;
             const recv_init = self.local_settings.initial_window_size;
-            const gop = (blk_catch_24: { break :blk_catch_24 ((self.streams.getOrPut(self.allocator, promised_id)) catch |__ce_24| { _ = &__ce_24; return; }); });
+            const gop = (blk_catch_24: { break :blk_catch_24 ((self.streams.getOrPut(promised_id)) catch |__ce_24| { _ = &__ce_24; return; }); });
             if ((!gop.found_existing)) {
                 gop.value_ptr.* = Stream.init(send_init, recv_init);
                 gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
@@ -1468,7 +1484,7 @@ pub fn sendPushPromise(self: *Connection, sink: anytype, parent_id: u32, promise
 };
 
 const Allocator = std.mem.Allocator;
-const ByteList = std.ArrayListUnmanaged(u8);
+const ByteList = std.array_list.Managed(u8);
 const SendWindow = flow_control.SendWindow;
 const RecvWindow = flow_control.RecvWindow;
 const Settings = settings.Settings;

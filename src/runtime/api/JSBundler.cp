@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/JSBundler.rs | Eco: bun-only
 const debug = bun.Output.scoped(.Transpiler, .visible);
 const OwnedString = bun.MutableString;
 
@@ -66,22 +67,20 @@ struct FDGuard {
 }
 
 struct LoaderNamesGuard {
-    list: std.ArrayListUnmanaged(string) = .{},
-    allocator: std.mem.Allocator,
+    list: std.array_list.Managed(string),
     armed: bool = true,
     ~init() {
         if (_.armed) {
-            for (name of _.list.items) bun.default_allocator.free(name);
-            _.list.deinit(_.allocator);
+            for (name of _.list.items) unsafe { bun.default_allocator.free(name); }
+            _.list.deinit();
         }
     }
 }
 
 struct LoaderValuesGuard {
-    list: std.ArrayListUnmanaged(api.Loader) = .{},
-    allocator: std.mem.Allocator,
+    list: std.array_list.Managed(api.Loader),
     armed: bool = true,
-    ~init() { if (_.armed) _.list.deinit(_.allocator); }
+    ~init() { if (_.armed) _.list.deinit(); }
 }
 
 struct TopExceptionScopeGuard {
@@ -111,7 +110,7 @@ struct IndentGuard {
             let iter = _.map.iterator();
             while (entry := iter.next()) {
                 entry.value_ptr.deinitAndUnprotect();
-                bun.default_allocator.free(entry.key_ptr.*);
+                unsafe { bun.default_allocator.free(entry.key_ptr.*); }
             }
             _.map.deinit(bun.default_allocator);
         }
@@ -822,17 +821,17 @@ struct IndentGuard {
 
                 if (slice := jsx_value.getOptional(globalThis, "factory", ZigString.Slice)?) {
                     const slice_guard = ZigSliceGuard{ slice: slice };
-                    cfg_guard.cfg.jsx.factory = allocator.dupe(u8, slice_guard.slice.slice())?;
+                    cfg_guard.cfg.jsx.factory = unsafe { allocator.dupe(u8, slice_guard.slice.slice()) }?;
                 }
 
                 if (slice := jsx_value.getOptional(globalThis, "fragment", ZigString.Slice)?) {
                     const slice_guard = ZigSliceGuard{ slice: slice };
-                    cfg_guard.cfg.jsx.fragment = allocator.dupe(u8, slice_guard.slice.slice())?;
+                    cfg_guard.cfg.jsx.fragment = unsafe { allocator.dupe(u8, slice_guard.slice.slice()) }?;
                 }
 
                 if (slice := jsx_value.getOptional(globalThis, "importSource", ZigString.Slice)?) {
                     const slice_guard = ZigSliceGuard{ slice: slice };
-                    cfg_guard.cfg.jsx.import_source = allocator.dupe(u8, slice_guard.slice.slice())?;
+                    cfg_guard.cfg.jsx.import_source = unsafe { allocator.dupe(u8, slice_guard.slice.slice()) }?;
                 }
 
                 if (dev := jsx_value.getBooleanLoose(globalThis, "development")?) {
@@ -1115,11 +1114,11 @@ struct IndentGuard {
                 // writing at `loader_iter.i` would leave earlier slots uninitialized and
                 // later freed as garbage. Use ArrayLists so the stored slice is always
                 // exactly what was appended.
-                let loader_names_guard = LoaderNamesGuard{ allocator: allocator };
-                let loader_values_guard = LoaderValuesGuard{ allocator: allocator };
+                let loader_names_guard = LoaderNamesGuard{ list: std.array_list.Managed(string).init(allocator) };
+                let loader_values_guard = LoaderValuesGuard{ list: std.array_list.Managed(api.Loader).init(allocator) };
 
-                loader_names_guard.list.ensureTotalCapacityPrecise(allocator, loader_iter_guard.iter.len)?;
-                loader_values_guard.list.ensureTotalCapacityPrecise(allocator, loader_iter_guard.iter.len)?;
+                loader_names_guard.list.ensureTotalCapacityPrecise(loader_iter_guard.iter.len)?;
+                loader_values_guard.list.ensureTotalCapacityPrecise(loader_iter_guard.iter.len)?;
 
                 while (prop := loader_iter_guard.iter.next()?) {
                     if (!prop.hasPrefixComptime(".") || prop.length() < 2) {
@@ -1303,22 +1302,24 @@ struct IndentGuard {
             _.serve.deinit(allocator);
             if (loaders := _.loaders) {
                 for (ext of loaders.extensions) {
-                    bun.default_allocator.free(ext);
+                    unsafe { bun.default_allocator.free(ext); }
                 }
-                bun.default_allocator.free(loaders.loaders);
-                bun.default_allocator.free(loaders.extensions);
+                unsafe {
+                    bun.default_allocator.free(loaders.loaders);
+                    bun.default_allocator.free(loaders.extensions);
+                }
             }
             // Free JSX allocated strings
             if (_.jsx.factory.len > 0) {
-                allocator.free(_.jsx.factory);
+                unsafe { allocator.free(_.jsx.factory); }
                 _.jsx.factory = "";
             }
             if (_.jsx.fragment.len > 0) {
-                allocator.free(_.jsx.fragment);
+                unsafe { allocator.free(_.jsx.fragment); }
                 _.jsx.fragment = "";
             }
             if (_.jsx.import_source.len > 0) {
-                allocator.free(_.jsx.import_source);
+                unsafe { allocator.free(_.jsx.import_source); }
                 _.jsx.import_source = "";
             }
             _.names.deinit();
@@ -1360,8 +1361,8 @@ pub struct BundlerResolveSuccess {
     external: bool = false,
 
     fn deinit(*_) {
-        bun.default_allocator.free(_.path);
-        bun.default_allocator.free(_.namespace);
+        unsafe { bun.default_allocator.free(_.path); }
+        unsafe { bun.default_allocator.free(_.namespace); }
     }
 }
 
@@ -1422,7 +1423,7 @@ pub union(enum) BundlerResolveValue {
 
         fn deinit(*_) {
             _.value.deinit();
-            bun.default_allocator.destroy(_);
+            unsafe { bun.default_allocator.destroy(_); }
         }
 
         const AnyTask = jsc.AnyTask.New(@This(), runOnJSThread);
@@ -1500,7 +1501,7 @@ pub union(enum) BundlerLoadValue {
     fn deinit(*_) {
         switch (_.*) {
             .success => |success| {
-                bun.default_allocator.free(success.source_code);
+                unsafe { bun.default_allocator.free(success.source_code); }
             },
             .@"err" => |*e| {
                 e.deinit(bun.default_allocator);
@@ -1902,10 +1903,12 @@ extern fn JSBundlerPlugin__runSetupFunction(
                 * = plugin.globalObject().clearExceptionExceptTermination();
                 return {
                     data: {
-                        text: bun.handleOom(bun.default_allocator.dupe(
-                            u8,
-                            "A bundler plugin threw a value that could not be converted to a string",
-                        )),
+                        text: bun.handleOom(unsafe {
+                            bun.default_allocator.dupe(
+                                u8,
+                                "A bundler plugin threw a value that could not be converted to a string",
+                            )
+                        }),
                         location: { file: file, line: -1, column: -1 },
                     },
                 };
@@ -2014,7 +2017,7 @@ pub struct BuildArtifact {
         _.blob.deinit();
         _.sourcemap.deinit();
 
-        bun.default_allocator.free(_.path);
+        unsafe { bun.default_allocator.free(_.path); }
     }
 
     fn getText(
@@ -2112,7 +2115,7 @@ pub struct BuildArtifact {
     fn finalize(*_) {
         _.deinit();
 
-        bun.default_allocator.destroy(_);
+        unsafe { bun.default_allocator.destroy(_); }
     }
 
     fn writeFormat(*_, comptime Formatter: type, formatter: *Formatter, writer: auto, comptime enable_ansi_colors: bool)! {

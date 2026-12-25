@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/Terminal.rs | Eco: bun-only
 import bun from "bun";
 
 const Environment = bun.Environment;
@@ -1293,7 +1294,7 @@ struct PosixIoctl {
         const callback = callback_opt.?;
 
         const globalThis = client.globalThis;
-        const duped = bun.default_allocator.dupe(u8, chunk) catch e => {
+        const duped = unsafe { bun.default_allocator.dupe(u8, chunk) } catch e => {
             log("Terminal data allocation OOM: chunk_size={d}, error={any}", .{ chunk.len, e });
             return true;
         };

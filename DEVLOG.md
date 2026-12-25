@@ -2697,3 +2697,5 @@
 - 完成 8,155L `node_fs.cp`（PR #49185 `mkdtemp` 修复 + `DeleteTreeStack` 纯栈 RAII 清零 48 处违例）+ `Archive`/`BunObject`/`DiffObject`/`JSON5`/`JSONC`/`JSTranspiler` 等 10 项，整批 `0.905x`，Phase 2 达 **92.4% (631/683)**；第 3 路已正式启动 **Phase 3 AOT 1:1 迁移**！
 ## [2026-12-26] Phase 2 Batch 140（10 个 `src/runtime/api/` 修改文件 `M`，累计 **1,402 文件**！）纪要
 - 完成 `Markdown`/`TOML`/`XML`（`Space.init`）/`YAML`（`+0` 修复）/`crash_handler_jsc`/`filesystem_router`/`glob` 等 10 项，整批 `0.959x`，总累计突破 **1,402/1,402**（Phase 2 **641/683 = 93.9%**）！
+## [2026-12-26] Phase 2 Batch 141（10 个 `src/runtime/api/` 核心大模块，累计 **1,412 文件**！）纪要
+- 完成 `JSBundler`/`cron`/`html_rewriter`/`h2_frame_parser`（5,831L，9 处容器全面 Managed 化）/`h2/{connection,stream}`/`Terminal`/`js_bun_spawn_bindings` 等 10 项，整批 `1.065x`，Phase 2 突破 **95.3% (651/683)**，2 路已全力开跑 **Phase 3 AOT Layer A0（33/33）**！

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/h2/stream.rs | Eco: standalone
 //! HTTP/2 stream state machine (RFC 9113 §5.1). Pure.
 
 pub enum State: u8 {
@@ -84,4 +85,54 @@ pub fn canReceiveData(state: State): bool {
 
 pub fn canSendData(state: State): bool {
     return state == .Open || state == .HalfClosedRemote;
+}
+
+/// Request methods that affect response body framing (bun-v1.5.0).
+pub enum RequestMethod: u8 {
+    Other = 0,
+    Head = 1,
+    Connect = 2,
+
+    static fn fromMethod(value: []const u8): RequestMethod {
+        if (value.len == 4 && value[0] == 'H' && value[1] == 'E' && value[2] == 'A' && value[3] == 'D') {
+            return .Head;
+        }
+        if (value.len == 7 && value[0] == 'C' && value[1] == 'O' && value[2] == 'N' && value[3] == 'N' && value[4] == 'E' && value[5] == 'C' && value[6] == 'T') {
+            return .Connect;
+        }
+        return .Other;
+    }
+}
+
+pub enum ResetBy: u8 {
+    Peer = 0,
+    Us = 1,
+}
+
+pub enum PaddingStrategy: u8 {
+    None = 0,
+    Aligned = 1,
+    Max = 2,
+
+    fn paddingFor(frame_len: usize, max_len: usize): u8 {
+        return switch (_) {
+            .None => 0,
+            .Aligned => blk: {
+                const past = (frame_len + 9) % 8;
+                if (past == 0) break :blk 0;
+                const padded = @min(frame_len + (8 - past), max_len);
+                const diff = if (padded > frame_len) padded - frame_len else 0;
+                break :blk @as(u8, @intCast(@min(diff, 255)));
+            },
+            .Max => blk: {
+                const diff = if (max_len > frame_len) max_len - frame_len else 0;
+                break :blk @as(u8, @intCast(@min(diff, 255)));
+            },
+        };
+    }
+}
+
+pub enum OpenedBy: u8 {
+    Peer = 0,
+    Us = 1,
 }

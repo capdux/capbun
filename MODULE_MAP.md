@@ -2720,3 +2720,13 @@
 | `src/runtime/api/filesystem_router.cp` | `src/runtime/api/filesystem_router.rs` | 1.5.0-B140 | 修改 | 1.790x | bun-only (Bun.FileSystemRouter) |
 | `src/runtime/api/glob.cp` | `src/runtime/api/glob.rs` | 1.5.0-B140 | 修改 | 1.092x | bun-only (Bun.Glob) |
 | `src/runtime/api/standalone_graph_jsc.cp` | `src/runtime/api/standalone_graph_jsc.rs` | 1.5.0-B140 | 修改 | 0.667x | bun-only (单文件模块图桥接) |
+| `src/runtime/api/JSBundler.cp` | `src/runtime/api/JSBundler.rs` | 1.5.0-B141 | 修改 | 0.734x | bun-only (Bun.build 绑定) |
+| `src/runtime/api/cron.cp` | `src/runtime/api/cron.rs` | 1.5.0-B141 | 修改 | 6.026x | bun-only (Bun.cron 调度器) |
+| `src/runtime/api/html_rewriter.cp` | `src/runtime/api/html_rewriter.rs` | 1.5.0-B141 | 修改 | 1.097x | bun-only (HTMLRewriter) |
+| `src/runtime/api/bun/SSLContextCache.cp` | `src/runtime/api/bun/SSLContextCache.rs` | 1.5.0-B141 | 修改 | 0.780x | bun-only (SSL 上下文缓存) |
+| `src/runtime/api/bun/SecureContext.cp` | `src/runtime/api/bun/SecureContext.rs` | 1.5.0-B141 | 修改 | 0.350x | bun-only (TLS SecureContext) |
+| `src/runtime/api/bun/Terminal.cp` | `src/runtime/api/bun/Terminal.rs` | 1.5.0-B141 | 修改 | 0.891x | bun-only (Bun.Terminal PTY) |
+| `src/runtime/api/bun/h2/connection.cp` | `src/runtime/api/bun/h2/connection.rs` | 1.5.0-B141 | 修改 | 0.942x | bun-only (HTTP/2 连接管理) |
+| `src/runtime/api/bun/h2/stream.cp` | `src/runtime/api/bun/h2/stream.rs` | 1.5.0-B141 | 修改 | 0.315x | standalone (HTTP/2 流类型) |
+| `src/runtime/api/bun/h2_frame_parser.cp` | `src/runtime/api/bun/h2_frame_parser.rs` | 1.5.0-B141 | 修改 | 1.298x | standalone (HTTP/2 帧解析器) |
+| `src/runtime/api/bun/js_bun_spawn_bindings.cp` | `src/runtime/api/bun/js_bun_spawn_bindings.rs` | 1.5.0-B141 | 修改 | 0.746x | bun-only (Bun.spawn 绑定) |

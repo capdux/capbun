@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/cron.rs | Eco: bun-only
 /// Bun.cron - in-process and OS-level cron scheduling.
 ///
 /// Bun.cron(schedule, handler)       - run a callback on a schedule (returns CronJob)
@@ -40,13 +41,13 @@ struct ManagedI32Guard {
 struct OwnedSliceGuard {
     slice: []const u8,
     allocator: std.mem.Allocator = bun.default_allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 struct OwnedZSliceGuard {
     slice: [:0]const u8,
     allocator: std.mem.Allocator = bun.default_allocator,
-    ~init() { _.allocator.free(_.slice); }
+    ~init() { unsafe { _.allocator.free(_.slice); } }
 }
 
 struct SysFileGuard {
@@ -151,7 +152,7 @@ struct FieldValuesGuard {
     values: [5]([]const i32)? = [ null, null, null, null, null ],
     ~init() {
         for (fv of _.values) {
-            if (v := fv) bun.default_allocator.free(v);
+            if (v := fv) unsafe { bun.default_allocator.free(v); }
         }
     }
 }
@@ -325,7 +326,7 @@ struct CronRegisterJob {
         _.state = if (_.err_msg != null) .failed else .done;
         if (p := _.tmp_path) {
             * = bun.sys.unlink(p);
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
             _.tmp_path = null;
         }
         const vm = jsc.VirtualMachine.get();
@@ -344,7 +345,7 @@ struct CronRegisterJob {
         _.poll.unref(vm);
         _.promise.deinit();
         if (p := _.tmp_path) {
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
             _.tmp_path = null;
         }
         _.deinit();
@@ -359,13 +360,13 @@ struct CronRegisterJob {
         }
         if (p := _.tmp_path) {
             * = bun.sys.unlink(p);
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
         }
-        if (msg := _.err_msg) bun.default_allocator.free(msg);
-        bun.default_allocator.free(_.abs_path);
-        bun.default_allocator.free(_.schedule);
-        bun.default_allocator.free(_.title);
-        bun.default_allocator.destroy(_);
+        if (msg := _.err_msg) unsafe { bun.default_allocator.free(msg); }
+        unsafe { bun.default_allocator.free(_.abs_path); }
+        unsafe { bun.default_allocator.free(_.schedule); }
+        unsafe { bun.default_allocator.free(_.title); }
+        unsafe { bun.default_allocator.destroy(_); }
     }
 
     fn spawnCmd(*_, argv: auto, stdin_opt: bun.spawn.SpawnOptions.Stdio, stdout_opt: bun.spawn.SpawnOptions.Stdio) {
@@ -674,40 +675,40 @@ struct CronRegisterJob {
         // Validate path has no single quotes, percent signs, line breaks, or unsafe backslashes
         for (c of abs_path) {
             if (c == '\'') {
-                bun.default_allocator.free(abs_path);
+                unsafe { bun.default_allocator.free(abs_path); }
                 return globalObject.throwInvalidArguments("Path must not contain single quotes", .{});
             }
             if (c == '%') {
-                bun.default_allocator.free(abs_path);
+                unsafe { bun.default_allocator.free(abs_path); }
                 return globalObject.throwInvalidArguments("Path must not contain percent signs (cron interprets % as newline)", .{});
             }
             if (c == '\n' || c == '\r') {
-                bun.default_allocator.free(abs_path);
+                unsafe { bun.default_allocator.free(abs_path); }
                 return globalObject.throwInvalidArguments("Path must not contain line breaks", .{});
             }
         }
         if (comptime !bun.Environment.isWindows) {
             if (bun.strings.indexOf(abs_path, "\\\\") != null || bun.strings.endsWithChar(abs_path, '\\')) {
-                bun.default_allocator.free(abs_path);
+                unsafe { bun.default_allocator.free(abs_path); }
                 return globalObject.throwInvalidArguments("Path must not end with a backslash or contain two in a row", .{});
             }
         }
 
         const bun_exe = bun.selfExePath() catch {
-            bun.default_allocator.free(abs_path);
+            unsafe { bun.default_allocator.free(abs_path); }
             return globalObject.throw("Failed to get bun executable path", .{});
         };
         if (bun.strings.indexOfAny(bun_exe, "'%\n\r") != null) {
-            bun.default_allocator.free(abs_path);
+            unsafe { bun.default_allocator.free(abs_path); }
             return globalObject.throwInvalidArguments("Bun executable path '{s}' contains characters (', % or a line break) that cannot be safely embedded in a crontab entry", .{ bun_exe});
         }
-        const job = bun.handleOom(bun.default_allocator.create(CronRegisterJob));
+        const job = bun.handleOom(unsafe { bun.default_allocator.create(CronRegisterJob) });
         job.* = {
             global: globalObject,
             bun_exe: bun_exe,
             abs_path: abs_path,
-            schedule: bun.handleOom(bun.default_allocator.dupeZ(u8, normalized_schedule)),
-            title: bun.handleOom(bun.default_allocator.dupeZ(u8, title_slice.slice())),
+            schedule: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, normalized_schedule) }),
+            title: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, title_slice.slice()) }),
             parsed_cron: parsed,
             promise: jsc.JSPromise.Strong.init(globalObject),
         };
@@ -874,7 +875,7 @@ struct CronRemoveJob {
                         return;
                     };
                     * = bun.sys.unlink(plist_path);
-                    bun.default_allocator.free(plist_path);
+                    unsafe { bun.default_allocator.free(plist_path); }
                     _.finish();
                 },
                 else => {
@@ -898,7 +899,7 @@ struct CronRemoveJob {
         _.state = if (_.err_msg != null) .failed else .done;
         if (p := _.tmp_path) {
             * = bun.sys.unlink(p);
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
             _.tmp_path = null;
         }
         const vm = jsc.VirtualMachine.get();
@@ -917,7 +918,7 @@ struct CronRemoveJob {
         _.poll.unref(vm);
         _.promise.deinit();
         if (p := _.tmp_path) {
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
             _.tmp_path = null;
         }
         _.deinit();
@@ -932,11 +933,11 @@ struct CronRemoveJob {
         }
         if (p := _.tmp_path) {
             * = bun.sys.unlink(p);
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
         }
-        if (msg := _.err_msg) bun.default_allocator.free(msg);
-        bun.default_allocator.free(_.title);
-        bun.default_allocator.destroy(_);
+        if (msg := _.err_msg) unsafe { bun.default_allocator.free(msg); }
+        unsafe { bun.default_allocator.free(_.title); }
+        unsafe { bun.default_allocator.destroy(_); }
     }
 
     fn spawnCmd(*_, argv: auto, stdin_opt: bun.spawn.SpawnOptions.Stdio, stdout_opt: bun.spawn.SpawnOptions.Stdio) {
@@ -1026,10 +1027,10 @@ struct CronRemoveJob {
         if (!validateTitle(title_slice.slice()))
             return globalObject.throwInvalidArguments("Cron title must contain only alphanumeric characters, hyphens, and underscores", .{});
 
-        const job = bun.handleOom(bun.default_allocator.create(CronRemoveJob));
+        const job = bun.handleOom(unsafe { bun.default_allocator.create(CronRemoveJob) });
         job.* = {
             global: globalObject,
-            title: bun.handleOom(bun.default_allocator.dupeZ(u8, title_slice.slice())),
+            title: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, title_slice.slice()) }),
             promise: jsc.JSPromise.Strong.init(globalObject),
         };
 
@@ -1616,7 +1617,7 @@ fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, pat
     if (comptime !bun.Environment.isWindows) {
         if (std.mem.indexOfScalar(u8, path, '\\') != null) {
             if (path.len > 0 && path[0] == '/') {
-                return bun.default_allocator.dupeZ(u8, path);
+                return unsafe { bun.default_allocator.dupeZ(u8, path) };
             }
             const joined = std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/{s}", .{ source_dir, path }, 0) catch return error.OutOfMemory;
             return joined;
@@ -1626,7 +1627,7 @@ fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, pat
     const entry_path_opt = resolved.path();
     if (entry_path_opt == null) return error.ModuleNotFound;
     const entry_path = entry_path_opt.?;
-    return bun.default_allocator.dupeZ(u8, entry_path.text);
+    return unsafe { bun.default_allocator.dupeZ(u8, entry_path.text) };
 }
 
 /// XML-escape a string for safe embedding in plist XML.
@@ -1638,7 +1639,7 @@ fn xmlEscape(input: []const u8): ([]const u8)! {
             break;
         }
     }
-    if (!needs_escape) return bun.default_allocator.dupe(u8, input);
+    if (!needs_escape) return unsafe { bun.default_allocator.dupe(u8, input) };
 
     let result_guard = ManagedU8Guard{ list: std.array_list.Managed(u8).init(bun.default_allocator) };
     for (c of input) {
@@ -2075,7 +2076,7 @@ fn makeTempPath(comptime prefix: []const u8): ([:0]const u8)! {
     const name = bun.fs.FileSystem.tmpname(prefix ++ "tmp", &name_buf, bun.fastRandom()) catch return error.OutOfMemory;
     const dir = bun.fs.FileSystem.RealFS.platformTempDir();
     const parts: [2][]const u8 = [ dir, name ];
-    return bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, &parts, .auto));
+    return unsafe { bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, &parts, .auto)) };
 }
 
 

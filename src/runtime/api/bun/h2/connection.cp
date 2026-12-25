@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/api/bun/h2/connection.rs | Eco: bun-only
 //! HTTP/2 connection engine core (RFC 9113).
 //! Generic over a `sink: auto` (no JSC) so the protocol logic is pure and the JSC binding
 //! implements the sink callbacks.
@@ -10,7 +11,7 @@ import stream from "./stream.zig";
 import wire from "./wire.zig";
 
 const Allocator = std.mem.Allocator;
-const ByteList = std.ArrayListUnmanaged(u8);
+const ByteList = std.array_list.Managed(u8);
 const SendWindow = flow_control.SendWindow;
 const RecvWindow = flow_control.RecvWindow;
 const Settings = settings.Settings;
@@ -184,7 +185,7 @@ pub struct Connection {
     max_invalid_frames: u32 = 1000,
     strict_field_whitespace: bool = true,
     acked_local_initial_window: u32 = 65_535,
-    pending_local_window_acks: std.ArrayListUnmanaged(u32) = .{},
+    pending_local_window_acks: std.array_list.Managed(u32),
     invalid_frame_count: u32 = 0,
     max_settings: u32 = 32,
 
@@ -192,10 +193,10 @@ pub struct Connection {
     recv_window: RecvWindow,
 
     hpack_coder: hpack.Coder,
-    streams: std.AutoHashMapUnmanaged(u32, Stream) = .{},
+    streams: std.AutoHashMap(u32, Stream),
 
     continuation_stream: u32 = 0,
-    header_block: std.ArrayListUnmanaged(u8) = .{},
+    header_block: std.array_list.Managed(u8),
     data_in_flight: DataInFlight? = null,
     header_end_stream: bool = false,
     header_flags: u8 = 0,
@@ -203,9 +204,9 @@ pub struct Connection {
     header_push_parent: u32 = 0,
     header_disposition: BlockDisposition = .Deliver,
 
-    enc_buf: std.ArrayListUnmanaged(u8) = .{},
-    replenish_buf: std.ArrayListUnmanaged(ReplenishItem) = .{},
-    evict_buf: std.ArrayListUnmanaged(u32) = .{},
+    enc_buf: std.array_list.Managed(u8),
+    replenish_buf: std.array_list.Managed(ReplenishItem),
+    evict_buf: std.array_list.Managed(u32),
 
     preface_received: usize = 0,
     last_stream_id: u32 = 0,
@@ -226,20 +227,26 @@ pub struct Connection {
             is_server: is_server,
             local_settings: local,
             remote_settings: Settings.initDefault(),
+            pending_local_window_acks: std.array_list.Managed(u32).init(allocator),
             send_window: SendWindow.initDefault(),
             recv_window: RecvWindow.initDefault(),
             hpack_coder: hpack.Coder.init(local.header_table_size),
+            streams: std.AutoHashMap(u32, Stream).init(allocator),
+            header_block: std.array_list.Managed(u8).init(allocator),
+            enc_buf: std.array_list.Managed(u8).init(allocator),
+            replenish_buf: std.array_list.Managed(ReplenishItem).init(allocator),
+            evict_buf: std.array_list.Managed(u32).init(allocator),
         };
     }
 
     fn deinit(*_) {
         _.hpack_coder.deinit();
-        _.streams.deinit(_.allocator);
-        _.header_block.deinit(_.allocator);
-        _.enc_buf.deinit(_.allocator);
-        _.replenish_buf.deinit(_.allocator);
-        _.evict_buf.deinit(_.allocator);
-        _.pending_local_window_acks.deinit(_.allocator);
+        _.streams.deinit();
+        _.header_block.deinit();
+        _.enc_buf.deinit();
+        _.replenish_buf.deinit();
+        _.evict_buf.deinit();
+        _.pending_local_window_acks.deinit();
     }
 
     // ---- Outbound -------------------------------------------------------
@@ -265,7 +272,7 @@ pub struct Connection {
     fn sendSettings(*_, sink: auto) {
         let buf: [42]u8 = undefined; // Settings.STANDARD_COUNT * 6
         const n = _.local_settings.packStandard(&buf);
-        _.pending_local_window_acks.append(_.allocator, _.local_settings.initial_window_size) catch {};
+        _.pending_local_window_acks.append(_.local_settings.initial_window_size) catch {};
         * = _.writeFrame(sink, .Settings, 0, 0, buf[0..n]);
     }
 
@@ -284,10 +291,10 @@ pub struct Connection {
 
     fn localConnectionError(*_, sink: auto, code: ErrorCode, lib_code: i32, debug: []const u8) {
         _.going_away = true;
-        let payload = ByteList{};
-        defer payload.deinit(_.allocator);
+        let payload = ByteList.init(_.allocator);
+        defer payload.deinit();
         let cap_ok = true;
-        payload.ensureTotalCapacity(_.allocator, 8 + debug.len) catch {
+        payload.ensureTotalCapacity(8 + debug.len) catch {
             cap_ok = false;
         };
         if (cap_ok) {
@@ -410,7 +417,7 @@ pub struct Connection {
             if (entry.value_ptr.state != .Closed && entry.value_ptr.recv_window.needsUpdate() && sink.sinkIsStreamReading(entry.key_ptr.*)) {
                 const inc = entry.value_ptr.recv_window.takeUpdate();
                 if (inc > 0) {
-                    _.replenish_buf.append(_.allocator, ReplenishItem{ id: entry.key_ptr.*, inc: inc }) catch {};
+                    _.replenish_buf.append(ReplenishItem{ id: entry.key_ptr.*, inc: inc }) catch {};
                 }
             }
         }
@@ -422,7 +429,7 @@ pub struct Connection {
         let it2 = _.streams.iterator();
         while (entry := it2.next()) {
             if (entry.value_ptr.state == .Closed) {
-                _.evict_buf.append(_.allocator, entry.key_ptr.*) catch {};
+                _.evict_buf.append(entry.key_ptr.*) catch {};
             }
         }
         for (id of _.evict_buf.items) {
@@ -690,7 +697,7 @@ pub struct Connection {
                 _.last_stream_id = hdr.stream_id;
             }
             _.header_block.clearRetainingCapacity();
-            _.header_block.appendSlice(_.allocator, payload[off..end]) catch {
+            _.header_block.appendSlice(payload[off..end]) catch {
                 _.sendGoAway(sink, .InternalError, "out of memory");
                 return true;
             };
@@ -706,7 +713,7 @@ pub struct Connection {
             return _.finishHeaderBlock(sink);
         }
 
-        const gop = _.streams.getOrPut(_.allocator, hdr.stream_id) catch {
+        const gop = _.streams.getOrPut(hdr.stream_id) catch {
             _.sendGoAway(sink, .InternalError, "out of memory");
             return true;
         };
@@ -762,7 +769,7 @@ pub struct Connection {
             _.sendGoAway(sink, .EnhanceYourCalm, "header block too large");
             return true;
         }
-        _.header_block.appendSlice(_.allocator, payload) catch {
+        _.header_block.appendSlice(payload) catch {
             _.sendGoAway(sink, .InternalError, "out of memory");
             return true;
         };
@@ -1025,7 +1032,7 @@ pub struct Connection {
             const recv_init = _.local_settings.initial_window_size;
             let s = Stream.init(send_init, recv_init);
             s.state = .Open;
-            _.streams.put(_.allocator, hdr.stream_id, s) catch {};
+            _.streams.put(hdr.stream_id, s) catch {};
         }
 
         let discard = false;
@@ -1138,7 +1145,7 @@ pub struct Connection {
             const recv_init = _.local_settings.initial_window_size;
             let s = Stream.init(send_init, recv_init);
             s.state = .Open;
-            _.streams.put(_.allocator, hdr.stream_id, s) catch {};
+            _.streams.put(hdr.stream_id, s) catch {};
         }
 
         if (_.isClosedStream(sink, hdr.stream_id)) return false;
@@ -1226,7 +1233,7 @@ pub struct Connection {
             const recv_init = _.local_settings.initial_window_size;
             let s = Stream.init(send_init, recv_init);
             s.state = .Closed;
-            _.streams.put(_.allocator, hdr.stream_id, s) catch {};
+            _.streams.put(hdr.stream_id, s) catch {};
             on_idle = false;
         }
         if (on_idle && _.hasExisted(sink, hdr.stream_id)) {
@@ -1282,7 +1289,7 @@ pub struct Connection {
         const recv_init = _.local_settings.initial_window_size;
         let entry = Stream.init(send_init, recv_init);
         entry.state = .ReservedRemote;
-        _.streams.put(_.allocator, promised, entry) catch {
+        _.streams.put(promised, entry) catch {
             _.sendGoAway(sink, .InternalError, "out of memory");
             return true;
         };
@@ -1334,14 +1341,14 @@ pub struct Connection {
         let tmp: [6]u8 = undefined; // hpack.MAX_SIZE_UPDATE_BYTES
         const n = _.hpack_coder.takePendingSizeUpdate(&tmp, 0);
         if (n > 0) {
-            _.enc_buf.appendSlice(_.allocator, tmp[0..n]) catch {};
+            _.enc_buf.appendSlice(tmp[0..n]) catch {};
         }
     }
 
     fn encodeHeader(*_, name: []const u8, value: []const u8, never_index: bool): bool {
         const old = _.enc_buf.items.len;
         const need = old + name.len + value.len + 16;
-        _.enc_buf.resize(_.allocator, need) catch return false;
+        _.enc_buf.resize(need) catch return false;
         const n = _.hpack_coder.encode(name, value, never_index, _.enc_buf.items, old) catch {
             _.enc_buf.shrinkRetainingCapacity(old);
             return false;
@@ -1372,7 +1379,7 @@ pub struct Connection {
 
         const send_init = _.remote_settings.initial_window_size;
         const recv_init = _.local_settings.initial_window_size;
-        const gop = _.streams.getOrPut(_.allocator, stream_id) catch return;
+        const gop = _.streams.getOrPut(stream_id) catch return;
         if (!gop.found_existing) {
             gop.value_ptr.* = Stream.init(send_init, recv_init);
             gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
@@ -1440,10 +1447,10 @@ pub struct Connection {
         const first_cap = max - 4;
         const first_len = @min(block.len, first_cap);
 
-        let first = ByteList{};
-        defer first.deinit(_.allocator);
+        let first = ByteList.init(_.allocator);
+        defer first.deinit();
         let first_ok = true;
-        first.ensureTotalCapacity(_.allocator, 4 + first_len) catch {
+        first.ensureTotalCapacity(4 + first_len) catch {
             first_ok = false;
         };
         if (first_ok) {
@@ -1466,7 +1473,7 @@ pub struct Connection {
 
         const send_init = _.remote_settings.initial_window_size;
         const recv_init = _.local_settings.initial_window_size;
-        const gop = _.streams.getOrPut(_.allocator, promised_id) catch return;
+        const gop = _.streams.getOrPut(promised_id) catch return;
         if (!gop.found_existing) {
             gop.value_ptr.* = Stream.init(send_init, recv_init);
             gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
