@@ -2789,3 +2789,5 @@
 - **Phase 3 Batch 185 (`src/aot/lower/` 根文件)**: 完成 `generator`/`module`/`types`/`data`/`scope`/`switch`/`expected_result`/`iteration`/`convert`/`pattern` 10 个根模块 1:1 迁移，10/10 严格在 `[0.863x, 1.189x]`，Phase 3 AOT 达 **420 / 479（87.7%）**。
 
 - **Phase 3 Batch 186 (`src/aot/lower/`)**: 完成 `layouts/object_types`(2,312L) 与 `module/loads`(3,548L) 迁移，**`src/aot/lower/` 全部 142/142 个子目录文件 100% 闭环**；同步落盘 8 个 `lower` 根模块，全部在 `[0.883x, 1.193x]`，Phase 3 AOT 达 **430 / 479（89.8%）**。
+
+- **Phase 3 Batch 187 (`src/aot/lower/` 根文件)**: 推进 `control`/`positions`/`tables`/`member`/`super_calls`/`appended_pieces`/`condition`/`context`/`definitions_of_getters`/`call` 等 10 个中大型根模块 1:1 迁移，10/10 严格在 `[0.926x, 1.183x]`；**Phase 3 AOT 突破 90%（440 / 479 = 91.9%）**，并已无缝切入最后一层 Layer A5 (`src/aot/compile/`)。

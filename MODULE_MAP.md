@@ -3281,3 +3281,17 @@
 | `src/aot/lower/layouts.cp` | `src/aot/lower/layouts.rs` | 新增 | `decouple` | 382 | 447 | 1.170x |
 | `src/aot/lower/private_names.cp` | `src/aot/lower/private_names.rs` | 新增 | `decouple` | 384 | 339 | 0.883x |
 | `src/aot/lower/self_tail_calls.cp` | `src/aot/lower/self_tail_calls.rs` | 新增 | `decouple` | 400 | 463 | 1.157x |
+
+### Phase 3 · Batch 187（`src/aot/lower/` 10 个中大型根文件，累计 1,869 / 1,869，**AOT 突破 90%：440 / 479 = 91.9%**）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/control.cp` | `src/aot/lower/control.rs` | 新增 | `decouple` | 409 | 484 | 1.183x |
+| `src/aot/lower/positions.cp` | `src/aot/lower/positions.rs` | 新增 | `decouple` | 436 | 496 | 1.138x |
+| `src/aot/lower/tables.cp` | `src/aot/lower/tables.rs` | 新增 | `decouple` | 484 | 448 | 0.926x |
+| `src/aot/lower/member.cp` | `src/aot/lower/member.rs` | 新增 | `decouple` | 495 | 463 | 0.935x |
+| `src/aot/lower/super_calls.cp` | `src/aot/lower/super_calls.rs` | 新增 | `decouple` | 509 | 566 | 1.112x |
+| `src/aot/lower/appended_pieces.cp` | `src/aot/lower/appended_pieces.rs` | 新增 | `decouple` | 566 | 656 | 1.159x |
+| `src/aot/lower/condition.cp` | `src/aot/lower/condition.rs` | 新增 | `decouple` | 613 | 625 | 1.020x |
+| `src/aot/lower/context.cp` | `src/aot/lower/context.rs` | 新增 | `decouple` | 640 | 596 | 0.931x |
+| `src/aot/lower/definitions_of_getters.cp` | `src/aot/lower/definitions_of_getters.rs` | 新增 | `decouple` | 675 | 796 | 1.179x |
+| `src/aot/lower/call.cp` | `src/aot/lower/call.rs` | 新增 | `decouple` | 869 | 916 | 1.054x |
