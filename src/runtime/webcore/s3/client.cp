@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/s3/client.rs | Eco: bun-only
 import * as S3Acl from "../../../s3_signing/acl.zig";
 import * as DownloadStream from "./download_stream.zig";
 import * as MultiPartOptions from "./multipart_options.zig";
@@ -32,13 +33,27 @@ const allocPrint = std.fmt.allocPrint;
 const JSTerminatedError = bun.JSTerminated;
 const log = Output.scoped(.S3UploadStream, .visible);
 
+fn dupeBytesManaged(bytes: []const u8): []u8 {
+    let list = std.array_list.Managed(u8).init(default_allocator);
+    handleOom(list.appendSlice(bytes));
+    return handleOom(list.toOwnedSlice());
+}
+fn freeBytesManaged(bytes: []const u8) {
+    let owned = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, unsafe { @constCast(bytes) });
+    owned.deinit();
+}
+fn encodeQueryValue(value: []const u8): std.array_list.Managed(u8) {
+    let list = std.array_list.Managed(u8).init(default_allocator);
+    handleOom(list.resize(value.len * 3));
+    const encoded = S3Credentials.encodeURIComponent(value, list.items, true) catch unreachable;
+    list.shrinkRetainingCapacity(encoded.len);
+    return list;
+}
 pub struct FreeGuard<T> {
     slice: []T,
     alloc: std.mem.Allocator,
     ~init() {
-        if (_.slice.len > 0) {
-            _.alloc.free(_.slice);
-        }
+        if (_.slice.len > 0) { let owned = std.array_list.Managed(T).fromOwnedSlice(_.alloc, _.slice); owned.deinit(); }
     }
 }
 
@@ -182,22 +197,16 @@ pub fn listObjects(
     handleOom(search_params.appendSlice(default_allocator, "?"));
 
     if (continuation_token := listOptions.continuation_token) {
-        let buff = handleOom(default_allocator.alloc(u8, continuation_token.len * 3));
-        const _buff_guard = FreeGuard<u8>{ slice: buff, alloc: default_allocator };
-        let encoded = S3Credentials.encodeURIComponent(continuation_token, buff, true) catch unreachable;
-        handleOom(search_params.appendFmt(default_allocator, "continuation-token={s}", .{ encoded }));
+        let encoded = encodeQueryValue(continuation_token);
+        defer encoded.deinit();
+        handleOom(search_params.appendFmt(default_allocator, "continuation-token={s}", .{ encoded.items }));
     }
 
     if (delimiter := listOptions.delimiter) {
-        let buff = handleOom(default_allocator.alloc(u8, delimiter.len * 3));
-        const _buff_guard = FreeGuard<u8>{ slice: buff, alloc: default_allocator };
-        let encoded = S3Credentials.encodeURIComponent(delimiter, buff, true) catch unreachable;
-
-        if (listOptions.continuation_token != null) {
-            handleOom(search_params.appendFmt(default_allocator, "&delimiter={s}", .{ encoded }));
-        } else {
-            handleOom(search_params.appendFmt(default_allocator, "delimiter={s}", .{ encoded }));
-        }
+        let encoded = encodeQueryValue(delimiter);
+        defer encoded.deinit();
+        const fmt = if (listOptions.continuation_token != null) "&delimiter={s}" else "delimiter={s}";
+        handleOom(search_params.appendFmt(default_allocator, fmt, .{ encoded.items }));
     }
 
     if (listOptions.encoding_type != null) {
@@ -227,17 +236,15 @@ pub fn listObjects(
     }
 
     if (prefix := listOptions.prefix) {
-        let buff = handleOom(default_allocator.alloc(u8, prefix.len * 3));
-        const _buff_guard = FreeGuard<u8>{ slice: buff, alloc: default_allocator };
-        let encoded = S3Credentials.encodeURIComponent(prefix, buff, true) catch unreachable;
-        handleOom(search_params.appendFmt(default_allocator, "&prefix={s}", .{ encoded }));
+        let encoded = encodeQueryValue(prefix);
+        defer encoded.deinit();
+        handleOom(search_params.appendFmt(default_allocator, "&prefix={s}", .{ encoded.items }));
     }
 
     if (start_after := listOptions.start_after) {
-        let buff = handleOom(default_allocator.alloc(u8, start_after.len * 3));
-        const _buff_guard = FreeGuard<u8>{ slice: buff, alloc: default_allocator };
-        let encoded = S3Credentials.encodeURIComponent(start_after, buff, true) catch unreachable;
-        handleOom(search_params.appendFmt(default_allocator, "&start-after={s}", .{ encoded }));
+        let encoded = encodeQueryValue(start_after);
+        defer encoded.deinit();
+        handleOom(search_params.appendFmt(default_allocator, "&start-after={s}", .{ encoded.items }));
     }
 
     let result = _.signRequest(.{
@@ -270,7 +277,7 @@ pub fn listObjects(
 
     let url = URL.parse(result.url);
     let proxy = proxy_url ?? "";
-    task.proxy_url = if (proxy.len > 0) handleOom(default_allocator.dupe(u8, proxy)) else "";
+    task.proxy_url = if (proxy.len > 0) dupeBytesManaged(proxy) else "";
 
     task.http = bun.http.AsyncHTTP.init(
         default_allocator,
@@ -375,14 +382,14 @@ pub fn writableStream(
 ): JSError!JSValue {
     let proxy_url = proxy ?? "";
     _.ref();
-    let ct_dup = if (content_type != null) handleOom(default_allocator.dupe(u8, content_type.?)) else null;
-    let cd_dup = if (content_disposition != null) handleOom(default_allocator.dupe(u8, content_disposition.?)) else null;
-    let ce_dup = if (content_encoding != null) handleOom(default_allocator.dupe(u8, content_encoding.?)) else null;
+    let ct_dup = if (content_type != null) dupeBytesManaged(content_type.?) else null;
+    let cd_dup = if (content_disposition != null) dupeBytesManaged(content_disposition.?) else null;
+    let ce_dup = if (content_encoding != null) dupeBytesManaged(content_encoding.?) else null;
     let task = bun.new(MultiPartUpload, .{
         .ref_count = .initExactRefs(2),
         .credentials = _,
-        .path = handleOom(default_allocator.dupe(u8, path)),
-        .proxy = if (proxy_url.len > 0) handleOom(default_allocator.dupe(u8, proxy_url)) else "",
+        .path = dupeBytesManaged(path),
+        .proxy = if (proxy_url.len > 0) dupeBytesManaged(proxy_url) else "",
         .content_type = ct_dup,
         .content_disposition = cd_dup,
         .content_encoding = ce_dup,
@@ -588,14 +595,14 @@ pub fn uploadStream(
     }
 
     _.ref();
-    let ct_dup = if (content_type != null) handleOom(default_allocator.dupe(u8, content_type.?)) else null;
-    let cd_dup = if (content_disposition != null) handleOom(default_allocator.dupe(u8, content_disposition.?)) else null;
-    let ce_dup = if (content_encoding != null) handleOom(default_allocator.dupe(u8, content_encoding.?)) else null;
+    let ct_dup = if (content_type != null) dupeBytesManaged(content_type.?) else null;
+    let cd_dup = if (content_disposition != null) dupeBytesManaged(content_disposition.?) else null;
+    let ce_dup = if (content_encoding != null) dupeBytesManaged(content_encoding.?) else null;
     let task = bun.new(MultiPartUpload, .{
         .ref_count = .initExactRefs(2),
         .credentials = _,
-        .path = handleOom(default_allocator.dupe(u8, path)),
-        .proxy = if (proxy_url.len > 0) handleOom(default_allocator.dupe(u8, proxy_url)) else "",
+        .path = dupeBytesManaged(path),
+        .proxy = if (proxy_url.len > 0) dupeBytesManaged(proxy_url) else "",
         .content_type = ct_dup,
         .content_disposition = cd_dup,
         .content_encoding = ce_dup,
@@ -661,7 +668,7 @@ pub fn downloadStream(
         .method = .GET,
         .request_payer = request_payer,
     }, false, null) catch sign_err => {
-        if (range_ := range) default_allocator.free(range_);
+        if (range_ := range) freeBytesManaged(range_);
         let error_code_and_message = Error.getSignErrorCodeAndMessage(sign_err);
         callback(.{ .allocator = default_allocator, .list = .{} }, false, .{
             .code = error_code_and_message.code,
@@ -681,7 +688,7 @@ pub fn downloadStream(
         }
     };
     let proxy = proxy_url ?? "";
-    let owned_proxy = if (proxy.len > 0) handleOom(default_allocator.dupe(u8, proxy)) else "";
+    let owned_proxy = if (proxy.len > 0) dupeBytesManaged(proxy) else "";
     let task = S3HttpDownloadStreamingTask.new(.{
         .http = undefined,
         .sign_result = result,
@@ -811,7 +818,7 @@ export class S3DownloadStreamWrapper {
     pub fn deinit(*_) {
         _.clearStreamCancelHandler();
         _.readable_stream_ref.deinit();
-        default_allocator.free(_.path);
+        freeBytesManaged(_.path);
         destroy(_);
     }
 
@@ -857,7 +864,7 @@ pub fn readableStream(
 
     let wrapper = S3DownloadStreamWrapper.new(.{
         .readable_stream_ref = jsc.Weak(S3DownloadStreamWrapper).createPassive(readable_value, globalThis),
-        .path = handleOom(default_allocator.dupe(u8, path)),
+        .path = dupeBytesManaged(path),
         .global = globalThis,
     });
 

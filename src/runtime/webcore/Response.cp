@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/Response.rs | Eco: bun-only
 import bun from "bun";
 import { Method } from "../../http_types/Method.zig";
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/fetch/FetchSession.rs | Eco: bun-only
 import bun from "bun";
 import { jsc, http, webcore, default_allocator, handleOom } from "bun";
 import { ServerConfig } from "../../server/ServerConfig.zig";
@@ -12,6 +13,17 @@ let empty_js_values: [0]JSValue = undefined;
 
 @c {
     fn Bun__Fetch__sessionFetch(globalThis: *JSGlobalObject, callframe: *CallFrame): JSValue;
+}
+
+fn dupeBytesManaged(allocator: std.mem.Allocator, bytes: []const u8): []u8 {
+    let list = std.array_list.Managed(u8).init(allocator);
+    handleOom(list.appendSlice(bytes));
+    return handleOom(list.toOwnedSlice());
+}
+
+fn freeBytesManaged(allocator: std.mem.Allocator, bytes: []const u8) {
+    let owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(bytes) });
+    owned.deinit();
 }
 
 pub struct ExplicitProxyOption {
@@ -30,7 +42,7 @@ pub union(enum) ProxyOption {
         switch (_.*) {
             .Direct => {},
             .Explicit exp => {
-                default_allocator.free(exp.href);
+                freeBytesManaged(default_allocator, exp.href);
                 if (h := exp.headers) {
                     let hdrs = h;
                     hdrs.entries.deinit(default_allocator);
@@ -91,7 +103,7 @@ fn proxyHref(global: *JSGlobalObject, value: JSValue): bun.JSError![]const u8 {
     }
     let slice = href.toUTF8WithoutRef(default_allocator);
     defer slice.deinit();
-    return handleOom(default_allocator.dupe(u8, slice.slice()));
+    return dupeBytesManaged(default_allocator, slice.slice());
 }
 
 fn invalidProxy(global: *JSGlobalObject, proxy_arg: JSValue): bun.JSError {
@@ -133,7 +145,7 @@ pub fn parseProxy(global: *JSGlobalObject, proxy_arg: JSValue): bun.JSError!Prox
         return ProxyArg.Unusable;
     }
     let href = proxyHref(global, url_arg)?;
-    errdefer default_allocator.free(href);
+    errdefer freeBytesManaged(default_allocator, href);
 
     let headers: http.Headers? = null;
     if (headers_value := proxy_arg.get(global, "headers")?) {
@@ -175,7 +187,7 @@ pub fn parseUnix(
             let path_buf: bun.PathBuffer = undefined;
             let parts: [1]string = [raw];
             const resolved = bun.path.joinAbsStringBuf(cwd, &path_buf, &parts, .auto);
-            return ZigString.Slice.init(allocator, handleOom(allocator.dupe(u8, resolved)));
+            return ZigString.Slice.init(allocator, dupeBytesManaged(allocator, resolved));
         }
         return raw_slice;
     }

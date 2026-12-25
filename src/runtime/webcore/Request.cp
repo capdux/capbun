@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/Request.rs | Eco: bun-only
 //! https://developer.mozilla.org/en-US/docs/Web/API/Request
 import Environment from "../../bun_core/env.zig";
 import bun from "bun";
@@ -52,7 +53,8 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.alloc.free(_.slice);
+        let owned = std.array_list.Managed(u8).fromOwnedSlice(_.alloc, unsafe { @constCast(_.slice) });
+        owned.deinit();
     }
 }
 

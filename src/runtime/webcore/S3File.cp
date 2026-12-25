@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/S3File.rs | Eco: bun-only
 import bun from "bun";
 import { Output, S3, strings, http, jsc, JSError, JSTerminated, default_allocator, handleOom, destroy, TrivialNew } from "bun";
 import { S3Client } from "./S3Client.zig";
@@ -254,6 +255,13 @@ pub fn exists(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSVal
     }
 }
 
+fn allocLowercaseCopy(allocator: std.mem.Allocator, slice: []const u8): []u8 {
+    let list = std.array_list.Managed(u8).init(allocator);
+    handleOom(list.resize(slice.len));
+    const buf = handleOom(list.toOwnedSlice());
+    return strings.copyLowercase(slice, buf);
+}
+
 fn constructS3FileInternalStore(
     globalObject: *JSGlobalObject,
     path: jsc.Node.PathLike,
@@ -317,8 +325,7 @@ pub fn constructS3FileWithS3CredentialsAndOptions(
                             blob.content_type = entry.value;
                             break :inner;
                         }
-                        const content_type_buf = handleOom(allocator.alloc(u8, slice.len));
-                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                        blob.content_type = allocLowercaseCopy(allocator, slice);
                         blob.content_type_allocated = true;
                     }
                 }
@@ -364,8 +371,7 @@ pub fn constructS3FileWithS3Credentials(
                             blob.content_type = entry.value;
                             break :inner;
                         }
-                        const content_type_buf = handleOom(allocator.alloc(u8, slice.len));
-                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                        blob.content_type = allocLowercaseCopy(allocator, slice);
                         blob.content_type_allocated = true;
                     }
                 }

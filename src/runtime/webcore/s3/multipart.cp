@@ -1,4 +1,16 @@
+// Source: bun-v1.5.0 src/runtime/webcore/s3/multipart.rs | Eco: bun-only
 import bun from "bun";
+
+fn dupeBytesManaged(bytes: []const u8): []u8 {
+    let list = std.array_list.Managed(u8).init(default_allocator);
+    handleOom(list.appendSlice(bytes));
+    return handleOom(list.toOwnedSlice());
+}
+
+fn freeBytesManaged(bytes: []const u8) {
+    let owned = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, unsafe { @constCast(bytes) });
+    owned.deinit();
+}
 import { ACL } from "../../../s3_signing/acl.zig";
 import { MultiPartUploadOptions } from "./multipart_options.zig";
 import { S3Credentials } from "../../../s3_signing/credentials.zig";
@@ -83,7 +95,7 @@ export struct UploadPart {
     fn freeAllocatedSlice(*_) {
         let slice = _.allocatedSlice();
         if (slice.len > 0) {
-            default_allocator.free(slice);
+            freeBytesManaged(slice);
         }
         _.data = "";
         _.allocated_size = 0;
@@ -128,9 +140,9 @@ export struct UploadPart {
                 log("onPartResponse {} success", .{ part.partNumber });
                 let sent = part.data.len;
                 part.freeAllocatedSlice();
-                part.ctx.multipart_etags.append(default_allocator, .{
+                part.ctx.multipart_etags.append(.{
                     .number = part.partNumber,
-                    .etag = handleOom(default_allocator.dupe(u8, etag)),
+                    .etag = dupeBytesManaged(etag),
                 }) catch oom_err => handleOom(oom_err);
                 part.state = .not_assigned;
                 let ctx_guard = DerefGuard<MultiPartUpload>{ ptr: part.ctx };
@@ -225,7 +237,7 @@ export class MultiPartUpload {
         },
     };
 
-    multipart_etags: std.ArrayListUnmanaged(UploadPartResult) = .{};
+    multipart_etags: std.array_list.Managed(UploadPartResult) = std.array_list.Managed(UploadPartResult).init(default_allocator);
     multipart_upload_list: ByteList = .{};
 
     state: MultiPartUploadState = .not_started;
@@ -243,35 +255,36 @@ export class MultiPartUpload {
         log("deinit", .{});
         if (queue := _.queue) {
             _.queue = null;
-            default_allocator.free(queue);
+            let owned_q = std.array_list.Managed(UploadPart).fromOwnedSlice(default_allocator, queue);
+            owned_q.deinit();
         }
         _.poll_ref.unref(_.vm);
-        default_allocator.free(_.path);
+        freeBytesManaged(_.path);
         if (_.proxy.len > 0) {
-            default_allocator.free(_.proxy);
+            freeBytesManaged(_.proxy);
         }
         if (ct := _.content_type) {
             if (ct.len > 0) {
-                default_allocator.free(ct);
+                freeBytesManaged(ct);
             }
         }
         if (cd := _.content_disposition) {
             if (cd.len > 0) {
-                default_allocator.free(cd);
+                freeBytesManaged(cd);
             }
         }
         if (ce := _.content_encoding) {
             if (ce.len > 0) {
-                default_allocator.free(ce);
+                freeBytesManaged(ce);
             }
         }
         _.credentials.deref();
         _.uploadid_buffer.deinit();
         for (tag of _.multipart_etags.items) {
-            default_allocator.free(tag.etag);
+            freeBytesManaged(tag.etag);
         }
         if (_.multipart_etags.capacity > 0)
-            _.multipart_etags.deinit(default_allocator);
+            _.multipart_etags.deinit();
         if (_.multipart_upload_list.cap > 0)
             _.multipart_upload_list.deinit(default_allocator);
         destroy(_);
@@ -327,7 +340,9 @@ export class MultiPartUpload {
         _.available.unset(index);
         defer _.currentPartNumber += 1;
         if (_.queue == null) {
-            let new_queue = handleOom(default_allocator.alloc(UploadPart, queueSize));
+            let qlist = std.array_list.Managed(UploadPart).init(default_allocator);
+            handleOom(qlist.resize(queueSize));
+            let new_queue = handleOom(qlist.toOwnedSlice());
             @memset(new_queue, UploadPart {
                 data = "",
                 ctx = _,
@@ -339,7 +354,7 @@ export class MultiPartUpload {
             });
             _.queue = new_queue;
         }
-        let data = if (needs_clone) handleOom(default_allocator.dupe(u8, chunk)) else chunk;
+        let data = if (needs_clone) dupeBytesManaged(chunk) else chunk;
         let allocated_len = if (needs_clone) data.len else allocated_size;
 
         let queue_item = &_.queue.?[index];
@@ -487,10 +502,10 @@ export class MultiPartUpload {
             ));
             for (tag of _.multipart_etags.items) {
                 handleOom(_.multipart_upload_list.appendFmt(default_allocator, "<Part><PartNumber>{}</PartNumber><ETag>{s}</ETag></Part>", .{ tag.number, tag.etag }));
-                default_allocator.free(tag.etag);
+                freeBytesManaged(tag.etag);
             }
-            _.multipart_etags.deinit(default_allocator);
-            _.multipart_etags = .{};
+            _.multipart_etags.deinit();
+            _.multipart_etags = std.array_list.Managed(UploadPartResult).init(default_allocator);
             handleOom(_.multipart_upload_list.appendSlice(
                 default_allocator,
                 "</CompleteMultipartUpload>",

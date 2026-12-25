@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/S3Client.rs | Eco: bun-only
 import {
     destroy,
     TrivialNew,

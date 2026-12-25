@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/s3/download_stream.rs | Eco: bun-only
 // S3 HTTP streaming download task in CP
 import S3ErrorMod from "../../../s3_signing/error.zig";
 import CredentialsMod from "../../../s3_signing/credentials.zig";
@@ -97,10 +98,12 @@ export class S3HttpDownloadStreamingTask {
         _.sign_result.deinit();
         _.http.clearData();
         if (range := _.range) {
-            bun.default_allocator.free(range);
+            let owned_range = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(range) });
+            owned_range.deinit();
         }
         if (_.proxy_url.len > 0) {
-            bun.default_allocator.free(_.proxy_url);
+            let owned_proxy = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(_.proxy_url) });
+            owned_proxy.deinit();
         }
     }
 

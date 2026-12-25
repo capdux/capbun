@@ -2675,3 +2675,5 @@
 - 完成 `webcore` 10 项（`blob/*` 全部迁移 `ManagedList`/`ByteList.deinit`、`encoding` 清零 18 处 `raw_alloc`、`s3/credentials_jsc` `containsNewlineOrNul`+`copyOptions`），10/10 全绿，Phase 2 突破 **76.3% (521/683)**！
 ## [2026-12-26] Phase 2 Batch 129（10 个 `src/runtime/webcore/` 核心大模块，累计 **1,292 文件**！）纪要
 - 完成 `Blob`（4,800L，#49867 + 清零 36 处 `raw_alloc`）+ `Body`（#50725）+ `fetch`/`FetchTasklet`（#51088 + 清零 35 处 `raw_alloc`）+ `streams`/`FileReader`/`FileSink`/`FormData`/`webcore` 10 项，整批 `0.857x`，累计 **1,292/1,292**（Phase 2 **531/683 = 77.7%**）！
+## [2026-12-26] Phase 2 Batch 130（10 个 `src/runtime/webcore/` 修改文件 `M`，累计 **1,302 文件**！）纪要
+- 完成 `ReadableStream`/`Request`/`Response`/`S3Client`/`S3File`/`Sink`/`FetchSession`/`s3/{client,download_stream,multipart}` 10 项（清零 42+ 处 `raw_alloc`），整批 `1.014x`，总累计突破 **1,302/1,302**（Phase 2 **541/683 = 79.2%**，`src/runtime/webcore/` 39/39 全部验收闭合）！

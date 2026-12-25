@@ -2610,3 +2610,13 @@
 | `src/runtime/webcore/FileReader.cp` | `src/runtime/webcore/FileReader.rs` | 1.5.0-B129 | 修改 | 0.740x | bun-only (Web FileReader) |
 | `src/runtime/webcore/FileSink.cp` | `src/runtime/webcore/FileSink.rs` | 1.5.0-B129 | 修改 | 0.586x | bun-only (文件流写入器) |
 | `src/runtime/webcore/FormData.cp` | `src/runtime/webcore/FormData.rs` | 1.5.0-B129 | 修改 | 1.165x | bun-only (Web FormData) |
+| `src/runtime/webcore/ReadableStream.cp` | `src/runtime/webcore/ReadableStream.rs` | 1.5.0-B130 | 修改 | 0.806x | bun-only (Web ReadableStream) |
+| `src/runtime/webcore/Request.cp` | `src/runtime/webcore/Request.rs` | 1.5.0-B130 | 修改 | 1.159x | bun-only (Web Request) |
+| `src/runtime/webcore/Response.cp` | `src/runtime/webcore/Response.rs` | 1.5.0-B130 | 修改 | 0.930x | bun-only (Web Response) |
+| `src/runtime/webcore/S3Client.cp` | `src/runtime/webcore/S3Client.rs` | 1.5.0-B130 | 修改 | 0.539x | bun-only (Bun.S3Client) |
+| `src/runtime/webcore/S3File.cp` | `src/runtime/webcore/S3File.rs` | 1.5.0-B130 | 修改 | 1.349x | bun-only (S3File 封装) |
+| `src/runtime/webcore/Sink.cp` | `src/runtime/webcore/Sink.rs` | 1.5.0-B130 | 修改 | 0.803x | bun-only (流式写入抽象) |
+| `src/runtime/webcore/fetch/FetchSession.cp` | `src/runtime/webcore/fetch/FetchSession.rs` | 1.5.0-B130 | 修改 | 1.056x | bun-only (Fetch 会话管理) |
+| `src/runtime/webcore/s3/client.cp` | `src/runtime/webcore/s3/client.rs` | 1.5.0-B130 | 修改 | 1.261x | bun-only (S3 客户端实现) |
+| `src/runtime/webcore/s3/download_stream.cp` | `src/runtime/webcore/s3/download_stream.rs` | 1.5.0-B130 | 修改 | 0.951x | bun-only (S3 下载流) |
+| `src/runtime/webcore/s3/multipart.cp` | `src/runtime/webcore/s3/multipart.rs` | 1.5.0-B130 | 修改 | 1.773x | bun-only (S3 分片上传) |

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/ReadableStream.rs | Eco: bun-only
 import bun from "bun";
 const Environment = bun.Environment;
 const Syscall = bun.sys;

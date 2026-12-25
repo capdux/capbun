@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/Sink.rs | Eco: bun-only
 import {
     default_allocator,
     new,
@@ -75,8 +76,10 @@ export class UTF8Fallback {
         }
 
         {
-            let slice = default_allocator.alloc(u8, str.len) catch return .{ .err = Syscall.Error.oom };
-            @memcpy(slice[0..str.len], str);
+            let list = std.array_list.Managed(u8).init(default_allocator);
+            errdefer list.deinit();
+            list.appendSlice(str) catch return .{ .err = Syscall.Error.oom };
+            let slice = list.toOwnedSlice() catch return .{ .err = Syscall.Error.oom };
 
             strings.replaceLatin1WithUTF8(slice[0..str.len]);
             if (input.isDone()) {
