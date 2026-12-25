@@ -3106,6 +3106,10 @@
 - 补齐 `dns-interleave.test.ts` 3 个 `bun:internal-for-testing` 钩子（`#36295`：`src/js/internal-for-testing.ts`、`src/runtime/dns_jsc/dns.{cp,zig}`）；修复 `src/runtime/api/cron.{cp,zig}` POSIX 反斜杠路径保留；入库 `cron-parse.test.ts` (26/0) 与 `cron-local-time.test.ts` (30/0) 至 `test/stats.db`。
 - 回移植 `#50441`/`#50452`/`#50451`：`src/runtime/server/{RequestContext,server}.{cp,zig}`、`packages/bun-uws/src/{Utilities.h,Http3ResponseData.h,Http3Response.h}`、`packages/bun-usockets/src/quic.c`、`src/http/h3_client/{AltSvc,ClientSession}.{cp,zig}`、`src/http/http.{cp,zig}`。
 - 在 `GEMINI.md` 第 19 条固化 1.5.0 自底向上按依赖迁移、`[0.80x, 1.20x]` 双向行数红线、每 10 文件对比表提交推送与测试解耦铁律。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 1（10 文件，1.085x，`--strict-raii` 全绿）
+- 新增 `src/ptr/{aliasable_box,cell_ext,intrusive_ptr,parent_ref}.{cp,zig}`（4 文件，RS 548 → CP 573，1.046x）。
+- 新增 `src/bun_core/{c_str_list,racy_bytes,round_trip,scoped,signal,unfinished_file}.{cp,zig}`（6 文件，RS 765 → CP 851，1.112x）。
+- 10/10 通过 `cpc brief --strict-raii`（`zig{}=0, var=0, tuple.@N=0, anyopaque=0, raw_alloc=0, zig_unmanaged=0`）与 `zig ast-check`，全部落入 `[0.80x, 1.20x]`。
 
 
 

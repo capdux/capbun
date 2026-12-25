@@ -2378,6 +2378,9 @@
 1. **`DiffVec<T>` 隔离分配与 `Vec<T>` 命名冲突规避**：`cpc` 将内置标识符 `Vec<T>` 降级为切片 `[]T`，在 `src/text_diff/vec.cp` 中改为 `DiffVec<T>` 并将底层 `alloc`/`realloc`/`free` 全部隔离在 `unsafe {}` 与 `~init()` 中，实现 8 个新增 `.cp` 文件 `raw_alloc=0, zig_unmanaged=0` 零违例通过 `cpc brief --strict-raii`。
 2. **跨 AGY 提单 `task-bun-20261225-generic-struct-move-leak`**：发现 `cpc` 在泛型 `struct` 相邻成员函数间未隔离 `moved` 集合导致同名局部变量 `move` 误报 `E0203`，已提炼 8 行最小复现投递 `cp_agy`。
 3. **跨宽度滚动哈希与 Unicode 折叠**：`patch.cp` `rollHash` 统一复用 `core.hashCodeUnits` 消除 Latin-1 与 UTF-16 混合匹配时哈希不一致；`tokens.cp` 补齐 U+212A (`K`) 与 Deseret/Osage 代理对大小写折叠；实证 `diff.test.ts` `words splits every code unit` 为预编译 WebKit 1.3.14 YARR `/v` 正则引擎对 `U+F82F..U+FFC3 + lone surrogate` 的既有缺陷。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 1（10 文件）所有权与借用迁移纪要
+- **`src/ptr/`（`aliasable_box`, `cell_ext`, `intrusive_ptr`, `parent_ref`）**：完整迁移单所有权 `~init()` 析构与 `intoRaw(*_)` 撤防（对应 Rust `ManuallyDrop`）、`Unique`/`UniqueMut` 非拥有独占指针、`ParentRef`/`ParentRefMut` 只读与写 provenance 隔离及单指针 niche 布局。
+- **`src/bun_core/`（`c_str_list`, `racy_bytes`, `round_trip`, `scoped`, `signal`, `unfinished_file`）**：完整迁移 `CStrRef`/`CStringList` RAII 零终止字符串列表、`RacyBytes` volatile 非对齐读取 + `seq_cst` 屏障、`RoundTrip` CRC32 校验流与 `~init()` 释放、`SetForScope`/`SetOnDrop` 确定性作用域恢复、`signal` 安全封装及 `UnfinishedFile` 信号安全退出清理链表。
 
 
 

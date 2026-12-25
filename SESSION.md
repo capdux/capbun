@@ -1784,6 +1784,12 @@
 - **[2026-12-25 16:02] 用户指令 <-> 主智能体回应（明确 1.4.5..1.5.0 精确文件统计与自底向上 ±20% 行数、10 文件/批里程碑铁律）**：
   - **用户完整指令**：质询为何一开始就启动测试与执行计划；要求精确统计 `bun 1.4.5..1.5.0` 修改/新增/删除文件数；确立自底向上按依赖迁移、100% 迁移 Rust 所有权与借用规则不偷工减料、CP 与对应 RS 行数严格控制在 `[0.80x, 1.20x]`（超出需详述原因）、每完成 10 个文件出对比表汇报 + 更新文档 + `git commit && push`、迁移与测试解耦（后置或独立并行路不耽搁迁移）；随后补充「你可以开启两路子智能体协助主智能体一起并行工作」。
   - **主智能体回应与执行**：如实说明首轮测试系按 `PROGRESS.md` 第 4.4 节执行；已用 `git -C ../bun-ref diff --name-status bun-v1.4.5..bun-v1.5.0` 输出精确统计并将 5 项新规固化为 `GEMINI.md` 第 19 条；先行完成当前已验证成果（`Bun.diff` 482/513、`cron` 2 文件全绿 + 反斜杠修复、DNS 3 内测钩子、`#50441`/`#50452`/`#50451`）的原子提交推送，并即刻以「主智能体 + 2 路子智能体」并行启动自底向上 Layer 0 第 1 批（10 文件）严格对标迁移。
+- **[2026-12-25 16:06] 跨 AGY 协同结单验收（`task-bun-20261225-comptime-field-name` & `task-bun-20261225-generic-struct-move-leak`）**：
+  - **工单 1**：`task-bun-20261225-comptime-field-name`（`bun_agy -> cp_agy -> bun_agy`），修复结论：移除 `field.name` 生成代码中的冗余 `comptime` 关键字并修复 `Expr::ComptimeExpr` 嵌套 `is_comptime` 状态管理；本地 `cpc brief /data/dev/cp/temp/repro_comptime_field_name.cp` **PASS**，已执行 `ack`。
+  - **工单 2**：`task-bun-20261225-generic-struct-move-leak`（`bun_agy -> cp_agy -> bun_agy`），修复结论：在 `cpc/src/sema/decl.rs` 方法边界保存/恢复 `moved_vars` 并在 `stmt_expr.rs` 重声明同名变量时清理 `moved_vars`；本地 `cpc brief /data/dev/cp/temp/repro_generic_struct_move_leak.cp` **PASS**，已执行 `ack`。
+- **[2026-12-25 16:10] Bun 1.5.0 自底向上 Layer 0 Batch 1（10 文件）里程碑完成与提交**：
+  - 三线并行（主智能体 2 文件 + 2 路互斥写手各 4 文件）完成 `src/ptr/{aliasable_box,cell_ext,intrusive_ptr,parent_ref}.cp` 与 `src/bun_core/{c_str_list,racy_bytes,round_trip,scoped,signal,unfinished_file}.cp` 共 10 文件迁移。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,313 RS -> 1,424 CP (1.085x)`，单文件全部严格落入 `[0.80x, 1.20x]`（`0.930x~1.178x`）。
 
 
 
