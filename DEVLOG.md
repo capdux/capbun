@@ -2381,6 +2381,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 1（10 文件）所有权与借用迁移纪要
 - **`src/ptr/`（`aliasable_box`, `cell_ext`, `intrusive_ptr`, `parent_ref`）**：完整迁移单所有权 `~init()` 析构与 `intoRaw(*_)` 撤防（对应 Rust `ManuallyDrop`）、`Unique`/`UniqueMut` 非拥有独占指针、`ParentRef`/`ParentRefMut` 只读与写 provenance 隔离及单指针 niche 布局。
 - **`src/bun_core/`（`c_str_list`, `racy_bytes`, `round_trip`, `scoped`, `signal`, `unfinished_file`）**：完整迁移 `CStrRef`/`CStringList` RAII 零终止字符串列表、`RacyBytes` volatile 非对齐读取 + `seq_cst` 屏障、`RoundTrip` CRC32 校验流与 `~init()` 释放、`SetForScope`/`SetOnDrop` 确定性作用域恢复、`signal` 安全封装及 `UnfinishedFile` 信号安全退出清理链表。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 2（10 文件）所有权与借用迁移纪要
+- **`src/bun_core/`（`current_work`, `file_steps`, `idna`, `code_units`, `icu_idna`, `icu_properties`）**：完整迁移 `SignalStack`/`GivesRecordBack`/`PutsBack` 信号栈与工作记录 RAII、`InstructionCounter`/`ThreadCounter`/`CountedStep` Linux perf 计数器生命周期、UTS #46 ICU 原子懒加载与 Punycode 零堆分配校验、`CodeUnits` SWAR 64 位快路径与 `Utf8Bytes` RAII 借用/拥有双态。
+- **`src/paths/`（`portable`, `path_unit`, `path_backend`, `path_style`）**：完整迁移 `CowBytes` 借用/独占所有权双态、`PathUnit(U)` 16-unit 向量化斜杠扫描、`RawBuf<U>.grow(move _)` + `HeapBackend<U>`/`StackBackend` RAII 缓冲，以及 `Style(WIN32)` 双端组件/祖先迭代器与 POSIX/Drive/UNC/NT 前缀解析。
 
 
 
