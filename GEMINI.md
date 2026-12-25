@@ -402,3 +402,8 @@
     - **(a) 只读子智能体禁跑 `bun bd`/`bun-debug test` 避免二进制踩踏**：只读调研子智能体严禁执行 `bun bd` 或长耗时 `bun-debug test`，防止与主智能体构建或验证任务发生可执行文件覆盖竞争（`ENOENT (deleted)`）；主智能体攒批完成多个 `.cp`/`.cpp` 修改并一次性通过 `for f in ...; do cpc --lib && zig ast-check; done` 校验后再触发单次 `bun bd`。
     - **(b) `edit_file` 必须包含唯一上下文锚点**：修改高频片段（如 `NAPI_PREAMBLE(env);`、`_.running = false;`、`if (entry.kind != .file) continue;`）时，必须在 `Target` 中包含函数签名或前后唯一上下文行，防止全局多处误替换导致隐蔽回归或返工。
     - **(c) 测试临时目录与环境变量显式隔离**：执行 `resolve.test.ts` 等依赖无上级 `node_modules` 的测试时，显式传入 `BUN_TMPDIR=/tmp TMPDIR=/tmp` 脱离仓库根目录 `/data/dev/bun/node_modules`；`bun bd` 不得包裹在 `-p TasksMax=128` 限流内（Zig LLVM 96 线程会触发 `error: SystemResources`），`TasksMax=128` 仅用于重型测试 `systemd-run`。
+18. **2026-12-25 上游 Rust Bun 长期吸收规则 + 多版本 `stats.db` + Safe CP `--strict-raii` 固化**：
+    - **(a) 物理隔离拉取与分波吸收**：所有上游 Rust Bun 拉取与 `checkout` 仅在独立 worktree `../bun-ref` 执行（严禁在 `/data/dev/bun` `merge`/`rebase`）；同步按 Wave 0（`vendor/`、`patches/`、`packages/bun-*`、C++/TS 胶水层与 WebKit 边界预检标 `FROZEN_WEBKIT`）→ Wave 1（基础层）→ Wave 2（运行时与工具链）推进；同步完成后整理纯能力模块清单通过 `/root/.agy/comm/task_queue.py submit` 反哺 `cp_agy` 生态标准库。
+    - **(b) 多版本测试单一事实源 `test/stats.db`**：所有版本测试结果统一记录在 SQLite `test/stats.db`（`versions` / `test_files` / `test_cases`），通过 `python3 scripts/stats_db.py` 完成新版本增量建账（`seed-version`）、执行入库（`run`/`record`）、跨版本回归对比（`diff`）与 `test/stats.md` 自动生成（`report`）；`scripts/upstream_sync.py sync-tests` 已永久 `--exclude=stats.md --exclude=stats.db* --exclude=stats_v*.md`。
+    - **(c) Safe CP `--strict-raii` 门禁（`syntax-20261221-safe-cp-strict-raii`）**：新增与重构的 `.cp` 模块优先采用 CP 原生 RAII（`OwnedBytes`/`OwnedStr`/`ManagedVec<T>`/`~init()`/`@arena`），使用 `/data/dev/cp/cap/bin/cpc brief --strict-raii` 校验 `raw_alloc=0, zig_unmanaged=0`；底层内存原语隔离在 `unsafe {}` 内并对外封装 `~init()`。
+

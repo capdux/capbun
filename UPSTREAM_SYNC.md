@@ -1,24 +1,28 @@
-# 上游代码库获取
+# CP-Bun 上游 Rust Bun 长期吸收规则与追踪表
 
-## 1. 当前环境与文档现状：
+## 一、长期固化吸收协议（适用于 v1.5+ 及所有后续大版本）
 
-- /data/dev/bun 仓内 UPSTREAM_SYNC.md、MODULE_MAP.md 与 scripts/upstream_sync.py 均完整存在；
-- 原参考目录 ../bun-ref（/data/dev/bun-ref）当前不存在，本地 git 尚无 remotes/upstream/\*；
-- SESSION.md 与 SESSION_H.md 的历史遗漏（含 2026-11-26 08:37 配置 upstream 与生成 scripts/upstream_sync.py
-  的记录）刚才已全部按时间次序补全并推送至 origin/main（4f35bdb8a33）。
+1. **物理隔离拉取（零工作区污染）**：
+   - 上游 `oven-sh/bun` 仅在独立只读 worktree `../bun-ref` 中执行 `git -C ../bun-ref fetch upstream --tags && git -C ../bun-ref checkout <target_tag>`；严禁在 `/data/dev/bun` 执行 `merge`/`rebase`/`checkout`。
+   - 每次开启新大版本同步前，在 `/data/dev/bun` 为上一绿标版本打 Git Tag（如 `cp-v1.4.5-green`）。
+2. **差异蓝图与映射刷新**：
+   - 运行 `python3 scripts/upstream_sync.py plan <from_tag> <to_tag>` 过滤 `ci:`/`docs:`/`fmt` 噪音并按目录聚类。
+   - 同步刷新 `MODULE_MAP.md`，标注上游新增/重命名/删除的 `.rs` 模块与本地 `.cp` 对应关系。
+3. **分波吸收顺序（自底向上 + WebKit 边界预检）**：
+   - **Wave 0（依赖/胶水层 & 边界预检）**：核查 `vendor/`、`patches/`、`packages/bun-usockets`/`bun-uws`/`bun-types`、C++ JSC bindings 与 `src/js/`；对强依赖新版预编译 WebKit 符号的特性提前登记为 `FROZEN_WEBKIT`。
+   - **Wave 1（基础层）**：`bun_core`/`sys`/`io`/`interchange`/`http`/`sql`/`crypto`/`glob`。
+   - **Wave 2（工具链与运行时）**：`js_parser`/`js_printer`/`css`/`bundler`/`resolver`/`install`/`cli`/`runtime`。
+   - **Safe CP 质量门禁**：静态 4 零违例（`zig{}`/`var`/`.@"N"`/`*anyopaque` = 0）为绝对红线；新增/重构 `.cp` 按 `syntax-20261221-safe-cp-strict-raii` 执行 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）；行数对比基准对齐上游同版本 `.rs` 或上一已签收 `.cp` 增量。
+4. **测试资产同步与多版本 SQLite 账本（`test/stats.db`）**：
+   - 使用 `python3 scripts/upstream_sync.py sync-tests <to_tag>` 全量同步 `test/` 与 `packages/bun-types/`（已内置 `--exclude=stats.md --exclude=stats.db* --exclude=stats_v*.md` 保护）。
+   - 使用 `python3 scripts/stats_db.py seed-version <ver> --from-version <prev> --from-ref <from_tag> --to-ref <to_tag>` 增量建账：新增/变更测试自动标 `PENDING` 优先攻坚，未变更测试继承上版基线状态。
+   - 使用 `python3 scripts/stats_db.py run|record|diff|report` 追踪文件级与功能点级（`test_cases`）结果并自动生成精炼 `test/stats.md`。
+5. **反哺 CP 生态标准库（`bun_agy -> cp_agy`）**：
+   - 每个大版本吸收完成后，在本文档末尾登记「可下沉 CP 生态资产清单」（去 JSC 耦合的通用算法/协议/解析器/工具库），通过 `python3 /root/.agy/comm/task_queue.py submit` 分主题发单给 `cp_agy` 吸收进 CP 标准库/生态包。
 
-## 2. 拟执行的纯拉取与隔离对照方案（请确认后执行）：
+---
 
-- Step 1（仅拉取对象，零工作区覆盖）：在 /data/dev/bun 执行 git fetch upstream（仅拉取 upstream 远端分支/tag 到 .
-  git/refs/remotes/upstream/\*，绝不执行 merge/rebase/checkout/reset）。
-- Step 2（重建物理隔离的参考目录 /data/dev/bun-ref）：执行 git worktree add --detach ../bun-ref upstream/main（或检出 bun-v1.4.5），使 Rust 版 Bun
-  源码位于独立的 /data/dev/bun-ref 目录，直接对接 scripts/upstream_sync.py（默认 --ref-repo ../bun-ref）与 MODULE_MAP.md。
-- Step 3（严格保护本地源码与测试）：绝不用上游代码覆盖 /data/dev/bun/src/，后续仅按需只读对照 ../bun-ref（以及仅在明确需要时才对 test/
-  做受控同步），现有 test/stats.md 与本地 CP 修复完整保留。
-
-请确认是否立即按上述方案拉取 upstream 并创建 /data/dev/bun-ref（完整拉取以便 scripts/upstream_sync.py plan 查历史 commit。）
-
-# CP-Bun 上游演进同步追踪表
+## 二、版本演进同步追踪表
 
 - **基线 Tag**：`cp-v1.3.14-green` (`907c8096077`)
 - **目标路线**：`#30412` (`23427dbc12f`) → `a215285063c` (935 commits) → `consolidation-step-1..7` → `bun-v1.4.0` → `bun-v1.4.1..1.4.5`
@@ -84,4 +88,31 @@
 
 - **测试与类型同步**：全量同步 `test/` 与 `packages/bun-types/` 至 `bun-v1.4.5`。
 - **依赖与安全补丁**：升级 `llhttp` 至 `9.4.4`（`src/jsc/bindings/node/http/llhttp/*` + `BunProcess.cpp`）、`SQLite` 至 `3.54.1`（`sqlite3.c`/`sqlite3_local.h` + `NodeSqlite.cpp`），确认 `patches/zlib/inflate-window-size.patch` 与 `patches/zstd/literals-buffer-tail.patch` 就位。
-- **验证**：`bun run zig:check` 5/5 步通过（29s, MaxRSS 2G），打标 `cp-v1.4.5-sync`。
+- **验证**：`bun run zig:check` 5/5 步通过（29s, MaxRSS 2G），打标 `cp-v1.4.5-sync`；2026-12-18 完成全仓非冻结测试收官，打标 `cp-v1.4.5-green`。
+
+---
+
+## 三、`bun-v1.5.0` 差异盘点与吸收规划（`bun-v1.4.5..bun-v1.5.0`）
+
+- **区间规模**：`a7733435cf4`..`9749a871ac9`，**847 commits**（760 有效），`src/` `.rs` 变更 **4,893** 文件（新增 2,177、修改 2,539、重命名 1、删除 176）；新增 25 个 `src/` 子 crate、删除 9 个 C-FFI crate；测试文件 `4,833`（新增 2,490、修改 895、继承 1,448、删除 14），已建账至 `test/stats.db` (`v1.5.0`)。
+- **三大重大变化实证核验**：
+  1. **`vendor/` 14/24 外部 C/C++ 依赖被纯 Rust crate 替代**（仅余 10 个外部依赖：`boringssl`/`highway`/`lolhtml`/`lsqpack`/`lsquic`/`nodejs-headers`/`rust-argon2`/`sqlite`/`tinycc`/`webkit`）：`mimalloc`→`src/malloc`、`libuv`→`src/iocp`、`cares`→`src/dns`、`zstd`→`src/zstd`、`zlib`/`libdeflate`→`src/zlib`+`src/deflate`、`brotli`→`src/brotli`、`libarchive`→`src/archive`+`src/tar`+`src/zip`、`libspng`/`libjpeg-turbo`/`libwebp`→`src/png`+`src/jpeg`+`src/webp`、`lshpack`→`src/hpack`、`picohttpparser`→`src/http1`、`hdrhistogram`→`src/histogram`，另 `ICU4C 79.1`→`src/icu`、`llhttp`→Rust parser、uWS HTTP/WS→`src/websocket`。
+  2. **工具链全面升级（`src/{lint,format,sema,test_schedule}` 共 1,705 文件 +276K LOC）**：`bun lint` 正式随 release 发布（提速 1.5–7.3x）；`bun fmt` 提速 2–3x；`bun check` 对齐 TypeScript 7.1.2 并支持 `-i` 增量检查；`bun test` 新增独立 `"vitest"` (5.0.3) 模块与纯调度器 `src/test_schedule`。
+  3. **新增 JS/TS 全程序 AOT 编译（`bun compile` / `bun build --compile --aot`，693 文件 323K LOC）**：将 JS/TS 直接编为无 JIT 原生机器码并支持 `--trim`；**核心编译后端与运行时（14+ `<JavaScriptCore/AOT*.h>`、`ENABLE(AOT)`、`JSC::AOT::Wire::schemaHash`）位于新版 WebKit**（`autobuild-98ba5155...`），本地预编译 WebKit 1.3.14 无法直接运行，需升级 WebKit 或暂标 `FROZEN_WEBKIT`。
+- **WebKit 边界划分**：
+  - **强依赖升级 WebKit（`FROZEN_WEBKIT`）**：`--aot` / `bun compile`、`--hardened-malloc=on`、Wasm Source Phase Imports (`import source`)、`Promise.allKeyed`/`allSettledKeyed`、AOT Crash Reports。
+  - **无需升级 WebKit 即可纯 CP/C++/TS 吸收**：14 个纯 Rust 替代库对应功能、`Bun.diff` (`src/text_diff`)、RFC 8305 Happy Eyeballs、`Bun.cron` (`src/cron`)、HTTP/1/2/3 与 TLS 增强、`bun check`/`lint`/`fmt` 与 `js_parser`/`bundler`/`css`、`src/sort`/`src/histogram`/`src/exe_format`。
+
+## 四、可下沉至 CP 生态标准库资产清单（待分批派单 `cp_agy`）
+
+1. `src/text_diff`（6 `.rs`, 7.7K LOC）：位并行 Myers/LCS 行/词 diff 与 unified patch（→ `cap:diff`）。
+2. `src/http1` + `src/hpack`（20 + 9 `.rs`, 10.9K LOC）：零拷贝 HTTP/1.x 解析器与 RFC 7541 HPACK 编解码。
+3. `src/deflate` + `src/zlib`（13 + 36 `.rs`, 14.0K LOC）：纯安全 DEFLATE/gzip/zlib 编解码。
+4. `src/zstd` + `src/brotli`（60 + 44 `.rs`, 30.0K LOC）：纯源码 Zstd（含字典 13–22 级）与 Brotli 编解码。
+5. `src/zip` + `src/tar` + `src/archive`（54 `.rs`, 20.0K LOC）：防路径穿越 tar/zip 读写与解压。
+6. `src/dns` + RFC 8305 Happy Eyeballs（30 `.rs`, 10.6K LOC + `usockets`）：纯 DNS 线协议解析与双栈竞速连接。
+7. `src/websocket`（7 `.rs`, 1.8K LOC）：RFC 6455 帧/握手/permessage-deflate 与主题发布订阅路由。
+8. `src/cron`（6 `.rs`, 1.0K LOC）：零依赖 cron 表达式解析与跨平台定时任务适配。
+9. `src/png` + `src/jpeg` + `src/webp`（93 `.rs`, 19.6K LOC）：纯安全图像编解码（含 JPEG `maxBytes` 目标体积控制）。
+10. `src/histogram` + `src/sort`（1 + 5 `.rs`, 2.0K LOC）：HdrHistogram 延迟统计与单态化排序。
+

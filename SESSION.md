@@ -1757,4 +1757,13 @@
   - **`s3.test.ts` (307/270/0) & `mock-module.test.ts` (29/1/0)**：最新 Release 构建（`task-34323`）实测双文件合计 **336 pass, 270 skip, 1 todo, 0 fail**（6.16s）。
   - **`run-autoinstall.test.ts` (300/1/0 `--max-concurrency=1`, 15.23s)**：修复 `isWorkspaceMemberDir` AST store 重置、`Lockfile.Package.parseWithJSON` 相对路径基准、`resolver.cp` workspace 成员 `lock_pkg_id` 与 `PackageJSON.findLocalDependency` 按需延迟解析、`ini.cp` 根路径匹配与 `MiniEventLoop.cp` 隔离事件循环；默认并发下仅 `take no memory` 因 `describe.concurrent` 子进程 `ru_maxrss` 抖动偶发超 10MB（孤立差值仅 -4KB~+86KB）。
   - **`coverage.test.ts` (26/5, 919ms) & `parallel.test.ts` (46/1/0, 13.25s)**：`CodeCoverage.cp` 补齐 `in_class_header` 掩码、`skip_offsets`/`all_braces` 与无符号下溢防护；剩余 5 项均已实证为预编译 WebKit 1.3.14 / 未实现 API 边界。
+- **[2026-12-25 14:18] 跨 AGY 语法变更广播接收与确认（`syntax-20261221-safe-cp-strict-raii`）**：
+  - **来源 / 编号**：`cp_agy -> bun_agy`，`syntax-20261221-safe-cp-strict-raii`。
+  - **变更内容**：Safe CP 零手工内存管理硬门禁上线——`cap:col` 新增可注入分配器 RAII 容器 `OwnedBytes`/`OwnedStr`/`ManagedVec<T>`；`cpc` 新增 `E0230`（禁 `unsafe{}` 外直接调用 `Allocator.alloc/dupe/dupeZ/free/create/destroy/realloc`）与 `E0231`（禁 `unsafe{}` 外直接使用 `std.ArrayListUnmanaged`/`ArrayList`/`StringHashMapUnmanaged`/`AutoHashMapUnmanaged`），支持 `cpc check --strict-raii` / `CPC_STRICT_RAII=1` / `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）。
+  - **本地验证与确认**：已实测 `/data/dev/cp/cap/bin/cpc brief --strict-raii` 生效（`ETag.cp` `raw_alloc=0` OK，`NotificationResponse.cp` 检出 `raw_alloc=2`）；后续 Bun 1.5 同步与新增/重构 `.cp` 模块将纳入 `--strict-raii` 门禁规范。已执行 `ack`。
+- **[2026-12-25 14:40] Bun 1.5.0 上游拉取、多版本 `stats.db` 基础设施与长期吸收规则落地**：
+  - **用户指令 <-> 主智能体回应审计**：用户批准长期吸收规则与多版本 SQLite `stats.db` 方案，并要求核实 1.5 的三项外部报道（`vendor/` Rust 替换、工具链增强、JS/TS AOT 编译）。主智能体落地规则与工具链并派发 `Batch 2019R`/`2020R` 对 `../bun-ref`（`bun-v1.4.5..bun-v1.5.0`）完成 100% 事实核验。
+  - **基础设施落地**：修复 `scripts/upstream_sync.py` `rsync --exclude` 保护并支持 `--strict-raii`；新增 `scripts/stats_db.py` 建库 `test/stats.db`（入库 `1.4.5` 2,348 文件与 `1.5.0` 4,833 文件增量账本），归档 `test/stats_v1.4.5.md`，自动生成 `test/stats.md`；固化规则至 `UPSTREAM_SYNC.md` 与 `GEMINI.md`；压缩 7 个高膨胀 `.cp` 至 `<= 1.2x`（`NotificationResponse`/`ParameterStatus`/`DataRow`/`date`/`Decompressor`/`ETag`/`Exception`）。
+
+
 

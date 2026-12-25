@@ -117,23 +117,6 @@ pub struct AuditPackageEntry {
     versions: std.array_list.Managed(string),
 }
 
-pub struct PackagesListGuard {
-    allocator: std.mem.Allocator,
-    list: *std.array_list.Managed(AuditPackageEntry)!,
-    ~init() {
-        unsafe {
-            for (item of _.list.items) {
-                _.allocator.free(item.name);
-                for (version of item.versions.items) {
-                    _.allocator.free(version);
-                }
-                item.versions.deinit();
-            }
-            _.list.deinit();
-        }
-    }
-}
-
 pub struct AuditGroup {
     scope: *const bun.install.Npm.Registry.Scope,
     is_default: bool,
@@ -757,41 +740,34 @@ fn sendAuditRequestForScope(
         null,
         .follow,
     );
-    const res = req.sendSync() catch e => {
+    let fail_reason: []u8 = "";
+    const res_opt = req.sendSync() catch e => brk: {
         if (e == error.UnsupportedProtocol || is_default) {
             Output.errGeneric("POST {f} - {s}", .{ bun.fmt.redactedNpmUrl(url_str), @errorName(e) });
             Global.exit(1);
         }
-        let pkgs = std.array_list.Managed([]const u8).init(allocator);
-        for (p of package_names) {
-            pkgs.append(allocator.dupe(u8, p)?)?;
-        }
-        unaudited.append(bun.install.audit_fix.UnauditedRegistry{
-            registry: allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href))?,
-            packages: pkgs,
-            reason: allocator.dupe(u8, @errorName(e))?,
-        })?;
-        return null;
+        fail_reason = allocator.dupe(u8, @errorName(e))?;
+        break :brk null;
     };
-
-    if (res.status_code >= 400) {
-        if (is_default) {
-            Output.prettyErrorln("<red>error<r>: audit request failed (status {d})", .{ res.status_code });
-            Global.crash();
+    if (res := res_opt) {
+        if (res.status_code >= 400) {
+            if (is_default) {
+                Output.prettyErrorln("<red>error<r>: audit request failed (status {d})", .{ res.status_code });
+                Global.crash();
+            }
+            fail_reason = std.fmt.allocPrint(allocator, "{d}", .{ res.status_code })?;
+        } else {
+            return allocator.dupe(u8, response_buf.slice())?;
         }
-        let pkgs = std.array_list.Managed([]const u8).init(allocator);
-        for (p of package_names) {
-            pkgs.append(allocator.dupe(u8, p)?)?;
-        }
-        unaudited.append(bun.install.audit_fix.UnauditedRegistry{
-            registry: allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href))?,
-            packages: pkgs,
-            reason: std.fmt.allocPrint(allocator, "{d}", .{ res.status_code })?,
-        })?;
-        return null;
     }
-
-    return allocator.dupe(u8, response_buf.slice())?;
+    let pkgs = std.array_list.Managed([]const u8).init(allocator);
+    for (p of package_names) pkgs.append(allocator.dupe(u8, p)?)?;
+    unaudited.append(bun.install.audit_fix.UnauditedRegistry{
+        registry: allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href))?,
+        packages: pkgs,
+        reason: fail_reason,
+    })?;
+    return null;
 }
 
 fn parseVulnerability(allocator: std.mem.Allocator, package_name: []const u8, vuln: bun.ast.Expr): bun.OOM!VulnerabilityInfo {

@@ -12,13 +12,6 @@ pub const Index = bun.ast.Index;
 
 const RunningType = if (Environment.isDebug) bool else u0;
 
-struct DeinitGuard<T> {
-    ptr: *T!,
-    ~init() {
-        _.ptr.deinit();
-    }
-}
-
 @root struct DeferredBatchTask {
     running: RunningType = if (Environment.isDebug) false else 0,
     task: jsc.AnyEventLoop.Task = undefined,

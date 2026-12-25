@@ -1,6 +1,4 @@
-// HTTP stream decompressor in pure CP language
 import bun from "bun";
-
 import { Encoding } from "../http_types/Encoding.cp";
 
 pub fn hasZlibHeader(buffer: string): bool {
@@ -18,81 +16,44 @@ export enum Decompressor {
 
     pub fn release(*_) {
         switch (_.*) {
-            .brotli(that) => {
-                that.deinit();
-                _.* = .none;
-            },
-            .zlib(that) => {
-                that.deinit();
-                _.* = .none;
-            },
-            .zstd(that) => {
-                that.deinit();
-                _.* = .none;
-            },
+            .brotli(that) => { that.deinit(); _.* = .none; },
+            .zlib(that) => { that.deinit(); _.* = .none; },
+            .zstd(that) => { that.deinit(); _.* = .none; },
             .none => {},
         }
     }
 
-    pub fn deinit(*_) {
-        _.release();
-    }
+    pub fn deinit(*_) { _.release(); }
 
     pub fn updateBuffers(*_, encoding: Encoding, buffer: string, body_out_str: *bun.MutableString, is_done: bool): !bool {
         if (!encoding.isCompressed()) return true;
-
         if (_.* == .none) {
             switch (encoding) {
                 .gzip, .deflate => {
                     if (encoding == Encoding.deflate && buffer.len < 2 && !is_done) return false;
-                    let windowBits: i32 = 0 - bun.zlib.MAX_WBITS;
-                    if (encoding == Encoding.gzip) {
-                        windowBits = bun.zlib.MAX_WBITS | 16;
-                    } else if (hasZlibHeader(buffer)) {
-                        windowBits = 0;
-                    }
-                    let reader = bun.zlib.ZlibReaderArrayList.initWithOptionsAndListAllocator(
-                        buffer,
-                        *body_out_str.list,
-                        body_out_str.allocator,
-                        bun.http.default_allocator,
-                        .{
-                            .windowBits = windowBits,
-                        },
-                    )?;
+                    const windowBits: i32 = if (encoding == Encoding.gzip) (bun.zlib.MAX_WBITS | 16) else if (hasZlibHeader(buffer)) 0 else (0 - bun.zlib.MAX_WBITS);
+                    let reader = bun.zlib.ZlibReaderArrayList.initWithOptionsAndListAllocator(buffer, *body_out_str.list, body_out_str.allocator, bun.http.default_allocator, .{ .windowBits = windowBits })?;
                     _.* = .{ .zlib = reader };
                     return true;
                 },
                 .brotli => {
-                    let reader = bun.brotli.BrotliReaderArrayList.newWithOptions(
-                        buffer,
-                        *body_out_str.list,
-                        body_out_str.allocator,
-                        .{},
-                    )?;
+                    let reader = bun.brotli.BrotliReaderArrayList.newWithOptions(buffer, *body_out_str.list, body_out_str.allocator, .{})?;
                     _.* = .{ .brotli = reader };
                     return true;
                 },
                 .zstd => {
-                    let reader = bun.zstd.ZstdReaderArrayList.initWithListAllocator(
-                        buffer,
-                        *body_out_str.list,
-                        body_out_str.allocator,
-                        bun.http.default_allocator,
-                    )?;
+                    let reader = bun.zstd.ZstdReaderArrayList.initWithListAllocator(buffer, *body_out_str.list, body_out_str.allocator, bun.http.default_allocator)?;
                     _.* = .{ .zstd = reader };
                     return true;
                 },
                 else => @panic("Invalid encoding. This code should not be reachable"),
             }
         }
-
         switch (_.*) {
             .zlib(reader) => {
                 if (reader.state == .End || reader.state == .Error) return true;
                 reader.zlib.next_in = buffer.ptr;
                 reader.zlib.avail_in = @intCast(@min(buffer.len, std.math.maxInt(u32)));
-
                 const initial = body_out_str.list.items.len;
                 body_out_str.list.expandToCapacity();
                 if (body_out_str.list.capacity == initial) {
@@ -105,20 +66,12 @@ export enum Decompressor {
                 reader.zlib.total_out = @intCast(@min(initial, std.math.maxInt(bun.zlib.uLong)));
             },
             .brotli(reader) => {
-                reader.input = buffer;
-                reader.total_in = 0;
-
-                const initial = body_out_str.list.items.len;
-                reader.list = body_out_str.list;
-                reader.total_out = @intCast(@min(initial, std.math.maxInt(u32)));
+                reader.input = buffer; reader.total_in = 0; reader.list = body_out_str.list;
+                reader.total_out = @intCast(@min(body_out_str.list.items.len, std.math.maxInt(u32)));
             },
             .zstd(reader) => {
-                reader.input = buffer;
-                reader.total_in = 0;
-
-                const initial = body_out_str.list.items.len;
-                reader.list = body_out_str.list;
-                reader.total_out = @intCast(@min(initial, std.math.maxInt(u32)));
+                reader.input = buffer; reader.total_in = 0; reader.list = body_out_str.list;
+                reader.total_out = @intCast(@min(body_out_str.list.items.len, std.math.maxInt(u32)));
             },
             else => @panic("Invalid encoding. This code should not be reachable"),
         }
@@ -127,19 +80,14 @@ export enum Decompressor {
 
     pub fn readBounded(*_, is_done: bool, max_out: usize): !void {
         switch (_.*) {
-            .zlib(zlib) => {
-                if (zlib.state == .End || zlib.state == .Error) return;
-                zlib.readBounded(is_done, max_out)?;
-            },
+            .zlib(zlib) => { if (zlib.state != .End && zlib.state != .Error) zlib.readBounded(is_done, max_out)?; },
             .brotli(brotli) => brotli.readBounded(is_done, max_out)?,
             .zstd(reader) => reader.readBounded(is_done, max_out)?,
             .none => {},
         }
     }
 
-    pub fn readAll(*_, is_done: bool): !void {
-        _.readBounded(is_done, std.math.maxInt(usize))?;
-    }
+    pub fn readAll(*_, is_done: bool): !void { _.readBounded(is_done, std.math.maxInt(usize))?; }
 
     pub fn hasPendingOutput(): bool {
         return switch (_) {
@@ -162,14 +110,8 @@ export enum Decompressor {
     pub fn clearInput(*_) {
         switch (_.*) {
             .zlib(r) => r.zlib.avail_in = 0,
-            .brotli(r) => {
-                r.input = "";
-                r.total_in = 0;
-            },
-            .zstd(r) => {
-                r.input = "";
-                r.total_in = 0;
-            },
+            .brotli(r) => { r.input = ""; r.total_in = 0; },
+            .zstd(r) => { r.input = ""; r.total_in = 0; },
             .none => {},
         }
     }

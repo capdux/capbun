@@ -2368,4 +2368,8 @@
    - `lockfile/Package.cp` 在 `.folder`/`.workspace` 相对路径计算中使用 `pm.project_root` 替代 `top_level_dir`；`resolver.cp` 补齐 workspace 成员 `lock_pkg_id` 回退解析、`PackageJSON.findLocalDependency` 按需延迟解析（消除 `node_modules` 80,000 条 semver range 的 70MB 预分配），以及 `dir_cache` 祖先目录失效；
    - `ini.cp` 补齐 `HostCredential` 与 `isSegmentAncestorPath` 根路径 `"/"` 匹配；`MiniEventLoop.cp` 新增 `initIsolated` 隔离事件循环；`GlobWalker.cp` 与 `WorkspaceMap.cp` 修复点目录与否定 glob；`runTasks.cp`/`PackageManagerEnqueue.cp`/`dependency.cp`/`lockfile.cp` 修复 `prefer_offline`、tarball 重试与 `npm:` 别名缓冲。
 2. **`CodeCoverage.cp` 与 `s3`/`mock-module` 收官**：`CodeCoverage.cp` 修复 `max_filename_length -| filename.len` 无符号下溢、`in_class_header` 与 1 字节合成范围过滤；`s3_signing/credentials.cp` 结合 `cp_agy` 修复 `task-bun-20261215-enum-tostring` 恢复 `toString()` 调用；`BunPlugin.cpp` 完成 `mock-module.test.ts` 29/0 收官。
+## [2026-12-25] Bun 1.5.0 长期吸收基础设施与多版本 `stats.db`
+1. **多版本测试单一事实源 (`test/stats.db`)**：参考 CapSurf 实现 `scripts/stats_db.py`，以 `(version, path)` 与 `(version, path, name)` 两级表结构管理版本演进，`seed-version` 基于 `git diff --name-status` 自动将 1.5.0 的 4,833 个测试文件划分为 `2,490 added` / `895 modified` / `1,448 unchanged inherited`，避免每次升级盲跑全量；`scripts/upstream_sync.py` 增加 `rsync --exclude=stats.*` 保护。
+2. **`bun-v1.5.0` 架构边界预检**：确认 14 个 C/C++ 外部依赖已替换为纯 Rust crate、`bun lint/fmt/check/test` 大幅增强、以及 `bun compile --aot` 依赖新版 WebKit `ENABLE(AOT)` 后端；同步登记 10 个高价值纯算法/协议 crate 作为反哺 `cp_agy` 标准库候选清单。
+
 

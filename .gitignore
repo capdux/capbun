@@ -29,6 +29,9 @@
 *.crash
 *.database
 *.db
+!test/stats.db
+*.db-wal
+*.db-shm
 *.dmg
 *.dSYM
 *.generated.ts

@@ -82,7 +82,20 @@ def cmd_sync_tests(args):
     import json, re
     ref = args.ref_repo
     run(["git", "-C", ref, "checkout", args.to_ref])
-    subprocess.run(["rsync", "-a", "--delete", f"{ref}/test/", "test/"], check=True)
+    subprocess.run(
+        [
+            "rsync",
+            "-a",
+            "--delete",
+            "--exclude=stats.md",
+            "--exclude=stats.db",
+            "--exclude=stats.db-*",
+            "--exclude=stats_v*.md",
+            f"{ref}/test/",
+            "test/",
+        ],
+        check=True,
+    )
     subprocess.run(["rsync", "-a", "--delete", f"{ref}/packages/bun-types/", "packages/bun-types/"], check=True)
     with open(f"{ref}/package.json") as f:
         upstream_ver = json.load(f)["version"]
@@ -92,12 +105,15 @@ def cmd_sync_tests(args):
     if updated_pkg != local_pkg:
         with open("package.json", "w") as f:
             f.write(updated_pkg)
-    print(f"Synced test/, packages/bun-types/, and package.json version={upstream_ver} to {args.to_ref}")
+    print(f"Synced test/ (preserving stats.db/stats.md), packages/bun-types/, and package.json version={upstream_ver} to {args.to_ref}")
 
 
 def cmd_verify(args):
     if args.cp_files:
-        subprocess.run(["python3", "scripts/cpc_brief.py", "-n", "8", *args.cp_files], check=False)
+        if args.strict_raii:
+            subprocess.run(["/data/dev/cp/cap/bin/cpc", "brief", "--strict-raii", *args.cp_files], check=False)
+        else:
+            subprocess.run(["python3", "scripts/cpc_brief.py", "-n", "8", *args.cp_files], check=False)
     subprocess.run(["bun", "run", "zig:check"], check=True)
 
 
@@ -126,6 +142,7 @@ def main():
 
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("cp_files", nargs="*")
+    p_ver.add_argument("--strict-raii", action="store_true")
     p_ver.set_defaults(func=cmd_verify)
 
     p_tag = sub.add_parser("tag")
