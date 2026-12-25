@@ -3397,6 +3397,9 @@
 ## [2026-12-26] Phase 2 Batch 85（10 个 Layer 2 修改文件 `M`，0.902x，**100% 闭合 `watcher`** + `md` 前 7 项，`--strict-raii` 10/10 全绿，累计 **852 文件**！）
 - 增量同步 `src/watcher/{Watcher,WatcherTrace,WindowsWatcher}.{cp,zig}` 与 `src/md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 4,278 → CP 3,857）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 86（10 个 Layer 2 修改文件 `M`，0.860x，**100% 闭合 `md`（13/13）** + `resolver` 前 4 项，`--strict-raii` 全绿，累计 **862 文件**！）
+- 增量同步 `src/md/{parser,line_analysis,links,blocks,inlines,ansi_renderer}.{cp,zig}` 与 `src/resolver/{data_url,dir_info,fs,fs/stat_hash}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 9,680 → CP 8,329）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 101/683！
 
 
 

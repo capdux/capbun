@@ -1,8 +1,37 @@
+// Source: bun-v1.5.0 src/md/line_analysis.rs | Eco: standalone
+
+pub const CDATA_OPEN: []const u8 = "![CDATA[";
+
 pub struct SetextResult { is_setext: bool, level: u32 }
 pub struct AtxHeaderResult { is_atx: bool, level: u32, content_beg: u32 }
 pub struct CodeFenceResult { is_fence: bool, fence_data: u32 }
 pub struct TableUnderlineResult { is_underline: bool, col_count: u32 }
 pub struct ContainerMarkResult { is_container: bool, container: Container, off: u32 }
+
+pub fn matchSetextUnderline(p: &Parser, off: u32): u32? {
+    const r = isSetextUnderline(p, off);
+    return if (r.is_setext) r.level else null;
+}
+
+pub fn matchAtxHeaderLine(p: &Parser, off: u32): AtxHeaderResult? {
+    const r = isAtxHeaderLine(p, off);
+    return if (r.is_atx) r else null;
+}
+
+pub fn matchOpeningCodeFence(p: &Parser, off: u32): u32? {
+    const r = isOpeningCodeFence(p, off);
+    return if (r.is_fence) r.fence_data else null;
+}
+
+pub fn matchTableUnderline(p: *Parser, off: u32): u32? {
+    const r = isTableUnderline(p, off);
+    return if (r.is_underline) r.col_count else null;
+}
+
+pub fn matchContainerMark(p: &Parser, indent: u32, off: u32): ContainerMarkResult? {
+    const r = isContainerMark(p, indent, off);
+    return if (r.is_container) r else null;
+}
 
 pub fn isSetextUnderline(p: &Parser, off: u32): SetextResult {
     const c = p.text[off];
@@ -133,7 +162,7 @@ pub fn isHtmlBlockStartCondition(p: &Parser, off: u32): u8 {
         return 4;
 
     // Type 5: <![CDATA[
-    if (off + 9 <= p.size && std.mem.eql(u8, p.text[off + 1 .. off + 9], "![CDATA["))
+    if (off + 1 + CDATA_OPEN.len <= p.size && std.mem.eql(u8, p.text[off + 1 .. off + 1 + CDATA_OPEN.len], CDATA_OPEN))
         return 5;
 
     // Type 6: block-level tags

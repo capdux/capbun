@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/md/blocks.rs | Eco: standalone
+
 pub fn processDoc(p: *Parser): void ! Parser.Error {
     const dummy_blank = Line{ .type = .blank };
     let pivot_line = dummy_blank;
@@ -684,7 +686,7 @@ pub fn processLine(p: *Parser, pivot_line: *Line, line: *Line, line_buf: *[2]Lin
     p.addLineToCurrentBlock(line)?;
 
     // Ensure we alternate line buffers to avoid aliasing
-    let _u = line_buf;
+    * = line_buf;
     line_idx.* ^= 1;
 }
 
@@ -703,6 +705,7 @@ pub fn startNewBlock(p: *Parser, line: *const Line): void ! std.mem.Allocator.Er
     const cur_len = p.block_bytes.items.len;
     const aligned = (cur_len + align_mask) & ~align_mask;
     const needed = aligned + @sizeOf(BlockHeader);
+    if (needed > parser_mod.DEFAULT_BLOCK_BYTES_LIMIT) return error.OutOfMemory;
     p.block_bytes.ensureTotalCapacity(p.allocator, needed)?;
     // Zero-pad
     while (p.block_bytes.items.len < aligned) {
@@ -808,13 +811,24 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) {
             }
         }
         if (!already_exists) {
-            const dest_dupe = p.allocator.dupe(u8, result.dest) catch return;
-            const title_dupe = p.allocator.dupe(u8, result.title) catch return;
+            const dest_dupe = unsafe { p.allocator.dupe(u8, result.dest) catch return };
+            const title_dupe = unsafe {
+                p.allocator.dupe(u8, result.title) catch {
+                    p.allocator.free(dest_dupe);
+                    return;
+                }
+            };
             p.ref_defs.append(p.allocator, {
                 label: norm_label,
                 dest: dest_dupe,
                 title: title_dupe,
-            }) catch return;
+            }) catch {
+                unsafe {
+                    p.allocator.free(dest_dupe);
+                    p.allocator.free(title_dupe);
+                }
+                return;
+            };
         }
 
         let newlines: u32 = 0;

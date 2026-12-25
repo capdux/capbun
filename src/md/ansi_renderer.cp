@@ -1,6 +1,57 @@
+// Source: bun-v1.5.0 src/md/ansi_renderer.rs | Eco: standalone
 //! Markdown → ANSI renderer. Used by `bun ./file.md` to pretty-print
 //! markdown documents to the terminal with colors, hyperlinks, syntax
 //! highlighting, && Unicode box drawing.
+
+struct AnsiList<T> {
+    items: []T = [],
+    capacity: usize = 0,
+    fn deinit(*_, allocator: Allocator) {
+        if (_.capacity > 0) unsafe { allocator.free(_.items.ptr[0.._.capacity]); }
+        _.items = [];
+        _.capacity = 0;
+    }
+    fn clearRetainingCapacity(*_) { _.items.len = 0; }
+    fn pop(*_): T? {
+        if (_.items.len == 0) return null;
+        const v = _.items[_.items.len - 1];
+        _.items.len -= 1;
+        return v;
+    }
+    fn ensureTotalCapacity(*_, allocator: Allocator, new_cap: usize): void ! Allocator.Error {
+        if (new_cap <= _.capacity) return;
+        let next_cap: usize = if (_.capacity == 0) 8 else _.capacity * 2;
+        while (next_cap < new_cap) next_cap *= 2;
+        const mem = unsafe { allocator.alloc(T, next_cap)? };
+        if (_.items.len > 0) @memcpy(mem[0.._.items.len], _.items);
+        if (_.capacity > 0) unsafe { allocator.free(_.items.ptr[0.._.capacity]); }
+        _.items = mem[0.._.items.len];
+        _.capacity = next_cap;
+    }
+    fn append(*_, allocator: Allocator, item: T): void ! Allocator.Error {
+        _.ensureTotalCapacity(allocator, _.items.len + 1)?;
+        const n = _.items.len;
+        unsafe { _.items.ptr[n] = item; }
+        _.items.len = n + 1;
+    }
+    fn appendSlice(*_, allocator: Allocator, data: []const T): void ! Allocator.Error {
+        if (data.len == 0) return;
+        _.ensureTotalCapacity(allocator, _.items.len + data.len)?;
+        const n = _.items.len;
+        unsafe { @memcpy(_.items.ptr[n .. n + data.len], data); }
+        _.items.len = n + data.len;
+    }
+    fn toOwnedSlice(*_, allocator: Allocator): []T ! Allocator.Error {
+        if (_.items.len == 0) {
+            _.deinit(allocator);
+            return unsafe { allocator.alloc(T, 0)? };
+        }
+        const exact = unsafe { allocator.alloc(T, _.items.len)? };
+        @memcpy(exact, _.items);
+        _.deinit(allocator);
+        return exact;
+    }
+}
 
 struct DeinitGuard<T> {
     ptr: (*T)? = null,
@@ -21,7 +72,7 @@ struct FreeGuard<T> {
     allocator: Allocator,
     slice: ([]T)? = null,
     ~init() {
-        if (s := _.slice) _.allocator.free(s);
+        if (s := _.slice) unsafe { _.allocator.free(s); }
     }
 }
 
@@ -29,7 +80,7 @@ struct FreeZGuard<T> {
     allocator: Allocator,
     slice: ([:0]T)? = null,
     ~init() {
-        if (s := _.slice) _.allocator.free(s);
+        if (s := _.slice) unsafe { _.allocator.free(s); }
     }
 }
 
@@ -40,7 +91,7 @@ struct SliceDeinitWithAllocGuard<T> {
         if (s := _.slice) {
             let i: usize = 0;
             while (i < s.len) : (i += 1) s[i].deinit(_.allocator);
-            _.allocator.free(s);
+            unsafe { _.allocator.free(s); }
         }
     }
 }
@@ -77,7 +128,7 @@ pub struct Theme {
 /// Renderer that only collects image URLs — no output. Used by the CLI
 /// pre-scan pass to decide which remote images to download.
 pub struct ImageUrlCollector {
-    urls: std.ArrayListUnmanaged(string) = {},
+    urls: AnsiList<string> = {},
     allocator: Allocator,
 
     pub fn init(allocator: Allocator): ImageUrlCollector {
@@ -85,7 +136,7 @@ pub struct ImageUrlCollector {
     }
 
     pub fn deinit(*_) {
-        for (u of _.urls.items) _.allocator.free(u);
+        for (u of _.urls.items) unsafe { _.allocator.free(u); }
         _.urls.deinit(_.allocator);
     }
 
@@ -104,7 +155,7 @@ pub struct ImageUrlCollector {
         if (span_type != .img) return;
         const self_ptr: *ImageUrlCollector = unsafe { @ptrCast(@alignCast(ptr)) };
         if (detail.href.len == 0) return;
-        const owned = self_ptr.allocator.dupe(u8, detail.href) catch return error.OutOfMemory;
+        const owned = unsafe { self_ptr.allocator.dupe(u8, detail.href) catch return error.OutOfMemory };
         let owned_guard = FreeGuard<u8>{ allocator: self_ptr.allocator, slice: owned };
         self_ptr.urls.append(self_ptr.allocator, owned) catch return error.OutOfMemory;
         owned_guard.slice = null;
@@ -168,7 +219,7 @@ pub struct InlineStyle {
 }
 
 pub struct AnsiOutputBuffer {
-    list: std.ArrayListUnmanaged(u8),
+    list: AnsiList<u8>,
     allocator: Allocator,
     oom: bool,
 
@@ -347,7 +398,7 @@ pub struct AnsiRenderer {
     src_text: []const u8,
     theme: Theme,
     /// Stack of active block contexts (li/quote) for indentation.
-    block_stack: std.ArrayListUnmanaged(BlockContext) = {},
+    block_stack: AnsiList<BlockContext> = {},
     /// Currently open span styles (bit flags).
     span_flags: u32 = 0,
     /// Non-null when we're inside a link span; the href to emit in OSC 8.
@@ -359,7 +410,7 @@ pub struct AnsiRenderer {
     /// rather than normal output.
     image_depth: u32 = 0,
     /// Buffered alt text for the innermost image.
-    image_alt: std.ArrayListUnmanaged(u8) = {},
+    image_alt: AnsiList<u8> = {},
     /// Saved image src URL for when the image span closes (owned).
     image_src: ([]const u8)? = null,
     /// Saved image title (rendered after alt, owned).
@@ -375,17 +426,17 @@ pub struct AnsiRenderer {
     /// Whether the current code block is fenced (not indented).
     code_fenced: bool = false,
     /// Buffer of the current code block body, flushed on leaveBlock(.code).
-    code_buf: std.ArrayListUnmanaged(u8) = {},
+    code_buf: AnsiList<u8> = {},
     /// Heading level currently being rendered (0 = none).
     heading_level: u8 = 0,
     /// Buffer of the current heading text, flushed on leaveBlock(.h).
-    heading_buf: std.ArrayListUnmanaged(u8) = {},
+    heading_buf: AnsiList<u8> = {},
     /// Table state: cells of the current row with their alignment + width.
-    table_cells: std.ArrayListUnmanaged(TableCell) = {},
+    table_cells: AnsiList<TableCell> = {},
     /// Buffered rows for the current table, flushed on leaveBlock(.table).
-    table_rows: std.ArrayListUnmanaged(TableRow) = {},
+    table_rows: AnsiList<TableRow> = {},
     /// Buffer for the current table cell being rendered.
-    table_cell_buf: std.ArrayListUnmanaged(u8) = {},
+    table_cell_buf: AnsiList<u8> = {},
     /// True when inside a table header row.
     in_thead: bool = false,
     /// True when inside a table cell (th/td) to capture output.
@@ -421,15 +472,15 @@ pub struct AnsiRenderer {
         _.image_alt.deinit(_.allocator);
         _.code_buf.deinit(_.allocator);
         _.heading_buf.deinit(_.allocator);
-        if (s := _.link_href) _.allocator.free(s);
-        if (s := _.image_src) _.allocator.free(s);
-        if (s := _.image_title) _.allocator.free(s);
+        if (s := _.link_href) unsafe { _.allocator.free(s); }
+        if (s := _.image_src) unsafe { _.allocator.free(s); }
+        if (s := _.image_title) unsafe { _.allocator.free(s); }
         for (row of _.table_rows.items) {
-            for (cell of row.cells) _.allocator.free(cell.content);
-            _.allocator.free(row.cells);
+            for (cell of row.cells) unsafe { _.allocator.free(cell.content); }
+            unsafe { _.allocator.free(row.cells); }
         }
         _.table_rows.deinit(_.allocator);
-        for (cell of _.table_cells.items) _.allocator.free(cell.content);
+        for (cell of _.table_cells.items) unsafe { _.allocator.free(cell.content); }
         _.table_cells.deinit(_.allocator);
         _.table_cell_buf.deinit(_.allocator);
     }
@@ -562,7 +613,7 @@ pub struct AnsiRenderer {
                 _.code_fenced = (flags & types.BLOCK_FENCED_CODE) != 0;
                 _.code_buf.clearRetainingCapacity();
                 if (_.code_fenced) {
-                    _.code_lang = extractLanguage(_.src_text, data);
+                    _.code_lang = helpers.extractLanguage(_.src_text, data);
                 } else {
                     _.code_lang = "";
                 }
@@ -590,8 +641,8 @@ pub struct AnsiRenderer {
                 _.in_thead = false;
                 // Free any leftover rows from a previous invocation.
                 for (row of _.table_rows.items) {
-                    for (cell of row.cells) _.allocator.free(cell.content);
-                    _.allocator.free(row.cells);
+                    for (cell of row.cells) unsafe { _.allocator.free(cell.content); }
+                    unsafe { _.allocator.free(row.cells); }
                 }
                 _.table_rows.clearRetainingCapacity();
                 _.table_cells.clearRetainingCapacity();
@@ -646,20 +697,24 @@ pub struct AnsiRenderer {
             .tr => {
                 // Move the collected cells into a table row; widths will be
                 // normalized once the table finishes.
-                const cells = _.allocator.dupe(TableCell, _.table_cells.items) catch {
-                    // Cell content slices in table_cells become orphaned
-                    // if we can't move them into a row; free them here.
-                    for (c of _.table_cells.items) _.allocator.free(c.content);
-                    _.table_cells.clearRetainingCapacity();
-                    _.out.oom = true;
-                    return;
+                const cells = unsafe {
+                    _.allocator.dupe(TableCell, _.table_cells.items) catch {
+                        // Cell content slices in table_cells become orphaned
+                        // if we can't move them into a row; free them here.
+                        for (c of _.table_cells.items) _.allocator.free(c.content);
+                        _.table_cells.clearRetainingCapacity();
+                        _.out.oom = true;
+                        return;
+                    }
                 };
                 _.table_rows.append(_.allocator, {
                     cells: cells,
                     is_header: _.in_thead,
                 }) catch {
-                    for (c of cells) _.allocator.free(c.content);
-                    _.allocator.free(cells);
+                    unsafe {
+                        for (c of cells) _.allocator.free(c.content);
+                        _.allocator.free(cells);
+                    }
                     _.table_cells.clearRetainingCapacity();
                     _.out.oom = true;
                     return;
@@ -668,15 +723,17 @@ pub struct AnsiRenderer {
             },
             .th, .td => {
                 _.in_cell = false;
-                const owned = _.allocator.dupe(u8, _.table_cell_buf.items) catch {
-                    _.out.oom = true;
-                    return;
+                const owned = unsafe {
+                    _.allocator.dupe(u8, _.table_cell_buf.items) catch {
+                        _.out.oom = true;
+                        return;
+                    }
                 };
                 _.table_cells.append(_.allocator, {
                     content: owned,
                     alignment: _.cell_align,
                 }) catch {
-                    _.allocator.free(owned);
+                    unsafe { _.allocator.free(owned); }
                     _.out.oom = true;
                 };
             },
@@ -721,8 +778,8 @@ pub struct AnsiRenderer {
             .img => {
                 _.image_depth += 1;
                 if (_.image_depth == 1) {
-                    _.image_src = _.allocator.dupe(u8, detail.href) catch null;
-                    _.image_title = _.allocator.dupe(u8, detail.title) catch null;
+                    _.image_src = unsafe { _.allocator.dupe(u8, detail.href) catch null };
+                    _.image_title = unsafe { _.allocator.dupe(u8, detail.title) catch null };
                     _.image_alt.clearRetainingCapacity();
                 }
             },
@@ -776,7 +833,7 @@ pub struct AnsiRenderer {
                             _.reapplyStyles();
                         }
                     }
-                    if (href := _.link_href) _.allocator.free(href);
+                    if (href := _.link_href) unsafe { _.allocator.free(href); }
                     _.link_href = null;
                 } else if (_.link_depth > 0) {
                     _.link_depth -= 1;
@@ -785,8 +842,8 @@ pub struct AnsiRenderer {
             .img => {
                 if (_.image_depth == 1) {
                     _.emitImage();
-                    if (src := _.image_src) _.allocator.free(src);
-                    if (title := _.image_title) _.allocator.free(title);
+                    if (src := _.image_src) unsafe { _.allocator.free(src); }
+                    if (title := _.image_title) unsafe { _.allocator.free(title); }
                     _.image_src = null;
                     _.image_title = null;
                     _.image_alt.clearRetainingCapacity();
@@ -1156,8 +1213,9 @@ pub struct AnsiRenderer {
             _.out.list.items[space_idx] = '\n';
             _.col = @as(u32, @intCast(tail_width));
         } else {
-            const tail_copy = _.allocator.dupe(u8, tail) catch return false;
-            defer _.allocator.free(tail_copy);
+            const tail_copy = unsafe { _.allocator.dupe(u8, tail) catch return false };
+            const tail_copy_guard = FreeGuard<u8>{ allocator: _.allocator, slice: tail_copy };
+            * = tail_copy_guard;
             _.out.list.items.len = space_idx;
             _.out.writeByte('\n');
             _.col = 0;
@@ -1527,16 +1585,20 @@ pub struct AnsiRenderer {
         for (row of _.table_rows.items) col_count = @max(col_count, row.cells.len);
         if (col_count == 0) return;
 
-        let widths = _.allocator.alloc(usize, col_count) catch {
-            _.out.oom = true;
-            return;
+        let widths = unsafe {
+            _.allocator.alloc(usize, col_count) catch {
+                _.out.oom = true;
+                return;
+            }
         };
         let widths_guard = FreeGuard<usize>{ allocator: _.allocator, slice: widths };
         @memset(widths, 3);
         // Track alignment per column (first seen wins, headers precede body).
-        let aligns = _.allocator.alloc(types.Align, col_count) catch {
-            _.out.oom = true;
-            return;
+        let aligns = unsafe {
+            _.allocator.alloc(types.Align, col_count) catch {
+                _.out.oom = true;
+                return;
+            }
         };
         let aligns_guard = FreeGuard<types.Align>{ allocator: _.allocator, slice: aligns };
         @memset(aligns, .default);
@@ -1608,8 +1670,8 @@ pub struct AnsiRenderer {
         _.col = 0;
 
         for (row of _.table_rows.items) {
-            for (cell of row.cells) _.allocator.free(cell.content);
-            _.allocator.free(row.cells);
+            for (cell of row.cells) unsafe { _.allocator.free(cell.content); }
+            unsafe { _.allocator.free(row.cells); }
         }
         _.table_rows.clearRetainingCapacity();
     }
@@ -1676,9 +1738,11 @@ pub struct AnsiRenderer {
         // Split each cell into visible-width-bounded segments so a wide
         // cell wraps WITHIN its column instead of letting the terminal
         // hard-wrap the whole row && shred the borders.
-        let segments = _.allocator.alloc(SliceList, widths.len) catch {
-            _.out.oom = true;
-            return;
+        let segments = unsafe {
+            _.allocator.alloc(SliceList, widths.len) catch {
+                _.out.oom = true;
+                return;
+            }
         };
         let segments_guard = SliceDeinitWithAllocGuard<SliceList>{ allocator: _.allocator, slice: segments };
         @memset(segments, {});
@@ -1688,11 +1752,13 @@ pub struct AnsiRenderer {
         // when rendering reached the beginning of that segment. Needed
         // so a cell that wraps mid-span can re-open the style on the
         // continuation line.
-        let state_at = _.allocator.alloc(std.ArrayListUnmanaged(CellAnsiState), widths.len) catch {
-            _.out.oom = true;
-            return;
+        let state_at = unsafe {
+            _.allocator.alloc(StateList, widths.len) catch {
+                _.out.oom = true;
+                return;
+            }
         };
-        let state_at_guard = SliceDeinitWithAllocGuard<std.ArrayListUnmanaged(CellAnsiState)>{ allocator: _.allocator, slice: state_at };
+        let state_at_guard = SliceDeinitWithAllocGuard<StateList>{ allocator: _.allocator, slice: state_at };
         @memset(state_at, {});
 
         let lines: usize = 1;
@@ -1954,9 +2020,11 @@ pub struct AnsiRenderer {
     fn emitKittyImageFile(*_, path: []const u8) {
         // Base64-encode the file path (Kitty expects the payload to be b64).
         const encoded_len = bun.base64.encodeLen(path);
-        const encoded = _.allocator.alloc(u8, encoded_len) catch {
-            _.out.oom = true;
-            return;
+        const encoded = unsafe {
+            _.allocator.alloc(u8, encoded_len) catch {
+                _.out.oom = true;
+                return;
+            }
         };
         let encoded_guard = FreeGuard<u8>{ allocator: _.allocator, slice: encoded };
         * = bun.base64.encode(encoded, path);
@@ -2076,22 +2144,11 @@ fn isJsLang(lang: []const u8): bool {
     return false;
 }
 
-fn extractLanguage(src_text: []const u8, info_beg: u32): []const u8 {
-    let lang_end: u32 = info_beg;
-    while (lang_end < src_text.len) {
-        const c = src_text[lang_end];
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') break;
-        lang_end += 1;
-    }
-    if (lang_end > info_beg) return src_text[info_beg..lang_end];
-    return "";
-}
-
 /// Build the final href string with autolink prefixes (mailto:, http://).
 /// Caller owns the returned memory.
 fn resolveHref(detail: SpanDetail, allocator: Allocator): []u8 ! std.mem.Allocator.Error {
-    let buf: std.ArrayListUnmanaged(u8) = {};
-    let buf_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ allocator: allocator, ptr: &buf };
+    let buf: ByteList = {};
+    let buf_guard = DeinitWithAllocGuard<ByteList>{ allocator: allocator, ptr: &buf };
     if (detail.autolink_email) buf.appendSlice(allocator, "mailto:")?;
     if (detail.autolink_www) buf.appendSlice(allocator, "http://")?;
     buf.appendSlice(allocator, detail.href)?;
@@ -2266,26 +2323,28 @@ fn resolveLocalImagePath(src: []const u8, allocator: Allocator, base_dir: ([]con
         };
     }
     const joined = bun.path.joinAbsString(base, &.{decoded}, .auto);
-    const abs = allocator.dupe(u8, joined) catch return null;
+    const abs = unsafe { allocator.dupe(u8, joined) catch return null };
     // Stat instead of plain exists() so a directory like `./assets/` gets
     // rejected. bun.sys.exists wraps access(path, F_OK) which returns true
     // for any entry, including directories — && emitKittyImageFile sets
     // q=2 so the terminal silently drops directory paths without falling
     // through to alt text.
-    const abs_z = allocator.dupeZ(u8, abs) catch {
-        allocator.free(abs);
-        return null;
+    const abs_z = unsafe {
+        allocator.dupeZ(u8, abs) catch {
+            allocator.free(abs);
+            return null;
+        }
     };
     let abs_z_guard = FreeZGuard<u8>{ allocator: allocator, slice: abs_z };
     switch (bun.sys.stat(abs_z)) {
         .result s => {
             if ((s.mode & bun.S.IFMT) != bun.S.IFREG) {
-                allocator.free(abs);
+                unsafe { allocator.free(abs); }
                 return null;
             }
         },
         .err => {
-            allocator.free(abs);
+            unsafe { allocator.free(abs); }
             return null;
         },
     }
@@ -2325,12 +2384,15 @@ pub fn renderToAnsi(
         if (e == error.JSError || e == error.JSTerminated) return null;
         if (e == error.OutOfMemory) return error.OutOfMemory;
         if (e == error.StackOverflow) return error.StackOverflow;
+        if (e == error.TooManyBlocks) return error.TooManyBlocks;
     };
     if (renderer.out.oom) return error.OutOfMemory;
     return renderer.out.list.toOwnedSlice(allocator)?;
 }
 
-const SliceList = std.ArrayListUnmanaged(string);
+type SliceList = AnsiList<string>;
+type StateList = AnsiList<CellAnsiState>;
+type ByteList = AnsiList<u8>;
 
 import bun from "bun";
 import helpers from "./helpers.zig";

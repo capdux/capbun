@@ -1,4 +1,50 @@
+// Source: bun-v1.5.0 src/md/parser.rs | Eco: standalone
+
 // Sub-modules
+
+/// Compatible dynamic list isolating raw allocator operations inside `unsafe`.
+pub struct MdList<T> {
+    items: []T = [],
+    capacity: usize = 0,
+    fn deinit(*_, allocator: Allocator) {
+        if (_.capacity > 0) unsafe { allocator.free(_.items.ptr[0.._.capacity]); }
+        _.items = [];
+        _.capacity = 0;
+    }
+    fn clearRetainingCapacity(*_) { _.items.len = 0; }
+    fn shrinkRetainingCapacity(*_, n: usize) { if (n < _.items.len) _.items.len = n; }
+    fn pop(*_): T? {
+        if (_.items.len == 0) return null;
+        const v = _.items[_.items.len - 1];
+        _.items.len -= 1;
+        return v;
+    }
+    fn ensureUnusedCapacity(*_, allocator: Allocator, extra: usize): void ! Allocator.Error {
+        const needed = _.items.len + extra;
+        if (needed <= _.capacity) return;
+        let next_cap: usize = if (_.capacity == 0) 8 else _.capacity * 2;
+        while (next_cap < needed) next_cap *= 2;
+        const mem = unsafe { allocator.alloc(T, next_cap)? };
+        if (_.items.len > 0) @memcpy(mem[0.._.items.len], _.items);
+        if (_.capacity > 0) unsafe { allocator.free(_.items.ptr[0.._.capacity]); }
+        _.items = mem[0.._.items.len];
+        _.capacity = next_cap;
+    }
+    fn append(*_, allocator: Allocator, item: T): void ! Allocator.Error {
+        _.ensureUnusedCapacity(allocator, 1)?;
+        const n = _.items.len;
+        unsafe { _.items.ptr[n] = item; }
+        _.items.len = n + 1;
+    }
+    fn appendSlice(*_, allocator: Allocator, data: []const T): void ! Allocator.Error {
+        if (data.len == 0) return;
+        _.ensureUnusedCapacity(allocator, data.len)?;
+        const n = _.items.len;
+        unsafe { @memcpy(_.items.ptr[n .. n + data.len], data); }
+        _.items.len = n + data.len;
+    }
+}
+pub const DEFAULT_BLOCK_BYTES_LIMIT: usize = 128 * 1024 * 1024;
 
 @c pub struct ParserBlockHeader {
     block_type: BlockType,
@@ -14,71 +60,40 @@ pub struct Parser {
     text: []const u8,
     size: OFF,
     flags: Flags,
-
-    // Output
     renderer: Renderer,
     image_nesting_level: u32 = 0,
     link_nesting_level: u32 = 0,
-
-    // Code indent offset: 4 normally, maxInt if no_indented_code_blocks
     code_indent_offset: u32,
     doc_ends_with_newline: bool,
-
-    // Mark character map — bitset of characters that need special handling
     mark_char_map: bun.bit_set.StaticBitSet(256) = bun.bit_set.StaticBitSet(256).initEmpty(),
-
-    // Dynamic arrays
-    marks: std.ArrayListUnmanaged(Mark) = {},
-    containers: std.ArrayListUnmanaged(Container) = {},
+    marks: MdList<Mark> = {},
+    containers: MdList<Container> = {},
     block_bytes: std.ArrayListAlignedUnmanaged(u8, std.mem.Alignment.fromByteUnits(4)) = {},
-    buffer: std.ArrayListUnmanaged(u8) = {},
-    emph_delims: std.ArrayListUnmanaged(EmphDelim) = {},
-
-    // Number of active containers
+    buffer: MdList<u8> = {},
+    emph_delims: MdList<EmphDelim> = {},
     n_containers: u32 = 0,
-
-    // Current block being built
     current_block: usize? = null,
-    current_block_lines: std.ArrayListUnmanaged(VerbatimLine) = {},
-
-    // Opener stacks
-    opener_stacks: [NUM_OPENER_STACKS]OpenerStack =
-        @splat(OpenerStack{}),
-
-    // Linked lists through marks
+    current_block_lines: MdList<VerbatimLine> = {},
+    opener_stacks: [NUM_OPENER_STACKS]OpenerStack = @splat(OpenerStack{}),
     unresolved_link_head: i32 = -1,
     unresolved_link_tail: i32 = -1,
     table_cell_boundaries_head: i32 = -1,
     table_cell_boundaries_tail: i32 = -1,
-
-    // HTML block tracking
     html_block_type: u8 = 0,
-    // Fenced code block indent
     fence_indent: u32 = 0,
-
-    // Table column alignments
     table_col_count: u32 = 0,
     table_alignments: [TABLE_MAXCOLCOUNT]Align = @splat(Align.default),
-
-    // Ref defs
-    ref_defs: std.ArrayListUnmanaged(RefDef) = {},
-
-    // State
+    ref_defs: MdList<RefDef> = {},
     last_line_has_list_loosening_effect: bool = false,
     last_list_item_starts_with_two_blank_lines: bool = false,
     prev_line_was_empty_task: bool = false,
     max_ref_def_output: u64 = 0,
-
-    // Stack overflow protection for recursive inline processing
     stack_check: bun.StackCheck,
-
     pub const BlockHeader = ParserBlockHeader;
-
     pub const EmphDelim = inlines_mod.EmphDelim;
     pub const MAX_EMPH_MATCHES = inlines_mod.MAX_EMPH_MATCHES;
     pub const RefDef = ref_defs_mod.RefDef;
-
-    pub const Error = error{ JSError, JSTerminated, OutOfMemory, StackOverflow };
+    pub const Error = error{ JSError, JSTerminated, OutOfMemory, StackOverflow, TooManyBlocks };
 
     static fn init(allocator: Allocator, text: []const u8, flags: Flags, rend: Renderer): Parser {
         const size: OFF = @intCast(text.len);
@@ -97,7 +112,7 @@ pub struct Parser {
         return p;
     }
 
-    fn deinit(*_: *Parser)  {
+    fn deinit(*_) {
         _.marks.deinit(_.allocator);
         _.containers.deinit(_.allocator);
         _.block_bytes.deinit(_.allocator);
@@ -107,12 +122,23 @@ pub struct Parser {
         _.emph_delims.deinit(_.allocator);
     }
 
-    pub inline fn ch(_: *const Parser, off: OFF): u8 {
+    /// Charge one resolved reference link/image against the reference-definition output budget (bun-v1.5.0).
+    fn chargeRefDef(*_, added: usize): bool {
+        const cost: u64 = @intCast(added);
+        if (cost > _.max_ref_def_output) {
+            _.max_ref_def_output = 0;
+            return false;
+        }
+        _.max_ref_def_output -= cost;
+        return true;
+    }
+
+    inline fn ch(off: OFF): u8 {
         if (off >= _.size) return 0;
         return _.text[off];
     }
 
-    fn buildMarkCharMap(*_: *Parser)  {
+    fn buildMarkCharMap(*_) {
         _.mark_char_map.set('\\');
         _.mark_char_map.set('*');
         _.mark_char_map.set('_');
@@ -225,24 +251,14 @@ pub struct Parser {
     pub const buildRefDefHashtable = ref_defs_mod.buildRefDefHashtable;
 }
 
-// ========================================
 // RAII Guards & Public API
-// ========================================
-
 pub struct DeinitGuard<T> {
     val: T,
-    ~init() {
-        _.val.deinit();
-    }
+    ~init() { _.val.deinit(); }
 }
-
 pub struct OptDeinitGuard<T> {
     val: T?,
-    ~init() {
-        if (_.val != null) {
-            _.val.?.deinit();
-        }
-    }
+    ~init() { if (_.val != null) _.val.?.deinit(); }
 }
 
 pub fn renderToHtml(text: []const u8, allocator: Allocator, flags: Flags, render_opts: root.RenderOptions): Parser.Error![]u8 {
@@ -257,10 +273,11 @@ pub fn renderToHtml(text: []const u8, allocator: Allocator, flags: Flags, render
         val: Parser.init(allocator, input, flags, html_renderer_guard.val.?.renderer()),
     };
 
-    // HtmlRenderer never returns JSError/JSTerminated, so OutOfMemory is the only possible error.
+    // HtmlRenderer never returns JSError/JSTerminated, so OutOfMemory/StackOverflow/TooManyBlocks are possible.
     parser_guard.val.processDoc() catch e => {
         if (e == error.OutOfMemory) return error.OutOfMemory;
         if (e == error.StackOverflow) return error.StackOverflow;
+        if (e == error.TooManyBlocks) return error.TooManyBlocks;
         unreachable;
     };
 

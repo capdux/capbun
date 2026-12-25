@@ -2170,3 +2170,13 @@
 | `src/md/ref_defs.cp` | `src/md/ref_defs.rs` | 1.5.0-B85 | 修改 | 0.993x | standalone (零JSC) |
 | `src/md/helpers.cp` | `src/md/helpers.rs` | 1.5.0-B85 | 修改 | 0.986x | standalone (零JSC) |
 | `src/md/html_renderer.cp` | `src/md/html_renderer.rs` | 1.5.0-B85 | 修改 | 1.010x | standalone (零JSC) |
+| `src/md/parser.cp` | `src/md/parser.rs` | 1.5.0-B86 | 修改 | 0.695x | standalone (零JSC) |
+| `src/md/line_analysis.cp` | `src/md/line_analysis.rs` | 1.5.0-B86 | 修改 | 0.610x | standalone (零JSC) |
+| `src/md/links.cp` | `src/md/links.rs` | 1.5.0-B86 | 修改 | 0.570x | standalone (零JSC) |
+| `src/md/blocks.cp` | `src/md/blocks.rs` | 1.5.0-B86 | 修改 | 0.770x | standalone (零JSC) |
+| `src/md/inlines.cp` | `src/md/inlines.rs` | 1.5.0-B86 | 修改 | 0.493x | standalone (零JSC) |
+| `src/md/ansi_renderer.cp` | `src/md/ansi_renderer.rs` | 1.5.0-B86 | 修改 | 0.853x | standalone (零JSC) |
+| `src/resolver/data_url.cp` | `src/resolver/data_url.rs` | 1.5.0-B86 | 修改 | 0.788x | standalone (零JSC) |
+| `src/resolver/dir_info.cp` | `src/resolver/dir_info.rs` | 1.5.0-B86 | 修改 | 0.260x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/fs.cp` | `src/resolver/fs.rs` | 1.5.0-B86 | 修改 | 2.977x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/fs/stat_hash.cp` | `src/resolver/fs/stat_hash.rs` | 1.5.0-B86 | 修改 | 0.828x | standalone (零JSC) |

@@ -1,5 +1,17 @@
+// Source: bun-v1.5.0 src/md/links.rs | Eco: standalone
+
+pub enum LinkKind : u8 {
+    link,
+    image,
+}
+
+pub enum AutolinkKind : u8 {
+    uri,
+    email,
+}
+
 pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32, is_image: bool): usize? ! Parser.Error {
-    let _u = base_off;
+    * = base_off;
     // start points at '['
     // Find matching ']', skipping code spans && HTML tags (which take precedence)
     let pos = start + 1;
@@ -166,6 +178,9 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 if (!is_image && has_inner_bracket && p.labelContainsLink(label)) {
                     return null;
                 }
+                if (!p.chargeRefDef(ref_def.dest.len + ref_def.title.len)) {
+                    return null;
+                }
                 p.renderRefLink(label, ref_def, is_image)?;
                 return pos;
             }
@@ -183,6 +198,9 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
         if (ref_def := p.lookupRefDef(label)) {
             // Link nesting prohibition
             if (!is_image && has_inner_bracket && p.labelContainsLink(label)) {
+                return null;
+            }
+            if (!p.chargeRefDef(ref_def.dest.len + ref_def.title.len)) {
                 return null;
             }
             p.renderRefLink(label, ref_def, is_image)?;
@@ -442,7 +460,7 @@ pub fn renderRefLink(p: *Parser, label_content: []const u8, ref_def: RefDef, is_
 }
 
 pub fn findAutolink(p: &Parser, content: []const u8, start: usize): AutolinkResult? {
-    let _u = p;
+    * = p;
     if (start + 1 >= content.len) return null;
 
     const pos = start + 1;

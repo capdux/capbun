@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolver/fs/stat_hash.rs | Eco: standalone
 import bun from "bun";
 import std from "std";
 

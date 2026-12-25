@@ -2068,7 +2068,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,184 RS -> 3,008 CP (0.719x)`；累计 **842/842 文件**全绿（已推送 `10e47a7ab45`）！
 - **[2026-12-26 03:45] Phase 2 Batch 85（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/watcher/`** + `src/md/` 前 7 项，累计 **852 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/watcher/{Watcher,WatcherTrace,WindowsWatcher}.cp`（3）与 `src/md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}.cp`（7）共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `Watcher.wake`/`TraceUnlockGuard`/`WindowsWatcher.read_pending`、`AutolinkKind`/`HtmlBlockType`/`Strikethrough`/`extractLanguage`/`HeadingIdTracker` 并根除全部历史 `raw_alloc`/`ArrayListUnmanaged`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,278 RS -> 3,857 CP (0.902x)`；累计 **852/852 文件**全绿（Phase 2 已推进 91/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,278 RS -> 3,857 CP (0.902x)`；累计 **852/852 文件**全绿（已推送 `6760f11026e`）！
+- **[2026-12-26 03:50] Phase 2 Batch 86（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/md/`（13/13）** + `src/resolver/` 前 4 项，累计 **862 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/md/{parser,line_analysis,links,blocks,inlines,ansi_renderer}.cp`（6）与 `src/resolver/{data_url,dir_info,fs,fs/stat_hash}.cp`（4）共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `DEFAULT_BLOCK_BYTES_LIMIT`/`chargeRefDef` 资源耗尽防护、`AnsiList`/`MdList` 根除 68 处历史违例、`encodeSvgAsDataURL`/`ByteOrderMark`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `9,680 RS -> 8,329 CP (0.860x)`；累计 **862/862 文件**全绿（Phase 2 已推进 101/683，突破 100 项修改文件同步！）！
 
 
 

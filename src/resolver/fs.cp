@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolver/fs.rs | Eco: decouple
 let get_platform_tempdir = bun.once(RealFS.#platformTempDir);
 let _entries_option_map: *RealFSEntriesOption.Map = undefined;
 let _entries_option_map_loaded: bool = false;
@@ -6,6 +7,14 @@ import path_handler from "../paths/resolve_path.zig";
 import bun from "bun";
 import builtin from "builtin";
 pub const Fs = @This();
+
+/// What becomes of a byte order mark at the start of a file that is read.
+pub enum ByteOrderMark {
+    /// The bytes are handed on as they are on disk.
+    kept,
+    /// The mark goes, and UTF-16 becomes UTF-8.
+    converted,
+}
 
 pub const debug = Output.scoped(.fs, .hidden);
 
@@ -474,7 +483,7 @@ pub struct Path {
                 new_path.is_symlink = _.is_symlink;
                 return new_path;
             } else {
-                let buf = allocator.alloc(u8, _.text.len + _.pretty.len + 2)?;
+                let buf = unsafe { allocator.alloc(u8, _.text.len + _.pretty.len + 2) }?;
                 bun.copy(u8, buf, _.text);
                 buf.ptr[_.text.len] = 0;
                 const new_pretty = buf[_.text.len + 1 ..][0.._.pretty.len];
@@ -495,7 +504,7 @@ pub struct Path {
         let new_path = _.*;
         new_path.pretty = "";
         new_path = new_path.dupeAlloc(allocator)?;
-        const pretty = allocator.dupe(u8, _.pretty)?;
+        const pretty = unsafe { allocator.dupe(u8, _.pretty) }?;
         bun.path.platformToPosixInPlace(u8, pretty);
         new_path.pretty = pretty;
         new_path.assertPrettyIsValid();
@@ -755,7 +764,7 @@ pub struct _RealFSLimit {
 
         static fn deinit(d: *DirEntry, allocator: std.mem.Allocator) {
             d.data.deinit(allocator);
-            allocator.free(d.dir);
+            unsafe { allocator.free(d.dir); }
         }
 
         static fn get(entry: *const DirEntry, _query: string): Entry.Lookup? {
@@ -883,9 +892,11 @@ pub struct _RealFSLimit {
         static fn deinit(e: *Entry, allocator: std.mem.Allocator) {
             e.base_.deinit(allocator);
 
-            allocator.free(e.dir);
-            allocator.free(e.cache.symlink.slice());
-            allocator.destroy(e);
+            unsafe {
+                allocator.free(e.dir);
+                allocator.free(e.cache.symlink.slice());
+                allocator.destroy(e);
+            }
         }
 
         const Cache = _EntryCache;
@@ -1084,7 +1095,7 @@ pub err RealFSModKeyError {
                 _.fd = bun.sys.openat(.fromStdDir(tmp_dir), name, flags, 0).unwrap()?;
                 let buf: bun.PathBuffer = undefined;
                 const fd_path = bun.getFdPath(_.fd, &buf)?;
-                _.existing_path = bun.default_allocator.dupe(u8, fd_path)?;
+                _.existing_path = unsafe { bun.default_allocator.dupe(u8, fd_path) }?;
             }
 
             fn promoteToCWD(*_, from_name: [*:0]const u8, name: [*:0]const u8)! {
@@ -1178,7 +1189,7 @@ pub struct RealFS {
                         let buf: bun.PathBuffer = undefined;
                         let parts: [1]string = ["AppData\\Local\\Temp"];
                         const out = bun.path.joinAbsStringBuf(profile, &buf, &parts, .loose);
-                        return bun.handleOom(bun.default_allocator.dupe(u8, out));
+                        return bun.handleOom(unsafe { bun.default_allocator.dupe(u8, out) });
                     }
 
                     let tmp_buf: bun.PathBuffer = undefined;
@@ -1550,7 +1561,7 @@ pub struct RealFS {
             };
 
             if (comptime FeatureFlags.enable_entry_cache) {
-                const entries_ptr = in_place ?? bun.handleOom(bun.default_allocator.create(DirEntry));
+                const entries_ptr = in_place ?? bun.handleOom(unsafe { bun.default_allocator.create(DirEntry) });
                 if (original := in_place) {
                     original.data.clearAndFree(bun.default_allocator);
                 }
@@ -1696,7 +1707,7 @@ pub struct RealFS {
                         return e;
                     };
                     if (read_count + 1 < buf.len) {
-                        const allocation = allocator.dupeZ(u8, buf[0..read_count])?;
+                        const allocation = unsafe { allocator.dupeZ(u8, buf[0..read_count]) }?;
                         file_contents = allocation[0..read_count];
 
                         if (bom := strings.BOM.detect(file_contents)) {
@@ -1721,8 +1732,8 @@ pub struct RealFS {
                     return PathContentsPair{ .path = Path.init(path), .contents = "" };
                 }
 
-                let buf = allocator.alloc(u8, size + 1)?;
-                errdefer allocator.free(buf);
+                let buf = unsafe { allocator.alloc(u8, size + 1) }?;
+                errdefer unsafe { allocator.free(buf); }
                 @memcpy(buf[0..initial_read.len], initial_read);
 
                 // stick a zero at the end
@@ -2115,7 +2126,7 @@ pub struct FileSystem {
             parts,
             .loose,
         );
-        return allocator.dupe(u8, joined)?;
+        return unsafe { allocator.dupe(u8, joined) }?;
     }
 
     static fn absAllocZ(f: *@This(), allocator: std.mem.Allocator, parts: auto): ![*:0]const u8 {
@@ -2124,7 +2135,7 @@ pub struct FileSystem {
             parts,
             .loose,
         );
-        return allocator.dupeZ(u8, joined)?;
+        return unsafe { allocator.dupeZ(u8, joined) }?;
     }
 
     static fn abs(f: *@This(), parts: auto): string {
@@ -2157,12 +2168,12 @@ pub struct FileSystem {
         }
         if (total_len < join_buf.len) {
             const joined = f.join(parts);
-            return allocator.dupe(u8, joined)?;
+            return unsafe { allocator.dupe(u8, joined) }?;
         }
-        const buf = allocator.alloc(u8, total_len + 2)?;
-        defer allocator.free(buf);
+        const buf = unsafe { allocator.alloc(u8, total_len + 2) }?;
+        defer unsafe { allocator.free(buf); }
         const joined = path_handler.joinStringBuf(buf, parts, .loose);
-        return allocator.dupe(u8, joined)?;
+        return unsafe { allocator.dupe(u8, joined) }?;
     }
 
     static fn printLimits() {

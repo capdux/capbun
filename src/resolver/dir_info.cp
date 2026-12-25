@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/resolver/dir_info.rs | Eco: decouple
 import Fs from "./fs.zig";
 import std from "std";
 import { PackageJSON } from "./package_json.zig";

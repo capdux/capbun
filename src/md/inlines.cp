@@ -1,13 +1,21 @@
+// Source: bun-v1.5.0 src/md/inlines.rs | Eco: standalone
+
 /// Emphasis delimiter entry for CommonMark emphasis algorithm.
 struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
 pub const MAX_EMPH_MATCHES = 6;
+
+/// The part that a delimiter run plays in a match (bun-v1.5.0).
+pub enum DelimRole : u8 {
+    closer,
+    opener,
+}
 
 pub struct EmphDelim {
     pos: usize, // start position in content
@@ -24,6 +32,25 @@ pub struct EmphDelim {
     close_sizes: [MAX_EMPH_MATCHES]u2 = [0; MAX_EMPH_MATCHES],
     close_num: u4 = 0, // number of close matches
     active: bool = true, // false if deactivated between matched pairs
+
+    inline fn hasRoom(role: DelimRole): bool {
+        const num = if (role == .opener) _.open_num else _.close_num;
+        return num < MAX_EMPH_MATCHES;
+    }
+
+    inline fn pushMatch(*_, role: DelimRole, size: u2) {
+        if (role == .opener) {
+            if (_.open_num < MAX_EMPH_MATCHES) {
+                _.open_sizes[_.open_num] = size;
+                _.open_num += 1;
+            }
+        } else {
+            if (_.close_num < MAX_EMPH_MATCHES) {
+                _.close_sizes[_.close_num] = size;
+                _.close_num += 1;
+            }
+        }
+    }
 }
 
 /// Merge all lines into buffer with \n between them (unmodified),
@@ -63,10 +90,12 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32): voi
     p.resolveEmphasisDelimiters();
 
     // Copy resolved delimiters locally (recursive calls may modify emph_delims)
-    const resolved = p.allocator.dupe(EmphDelim, p.emph_delims.items) catch {
-        // Fallback: emit content as plain text
-        p.emitText(.normal, content)?;
-        return;
+    const resolved = unsafe {
+        p.allocator.dupe(EmphDelim, p.emph_delims.items) catch {
+            // Fallback: emit content as plain text
+            p.emitText(.normal, content)?;
+            return;
+        }
     };
     const _resolved_guard = FreeGuard<EmphDelim>{ alloc: p.allocator, slice: resolved };
 
@@ -359,7 +388,7 @@ pub fn countBackticks(content: []const u8, start: usize): usize {
 /// Find the matching closing backtick run. Returns end position of content (before closing ticks),
 /// || null if no matching closer found.
 pub fn findCodeSpanEnd(p: &Parser, content: []const u8, start: usize, count: usize): usize? {
-    let _u = p;
+    * = p;
     let pos = start;
     while (backtick_pos := bun.strings.indexOfCharPos(content, '`', pos)) {
         pos = backtick_pos + 1;
@@ -372,7 +401,7 @@ pub fn findCodeSpanEnd(p: &Parser, content: []const u8, start: usize, count: usi
 }
 
 pub fn normalizeCodeSpanContent(p: &Parser, content: []const u8): []const u8 {
-    let _u = p;
+    * = p;
     // Strip one leading && trailing space if both exist && content isn't all spaces.
     // Newlines (from merged lines) are treated as spaces here.
     if (content.len >= 2) {
@@ -566,15 +595,13 @@ pub fn resolveEmphasisDelimiters(p: *Parser) {
 
                 opener.remaining -= use;
                 opener.open_count += use;
-                if (opener.open_num < MAX_EMPH_MATCHES) {
-                    opener.open_sizes[opener.open_num] = @intCast(use);
-                    opener.open_num += 1;
+                if (opener.hasRoom(.opener)) {
+                    opener.pushMatch(.opener, @intCast(use));
                 }
                 delims[closer_idx].remaining -= use;
                 delims[closer_idx].close_count += use;
-                if (delims[closer_idx].close_num < MAX_EMPH_MATCHES) {
-                    delims[closer_idx].close_sizes[delims[closer_idx].close_num] = @intCast(use);
-                    delims[closer_idx].close_num += 1;
+                if (delims[closer_idx].hasRoom(.closer)) {
+                    delims[closer_idx].pushMatch(.closer, @intCast(use));
                 }
 
                 // Remove all delimiters between opener && closer (CommonMark §6.4)
@@ -604,12 +631,12 @@ pub fn resolveEmphasisDelimiters(p: *Parser) {
 }
 
 pub fn findEntity(p: &Parser, content: []const u8, start: usize): usize? {
-    let _u = p;
+    * = p;
     return helpers.findEntity(content, start);
 }
 
 pub fn findHtmlTag(p: &Parser, content: []const u8, start: usize): usize? {
-    let _u = p;
+    * = p;
     if (start + 1 >= content.len) return null;
 
     let pos = start + 1;

@@ -2584,6 +2584,8 @@
 - Layer 2 首战告捷：完成 `event_loop/*`（6 项：`EnteredEventLoop`/`ContextId`/重入安全 `DeferredTaskQueue`/`Clock`/`epoch`/`MiniEventLoop` 去 `raw_alloc`）、`exe_format/{macho,pe}`（节表/签名/VA 溢出校验、`.bundata`/`.buncode` 重打包）与 `watcher/{INotifyWatcher,KEventWatcher}`（`eventfd`/`EVFILT.USER` `wake` + `~init()`），10/10 全绿，累计 **842/842**（Phase 2 81/683）！
 ## [2026-12-26] Phase 2 Batch 85（10 个 Layer 2 修改文件 `M`，**闭合 `watcher`** + `md` 前 7 项，累计 **852 文件**！）纪要
 - 完成 `watcher/{Watcher,WatcherTrace,WindowsWatcher}`（`wake`/`TraceUnlockGuard`/`read_pending` 与清零 7 处 `raw_alloc`）及 `md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}`（`AutolinkKind`/`HtmlBlockType`/`Strikethrough`/`extractLanguage` 并根除全部 `ArrayListUnmanaged`），10/10 全绿且 10/10 `ratio_ok=True`，累计 **852/852**（Phase 2 91/683）！
+## [2026-12-26] Phase 2 Batch 86（10 个 Layer 2 修改文件 `M`，**闭合 `md`（13/13）** + `resolver` 前 4 项，累计 **862 文件**！）纪要
+- 完成 `md/{parser,line_analysis,links,blocks,inlines,ansi_renderer}`（`DEFAULT_BLOCK_BYTES_LIMIT`/`chargeRefDef` 资源耗尽防护，仅 `ansi_renderer` 即清零 50 处历史违例）及 `resolver/{data_url,dir_info,fs,fs/stat_hash}`（`encodeSvgAsDataURL`/`ByteOrderMark` 与清零 23 处 `raw_alloc`），10/10 全绿，累计 **862/862**（Phase 2 突破 101/683）！
 
 
 
