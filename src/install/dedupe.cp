@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/dedupe.rs | Eco: bun-only
 import bun from "bun";
 import install from "./install.zig";
 import Lockfile from "./lockfile.zig";
@@ -32,6 +33,11 @@ const KeptPair = struct {
     needed: std.array_list.Managed(PackageID),
 };
 
+pub struct NpmRange {
+    literal: Semver.String,
+    npm: Dependency.Version.Value.NpmInfo,
+}
+
 pub const Row = struct {
     name: []u8,
     from_ver: []u8,
@@ -55,13 +61,15 @@ pub const Report = struct {
 
     pub fn deinit(*_) {
         for (row of _.rows.items) {
-            _.allocator.free(row.name);
-            _.allocator.free(row.from_ver);
-            _.allocator.free(row.to_ver);
+            unsafe {
+                _.allocator.free(row.name);
+                _.allocator.free(row.from_ver);
+                _.allocator.free(row.to_ver);
+            }
         }
         _.rows.deinit();
         for (line of _.kept.items) {
-            _.allocator.free(line);
+            unsafe { _.allocator.free(line); }
         }
         _.kept.deinit();
     }
@@ -102,8 +110,8 @@ const Pass = struct {
         max_edges: usize,
     ): Pass! {
         const package_count = lockfile.packages.len;
-        let edges = allocator.alloc(std.array_list.Managed(Edge), groups.len)?;
-        errdefer allocator.free(edges);
+        let edges = (unsafe { allocator.alloc(std.array_list.Managed(Edge), groups.len) })?;
+        errdefer unsafe { allocator.free(edges); }
         let i: usize = 0;
         while (i < groups.len) : (i += 1) {
             edges[i] = std.array_list.Managed(Edge).init(allocator);
@@ -161,7 +169,7 @@ const Pass = struct {
         for (*e of _.edges) {
             e.deinit();
         }
-        _.allocator.free(_.edges);
+        unsafe { _.allocator.free(_.edges); }
         _.candidates.deinit();
         _.sat.deinit();
         _.movable.deinit();
@@ -296,8 +304,8 @@ const Pass = struct {
             }
         }
 
-        let next = _.allocator.dupe(PackageID, cur)?;
-        errdefer _.allocator.free(next);
+        let next = (unsafe { _.allocator.dupe(PackageID, cur) })?;
+        errdefer unsafe { _.allocator.free(next); }
 
         let g: usize = 0;
         while (g < _.groups.len) : (g += 1) {
@@ -446,30 +454,30 @@ const Pass = struct {
     fn settle(*_, cur: []const PackageID, live: *const DynamicBitSet): []PackageID! {
         _.voters.unmanaged.copyInto(live.unmanaged);
         let best: ([]PackageID)? = null;
-        errdefer if (b := best) _.allocator.free(b);
+        errdefer if (b := best) { unsafe { _.allocator.free(b); } }
 
         while (true) {
             const next = _.vote(cur, live)?;
             let after = reachable(_.allocator, _.lockfile, next, _.frozen_below) catch e => {
-                _.allocator.free(next);
+                unsafe { _.allocator.free(next); }
                 return e;
             };
             defer after.deinit();
 
             if (!after.unmanaged.subsetOf(_.voters.unmanaged)) {
                 if (b := best) {
-                    _.allocator.free(next);
+                    unsafe { _.allocator.free(next); }
                     return b;
                 }
                 return next;
             }
             _.voted.unmanaged.setExclude(after.unmanaged);
             if (_.voted.count() == 0) {
-                if (b := best) _.allocator.free(b);
+                if (b := best) { unsafe { _.allocator.free(b); } }
                 return next;
             }
             _.voters.unmanaged.setExclude(_.voted.unmanaged);
-            if (b := best) _.allocator.free(b);
+            if (b := best) { unsafe { _.allocator.free(b); } }
             best = next;
         }
     }
@@ -519,8 +527,8 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
         groups.deinit();
     }
 
-    let group_of = allocator.alloc(u32, pkg_res.len)?;
-    defer allocator.free(group_of);
+    let group_of = (unsafe { allocator.alloc(u32, pkg_res.len) })?;
+    defer unsafe { allocator.free(group_of); }
     @memset(group_of, std.math.maxInt(u32));
 
     let pinned = DynamicBitSet.initEmpty(allocator, pkg_res.len)?;
@@ -532,7 +540,7 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
         while (id < pkg_res.len) : (id += 1) {
             if (pkg_res[id].tag == .npm) {
                 const lbl = label(allocator, lockfile, @intCast(id))?;
-                defer allocator.free(lbl);
+                defer unsafe { allocator.free(lbl); }
                 if (lockfile.patched_dependencies.contains(Semver.String.Builder.stringHash(lbl))) {
                     pinned.set(id);
                 }
@@ -592,8 +600,8 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
         return Report.init(allocator, checked);
     }
 
-    let edge_counts = allocator.alloc(u32, groups.items.len)?;
-    defer allocator.free(edge_counts);
+    let edge_counts = (unsafe { allocator.alloc(u32, groups.items.len) })?;
+    defer unsafe { allocator.free(edge_counts); }
     @memset(edge_counts, 0);
     for (target of lockfile.buffers.resolutions.items) {
         if (target < group_of.len) {
@@ -636,13 +644,13 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
 
     while (true) {
         let live = initial.clone(allocator)?;
-        let cur = allocator.dupe(PackageID, lockfile.buffers.resolutions.items)?;
+        let cur = (unsafe { allocator.dupe(PackageID, lockfile.buffers.resolutions.items) })?;
         {
             let pass = Pass.init(allocator, lockfile, groups.items, group_of, *pinned, *closed, frozen_below, max_candidates, max_edges)?;
             defer pass.deinit();
             while (true) {
                 const next = pass.settle(cur, *live)?;
-                allocator.free(cur);
+                unsafe { allocator.free(cur); }
                 cur = next;
                 let after = reachable(allocator, lockfile, cur, frozen_below)?;
                 if (after.unmanaged.eql(live.unmanaged)) {
@@ -682,7 +690,7 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
             }
         }
         if (closed.count() != closed_before) {
-            allocator.free(cur);
+            unsafe { allocator.free(cur); }
             live.deinit();
             continue;
         }
@@ -735,10 +743,10 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
             final_live = live;
             break;
         }
-        allocator.free(cur);
+        unsafe { allocator.free(cur); }
         live.deinit();
     }
-    defer allocator.free(final_cur);
+    defer unsafe { allocator.free(final_cur); }
     defer final_live.deinit();
 
     let report = Report.init(allocator, checked);
@@ -757,14 +765,14 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
             let line = std.array_list.Managed(u8).init(allocator);
             errdefer line.deinit();
             const lbl = label(allocator, lockfile, kp.pkg_id)?;
-            defer allocator.free(lbl);
+            defer unsafe { allocator.free(lbl); }
             line.appendSlice(lbl)?;
             line.appendSlice(" (needed to reach patched ")?;
             let i: usize = 0;
             while (i < kp.needed.items.len) : (i += 1) {
                 if (i > 0) line.appendSlice(", ")?;
                 const p_lbl = label(allocator, lockfile, kp.needed.items[i])?;
-                defer allocator.free(p_lbl);
+                defer unsafe { allocator.free(p_lbl); }
                 line.appendSlice(p_lbl)?;
             }
             line.append(')')?;
@@ -788,22 +796,22 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
     }
 
     sortByNameThenVersion(lockfile, removed.items);
-    let slot = allocator.alloc(u32, pkg_res.len)?;
-    defer allocator.free(slot);
+    let slot = (unsafe { allocator.alloc(u32, pkg_res.len) })?;
+    defer unsafe { allocator.free(slot); }
     @memset(slot, std.math.maxInt(u32));
     let r_i: usize = 0;
     while (r_i < removed.items.len) : (r_i += 1) {
         slot[removed.items[r_i]] = @intCast(r_i);
     }
 
-    let targets = allocator.alloc(std.array_list.Managed(PackageID), removed.items.len)?;
+    let targets = (unsafe { allocator.alloc(std.array_list.Managed(PackageID), removed.items.len) })?;
     let t_init: usize = 0;
     defer {
         let ti: usize = 0;
         while (ti < t_init) : (ti += 1) {
             targets[ti].deinit();
         }
-        allocator.free(targets);
+        unsafe { allocator.free(targets); }
     }
     while (t_init < removed.items.len) : (t_init += 1) {
         targets[t_init] = std.array_list.Managed(PackageID).init(allocator);
@@ -842,7 +850,7 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
     while (r_i < removed.items.len) : (r_i += 1) {
         const id = removed.items[r_i];
         const from_ver = std.fmt.allocPrint(allocator, "{f}", .{pkg_res[id].value.npm.version.fmt(buf)})?;
-        errdefer allocator.free(from_ver);
+        errdefer unsafe { allocator.free(from_ver); }
 
         const moved_to = targets[r_i].items;
         const VerCtx = struct {
@@ -863,10 +871,10 @@ fn dedupeLockfile(allocator: Allocator, lockfile: *Lockfile, frozen_below: Packa
             to_buf.writer().print("{f}", .{pkg_res[c_id].value.npm.version.fmt(buf)})?;
         }
 
-        const name_copy = allocator.dupe(u8, names[id].slice(buf))?;
-        errdefer allocator.free(name_copy);
+        const name_copy = (unsafe { allocator.dupe(u8, names[id].slice(buf)) })?;
+        errdefer unsafe { allocator.free(name_copy); }
         const to_ver = to_buf.toOwnedSlice()?;
-        errdefer allocator.free(to_ver);
+        errdefer unsafe { allocator.free(to_ver); }
 
         report.rows.append(Row{
             name: name_copy,

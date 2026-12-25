@@ -38,16 +38,19 @@ fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const audit_fix = @import("../audit_fix.zig");
@@ -72,19 +75,19 @@ pub fn write(allocator: std.mem.Allocator, plan: *const FixPlan, outcome: ?*cons
         _ = out.deinit();
         }
         const w = out.writer();
-        _ = (blk_catch_0: { break :blk_catch_0 ((w.print("{{\"dryRun\":{},\"fixed\":{d},\"remaining\":{d},\"fixes\":[", .{ dry_run, fixed, remaining })) catch |__ce_0| { _ = &__ce_0;  }); });
+        if (w.print("{{\"dryRun\":{},\"fixed\":{d},\"remaining\":{d},\"fixes\":[", .{ dry_run, fixed, remaining })) |_| {} else |__ce_0| { _ = &__ce_0;  }
         var i: usize = 0;
         _ = &i;
         for (plan.fixes.items) |fix| {
             _ = &fix;
             _ = comma((&out), i);
-            _ = (blk_catch_1: { break :blk_catch_1 ((out.appendSlice("{\"name\":")) catch |__ce_1| { _ = &__ce_1;  }); });
-            _ = s((&out), (if (@typeInfo(@TypeOf(fix)) == .@"enum" or @typeInfo(@TypeOf(fix)) == .@"union") @tagName(fix) else fix.name));
-            _ = (blk_catch_2: { break :blk_catch_2 ((out.appendSlice(",\"from\":")) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (out.appendSlice("{\"name\":")) |_| {} else |__ce_1| { _ = &__ce_1;  }
+            _ = s((&out), (if (@typeInfo(@TypeOf(fix)) == .@"enum" or @typeInfo(@TypeOf(fix)) == .@"union") @tagName(fix) else if (@typeInfo(@TypeOf(fix)) == .pointer and @typeInfo(@TypeOf(fix)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(fix)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(fix)).pointer.child) == .@"union")) @tagName(fix.*) else fix.name));
+            if (out.appendSlice(",\"from\":")) |_| {} else |__ce_2| { _ = &__ce_2;  }
             _ = s((&out), fix.from_ver);
-            _ = (blk_catch_3: { break :blk_catch_3 ((out.appendSlice(",\"to\":")) catch |__ce_3| { _ = &__ce_3;  }); });
+            if (out.appendSlice(",\"to\":")) |_| {} else |__ce_3| { _ = &__ce_3;  }
             _ = s((&out), fix.to);
-            _ = (blk_catch_4: { break :blk_catch_4 ((w.print(",\"downgrade\":{},\"newerThanMinimumReleaseAge\":{},\"packageJson\":[", .{ fix.downgrade, fix.too_recent })) catch |__ce_4| { _ = &__ce_4;  }); });
+            if (w.print(",\"downgrade\":{},\"newerThanMinimumReleaseAge\":{},\"packageJson\":[", .{ fix.downgrade, fix.too_recent })) |_| {} else |__ce_4| { _ = &__ce_4;  }
             var j: usize = 0;
             _ = &j;
             for (fix.edits.items) |edit| {
@@ -93,19 +96,19 @@ pub fn write(allocator: std.mem.Allocator, plan: *const FixPlan, outcome: ?*cons
                 _ = writeEdit((&out), (&edit));
                 j = (j + 1);
             }
-            _ = (blk_catch_5: { break :blk_catch_5 ((out.appendSlice("]}")) catch |__ce_5| { _ = &__ce_5;  }); });
+            if (out.appendSlice("]}")) |_| {} else |__ce_5| { _ = &__ce_5;  }
             i = (i + 1);
         }
-        _ = (blk_catch_6: { break :blk_catch_6 ((out.appendSlice("],\"blocked\":[")) catch |__ce_6| { _ = &__ce_6;  }); });
+        if (out.appendSlice("],\"blocked\":[")) |_| {} else |__ce_6| { _ = &__ce_6;  }
         i = 0;
         for (plan.blocked.items) |blocked| {
             _ = &blocked;
             _ = comma((&out), i);
-            _ = (blk_catch_7: { break :blk_catch_7 ((out.appendSlice("{\"name\":")) catch |__ce_7| { _ = &__ce_7;  }); });
-            _ = s((&out), (if (@typeInfo(@TypeOf(blocked)) == .@"enum" or @typeInfo(@TypeOf(blocked)) == .@"union") @tagName(blocked) else blocked.name));
-            _ = (blk_catch_8: { break :blk_catch_8 ((out.appendSlice(",\"from\":")) catch |__ce_8| { _ = &__ce_8;  }); });
+            if (out.appendSlice("{\"name\":")) |_| {} else |__ce_7| { _ = &__ce_7;  }
+            _ = s((&out), (if (@typeInfo(@TypeOf(blocked)) == .@"enum" or @typeInfo(@TypeOf(blocked)) == .@"union") @tagName(blocked) else if (@typeInfo(@TypeOf(blocked)) == .pointer and @typeInfo(@TypeOf(blocked)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(blocked)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(blocked)).pointer.child) == .@"union")) @tagName(blocked.*) else blocked.name));
+            if (out.appendSlice(",\"from\":")) |_| {} else |__ce_8| { _ = &__ce_8;  }
             _ = s((&out), blocked.from_ver);
-            _ = (blk_catch_9: { break :blk_catch_9 ((out.appendSlice(",\"to\":")) catch |__ce_9| { _ = &__ce_9;  }); });
+            if (out.appendSlice(",\"to\":")) |_| {} else |__ce_9| { _ = &__ce_9;  }
             _ = s((&out), blocked.needs);
             var latest_fixes = false;
             _ = &latest_fixes;
@@ -116,57 +119,67 @@ pub fn write(allocator: std.mem.Allocator, plan: *const FixPlan, outcome: ?*cons
                     break;
                 }
             }
-            _ = (blk_catch_10: { break :blk_catch_10 ((w.print(",\"downgrade\":{},\"latestFixes\":{},\"blockers\":[", .{ blocked.needs_is_downgrade, latest_fixes })) catch |__ce_10| { _ = &__ce_10;  }); });
+            if (w.print(",\"downgrade\":{},\"latestFixes\":{},\"blockers\":[", .{ blocked.needs_is_downgrade, latest_fixes })) |_| {} else |__ce_10| { _ = &__ce_10;  }
             var j: usize = 0;
             _ = &j;
             for (blocked.blockers.items) |blocker| {
                 _ = &blocker;
                 _ = comma((&out), j);
-                _ = (blk_catch_11: { break :blk_catch_11 ((out.appendSlice("{\"dependent\":")) catch |__ce_11| { _ = &__ce_11;  }); });
+                if (out.appendSlice("{\"dependent\":")) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 _ = s((&out), blocker.dependent);
-                _ = (blk_catch_12: { break :blk_catch_12 ((out.appendSlice(",\"range\":")) catch |__ce_12| { _ = &__ce_12;  }); });
+                if (out.appendSlice(",\"range\":")) |_| {} else |__ce_12| { _ = &__ce_12;  }
                 _ = s((&out), blocker.range);
-                _ = (blk_catch_13: { break :blk_catch_13 ((w.print(",\"bundled\":{}}}", .{ blocker.bundled })) catch |__ce_13| { _ = &__ce_13;  }); });
+                if (w.print(",\"bundled\":{}", .{ blocker.bundled })) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                if (comptime @hasField(@TypeOf(blocker), "override_rule")) {
+                    if (out.appendSlice(",\"override\":")) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                    if (blocker.override_rule) |rule| {
+                        _ = &rule;
+                        _ = pushJsonString((&out), rule);
+                    } else {
+                        if (out.appendSlice("null")) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                    }
+                }
+                if (out.append(125)) |_| {} else |__ce_16| { _ = &__ce_16;  }
                 j = (j + 1);
             }
-            _ = (blk_catch_14: { break :blk_catch_14 ((out.appendSlice("]}")) catch |__ce_14| { _ = &__ce_14;  }); });
+            if (out.appendSlice("]}")) |_| {} else |__ce_17| { _ = &__ce_17;  }
             i = (i + 1);
         }
-        _ = (blk_catch_15: { break :blk_catch_15 ((out.appendSlice("],\"unfixable\":[")) catch |__ce_15| { _ = &__ce_15;  }); });
+        if (out.appendSlice("],\"unfixable\":[")) |_| {} else |__ce_18| { _ = &__ce_18;  }
         i = 0;
         for (plan.unfixable.items) |unfixable| {
             _ = &unfixable;
             _ = comma((&out), i);
-            _ = nameAdvisories((&out), "from", (if (@typeInfo(@TypeOf(unfixable)) == .@"enum" or @typeInfo(@TypeOf(unfixable)) == .@"union") @tagName(unfixable) else unfixable.name), unfixable.from_ver, unfixable.ignore_tokens.items);
+            _ = nameAdvisories((&out), "from", (if (@typeInfo(@TypeOf(unfixable)) == .@"enum" or @typeInfo(@TypeOf(unfixable)) == .@"union") @tagName(unfixable) else if (@typeInfo(@TypeOf(unfixable)) == .pointer and @typeInfo(@TypeOf(unfixable)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(unfixable)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(unfixable)).pointer.child) == .@"union")) @tagName(unfixable.*) else unfixable.name), unfixable.from_ver, unfixable.ignore_tokens.items);
             i = (i + 1);
         }
-        _ = (blk_catch_16: { break :blk_catch_16 ((out.appendSlice("],\"manifestUnavailable\":[")) catch |__ce_16| { _ = &__ce_16;  }); });
+        if (out.appendSlice("],\"manifestUnavailable\":[")) |_| {} else |__ce_19| { _ = &__ce_19;  }
         i = 0;
         for (plan.manifest_unavailable.items) |unavailable| {
             _ = &unavailable;
             _ = comma((&out), i);
-            _ = (blk_catch_17: { break :blk_catch_17 ((out.appendSlice("{\"name\":")) catch |__ce_17| { _ = &__ce_17;  }); });
-            _ = s((&out), (if (@typeInfo(@TypeOf(unavailable)) == .@"enum" or @typeInfo(@TypeOf(unavailable)) == .@"union") @tagName(unavailable) else unavailable.name));
-            _ = (blk_catch_18: { break :blk_catch_18 ((out.appendSlice(",\"from\":")) catch |__ce_18| { _ = &__ce_18;  }); });
+            if (out.appendSlice("{\"name\":")) |_| {} else |__ce_20| { _ = &__ce_20;  }
+            _ = s((&out), (if (@typeInfo(@TypeOf(unavailable)) == .@"enum" or @typeInfo(@TypeOf(unavailable)) == .@"union") @tagName(unavailable) else if (@typeInfo(@TypeOf(unavailable)) == .pointer and @typeInfo(@TypeOf(unavailable)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(unavailable)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(unavailable)).pointer.child) == .@"union")) @tagName(unavailable.*) else unavailable.name));
+            if (out.appendSlice(",\"from\":")) |_| {} else |__ce_21| { _ = &__ce_21;  }
             _ = s((&out), unavailable.from_ver);
-            _ = (blk_catch_19: { break :blk_catch_19 ((out.appendSlice(",\"error\":")) catch |__ce_19| { _ = &__ce_19;  }); });
+            if (out.appendSlice(",\"error\":")) |_| {} else |__ce_22| { _ = &__ce_22;  }
             _ = s((&out), unavailable.@"error");
-            _ = (blk_catch_20: { break :blk_catch_20 ((out.append(125)) catch |__ce_20| { _ = &__ce_20;  }); });
+            if (out.append(125)) |_| {} else |__ce_23| { _ = &__ce_23;  }
             i = (i + 1);
         }
-        _ = (blk_catch_21: { break :blk_catch_21 ((out.appendSlice("],\"unmatched\":[")) catch |__ce_21| { _ = &__ce_21;  }); });
+        if (out.appendSlice("],\"unmatched\":[")) |_| {} else |__ce_24| { _ = &__ce_24;  }
         i = 0;
         for (plan.unmatched.items) |unmatched| {
             _ = &unmatched;
             _ = comma((&out), i);
-            _ = (blk_catch_22: { break :blk_catch_22 ((out.appendSlice("{\"name\":")) catch |__ce_22| { _ = &__ce_22;  }); });
-            _ = s((&out), (if (@typeInfo(@TypeOf(unmatched)) == .@"enum" or @typeInfo(@TypeOf(unmatched)) == .@"union") @tagName(unmatched) else unmatched.name));
-            _ = (blk_catch_23: { break :blk_catch_23 ((out.appendSlice(",\"range\":")) catch |__ce_23| { _ = &__ce_23;  }); });
+            if (out.appendSlice("{\"name\":")) |_| {} else |__ce_25| { _ = &__ce_25;  }
+            _ = s((&out), (if (@typeInfo(@TypeOf(unmatched)) == .@"enum" or @typeInfo(@TypeOf(unmatched)) == .@"union") @tagName(unmatched) else if (@typeInfo(@TypeOf(unmatched)) == .pointer and @typeInfo(@TypeOf(unmatched)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(unmatched)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(unmatched)).pointer.child) == .@"union")) @tagName(unmatched.*) else unmatched.name));
+            if (out.appendSlice(",\"range\":")) |_| {} else |__ce_26| { _ = &__ce_26;  }
             _ = s((&out), unmatched.range);
-            _ = (blk_catch_24: { break :blk_catch_24 ((out.append(125)) catch |__ce_24| { _ = &__ce_24;  }); });
+            if (out.append(125)) |_| {} else |__ce_27| { _ = &__ce_27;  }
             i = (i + 1);
         }
-        _ = (blk_catch_25: { break :blk_catch_25 ((out.appendSlice("],\"unaudited\":[")) catch |__ce_25| { _ = &__ce_25;  }); });
+        if (out.appendSlice("],\"unaudited\":[")) |_| {} else |__ce_28| { _ = &__ce_28;  }
         i = 0;
         for (plan.unaudited.items) |group| {
             _ = &group;
@@ -176,10 +189,10 @@ pub fn write(allocator: std.mem.Allocator, plan: *const FixPlan, outcome: ?*cons
             defer {
             _ = registry.deinit();
             }
-            _ = (blk_catch_26: { break :blk_catch_26 ((registry.writer().print("{f}", .{ bun.fmt.redactedNpmUrl(group.registry) })) catch |__ce_26| { _ = &__ce_26;  }); });
-            _ = (blk_catch_27: { break :blk_catch_27 ((out.appendSlice("{\"registry\":")) catch |__ce_27| { _ = &__ce_27;  }); });
+            if (registry.writer().print("{f}", .{ bun.fmt.redactedNpmUrl(group.registry) })) |_| {} else |__ce_29| { _ = &__ce_29;  }
+            if (out.appendSlice("{\"registry\":")) |_| {} else |__ce_30| { _ = &__ce_30;  }
             _ = s((&out), registry.items);
-            _ = (blk_catch_28: { break :blk_catch_28 ((out.appendSlice(",\"packages\":[")) catch |__ce_28| { _ = &__ce_28;  }); });
+            if (out.appendSlice(",\"packages\":[")) |_| {} else |__ce_31| { _ = &__ce_31;  }
             var j: usize = 0;
             _ = &j;
             for (group.packages.items) |pkg| {
@@ -188,62 +201,62 @@ pub fn write(allocator: std.mem.Allocator, plan: *const FixPlan, outcome: ?*cons
                 _ = s((&out), pkg);
                 j = (j + 1);
             }
-            _ = (blk_catch_29: { break :blk_catch_29 ((out.appendSlice("],\"reason\":")) catch |__ce_29| { _ = &__ce_29;  }); });
+            if (out.appendSlice("],\"reason\":")) |_| {} else |__ce_32| { _ = &__ce_32;  }
             if ((group.reason.len == 0)) {
-                _ = (blk_catch_30: { break :blk_catch_30 ((out.appendSlice("null")) catch |__ce_30| { _ = &__ce_30;  }); });
+                if (out.appendSlice("null")) |_| {} else |__ce_33| { _ = &__ce_33;  }
             } else {
                 _ = s((&out), group.reason);
             }
-            _ = (blk_catch_31: { break :blk_catch_31 ((out.append(125)) catch |__ce_31| { _ = &__ce_31;  }); });
+            if (out.append(125)) |_| {} else |__ce_34| { _ = &__ce_34;  }
             i = (i + 1);
         }
-        _ = (blk_catch_32: { break :blk_catch_32 ((out.appendSlice("],\"vulnerableAfterInstall\":[")) catch |__ce_32| { _ = &__ce_32;  }); });
+        if (out.appendSlice("],\"vulnerableAfterInstall\":[")) |_| {} else |__ce_35| { _ = &__ce_35;  }
         if (outcome) |o| {
             _ = &o;
             i = 0;
             for (o.still_vulnerable.items) |item| {
                 _ = &item;
                 _ = comma((&out), i);
-                _ = nameAdvisories((&out), "version", (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name), item.version, item.advisories.items);
+                _ = nameAdvisories((&out), "version", (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name), item.version, item.advisories.items);
                 i = (i + 1);
             }
         }
-        _ = (blk_catch_33: { break :blk_catch_33 ((out.appendSlice("]}\n")) catch |__ce_33| { _ = &__ce_33;  }); });
-        _ = (blk_catch_34: { break :blk_catch_34 ((Output.writer().writeAll(out.items)) catch |__ce_34| { _ = &__ce_34;  }); });
+        if (out.appendSlice("]}\n")) |_| {} else |__ce_36| { _ = &__ce_36;  }
+        if (Output.writer().writeAll(out.items)) |_| {} else |__ce_37| { _ = &__ce_37;  }
         _ = Output.flush();
 }
 
 pub fn writeEdit(out: *std.array_list.Managed(u8), edit: *const PackageJsonEdit) void {
-        _ = (blk_catch_35: { break :blk_catch_35 ((out.appendSlice("{\"file\":")) catch |__ce_35| { _ = &__ce_35;  }); });
+        if (out.appendSlice("{\"file\":")) |_| {} else |__ce_38| { _ = &__ce_38;  }
         _ = s(out, edit.file);
-        _ = (blk_catch_36: { break :blk_catch_36 ((out.appendSlice(",\"catalog\":")) catch |__ce_36| { _ = &__ce_36;  }); });
+        if (out.appendSlice(",\"catalog\":")) |_| {} else |__ce_39| { _ = &__ce_39;  }
         if (edit.catalog) |cat| {
             _ = &cat;
             if ((cat.len == 0)) {
-                _ = (blk_catch_37: { break :blk_catch_37 ((out.appendSlice("\"default\"")) catch |__ce_37| { _ = &__ce_37;  }); });
+                if (out.appendSlice("\"default\"")) |_| {} else |__ce_40| { _ = &__ce_40;  }
             } else {
                 _ = s(out, cat);
             }
         } else {
-            _ = (blk_catch_38: { break :blk_catch_38 ((out.appendSlice("null")) catch |__ce_38| { _ = &__ce_38;  }); });
+            if (out.appendSlice("null")) |_| {} else |__ce_41| { _ = &__ce_41;  }
         }
-        _ = (blk_catch_39: { break :blk_catch_39 ((out.appendSlice(",\"key\":")) catch |__ce_39| { _ = &__ce_39;  }); });
+        if (out.appendSlice(",\"key\":")) |_| {} else |__ce_42| { _ = &__ce_42;  }
         _ = s(out, edit.key);
-        _ = (blk_catch_40: { break :blk_catch_40 ((out.appendSlice(",\"from\":")) catch |__ce_40| { _ = &__ce_40;  }); });
+        if (out.appendSlice(",\"from\":")) |_| {} else |__ce_43| { _ = &__ce_43;  }
         _ = s(out, edit.old_literal);
-        _ = (blk_catch_41: { break :blk_catch_41 ((out.appendSlice(",\"to\":")) catch |__ce_41| { _ = &__ce_41;  }); });
+        if (out.appendSlice(",\"to\":")) |_| {} else |__ce_44| { _ = &__ce_44;  }
         _ = s(out, edit.new_literal);
-        _ = (blk_catch_42: { break :blk_catch_42 ((out.append(125)) catch |__ce_42| { _ = &__ce_42;  }); });
+        if (out.append(125)) |_| {} else |__ce_45| { _ = &__ce_45;  }
 }
 
 pub fn nameAdvisories(out: *std.array_list.Managed(u8), second_key: []const u8, name: []const u8, second: []const u8, advisories: []const []const u8) void {
-        _ = (blk_catch_43: { break :blk_catch_43 ((out.appendSlice("{\"name\":")) catch |__ce_43| { _ = &__ce_43;  }); });
+        if (out.appendSlice("{\"name\":")) |_| {} else |__ce_46| { _ = &__ce_46;  }
         _ = s(out, name);
-        _ = (blk_catch_44: { break :blk_catch_44 ((out.appendSlice(",\"")) catch |__ce_44| { _ = &__ce_44;  }); });
-        _ = (blk_catch_45: { break :blk_catch_45 ((out.appendSlice(second_key)) catch |__ce_45| { _ = &__ce_45;  }); });
-        _ = (blk_catch_46: { break :blk_catch_46 ((out.appendSlice("\":")) catch |__ce_46| { _ = &__ce_46;  }); });
+        if (out.appendSlice(",\"")) |_| {} else |__ce_47| { _ = &__ce_47;  }
+        if (out.appendSlice(second_key)) |_| {} else |__ce_48| { _ = &__ce_48;  }
+        if (out.appendSlice("\":")) |_| {} else |__ce_49| { _ = &__ce_49;  }
         _ = s(out, second);
-        _ = (blk_catch_47: { break :blk_catch_47 ((out.appendSlice(",\"advisories\":[")) catch |__ce_47| { _ = &__ce_47;  }); });
+        if (out.appendSlice(",\"advisories\":[")) |_| {} else |__ce_50| { _ = &__ce_50;  }
         var j: usize = 0;
         _ = &j;
         for (cp_iter_slice(advisories)) |token| {
@@ -252,15 +265,19 @@ pub fn nameAdvisories(out: *std.array_list.Managed(u8), second_key: []const u8, 
             _ = s(out, token);
             j = (j + 1);
         }
-        _ = (blk_catch_48: { break :blk_catch_48 ((out.appendSlice("]}")) catch |__ce_48| { _ = &__ce_48;  }); });
+        if (out.appendSlice("]}")) |_| {} else |__ce_51| { _ = &__ce_51;  }
 }
 
 pub inline fn comma(out: *std.array_list.Managed(u8), index: usize) void {
         if ((index > 0)) {
-            _ = (blk_catch_49: { break :blk_catch_49 ((out.append(44)) catch |__ce_49| { _ = &__ce_49;  }); });
+            if (out.append(44)) |_| {} else |__ce_52| { _ = &__ce_52;  }
         }
 }
 
+pub fn pushJsonString(out: *std.array_list.Managed(u8), bytes: []const u8) void {
+        if (out.writer().print("{f}", .{ bun.fmt.formatJSONStringUTF8(bytes, .{}) })) |_| {} else |__ce_53| { _ = &__ce_53;  }
+}
+
 pub fn s(out: *std.array_list.Managed(u8), bytes: []const u8) void {
-        _ = (blk_catch_50: { break :blk_catch_50 ((out.writer().print("{f}", .{ bun.fmt.formatJSONStringUTF8(bytes, .{}) })) catch |__ce_50| { _ = &__ce_50;  }); });
+        _ = pushJsonString(out, bytes);
 }

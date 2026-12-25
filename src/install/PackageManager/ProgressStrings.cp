@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/ProgressStrings.rs | Eco: decouple
 pub static struct ProgressStrings {
     pub const download_no_emoji_ = "Resolving";
     const download_no_emoji: string = download_no_emoji_ ++ "\n";

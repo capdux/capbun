@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PopulateManifestCache.rs | Eco: decouple
 import bun from "bun";
 const Output = bun.Output;
 

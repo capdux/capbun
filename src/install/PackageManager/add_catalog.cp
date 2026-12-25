@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/add_catalog.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -195,7 +196,7 @@ fn refuseDeclared(allocator: Allocator, literal: []const u8, target: []const u8,
 }
 
 fn estring(allocator: Allocator, bytes: []const u8): Expr {
-    const copied = allocator.dupe(u8, bytes) catch bun.outOfMemory();
+    const copied = unsafe { allocator.dupe(u8, bytes) catch bun.outOfMemory() };
     return Expr.init(E.String, E.String{ data: copied }, logger.Loc.Empty);
 }
 
@@ -210,7 +211,7 @@ fn referenceLiteral(allocator: Allocator, name: []const u8): []const u8 {
 
 fn appendProperty(allocator: Allocator, obj: *E.Object, key: Expr, value: Expr) {
     const old_len = obj.properties.len;
-    let new_props = allocator.alloc(G.Property, old_len + 1) catch bun.outOfMemory();
+    let new_props = unsafe { allocator.alloc(G.Property, old_len + 1) catch bun.outOfMemory() };
     if (old_len > 0) {
         @memcpy(new_props[0..old_len], obj.properties.slice());
     }
@@ -345,8 +346,8 @@ fn collectRootEntries(allocator: Allocator, root: *const Expr, group: []const u8
             const key = if (k := prop.key) (k.asString(allocator) ?? continue) else continue;
             const val = if (v := prop.value) (v.asString(allocator) ?? continue) else continue;
             out.append(RootEntry{
-                name: allocator.dupe(u8, key) catch bun.outOfMemory(),
-                text: allocator.dupe(u8, val) catch bun.outOfMemory(),
+                name: unsafe { allocator.dupe(u8, key) catch bun.outOfMemory() },
+                text: unsafe { allocator.dupe(u8, val) catch bun.outOfMemory() },
             }) catch bun.outOfMemory();
         }
     }
@@ -364,9 +365,9 @@ fn memberTargets(allocator: Allocator, ws: *const WorkspaceMembers, out: *std.ar
         const entry = vals[idx];
         const joined = bun.path.joinAbsStringBuf(top_level, buf, &.{ rel, "package.json" }, .auto);
         out.append(WorkspaceTarget{
-            name: allocator.dupe(u8, entry.name) catch bun.outOfMemory(),
+            name: unsafe { allocator.dupe(u8, entry.name) catch bun.outOfMemory() },
             name_hash: Semver.String.Builder.stringHash(entry.name),
-            package_json_path: allocator.dupe(u8, joined) catch bun.outOfMemory(),
+            package_json_path: unsafe { allocator.dupe(u8, joined) catch bun.outOfMemory() },
         }) catch bun.outOfMemory();
     }
 }
@@ -424,7 +425,7 @@ pub fn prepare(manager: *PackageManager, updates: []const UpdateRequest) {
             }
         }
         const rt = rootTarget(allocator);
-        defer allocator.free(rt.package_json_path);
+        defer unsafe { allocator.free(rt.package_json_path); }
         const root = add_remove_with_filter.fetchEntryRoot(manager, &rt);
         if (root.get("workspaces") == null) {
             Output.errGeneric("--catalog requires a \"workspaces\" field in the root package.json", .{});
@@ -437,7 +438,7 @@ pub fn prepare(manager: *PackageManager, updates: []const UpdateRequest) {
     }
 
     const rt = rootTarget(allocator);
-    defer allocator.free(rt.package_json_path);
+    defer unsafe { allocator.free(rt.package_json_path); }
     const root = add_remove_with_filter.fetchEntryRoot(manager, &rt);
     if (!rootDefinesCatalogs(&root)) return;
     manager.catalog_add.enabled = true;
@@ -490,9 +491,9 @@ fn catalogableVerbatim(literal: []const u8): bool {
 
 fn pushAdd(allocator: Allocator, state: *State, request: *const UpdateRequest, group: []const u8, candidate: Candidate) {
     state.adds.append(Add{
-        name: allocator.dupe(u8, request.name) catch bun.outOfMemory(),
+        name: unsafe { allocator.dupe(u8, request.name) catch bun.outOfMemory() },
         name_hash: request.name_hash,
-        group: allocator.dupe(u8, group) catch bun.outOfMemory(),
+        group: unsafe { allocator.dupe(u8, group) catch bun.outOfMemory() },
         candidate: candidate,
         outcome: .pending,
         targets: std.array_list.Managed([]const u8).init(allocator),
@@ -510,11 +511,11 @@ fn recordAdd(
 ): Decision {
     if (hasExplicitVersion(request)) {
         if (findAdd(state.adds.items, request.name_hash, group) == null) {
-            const lit = allocator.dupe(u8, requestLiteral(request)) catch bun.outOfMemory();
+            const lit = unsafe { allocator.dupe(u8, requestLiteral(request)) catch bun.outOfMemory() };
             pushAdd(allocator, state, request, group, Candidate{ explicit: lit });
         }
         const add = findAdd(state.adds.items, request.name_hash, group).?;
-        add.targets.append(allocator.dupe(u8, target) catch bun.outOfMemory()) catch bun.outOfMemory();
+        add.targets.append(unsafe { allocator.dupe(u8, target) catch bun.outOfMemory() }) catch bun.outOfMemory();
         return .convert;
     }
 
@@ -523,7 +524,7 @@ fn recordAdd(
         if (catalogableVerbatim(d)) declared = d;
     }
 
-    const cand = if (d := declared) Candidate{ existing: allocator.dupe(u8, d) catch bun.outOfMemory() } else Candidate.latest;
+    const cand = if (d := declared) Candidate{ existing: unsafe { allocator.dupe(u8, d) catch bun.outOfMemory() } } else Candidate.latest;
 
     if (d := declared) {
         if (entry := rootEntry(state.root_entries.items, request.name)) {
@@ -699,10 +700,10 @@ fn settleResolvedPositional(
             entry = state.adds.items[fi].candidate.literal();
         } else {
             state.adds.append(Add{
-                name: allocator.dupe(u8, name) catch bun.outOfMemory(),
+                name: unsafe { allocator.dupe(u8, name) catch bun.outOfMemory() },
                 name_hash: name_hash,
-                group: allocator.dupe(u8, flag) catch bun.outOfMemory(),
-                candidate: Candidate{ resolved: allocator.dupe(u8, literal) catch bun.outOfMemory() },
+                group: unsafe { allocator.dupe(u8, flag) catch bun.outOfMemory() },
+                candidate: Candidate{ resolved: unsafe { allocator.dupe(u8, literal) catch bun.outOfMemory() } },
                 outcome: .pending,
                 targets: std.array_list.Managed([]const u8).init(allocator),
             }) catch bun.outOfMemory();
@@ -995,8 +996,8 @@ pub fn editRootAfterInstall(manager: *const PackageManager, root_package_json: *
     const buf = lockfile.buffers.string_bytes.items;
     const resolutions = lockfile.packages.items(.resolution);
 
-    let resolved = allocator.alloc(PackageID, adds.len)?;
-    defer allocator.free(resolved);
+    let resolved = unsafe { allocator.alloc(PackageID, adds.len)? };
+    defer unsafe { allocator.free(resolved); }
     @memset(resolved, invalid_package_id);
 
     let missing: usize = 0;

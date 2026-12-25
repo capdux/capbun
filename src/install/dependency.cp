@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/dependency.rs | Eco: bun-only
 import Environment from "../bun_core/env.zig";
 import hosted_git_info from "./hosted_git_info.zig";
 import Install from "./install.zig";
@@ -1481,5 +1482,10 @@ static fn parseWithTag(
 }
 
 pub const fromJS = dependency_jsc.dependencyFromJS;
+
+/// `C:` and at least one more byte.
+pub static fn startsWithDriveLetter(text: []const u8): bool {
+    return text.len >= 3 && std.ascii.isAlphabetic(text[0]) && text[1] == ':';
+}
 
 }

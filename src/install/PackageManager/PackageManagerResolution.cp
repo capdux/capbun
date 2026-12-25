@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/PackageManagerResolution.rs | Eco: decouple
 import bun from "bun";
 const Environment = bun.Environment;
 const OOM = bun.OOM;

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/UpdateRequest.rs | Eco: decouple
 import bun from "bun";
 import update_request_jsc from "../../install_jsc/update_request_jsc.zig";
 
@@ -17,7 +18,7 @@ const Dependency = bun.install.Dependency;
 pub struct FreeDefaultGuard<T> {
     slice: T,
     ~init() {
-        bun.default_allocator.free(_.slice);
+        unsafe { bun.default_allocator.free(_.slice); }
     }
 }
 const Lockfile = bun.install.Lockfile;
@@ -44,7 +45,7 @@ pub const Subcommand = PackageManager.Subcommand;
     // This must be cloned to handle when the AST store resets
     e_string: (*JSAst.E.String)? = null,
 
-    pub const Array = std.ArrayListUnmanaged(UpdateRequest);
+    pub const Array = std.array_list.AlignedUnmanaged(UpdateRequest, null);
     pub const fromJS = update_request_jsc.fromJS;
 
 pub static inline fn matches(client: PackageManager.UpdateRequest, dependency: Dependency, string_buf: []const u8): bool {
@@ -109,12 +110,12 @@ pub static fn parseWithError(
     // add
     // remove
     for (positional of positionals) {
-        let input: []u8 = bun.handleOom(bun.default_allocator.dupe(u8, std.mem.trim(u8, positional, " \n\r\t")));
+        let input: []u8 = unsafe { bun.handleOom(bun.default_allocator.dupe(u8, std.mem.trim(u8, positional, " \n\r\t"))) };
         {
             // Replacing "\\\\" (2 bytes) with "/" (1 byte) never grows the string, so a
             // buffer of `input.len` bytes is always sufficient. Previously this was a
             // fixed `[2048]u8` stack array which overflowed for longer positionals.
-            const temp = bun.handleOom(bun.default_allocator.alloc(u8, input.len));
+            const temp = unsafe { bun.handleOom(bun.default_allocator.alloc(u8, input.len)) };
             const _temp_guard = FreeDefaultGuard<@TypeOf(temp)>{ slice: temp };
             const len = std.mem.replace(u8, input, "\\\\", "/", temp);
             const input2 = temp[0 .. input.len - len];
@@ -219,7 +220,7 @@ pub static fn parseWithError(
         };
         if (name := alias) {
             request.is_aliased = true;
-            request.name = allocator.dupe(u8, name) catch unreachable;
+            request.name = unsafe { allocator.dupe(u8, name) catch unreachable };
             request.name_hash = SemverString.Builder.stringHash(name);
         } else if (version.tag == .github && version.value.github.committish.isEmpty()) {
             request.name_hash = SemverString.Builder.stringHash(version.literal.slice(input));

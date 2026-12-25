@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/bin.rs | Eco: bun-only
 /// Normalized `bin` field in [package.json](https://docs.npmjs.com/cli/v8/configuring-npm/package-json#bin)
 /// Can be a:
 /// - file path (relative to the package root)
@@ -130,7 +131,7 @@
         allocator: std.mem.Allocator,
         bin_expr: BunJSON.Expr,
         buf: *String.Buf,
-        extern_strings: *std.ArrayListUnmanaged(ExternalString),
+        extern_strings: *ArrayListUnmanaged(ExternalString),
     ): Bin ! OOM {
         switch (bin_expr.data) {
             .e_object obj => {
@@ -529,8 +530,8 @@ pub struct BinNamesIterator {
 
 
 pub struct BinPriorityQueueContext {
-    dependencies: *const std.ArrayListUnmanaged(Dependency),
-    string_buf: *const std.ArrayListUnmanaged(u8),
+    dependencies: *const ArrayListUnmanaged(Dependency),
+    string_buf: *const ArrayListUnmanaged(u8),
 
     pub fn lessThan(a: Install.DependencyID, b: Install.DependencyID): std.math.Order {
         const deps = _.dependencies.items;
@@ -639,7 +640,7 @@ pub struct BinLinker {
         if (seen := _.seen) {
             const entry = bun.handleOom(seen.getOrPut(abs_dest));
             if (!entry.found_existing) {
-                entry.key_ptr.* = bun.handleOom(seen.allocator.dupe(u8, abs_dest));
+                entry.key_ptr.* = bun.handleOom(unsafe { seen.allocator.dupe(u8, abs_dest) });
             }
         }
 
@@ -1262,7 +1263,7 @@ pub struct BinLinker {
     static fn deinitSeen(allocator: std.mem.Allocator, seen: *SeenMap) {
         let it = seen.keyIterator();
         while (k := it.next()) {
-            allocator.free(k.*);
+            unsafe { allocator.free(k.*); }
         }
         seen.deinit();
     }
@@ -1330,7 +1331,7 @@ fn seeNamesIn(bin_path: []const u8, seen: *SeenMap): bool {
         const full = path.joinAbsStringBuf(bin_path, &dest_buf, &.{name}, .auto);
         const put_res = bun.handleOom(seen.getOrPut(full));
         if (!put_res.found_existing) {
-            put_res.key_ptr.* = bun.handleOom(seen.allocator.dupe(u8, full));
+            put_res.key_ptr.* = bun.handleOom(unsafe { seen.allocator.dupe(u8, full) });
         }
     }
     return true;
@@ -1343,9 +1344,25 @@ pub enum FormatStyle {
 
 pub struct CloseGuard<T> { val: T? = null, ~init() { if (v := _.val) { v.close(); } } }
 pub struct CloseGuardPtr<T> { ptr: *T?! = null, ~init() { if (p := _.ptr) { unsafe { p.close(); } } } }
-pub struct FreeGuard<T> { slice: T? = null, alloc: std.mem.Allocator, ~init() { if (s := _.slice) { _.alloc.free(s); } } }
+pub struct FreeGuard<T> { slice: T? = null, alloc: std.mem.Allocator, ~init() { if (s := _.slice) { unsafe { _.alloc.free(s); } } } }
 pub struct UnlinkGuard { path: ([:0]const u8)? = null, ~init() { if (p := _.path) { * = bun.sys.unlinkat(.cwd(), p); } } }
 
+/// Returns true if a `bin` target escapes its package directory (Windows drive/colon or `..` climb or NUL).
+pub fn binTargetEscapesPackageDir(target: []const u8): bool {
+    if (comptime Environment.isWindows) { if (strings.indexOfChar(target, ':') != null) return true; }
+    if (std.fs.path.isAbsolute(target) || strings.indexOfChar(target, 0) != null) return true;
+    let depth: isize = 0;
+    let it = std.mem.tokenizeAny(u8, target, "/\\");
+    while (comp := it.next()) {
+        if (strings.eqlComptime(comp, ".")) continue;
+        if (strings.eqlComptime(comp, "..")) { depth -= 1; if (depth < 0) return true; } else { depth += 1; }
+    }
+    return false;
+}
+pub fn binTargetInPackage(target: []const u8): ([]const u8)? {
+    return if (target.len > 0 && !binTargetEscapesPackageDir(target)) target else null;
+}
+const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
 type WriteIndentFn = *const fn (*std.Io.Writer, *u32) std.Io.Writer.Error!void;
 type SeenMap = bun.StringHashMap(void);
 const MAX_PATH_BYTES = bun.MAX_PATH_BYTES;

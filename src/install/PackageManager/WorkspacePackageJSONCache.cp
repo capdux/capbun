@@ -1,6 +1,7 @@
+// Source: bun-v1.5.0 src/install/PackageManager/WorkspacePackageJSONCache.rs | Eco: decouple
 import bun from "bun";
 const Environment = bun.Environment;
-const JSON = bun.json;
+const BunJSON = bun.json;
 const JSPrinter = bun.js_printer;
 const default_allocator = bun.default_allocator;
 const logger = bun.logger;
@@ -62,19 +63,19 @@ fn getWithPath(
         return { entry: entry.value_ptr };
     }
 
-    const key = bun.handleOom(allocator.dupeZ(u8, path));
+    const key = unsafe { bun.handleOom(allocator.dupeZ(u8, path)) };
     entry.key_ptr.* = key;
 
     const source = &(bun.sys.File.toSource(key, allocator, {}).unwrap() catch e => {
         * = _.map.remove(key);
-        allocator.free(key);
+        unsafe { allocator.free(key); }
         return { read_err: e };
     });
 
     if (comptime opts.init_reset_store)
         initializeStore();
 
-    const json = JSON.parsePackageJSONUTF8WithOpts(
+    const json = BunJSON.parsePackageJSONUTF8WithOpts(
         source,
         log,
         allocator,
@@ -126,7 +127,7 @@ fn getWithSource(
     if (comptime opts.init_reset_store)
         initializeStore();
 
-    const json_result = JSON.parsePackageJSONUTF8WithOpts(
+    const json_result = BunJSON.parsePackageJSONUTF8WithOpts(
         source,
         log,
         allocator,
@@ -149,7 +150,7 @@ fn getWithSource(
         indentation: json.indentation,
     };
 
-    entry.key_ptr.* = bun.handleOom(allocator.dupe(u8, path));
+    entry.key_ptr.* = unsafe { bun.handleOom(allocator.dupe(u8, path)) };
 
     return { entry: entry.value_ptr };
 }

@@ -2490,3 +2490,13 @@
 | `src/install/PackageManager/PackageManagerEnqueue.cp` | `src/install/PackageManager/PackageManagerEnqueue.rs` | 1.5.0-B117 | 修改 | 0.512x | decouple (包任务入队) |
 | `src/install/PackageManager/PackageManagerLifecycle.cp` | `src/install/PackageManager/PackageManagerLifecycle.rs` | 1.5.0-B117 | 修改 | 0.801x | decouple (生命周期脚本日志) |
 | `src/install/PackageManager/PackageManagerOptions.cp` | `src/install/PackageManager/PackageManagerOptions.rs` | 1.5.0-B117 | 修改 | 0.603x | decouple (包管理选项) |
+| `src/install/PackageManager/PackageManagerResolution.cp` | `src/install/PackageManager/PackageManagerResolution.rs` | 1.5.0-B118 | 修改 | 1.082x | decouple (包依赖解析) |
+| `src/install/PackageManager/PopulateManifestCache.cp` | `src/install/PackageManager/PopulateManifestCache.rs` | 1.5.0-B118 | 修改 | 0.728x | decouple (清单缓存预热) |
+| `src/install/PackageManager/ProgressStrings.cp` | `src/install/PackageManager/ProgressStrings.rs` | 1.5.0-B118 | 修改 | 0.667x | decouple (进度条文案) |
+| `src/install/PackageManager/UpdateRequest.cp` | `src/install/PackageManager/UpdateRequest.rs` | 1.5.0-B118 | 修改 | 0.732x | decouple (更新请求模型) |
+| `src/install/PackageManager/WorkspacePackageJSONCache.cp` | `src/install/PackageManager/WorkspacePackageJSONCache.rs` | 1.5.0-B118 | 修改 | 0.669x | decouple (Workspace JSON 缓存) |
+| `src/install/PackageManager/add_catalog.cp` | `src/install/PackageManager/add_catalog.rs` | 1.5.0-B118 | 修改 | 1.024x | decouple (Catalog 依赖添加) |
+| `src/install/audit_fix/json.cp` | `src/install/audit_fix/json.rs` | 1.5.0-B118 | 修改 | 1.140x | bun-only (审计 JSON 输出) |
+| `src/install/bin.cp` | `src/install/bin.rs` | 1.5.0-B118 | 修改 | 0.752x | bun-only (bin 链接与路径校验) |
+| `src/install/dedupe.cp` | `src/install/dedupe.rs` | 1.5.0-B118 | 修改 | 1.093x | bun-only (依赖去重) |
+| `src/install/dependency.cp` | `src/install/dependency.rs` | 1.5.0-B118 | 修改 | 0.977x | bun-only (依赖规范解析) |

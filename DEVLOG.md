@@ -2651,3 +2651,5 @@
 - 完成 `PackageManager` 7 个子模块 + `PackageManagerTask`（吸收 #49779 prerelease ID 哈希）+ `PackageManifestMap` + `TarballStream`（升级 `Managed(u8)`），清零 70+ 处 `raw_alloc` 与 30 处 `zig_unmanaged`，10/10 全绿，累计 **1,162/1,162**（Phase 2 **401/683 = 58.7%**）！
 ## [2026-12-26] Phase 2 Batch 117（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,172 文件**！）纪要
 - 完成 `audit_fix`/`NetworkTask`/`PackageInstall`（#49518/#49985）/`PackageInstaller`/`CommandLineArguments`（#50938）/`PackageJSONEditor`/`PackageManagerOptions`（#47900）等 10 项，10/10 全绿，累计 **1,172/1,172**（Phase 2 **411/683 = 60.2%**）！
+## [2026-12-26] Phase 2 Batch 118（10 个 Layer 3 `src/install/` 修改文件 `M`，累计 **1,182 文件**！）纪要
+- 完成 `PackageManager` 剩余 6 项 + `audit_fix/json`（`pushJsonString`）+ `bin`（`binTargetEscapesPackageDir` 路径逃逸校验）+ `dedupe`（`NpmRange`、清零 34 处 `raw_alloc`）+ `dependency`（`startsWithDriveLetter`），10/10 全绿，累计 **1,182/1,182**（Phase 2 **421/683 = 61.6%**）！

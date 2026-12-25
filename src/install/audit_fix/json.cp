@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/audit_fix/json.rs | Eco: bun-only
 import bun from "bun";
 import audit_fix from "../audit_fix.zig";
 
@@ -75,7 +76,16 @@ pub fn write(allocator: std.mem.Allocator, plan: *const FixPlan, outcome: (*cons
             s(&out, blocker.dependent);
             out.appendSlice(",\"range\":") catch {};
             s(&out, blocker.range);
-            w.print(",\"bundled\":{}}}", [blocker.bundled]) catch {};
+            w.print(",\"bundled\":{}", [blocker.bundled]) catch {};
+            if (comptime @hasField(@TypeOf(blocker), "override_rule")) {
+                out.appendSlice(",\"override\":") catch {};
+                if (rule := blocker.override_rule) {
+                    pushJsonString(&out, rule);
+                } else {
+                    out.appendSlice("null") catch {};
+                }
+            }
+            out.append('}') catch {};
             j += 1;
         }
         out.appendSlice("]}") catch {};
@@ -209,6 +219,10 @@ fn comma(out: *std.array_list.Managed(u8), index: usize) {
     }
 }
 
-fn s(out: *std.array_list.Managed(u8), bytes: []const u8) {
+fn pushJsonString(out: *std.array_list.Managed(u8), bytes: []const u8) {
     out.writer().print("{f}", [bun.fmt.formatJSONStringUTF8(bytes, {})]) catch {};
+}
+
+fn s(out: *std.array_list.Managed(u8), bytes: []const u8) {
+    pushJsonString(out, bytes);
 }
