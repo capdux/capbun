@@ -2140,7 +2140,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `5,268 RS -> 4,902 CP (0.931x)`；累计 **1,072/1,072 文件**全绿（已推送 `d065296d298`）！
 - **[2026-12-26 05:30] Phase 2 Batch 108（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/bundler/`（45/45）！** + `src/jsc/AnyPromise.cp`，单批 16,181 行 CP，累计 **1,082 文件**）里程碑完成与提交**：
   - 子智能体并行同步 `src/bundler/linker_context/{convertStmtsForChunk,convertStmtsForChunkForDevServer,crossChunkNames,doStep5}.cp`（4）、`src/bundler/{ParseTask,options,transpiler,LinkerContext,bundle_v2}.cp`（5，含 3,120L `LinkerContext` 与 4,969L `bundle_v2`）及 `src/jsc/AnyPromise.cp`（1）共 10 个修改文件（1 `standalone` + 8 `decouple` + 1 `bun-only`），吸收 Source Phase Imports、`loaderFromHashbang`、`ImportSuffix`/`FILES_PER_ARENA_RESET`、`omit_css_sourcemaps`、异步循环依赖防自阻塞并清零 70+ 处 `raw_alloc`/`zig_unmanaged`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `23,682 RS -> 16,181 CP (0.683x)`；**整个 `src/bundler/`（45/45）100% 闭合**，累计 **1,082/1,082 文件**全绿（Phase 2 已推进 321/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `23,682 RS -> 16,181 CP (0.683x)`；**整个 `src/bundler/`（45/45）100% 闭合**，累计 **1,082/1,082 文件**全绿（已推送 `1bba3423a0f`）！
+- **[2026-12-26 05:36] Phase 2 Batch 109（10 个 Layer 2 `src/jsc/` 修改文件 `M`，累计 **1,092 文件**！）里程碑完成与提交**：
+  - 子智能体同步 `src/jsc/{BuildMessage,BunCPUProfiler,BunHeapProfiler,CachedBytecode,CallFrame,CommonAbortReason,CommonStrings,Counters,CppTask,Debugger}.cp` 共 10 个 `bun-only` 修改文件，吸收 `EncoderStringTable`/`BytecodeLinkEncoder`/`GeneratedBytecode` RAII、`generateHeapSnapshotV8`、`isCPUProfilerRunning`/`stopCPUProfiler`、`CommonStrings` 7 项新枚举、`CountersSnapshot` 并清零 8 处 `raw_alloc`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,333 RS -> 1,757 CP (0.753x)`；累计 **1,092/1,092 文件**全绿（Phase 2 已推进 331/683）！
 
 
 

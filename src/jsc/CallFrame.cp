@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/CallFrame.rs | Eco: bun-only
 import bun from "bun";
 import { VM } from "./VM.zig";
 const jsc = bun.jsc;
@@ -6,7 +7,8 @@ const JSValue = jsc.JSValue;
 
 @c {
     fn Bun__CallFrame__isFromBunMain(call_frame: *const CallFrame, vm: *const VM): bool;
-    fn Bun__CallFrame__getCallerSrcLoc(call_frame: *const CallFrame, globalThis: *JSGlobalObject, str: *bun.String, line: *c_uint, col: *c_uint);
+    fn Bun__CallFrame__getCallerSrcLoc(call_frame: (*const CallFrame)?, globalThis: *JSGlobalObject, str: *bun.String, line: *c_uint, col: *c_uint);
+    fn JSC__JSGlobalObject__getCallerSrcLoc(globalThis: *JSGlobalObject, str: *bun.String, line: *c_uint, col: *c_uint);
     fn Bun__CallFrame__describeFrame(call_frame: *const CallFrame): [*:0]const u8;
 }
 
@@ -95,12 +97,19 @@ pub struct CallFrameArgumentsSlice {
     }
 
     static fn initAsync(vm: *jsc.VirtualMachine, slice: []const jsc.JSValue): CallFrameArgumentsSlice {
+        let copied = std.array_list.Managed(jsc.JSValue).init(bun.default_allocator);
+        bun.handleOom(copied.appendSlice(slice));
         return CallFrameArgumentsSlice{
-            remaining: bun.default_allocator.dupe(jsc.JSValue, slice),
+            remaining: copied.items,
             vm: vm,
             all: slice,
             @"arena": bun.ArenaAllocator.init(bun.default_allocator),
+            will_be_async: true,
         };
+    }
+
+    pub inline fn willBeAsync(): bool {
+        return _.will_be_async;
     }
 
     pub inline fn len(): u16 {
@@ -294,6 +303,19 @@ pub struct CallFrameArgumentsSlice {
         let line: c_uint = undefined;
         let column: c_uint = undefined;
         Bun__CallFrame__getCallerSrcLoc(frame, globalThis, &str, &line, &column);
+        return {
+            str: str,
+            line: line,
+            column: column,
+        };
+    }
+
+    /// bun-v1.5.0: caller source location for the currently running host function on `globalThis`.
+    static fn getCallerSrcLocForGlobal(globalThis: *JSGlobalObject): CallerSrcLoc {
+        let str: bun.String = .empty;
+        let line: c_uint = 0;
+        let column: c_uint = 0;
+        JSC__JSGlobalObject__getCallerSrcLoc(globalThis, &str, &line, &column);
         return {
             str: str,
             line: line,

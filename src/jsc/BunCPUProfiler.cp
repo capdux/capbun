@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/BunCPUProfiler.rs | Eco: bun-only
 pub struct DerefGuard<T> {
     val: T,
     ~init() {
@@ -29,17 +30,41 @@ pub struct CPUProfilerConfig {
 
 // C++ function declarations
 @c {
+    fn Bun__isCPUProfilerRunning(): bool;
     fn Bun__startCPUProfiler(vm: *jsc.VM);
     fn Bun__stopCPUProfiler(vm: *jsc.VM, outJSON: (*bun.String)?, outText: (*bun.String)?);
     fn Bun__setSamplingInterval(intervalMicroseconds: c_int);
+    fn Bun__SamplingProfiler__report(vm: *jsc.VM, out: *bun.String);
 }
 
 pub fn setSamplingInterval(interval: u32) {
-    Bun__setSamplingInterval(@as(c_int, @intCast(interval)));
+    const clamped = @min(interval, @as(u32, std.math.maxInt(c_int)));
+    Bun__setSamplingInterval(@as(c_int, @intCast(clamped)));
 }
 
 pub fn startCPUProfiler(vm: *jsc.VM) {
     Bun__startCPUProfiler(vm);
+}
+
+/// bun-v1.5.0: whether the CPU profiler is running on this thread.
+pub fn isCPUProfilerRunning(): bool {
+    return Bun__isCPUProfilerRunning();
+}
+
+/// bun-v1.5.0: stop CPU profiler and return JSON profile string.
+pub fn stopCPUProfiler(vm: *jsc.VM): bun.String {
+    let json_string: bun.String = .empty;
+    Bun__stopCPUProfiler(vm, &json_string, null);
+    return json_string;
+}
+
+/// bun-v1.5.0: write VM sampling profiler report into `directory`.
+pub fn writeSamplingProfilerReport(vm: *jsc.VM, directory: []const u8)! {
+    let report: bun.String = .empty;
+    Bun__SamplingProfiler__report(vm, &report);
+    const _report_guard = DerefGuard<bun.String>{ val: report };
+    if (report.isEmpty()) return;
+    writeProfileToFile(report, CPUProfilerConfig{ name: "", dir: directory, md_format: true, json_format: false }, true)?;
 }
 
 pub fn stopAndWriteProfile(vm: *jsc.VM, config: CPUProfilerConfig)! {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/BuildMessage.rs | Eco: bun-only
 import bun from "bun";
 const default_allocator = bun.default_allocator;
 const logger = bun.logger;
@@ -43,18 +44,26 @@ pub struct BuildMessage {
     }
 
     pub fn toStringFn(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
-        const text = std.fmt.allocPrint(default_allocator, "BuildMessage: {s}", .{ _.msg.data.text }) catch {
+        let buf = std.array_list.Managed(u8).init(default_allocator);
+        buf.writer().print("BuildMessage: {s}", .{ _.msg.data.text }) catch {
+            buf.deinit();
             return globalThis.throwOutOfMemoryValue();
         };
-        let str = ZigString.init(text);
+        let str = ZigString.init(buf.items);
         str.setOutputEncoding();
         if (str.isUTF8()) {
             const out = str.toJS(globalThis);
-            default_allocator.free(text);
+            buf.deinit();
             return out;
         }
 
-        return str.toExternalValue(globalThis);
+        const owned = buf.toOwnedSlice() catch {
+            buf.deinit();
+            return globalThis.throwOutOfMemoryValue();
+        };
+        let ext = ZigString.init(owned);
+        ext.setOutputEncoding();
+        return ext.toExternalValue(globalThis);
     }
 
     pub static fn create(
@@ -63,13 +72,12 @@ pub struct BuildMessage {
         msg: logger.Msg,
         // resolve_result: *const Resolver.Result,
     ): bun.OOM!jsc.JSValue {
-        let build_error = allocator.create(BuildMessage)?;
-        errdefer allocator.destroy(build_error);
-        build_error.* = BuildMessage{
-            msg: msg.clone(allocator)?,
+        const cloned = msg.clone(allocator)?;
+        let build_error = bun.new(BuildMessage, BuildMessage{
+            msg: cloned,
             // .resolve_result = resolve_result.*,
             allocator: allocator,
-        };
+        });
 
         return build_error.toJS(globalThis);
     }
@@ -165,20 +173,30 @@ pub struct BuildMessage {
     }
 
     // https://github.com/oven-sh/bun/issues/2375#issuecomment-2121530202
-    pub fn getColumn(*_, _: *jsc.JSGlobalObject): jsc.JSValue {
+    pub fn getColumnValue(): i32 {
         if (location := _.msg.data.location) {
-            return jsc.JSValue.jsNumber(@max(location.column - 1, 0));
+            return @max(location.column - 1, 0);
         }
+        return 0;
+    }
 
-        return jsc.JSValue.jsNumber(@as(i32, 0));
+    pub fn getLineValue(): i32 {
+        if (location := _.msg.data.location) {
+            return @max(location.line - 1, 0);
+        }
+        return 0;
+    }
+
+    pub fn getMessageBytes(): []const u8 {
+        return _.msg.data.text;
+    }
+
+    pub fn getColumn(*_, _: *jsc.JSGlobalObject): jsc.JSValue {
+        return jsc.JSValue.jsNumber(_.getColumnValue());
     }
 
     pub fn getLine(*_, _: *jsc.JSGlobalObject): jsc.JSValue {
-        if (location := _.msg.data.location) {
-            return jsc.JSValue.jsNumber(@max(location.line - 1, 0));
-        }
-
-        return jsc.JSValue.jsNumber(@as(i32, 0));
+        return jsc.JSValue.jsNumber(_.getLineValue());
     }
 
     pub fn getPosition(
@@ -204,6 +222,6 @@ pub struct BuildMessage {
 
     pub fn finalize(*_) {
         _.msg.deinit(_.allocator);
-        _.allocator.destroy(_);
+        bun.destroy(_);
     }
 }

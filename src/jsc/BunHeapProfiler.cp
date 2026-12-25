@@ -1,9 +1,15 @@
+// Source: bun-v1.5.0 src/jsc/BunHeapProfiler.rs | Eco: bun-only
 pub struct HeapProfilerConfig { name: []const u8, dir: []const u8, text_format: bool }
 @c {
     fn Bun__generateHeapProfile(vm: *jsc.VM): bun.String;
     fn Bun__generateHeapSnapshotV8(vm: *jsc.VM): bun.String;
     fn Bun__ensureSignalHandler();
     fn Bun__onPosixSignal(number: i32);
+}
+
+/// bun-v1.5.0: generate V8-format heap snapshot string.
+pub fn generateHeapSnapshotV8(vm: *jsc.VM): bun.String {
+    return Bun__generateHeapSnapshotV8(vm);
 }
 
 let seq_counter = std.atomic.Value(u32).init(0);
@@ -71,9 +77,11 @@ pub fn generateAndWriteProfile(vm: *jsc.VM, config: HeapProfilerConfig)! {
         }
     }
 
-    // Print message to stderr to let user know where the profile was written
-    Output.prettyErrorln("Heap profile written to: {s}", .{ path_guard.val.slice() });
-    Output.flush();
+    // bun-v1.5.0: print where markdown profile was written; Node parity for .heapprofile is silence on success.
+    if (config.text_format) {
+        Output.prettyErrorln("Heap profile written to: {s}", .{ path_guard.val.slice() });
+        Output.flush();
+    }
 }
 
 fn buildOutputPath(path: *bun.AutoAbsPath, config: HeapProfilerConfig)! {

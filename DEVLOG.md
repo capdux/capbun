@@ -2630,6 +2630,8 @@
 - 完成 `bundler/{barrel_imports,cache,defines,entry_points,linker}` 与 `linker_context/{MetafileBuilder,OutputFileListBuilder,StaticRouteVisitor,computeChunks,computeCrossChunkDependencies}`（`StaticRouteVisitor` 显式迭代栈、`isNodeEnvKey` 零 JSON 快路径与清零 37 处违例），10/10 全绿，累计 **1,072/1,072**（Phase 2 311/683）！
 ## [2026-12-26] Phase 2 Batch 108（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/bundler/`（45/45）**，累计 **1,082 文件**！）纪要
 - 收官 `bundler` 全部 9 项大中模块（`ParseTask`/`options`/`transpiler`/`LinkerContext` 3,120L/`bundle_v2` 4,969L 等，吸收 Source Phase Imports/`loaderFromHashbang`/`ImportSuffix`/`omit_css_sourcemaps` 并清零 70+ 处违例）并开启 `src/jsc/AnyPromise`，10/10 全绿且 `ratio_ok=True`，累计 **1,082/1,082**（Phase 2 321/683）！
+## [2026-12-26] Phase 2 Batch 109（10 个 Layer 2 `jsc` 修改文件 `M`，累计 **1,092 文件**！）纪要
+- 完成 `jsc` 10 项核心模块（`GeneratedBytecode` RAII/`generateHeapSnapshotV8`/`CommonStrings`/`CountersSnapshot`/`Debugger` 清零 `raw_alloc`），10/10 全绿，累计 **1,092/1,092**（Phase 2 331/683）！
 
 
 

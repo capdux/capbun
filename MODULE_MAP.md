@@ -2400,3 +2400,13 @@
 | `src/bundler/LinkerContext.cp` | `src/bundler/LinkerContext.rs` | 1.5.0-B108 | 修改 | 0.613x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/bundle_v2.cp` | `src/bundler/bundle_v2.rs` | 1.5.0-B108 | 修改 | 0.611x | decouple (去Bun桥接后可进生态) |
 | `src/jsc/AnyPromise.cp` | `src/jsc/AnyPromise.rs` | 1.5.0-B108 | 修改 | 1.028x | bun-only (强绑JSC) |
+| `src/jsc/BuildMessage.cp` | `src/jsc/BuildMessage.rs` | 1.5.0-B109 | 修改 | 1.384x | bun-only (强绑JSC) |
+| `src/jsc/BunCPUProfiler.cp` | `src/jsc/BunCPUProfiler.rs` | 1.5.0-B109 | 修改 | 0.802x | bun-only (强绑JSC) |
+| `src/jsc/BunHeapProfiler.cp` | `src/jsc/BunHeapProfiler.rs` | 1.5.0-B109 | 修改 | 2.045x | bun-only (强绑JSC) |
+| `src/jsc/CachedBytecode.cp` | `src/jsc/CachedBytecode.rs` | 1.5.0-B109 | 修改 | 0.197x | bun-only (强绑JSC) |
+| `src/jsc/CallFrame.cp` | `src/jsc/CallFrame.rs` | 1.5.0-B109 | 修改 | 2.594x | bun-only (强绑JSC) |
+| `src/jsc/CommonAbortReason.cp` | `src/jsc/CommonAbortReason.rs` | 1.5.0-B109 | 修改 | 1.105x | bun-only (强绑JSC) |
+| `src/jsc/CommonStrings.cp` | `src/jsc/CommonStrings.rs` | 1.5.0-B109 | 修改 | 0.572x | bun-only (强绑JSC) |
+| `src/jsc/Counters.cp` | `src/jsc/Counters.rs` | 1.5.0-B109 | 修改 | 0.921x | bun-only (强绑JSC) |
+| `src/jsc/CppTask.cp` | `src/jsc/CppTask.rs` | 1.5.0-B109 | 修改 | 0.941x | bun-only (强绑JSC) |
+| `src/jsc/Debugger.cp` | `src/jsc/Debugger.rs` | 1.5.0-B109 | 修改 | 0.614x | bun-only (强绑JSC) |

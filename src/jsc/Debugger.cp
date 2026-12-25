@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/Debugger.rs | Eco: bun-only
 import bun from "bun";
 import DotEnv from "../dotenv/env_loader.zig";
 import HTTPServerAgent from "./HTTPServerAgent.zig";
@@ -313,7 +314,7 @@ pub fn willDispatchAsyncCall(globalObject: *JSGlobalObject, call: AsyncCallType,
 fn onDebuggerTimerDeinit(handle: *!) {
     unsafe {
         let ptr: *uv.Timer = @ptrCast(handle);
-        bun.default_allocator.destroy(ptr);
+        bun.destroy(ptr);
     }
 }
 
@@ -431,8 +432,7 @@ fn start(other_vm: *VirtualMachine) {
             // TODO: remove this when tickWithTimeout actually works properly on Windows.
             if (debugger.wait_for_connection == .shortly) {
                 uv.uv_update_time(vm.uvLoop());
-                let timer = bun.handleOom(bun.default_allocator.create(uv.Timer));
-                timer.* = std.mem.zeroes(uv.Timer);
+                let timer = bun.new(uv.Timer, std.mem.zeroes(uv.Timer));
                 timer.init(vm.uvLoop());
                 timer.start(wait_for_connection_delay_ms, 0, &onDebuggerTimerCall);
                 timer.ref();
@@ -510,10 +510,8 @@ fn start(other_vm: *VirtualMachine) {
 
         // Create a thread-local env_loader to avoid allocator threading violations
         const thread_allocator = arena_.allocator();
-        const env_map = thread_allocator.create(DotEnv.Map) catch @panic("Failed to create debugger env map");
-        env_map.* = DotEnv.Map.init(thread_allocator);
-        const env_loader = thread_allocator.create(DotEnv.Loader) catch @panic("Failed to create debugger env loader");
-        env_loader.* = DotEnv.Loader.init(env_map, thread_allocator);
+        const env_map = bun.new(DotEnv.Map, DotEnv.Map.init(thread_allocator));
+        const env_loader = bun.new(DotEnv.Loader, DotEnv.Loader.init(env_map, thread_allocator));
 
         let vm = VirtualMachine.init({
             allocator: thread_allocator,

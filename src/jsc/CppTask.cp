@@ -1,7 +1,12 @@
+// Source: bun-v1.5.0 src/jsc/CppTask.rs | Eco: bun-only
 // C++ Task bridging for JavaScriptCore in CP
 import bun from "bun";
 const jsc = bun.jsc;
 const VirtualMachine = jsc.VirtualMachine;
+
+@c {
+    fn Bun__deleteEventLoopTask(task: *CppTask);
+}
 
 /// A task created from C++ code, usually via ScriptExecutionContext.
 @opaque
@@ -9,6 +14,17 @@ pub struct CppTask {
     pub fn run(*_, global: *jsc.JSGlobalObject): bun.JSError!void {
         jsc.markBinding(@src());
         return bun.cpp.Bun__performTask(global, _);
+    }
+
+    /// bun-v1.5.0: run without swallowing exceptions intended for the C++ caller.
+    pub fn runForCpp(*_, global: *jsc.JSGlobalObject) {
+        jsc.markBinding(@src());
+        bun.cpp.Bun__performTask(global, _) catch {};
+    }
+
+    /// bun-v1.5.0: delete an unrun WebCore::EventLoopTask while the heap is still live.
+    pub fn releaseUnrun(*_) {
+        Bun__deleteEventLoopTask(_);
     }
 }
 

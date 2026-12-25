@@ -1,12 +1,42 @@
+// Source: bun-v1.5.0 src/jsc/CachedBytecode.rs | Eco: bun-only
 import bun from "bun";
 
 pub type BytecodeResult = [[]const u8, *CachedBytecode];
 type OptU8Ptr = ([*]u8)?;
 
+@opaque pub struct EncoderStringTable {
+    static fn create(): *EncoderStringTable {
+        return Bun__EncoderStringTable__create();
+    }
+
+    fn destroy(*_) {
+        Bun__EncoderStringTable__destroy(_);
+    }
+}
+
+@opaque pub struct BytecodeLinkEncoder {}
+
+/// bun-v1.5.0: RAII owner for generated CachedBytecode payload.
+pub struct GeneratedBytecode {
+    bytes: []const u8,
+    handle: *CachedBytecode!,
+
+    fn slice(): []const u8 {
+        return _.bytes;
+    }
+
+    ~init() {
+        CachedBytecode__deref(unsafe { _.handle });
+    }
+}
+
 @c {
     fn generateCachedModuleByteCodeFromSourceCode(sourceProviderURL: *bun.String, input_code: [*]const u8, inputSourceCodeSize: usize, outputByteCode: *OptU8Ptr, outputByteCodeSize: *usize, cached_bytecode: *(*CachedBytecode)?, has_bytecode_depth: bool, bytecode_depth: u32): bool;
     fn generateCachedCommonJSProgramByteCodeFromSourceCode(sourceProviderURL: *bun.String, input_code: [*]const u8, inputSourceCodeSize: usize, outputByteCode: *OptU8Ptr, outputByteCodeSize: *usize, cached_bytecode: *(*CachedBytecode)?, has_bytecode_depth: bool, bytecode_depth: u32): bool;
     fn CachedBytecode__deref(ptr: *CachedBytecode);
+    fn Bun__EncoderStringTable__create(): *EncoderStringTable;
+    fn Bun__EncoderStringTable__destroy(table: *EncoderStringTable);
+    fn Bun__generateInternalModuleBytecode(id: u32, depth: u32, out_bytes: *OptU8Ptr, out_size: *usize, out_handle: *(*CachedBytecode)?, external_strings: (*EncoderStringTable)?): bool;
 }
 
 fn vtableAlloc(ctx: *!, len: usize, alignment: std.mem.Alignment, ret_addr: usize): ([*]u8)? {
