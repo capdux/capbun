@@ -1,12 +1,27 @@
-// src/uws_sys/vtable.cp
+// Source: bun-v1.5.0 src/uws_sys/vtable.rs | Eco: decouple
 // Comptime us_socket_vtable_t generator
 
 import bun from "bun";
 import { ConnectingSocket } from "./ConnectingSocket.cp";
-import SocketGroupMod from "./SocketGroup.zig";
+import SocketGroupMod from "./SocketGroup.cp";
 import { us_socket_t } from "./us_socket_t.cp";
 
 pub const VTable = SocketGroupMod.VTable;
+
+/// Typed socket handle wrapper pairing a socket pointer with its `Ext` payload type.
+pub fn SocketWithExt(comptime E: type, comptime S: type): type {
+    return struct {
+        raw_socket: *S,
+
+        fn raw(): *S {
+            return _.raw_socket;
+        }
+
+        fn ext(): *E {
+            return _.raw_socket.ext(E);
+        }
+    };
+}
 
 pub fn Trampolines(comptime H: type): type {
     const has_ext = @hasDecl(H, "Ext");

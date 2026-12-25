@@ -1,28 +1,34 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/Auth.rs | Eco: standalone
 import bun from "bun";
 import DataMod from "../../shared/Data.zig";
 import NewReaderMod from "./NewReader.zig";
 import NewWriterMod from "./NewWriter.zig";
+import PacketWriterMod from "./PacketWriter.cp";
 
 const Data = DataMod.Data;
 const NewReader = NewReaderMod.NewReader;
 const decoderWrap = NewReaderMod.decoderWrap;
 const NewWriter = NewWriterMod.NewWriter;
 const writeWrap = NewWriterMod.writeWrap;
+const ByteBuf = PacketWriterMod.ByteBuf;
 const BoringSSL = bun.BoringSSL;
 const jsc = bun.jsc;
 const debug = bun.Output.scoped(.Auth, .hidden);
+
+pub const NONCE_LENGTH: usize = 20;
+pub type Nonce = [20]u8;
+
+pub fn extractNonce(plugin_data: []const u8): Nonce! {
+    if (plugin_data.len < NONCE_LENGTH) return error.MissingAuthData;
+    let out: Nonce = [0; 20];
+    @memcpy(&out, plugin_data[0..NONCE_LENGTH]);
+    return out;
+}
 
 struct DeinitGuard<T> {
     ptr: (*T!)? = null,
     ~init() {
         if (p := _.ptr) unsafe { p.deinit(); }
-    }
-}
-
-struct AllocFreeGuard {
-    slice: ([]u8)? = null,
-    ~init() {
-        if (s := _.slice) bun.default_allocator.free(s);
     }
 }
 
@@ -46,12 +52,8 @@ export struct mysql_native_password {
         let stage2: [20]u8 = [0; 20];
         let stage3: [20]u8 = [0; 20];
         let result: [20]u8 = [0; 20];
-        if (password.len == 0) {
-            return result;
-        }
-        if (nonce.len < 20) {
-            return error.MissingAuthData;
-        }
+        if (password.len == 0) return result;
+        if (nonce.len < NONCE_LENGTH) return error.MissingAuthData;
 
         const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
         bun.sha.SHA1.hash(password, &stage1, vm.rareData().boringEngine());
@@ -65,11 +67,9 @@ export struct mysql_native_password {
         sha1.final(&stage3);
 
         let idx: usize = 0;
-        while (idx < 20) {
+        while (idx < 20) : (idx += 1) {
             result[idx] = stage3[idx] ^ stage1[idx];
-            idx += 1;
         }
-
         return result;
     }
 }
@@ -84,7 +84,7 @@ export struct AuthResponse {
     status: AuthFastStatus = .success,
     data: Data = .empty,
 
-    pub fn deinit(*_)  {
+    pub fn deinit(*_) {
         _.data.deinit();
     }
 
@@ -109,19 +109,16 @@ export struct AuthEncryptedPassword {
     sequence_id: u8,
 
     pub fn writeInternal(comptime Context: type, writer: NewWriter(Context)): anyerror!void {
-        if (_.nonce.len == 0) {
-            return error.MissingAuthData;
-        }
-        if (_.public_key.len == 0) {
-            return error.InvalidPublicKey;
-        }
+        if (_.nonce.len == 0) return error.MissingAuthData;
+        if (_.public_key.len == 0) return error.InvalidPublicKey;
+
         let password_buf: [1024]u8 = undefined;
-        let _pw_guard = AllocFreeGuard{};
+        let pw_heap = ByteBuf.init();
         const needed_len = _.password.len + 1;
         let plain_password: []u8 = password_buf[0..0];
         if (needed_len > password_buf.len) {
-            plain_password = bun.default_allocator.alloc(u8, needed_len)?;
-            _pw_guard.slice = plain_password;
+            pw_heap.resizeZero(needed_len)?;
+            plain_password = pw_heap.sliceMut();
         } else {
             plain_password = password_buf[0..needed_len];
         }
@@ -129,9 +126,8 @@ export struct AuthEncryptedPassword {
         plain_password[_.password.len] = 0;
 
         let i: usize = 0;
-        while (i < plain_password.len) {
+        while (i < plain_password.len) : (i += 1) {
             plain_password[i] ^= _.nonce[i % _.nonce.len];
-            i += 1;
         }
         BoringSSL.load();
         BoringSSL.c.ERR_clear_error();
@@ -153,13 +149,13 @@ export struct AuthEncryptedPassword {
         const rsa = rsa_opt.?;
         const _rsa_guard = RsaFreeGuard<@TypeOf(rsa)>{ ptr: rsa };
 
-        const rsa_size = BoringSSL.c.RSA_size(rsa);
-        let _enc_guard = AllocFreeGuard{};
+        const rsa_size: usize = @intCast(BoringSSL.c.RSA_size(rsa));
+        let enc_heap = ByteBuf.init();
         let encrypted_password_buf: [4096]u8 = undefined;
         let encrypted_password: []u8 = encrypted_password_buf[0..0];
         if (rsa_size > encrypted_password_buf.len) {
-            encrypted_password = bun.default_allocator.alloc(u8, rsa_size)?;
-            _enc_guard.slice = encrypted_password;
+            enc_heap.resizeZero(rsa_size)?;
+            encrypted_password = enc_heap.sliceMut();
         } else {
             encrypted_password = encrypted_password_buf[0..rsa_size];
         }
@@ -171,9 +167,7 @@ export struct AuthEncryptedPassword {
             rsa,
             BoringSSL.c.RSA_PKCS1_OAEP_PADDING,
         );
-        if (encrypted_password_len == -1) {
-            return error.FailedToEncryptPassword;
-        }
+        if (encrypted_password_len == -1) return error.FailedToEncryptPassword;
         const encrypted_password_slice = encrypted_password[0..@intCast(encrypted_password_len)];
 
         let packet = writer.start(_.sequence_id)?;
@@ -187,7 +181,7 @@ export struct AuthEncryptedPassword {
 export struct AuthPublicKeyResponse {
     data: Data = .empty,
 
-    pub fn deinit(*_)  {
+    pub fn deinit(*_) {
         _.data.deinit();
     }
 
@@ -203,7 +197,8 @@ export struct AuthPublicKeyResponse {
 
 export struct AuthPublicKeyRequest {
     pub fn writeInternal(comptime Context: type, writer: NewWriter(Context)): anyerror!void {
-        const self_ref = _; * = self_ref;
+        const self_ref = _;
+        * = self_ref;
         writer.int1(0x02)?;
     }
 
@@ -211,10 +206,11 @@ export struct AuthPublicKeyRequest {
 }
 
 export struct caching_sha2_password {
+    pub const FAST_AUTH_SUCCESS: u8 = 0x03;
+    pub const PERFORM_FULL_AUTHENTICATION: u8 = 0x04;
+
     pub static fn scramble(password: []const u8, nonce: []const u8): anyerror![32]u8 {
-        if (nonce.len < 20) {
-            return error.MissingAuthData;
-        }
+        if (nonce.len < NONCE_LENGTH) return error.MissingAuthData;
         let digest1: [32]u8 = [0; 32];
         let digest2: [32]u8 = [0; 32];
         let digest3: [32]u8 = [0; 32];
@@ -224,18 +220,16 @@ export struct caching_sha2_password {
         bun.sha.SHA256.hash(password, &digest1, vm.rareData().boringEngine());
         bun.sha.SHA256.hash(&digest1, &digest2, vm.rareData().boringEngine());
 
-        const combined = bun.default_allocator.alloc(u8, digest2.len + nonce.len)?;
-        const _comb_guard = AllocFreeGuard{ slice: combined };
-        @memcpy(combined[0..digest2.len], &digest2);
-        @memcpy(combined[digest2.len..], nonce);
-        bun.sha.SHA256.hash(combined, &digest3, vm.rareData().boringEngine());
+        let sha256 = bun.sha.SHA256.init();
+        const _sha256_guard = DeinitGuard<@TypeOf(sha256)>{ ptr: unsafe { &sha256 } };
+        sha256.update(&digest2);
+        sha256.update(nonce);
+        sha256.final(&digest3);
 
         let idx: usize = 0;
-        while (idx < 32) {
+        while (idx < 32) : (idx += 1) {
             result[idx] = digest1[idx] ^ digest3[idx];
-            idx += 1;
         }
-
         return result;
     }
 
@@ -245,4 +239,3 @@ export struct caching_sha2_password {
     pub const PublicKeyResponse = AuthPublicKeyResponse;
     pub const PublicKeyRequest = AuthPublicKeyRequest;
 }
-

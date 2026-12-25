@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/AuthMethod.rs | Eco: standalone
 import Auth from "./protocol/Auth.zig";
 import bun from "bun";
 
@@ -13,15 +14,12 @@ pub enum AuthMethod {
             let empty: [0]u8 = undefined;
             return empty[0..0];
         }
-
         const len = _.scrambleLength();
-
         switch (_) {
             .mysql_native_password => @memcpy(buf[0..len], &(Auth.mysql_native_password.scramble(password, auth_data)?)),
             .caching_sha2_password => @memcpy(buf[0..len], &(Auth.caching_sha2_password.scramble(password, auth_data)?)),
             .sha256_password => @memcpy(buf[0..len], &(Auth.caching_sha2_password.scramble(password, auth_data)?)),
         }
-
         return buf[0..len];
     }
 
@@ -33,7 +31,14 @@ pub enum AuthMethod {
         };
     }
 
-    const Map = AuthMethodMap;
+    pub fn name(): []const u8 {
+        return switch (_) {
+            .mysql_native_password => "mysql_native_password",
+            .caching_sha2_password => "caching_sha2_password",
+            .sha256_password => "sha256_password",
+        };
+    }
 
+    const Map = AuthMethodMap;
     pub const fromString = Map.get;
 }

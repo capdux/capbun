@@ -2089,7 +2089,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `1,896 RS -> 1,933 CP (1.020x)`；累计突破 **902/902 文件**全绿（已推送 `7b376db463c`）！
 - **[2026-12-26 04:11] Phase 2 Batch 91（10 个 Layer 2 `src/uws_sys/` 修改文件 `M`，累计 **912 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/uws_sys/{Request,Response,SocketContext,SocketGroup,SocketKind,WebSocket,h3,quic,quic/Socket,quic/Stream}.cp` 共 10 个修改文件（1 `standalone` + 9 `decouple`），吸收 `Response` 11 个 1.5.0 FFI 与流控方法、`SocketContext` `ssl_min/max_version`/`ca_is_default`、`WebSocket` `pause/resume/prepareUpgrade`、`h3.OwnedApp`/`Endpoint` RAII 及 `quic/Stream` `resetWithCode`/`holdWindow`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,093 RS -> 2,005 CP (0.490x)`；累计 **912/912 文件**全绿（Phase 2 已推进 151/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,093 RS -> 2,005 CP (0.490x)`；累计 **912/912 文件**全绿（已推送 `13f8c3b2cc4`）！
+- **[2026-12-26 04:15] Phase 2 Batch 92（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/uws_sys/`（22/22）** + `src/sql/mysql/` 前 6 项，累计 **922 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/uws_sys/{socket,udp,us_socket_t,vtable}.cp`（4）与 `src/sql/mysql/{AuthMethod,Capabilities,MySQLRequest,StatusFlags,protocol/AnyMySQLError,protocol/Auth}.cp`（6）共 10 个修改文件（5 `standalone` + 5 `decouple`），吸收 `InternalSocket.uwsHttp`/`OwnedSocket` UDP RAII/`tlsFeed` 防截断、`MySQL` 流式零堆 `SHA256` 认证并清零全部 `raw_alloc`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,737 RS -> 2,494 CP (0.911x)`；累计 **922/922 文件**全绿（Phase 2 已推进 161/683）！
 
 
 

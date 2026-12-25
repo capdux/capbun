@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/Capabilities.rs | Eco: standalone
 import std from "std";
 
 pub struct MariaDBCapabilities {
@@ -226,11 +227,17 @@ pub struct MariaDBCapabilities {
     }
 
     pub static fn getDefaultCapabilities(ssl: bool, has_db_name: bool): Capabilities {
+        return getDefaultCapabilitiesWithOptions(ssl, has_db_name, false);
+    }
+
+    pub static fn getDefaultCapabilitiesWithOptions(ssl: bool, has_db_name: bool, found_rows: bool): Capabilities {
         return Capabilities{
             CLIENT_PROTOCOL_41: true,
             CLIENT_PLUGIN_AUTH: true,
             CLIENT_SECURE_CONNECTION: true,
             CLIENT_CONNECT_WITH_DB: has_db_name,
+            CLIENT_FOUND_ROWS: found_rows,
+            CLIENT_CONNECT_ATTRS: true,
             CLIENT_DEPRECATE_EOF: true,
             CLIENT_SSL: ssl,
             CLIENT_MULTI_STATEMENTS: true,

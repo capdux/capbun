@@ -1,27 +1,38 @@
-// src/uws_sys/socket.cp
+// Source: bun-v1.5.0 src/uws_sys/socket.rs | Eco: decouple
 // High-level socket wrapper over us_socket_t / ConnectingSocket in CP language
 
 import bun from "bun";
 import { ConnectingSocket } from "./ConnectingSocket.cp";
 import { SocketGroup } from "./SocketGroup.cp";
 import { SocketKind } from "./SocketKind.cp";
-import { us_socket_t } from "./us_socket_t.cp";
+import { us_socket_t, QueuedInput, UsIoVec, WriteCheckResult } from "./us_socket_t.cp";
 
 pub type AnyPtr = *!;
 
+const MAX_I32: usize = 2147483647;
+
+@c {
+    fn Bun__NodeHTTPServerSocket__write(s: *us_socket_t, ssl: bool, data: [*]const u8!, len: usize);
+    fn Bun__NodeHTTPServerSocket__shutdown(s: *us_socket_t, ssl: bool);
+    fn Bun__NodeHTTPServerSocket__close(s: *us_socket_t, ssl: bool, code: i32);
+    fn Bun__NodeHTTPServerSocket__setReadsPaused(s: *us_socket_t, ssl: bool, paused: bool);
+    fn Bun__NodeHTTPServerSocket__hasUnsentBytes(s: *us_socket_t, ssl: bool): bool;
+}
+
 pub struct HostZFreeGuard {
-    slice: [:0]const u8,
+    owned: bun.MutableString,
     should_free: bool,
 
     ~init() {
         if (_.should_free) {
-            bun.default_allocator.free(_.slice);
+            _.owned.deinit();
         }
     }
 }
 
 export enum InternalSocket {
     connected(*us_socket_t),
+    uwsHttp(*us_socket_t),
     connecting(*ConnectingSocket),
     detached,
     upgradedDuplex(*bun.uws.UpgradedDuplex),
@@ -33,6 +44,10 @@ export enum InternalSocket {
             .connected(socket) => {
                 if (!socket.isEstablished()) return false;
                 if (pause) socket.pause() else socket.resumeSocket();
+                return true;
+            },
+            .uwsHttp(socket) => {
+                Bun__NodeHTTPServerSocket__setReadsPaused(socket, socket.isTLS(), pause);
                 return true;
             },
             .connecting => return false,
@@ -71,6 +86,10 @@ export enum InternalSocket {
                 socket.setNodelay(enabled);
                 return true;
             },
+            .uwsHttp(socket) => {
+                socket.setNodelay(enabled);
+                return true;
+            },
         }
     }
 
@@ -78,6 +97,7 @@ export enum InternalSocket {
         switch (_) {
             .pipe, .upgradedDuplex, .connecting, .detached => return false,
             .connected(socket) => return socket.setKeepalive(enabled, delay) == 0,
+            .uwsHttp(socket) => return socket.setKeepalive(enabled, delay) == 0,
         }
     }
 
@@ -85,6 +105,7 @@ export enum InternalSocket {
         switch (_) {
             .detached => {},
             .connected(socket) => socket.close(code),
+            .uwsHttp(socket) => Bun__NodeHTTPServerSocket__close(socket, socket.isTLS(), @intFromEnum(code)),
             .connecting(socket) => socket.close(),
             .upgradedDuplex(socket) => socket.close(),
             .pipe(p) => {
@@ -96,6 +117,7 @@ export enum InternalSocket {
     pub fn isClosed(): bool {
         return switch (_) {
             .connected(socket) => socket.isClosed(),
+            .uwsHttp(socket) => socket.isClosed(),
             .connecting(socket) => socket.isClosed(),
             .detached => true,
             .upgradedDuplex(socket) => socket.isClosed(),
@@ -105,7 +127,7 @@ export enum InternalSocket {
         };
     }
 
-    pub fn get(): *us_socket_t? {
+    pub fn get(): (*us_socket_t)? {
         return switch (_) {
             .connected(socket) => socket,
             else => null,
@@ -116,6 +138,10 @@ export enum InternalSocket {
         return switch (_) {
             .connected(a) => switch (other) {
                 .connected(b) => a == b,
+                else => false,
+            },
+            .uwsHttp(a) => switch (other) {
+                .uwsHttp(b) => a == b,
                 else => false,
             },
             .connecting(a) => switch (other) {
@@ -142,7 +168,7 @@ fn NativeSocketHandleType(@comptime ssl: bool): type {
     if (ssl) {
         return bun.BoringSSL.c.SSL;
     } else {
-        return anyopaque;
+        return void;
     }
 }
 
@@ -156,6 +182,7 @@ export class SocketHandler<const is_ssl: bool> {
         unsafe {
             return switch (_.socket) {
                 .connected(socket) => @ptrCast(socket.getNativeHandle()),
+                .uwsHttp(socket) => @ptrCast(socket.getNativeHandle()),
                 .connecting(socket) => @ptrCast(socket.getNativeHandle()),
                 .detached => null,
                 .upgradedDuplex(socket) => if (is_ssl) @ptrCast(socket.ssl()) else null,
@@ -172,12 +199,48 @@ export class SocketHandler<const is_ssl: bool> {
         return _.socket.setKeepAlive(enabled, delay);
     }
 
+    pub fn setTos(tos: i32): i32 {
+        return switch (_.socket) {
+            .connected(socket) => socket.setTos(tos),
+            .uwsHttp(socket) => socket.setTos(tos),
+            .connecting, .detached, .upgradedDuplex, .pipe => -9,
+        };
+    }
+
+    pub fn getTos(): i32 {
+        return switch (_.socket) {
+            .connected(socket) => socket.getTos(),
+            .uwsHttp(socket) => socket.getTos(),
+            .connecting, .detached, .upgradedDuplex, .pipe => -9,
+        };
+    }
+
+    pub fn sniResolve(ssl_ctx: *!?, failed: bool) {
+        switch (_.socket) {
+            .connected(socket) => socket.sniResolve(ssl_ctx, failed),
+            .uwsHttp(socket) => socket.sniResolve(ssl_ctx, failed),
+            .connecting, .detached, .upgradedDuplex, .pipe => {},
+        }
+    }
+
     pub fn pauseStream(): bool {
-        return _.socket.pauseResume(true);
+        switch (_.socket) {
+            .uwsHttp(socket) => {
+                Bun__NodeHTTPServerSocket__setReadsPaused(socket, is_ssl, true);
+                return true;
+            },
+            else => return _.socket.pauseResume(true),
+        }
     }
 
     pub fn resumeStream(): bool {
-        return _.socket.pauseResume(false);
+        switch (_.socket) {
+            .uwsHttp(socket) => {
+                Bun__NodeHTTPServerSocket__setReadsPaused(socket, is_ssl, false);
+                return true;
+            },
+            else => return _.socket.pauseResume(false),
+        }
     }
 
     pub fn detach(*_) {
@@ -195,6 +258,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn getVerifyError(): bun.uws.us_bun_verify_error_t {
         switch (_.socket) {
             .connected(socket) => return socket.getVerifyError(),
+            .uwsHttp(socket) => return socket.getVerifyError(),
             .upgradedDuplex(socket) => return socket.sslError(),
             .pipe(pipe) => {
                 if (bun.Environment.isWindows) return pipe.sslError();
@@ -207,6 +271,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn isEstablished(): bool {
         switch (_.socket) {
             .connected(socket) => return socket.isEstablished(),
+            .uwsHttp(socket) => return socket.isEstablished(),
             .upgradedDuplex(socket) => return socket.isEstablished(),
             .pipe(pipe) => {
                 if (bun.Environment.isWindows) return pipe.isEstablished();
@@ -216,6 +281,53 @@ export class SocketHandler<const is_ssl: bool> {
         }
     }
 
+    pub fn sslSpillPending(): bool {
+        switch (_.socket) {
+            .uwsHttp(socket) => return Bun__NodeHTTPServerSocket__hasUnsentBytes(socket, is_ssl),
+            .connected(socket) => return socket.sslSpillPending() > 0,
+            .connecting, .detached, .upgradedDuplex, .pipe => return false,
+        }
+    }
+
+    pub fn sslSpillLen(): u32 {
+        return switch (_.socket) {
+            .connected(socket) => socket.sslSpillPending(),
+            .uwsHttp(socket) => socket.sslSpillPending(),
+            .connecting, .detached, .upgradedDuplex, .pipe => 0,
+        };
+    }
+
+    pub fn rejectSend(err_code: i32) {
+        switch (_.socket) {
+            .connected(socket) => socket.rejectSend(err_code),
+            .uwsHttp(socket) => socket.rejectSend(err_code),
+            .connecting, .detached, .upgradedDuplex, .pipe => {},
+        }
+    }
+
+    pub fn rejectedSendError(): i32 {
+        return switch (_.socket) {
+            .connected(socket) => socket.rejectedSendError(),
+            .uwsHttp(socket) => socket.rejectedSendError(),
+            .connecting, .detached, .upgradedDuplex, .pipe => 0,
+        };
+    }
+
+    pub fn closeWouldDropOutput(): bool {
+        return switch (_.socket) {
+            .connected(socket) => socket.closeWouldDropOutput(),
+            .uwsHttp, .connecting, .detached, .upgradedDuplex, .pipe => false,
+        };
+    }
+
+    pub fn queuedInput(): QueuedInput {
+        return switch (_.socket) {
+            .connected(socket) => socket.queuedInput(),
+            .uwsHttp(socket) => socket.queuedInput(),
+            .connecting, .detached, .upgradedDuplex, .pipe => QueuedInput.None,
+        };
+    }
+
     pub fn timeout(seconds: u32) {
         switch (_.socket) {
             .upgradedDuplex(socket) => socket.setTimeout(seconds),
@@ -223,6 +335,7 @@ export class SocketHandler<const is_ssl: bool> {
                 if (bun.Environment.isWindows) pipe.setTimeout(seconds);
             },
             .connected(socket) => socket.setTimeout(seconds),
+            .uwsHttp => {},
             .connecting(socket) => socket.timeout(seconds),
             .detached => {},
         }
@@ -239,6 +352,7 @@ export class SocketHandler<const is_ssl: bool> {
                     socket.setLongTimeout(0);
                 }
             },
+            .uwsHttp => {},
             .connecting(socket) => {
                 if (seconds > 240) {
                     socket.timeout(0);
@@ -262,6 +376,7 @@ export class SocketHandler<const is_ssl: bool> {
                 socket.setTimeout(0);
                 socket.setLongTimeout(minutes);
             },
+            .uwsHttp => {},
             .connecting(socket) => {
                 socket.timeout(0);
                 socket.longTimeout(minutes);
@@ -279,6 +394,27 @@ export class SocketHandler<const is_ssl: bool> {
         if (sock != null) sock.?.open(is_client, null);
     }
 
+    pub fn releaseHeldFlight() {
+        switch (_.socket) {
+            .connected(socket) => socket.releaseHeldFlight(),
+            else => {},
+        }
+    }
+
+    pub fn setOwnerHoldsTail() {
+        switch (_.socket) {
+            .connected(socket) => socket.setOwnerHoldsTail(),
+            else => {},
+        }
+    }
+
+    pub fn setFirstFlightBeforeFin() {
+        switch (_.socket) {
+            .connected(socket) => socket.setFirstFlightBeforeFin(),
+            else => {},
+        }
+    }
+
     pub fn ssl(): (*bun.BoringSSL.c.SSL)? {
         if (is_ssl) {
             let handle = _.getNativeHandle();
@@ -289,11 +425,12 @@ export class SocketHandler<const is_ssl: bool> {
         return null;
     }
 
-
     pub fn fd(): bun.FD {
-        let sock = _.socket.get();
-        if (sock == null) return bun.invalid_fd;
-        return sock.?.getFd();
+        return switch (_.socket) {
+            .connected(sock) => sock.getFd(),
+            .uwsHttp(sock) => sock.getFd(),
+            else => bun.invalid_fd,
+        };
     }
 
     pub fn markNeedsMoreForSendfile() {
@@ -301,19 +438,19 @@ export class SocketHandler<const is_ssl: bool> {
         if (sock != null) sock.?.sendFileNeedsMore();
     }
 
-    pub fn ext(@comptime ContextType: type): *ContextType? {
+    pub fn ext(@comptime ContextType: type): (*ContextType)? {
         return switch (_.socket) {
             .connected(sock) => sock.ext(ContextType),
             .connecting(sock) => sock.ext(ContextType),
-            .detached, .upgradedDuplex, .pipe => null,
+            .uwsHttp, .detached, .upgradedDuplex, .pipe => null,
         };
     }
 
-    pub fn group(): *SocketGroup? {
+    pub fn group(): (*SocketGroup)? {
         return switch (_.socket) {
             .connected(socket) => socket.group(),
             .connecting(socket) => socket.group(),
-            .detached, .upgradedDuplex, .pipe => null,
+            .uwsHttp, .detached, .upgradedDuplex, .pipe => null,
         };
     }
 
@@ -324,32 +461,64 @@ export class SocketHandler<const is_ssl: bool> {
                 if (bun.Environment.isWindows) pipe.flush();
             },
             .connected(socket) => socket.flush(),
+            .uwsHttp(socket) => socket.flush(),
             .connecting, .detached => {},
         }
     }
 
     pub fn write(data: string): i32 {
-        return switch (_.socket) {
-            .upgradedDuplex(socket) => socket.encodeAndWrite(data),
+        switch (_.socket) {
+            .uwsHttp(socket) => {
+                let taken: usize = if (data.len > MAX_I32) MAX_I32 else data.len;
+                unsafe { Bun__NodeHTTPServerSocket__write(socket, is_ssl, data.ptr, taken); }
+                return @as(i32, @intCast(taken));
+            },
+            .upgradedDuplex(socket) => return socket.encodeAndWrite(data),
             .pipe(pipe) => {
                 if (bun.Environment.isWindows) return pipe.encodeAndWrite(data) else return 0;
             },
-            .connected(socket) => socket.write(data),
-            .connecting, .detached => 0,
-        };
+            .connected(socket) => return socket.write(data),
+            .connecting, .detached => return 0,
+        }
+    }
+
+    pub fn writeCheckError(data: string): WriteCheckResult {
+        switch (_.socket) {
+            .uwsHttp(socket) => {
+                let taken: usize = if (data.len > MAX_I32) MAX_I32 else data.len;
+                unsafe { Bun__NodeHTTPServerSocket__write(socket, is_ssl, data.ptr, taken); }
+                return WriteCheckResult{ written: @as(i32, @intCast(taken)), fatal: 0 };
+            },
+            .connected(socket) => return socket.writeCheckError(data),
+            .upgradedDuplex(socket) => return WriteCheckResult{ written: socket.encodeAndWrite(data), fatal: 0 },
+            .pipe(pipe) => {
+                if (bun.Environment.isWindows) return WriteCheckResult{ written: pipe.encodeAndWrite(data), fatal: 0 };
+                return WriteCheckResult{ written: 0, fatal: 0 };
+            },
+            .connecting, .detached => return WriteCheckResult{ written: 0, fatal: 0 },
+        }
     }
 
     pub fn writeFd(data: string, file_descriptor: bun.FD): i32 {
         return switch (_.socket) {
-            .upgradedDuplex, .pipe => _.write(data),
+            .upgradedDuplex, .pipe, .uwsHttp => _.write(data),
             .connected(socket) => socket.writeFd(data, file_descriptor),
             .connecting, .detached => 0,
+        };
+    }
+
+    pub fn rawWritev(iov: []const UsIoVec): i32 {
+        return switch (_.socket) {
+            .connected(socket) => socket.rawWritev(iov),
+            .uwsHttp(socket) => socket.rawWritev(iov),
+            .connecting, .detached, .upgradedDuplex, .pipe => 0,
         };
     }
 
     pub fn rawWrite(data: string): i32 {
         return switch (_.socket) {
             .connected(socket) => socket.rawWrite(data),
+            .uwsHttp(socket) => socket.rawWrite(data),
             .connecting, .detached => 0,
             .upgradedDuplex(socket) => socket.rawWrite(data),
             .pipe(pipe) => {
@@ -358,8 +527,37 @@ export class SocketHandler<const is_ssl: bool> {
         };
     }
 
+    pub fn readNow() {
+        switch (_.socket) {
+            .connected(socket) => socket.readNow(),
+            else => {},
+        }
+    }
+
+    pub fn closeNow() {
+        switch (_.socket) {
+            .connected(socket) => socket.closeNow(),
+            else => _.close(us_socket_t.CloseCode.fast_shutdown),
+        }
+    }
+
+    pub fn closeFinThenReset() {
+        switch (_.socket) {
+            .connected(socket) => socket.closeFinThenReset(),
+            else => _.close(us_socket_t.CloseCode.failure),
+        }
+    }
+
+    pub fn closeLingering() {
+        switch (_.socket) {
+            .connected(socket) => socket.closeLingering(),
+            else => _.close(us_socket_t.CloseCode.normal),
+        }
+    }
+
     pub fn shutdown() {
         switch (_.socket) {
+            .uwsHttp(socket) => Bun__NodeHTTPServerSocket__shutdown(socket, is_ssl),
             .connected(socket) => socket.shutdown(),
             .connecting(socket) => socket.shutdown(),
             .detached => {},
@@ -373,6 +571,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn shutdownRead() {
         switch (_.socket) {
             .connected(socket) => socket.shutdownRead(),
+            .uwsHttp(socket) => socket.shutdownRead(),
             .connecting(socket) => socket.shutdownRead(),
             .upgradedDuplex(socket) => socket.shutdownRead(),
             .pipe(pipe) => {
@@ -385,6 +584,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn isShutdown(): bool {
         return switch (_.socket) {
             .connected(socket) => socket.isShutdown(),
+            .uwsHttp(socket) => socket.isShutdown(),
             .connecting(socket) => socket.isShutdown(),
             .upgradedDuplex(socket) => socket.isShutdown(),
             .pipe(pipe) => {
@@ -404,6 +604,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn getError(): i32 {
         switch (_.socket) {
             .connected(socket) => return socket.getError(),
+            .uwsHttp(socket) => return socket.getError(),
             .connecting(socket) => return socket.getError(),
             .detached => return 0,
             .upgradedDuplex(socket) => return socket.sslError().error_no,
@@ -425,12 +626,16 @@ export class SocketHandler<const is_ssl: bool> {
     }
 
     pub fn close(code: us_socket_t.CloseCode) {
-        _.socket.close(code);
+        switch (_.socket) {
+            .uwsHttp(socket) => Bun__NodeHTTPServerSocket__close(socket, is_ssl, @intFromEnum(code)),
+            else => _.socket.close(code),
+        }
     }
 
     pub fn localPort(): i32 {
         return switch (_.socket) {
             .connected(socket) => socket.localPort(),
+            .uwsHttp(socket) => socket.localPort(),
             .pipe, .upgradedDuplex, .connecting, .detached => 0,
         };
     }
@@ -438,6 +643,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn remotePort(): i32 {
         return switch (_.socket) {
             .connected(socket) => socket.remotePort(),
+            .uwsHttp(socket) => socket.remotePort(),
             .pipe, .upgradedDuplex, .connecting, .detached => 0,
         };
     }
@@ -445,6 +651,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn remoteAddress(buf: *u8[]): string? {
         return switch (_.socket) {
             .connected(sock) => sock.remoteAddress(buf) catch null,
+            .uwsHttp(sock) => sock.remoteAddress(buf) catch null,
             .pipe, .upgradedDuplex, .connecting, .detached => null,
         };
     }
@@ -452,6 +659,7 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn localAddress(buf: *u8[]): string? {
         return switch (_.socket) {
             .connected(sock) => sock.localAddress(buf) catch null,
+            .uwsHttp(sock) => sock.localAddress(buf) catch null,
             .pipe, .upgradedDuplex, .connecting, .detached => null,
         };
     }
@@ -494,10 +702,10 @@ export class SocketHandler<const is_ssl: bool> {
     pub static fn connectGroup(
         g: *SocketGroup,
         kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
+        ssl_ctx: (*bun.uws.SslCtx)?,
         raw_host: []const u8,
-        port: anytype,
-        owner: anytype,
+        port: auto,
+        owner: auto,
         allow_half_open: bool,
     ): !Self {
         const Owner = @typeInfo(@TypeOf(owner)).pointer.child;
@@ -508,14 +716,23 @@ export class SocketHandler<const is_ssl: bool> {
         else
             raw_host;
         let stack: [256]u8 = undefined;
-        const hostZ: [:0]const u8 = if (host.len < stack.len) blk: {
+        let host_guard = HostZFreeGuard{
+            owned: bun.MutableString.initEmpty(bun.default_allocator),
+            should_free: false,
+        };
+        let hostZ: [:0]const u8 = "";
+        if (host.len < stack.len) {
             @memcpy(stack[0..host.len], host);
             stack[host.len] = 0;
-            break :blk stack[0..host.len :0];
-        } else bun.handleOom(bun.default_allocator.dupeZ(u8, host));
-        let host_guard = HostZFreeGuard{ slice: hostZ, should_free: host.len >= stack.len };
+            hostZ = stack[0..host.len :0];
+        } else {
+            bun.handleOom(host_guard.owned.append(host));
+            bun.handleOom(host_guard.owned.appendChar(0));
+            host_guard.should_free = true;
+            hostZ = host_guard.owned.list.items[0..host.len :0];
+        }
 
-        switch (g.connect(kind, ssl_ctx, host_guard.slice, @intCast(port), opts, @sizeOf(OwnerPtr))) {
+        switch (g.connect(kind, ssl_ctx, hostZ, @intCast(port), opts, @sizeOf(OwnerPtr))) {
             .failed => {
                 if (bun.Environment.isLinux) {
                     if (bun.sys.getErrno(@as(i32, -1)) == .NOSPC) return error.ENOSPC;
@@ -536,9 +753,9 @@ export class SocketHandler<const is_ssl: bool> {
     pub static fn connectUnixGroup(
         g: *SocketGroup,
         kind: SocketKind,
-        ssl_ctx: *bun.uws.SslCtx?,
+        ssl_ctx: (*bun.uws.SslCtx)?,
         path: []const u8,
-        owner: anytype,
+        owner: auto,
         allow_half_open: bool,
     ): !Self {
         const Owner = @typeInfo(@TypeOf(owner)).pointer.child;
@@ -574,6 +791,10 @@ export class SocketHandler<const is_ssl: bool> {
 
     pub static fn from(socket: *us_socket_t): Self {
         return Self { socket = InternalSocket.connected(socket) };
+    }
+
+    pub static fn fromUwsHttp(socket: *us_socket_t): Self {
+        return Self { socket = InternalSocket.uwsHttp(socket) };
     }
 
     pub static fn fromConnecting(connecting: *ConnectingSocket): Self {
@@ -627,10 +848,31 @@ export enum AnySocket {
         };
     }
 
+    pub fn isEstablished(): bool {
+        return switch (_) {
+            .SocketTCP(s) => s.isEstablished(),
+            .SocketTLS(s) => s.isEstablished(),
+        };
+    }
+
     pub fn close() {
         switch (_) {
             .SocketTCP(s) => s.close(us_socket_t.CloseCode.normal),
             .SocketTLS(s) => s.close(us_socket_t.CloseCode.normal),
+        }
+    }
+
+    pub fn closeNow() {
+        switch (_) {
+            .SocketTCP(s) => s.closeNow(),
+            .SocketTLS(s) => s.closeNow(),
+        }
+    }
+
+    pub fn releaseHeldFlight() {
+        switch (_) {
+            .SocketTCP(s) => s.releaseHeldFlight(),
+            .SocketTLS(s) => s.releaseHeldFlight(),
         }
     }
 
@@ -658,6 +900,7 @@ export enum AnySocket {
     pub fn getNativeHandle(): *!? {
         return switch (_.socket()) {
             .connected(sock) => sock.getNativeHandle(),
+            .uwsHttp(sock) => sock.getNativeHandle(),
             else => null,
         };
     }
@@ -676,6 +919,13 @@ export enum AnySocket {
         };
     }
 
+    pub fn asTls(): SocketTLS? {
+        return switch (_) {
+            .SocketTCP => null,
+            .SocketTLS(s) => s,
+        };
+    }
+
     pub fn socket(): InternalSocket {
         return switch (_) {
             .SocketTCP(s) => s.socket,
@@ -683,7 +933,7 @@ export enum AnySocket {
         };
     }
 
-    pub fn ext(@comptime ContextType: type): *ContextType? {
+    pub fn ext(@comptime ContextType: type): (*ContextType)? {
         return switch (_) {
             .SocketTCP(s) => s.ext(ContextType),
             .SocketTLS(s) => s.ext(ContextType),
@@ -699,5 +949,3 @@ export enum AnySocket {
 }
 
 pub const NewSocketHandler = SocketHandler;
-
-

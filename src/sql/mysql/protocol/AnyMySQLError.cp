@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/AnyMySQLError.rs | Eco: standalone
 import AnyMysqlErrJsc from "../../../sql_jsc/mysql/protocol/any_mysql_error_jsc.zig";
 
 pub err Error {
@@ -44,4 +45,5 @@ pub err Error {
     InvalidState,
 }
 
+pub const AnyMySQLError = Error;
 pub const mysqlErrorToJS = AnyMysqlErrJsc.mysqlErrorToJS;

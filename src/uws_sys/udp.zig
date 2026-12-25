@@ -5,13 +5,68 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
 const Loop = @import("./Loop.zig").Loop;
+pub const SocketBuffer = enum(u8) {
+    Send = 0,
+    Receive = 1,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const Membership = enum(u8) {
+    Add = 0,
+    Drop = 1,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const Datagram = extern struct {
+    payload_ptr: [*]const u8,
+    payload_len: usize,
+    address: ?*anyopaque,
+};
+
+pub const OwnedSocket = struct {
+    raw: ?*Socket = null,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *OwnedSocket) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.raw) |s| {
+                _ = &s;
+                self.raw = null;
+                _ = us_udp_socket_close(s);
+            }
+    }
+
+pub fn fromRaw(s: *Socket) OwnedSocket {
+            return OwnedSocket{ .raw = s };
+    }
+
+pub fn asSocket(self: *const OwnedSocket) ?*Socket {
+            return self.raw;
+    }
+
+pub fn intoRaw(self: *OwnedSocket) ?*Socket {
+            var s = self.raw;
+            _ = &s;
+            self.raw = null;
+            return s;
+    }
+};
+
 pub const Socket = opaque {
 
-pub fn create(loop: *Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, host: ?[*:0]const u8, port: u16, options: i32, err: ?*i32, user_data: ?*anyopaque) ?*Socket {
-            return us_create_udp_socket(loop, data_cb, drain_cb, close_cb, recv_error_cb, host, port, options, err, user_data);
+pub fn create(loop: *Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, host: ?[*:0]const u8, port: u16, options: i32, err_out: ?*i32, user_data: ?*anyopaque) ?*Socket {
+            return us_create_udp_socket(loop, data_cb, drain_cb, close_cb, recv_error_cb, host, port, options, err_out, user_data);
     }
 
 pub fn createFromFd(loop: *Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, fd_val: bun.FD, user_data: ?*anyopaque) ?*Socket {
@@ -24,8 +79,8 @@ pub fn fd(self: *Socket) bun.FD {
 
 pub fn send(self: *Socket, payloads: []const PayloadPtr, lengths: []const usize, addresses: []const ConstRawPtr) i32 {
             _ = bun.assert(((payloads.len == lengths.len) and (payloads.len == addresses.len)));
-            return (blk: {
-            break :blk us_udp_socket_send(self, @ptrCast(payloads.ptr), lengths.ptr, addresses.ptr, @intCast(payloads.len));
+            return (blk_u_0: {
+            break :blk_u_0 us_udp_socket_send(self, @ptrCast(payloads.ptr), lengths.ptr, addresses.ptr, @intCast(payloads.len));
 
 });
     }
@@ -50,8 +105,14 @@ pub fn connect(self: *Socket, hostname: [*:0]const u8, port: u32) i32 {
             return us_udp_socket_connect(self, hostname, port);
     }
 
+pub fn bufferSize(self: *Socket, buffer: SocketBuffer, size: i32, out: *i32) i32 {
+            var is_recv: i32 = (if ((buffer == SocketBuffer.Receive)) @as(i32, 1) else 0);
+            _ = &is_recv;
+            return us_udp_socket_buffer_size(self, is_recv, size, out);
+    }
+
 pub fn setBroadcast(self: *Socket, enabled: bool) i32 {
-            var en: i32 = (if (enabled) 1 else 0);
+            var en: i32 = (if (enabled) @as(i32, 1) else 0);
             _ = &en;
             return us_udp_socket_set_broadcast(self, en);
     }
@@ -65,7 +126,7 @@ pub fn setMulticastTTL(self: *Socket, ttl: i32) i32 {
     }
 
 pub fn setMulticastLoopback(self: *Socket, enabled: bool) i32 {
-            var en: i32 = (if (enabled) 1 else 0);
+            var en: i32 = (if (enabled) @as(i32, 1) else 0);
             _ = &en;
             return us_udp_socket_set_multicast_loopback(self, en);
     }
@@ -75,15 +136,23 @@ pub fn setMulticastInterface(self: *Socket, iface: *const std.posix.sockaddr.sto
     }
 
 pub fn setMembership(self: *Socket, address: *const std.posix.sockaddr.storage, iface: ?*const std.posix.sockaddr.storage, drop: bool) i32 {
-            var d: i32 = (if (drop) 1 else 0);
+            var d: i32 = (if (drop) @as(i32, 1) else 0);
             _ = &d;
             return us_udp_socket_set_membership(self, address, iface, d);
     }
 
+pub fn setMembershipChange(self: *Socket, address: *const std.posix.sockaddr.storage, iface: ?*const std.posix.sockaddr.storage, change: Membership) i32 {
+            return self.setMembership(address, iface, (change == Membership.Drop));
+    }
+
 pub fn setSourceSpecificMembership(self: *Socket, source: *const std.posix.sockaddr.storage, group: *const std.posix.sockaddr.storage, iface: ?*const std.posix.sockaddr.storage, drop: bool) i32 {
-            var d: i32 = (if (drop) 1 else 0);
+            var d: i32 = (if (drop) @as(i32, 1) else 0);
             _ = &d;
             return us_udp_socket_set_source_specific_membership(self, source, group, iface, d);
+    }
+
+pub fn setSourceSpecificMembershipChange(self: *Socket, source: *const std.posix.sockaddr.storage, group: *const std.posix.sockaddr.storage, iface: ?*const std.posix.sockaddr.storage, change: Membership) i32 {
+            return self.setSourceSpecificMembership(source, group, iface, (change == Membership.Drop));
     }
 
 pub fn boundPort(self: *Socket) i32 {
@@ -99,6 +168,50 @@ pub fn disconnect(self: *Socket) i32 {
     }
 };
 
+pub const Packet = struct {
+    buf: *PacketBuffer,
+    index: i32,
+
+pub fn peer(self: *const Packet) *std.posix.sockaddr.storage {
+            return us_udp_packet_buffer_peer(self.buf, self.index);
+    }
+
+pub fn payload(self: *const Packet) []const u8 {
+            var p = us_udp_packet_buffer_payload(self.buf, self.index);
+            _ = &p;
+            var len = us_udp_packet_buffer_payload_length(self.buf, self.index);
+            _ = &len;
+            return (blk_u_1: {
+            break :blk_u_1 p[0..(if (comptime @typeInfo(@TypeOf(len)) == .@"enum") cp_cast_int(usize, @intFromEnum(len)) else if (comptime @typeInfo(@TypeOf(len)) == .pointer and @typeInfo(@TypeOf(len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(len)) else cp_cast_int(usize, len))];
+
+});
+    }
+
+pub fn isTruncated(self: Packet) bool {
+            return (us_udp_packet_buffer_truncated(self.buf, self.index) != 0);
+    }
+};
+
+pub const Packets = struct {
+    buf: *PacketBuffer,
+    next_index: i32,
+    count: i32,
+
+pub fn init(buf: *PacketBuffer, count: i32) Packets {
+            return Packets{ .buf = buf, .next_index = 0, .count = count };
+    }
+
+pub fn next(self: *Packets) ?Packet {
+            if ((self.next_index >= self.count)) {
+                return null;
+            }
+            var idx = self.next_index;
+            _ = &idx;
+            self.next_index = (self.next_index + 1);
+            return Packet{ .buf = self.buf, .index = idx };
+    }
+};
+
 pub const PacketBuffer = opaque {
 
 pub fn getPeer(self: *PacketBuffer, index: i32) *std.posix.sockaddr.storage {
@@ -110,8 +223,8 @@ pub fn getPayload(self: *PacketBuffer, index: i32) []u8 {
             _ = &payload;
             var len = us_udp_packet_buffer_payload_length(self, index);
             _ = &len;
-            return (blk: {
-            break :blk payload[0..(if (comptime @typeInfo(@TypeOf(len)) == .@"enum") cp_cast_int(usize, @intFromEnum(len)) else cp_cast_int(usize, len))];
+            return (blk_u_2: {
+            break :blk_u_2 payload[0..(if (comptime @typeInfo(@TypeOf(len)) == .@"enum") cp_cast_int(usize, @intFromEnum(len)) else if (comptime @typeInfo(@TypeOf(len)) == .pointer and @typeInfo(@TypeOf(len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(len)) else cp_cast_int(usize, len))];
 
 });
     }
@@ -119,18 +232,22 @@ pub fn getPayload(self: *PacketBuffer, index: i32) []u8 {
 pub fn getTruncated(self: *PacketBuffer, index: i32) bool {
             return (us_udp_packet_buffer_truncated(self, index) != 0);
     }
+
+pub fn packets(self: *PacketBuffer, count: i32) Packets {
+            return Packets.init(self, count);
+    }
 };
 
 pub const ConstRawPtr = ?*anyopaque;
 pub const PayloadPtr = [*]const u8;
+pub const UdpDataCbFn = *const fn (*Socket, *PacketBuffer, i32) callconv(.c) void;
 pub const OptUdpDataCb = ?UdpDataCbFn;
+pub const UdpSimpleCbFn = *const fn (*Socket) callconv(.c) void;
 pub const OptUdpSimpleCb = ?UdpSimpleCbFn;
+pub const UdpRecvErrCbFn = *const fn (*Socket, i32) callconv(.c) void;
 pub const OptUdpRecvErrCb = ?UdpRecvErrCbFn;
-pub const UdpDataCbFn = *const fn(*Socket, *PacketBuffer, i32) callconv(.c) void;
-pub const UdpSimpleCbFn = *const fn(*Socket) callconv(.c) void;
-pub const UdpRecvErrCbFn = *const fn(*Socket, i32) callconv(.c) void;
 
-extern "c" fn us_create_udp_socket(loop: ?*Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, host: ?[*:0]const u8, port: u16, options: i32, err: ?*i32, user_data: ?*anyopaque) callconv(.c) ?*Socket;
+extern "c" fn us_create_udp_socket(loop: ?*Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, host: ?[*:0]const u8, port: u16, options: i32, err_out: ?*i32, user_data: ?*anyopaque) callconv(.c) ?*Socket;
 
 extern "c" fn us_create_udp_socket_from_fd(loop: ?*Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, fd: i32, user_data: ?*anyopaque) callconv(.c) ?*Socket;
 
@@ -154,6 +271,8 @@ extern "c" fn us_udp_socket_remote_ip(socket: *Socket, buf: [*c]u8, length: *i32
 
 extern "c" fn us_udp_socket_close(socket: *Socket) callconv(.c) void;
 
+extern "c" fn us_udp_socket_buffer_size(socket: *Socket, is_recv: i32, size: i32, out: *i32) callconv(.c) i32;
+
 extern "c" fn us_udp_socket_set_broadcast(socket: *Socket, enabled: i32) callconv(.c) i32;
 
 extern "c" fn us_udp_socket_set_ttl_unicast(socket: *Socket, ttl: i32) callconv(.c) i32;
@@ -175,3 +294,30 @@ extern "c" fn us_udp_packet_buffer_payload(buf: *PacketBuffer, index: i32) callc
 extern "c" fn us_udp_packet_buffer_payload_length(buf: *PacketBuffer, index: i32) callconv(.c) i32;
 
 extern "c" fn us_udp_packet_buffer_truncated(buf: *PacketBuffer, index: i32) callconv(.c) i32;
+
+extern "c" fn bsd_create_socket(domain: i32, sock_type: i32, protocol: i32, err_out: *i32) callconv(.c) i32;
+
+extern "c" fn bsd_close_socket(fd: i32) callconv(.c) void;
+
+extern "c" fn bsd_set_reuseaddr(fd: i32) callconv(.c) i32;
+
+extern "c" fn bsd_bind_udp_fd(fd: i32, addr: *const anyopaque, addrlen: i32, flags: i32) callconv(.c) i32;
+
+pub fn rawCreateSocket(domain: i32, sock_type: i32, protocol: i32, err_out: *i32) i32 {
+        return bsd_create_socket(domain, sock_type, protocol, err_out);
+}
+
+pub fn rawCloseSocket(fd: i32) void {
+        _ = bsd_close_socket(fd);
+}
+
+pub fn rawSetReuseAddr(fd: i32) i32 {
+        return bsd_set_reuseaddr(fd);
+}
+
+pub fn rawBindUdpFd(fd: i32, addr: *const anyopaque, addrlen: i32, flags: i32) i32 {
+        return (blk_u_3: {
+        break :blk_u_3 bsd_bind_udp_fd(fd, addr, addrlen, flags);
+
+});
+}

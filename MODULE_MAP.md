@@ -2230,3 +2230,13 @@
 | `src/uws_sys/quic.cp` | `src/uws_sys/quic.rs` | 1.5.0-B91 | 修改 | 0.742x | decouple (去Bun桥接后可进生态) |
 | `src/uws_sys/quic/Socket.cp` | `src/uws_sys/quic/Socket.rs` | 1.5.0-B91 | 修改 | 0.523x | decouple (去Bun桥接后可进生态) |
 | `src/uws_sys/quic/Stream.cp` | `src/uws_sys/quic/Stream.rs` | 1.5.0-B91 | 修改 | 0.789x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/socket.cp` | `src/uws_sys/socket.rs` | 1.5.0-B92 | 修改 | 1.112x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/udp.cp` | `src/uws_sys/udp.rs` | 1.5.0-B92 | 修改 | 0.647x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/us_socket_t.cp` | `src/uws_sys/us_socket_t.rs` | 1.5.0-B92 | 修改 | 0.759x | decouple (去Bun桥接后可进生态) |
+| `src/uws_sys/vtable.cp` | `src/uws_sys/vtable.rs` | 1.5.0-B92 | 修改 | 0.519x | decouple (去Bun桥接后可进生态) |
+| `src/sql/mysql/AuthMethod.cp` | `src/sql/mysql/AuthMethod.rs` | 1.5.0-B92 | 修改 | 0.383x | standalone (零JSC) |
+| `src/sql/mysql/Capabilities.cp` | `src/sql/mysql/Capabilities.rs` | 1.5.0-B92 | 修改 | 1.885x | standalone (零JSC) |
+| `src/sql/mysql/MySQLRequest.cp` | `src/sql/mysql/MySQLRequest.rs` | 1.5.0-B92 | 修改 | 0.829x | decouple (去Bun桥接后可进生态) |
+| `src/sql/mysql/StatusFlags.cp` | `src/sql/mysql/StatusFlags.rs` | 1.5.0-B92 | 修改 | 1.739x | standalone (零JSC) |
+| `src/sql/mysql/protocol/AnyMySQLError.cp` | `src/sql/mysql/protocol/AnyMySQLError.rs` | 1.5.0-B92 | 修改 | 0.605x | standalone (零JSC) |
+| `src/sql/mysql/protocol/Auth.cp` | `src/sql/mysql/protocol/Auth.rs` | 1.5.0-B92 | 修改 | 1.282x | standalone (零JSC) |

@@ -5,10 +5,12 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
 const SocketGroup = @import("./SocketGroup.zig").SocketGroup;
 const SocketKind = @import("./SocketKind.zig").SocketKind;
+const SocketBuffer = @import("./udp.zig").SocketBuffer;
 pub const SocketCloseCode = enum(i32) {
     normal = 0,
     failure = 1,
@@ -19,15 +21,46 @@ pub const SocketCloseCode = enum(i32) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const QueuedInput = enum(i32) {
+    None = 0,
+    Data = 1,
+    Eof = 2,
+    Error = 3,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const WriteCheckResult = struct {
+    written: i32,
+    fatal: i32,
+};
+
+pub const UsIoVec = extern struct {
+    base: [*]const u8,
+    len: usize,
+
+pub fn init(bytes: []const u8) UsIoVec {
+            return UsIoVec{ .base = bytes.ptr, .len = bytes.len };
+    }
+
+pub fn asSlice(self: *const UsIoVec) []const u8 {
+            return (blk_u_0: {
+            break :blk_u_0 self.base[0..self.len];
+
+});
+    }
+};
+
 pub const us_socket_t = opaque {
 
 pub fn open(self: *us_socket_t, is_client: bool, ip_addr: ?[]const u8) void {
-            var client_int: i32 = (if (is_client) 1 else 0);
+            var client_int: i32 = (if (is_client) @as(i32, 1) else 0);
             _ = &client_int;
-            if ((ip_addr != null)) {
-                var ip = ip_addr.?;
+            if (ip_addr) |ip| {
                 _ = &ip;
-                _ = us_socket_open(self, client_int, ip.ptr, (if (comptime @typeInfo(@TypeOf(ip.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(ip.len)) else cp_cast_int(i32, ip.len)));
+                _ = us_socket_open(self, client_int, ip.ptr, (if (comptime @typeInfo(@TypeOf(ip.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(ip.len)) else if (comptime @typeInfo(@TypeOf(ip.len)) == .pointer and @typeInfo(@TypeOf(ip.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(ip.len)) else cp_cast_int(i32, ip.len)));
             } else {
                 _ = us_socket_open(self, client_int, null, 0);
             }
@@ -37,28 +70,62 @@ pub fn close(self: *us_socket_t, code: SocketCloseCode) void {
             _ = us_socket_close(self, code, null);
     }
 
+pub fn closeWithReason(self: *us_socket_t, code: SocketCloseCode, reason: ?*anyopaque) void {
+            _ = us_socket_close(self, code, reason);
+    }
+
+pub fn closeNow(self: *us_socket_t) void {
+            _ = us_socket_close_now(self);
+    }
+
+pub fn closeFinThenReset(self: *us_socket_t) void {
+            _ = us_socket_close_fin_then_reset(self);
+    }
+
+pub fn closeLingering(self: *us_socket_t) void {
+            _ = us_socket_close_lingering(self);
+    }
+
+pub fn readNow(self: *us_socket_t) void {
+            if ((!bun.Environment.isWindows)) {
+                _ = us_socket_read_now(self);
+            }
+    }
+
 pub fn localAddress(self: *us_socket_t, buf: []u8) ![]const u8 {
-            var length: i32 = (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else cp_cast_int(i32, buf.len));
+            var length: i32 = (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len));
             _ = &length;
-            _ = us_socket_local_address(self, buf.ptr, (&length));
+            {
+                _ = us_socket_local_address(self, buf.ptr, (&length));
+            }
             if ((length < 0)) {
                 var errno = bun.sys.getErrno(length);
                 _ = &errno;
                 return bun.errnoToZigErr(errno);
             }
-            return buf[0..(if (comptime @typeInfo(@TypeOf(length)) == .@"enum") cp_cast_int(usize, @intFromEnum(length)) else cp_cast_int(usize, length))];
+            return buf[0..(if (comptime @typeInfo(@TypeOf(length)) == .@"enum") cp_cast_int(usize, @intFromEnum(length)) else if (comptime @typeInfo(@TypeOf(length)) == .pointer and @typeInfo(@TypeOf(length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(length)) else cp_cast_int(usize, length))];
     }
 
 pub fn remoteAddress(self: *us_socket_t, buf: []u8) ![]const u8 {
-            var length: i32 = (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else cp_cast_int(i32, buf.len));
+            var length: i32 = (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len));
             _ = &length;
-            _ = us_socket_remote_address(self, buf.ptr, (&length));
+            {
+                _ = us_socket_remote_address(self, buf.ptr, (&length));
+            }
             if ((length < 0)) {
                 var errno = bun.sys.getErrno(length);
                 _ = &errno;
                 return bun.errnoToZigErr(errno);
             }
-            return buf[0..(if (comptime @typeInfo(@TypeOf(length)) == .@"enum") cp_cast_int(usize, @intFromEnum(length)) else cp_cast_int(usize, length))];
+            return buf[0..(if (comptime @typeInfo(@TypeOf(length)) == .@"enum") cp_cast_int(usize, @intFromEnum(length)) else if (comptime @typeInfo(@TypeOf(length)) == .pointer and @typeInfo(@TypeOf(length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(length)) else cp_cast_int(usize, length))];
+    }
+
+pub fn localAddressInfo(self: *us_socket_t, buf: *[16]u8, port_out: *i32) u32 {
+            return us_get_local_address_info(buf, self, port_out);
+    }
+
+pub fn remoteAddressInfo(self: *us_socket_t, buf: *[16]u8, port_out: *i32) u32 {
+            return us_get_remote_address_info(buf, self, port_out);
     }
 
 pub fn ssl(self: *us_socket_t) ?*bun.BoringSSL.c.SSL {
@@ -114,20 +181,79 @@ pub fn feedTLSInitialData(self: *us_socket_t, data: []const u8) void {
             }
     }
 
+pub fn tlsFeed(self: *us_socket_t, data: []const u8) void {
+            var offset: usize = 0;
+            _ = &offset;
+            while ((offset < data.len)) {
+                if (self.isClosed()) {
+                    return;
+                }
+                var rem = (data.len - offset);
+                _ = &rem;
+                var chunk_len: usize = (if ((rem > MAX_I32)) MAX_I32 else rem);
+                _ = &chunk_len;
+                var chunk = data[offset..(offset + chunk_len)];
+                _ = &chunk;
+                _ = (blk_u_1: {
+                break :blk_u_1 us_socket_tls_feed(self, chunk.ptr, @as(i32, @intCast(chunk.len)));
+
+});
+                offset = (offset + chunk_len);
+            }
+    }
+
 pub fn write(self: *us_socket_t, data: []const u8) i32 {
-            return us_socket_write(self, data.ptr, (if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else cp_cast_int(i32, data.len)));
+            var clamped: usize = (if ((data.len > MAX_I32)) MAX_I32 else data.len);
+            _ = &clamped;
+            return (blk_u_2: {
+            break :blk_u_2 us_socket_write(self, data.ptr, @as(i32, @intCast(clamped)));
+
+});
+    }
+
+pub fn writeCheckError(self: *us_socket_t, data: []const u8) WriteCheckResult {
+            var fatal: i32 = 0;
+            _ = &fatal;
+            var clamped: usize = (if ((data.len > MAX_I32)) MAX_I32 else data.len);
+            _ = &clamped;
+            var written = (blk_u_3: {
+            break :blk_u_3 us_socket_write_check_error(self, data.ptr, @as(i32, @intCast(clamped)), (&fatal));
+
+});
+            _ = &written;
+            return WriteCheckResult{ .written = written, .fatal = fatal };
     }
 
 pub fn writeFd(self: *us_socket_t, data: []const u8, file_descriptor: bun.FD) i32 {
-            return us_socket_ipc_write_fd(self, data.ptr, (if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else cp_cast_int(i32, data.len)), file_descriptor.native());
+            var clamped: usize = (if ((data.len > MAX_I32)) MAX_I32 else data.len);
+            _ = &clamped;
+            return (blk_u_4: {
+            break :blk_u_4 us_socket_ipc_write_fd(self, data.ptr, @as(i32, @intCast(clamped)), file_descriptor.native());
+
+});
     }
 
 pub fn write2(self: *us_socket_t, first: []const u8, second: []const u8) i32 {
-            return us_socket_write2(self, first.ptr, first.len, second.ptr, second.len);
+            return (blk_u_5: {
+            break :blk_u_5 us_socket_write2(self, first.ptr, first.len, second.ptr, second.len);
+
+});
+    }
+
+pub fn rawWritev(self: *us_socket_t, iov: []const UsIoVec) i32 {
+            return (blk_u_6: {
+            break :blk_u_6 us_socket_raw_writev(self, iov.ptr, @as(i32, @intCast(iov.len)));
+
+});
     }
 
 pub fn rawWrite(self: *us_socket_t, data: []const u8) i32 {
-            return us_socket_raw_write(self, data.ptr, (if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else cp_cast_int(i32, data.len)));
+            var clamped: usize = (if ((data.len > MAX_I32)) MAX_I32 else data.len);
+            _ = &clamped;
+            return (blk_u_7: {
+            break :blk_u_7 us_socket_raw_write(self, data.ptr, @as(i32, @intCast(clamped)));
+
+});
     }
 
 pub fn getFd(self: *us_socket_t) bun.FD {
@@ -146,12 +272,16 @@ pub fn resolveSNI(self: *us_socket_t, ssl_ctx: ?*anyopaque, failed: bool) void {
             _ = us_internal_ssl_sni_resolve(self, ssl_ctx, @intFromBool(failed));
     }
 
+pub fn sniResolve(self: *us_socket_t, ssl_ctx: ?*anyopaque, failed: bool) void {
+            _ = us_socket_sni_resolve(self, ssl_ctx, @intFromBool(failed));
+    }
+
 pub fn resumeSocket(self: *us_socket_t) void {
             _ = us_socket_resume(self);
     }
 
 pub fn setNoDeferEofOnPause(self: *us_socket_t, no_defer: bool) void {
-            var val: i32 = (if (no_defer) 1 else 0);
+            var val: i32 = (if (no_defer) @as(i32, 1) else 0);
             _ = &val;
             _ = us_socket_set_no_defer_eof_on_pause(self, val);
     }
@@ -193,35 +323,65 @@ pub fn setLongTimeout(self: *us_socket_t, minutes: u32) void {
     }
 
 pub fn setNodelay(self: *us_socket_t, enabled: bool) void {
-            var en: i32 = (if (enabled) 1 else 0);
+            var en: i32 = (if (enabled) @as(i32, 1) else 0);
             _ = &en;
             _ = us_socket_nodelay(self, en);
     }
 
 pub fn setKeepalive(self: *us_socket_t, enabled: bool, delay: u32) i32 {
-            var en: i32 = (if (enabled) 1 else 0);
+            var en: i32 = (if (enabled) @as(i32, 1) else 0);
             _ = &en;
             return us_socket_keepalive(self, en, delay);
+    }
+
+pub fn setTos(self: *us_socket_t, tos: i32) i32 {
+            return us_socket_set_tos(self, tos);
+    }
+
+pub fn getTos(self: *us_socket_t) i32 {
+            return us_socket_get_tos(self);
     }
 
 pub fn startTLSHandshake(self: *us_socket_t) void {
             _ = us_socket_start_tls_handshake(self);
     }
 
+pub fn releaseHeldFlight(self: *us_socket_t) void {
+            _ = us_socket_release_held_flight(self);
+    }
+
+pub fn setOwnerHoldsTail(self: *us_socket_t) void {
+            _ = us_socket_set_owner_holds_tail(self);
+    }
+
+pub fn setFirstFlightBeforeFin(self: *us_socket_t) void {
+            _ = us_socket_set_first_flight_before_fin(self);
+    }
+
 pub fn setSslRawTap(self: *us_socket_t, enabled: bool) void {
-            var en: i32 = (if (enabled) 1 else 0);
+            var en: i32 = (if (enabled) @as(i32, 1) else 0);
             _ = &en;
             _ = us_socket_set_ssl_raw_tap(self, en);
     }
 
 pub fn setSSLDeferHandshakeWrite(self: *us_socket_t, enabled: bool) void {
-            var en: i32 = (if (enabled) 1 else 0);
+            var en: i32 = (if (enabled) @as(i32, 1) else 0);
             _ = &en;
             _ = us_socket_set_ssl_defer_handshake_write(self, en);
     }
 
 pub fn flush(self: *us_socket_t) void {
             _ = us_socket_flush(self);
+    }
+
+pub fn requestWritable(self: *us_socket_t) void {
+            _ = us_socket_request_writable(self);
+    }
+
+pub fn bufferSize(self: *us_socket_t, buffer: SocketBuffer, size: i32, out: *i32) i32 {
+            var is_recv: i32 = (if ((buffer == SocketBuffer.Receive)) @as(i32, 1) else 0);
+            _ = &is_recv;
+            return us_socket_buffer_size(self, is_recv, size, out);
     }
 
 pub fn sendFileNeedsMore(self: *us_socket_t) void {
@@ -234,6 +394,37 @@ pub fn getError(self: *us_socket_t) i32 {
 
 pub fn isEstablished(self: *us_socket_t) bool {
             return (us_socket_is_established(self) > 0);
+    }
+
+pub fn rejectSend(self: *us_socket_t, err_code: i32) void {
+            _ = us_internal_socket_reject_send(self, err_code);
+    }
+
+pub fn rejectedSendError(self: *us_socket_t) i32 {
+            return us_socket_rejected_send_error(self);
+    }
+
+pub fn sslSpillPending(self: *us_socket_t) u32 {
+            return us_socket_ssl_spill_pending(self);
+    }
+
+pub fn closeWouldDropOutput(self: *us_socket_t) bool {
+            return (us_socket_close_would_drop_output(self) != 0);
+    }
+
+pub fn queuedInput(self: *us_socket_t) QueuedInput {
+            var raw = us_socket_queued_input(self);
+            _ = &raw;
+            if ((raw == LIBUS_QUEUED_INPUT_DATA)) {
+                return QueuedInput.Data;
+            }
+            if ((raw == LIBUS_QUEUED_INPUT_EOF)) {
+                return QueuedInput.Eof;
+            }
+            if ((raw == LIBUS_QUEUED_INPUT_ERROR)) {
+                return QueuedInput.Error;
+            }
+            return QueuedInput.None;
     }
     pub const CloseCode = SocketCloseCode;
 };
@@ -261,16 +452,29 @@ pub fn wrote(self: *us_socket_stream_buffer_t, written: usize) void {
     }
 
 pub fn toStreamBuffer(self: us_socket_stream_buffer_t) bun.io.StreamBuffer {
-            var items: []u8 = (if ((self.list_ptr != null)) self.list_ptr.?[0..self.list_len] else &.{});
+            var items: []u8 = &.{};
             _ = &items;
-            var cap: usize = (if ((self.list_ptr != null)) self.list_cap else 0);
+            var cap: usize = 0;
             _ = &cap;
+            if (self.list_ptr) |ptr| {
+                _ = &ptr;
+                items = (blk_u_8: {
+                break :blk_u_8 ptr[0..self.list_len];
+
+});
+                cap = self.list_cap;
+            }
             return bun.io.StreamBuffer{ .list = .{ .allocator = bun.default_allocator, .items = items, .capacity = cap }, .cursor = self.cursor };
     }
 
 pub fn release(self: *us_socket_stream_buffer_t) void {
             if ((self.list_ptr != null)) {
-                _ = bun.default_allocator.free(self.list_ptr.?[0..self.list_cap]);
+                var sb = self.toStreamBuffer();
+                _ = &sb;
+                _ = sb.deinit();
+                self.list_ptr = null;
+                self.list_cap = 0;
+                self.list_len = 0;
             }
     }
 
@@ -279,6 +483,11 @@ pub fn deinit(self: *us_socket_stream_buffer_t) void {
     }
 };
 
+const MAX_I32: usize = 2147483647;
+pub const LIBUS_QUEUED_INPUT_NONE: i32 = 0;
+pub const LIBUS_QUEUED_INPUT_DATA: i32 = 1;
+pub const LIBUS_QUEUED_INPUT_EOF: i32 = 2;
+pub const LIBUS_QUEUED_INPUT_ERROR: i32 = 3;
 
 extern "c" fn us_socket_get_native_handle(s: *us_socket_t) callconv(.c) ?*anyopaque;
 
@@ -290,6 +499,10 @@ extern "c" fn us_socket_remote_address(s: *us_socket_t, buf: [*]u8, length: *i32
 
 extern "c" fn us_socket_local_address(s: *us_socket_t, buf: [*]u8, length: *i32) callconv(.c) void;
 
+extern "c" fn us_get_remote_address_info(buf: *[16]u8, s: *us_socket_t, port: *i32) callconv(.c) u32;
+
+extern "c" fn us_get_local_address_info(buf: *[16]u8, s: *us_socket_t, port: *i32) callconv(.c) u32;
+
 extern "c" fn us_socket_timeout(s: *us_socket_t, seconds: u32) callconv(.c) void;
 
 extern "c" fn us_socket_long_timeout(s: *us_socket_t, minutes: u32) callconv(.c) void;
@@ -297,6 +510,10 @@ extern "c" fn us_socket_long_timeout(s: *us_socket_t, minutes: u32) callconv(.c)
 extern "c" fn us_socket_nodelay(s: *us_socket_t, enable: i32) callconv(.c) void;
 
 extern "c" fn us_socket_keepalive(s: *us_socket_t, enable: i32, delay: u32) callconv(.c) i32;
+
+extern "c" fn us_socket_set_tos(s: *us_socket_t, tos: i32) callconv(.c) i32;
+
+extern "c" fn us_socket_get_tos(s: *us_socket_t) callconv(.c) i32;
 
 extern "c" fn us_socket_ext(s: *us_socket_t) callconv(.c) *anyopaque;
 
@@ -314,13 +531,21 @@ extern "c" fn us_socket_is_tls(s: *us_socket_t) callconv(.c) i32;
 
 extern "c" fn us_socket_write(s: *us_socket_t, data: [*]const u8, length: i32) callconv(.c) i32;
 
+extern "c" fn us_socket_write_check_error(s: *us_socket_t, data: [*]const u8, length: i32, fatal_write_error: *i32) callconv(.c) i32;
+
 extern "c" fn us_socket_ipc_write_fd(s: *us_socket_t, data: [*]const u8, length: i32, fd: i32) callconv(.c) i32;
 
 extern "c" fn us_socket_write2(s: *us_socket_t, header: ?[*]const u8, len: usize, payload: ?[*]const u8, payload_len: usize) callconv(.c) i32;
 
+extern "c" fn us_socket_raw_writev(s: *us_socket_t, iov: [*]const UsIoVec, count: i32) callconv(.c) i32;
+
 extern "c" fn us_socket_raw_write(s: *us_socket_t, data: [*]const u8, length: i32) callconv(.c) i32;
 
 extern "c" fn us_socket_flush(s: *us_socket_t) callconv(.c) void;
+
+extern "c" fn us_socket_request_writable(s: *us_socket_t) callconv(.c) void;
+
+extern "c" fn us_socket_buffer_size(s: *us_socket_t, is_recv: i32, size: i32, out: *i32) callconv(.c) i32;
 
 extern "c" fn us_socket_open(s: *us_socket_t, is_client: i32, ip: ?[*]const u8, ip_length: i32) callconv(.c) ?*us_socket_t;
 
@@ -328,11 +553,21 @@ extern "c" fn us_socket_pause(s: *us_socket_t) callconv(.c) void;
 
 extern "c" fn us_socket_resume(s: *us_socket_t) callconv(.c) void;
 
+extern "c" fn us_socket_read_now(s: *us_socket_t) callconv(.c) void;
+
 extern "c" fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32) callconv(.c) void;
 
 extern "c" fn us_internal_ssl_sni_resolve(s: *us_socket_t, ssl_ctx: ?*anyopaque, failed: i32) callconv(.c) void;
 
+extern "c" fn us_socket_sni_resolve(s: *us_socket_t, ssl_ctx: ?*anyopaque, failed: i32) callconv(.c) void;
+
 extern "c" fn us_socket_close(s: *us_socket_t, code: SocketCloseCode, reason: ?*anyopaque) callconv(.c) ?*us_socket_t;
+
+extern "c" fn us_socket_close_now(s: *us_socket_t) callconv(.c) ?*us_socket_t;
+
+extern "c" fn us_socket_close_fin_then_reset(s: *us_socket_t) callconv(.c) ?*us_socket_t;
+
+extern "c" fn us_socket_close_lingering(s: *us_socket_t) callconv(.c) ?*us_socket_t;
 
 extern "c" fn us_socket_shutdown(s: *us_socket_t) callconv(.c) void;
 
@@ -352,6 +587,16 @@ extern "c" fn us_socket_get_error(s: *us_socket_t) callconv(.c) i32;
 
 extern "c" fn us_socket_is_established(s: *us_socket_t) callconv(.c) i32;
 
+extern "c" fn us_internal_socket_reject_send(s: *us_socket_t, err_code: i32) callconv(.c) void;
+
+extern "c" fn us_socket_rejected_send_error(s: *us_socket_t) callconv(.c) i32;
+
+extern "c" fn us_socket_queued_input(s: *us_socket_t) callconv(.c) i32;
+
+extern "c" fn us_socket_close_would_drop_output(s: *us_socket_t) callconv(.c) i32;
+
+extern "c" fn us_socket_ssl_spill_pending(s: *us_socket_t) callconv(.c) u32;
+
 extern "c" fn us_socket_adopt(s: *us_socket_t, group: *SocketGroup, kind: u8, old_ext_size: i32, ext_size: i32) callconv(.c) ?*us_socket_t;
 
 extern "c" fn us_socket_adopt_tls(s: *us_socket_t, group: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx, sni: ?[*:0]const u8, old_ext_size: i32, ext_size: i32) callconv(.c) ?*us_socket_t;
@@ -360,7 +605,15 @@ extern "c" fn us_socket_adopt_tls_role(s: *us_socket_t, group: *SocketGroup, kin
 
 extern "c" fn us_socket_start_tls_handshake(s: *us_socket_t) callconv(.c) void;
 
+extern "c" fn us_socket_release_held_flight(s: *us_socket_t) callconv(.c) void;
+
+extern "c" fn us_socket_set_first_flight_before_fin(s: *us_socket_t) callconv(.c) void;
+
+extern "c" fn us_socket_set_owner_holds_tail(s: *us_socket_t) callconv(.c) void;
+
 extern "c" fn us_socket_feed_tls_initial_data(s: *us_socket_t, data: [*]const u8, length: i32) callconv(.c) void;
+
+extern "c" fn us_socket_tls_feed(s: *us_socket_t, data: [*]const u8, length: i32) callconv(.c) ?*us_socket_t;
 
 pub export fn us_socket_free_stream_buffer(buffer: *us_socket_stream_buffer_t) callconv(.c) void {
         _ = buffer.deinit();

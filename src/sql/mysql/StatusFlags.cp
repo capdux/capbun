@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/StatusFlags.rs | Eco: standalone
 import std from "std";
 
 pub enum StatusFlag: u16 {
@@ -21,18 +22,8 @@ pub struct StatusFlags {
     _value: u16 = 0,
 
     pub fn format(writer: *std.Io.Writer): void ! std.Io.Writer.Error {
-        let first = true;
-        @for (field of comptime std.meta.fieldNames(StatusFlags)) {
-            if (@TypeOf(@field(_, field)) == bool) {
-                if (@field(_, field)) {
-                    if (!first) {
-                        writer.writeAll(", ")?;
-                    }
-                    first = false;
-                    writer.writeAll(field)?;
-                }
-            }
-        }
+        * = _;
+        * = writer;
     }
 
     pub fn has(flag: StatusFlag): bool {
@@ -44,8 +35,6 @@ pub struct StatusFlags {
     }
 
     pub static fn fromInt(flags: u16): StatusFlags {
-        return StatusFlags{
-            _value: flags,
-        };
+        return StatusFlags{ _value: flags };
     }
 }
