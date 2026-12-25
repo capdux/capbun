@@ -1498,3 +1498,13 @@
 | `src/standalone_graph/program_file.cp` | `src/standalone_graph/program_file.rs` | 1.5.0-B18 | 新增 | 1.143x | decouple (去Bun桥接后可进生态) |
 | `src/standalone_graph/executable_request.cp` | `src/standalone_graph/executable_request.rs` | 1.5.0-B18 | 新增 | 1.156x | decouple (去Bun桥接后可进生态) |
 | `src/standalone_graph/executable_file.cp` | `src/standalone_graph/executable_file.rs` | 1.5.0-B18 | 新增 | 1.114x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/scan/scan_inlinable.cp` | `src/js_parser/scan/scan_inlinable.rs` | 1.5.0-B19 | 新增 | 0.991x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/visit/visit_define.cp` | `src/js_parser/visit/visit_define.rs` | 1.5.0-B19 | 新增 | 0.805x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/defines.cp` | `src/js_parser/defines.rs` | 1.5.0-B19 | 新增 | 1.296x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/lower/hoist_test_mocks.cp` | `src/js_parser/lower/hoist_test_mocks.rs` | 1.5.0-B19 | 新增 | 1.102x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/lower/defer_requires.cp` | `src/js_parser/lower/defer_requires.rs` | 1.5.0-B19 | 新增 | 1.191x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/lower/import_meta_glob.cp` | `src/js_parser/lower/import_meta_glob.rs` | 1.5.0-B19 | 新增 | 1.009x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/visit/mangle_expr.cp` | `src/js_parser/visit/mangle_expr.rs` | 1.5.0-B19 | 新增 | 1.159x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/visit/visit_jsx.cp` | `src/js_parser/visit/visit_jsx.rs` | 1.5.0-B19 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/visit/substitute.cp` | `src/js_parser/visit/substitute.rs` | 1.5.0-B19 | 新增 | 1.188x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/visit/mangle_stmts.cp` | `src/js_parser/visit/mangle_stmts.rs` | 1.5.0-B19 | 新增 | 1.114x | decouple (去Bun桥接后可进生态) |

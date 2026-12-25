@@ -3186,6 +3186,11 @@
 - 新增 `src/resolver/{browser_map,import_meta_glob,package_names}.{cp,zig}`（3 文件，RS 1,233 → CP 1,463, 1.187x）。
 - 新增 `src/standalone_graph/{program_file,executable_request,executable_file}.{cp,zig}`（3 文件，RS 1,166 → CP 1,314, 1.127x）。
 - 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 19（10 文件，1.109x，`--strict-raii` 全绿，累计 190 文件）
+- 新增 `src/js_parser/{scan/scan_inlinable,visit/visit_define,defines}.{cp,zig}`（3 文件，RS 847 → CP 883, 1.043x）。
+- 新增 `src/js_parser/lower/{hoist_test_mocks,defer_requires,import_meta_glob}.{cp,zig}`（3 文件，RS 2,735 → CP 2,984, 1.091x）。
+- 新增 `src/js_parser/visit/{mangle_expr,visit_jsx,substitute,mangle_stmts}.{cp,zig}`（4 文件，RS 2,364 → CP 2,726, 1.153x）。
+- 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

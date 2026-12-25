@@ -1851,6 +1851,9 @@
 - **[2026-12-25 18:43] Bun 1.5.0 自底向上 Layer 2 Batch 18（10 文件，累计 180 文件）里程碑完成与提交**：
   - 三线并行完成 `src/js_parser/{scan/scan_unused_parts,trivia,parse/reassignments,commonjs_variables}.cp`（4 文件）、`src/resolver/{browser_map,import_meta_glob,package_names}.cp`（3 文件）与 `src/standalone_graph/{program_file,executable_request,executable_file}.cp`（3 文件）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,988 RS -> 3,489 CP (1.168x)`；7/10 严格落入 `[0.80x, 1.20x]`（`1.100x~1.197x`），`scan_unused_parts`/`trivia`/`reassignments` 因内联解耦视图与 RAII 列表略超（已详述）；累计 **180/180 文件**全绿。
+- **[2026-12-25 18:54] Bun 1.5.0 自底向上 Layer 2 Batch 19（10 文件，`src/js_parser/` 10 大新增模块，累计 190 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/js_parser/{scan/scan_inlinable,visit/visit_define,defines,lower/{hoist_test_mocks,defer_requires,import_meta_glob},visit/{mangle_expr,visit_jsx,substitute,mangle_stmts}}.cp` 共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `5,946 RS -> 6,593 CP (1.109x)`；9/10 严格落入 `[0.80x, 1.20x]`（`0.805x~1.191x`），`defines.cp` (`1.296x`) 因内联 ~95L 级联 RAII 容器（已详述）；累计 **190/190 文件**全绿。
 
 
 

@@ -2439,6 +2439,10 @@
 - **`src/js_parser/`（4 新增）**：完成单文件 tree-shaking（`scan_unused_parts`）、`TriviaBuilder`（复用 `ast/trivia.cp`）、解析期重赋值追踪（`reassignments`）与 CommonJS `exports`/`module` 语义分析（`commonjs_variables`）。
 - **`src/resolver/`（3 新增）**：完成 `browser_map`（共享 `OwnedPathBuf` RAII）、`import_meta_glob` 别名/tsconfig/imports 展开与 `package_names`（7 个 RAII 容器 + `MainFieldGuard` 守卫）。
 - **`src/standalone_graph/`（3 新增）**：复用 `exe_format/*.cp` 与 `trim/mod.cp`，完成 `@assertLayout(Trailer, 128)` `program_file`、`executable_request` 与 `executable_file`（`ReadOnce`/`TemplateBytes` 全链路 `move` 转移与 `pwriteAllFd` 回退）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 19（10 文件，`src/js_parser/` 核心降级与访问器，累计 190 文件）纪要
+- **`defines` & `visit_define` & `scan_inlinable`**：完成 4096-bit `DotFilter` + 级联 RAII `Define` 表、`UsedAs`/`OptionalChain` 常量替换决策与空/恒等函数内联标记。
+- **`lower/{hoist_test_mocks,defer_requires,import_meta_glob}`**：完整迁移 `vi`/`jest` mock 提升与尾调用帧保护、53 包延迟 `require` 不动点传播与纯 Safe CP `globMatch` / `import.meta.glob` 展开。
+- **`visit/{mangle_expr,visit_jsx,substitute,mangle_stmts}`**：复用 `src/ast/{known_value,simplify}.cp` RAII 存储，完成表达式/语句混淆、JSX 转换与单次使用符号替换内联。
 
 
 
