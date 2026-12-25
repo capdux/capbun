@@ -3227,6 +3227,9 @@
 - 新增 `src/sys/windows/{process,private_folder,fs}.{cp,zig}`（3 文件 `decouple`，RS 2,865 → CP 4,328，闭合全部 `src/sys/` 新增）。
 - 新增 `src/jsc/{WorkerRoomTimer,ProcessEnv,ErrorInstance,AbortSignalTimeout,WebAssembly,unsettled_top_level_await,MarkedList}.{cp,zig}`（7 文件 `bun-only`，RS 672 → CP 1,069）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 30（10 文件，2.382x，`--strict-raii` 全绿，`src/jsc/webcore/` 首批 10 模块，突破 **300 文件**！）
+- 新增 `src/jsc/webcore/{MessageChannel,CustomEvent,AbortController,HTTPHeaderName,active_object,DOMException,CloseEvent,ErrorEvent,inspect,GlobalScope}.{cp,zig}`（10 文件 `bun-only`，RS 858 → CP 2,044, 2.382x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

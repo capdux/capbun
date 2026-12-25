@@ -1608,3 +1608,13 @@
 | `src/jsc/WebAssembly.cp` | `src/jsc/WebAssembly.rs` | 1.5.0-B29 | 新增 | 1.033x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/unsettled_top_level_await.cp` | `src/jsc/unsettled_top_level_await.rs` | 1.5.0-B29 | 新增 | 2.296x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/MarkedList.cp` | `src/jsc/MarkedList.rs` | 1.5.0-B29 | 新增 | 0.994x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/MessageChannel.cp` | `src/jsc/webcore/MessageChannel.rs` | 1.5.0-B30 | 新增 | 2.091x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/CustomEvent.cp` | `src/jsc/webcore/CustomEvent.rs` | 1.5.0-B30 | 新增 | 1.667x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/AbortController.cp` | `src/jsc/webcore/AbortController.rs` | 1.5.0-B30 | 新增 | 2.471x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/HTTPHeaderName.cp` | `src/jsc/webcore/HTTPHeaderName.rs` | 1.5.0-B30 | 新增 | 3.539x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/active_object.cp` | `src/jsc/webcore/active_object.rs` | 1.5.0-B30 | 新增 | 2.613x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/DOMException.cp` | `src/jsc/webcore/DOMException.rs` | 1.5.0-B30 | 新增 | 1.645x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/CloseEvent.cp` | `src/jsc/webcore/CloseEvent.rs` | 1.5.0-B30 | 新增 | 1.816x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/ErrorEvent.cp` | `src/jsc/webcore/ErrorEvent.rs` | 1.5.0-B30 | 新增 | 2.059x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/inspect.cp` | `src/jsc/webcore/inspect.rs` | 1.5.0-B30 | 新增 | 3.565x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/GlobalScope.cp` | `src/jsc/webcore/GlobalScope.rs` | 1.5.0-B30 | 新增 | 2.338x | bun-only (紧耦合JSC/VM) |

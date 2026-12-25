@@ -2470,6 +2470,8 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 29（10 文件，闭合全部 `src/sys/` 新增 + `src/jsc/` 首批 7 模块，累计 290 文件）纪要
 - **`src/sys/` 全部新增彻底闭合**：`process.cp`（`ProcThreadAttributeList`/`Descriptor`/ConPTY/Job）、`private_folder.cp`（SDDL/ACL/Reparse 校验/`LocalMem.~init()`/`TemporaryFolder`）与 `fs.cp`（1,492L=`1.198x`，完整 Win32/NT 文件系统操作并复用 `nt`/`sync_io`/`console`/`windows_format/*`）。
 - **`src/jsc/` 首批 7 模块（`bun-only`）**：完成 `WorkerRoomTimer`（`ArmedRoomTimer.~init()`）、`ProcessEnv`（`SharedEnvStore.~init()`）、`ErrorInstance`、`AbortSignalTimeout`、`WebAssembly`（`WasmModule`/`SharedWasmMemory` RAII）、`unsettled_top_level_await`（exit 13 报告）与 `MarkedList`（栈钉扎 `MarkedListScope.~init()`）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 30（10 文件，`src/jsc/webcore/` 首批 10 模块，突破 **300 文件**）纪要
+- 完成 `MessageChannel`/`CustomEvent`/`CloseEvent`/`ErrorEvent`、`AbortController`（`WeakDomContext`/`AbortSignalGuard` `~init()`）、`HTTPHeaderName`（94 标准头 + 256 槽完美哈希 + 8B SWAR）、`active_object`（`ActiveObjects`/`OwnerContext` 幂等 `leave()`）、`DOMException`（25 legacy 码 + 32 描述表）、`inspect`（`WTFString.~init()`）与 `GlobalScope`（4 组 Guard RAII）。
 
 
 

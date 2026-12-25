@@ -1887,6 +1887,9 @@
 - **[2026-12-25 20:03] Bun 1.5.0 自底向上 Layer 2 Batch 29（10 文件，**闭合全部 `src/sys/` 新增树** + `src/jsc/` 首批 7 模块，累计 290 文件）里程碑完成与提交**：
   - 4 路并行完成 `src/sys/windows/{process,private_folder,fs}.cp`（3 文件 `decouple`，`fs.cp` 1,492L=`1.198x`，正式闭合全部 `src/sys/` 新增）与 `src/jsc/{WorkerRoomTimer,ProcessEnv,ErrorInstance,AbortSignalTimeout,WebAssembly,unsettled_top_level_await,MarkedList}.cp`（7 文件 `bun-only`）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,537 RS -> 5,397 CP (1.526x)`；其中 `fs`/`ErrorInstance`/`WebAssembly`/`MarkedList` 严格落入 `[0.80x, 1.20x]`，其余因自包含 `@c` Win32/JSC FFI 声明与 RAII 守卫略高（已详述）；累计 **290/290 文件**全绿。
+- **[2026-12-25 20:09] Bun 1.5.0 自底向上 Layer 2 Batch 30（10 文件，`src/jsc/webcore/` 首批 10 模块，突破 **300 文件**大关！）里程碑完成与提交**：
+  - 4 路并行完成 `src/jsc/webcore/{MessageChannel,CustomEvent,AbortController,HTTPHeaderName,active_object,DOMException,CloseEvent,ErrorEvent,inspect,GlobalScope}.cp` 共 10 个 `Eco: bun-only` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `858 RS -> 2,044 CP (2.382x)`（原 Rust 为 22~207 行薄绑定或依赖代码生成表/宏，CP 显式展开 94 头完美哈希表、32 项 DOMException 描述表、`@c` FFI 与 `~init()` RAII 守卫，已详述）；累计 **300/300 文件**全绿！
 
 
 
