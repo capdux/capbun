@@ -2827,3 +2827,5 @@
 - **Phase 4 Batch 204 (AOT 测试文件)**: 落盘第 13 批 10 个中型 AOT 测试模块（`diagnostics/tests/*` 全部闭环），10/10 严格在 `[0.803x, 1.066x]`。
 
 - **Phase 4 Batch 205 (AOT 测试文件)**: 落盘第 14 批 10 个中型 AOT 测试模块（`lower/call/intrinsic/tests*` 全部闭环），10/10 严格在 `[0.801x, 0.863x]`，Phase 4 达 **140 / 201（69.7%）**，全仓未派发测试文件仅余 31 个！
+
+- **Phase 4 Batch 206 (AOT 测试文件)**: 完成 `engine/tests*`、`lower/scope/plan/tests*`、`load/react_compiler/tests*`、`test_run_report/tests` 闭环，10/10 严格在 `[0.822x, 1.060x]`，Phase 4 达 **150 / 201（74.6%）**，全仓未派发仅余 24 文件！
