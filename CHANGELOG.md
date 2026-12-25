@@ -3553,3 +3553,6 @@
 ## [2026-12-26] Phase 2 Batch 136（10 个 `src/runtime/server/` 修改文件 `M` 13/13 闭合，0.765x，`--strict-raii` 全绿，累计 **1,362 文件**！）
 - 增量同步 `src/runtime/server/{FileResponseStream,FileRoute,RangeRequest,HTMLBundle,NodeHTTPResponse,RequestContext,ServerConfig,ServerWebSocket,StaticRoute,WebSocketServerContext}.{cp,zig}`（`decouple` ×1 + `bun-only` ×9，**`src/runtime/server/` 13/13 100% 闭合！**），RS 12,720 → CP 9,725。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 正式突破 **601/683 (88.0%)**！
+## [2026-12-26] Phase 2 Batch 137（10 个 `src/runtime/node/` 修改文件 `M`，0.826x，`--strict-raii` 全绿，累计 **1,372 文件**！）
+- 增量同步 `src/runtime/node/{Stat,StatFS,assert/myers_diff,buffer,memory_pressure,net/BlockList,time_like,util/parse_args_utils,fs_events,node_cluster_binding}.{cp,zig}`（`standalone` ×1 + `decouple` ×1 + `bun-only` ×8），RS 3,321 → CP 2,743。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,372/1,372**（Phase 2 **611/683 = 89.5%**）！

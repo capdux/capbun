@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/StatFS.rs | Eco: bun-only
+
 /// StatFS and BigIntStatFS classes from node:fs
 @c {
     fn Bun__JSBigIntStatFSObjectConstructor(globalObject: *jsc.JSGlobalObject): jsc.JSValue;
@@ -102,6 +104,13 @@ pub union(enum) StatFS {
         }
     }
 
+    static inline fn initWithKind(stat_: *const bun.StatFS, kind: Stat.StatsKind): StatFS {
+        return switch (kind) {
+            .big => StatFS{ big: StatFSBig.init(stat_) },
+            .small => StatFS{ small: StatFSSmall.init(stat_) },
+        };
+    }
+
     fn toJSNewlyCreated(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         return switch (_) {
             .big *big => big.toJS(globalObject),
@@ -116,5 +125,6 @@ pub union(enum) StatFS {
 }
 
 import bun from "bun";
+import Stat from "./Stat.cp";
 const Environment = bun.Environment;
 const jsc = bun.jsc;

@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/net/BlockList.rs | Eco: bun-only
+
 import std from "std";
 import validators from "../util/validators.zig";
 import bun from "bun";

@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/buffer.rs | Eco: bun-only
+
 type MemsetFn = @c fn (b: [*]u8!, p: [*]u8!, l: usize): void;
 
 pub struct BufferVectorized {

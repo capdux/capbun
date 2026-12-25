@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/fs_events.rs | Eco: bun-only
 pub const CFAbsoluteTime = f64;
 pub const CFTimeInterval = f64;
 pub const CFArrayCallBacks = void;
@@ -314,13 +315,13 @@ pub struct FSEventsLoop {
             let iter = concurrent.iterator();
             while (task := iter.next()) {
                 task.task.run();
-                if (task.auto_delete) bun.default_allocator.destroy(task);
+                if (task.auto_delete) unsafe { bun.default_allocator.destroy(task); }
             }
         }
     }
 
     static fn init(): !*FSEventsLoop {
-        let loop = bun.default_allocator.create(FSEventsLoop) catch unreachable;
+        let loop = unsafe { bun.default_allocator.create(FSEventsLoop) } catch unreachable;
 
         const CF = CoreFoundation.get();
 
@@ -346,7 +347,7 @@ pub struct FSEventsLoop {
 
     fn enqueueTaskConcurrent(*_, task: Task) {
         const CF = CoreFoundation.get();
-        let concurrent = bun.default_allocator.create(ConcurrentTask) catch unreachable;
+        let concurrent = unsafe { bun.default_allocator.create(ConcurrentTask) } catch unreachable;
         _.tasks.push(concurrent.@"from"(task, true));
         CF.RunLoopSourceSignal(_.signal_source);
         CF.RunLoopWakeUp(_.loop);
@@ -453,7 +454,7 @@ pub struct FSEventsLoop {
             for (s of p) {
                 if (str := s) CF.Release(str);
             }
-            bun.default_allocator.free(p);
+            unsafe { bun.default_allocator.free(p); }
         }
         if (cf := _.cf_paths) {
             _.cf_paths = null;
@@ -464,7 +465,7 @@ pub struct FSEventsLoop {
             return;
         }
 
-        let paths = bun.default_allocator.alloc(CFStringRef, watcher_count) catch unreachable;
+        let paths = unsafe { bun.default_allocator.alloc(CFStringRef, watcher_count) } catch unreachable;
         let count: u32 = 0;
         for (w of watchers) {
             if (watcher := w) {
@@ -501,7 +502,7 @@ pub struct FSEventsLoop {
             for (s of paths[0..count]) {
                 if (str := s) CF.Release(str);
             }
-            bun.default_allocator.free(paths);
+            unsafe { bun.default_allocator.free(paths); }
             CF.Release(cf_paths);
             return;
         }
@@ -512,7 +513,7 @@ pub struct FSEventsLoop {
             for (s of paths[0..count]) {
                 if (str := s) CF.Release(str);
             }
-            bun.default_allocator.free(paths);
+            unsafe { bun.default_allocator.free(paths); }
             CF.Release(cf_paths);
             CS.FSEventStreamInvalidate(stream_ref);
             CS.FSEventStreamRelease(stream_ref);
@@ -606,7 +607,7 @@ pub struct FSEventsLoop {
         }
 
         _.watchers.deinit(bun.default_allocator);
-        bun.default_allocator.destroy(_);
+        unsafe { bun.default_allocator.destroy(_); }
     }
 }
 
@@ -625,7 +626,7 @@ pub struct FSEventsWatcher {
     pub const UpdateEndCallback = FSEventsWatcherUpdateEndCallback;
 
     static fn init(loop: *FSEventsLoop, path: string, recursive: bool, callback: Callback, updateEnd: UpdateEndCallback, ctx: *!?): *FSEventsWatcher {
-        let watcher = bun.default_allocator.create(FSEventsWatcher) catch unreachable;
+        let watcher = unsafe { bun.default_allocator.create(FSEventsWatcher) } catch unreachable;
 
         watcher.* = FSEventsWatcher{
             path: path,
@@ -652,7 +653,7 @@ pub struct FSEventsWatcher {
         if (loop := _.loop) {
             loop.unregisterWatcher(_);
         }
-        bun.default_allocator.destroy(_);
+        unsafe { bun.default_allocator.destroy(_); }
     }
 }
 

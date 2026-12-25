@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/Stat.rs | Eco: bun-only
+
 import bun from "bun";
 const Environment = bun.Environment;
 const Syscall = bun.sys;
@@ -188,6 +190,22 @@ pub fn createStatsForIno(globalObject: *jsc.JSGlobalObject, callFrame: *jsc.Call
     return Stats.init(&stat_, big_arg.toBoolean()).toJSNewlyCreated(globalObject)?;
 }
 
+/// Whether the fields of a `Stats` or a `StatFS` are numbers or BigInts.
+pub enum StatsKind {
+    big,
+    small,
+
+    static inline fn fromBigint(bigint: bool): StatsKind {
+        return if (bigint) .big else .small;
+    }
+
+    /// Reads `options.bigint`.
+    static fn fromOptions(globalObject: *jsc.JSGlobalObject, options: jsc.JSValue): bun.JSError!StatsKind {
+        const bigint = options.getBooleanStrict(globalObject, "bigint")?;
+        return StatsKind.fromBigint(bigint ?? false);
+    }
+}
+
 /// Union between `Stats` and `BigIntStats` where the type can be decided at runtime
 pub union(enum) Stats {
     big: StatsBig,
@@ -199,6 +217,13 @@ pub union(enum) Stats {
         } else {
             return { small: StatsSmall.init(stat_) };
         }
+    }
+
+    static inline fn initWithKind(stat_: *const Syscall.PosixStat, kind: StatsKind): Stats {
+        return switch (kind) {
+            .big => Stats{ big: StatsBig.init(stat_) },
+            .small => Stats{ small: StatsSmall.init(stat_) },
+        };
     }
 
     pub fn toJSNewlyCreated(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {

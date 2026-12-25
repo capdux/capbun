@@ -33,7 +33,8 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 // --- Multithreading Synchronization Primitives (cap:sync) ---
 const NativeMutex = struct {
     state: std.atomic.Value(u32) = std.atomic.Value(u32).init(0),
@@ -199,9 +200,12 @@ fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
@@ -213,7 +217,7 @@ fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const path_watcher = @import("./path_watcher.zig");
 pub const bun = @import("bun");
@@ -294,7 +298,7 @@ pub const CoreServices = struct {
     FSEventStreamScheduleWithRunLoop: FSEventStreamScheduleWithRunLoopFn,
     FSEventStreamStart: FSEventStreamStartFn,
     FSEventStreamStop: FSEventStreamStopFn,
-    kFSEventStreamEventIdSinceNow: FSEventStreamEventId = -1,
+    kFSEventStreamEventIdSinceNow: FSEventStreamEventId = 18446744073709551615,
 
 pub fn get() CoreServices {
             if (fsevents_cs) |cs| {
@@ -368,10 +372,10 @@ pub const FSEventsLoop = struct {
 pub fn CFThreadLoop(self: *FSEventsLoop) void {
             _ = bun.Output.Source.configureNamedThread("CFThreadLoop");
             const CF = CoreFoundation.get();
-            self.loop = CF.Retain(CF.RunLoopGetCurrent);
+            self.loop = CF.Retain(CF.RunLoopGetCurrent());
             _ = CF.RunLoopAddSource(self.loop, self.signal_source, CF.RunLoopDefaultMode.*);
             _ = self.sem.post();
-            _ = CF.RunLoopRun;
+            _ = CF.RunLoopRun();
             _ = CF.RunLoopRemoveSource(self.loop, self.signal_source, CF.RunLoopDefaultMode.*);
     }
 
@@ -390,14 +394,19 @@ pub fn CFLoopCallback(arg: ?*anyopaque) callconv(.c) void {
                 while (iter.next()) |task| {
                     _ = task.task.run();
                     if (task.auto_delete) {
-                        _ = bun.default_allocator.destroy(task);
+                        {
+                            _ = bun.default_allocator.destroy(task);
+                        }
                     }
                 }
             }
     }
 
 pub fn init() !*FSEventsLoop {
-            var loop = ((bun.default_allocator.create(FSEventsLoop)) catch unreachable);
+            var loop = (((blk_u_0: {
+            break :blk_u_0 bun.default_allocator.create(FSEventsLoop);
+
+})) catch unreachable);
             _ = &loop;
             const CF = CoreFoundation.get();
             var ctx = CFRunLoopSourceContext{ .info = loop, .perform = CFLoopCallback };
@@ -415,7 +424,10 @@ pub fn init() !*FSEventsLoop {
 
 pub fn enqueueTaskConcurrent(self: *FSEventsLoop, task: Task) void {
             const CF = CoreFoundation.get();
-            var concurrent = ((bun.default_allocator.create(ConcurrentTask)) catch unreachable);
+            var concurrent = (((blk_u_1: {
+            break :blk_u_1 bun.default_allocator.create(ConcurrentTask);
+
+})) catch unreachable);
             _ = &concurrent;
             _ = self.tasks.push(concurrent.@"from"(task, true));
             _ = CF.RunLoopSourceSignal(self.signal_source);
@@ -423,13 +435,13 @@ pub fn enqueueTaskConcurrent(self: *FSEventsLoop, task: Task) void {
     }
 
 pub fn _events_cb(_: FSEventStreamRef, info: ?*anyopaque, numEvents: usize, eventPaths: ?*anyopaque, eventFlags: *FSEventStreamEventFlags, _: *FSEventStreamEventId) callconv(.c) void {
-            var paths_ptr: [*][*:0]const u8 = (blk: {
-            break :blk @ptrCast(@alignCast(eventPaths));
+            var paths_ptr: [*][*:0]const u8 = (blk_u_2: {
+            break :blk_u_2 @ptrCast(@alignCast(eventPaths));
 
 });
             _ = &paths_ptr;
-            var paths = (blk: {
-            break :blk paths_ptr[0..numEvents];
+            var paths = (blk_u_3: {
+            break :blk_u_3 paths_ptr[0..numEvents];
 
 });
             _ = &paths;
@@ -451,8 +463,8 @@ pub fn _events_cb(_: FSEventStreamRef, info: ?*anyopaque, numEvents: usize, even
                         const path_ptr = paths[@as(usize, @intCast(i))];
                         var flags = event_flags[@as(usize, @intCast(i))];
                         _ = &flags;
-                        var path = (blk: {
-                        break :blk path_ptr[0..bun.len(path_ptr)];
+                        var path = (blk_u_5: {
+                        break :blk_u_5 path_ptr[0..bun.len(path_ptr)];
 
 });
                         _ = &path;
@@ -519,7 +531,9 @@ pub fn _schedule(self: *FSEventsLoop) void {
                         _ = CF.Release(str);
                     }
                 }
-                _ = bun.default_allocator.free(p);
+                {
+                    _ = bun.default_allocator.free(p);
+                }
             }
             if (self.cf_paths) |cf| {
                 _ = &cf;
@@ -529,7 +543,10 @@ pub fn _schedule(self: *FSEventsLoop) void {
             if ((watcher_count == 0)) {
                 return;
             }
-            var paths = ((bun.default_allocator.alloc(CFStringRef, watcher_count)) catch unreachable);
+            var paths = (((blk_u_7: {
+            break :blk_u_7 bun.default_allocator.alloc(CFStringRef, watcher_count);
+
+})) catch unreachable);
             _ = &paths;
             var count: u32 = 0;
             _ = &count;
@@ -556,7 +573,9 @@ pub fn _schedule(self: *FSEventsLoop) void {
                         _ = CF.Release(str);
                     }
                 }
-                _ = bun.default_allocator.free(paths);
+                {
+                    _ = bun.default_allocator.free(paths);
+                }
                 _ = CF.Release(cf_paths);
                 return;
             }
@@ -569,7 +588,9 @@ pub fn _schedule(self: *FSEventsLoop) void {
                         _ = CF.Release(str);
                     }
                 }
-                _ = bun.default_allocator.free(paths);
+                {
+                    _ = bun.default_allocator.free(paths);
+                }
                 _ = CF.Release(cf_paths);
                 _ = CS.FSEventStreamInvalidate(stream_ref);
                 _ = CS.FSEventStreamRelease(stream_ref);
@@ -593,10 +614,10 @@ pub fn registerWatcher(self: *FSEventsLoop, watcher: *FSEventsWatcher) void {
                 _ = &watchers;
                 var i: usize = 0;
                 _ = &i;
-                while ((i < self.watchers.len)) : (i = (i + 1)) {
-                    const w = self.watchers[@as(usize, @intCast(i))];
+                while ((i < watchers.len)) : (i = (i + 1)) {
+                    const w = watchers[@as(usize, @intCast(i))];
                     if ((w == null)) {
-                        self.watchers[cp_cast_int(usize, i)] = watcher;
+                        watchers[cp_cast_int(usize, i)] = watcher;
                         self.watcher_count = (self.watcher_count + 1);
                         break;
                     }
@@ -661,7 +682,9 @@ pub fn deinit(self: *FSEventsLoop) void {
                 }
             }
             _ = self.watchers.deinit(bun.default_allocator);
-            _ = bun.default_allocator.destroy(self);
+            {
+                _ = bun.default_allocator.destroy(self);
+            }
     }
     pub const Task = FSEventsTask;
     pub const ConcurrentTask = FSEventsConcurrentTask;
@@ -676,7 +699,10 @@ pub const FSEventsWatcher = struct {
     ctx: ?*anyopaque,
 
 pub fn init(loop: *FSEventsLoop, path: []const u8, recursive: bool, callback: Callback, updateEnd: UpdateEndCallback, ctx: ?*anyopaque) *FSEventsWatcher {
-            var watcher = ((bun.default_allocator.create(FSEventsWatcher)) catch unreachable);
+            var watcher = (((blk_u_11: {
+            break :blk_u_11 bun.default_allocator.create(FSEventsWatcher);
+
+})) catch unreachable);
             _ = &watcher;
             watcher.* = FSEventsWatcher{ .path = path, .callback = callback, .flushCallback = updateEnd, .loop = loop, .recursive = recursive, .ctx = ctx };
             _ = loop.registerWatcher(watcher);
@@ -696,7 +722,9 @@ pub fn deinit(self: *FSEventsWatcher) void {
                 _ = &loop;
                 _ = loop.unregisterWatcher(self);
             }
-            _ = bun.default_allocator.destroy(self);
+            {
+                _ = bun.default_allocator.destroy(self);
+            }
     }
     pub const Callback = FSEventsWatcherCallback;
     pub const UpdateEndCallback = FSEventsWatcherUpdateEndCallback;
@@ -711,6 +739,8 @@ pub const CFRunLoopSourceRef = ?*void;
 pub const CFStringRef = ?*void;
 pub const CFTypeRef = ?*void;
 pub const FSEventStreamRef = ?*void;
+pub const FSEventStreamCallback = *const fn (FSEventStreamRef, ?*anyopaque, usize, ?*anyopaque, *FSEventStreamEventFlags, *FSEventStreamEventId) callconv(.c) void;
+pub const CFRunLoopPerformFn = *const fn (?*anyopaque) callconv(.c) void;
 pub const CFArrayCreateFn = *const fn (CFAllocatorRef, ?[*]*anyopaque, CFIndex, ?*CFArrayCallBacks) CFArrayRef;
 pub const CFRetainFn = *const fn (CFTypeRef) CFTypeRef;
 pub const CFReleaseFn = *const fn (CFTypeRef) void;
@@ -742,8 +772,6 @@ pub const CFIndex = c_long;
 pub const FSEventStreamCreateFlags = u32;
 pub const FSEventStreamEventId = u64;
 pub const CFStringEncoding = c_uint;
-pub const FSEventStreamCallback = *const fn(FSEventStreamRef, ?*anyopaque, usize, ?*anyopaque, *FSEventStreamEventFlags, *FSEventStreamEventId) callconv(.c) void;
-pub const CFRunLoopPerformFn = *const fn(?*anyopaque) callconv(.c) void;
 pub const kCFStringEncodingUTF8: CFStringEncoding = (if (@typeInfo(CFStringEncoding) == .@"enum" and (@typeInfo(@TypeOf(134217984)) == .int or @typeInfo(@TypeOf(134217984)) == .comptime_int)) @as(CFStringEncoding, @enumFromInt(134217984)) else @as(CFStringEncoding, 134217984));
 pub const noErr: OSStatus = (if (@typeInfo(OSStatus) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(OSStatus, @enumFromInt(0)) else @as(OSStatus, 0));
 pub const kFSEventStreamCreateFlagNoDefer: c_int = 2;

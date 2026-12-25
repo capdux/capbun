@@ -2680,3 +2680,13 @@
 | `src/runtime/server/ServerWebSocket.cp` | `src/runtime/server/ServerWebSocket.rs` | 1.5.0-B136 | 修改 | 1.040x | bun-only (服务端 WebSocket) |
 | `src/runtime/server/StaticRoute.cp` | `src/runtime/server/StaticRoute.rs` | 1.5.0-B136 | 修改 | 1.077x | bun-only (静态内存路由) |
 | `src/runtime/server/WebSocketServerContext.cp` | `src/runtime/server/WebSocketServerContext.rs` | 1.5.0-B136 | 修改 | 0.850x | bun-only (WebSocket 服务端上下文) |
+| `src/runtime/node/Stat.cp` | `src/runtime/node/Stat.rs` | 1.5.0-B137 | 修改 | 1.043x | bun-only (node:fs Stats) |
+| `src/runtime/node/StatFS.cp` | `src/runtime/node/StatFS.rs` | 1.5.0-B137 | 修改 | 0.844x | bun-only (node:fs StatFS) |
+| `src/runtime/node/assert/myers_diff.cp` | `src/runtime/node/assert/myers_diff.rs` | 1.5.0-B137 | 修改 | 0.899x | standalone (node:assert Myers Diff) |
+| `src/runtime/node/buffer.cp` | `src/runtime/node/buffer.rs` | 1.5.0-B137 | 修改 | 0.942x | bun-only (node:buffer 底层辅助) |
+| `src/runtime/node/memory_pressure.cp` | `src/runtime/node/memory_pressure.rs` | 1.5.0-B137 | 修改 | 0.606x | bun-only (内存压力监听) |
+| `src/runtime/node/net/BlockList.cp` | `src/runtime/node/net/BlockList.rs` | 1.5.0-B137 | 修改 | 0.981x | bun-only (node:net BlockList) |
+| `src/runtime/node/time_like.cp` | `src/runtime/node/time_like.rs` | 1.5.0-B137 | 修改 | 1.045x | bun-only (node:fs TimeLike) |
+| `src/runtime/node/util/parse_args_utils.cp` | `src/runtime/node/util/parse_args_utils.rs` | 1.5.0-B137 | 修改 | 0.680x | decouple (parseArgs 词法辅助) |
+| `src/runtime/node/fs_events.cp` | `src/runtime/node/fs_events.rs` | 1.5.0-B137 | 修改 | 1.018x | bun-only (macOS FSEvents 监听) |
+| `src/runtime/node/node_cluster_binding.cp` | `src/runtime/node/node_cluster_binding.rs` | 1.5.0-B137 | 修改 | 0.541x | bun-only (node:cluster 绑定) |

@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/util/parse_args_utils.rs | Eco: decouple
+
 pub enum OptionValueType { boolean, string }
 
 /// Metadata of an option known to the args parser,
@@ -34,6 +36,13 @@ pub enum TokenSubtype {
     positional,
 }
 
+pub inline fn findLongOptionEqualIndex(arg: String): usize? {
+    if (eq_idx := arg.indexOfAsciiChar('=')) {
+        if (eq_idx >= 3) return eq_idx;
+    }
+    return null;
+}
+
 pub inline fn classifyToken(arg: String, options: []const OptionDefinition): TokenSubtype {
     const len = arg.length();
 
@@ -43,7 +52,7 @@ pub inline fn classifyToken(arg: String, options: []const OptionDefinition): Tok
         }
     } else if (len > 2) {
         if (arg.hasPrefixComptime("--")) {
-            return if ((arg.indexOfAsciiChar('=') ?? 0) >= 3) .long_option_and_value else .lone_long_option;
+            return if (findLongOptionEqualIndex(arg) != null) .long_option_and_value else .lone_long_option;
         } else if (arg.hasPrefixComptime("-")) {
             const first_char = arg.substringWithLen(1, 2);
             const option_idx = findOptionByShortName(first_char, options);

@@ -2689,3 +2689,5 @@
 - 闭合 `socket` 12/12（`live_count`/`badFd`/`throwListenErrno`/全量去 `raw_alloc` 与 `zig_unmanaged`）并同步 `server` 前 3 项（`AnyRequestContextRef` RAII、`DevErrorPage` 去 7 处 `ArrayListUnmanaged`），累计 **1,352/1,352**（Phase 2 **591/683 = 86.5%**）！
 ## [2026-12-26] Phase 2 Batch 136（`src/runtime/server/` 13/13 100% 闭合，累计 **1,362 文件**！）纪要
 - 闭合 `src/runtime/server/` 13/13（3,230L `RequestContext` + 1,448L `NodeHTTPResponse` + `ServerConfig`/`ServerWebSocket`/`StaticRoute`/`FileRoute` 等，清零 43 处 `raw_alloc` + 6 处 `zig_unmanaged`），Phase 2 突破 **601/683 = 88.0%**！
+## [2026-12-26] Phase 2 Batch 137（10 个 `src/runtime/node/` 修改文件 `M`，累计 **1,372 文件**！）纪要
+- 完成 `Stat`/`StatFS`（`StatsKind`）/`myers_diff`/`memory_pressure`/`BlockList`/`time_like`/`parse_args_utils`/`fs_events`/`node_cluster_binding` 10 项，整批 `0.826x`，10/10 全绿，累计 **1,372/1,372**（Phase 2 **611/683 = 89.5%**）！

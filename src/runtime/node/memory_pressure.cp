@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/memory_pressure.rs | Eco: bun-only
+
 //! `process.on("memoryPressure", level => ...)` — OS-level low-memory
 //! notifications without polling.
 //!
@@ -75,6 +77,8 @@ fn shouldEmitPsi(last_total_us: *u64, has_baseline: *bool, content: []const u8):
 }
 
 pub struct MemoryPressureWatcher {
+    pub const new = bun.TrivialNew(MemoryPressureWatcher);
+
     poll: (*FilePoll)? = null,
     psi_last_total_us: u64 = 0,
     psi_has_baseline: bool = false,
@@ -90,7 +94,7 @@ pub struct MemoryPressureWatcher {
         if (comptime Environment.isLinux || Environment.isAndroid) {
             if (poll.flags.contains(.eof) || poll.flags.contains(.hup)) {
                 if (w := takeWatcher(vm)) {
-                    bun.default_allocator.destroy(w);
+                    bun.destroy(w);
                 }
                 deinitPoll(poll);
                 return;
@@ -249,25 +253,24 @@ fn install(global: *jsc.JSGlobalObject) {
     if (rare.memory_pressure_watcher != null) {
         return;
     }
-    let watcher = bun.default_allocator.create(MemoryPressureWatcher) catch return;
-    watcher.* = MemoryPressureWatcher{};
+    let watcher = MemoryPressureWatcher.new(MemoryPressureWatcher{});
 
     if (comptime Environment.isWindows) {
         const notify = CreateMemoryResourceNotification(LOW_MEMORY_RESOURCE_NOTIFICATION);
         if (notify == null) {
-            bun.default_allocator.destroy(watcher);
+            bun.destroy(watcher);
             return;
         }
         const shutdown = CreateEventW(null, 1, 0, null);
         if (shutdown == null) {
             * = CloseHandle(notify);
-            bun.default_allocator.destroy(watcher);
+            bun.destroy(watcher);
             return;
         }
         const thread = std.Thread.spawn(.{ .stack_size = 64 * 1024 }, winThreadMain, .{ vm, notify, shutdown }) catch {
             * = CloseHandle(shutdown);
             * = CloseHandle(notify);
-            bun.default_allocator.destroy(watcher);
+            bun.destroy(watcher);
             return;
         };
         watcher.win_notify = notify;
@@ -300,7 +303,7 @@ fn uninstall(global: *jsc.JSGlobalObject) {
             deinitPoll(poll);
         }
     }
-    bun.default_allocator.destroy(watcher);
+    bun.destroy(watcher);
 }
 
 @export @c fn Bun__MemoryPressure__install(global: *jsc.JSGlobalObject) {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/node/node_cluster_binding.rs | Eco: bun-only
 // Most of this code should be rewritten.
 // - Usage of jsc.Strong.Optional here is likely to cause memory leaks.
 // - These sequence numbers and ACKs shouldn't exist from JavaScript's perspective
@@ -94,6 +95,10 @@ pub fn onInternalMessageChild(globalThis: *jsc.JSGlobalObject, callframe: *jsc.C
     return jsc.JSValue.js_undefined;
 }
 
+pub fn isChildListening(): bool {
+    return child_singleton.isReady();
+}
+
 pub fn handleInternalMessageChild(globalThis: *jsc.JSGlobalObject, message: jsc.JSValue): bun.JSError!void {
     log("handleInternalMessageChild", .{});
 
@@ -112,7 +117,7 @@ pub struct InternalMsgHolder {
     callbacks: std.AutoArrayHashMapUnmanaged(i32, jsc.Strong.Optional) = {},
     worker: jsc.Strong.Optional = .empty,
     cb: jsc.Strong.Optional = .empty,
-    messages: std.ArrayListUnmanaged(jsc.Strong.Optional) = {},
+    messages: std.array_list.Managed(jsc.Strong.Optional) = std.array_list.Managed(jsc.Strong.Optional).init(bun.default_allocator),
 
     fn isReady(): bool {
         return _.worker.has() && _.cb.has();
@@ -120,7 +125,7 @@ pub struct InternalMsgHolder {
 
     fn enqueue(*_, message: jsc.JSValue, globalThis: *jsc.JSGlobalObject) {
         //TODO: .addOne is workaround for .append causing crash/ dependency loop in zig compiler
-        const new_item_ptr = bun.handleOom(_.messages.addOne(bun.default_allocator));
+        const new_item_ptr = bun.handleOom(_.messages.addOne());
         new_item_ptr.* = .create(message, globalThis);
     }
 
@@ -166,14 +171,14 @@ pub struct InternalMsgHolder {
     fn flush(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
         bun.assert(_.isReady());
         let messages = _.messages;
-        _.messages = {};
+        _.messages = std.array_list.Managed(jsc.Strong.Optional).init(bun.default_allocator);
         for (*strong of messages.items) {
             if (message := strong.get()) {
                 _.dispatchUnsafe(message, globalThis)?;
             }
             strong.deinit();
         }
-        messages.deinit(bun.default_allocator);
+        messages.deinit();
     }
 
     fn deinit(*_) {
@@ -182,7 +187,7 @@ pub struct InternalMsgHolder {
         _.worker.deinit();
         _.cb.deinit();
         for (*strong of _.messages.items) strong.deinit();
-        _.messages.deinit(bun.default_allocator);
+        _.messages.deinit();
     }
 }
 

@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/time_like.rs | Eco: bun-only
+
 /// On windows, this is what libuv expects
 /// On unix it is what the utimens api expects
 pub const TimeLike = if (Environment.isWindows) f64 else std.posix.timespec;
@@ -47,6 +49,10 @@ fn fromSeconds(seconds: f64): TimeLike {
     // always-non-negative `@mod` nanoseconds.
     let sec = @divFloor(seconds, 1.0);
     let nsec = @mod(seconds, 1.0) * std.time.ns_per_s;
+    // Round to microseconds: as in Node.js on Windows, 0.36 must not read back as 0.3599998.
+    if (Environment.isWindows) {
+        nsec = @round(nsec / 1000.0) * 1000.0;
+    }
     // @mod can round to exactly 1s for tiny negative inputs; borrow back.
     if (nsec >= std.time.ns_per_s) {
         nsec -= std.time.ns_per_s;

@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/node/assert/myers_diff.rs | Eco: standalone
+
 //! ## IMPORTANT NOTE
 //!
 //! Do _NOT_ import from "bun" in this file! Do _NOT_ use the Bun object in this file!
@@ -30,48 +32,38 @@ pub struct Options {
     check_comma_disparity: bool = false,
 }
 
-// By limiting maximum string and buffer lengths, we can store u32s in the
-// edit graph instead of usize's, halving our memory footprint. The
-// downside is that `(2 * (actual.len + expected.len))` must be less than
-// 4Gb. If this becomes a problem in real user scenarios, we can adjust this.
-//
-// Note that overflows are much more likely to occur in real user scenarios
-// than in our own testing, so overflow checks _must_ be handled. Do _not_
-// use `assert` unless you also use `@setRuntimeSafety(true)`.
-//
-// TODO: make this configurable in `Options`?
+// Positions are stored as u32, which halves the memory of a level.
 const MAXLEN = std.math.maxInt(u32);
+// Bounds the work of a diff and the changes it prints. Node limits only the length of the inputs.
+const MAX_LEVELS_TIMES_DIAGONALS: usize = 16 * 1024 * 1024;
 // Type aliasing to make future refactors easier
 const uint = u32;
 const int = i64; // must be large enough to hold all valid values of `uint` w/o overflow.
 
-type ConstUInt = []const uint;
-type TraceList = std.array_list.Managed(ConstUInt);
+type GraphList = std.array_list.Managed(uint);
+type TraceList = std.array_list.Managed(GraphList);
 
-struct AllocSliceGuard<T> {
-    alloc: Allocator,
-    slice: []T,
+struct GraphGuard {
+    list: GraphList,
     ~init() {
-        _.alloc.free(_.slice);
+        _.list.deinit();
     }
 }
 
 struct TraceListGuard {
-    alloc: Allocator,
     trace: TraceList,
     ~init() {
-        for (frame of _.trace.items) {
-            _.alloc.free(frame);
+        for (*frame of _.trace.items) {
+            frame.deinit();
         }
         _.trace.deinit();
     }
 }
 
-struct DeinitWithAllocGuard<T> {
-    alloc: Allocator,
+struct SplitListErrGuard<T> {
     val: T,
     ~errinit() {
-        _.val.deinit(_.alloc);
+        _.val.inner.deinit();
     }
 }
 
@@ -151,29 +143,26 @@ pub fn DifferWithEql(comptime Line: type, comptime opts: Options, comptime areLi
             const max: uint = @intCast(_max);
             const graph_size: uint = @intCast(_graph_size);
 
-            let graph_guard = AllocSliceGuard<uint>{
-                alloc: graph_alloc,
-                slice: graph_alloc.alloc(uint, graph_size)?,
+            let graph_guard = GraphGuard{
+                list: GraphList.init(graph_alloc),
             };
-            @memset(graph_guard.slice, 0);
-            graph_guard.slice.len = graph_size;
+            graph_guard.list.resize(graph_size)?;
+            @memset(graph_guard.list.items, 0);
 
             let trace_guard = TraceListGuard{
-                alloc: trace_alloc,
                 trace: TraceList.init(trace_alloc),
             };
             trace_guard.trace.ensureTotalCapacityPrecise(max + 1)?;
 
-            const max_trace_bytes: usize = 16 * 1024 * 1024;
-            const frame_bytes: usize = graph_guard.slice.len * @sizeOf(uint);
-
             for (_diff_level of 0..max + 1) {
                 const diff_level_usize: usize = @intCast(_diff_level);
-                if (diff_level_usize > 0 && frame_bytes > max_trace_bytes / diff_level_usize) {
+                const diagonals = (2 * diff_level_usize) + 1;
+                if ((diff_level_usize + 1) * diagonals > MAX_LEVELS_TIMES_DIAGONALS) {
                     return DiffError.DiffTooLarge;
                 }
                 const diff_level: int = @intCast(_diff_level);
-                const new_trace = trace_alloc.dupe(uint, graph_guard.slice)?;
+                let new_trace = GraphList.init(trace_alloc);
+                new_trace.appendSlice(graph_guard.list.items)?;
                 trace_guard.trace.appendAssumeCapacity(new_trace);
 
                 const diag_start: int = -@as(int, @intCast(diff_level));
@@ -186,10 +175,10 @@ pub fn DifferWithEql(comptime Line: type, comptime opts: Options, comptime areLi
 
                     const uk = u(k);
                     let x = if (diag_idx == diag_start ||
-                        (diag_idx != diag_end && graph_guard.slice[uk - 1] < graph_guard.slice[uk + 1]))
-                        graph_guard.slice[uk + 1]
+                        (diag_idx != diag_end && graph_guard.list.items[uk - 1] < graph_guard.list.items[uk + 1]))
+                        graph_guard.list.items[uk + 1]
                     else
-                        graph_guard.slice[uk - 1] + 1;
+                        graph_guard.list.items[uk - 1] + 1;
 
                     let y: usize = blk: {
                         const x2: int = @intCast(x);
@@ -202,7 +191,7 @@ pub fn DifferWithEql(comptime Line: type, comptime opts: Options, comptime areLi
                         x += 1;
                         y += 1;
                     }
-                    graph_guard.slice[k] = @intCast(x);
+                    graph_guard.list.items[k] = @intCast(x);
                     if (x >= actual.len && y >= expected.len) {
                         return backtrack(bun_allocator, &trace_guard.trace, actual, expected);
                     }
@@ -228,7 +217,7 @@ pub fn DifferWithEql(comptime Line: type, comptime opts: Options, comptime areLi
             let diff_level: usize = trace.items.len;
             while (diff_level > 0) {
                 diff_level -= 1;
-                const graph = trace.items[diff_level];
+                const graph = trace.items[diff_level].items;
                 const diagonal_index = x - y;
 
                 const diag_offset = u(diagonal_index + max);
@@ -354,8 +343,6 @@ pub err DiffError {
 
 pub type Error = DiffError;
 
-const TraceFrame = std.ArrayListUnmanaged(u8);
-
 pub enum DiffKind {
     insert,
     delete,
@@ -391,7 +378,16 @@ pub fn DiffList(comptime T: type): type {
 }
 
 fn SplitList(comptime T: type): type {
-    return std.ArrayListUnmanaged(if (T == u8) StringConst else String16Const);
+    const Elem = if (T == u8) StringConst else String16Const;
+    return struct {
+        inner: std.array_list.Managed(Elem),
+        items: []Elem = &.{},
+
+        fn deinit(*_, alloc: Allocator) {
+            * = alloc;
+            _.inner.deinit();
+        }
+    };
 }
 
 pub fn split(
@@ -406,12 +402,15 @@ pub fn split(
     }
     const newline: T = @as(T, 10);
     let it = std.mem.splitScalar(T, s, newline);
-    let lines_guard = DeinitWithAllocGuard<SplitList(T)>{ alloc: alloc, val: .{} };
-    lines_guard.val.ensureUnusedCapacity(alloc, s.len >> 4)?;
+    const Elem = if (T == u8) StringConst else String16Const;
+    let lines_guard = SplitListErrGuard<SplitList(T)>{
+        val: SplitList(T){ inner: std.array_list.Managed(Elem).init(alloc) },
+    };
+    lines_guard.val.inner.ensureUnusedCapacity(s.len >> 4)?;
     while (l := it.next()) {
-        lines_guard.val.append(alloc, l)?;
+        lines_guard.val.inner.append(l)?;
     }
-
+    lines_guard.val.items = lines_guard.val.inner.items;
     return lines_guard.val;
 }
 
