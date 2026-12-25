@@ -2845,3 +2845,5 @@
 - **DNS Batch 213 (`src/dns/` 16/16 全面闭环)**: 完成 `servers`/`message`/`lib`/`client`/`lookup`/`transport` 1:1 纯安全 CP 迁移（6/6 严格在 `[1.025x, 1.191x]`），完整覆盖 A/AAAA 并行查询、rcode failover、UDP/TCP 帧收发、拥塞流控、双代 `RecentIds` 与指数退避抖动；16 个核心模块总计 RS 4,232L -> CP 4,868L（1.150x），全部 `standalone`。
 
 - **DNS Batch 214 (`src/dns/` 门面与测试 26/30)**: 完成 `src/dns/lib.cp`（含 `AddrInfoList` `~init()` 确定性 `freeaddrinfo`）及 9 个客户端测试模块 1:1 纯安全 CP 迁移，全部测试对齐 `wire.cp` 编码与 `src/dns/client/*.cp` 公开 API。
+
+- **DNS Batch 215 (`src/dns/` 全目录 30/30 100% 闭环)**: 完成 `machine`/`lookup`/`servers`/`transport` 最后 4 个中大型测试模块（含 `servers` 54 测试与 `transport` 93 测试）1:1 纯安全 CP 迁移；全量审计确认 `src/dns/**/*.rs` **30 / 30（100.0%）** 完整迁移（10,589L RS -> 12,051L CP，1.138x），其中 29 个为可直接回馈 CP 标准生态的 `standalone` 模块。

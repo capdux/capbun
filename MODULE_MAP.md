@@ -3645,3 +3645,7 @@
 | `src/dns/client/tests/client/cache.cp` | `src/dns/client/tests/client/cache.rs` | 新增 | `standalone` | 206 | 230 | 1.117x |
 | `src/dns/client/tests/client/records.cp` | `src/dns/client/tests/client/records.rs` | 新增 | `standalone` | 386 | 462 | 1.197x |
 | `src/dns/client/tests/client/config.cp` | `src/dns/client/tests/client/config.rs` | 新增 | `standalone` | 447 | 470 | 1.051x |
+| `src/dns/client/tests/client/machine.cp` | `src/dns/client/tests/client/machine.rs` | 新增 | `standalone` | 607 | 723 | 1.191x |
+| `src/dns/client/tests/client/lookup.cp` | `src/dns/client/tests/client/lookup.rs` | 新增 | `standalone` | 641 | 738 | 1.151x |
+| `src/dns/client/tests/client/servers.cp` | `src/dns/client/tests/client/servers.rs` | 新增 | `standalone` | 1062 | 1232 | 1.160x |
+| `src/dns/client/tests/client/transport.cp` | `src/dns/client/tests/client/transport.rs` | 新增 | `standalone` | 1668 | 1910 | 1.145x |

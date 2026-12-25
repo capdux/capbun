@@ -3733,3 +3733,5 @@
 - **DNS Batch 213** (`src/dns/` 解冻第 2 批收官 6 文件，16/16 = 100%，累计 2,125 PASS): 新增 `dns/client/{servers,message,lib,client,lookup,transport}` 的 `.cp`/`.zig`（RS 2,651L -> CP 3,085L，1.164x，全部 `standalone`，6/6 0 违例 + `ast-check` PASS）。
 
 - **DNS Batch 214** (`src/dns/` 门面与测试第 1 批 10 文件，累计 2,135 PASS): 新增/同步 `dns/lib`（`decouple`）与 `dns/client/tests/client/{main,reverse,wire,hosts,sort,names,cache,records,config}`（`standalone`）的 `.cp`/`.zig`（RS 2,379L -> CP 2,580L，1.084x，10/10 0 违例 + `ast-check` PASS）。
+
+- **DNS Batch 215 (FULL CLOSURE — `src/dns/` 30/30 = 100%，累计 2,139 PASS)**: 新增最后 4 个 DNS 客户端测试模块 `dns/client/tests/client/{machine,lookup,servers,transport}` 的 `.cp`/`.zig`（RS 3,978L -> CP 4,603L，1.157x，全部 `standalone`，4/4 0 违例 + `ast-check` PASS）。
