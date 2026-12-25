@@ -1628,3 +1628,13 @@
 | `src/jsc/CryptoKey.cp` | `src/jsc/CryptoKey.rs` | 1.5.0-B31 | 新增 | 1.363x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/Event.cp` | `src/jsc/webcore/Event.rs` | 1.5.0-B31 | 新增 | 1.159x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/lazy_transpiler.cp` | `src/jsc/lazy_transpiler.rs` | 1.5.0-B31 | 新增 | 1.496x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/envelope.cp` | `src/jsc/webcore/envelope.rs` | 1.5.0-B32 | 新增 | 2.447x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/MessageEvent.cp` | `src/jsc/webcore/MessageEvent.rs` | 1.5.0-B32 | 新增 | 2.241x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/value.cp` | `src/jsc/webcore/structured_clone/value.rs` | 1.5.0-B32 | 新增 | 2.070x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/crypto_key.cp` | `src/jsc/webcore/structured_clone/crypto_key.rs` | 1.5.0-B32 | 新增 | 2.393x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/bindgen/native.cp` | `src/jsc/bindgen/native.rs` | 1.5.0-B32 | 新增 | 2.443x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/bindgen/reg_exp.cp` | `src/jsc/bindgen/reg_exp.rs` | 1.5.0-B32 | 新增 | 1.741x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/names.cp` | `src/jsc/webcore/structured_clone/names.rs` | 1.5.0-B32 | 新增 | 2.249x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/message_pipe.cp` | `src/jsc/webcore/message_pipe.rs` | 1.5.0-B32 | 新增 | 2.033x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/PerformanceObserver.cp` | `src/jsc/webcore/PerformanceObserver.rs` | 1.5.0-B32 | 新增 | 1.719x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/PerformanceEntry.cp` | `src/jsc/webcore/PerformanceEntry.rs` | 1.5.0-B32 | 新增 | 1.955x | bun-only (紧耦合JSC/VM) |

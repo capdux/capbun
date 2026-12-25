@@ -2474,6 +2474,8 @@
 - 完成 `MessageChannel`/`CustomEvent`/`CloseEvent`/`ErrorEvent`、`AbortController`（`WeakDomContext`/`AbortSignalGuard` `~init()`）、`HTTPHeaderName`（94 标准头 + 256 槽完美哈希 + 8B SWAR）、`active_object`（`ActiveObjects`/`OwnerContext` 幂等 `leave()`）、`DOMException`（25 legacy 码 + 32 描述表）、`inspect`（`WTFString.~init()`）与 `GlobalScope`（4 组 Guard RAII）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 31（10 文件，`src/jsc/` + `webcore/` 10 核心模块，累计 310 文件）纪要
 - 完成 `ordered`（泛型 `Ordered(T, INLINE)` 内联+堆溢出）、`worker_options`（8 层嵌套 RAII `~init()`）、`transfer_list`/`worker_threads`（17 项导出 + `OwnedEnvelope.~init()`）、`webidl`（`WebIdlVec` + `Room` + `groupByName`）、`SpawnSyncEventLoop`、`CryptoKey`（14 项 FFI + `KeyParts.~init()` 密钥擦除）、`Event`、`lazy_transpiler`（延迟物化 + `OwnedLoaders.~init()`）与 `declared_results_testing`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 32（10 文件，`src/jsc/bindgen` + `webcore` 10 核心模块，累计 320 文件）纪要
+- 完成 `bindgen/{native,reg_exp}`（`NativeRc`/`NativeWeak` 控制块 + 8-inline `Captures`）、`webcore/{envelope,MessageEvent,message_pipe}`（`Mutex`+原子 `SharedSides` + 迭代式深层关闭 + `TransferredPort.~init()`）、`structured_clone/{value,crypto_key,names}`（16B 内联小端打包 + `MAX_COPIED=128` 字符池）与 `Performance{Observer,Entry}`。
 
 
 
