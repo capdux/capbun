@@ -1488,3 +1488,13 @@
 | `src/sql/postgres/handshake.cp` | `src/sql/postgres/handshake.rs` | 1.5.0-B17 | 新增 | 1.105x | decouple (去Bun桥接后可进生态) |
 | `src/sql/postgres/pipeline.cp` | `src/sql/postgres/pipeline.rs` | 1.5.0-B17 | 新增 | 1.064x | decouple (去Bun桥接后可进生态) |
 | `src/resolver/esm_failure.cp` | `src/resolver/esm_failure.rs` | 1.5.0-B17 | 新增 | 1.548x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/scan/scan_unused_parts.cp` | `src/js_parser/scan/scan_unused_parts.rs` | 1.5.0-B18 | 新增 | 1.397x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/trivia.cp` | `src/js_parser/trivia.rs` | 1.5.0-B18 | 新增 | 1.264x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/parse/reassignments.cp` | `src/js_parser/parse/reassignments.rs` | 1.5.0-B18 | 新增 | 1.214x | decouple (去Bun桥接后可进生态) |
+| `src/js_parser/commonjs_variables.cp` | `src/js_parser/commonjs_variables.rs` | 1.5.0-B18 | 新增 | 1.100x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/browser_map.cp` | `src/resolver/browser_map.rs` | 1.5.0-B18 | 新增 | 1.168x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/import_meta_glob.cp` | `src/resolver/import_meta_glob.rs` | 1.5.0-B18 | 新增 | 1.120x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/package_names.cp` | `src/resolver/package_names.rs` | 1.5.0-B18 | 新增 | 1.197x | decouple (去Bun桥接后可进生态) |
+| `src/standalone_graph/program_file.cp` | `src/standalone_graph/program_file.rs` | 1.5.0-B18 | 新增 | 1.143x | decouple (去Bun桥接后可进生态) |
+| `src/standalone_graph/executable_request.cp` | `src/standalone_graph/executable_request.rs` | 1.5.0-B18 | 新增 | 1.156x | decouple (去Bun桥接后可进生态) |
+| `src/standalone_graph/executable_file.cp` | `src/standalone_graph/executable_file.rs` | 1.5.0-B18 | 新增 | 1.114x | decouple (去Bun桥接后可进生态) |

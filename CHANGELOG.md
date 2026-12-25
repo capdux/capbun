@@ -3181,6 +3181,11 @@
 - 新增 `src/sql/mysql/{protocol/PacketWriter,Session}.{cp,zig}` 与 `src/sql/postgres/{frontend,handshake,pipeline}.{cp,zig}`（5 文件，RS 2,001 → CP 2,275, 1.137x，闭合 `src/sql/` 全部新增）。
 - 新增 `src/resolver/esm_failure.{cp,zig}`（RS 84 → CP 130, 1.548x，含 45L RAII `OwnedNote`）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 18（10 文件，1.168x，`--strict-raii` 全绿，累计 180 文件）
+- 新增 `src/js_parser/{scan/scan_unused_parts,trivia,parse/reassignments,commonjs_variables}.{cp,zig}`（4 文件，RS 589 → CP 712, 1.209x）。
+- 新增 `src/resolver/{browser_map,import_meta_glob,package_names}.{cp,zig}`（3 文件，RS 1,233 → CP 1,463, 1.187x）。
+- 新增 `src/standalone_graph/{program_file,executable_request,executable_file}.{cp,zig}`（3 文件，RS 1,166 → CP 1,314, 1.127x）。
+- 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

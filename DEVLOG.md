@@ -2435,6 +2435,10 @@
 - **`src/js_printer/`（4/4 新增闭合）**：完成 `line_limit`、`print_jsx`（零分配分段属性名校验）、`late_fold`（`OwnedBuf<T>` + `FoldStore` RAII 常量折叠）与 `keep_names`（tagged union `NameTarget` 替代 `&dyn Fn`）。
 - **`src/sql/`（5/5 新增闭合）**：完成 MySQL `PacketWriter`（>=16MB 多包分片）+ `Session`（明文注入防护/auth-switch 上限/全链路 `~init()`）及 Postgres `frontend`（wire 编码）+ `handshake`（`std.crypto.secureZero` 清零凭据 + SCRAM-SHA-256-PLUS）+ `pipeline`（侵入式 `StmtPtr` + 环形队列 `EntryDeque`）。
 - **`src/resolver/esm_failure.cp`**：完成 ESM `"exports"`/`"imports"` 解析失败诊断说明与 `OwnedNote` RAII 封装。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 18（10 文件，`js_parser`/`resolver`/`standalone_graph`，累计 180 文件）纪要
+- **`src/js_parser/`（4 新增）**：完成单文件 tree-shaking（`scan_unused_parts`）、`TriviaBuilder`（复用 `ast/trivia.cp`）、解析期重赋值追踪（`reassignments`）与 CommonJS `exports`/`module` 语义分析（`commonjs_variables`）。
+- **`src/resolver/`（3 新增）**：完成 `browser_map`（共享 `OwnedPathBuf` RAII）、`import_meta_glob` 别名/tsconfig/imports 展开与 `package_names`（7 个 RAII 容器 + `MainFieldGuard` 守卫）。
+- **`src/standalone_graph/`（3 新增）**：复用 `exe_format/*.cp` 与 `trim/mod.cp`，完成 `@assertLayout(Trailer, 128)` `program_file`、`executable_request` 与 `executable_file`（`ReadOnce`/`TemplateBytes` 全链路 `move` 转移与 `pwriteAllFd` 回退）。
 
 
 
