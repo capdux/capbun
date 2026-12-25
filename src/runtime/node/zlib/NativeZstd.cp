@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/node/zlib/NativeZstd.rs | Eco: bun-only
 import validators from "../util/validators.zig";
 
 import node_zlib_binding from "../node_zlib_binding.zig";
@@ -83,52 +83,34 @@ pub struct Context {
         _.state = null;
     }
 
-    pub fn setBuffers(*_, in_buf: ([]const u8)?, out_buf: ([]u8)?) {
+    fn setBuffers(*_, in_buf: ([]const u8)?, out_buf: ([]u8)?) {
         let in_ptr: (*const void)? = null;
         let in_len: usize = 0;
-        if (p := in_buf) {
-            unsafe {
-                in_ptr = @ptrCast(p.ptr);
-            }
-            in_len = p.len;
-        }
+        if (p := in_buf) { unsafe { in_ptr = @ptrCast(p.ptr); } in_len = p.len; }
         let out_ptr: (*void)? = null;
         let out_len: usize = 0;
-        if (p := out_buf) {
-            unsafe {
-                out_ptr = @ptrCast(p.ptr);
-            }
-            out_len = p.len;
-        }
-        _.input.src = in_ptr;
-        _.input.size = in_len;
-        _.input.pos = 0;
-        _.output.dst = out_ptr;
-        _.output.size = out_len;
-        _.output.pos = 0;
+        if (p := out_buf) { unsafe { out_ptr = @ptrCast(p.ptr); } out_len = p.len; }
+        _.input = { src: in_ptr, size: in_len, pos: 0 };
+        _.output = { dst: out_ptr, size: out_len, pos: 0 };
     }
 
-    pub fn setFlush(*_, flush: c_int) {
-        _.flush = flush;
-    }
+    fn setFlush(*_, flush: c_int) { _.flush = flush; }
+    fn isEncoder(): bool { return _.mode == .ZSTD_COMPRESS; }
+    static fn flushValueIsValid(flush: u32): bool { return flush <= 2; }
 
     static fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize): bool {
         if (pos + 4 > size) return false;
         unsafe {
             const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
-            return magic == 0xFD2FB528 or (magic >= 0x184D2A50 and magic <= 0x184D2A5F);
+            return magic == 0xFD2FB528 || (magic >= 0x184D2A50 && magic <= 0x184D2A5F);
         }
     }
 
-    pub fn doWork(*_) {
-        if (_.state == null) {
-            return;
-        }
+    fn doWork(*_) {
+        if (_.state == null) return;
         unsafe {
             switch (_.mode) {
-                .ZSTD_COMPRESS => {
-                    _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush));
-                },
+                .ZSTD_COMPRESS => _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush)),
                 .ZSTD_DECOMPRESS => {
                     while (true) {
                         _.remaining = c.ZSTD_decompressStream(@ptrCast(_.state), &_.output, &_.input);
@@ -142,7 +124,7 @@ pub struct Context {
         }
     }
 
-    pub fn updateWriteResult(*_, avail_in: *u32, avail_out: *u32) {
+    fn updateWriteResult(*_, avail_in: *u32, avail_out: *u32) {
         avail_in.* = @intCast(_.input.size - _.input.pos);
         avail_out.* = @intCast(_.output.size - _.output.pos);
     }
@@ -193,11 +175,8 @@ pub struct Context {
         }
     }
 
-    pub fn close(*_) {
-        if (_.state == null) {
-            _.mode = .NONE;
-            return;
-        }
+    fn close(*_) {
+        if (_.state == null) { _.mode = .NONE; return; }
         unsafe {
             * = switch (_.mode) {
                 .ZSTD_COMPRESS => c.ZSTD_CCtx_reset(@ptrCast(_.state), c.ZSTD_reset_session_and_parameters),
@@ -340,15 +319,10 @@ pub struct Context {
 
     fn deinit(*_) {
         if (*t := _.ticket) { t.deinit(); _.ticket = null; }
-        if (wasm_buf := _.wasm_in_buf) {
-            bun.default_allocator.free(wasm_buf);
-            _.wasm_in_buf = null;
-        }
+        if (wasm_buf := _.wasm_in_buf) { bun.freeSensitive(bun.default_allocator, wasm_buf); _.wasm_in_buf = null; }
+        _.this_value.deinit();
         _.poll_ref.deinit();
-        switch (_.stream.mode) {
-            .ZSTD_COMPRESS, .ZSTD_DECOMPRESS => _.stream.close(),
-            else => {},
-        }
+        switch (_.stream.mode) { .ZSTD_COMPRESS, .ZSTD_DECOMPRESS => _.stream.close(), else => {} }
         bun.destroy(_);
     }
 }

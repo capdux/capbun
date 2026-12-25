@@ -1,8 +1,22 @@
+// Source: bun-v1.5.0 src/runtime/node/quic/stream.rs | Eco: bun-only
 import bun from "bun";
 import * as ffi from "./ffi.cp";
 import * as session from "./session.cp";
 import * as endpoint from "./endpoint.cp";
 import * as quic from "./quic.cp";
+
+const ByteList = std.array_list.Managed(u8);
+const ChunkList = std.array_list.Managed([]u8);
+const HeaderList = std.array_list.Managed(PendingHeader);
+
+fn dupeBytes(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+const INBOUND_HOLD_BYTES: usize = 256 * 1024;
+pub enum InboundState { open, ended, errored }
 
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
@@ -80,24 +94,24 @@ pub struct StreamInner {
     session_js: jsc.Strong.Optional = .empty,
     this_value: jsc.JSRef = .empty(),
     wakeup: jsc.Strong.Optional = .empty,
-    outbound_data: std.ArrayListUnmanaged(u8) = .{},
+    outbound_data: ByteList = ByteList.init(bun.default_allocator),
     outbound_fin_pending: bool = false,
     outbound_trailers_pending: bool = false,
     outbound_started: bool = false,
-    inbound_chunks: std.ArrayListUnmanaged([]u8) = .{},
+    inbound_chunks: ChunkList = ChunkList.init(bun.default_allocator),
     inbound_ended: bool = false,
     inbound_errored: bool = false,
-    pending_headers: std.ArrayListUnmanaged(PendingHeader) = .{},
+    pending_headers: HeaderList = HeaderList.init(bun.default_allocator),
 
     ~init() {
         const alloc = bun.default_allocator;
         _.session_js.deinit();
         _.wakeup.deinit();
-        _.outbound_data.deinit(alloc);
-        for (c of _.inbound_chunks.items) alloc.free(c);
-        _.inbound_chunks.deinit(alloc);
-        for (h of _.pending_headers.items) alloc.free(h.bytes);
-        _.pending_headers.deinit(alloc);
+        _.outbound_data.deinit();
+        for (c of _.inbound_chunks.items) bun.freeSensitive(alloc, c);
+        _.inbound_chunks.deinit();
+        for (h of _.pending_headers.items) bun.freeSensitive(alloc, h.bytes);
+        _.pending_headers.deinit();
     }
 }
 
@@ -240,7 +254,7 @@ pub @c struct QuicStream {
             }
         }
         for (h of _.inner.pending_headers.items) {
-            bun.default_allocator.free(h.bytes);
+            bun.freeSensitive(bun.default_allocator, h.bytes);
         }
         _.inner.pending_headers.clearRetainingCapacity();
 
@@ -347,8 +361,8 @@ pub @c struct QuicStream {
     pub fn pushInbound(*_, data: []const u8, fin: bool) {
         if (_.destroyed) return;
         if (data.len > 0) {
-            const copy = bun.default_allocator.dupe(u8, data) catch bun.outOfMemory();
-            _.inner.inbound_chunks.append(bun.default_allocator, copy) catch bun.outOfMemory();
+            const copy = dupeBytes(data);
+            _.inner.inbound_chunks.append(copy) catch bun.outOfMemory();
             _.addStat(IDX_STATS_BYTES_RECEIVED, data.len);
             _.writeStat(IDX_STATS_RECEIVED_AT, quic.nowNs());
             const acc = _.readStat(IDX_STATS_BYTES_ACCUMULATED) + data.len;
@@ -388,7 +402,7 @@ pub @c struct QuicStream {
 
     pub fn markReset(*_, code: u64) {
         if (_.destroyed) return;
-        for (c of _.inner.inbound_chunks.items) bun.default_allocator.free(c);
+        for (c of _.inner.inbound_chunks.items) bun.freeSensitive(bun.default_allocator, c);
         _.inner.inbound_chunks.clearRetainingCapacity();
         _.inner.inbound_errored = true;
         _.inner.inbound_ended = true;
@@ -526,7 +540,7 @@ pub @c struct QuicStream {
             sp.removeStream(_.key);
         }
         _.inner.outbound_data.clearRetainingCapacity();
-        for (c of _.inner.inbound_chunks.items) bun.default_allocator.free(c);
+        for (c of _.inner.inbound_chunks.items) bun.freeSensitive(bun.default_allocator, c);
         _.inner.inbound_chunks.clearRetainingCapacity();
         _.inner.inbound_ended = true;
         if (st := _.state) st.read_ended = 1;
@@ -575,7 +589,7 @@ pub @c struct QuicStream {
         } else if (_.inner.inbound_chunks.items.len > 0) {
             status = PULL_STATUS_DATA;
             const chunk = _.inner.inbound_chunks.orderedRemove(0);
-            defer bun.default_allocator.free(chunk);
+            defer bun.freeSensitive(bun.default_allocator, chunk);
             const acc = _.readStat(IDX_STATS_BYTES_ACCUMULATED) -| chunk.len;
             _.writeStat(IDX_STATS_BYTES_ACCUMULATED, acc);
             buffer_js = jsc.ArrayBuffer.createBuffer(global, chunk)?;
@@ -599,7 +613,7 @@ pub @c struct QuicStream {
         const source = frame.argument(0);
         if (!source.isEmptyOrUndefinedOrNull()) {
             if (ab := source.asArrayBuffer(global)) {
-                _.inner.outbound_data.appendSlice(bun.default_allocator, ab.byteSlice()) catch bun.outOfMemory();
+                _.inner.outbound_data.appendSlice(ab.byteSlice()) catch bun.outOfMemory();
             } else {
                 return global.throw("Unsupported QUIC stream body source (Blob and FileHandle sources are not implemented yet)", .{});
             }
@@ -635,7 +649,7 @@ pub @c struct QuicStream {
                 if (ab := chunk.asArrayBuffer(global)) {
                     const bytes = ab.byteSlice();
                     queued += bytes.len;
-                    _.inner.outbound_data.appendSlice(bun.default_allocator, bytes) catch bun.outOfMemory();
+                    _.inner.outbound_data.appendSlice(bytes) catch bun.outOfMemory();
                 }
             }
         } else if (ab := batch.asArrayBuffer(global)) {
@@ -835,7 +849,7 @@ pub @c struct QuicStream {
         const eos = is_trailing || ((flags.coerceToInt32(global)? & @as(i32, QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) != 0);
 
         if (_.raw == null) {
-            _.inner.pending_headers.append(bun.default_allocator, PendingHeader{
+            _.inner.pending_headers.append(PendingHeader{
                 .bytes = bytes,
                 .count = header_count,
                 .eos = eos,
@@ -845,7 +859,7 @@ pub @c struct QuicStream {
         }
         const r = _.raw.?;
 
-        defer bun.default_allocator.free(bytes);
+        defer bun.freeSensitive(bun.default_allocator, bytes);
         const rv = ffi.us_nq_stream_send_headers(r, bytes.ptr, bytes.len, header_count, if (eos) 1 else 0);
         if (rv == 0) {
             _.wrote_to_lsquic = true;
@@ -935,7 +949,7 @@ fn claimHeaderSets(qs: *QuicStream, s: *ffi.lsquic_stream): bool {
             QUIC_STREAM_HEADERS_KIND_TRAILING;
 
         if (sp := qs.sessionRef()) {
-            const copy = bun.default_allocator.dupe(u8, raw_bytes) catch bun.outOfMemory();
+            const copy = dupeBytes(raw_bytes);
             sp.pushStreamHeaders(qs.key, copy, kind);
         }
     }

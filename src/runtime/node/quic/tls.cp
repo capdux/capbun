@@ -1,7 +1,100 @@
+// Source: bun-v1.5.0 src/runtime/node/quic/tls.rs | Eco: bun-only
 import bun from "bun";
 import * as ffi from "./ffi.cp";
 import * as endpoint from "./endpoint.cp";
 import * as session from "./session.cp";
+
+const ByteList = std.array_list.Managed(u8);
+const SliceList = std.array_list.Managed([]u8);
+
+fn dupeBytes(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+    list.appendSliceAssumeCapacity(bytes);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+fn dupeBytesZ(bytes: []const u8): []u8 {
+    let list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len + 1));
+    list.appendSliceAssumeCapacity(bytes);
+    list.appendAssumeCapacity(0);
+    return bun.handleOom(list.toOwnedSlice());
+}
+
+const TICKET_FORMAT_VERSION: u32 = 1;
+const TRANSPORT_PARAM_ID_INITIAL_MAX_STREAMS_UNI: u64 = 0x09;
+const MIN_HTTP3_UNIDIRECTIONAL_STREAMS: u64 = 3;
+
+pub enum EarlyData { not_used, accepted, rejected }
+
+struct SliceCursor {
+    data: []const u8,
+
+    fn takeU32BE(*_): u32? {
+        if (_.data.len < 4) return null;
+        const v = std.mem.readInt(u32, _.data[0..4], .big);
+        _.data = _.data[4..];
+        return v;
+    }
+
+    fn takeLengthPrefixed(*_): ([]const u8)? {
+        const len: usize = _.takeU32BE() ?? return null;
+        if (_.data.len < len) return null;
+        const out = _.data[0..len];
+        _.data = _.data[len..];
+        return out;
+    }
+
+    fn takeVarint(*_): u64? {
+        if (_.data.len == 0) return null;
+        const first = _.data[0];
+        const len_code = first >> 6;
+        const n: usize = @as(usize, 1) << @intCast(len_code);
+        if (_.data.len < n) return null;
+        let v: u64 = @as(u64, first & 0x3f);
+        let i: usize = 1;
+        while (i < n) : (i += 1) {
+            v = (v << 8) | @as(u64, _.data[i]);
+        }
+        _.data = _.data[n..];
+        return v;
+    }
+}
+
+pub struct SessionTicket {
+    raw_session: []const u8,
+    transport_params: []const u8,
+
+    pub static fn parse(blob: []const u8): SessionTicket? {
+        let cur = SliceCursor{ data: blob };
+        const ver = cur.takeU32BE() ?? return null;
+        if (ver != TICKET_FORMAT_VERSION) return null;
+        const raw_session = cur.takeLengthPrefixed() ?? return null;
+        const transport_params = cur.takeLengthPrefixed() ?? return null;
+        if (cur.data.len != 0) return null;
+        return SessionTicket{ raw_session: raw_session, transport_params: transport_params };
+    }
+
+    pub fn hasEnoughStreamsForHttp3(): bool {
+        if (v := _.initialMaxStreamsUni()) return v >= MIN_HTTP3_UNIDIRECTIONAL_STREAMS;
+        return false;
+    }
+
+    fn initialMaxStreamsUni(): u64? {
+        let cur = SliceCursor{ data: _.transport_params };
+        while (cur.data.len > 0) {
+            const id = cur.takeVarint() ?? return null;
+            const len = cur.takeVarint() ?? return null;
+            const len_usize: usize = std.math.cast(usize, len) ?? return null;
+            if (cur.data.len < len_usize) return null;
+            let val = SliceCursor{ data: cur.data[0..len_usize] };
+            cur.data = cur.data[len_usize..];
+            if (id == TRANSPORT_PARAM_ID_INITIAL_MAX_STREAMS_UNI) {
+                return val.takeVarint();
+            }
+        }
+        return null;
+    }
+}
 
 const jsc = bun.jsc;
 const ssl = bun.BoringSSL.c;
@@ -44,12 +137,12 @@ const SSL_GROUP_X448: u16 = 30;
 
 pub struct TlsConfig {
     is_server: bool = false,
-    alpn: std.ArrayListUnmanaged(u8) = .{},
+    alpn: ByteList = ByteList.init(bun.default_allocator),
     servername: ([]u8)? = null,
-    certs_pem: std.ArrayListUnmanaged([]u8) = .{},
-    keys_pem: std.ArrayListUnmanaged([]u8) = .{},
-    ca_pem: std.ArrayListUnmanaged([]u8) = .{},
-    crl_pem: std.ArrayListUnmanaged([]u8) = .{},
+    certs_pem: SliceList = SliceList.init(bun.default_allocator),
+    keys_pem: SliceList = SliceList.init(bun.default_allocator),
+    ca_pem: SliceList = SliceList.init(bun.default_allocator),
+    crl_pem: SliceList = SliceList.init(bun.default_allocator),
     verify_peer_strict: bool = false,
     verify_hostname: bool = false,
     verify_client: bool = false,
@@ -60,18 +153,18 @@ pub struct TlsConfig {
 
     ~init() {
         const alloc = bun.default_allocator;
-        _.alpn.deinit(alloc);
-        if (s := _.servername) alloc.free(s);
-        for (p of _.certs_pem.items) alloc.free(p);
-        _.certs_pem.deinit(alloc);
-        for (p of _.keys_pem.items) alloc.free(p);
-        _.keys_pem.deinit(alloc);
-        for (p of _.ca_pem.items) alloc.free(p);
-        _.ca_pem.deinit(alloc);
-        for (p of _.crl_pem.items) alloc.free(p);
-        _.crl_pem.deinit(alloc);
-        if (c := _.ciphers) alloc.free(c);
-        if (g := _.groups) alloc.free(g);
+        _.alpn.deinit();
+        if (s := _.servername) bun.freeSensitive(alloc, s);
+        for (p of _.certs_pem.items) bun.freeSensitive(alloc, p);
+        _.certs_pem.deinit();
+        for (p of _.keys_pem.items) bun.freeSensitive(alloc, p);
+        _.keys_pem.deinit();
+        for (p of _.ca_pem.items) bun.freeSensitive(alloc, p);
+        _.ca_pem.deinit();
+        for (p of _.crl_pem.items) bun.freeSensitive(alloc, p);
+        _.crl_pem.deinit();
+        if (c := _.ciphers) bun.freeSensitive(alloc, c);
+        if (g := _.groups) bun.freeSensitive(alloc, g);
     }
 
     pub static fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool): bun.JSError!TlsConfig {
@@ -81,8 +174,8 @@ pub struct TlsConfig {
 
         if (v := tls_val.get(global, "alpn")?) {
             if (bytes := valueToBytes(global, v)?) {
-                config.alpn.appendSlice(alloc, bytes) catch bun.outOfMemory();
-                alloc.free(bytes);
+                config.alpn.appendSlice(bytes) catch bun.outOfMemory();
+                bun.freeSensitive(alloc, bytes);
             }
         }
         if (v := tls_val.get(global, "servername")?) {
@@ -94,10 +187,7 @@ pub struct TlsConfig {
                 if (std.mem.indexOfScalar(u8, utf8.slice(), 0) != null) {
                     return global.throwInvalidArguments("servername must not contain null bytes", .{});
                 }
-                let buf = alloc.alloc(u8, utf8.slice().len + 1) catch bun.outOfMemory();
-                @memcpy(buf[0..utf8.slice().len], utf8.slice());
-                buf[utf8.slice().len] = 0;
-                config.servername = buf;
+                config.servername = dupeBytesZ(utf8.slice());
             }
         }
         if (v := tls_val.get(global, "certs")?) {
@@ -135,7 +225,7 @@ pub struct TlsConfig {
                 defer s.deref();
                 const utf8 = s.toUTF8(alloc);
                 defer utf8.deinit();
-                config.ciphers = alloc.dupe(u8, utf8.slice()) catch bun.outOfMemory();
+                config.ciphers = dupeBytes(utf8.slice());
             }
         }
         if (v := tls_val.get(global, "groups")?) {
@@ -147,14 +237,11 @@ pub struct TlsConfig {
                 if (std.mem.indexOfScalar(u8, utf8.slice(), 0) != null) {
                     return global.throwInvalidArguments("servername must not contain null bytes", .{});
                 }
-                let buf = alloc.alloc(u8, utf8.slice().len + 1) catch bun.outOfMemory();
-                @memcpy(buf[0..utf8.slice().len], utf8.slice());
-                buf[utf8.slice().len] = 0;
-                config.groups = buf;
+                config.groups = dupeBytesZ(utf8.slice());
             }
         }
         if (config.servername == null) {
-            config.servername = alloc.dupe(u8, "localhost\x00") catch bun.outOfMemory();
+            config.servername = dupeBytes("localhost\x00");
         }
         return config;
     }
@@ -168,27 +255,26 @@ fn valueToBytes(global: *JSGlobalObject, value: JSValue): bun.JSError!([]u8)? {
         defer s.deref();
         const utf8 = s.toUTF8(alloc);
         defer utf8.deinit();
-        return alloc.dupe(u8, utf8.slice()) catch bun.outOfMemory();
+        return dupeBytes(utf8.slice());
     }
     if (buf := value.asArrayBuffer(global)) {
-        return alloc.dupe(u8, buf.byteSlice()) catch bun.outOfMemory();
+        return dupeBytes(buf.byteSlice());
     }
     return null;
 }
 
-fn collectPem(global: *JSGlobalObject, value: JSValue, out: *std.ArrayListUnmanaged([]u8))! {
-    const alloc = bun.default_allocator;
+fn collectPem(global: *JSGlobalObject, value: JSValue, out: *SliceList)! {
     if (value.isArray()) {
         const len = value.getLength(global)?;
         let i: u32 = 0;
         while (i < len) : (i += 1) {
             const elem = value.getIndex(global, i)?;
             if (bytes := valueToBytes(global, elem)?) {
-                out.append(alloc, bytes) catch bun.outOfMemory();
+                out.append(bytes) catch bun.outOfMemory();
             }
         }
     } else if (bytes := valueToBytes(global, value)?) {
-        out.append(alloc, bytes) catch bun.outOfMemory();
+        out.append(bytes) catch bun.outOfMemory();
     }
 }
 
@@ -234,7 +320,7 @@ pub struct AlpnBox {
     bytes: []u8,
     ~init() {
         if (_.bytes.len > 0) {
-            bun.default_allocator.free(_.bytes);
+            bun.freeSensitive(bun.default_allocator, _.bytes);
             _.bytes = "";
         }
     }
@@ -316,7 +402,7 @@ pub struct TlsContext {
                 ssl.SSL_CTX_set_verify(ctx, ssl.SSL_VERIFY_PEER, null);
             }
             if (config.alpn.items.len > 0) {
-                const copy = bun.default_allocator.dupe(u8, config.alpn.items) catch bun.outOfMemory();
+                const copy = dupeBytes(config.alpn.items);
                 const boxed = bun.@"new"(AlpnBox, .{ .bytes = copy });
                 ssl.SSL_CTX_set_alpn_select_cb(ctx, alpnSelectCb, unsafe { boxed as *! });
                 res._alpn = boxed;
@@ -352,13 +438,9 @@ pub struct TlsContext {
     }
 
     pub static fn alpnCstr(config: *const TlsConfig): []u8 {
-        const alloc = bun.default_allocator;
         if (config.alpn.items.len < 2) return "";
         const n = @min(@as(usize, config.alpn.items[0]), config.alpn.items.len - 1);
-        let out = alloc.alloc(u8, n + 1) catch bun.outOfMemory();
-        @memcpy(out[0..n], config.alpn.items[1 .. 1 + n]);
-        out[n] = 0;
-        return out;
+        return dupeBytesZ(config.alpn.items[1 .. 1 + n]);
     }
 }
 
@@ -376,10 +458,10 @@ fn keylogCb(ssl_ptr: (*const ssl.SSL)?, line: [*:0]const u8?) callconv(.c) {
     const l = line ?? return;
     const s = ssl_ptr ?? return;
     const line_slice = std.mem.span(l);
-    const bytes = bun.default_allocator.dupe(u8, line_slice) catch bun.outOfMemory();
+    const bytes = dupeBytes(line_slice);
     const conn_opt = ffi.lsquic_ssl_to_conn(unsafe { s as *const ! });
     if (conn_opt == null) {
-        bun.default_allocator.free(bytes);
+        bun.freeSensitive(bun.default_allocator, bytes);
         return;
     }
     const conn = conn_opt.?;
@@ -395,13 +477,13 @@ fn keylogCb(ssl_ptr: (*const ssl.SSL)?, line: [*:0]const u8?) callconv(.c) {
                 return;
             }
         }
-        bun.default_allocator.free(bytes);
+        bun.freeSensitive(bun.default_allocator, bytes);
         return;
     }
     if (sess := ffi.ctxRef(session.QuicSession, ctx)) {
         sess.pushKeylogEvent(bytes);
     } else {
-        bun.default_allocator.free(bytes);
+        bun.freeSensitive(bun.default_allocator, bytes);
     }
 }
 
@@ -503,7 +585,7 @@ pub fn negotiatedAlpn(ssl_ptr: (*ssl.SSL)?): ([]u8)? {
     ssl.SSL_get0_alpn_selected(s, unsafe { &data }, unsafe { &len });
     if (data == null || len == 0) return null;
     const slice = unsafe { data[0..len] };
-    return bun.default_allocator.dupe(u8, slice) catch bun.outOfMemory();
+    return dupeBytes(slice);
 }
 
 pub struct ValidationErrorStrings {
@@ -556,7 +638,7 @@ pub fn localCertificateDer(ssl_ptr: (*ssl.SSL)?): ([]u8)? {
     const len = ssl.i2d_X509(cert, unsafe { @ptrCast(&der) });
     if (len <= 0 || der == null) return null;
     const slice = unsafe { der.?[0..@intCast(len)] };
-    const copy = bun.default_allocator.dupe(u8, slice) catch bun.outOfMemory();
+    const copy = dupeBytes(slice);
     ssl.OPENSSL_free(unsafe { der.? as *! });
     return copy;
 }
@@ -569,7 +651,7 @@ pub fn peerCertificateDer(ssl_ptr: (*ssl.SSL)?): ([]u8)? {
     const len = ssl.i2d_X509(cert, unsafe { @ptrCast(&der) });
     if (len <= 0 || der == null) return null;
     const slice = unsafe { der.?[0..@intCast(len)] };
-    const copy = bun.default_allocator.dupe(u8, slice) catch bun.outOfMemory();
+    const copy = dupeBytes(slice);
     ssl.OPENSSL_free(unsafe { der.? as *! });
     return copy;
 }
@@ -583,7 +665,7 @@ pub fn leafCertificateDer(stack: *!?): ([]u8)? {
     const len = ssl.i2d_X509(cert, unsafe { @ptrCast(&der) });
     if (len <= 0 || der == null) return null;
     const slice = unsafe { der.?[0..@intCast(len)] };
-    const copy = bun.default_allocator.dupe(u8, slice) catch bun.outOfMemory();
+    const copy = dupeBytes(slice);
     ssl.OPENSSL_free(unsafe { der.? as *! });
     return copy;
 }

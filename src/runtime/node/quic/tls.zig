@@ -33,50 +33,196 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const ffi = @import("./ffi.zig");
 pub const endpoint = @import("./endpoint.zig");
 pub const session = @import("./session.zig");
+pub const EarlyData = enum {
+    not_used,
+    accepted,
+    rejected,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const SliceCursor = struct {
+    data: []const u8,
+
+pub fn takeU32BE(self: *SliceCursor) ?u32 {
+            if ((self.data.len < 4)) {
+                return null;
+            }
+            const v = std.mem.readInt(u32, self.data[0..4], .big);
+            self.data = self.data[4..];
+            return v;
+    }
+
+pub fn takeLengthPrefixed(self: *SliceCursor) ?[]const u8 {
+            const len: usize = ((self.takeU32BE()) orelse { return null; });
+            if ((self.data.len < len)) {
+                return null;
+            }
+            const out = self.data[0..len];
+            self.data = self.data[len..];
+            return out;
+    }
+
+pub fn takeVarint(self: *SliceCursor) ?u64 {
+            if ((self.data.len == 0)) {
+                return null;
+            }
+            const first = self.data[0];
+            const len_code = cp_shr(first, 6);
+            const n: usize = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1)), len_code);
+            if ((self.data.len < n)) {
+                return null;
+            }
+            var v: u64 = (if (comptime @typeInfo(@TypeOf((first & 63))) == .@"enum") cp_cast_int(u64, @intFromEnum((first & 63))) else if (comptime @typeInfo(@TypeOf((first & 63))) == .pointer and @typeInfo(@TypeOf((first & 63))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((first & 63))) else cp_cast_int(u64, (first & 63)));
+            _ = &v;
+            var i: usize = 1;
+            _ = &i;
+            while ((i < n)) : (i = (i + 1)) {
+                v = (cp_shl(v, 8) | (if (comptime @typeInfo(@TypeOf(self.data[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(u64, @intFromEnum(self.data[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(self.data[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.data[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.data[@as(usize, @intCast(i))])) else cp_cast_int(u64, self.data[@as(usize, @intCast(i))])));
+            }
+            self.data = self.data[n..];
+            return v;
+    }
+};
+
+pub const SessionTicket = struct {
+    raw_session: []const u8,
+    transport_params: []const u8,
+
+pub fn parse(blob: []const u8) ?SessionTicket {
+            var cur = SliceCursor{ .data = blob };
+            _ = &cur;
+            const ver = ((cur.takeU32BE()) orelse { return null; });
+            if ((ver != TICKET_FORMAT_VERSION)) {
+                return null;
+            }
+            const raw_session = ((cur.takeLengthPrefixed()) orelse { return null; });
+            const transport_params = ((cur.takeLengthPrefixed()) orelse { return null; });
+            if ((cur.data.len != 0)) {
+                return null;
+            }
+            return SessionTicket{ .raw_session = raw_session, .transport_params = transport_params };
+    }
+
+pub fn hasEnoughStreamsForHttp3(self: SessionTicket) bool {
+            if (self.initialMaxStreamsUni()) |v| {
+                _ = &v;
+                return (v >= MIN_HTTP3_UNIDIRECTIONAL_STREAMS);
+            }
+            return false;
+    }
+
+pub fn initialMaxStreamsUni(self: SessionTicket) ?u64 {
+            var cur = SliceCursor{ .data = self.transport_params };
+            _ = &cur;
+            while ((cur.data.len > 0)) {
+                const id = ((cur.takeVarint()) orelse { return null; });
+                const len = ((cur.takeVarint()) orelse { return null; });
+                const len_usize: usize = ((std.math.cast(usize, len)) orelse { return null; });
+                if ((cur.data.len < len_usize)) {
+                    return null;
+                }
+                var val = SliceCursor{ .data = cur.data[0..len_usize] };
+                _ = &val;
+                cur.data = cur.data[len_usize..];
+                if ((id == TRANSPORT_PARAM_ID_INITIAL_MAX_STREAMS_UNI)) {
+                    return val.takeVarint();
+                }
+            }
+            return null;
+    }
+};
+
 pub const TlsConfig = struct {
     is_server: bool = false,
-    alpn: std.ArrayListUnmanaged(u8) = .{},
+    alpn: ByteList = ByteList.init(bun.default_allocator),
     servername: ?[]u8 = null,
-    certs_pem: std.ArrayListUnmanaged([]u8) = .{},
-    keys_pem: std.ArrayListUnmanaged([]u8) = .{},
-    ca_pem: std.ArrayListUnmanaged([]u8) = .{},
-    crl_pem: std.ArrayListUnmanaged([]u8) = .{},
+    certs_pem: SliceList = SliceList.init(bun.default_allocator),
+    keys_pem: SliceList = SliceList.init(bun.default_allocator),
+    ca_pem: SliceList = SliceList.init(bun.default_allocator),
+    crl_pem: SliceList = SliceList.init(bun.default_allocator),
     verify_peer_strict: bool = false,
     verify_hostname: bool = false,
     verify_client: bool = false,
@@ -90,38 +236,38 @@ pub fn __cp_deinit(self: *TlsConfig) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             const alloc = bun.default_allocator;
-            _ = self.alpn.deinit(alloc);
+            _ = self.alpn.deinit();
             if (self.servername) |s| {
                 _ = &s;
-                _ = alloc.free(s);
+                _ = bun.freeSensitive(alloc, s);
             }
             for (self.certs_pem.items) |p| {
                 _ = &p;
-                _ = alloc.free(p);
+                _ = bun.freeSensitive(alloc, p);
             }
-            _ = self.certs_pem.deinit(alloc);
+            _ = self.certs_pem.deinit();
             for (self.keys_pem.items) |p| {
                 _ = &p;
-                _ = alloc.free(p);
+                _ = bun.freeSensitive(alloc, p);
             }
-            _ = self.keys_pem.deinit(alloc);
+            _ = self.keys_pem.deinit();
             for (self.ca_pem.items) |p| {
                 _ = &p;
-                _ = alloc.free(p);
+                _ = bun.freeSensitive(alloc, p);
             }
-            _ = self.ca_pem.deinit(alloc);
+            _ = self.ca_pem.deinit();
             for (self.crl_pem.items) |p| {
                 _ = &p;
-                _ = alloc.free(p);
+                _ = bun.freeSensitive(alloc, p);
             }
-            _ = self.crl_pem.deinit(alloc);
+            _ = self.crl_pem.deinit();
             if (self.ciphers) |c| {
                 _ = &c;
-                _ = alloc.free(c);
+                _ = bun.freeSensitive(alloc, c);
             }
             if (self.groups) |g| {
                 _ = &g;
-                _ = alloc.free(g);
+                _ = bun.freeSensitive(alloc, g);
             }
     }
 
@@ -139,8 +285,8 @@ pub fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool) bun.JS
                 _ = &v;
                 if (try valueToBytes(global, v)) |bytes| {
                     _ = &bytes;
-                    if (config.alpn.appendSlice(alloc, bytes)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
-                    _ = alloc.free(bytes);
+                    if (config.alpn.appendSlice(bytes)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
+                    _ = bun.freeSensitive(alloc, bytes);
                 }
             }
             if (try tls_val.get(global, "servername")) |v| {
@@ -158,11 +304,7 @@ pub fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool) bun.JS
                     if ((std.mem.indexOfScalar(u8, utf8.slice(), 0) != null)) {
                         return global.throwInvalidArguments("servername must not contain null bytes", .{});
                     }
-                    var buf = (blk_catch_1: { break :blk_catch_1 ((alloc.alloc(u8, (utf8.slice().len + 1))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); });
-                    _ = &buf;
-                    _ = @memcpy(buf[0..utf8.slice().len], utf8.slice());
-                    buf[cp_cast_int(usize, utf8.slice().len)] = 0;
-                    config.servername = buf;
+                    config.servername = dupeBytesZ(utf8.slice());
                 }
             }
             if (try tls_val.get(global, "certs")) |v| {
@@ -215,7 +357,7 @@ pub fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool) bun.JS
                     defer {
                     _ = utf8.deinit();
                     }
-                    config.ciphers = (blk_catch_2: { break :blk_catch_2 ((alloc.dupe(u8, utf8.slice())) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); });
+                    config.ciphers = dupeBytes(utf8.slice());
                 }
             }
             if (try tls_val.get(global, "groups")) |v| {
@@ -233,15 +375,11 @@ pub fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool) bun.JS
                     if ((std.mem.indexOfScalar(u8, utf8.slice(), 0) != null)) {
                         return global.throwInvalidArguments("servername must not contain null bytes", .{});
                     }
-                    var buf = (blk_catch_3: { break :blk_catch_3 ((alloc.alloc(u8, (utf8.slice().len + 1))) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
-                    _ = &buf;
-                    _ = @memcpy(buf[0..utf8.slice().len], utf8.slice());
-                    buf[cp_cast_int(usize, utf8.slice().len)] = 0;
-                    config.groups = buf;
+                    config.groups = dupeBytesZ(utf8.slice());
                 }
             }
             if ((config.servername == null)) {
-                config.servername = (blk_catch_4: { break :blk_catch_4 ((alloc.dupe(u8, "localhost\x00")) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
+                config.servername = dupeBytes("localhost\x00");
             }
             __config_moved = true;
             return config;
@@ -261,7 +399,7 @@ pub fn __cp_deinit(self: *AlpnBox) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((self.bytes.len > 0)) {
-                _ = bun.default_allocator.free(self.bytes);
+                _ = bun.freeSensitive(bun.default_allocator, self.bytes);
                 self.bytes = "";
             }
     }
@@ -314,8 +452,8 @@ pub fn init(config: *const TlsConfig) !TlsContext {
             _ = ssl.SSL_CTX_set_cert_verify_callback(ctx, quicCertVerifyCb, null);
             if (config.groups) |groups| {
                 _ = &groups;
-                if ((ssl.SSL_CTX_set1_groups_list(ctx, (blk: {
-                break :blk @as([*:0]const u8, @ptrCast(@alignCast(groups.ptr)));
+                if ((ssl.SSL_CTX_set1_groups_list(ctx, (blk_u_4: {
+                break :blk_u_4 @as([*:0]const u8, @ptrCast(@alignCast(groups.ptr)));
 
 })) != 1)) {
                     return error.TlsContextError;
@@ -357,10 +495,10 @@ pub fn init(config: *const TlsConfig) !TlsContext {
                     _ = ssl.SSL_CTX_set_verify(ctx, ssl.SSL_VERIFY_PEER, null);
                 }
                 if ((config.alpn.items.len > 0)) {
-                    const copy = (blk_catch_5: { break :blk_catch_5 ((bun.default_allocator.dupe(u8, config.alpn.items)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 bun.outOfMemory(); }); });
+                    const copy = dupeBytes(config.alpn.items);
                     const boxed = bun.@"new"(AlpnBox, .{ .bytes = copy });
-                    _ = ssl.SSL_CTX_set_alpn_select_cb(ctx, alpnSelectCb, (blk: {
-                    break :blk @as(*anyopaque, @ptrCast(@alignCast(boxed)));
+                    _ = ssl.SSL_CTX_set_alpn_select_cb(ctx, alpnSelectCb, (blk_u_8: {
+                    break :blk_u_8 @as(*anyopaque, @ptrCast(@alignCast(boxed)));
 
 }));
                     res._alpn = boxed;
@@ -380,8 +518,8 @@ pub fn init(config: *const TlsConfig) !TlsContext {
                         return error.TlsContextError;
                     }
                     const param = ((ssl.SSL_CTX_get0_param(ctx)) orelse { return error.TlsContextError; });
-                    if ((ssl.X509_VERIFY_PARAM_set1_host(param, (blk: {
-                    break :blk @as([*]const u8, @ptrCast(@alignCast(host.ptr)));
+                    if ((ssl.X509_VERIFY_PARAM_set1_host(param, (blk_u_9: {
+                    break :blk_u_9 @as([*]const u8, @ptrCast(@alignCast(host.ptr)));
 
 }), host.len) != 1)) {
                         return error.TlsContextError;
@@ -394,23 +532,18 @@ pub fn init(config: *const TlsConfig) !TlsContext {
     }
 
 pub fn raw(self: *const TlsContext) ?*ffi.SSL_CTX {
-            return (blk: {
-            break :blk @ptrCast(self.ctx);
+            return (blk_u_10: {
+            break :blk_u_10 @ptrCast(self.ctx);
 
 });
     }
 
 pub fn alpnCstr(config: *const TlsConfig) []u8 {
-            const alloc = bun.default_allocator;
             if ((config.alpn.items.len < 2)) {
                 return "";
             }
-            const n = @min((if (comptime @typeInfo(@TypeOf(config.alpn.items[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(config.alpn.items[0])) else cp_cast_int(usize, config.alpn.items[0])), (config.alpn.items.len - 1));
-            var out = (blk_catch_6: { break :blk_catch_6 ((alloc.alloc(u8, (n + 1))) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 bun.outOfMemory(); }); });
-            _ = &out;
-            _ = @memcpy(out[0..n], config.alpn.items[1..(1 + n)]);
-            out[cp_cast_int(usize, n)] = 0;
-            return out;
+            const n = @min((if (comptime @typeInfo(@TypeOf(config.alpn.items[0])) == .@"enum") cp_cast_int(usize, @intFromEnum(config.alpn.items[0])) else if (comptime @typeInfo(@TypeOf(config.alpn.items[0])) == .pointer and @typeInfo(@TypeOf(config.alpn.items[0])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(config.alpn.items[0])) else cp_cast_int(usize, config.alpn.items[0])), (config.alpn.items.len - 1));
+            return dupeBytesZ(config.alpn.items[1..(1 + n)]);
     }
 };
 
@@ -425,6 +558,11 @@ pub const EphemeralKeyInfo = struct {
     bits: u32,
 };
 
+const ByteList = std.array_list.Managed(u8);
+const SliceList = std.array_list.Managed([]u8);
+const TICKET_FORMAT_VERSION: u32 = 1;
+const TRANSPORT_PARAM_ID_INITIAL_MAX_STREAMS_UNI: u64 = 9;
+const MIN_HTTP3_UNIDIRECTIONAL_STREAMS: u64 = 3;
 const jsc = bun.jsc;
 const ssl = bun.BoringSSL.c;
 const JSGlobalObject = jsc.JSGlobalObject;
@@ -445,6 +583,21 @@ const SSL_GROUP_SECP384R1: u16 = 24;
 const SSL_GROUP_SECP521R1: u16 = 25;
 const SSL_GROUP_X25519: u16 = 29;
 const SSL_GROUP_X448: u16 = 30;
+
+pub fn dupeBytes(bytes: []const u8) []u8 {
+        var list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, bytes.len));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(bytes);
+        return bun.handleOom(list.toOwnedSlice());
+}
+
+pub fn dupeBytesZ(bytes: []const u8) []u8 {
+        var list = bun.handleOom(ByteList.initCapacity(bun.default_allocator, (bytes.len + 1)));
+        _ = &list;
+        _ = list.appendSliceAssumeCapacity(bytes);
+        _ = list.appendAssumeCapacity(0);
+        return bun.handleOom(list.toOwnedSlice());
+}
 
 extern "c" fn SSL_early_data_accepted(s: *const ssl.SSL) callconv(.c) c_int;
 
@@ -479,17 +632,16 @@ pub fn valueToBytes(global: *JSGlobalObject, value: JSValue) bun.JSError!?[]u8 {
             defer {
             _ = utf8.deinit();
             }
-            return (blk_catch_7: { break :blk_catch_7 ((alloc.dupe(u8, utf8.slice())) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.outOfMemory(); }); });
+            return dupeBytes(utf8.slice());
         }
         if (value.asArrayBuffer(global)) |buf| {
             _ = &buf;
-            return (blk_catch_8: { break :blk_catch_8 ((alloc.dupe(u8, buf.byteSlice())) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); });
+            return dupeBytes(buf.byteSlice());
         }
         return null;
 }
 
-pub fn collectPem(global: *JSGlobalObject, value: JSValue, out: *std.ArrayListUnmanaged([]u8)) !void {
-        const alloc = bun.default_allocator;
+pub fn collectPem(global: *JSGlobalObject, value: JSValue, out: *SliceList) !void {
         if (value.isArray()) {
             const len = try value.getLength(global);
             var i: u32 = 0;
@@ -498,13 +650,13 @@ pub fn collectPem(global: *JSGlobalObject, value: JSValue, out: *std.ArrayListUn
                 const elem = try value.getIndex(global, i);
                 if (try valueToBytes(global, elem)) |bytes| {
                     _ = &bytes;
-                    if (out.append(alloc, bytes)) |_| {} else |__ce_9| { _ = &__ce_9; _ = bun.outOfMemory(); }
+                    if (out.append(bytes)) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
                 }
             }
         } else {
             if (try valueToBytes(global, value)) |bytes| {
                 _ = &bytes;
-                if (out.append(alloc, bytes)) |_| {} else |__ce_10| { _ = &__ce_10; _ = bun.outOfMemory(); }
+                if (out.append(bytes)) |_| {} else |__ce_2| { _ = &__ce_2; _ = bun.outOfMemory(); }
             }
         }
 }
@@ -556,8 +708,8 @@ pub fn quicCertVerifyCb(ctx: ?*ssl.X509_STORE_CTX, arg: ?*anyopaque) callconv(.c
             _ = ssl.X509_VERIFY_PARAM_clear_flags(ssl.X509_STORE_CTX_get0_param(c), ssl.X509_V_FLAG_TRUSTED_FIRST);
         }
         const s = X509_STORE_CTX_get_ex_data(ctx, ssl.SSL_get_ex_data_X509_STORE_CTX_idx());
-        const purpose: c_int = (if (((s != null) and (ssl.SSL_is_server((blk: {
-        break :blk @ptrCast((s.?));
+        const purpose: c_int = (if (((s != null) and (ssl.SSL_is_server((blk_u_11: {
+        break :blk_u_11 @ptrCast((s.?));
 
 })) != 0))) 1 else 2);
         return us_x509_verify_cert(ctx, purpose);
@@ -567,13 +719,13 @@ pub fn keylogCb(ssl_ptr: ?*const ssl.SSL, line: ?[*:0]const u8) callconv(.c) voi
         const l = ((line) orelse { return; });
         const s = ((ssl_ptr) orelse { return; });
         const line_slice = std.mem.span(l);
-        const bytes = (blk_catch_11: { break :blk_catch_11 ((bun.default_allocator.dupe(u8, line_slice)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); });
-        const conn_opt = ffi.lsquic_ssl_to_conn((blk: {
-        break :blk @as(*const anyopaque, @ptrCast(@alignCast(s)));
+        const bytes = dupeBytes(line_slice);
+        const conn_opt = ffi.lsquic_ssl_to_conn((blk_u_12: {
+        break :blk_u_12 @as(*const anyopaque, @ptrCast(@alignCast(s)));
 
 }));
         if ((conn_opt == null)) {
-            _ = bun.default_allocator.free(bytes);
+            _ = bun.freeSensitive(bun.default_allocator, bytes);
             return;
         }
         const conn = conn_opt.?;
@@ -586,37 +738,37 @@ pub fn keylogCb(ssl_ptr: ?*const ssl.SSL, line: ?[*:0]const u8) callconv(.c) voi
                 _ = &local;
                 var peer: *const std.posix.sockaddr = undefined;
                 _ = &peer;
-                if ((ffi.lsquic_conn_get_sockaddr(conn, (blk: {
-                break :blk (&local);
+                if ((ffi.lsquic_conn_get_sockaddr(conn, (blk_u_13: {
+                break :blk_u_13 (&local);
 
-}), (blk: {
-                break :blk (&peer);
+}), (blk_u_14: {
+                break :blk_u_14 (&peer);
 
 })) == 0)) {
                     const peer_addr = endpoint.storedAddrFromSockaddr(peer);
-                    _ = ep.bufferEarlyKeylog((blk: {
-                    break :blk @as(*anyopaque, @ptrCast(@alignCast(@constCast(s))));
+                    _ = ep.bufferEarlyKeylog((blk_u_15: {
+                    break :blk_u_15 @as(*anyopaque, @ptrCast(@alignCast(@constCast(s))));
 
 }), peer_addr, bytes);
                     return;
                 }
             }
-            _ = bun.default_allocator.free(bytes);
+            _ = bun.freeSensitive(bun.default_allocator, bytes);
             return;
         }
         if (ffi.ctxRef(session.QuicSession, ctx)) |sess| {
             _ = &sess;
             _ = sess.pushKeylogEvent(bytes);
         } else {
-            _ = bun.default_allocator.free(bytes);
+            _ = bun.freeSensitive(bun.default_allocator, bytes);
         }
 }
 
 pub fn alpnSelectCb(_ssl: ?*ssl.SSL, out: [*c][*c]const u8, outlen: [*c]u8, inbuf: [*c]const u8, inlen: c_uint, arg: ?*anyopaque) callconv(.c) c_int {
         _ = &_ssl;
         const alpn_box = ((ffi.ctxRef(AlpnBox, arg)) orelse { return ssl.SSL_TLSEXT_ERR_NOACK; });
-        if ((ssl.SSL_select_next_proto((blk: {
-        break :blk @as([*c][*c]u8, @alignCast(@ptrCast(out)));
+        if ((ssl.SSL_select_next_proto((blk_u_16: {
+        break :blk_u_16 @as([*c][*c]u8, @alignCast(@ptrCast(out)));
 
 }), outlen, alpn_box.bytes.ptr, @intCast(alpn_box.bytes.len), inbuf, inlen) == ssl.OPENSSL_NPN_NEGOTIATED)) {
             return ssl.SSL_TLSEXT_ERR_OK;
@@ -714,21 +866,21 @@ pub fn negotiatedAlpn(ssl_ptr: ?*ssl.SSL) ?[]u8 {
         _ = &data;
         var len: u32 = 0;
         _ = &len;
-        _ = ssl.SSL_get0_alpn_selected(s, (blk: {
-        break :blk (&data);
+        _ = ssl.SSL_get0_alpn_selected(s, (blk_u_17: {
+        break :blk_u_17 (&data);
 
-}), (blk: {
-        break :blk (&len);
+}), (blk_u_18: {
+        break :blk_u_18 (&len);
 
 }));
         if (((data == null) or (len == 0))) {
             return null;
         }
-        const slice = (blk: {
-        break :blk data[0..len];
+        const slice = (blk_u_19: {
+        break :blk_u_19 data[0..len];
 
 });
-        return (blk_catch_12: { break :blk_catch_12 ((bun.default_allocator.dupe(u8, slice)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 bun.outOfMemory(); }); });
+        return dupeBytes(slice);
 }
 
 pub fn validationErrorStrings(code: i32) ValidationErrorStrings {
@@ -772,20 +924,20 @@ pub fn localCertificateDer(ssl_ptr: ?*ssl.SSL) ?[]u8 {
         const cert = ((ssl.SSL_get_certificate(s)) orelse { return null; });
         var der: ?[*]u8 = null;
         _ = &der;
-        const len = ssl.i2d_X509(cert, (blk: {
-        break :blk @ptrCast((&der));
+        const len = ssl.i2d_X509(cert, (blk_u_20: {
+        break :blk_u_20 @ptrCast((&der));
 
 }));
         if (((len <= 0) or (der == null))) {
             return null;
         }
-        const slice = (blk: {
-        break :blk der.?[0..@intCast(len)];
+        const slice = (blk_u_21: {
+        break :blk_u_21 der.?[0..@intCast(len)];
 
 });
-        const copy = (blk_catch_13: { break :blk_catch_13 ((bun.default_allocator.dupe(u8, slice)) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 bun.outOfMemory(); }); });
-        _ = ssl.OPENSSL_free((blk: {
-        break :blk @as(*anyopaque, @ptrCast(@alignCast(der.?)));
+        const copy = dupeBytes(slice);
+        _ = ssl.OPENSSL_free((blk_u_22: {
+        break :blk_u_22 @as(*anyopaque, @ptrCast(@alignCast(der.?)));
 
 }));
         return copy;
@@ -799,20 +951,20 @@ pub fn peerCertificateDer(ssl_ptr: ?*ssl.SSL) ?[]u8 {
         }
         var der: ?[*]u8 = null;
         _ = &der;
-        const len = ssl.i2d_X509(cert, (blk: {
-        break :blk @ptrCast((&der));
+        const len = ssl.i2d_X509(cert, (blk_u_23: {
+        break :blk_u_23 @ptrCast((&der));
 
 }));
         if (((len <= 0) or (der == null))) {
             return null;
         }
-        const slice = (blk: {
-        break :blk der.?[0..@intCast(len)];
+        const slice = (blk_u_24: {
+        break :blk_u_24 der.?[0..@intCast(len)];
 
 });
-        const copy = (blk_catch_14: { break :blk_catch_14 ((bun.default_allocator.dupe(u8, slice)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); });
-        _ = ssl.OPENSSL_free((blk: {
-        break :blk @as(*anyopaque, @ptrCast(@alignCast(der.?)));
+        const copy = dupeBytes(slice);
+        _ = ssl.OPENSSL_free((blk_u_25: {
+        break :blk_u_25 @as(*anyopaque, @ptrCast(@alignCast(der.?)));
 
 }));
         return copy;
@@ -820,8 +972,8 @@ pub fn peerCertificateDer(ssl_ptr: ?*ssl.SSL) ?[]u8 {
 
 pub fn leafCertificateDer(stack: ?*anyopaque) ?[]u8 {
         const st = ((stack) orelse { return null; });
-        const sk = (blk: {
-        break :blk @as(*ssl.struct_stack_st_X509, @ptrCast(@alignCast(st)));
+        const sk = (blk_u_26: {
+        break :blk_u_26 @as(*ssl.struct_stack_st_X509, @ptrCast(@alignCast(st)));
 
 });
         defer {
@@ -830,20 +982,20 @@ pub fn leafCertificateDer(stack: ?*anyopaque) ?[]u8 {
         const cert = ((ssl.sk_X509_value(sk, 0)) orelse { return null; });
         var der: ?[*]u8 = null;
         _ = &der;
-        const len = ssl.i2d_X509(cert, (blk: {
-        break :blk @ptrCast((&der));
+        const len = ssl.i2d_X509(cert, (blk_u_27: {
+        break :blk_u_27 @ptrCast((&der));
 
 }));
         if (((len <= 0) or (der == null))) {
             return null;
         }
-        const slice = (blk: {
-        break :blk der.?[0..@intCast(len)];
+        const slice = (blk_u_28: {
+        break :blk_u_28 der.?[0..@intCast(len)];
 
 });
-        const copy = (blk_catch_15: { break :blk_catch_15 ((bun.default_allocator.dupe(u8, slice)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
-        _ = ssl.OPENSSL_free((blk: {
-        break :blk @as(*anyopaque, @ptrCast(@alignCast(der.?)));
+        const copy = dupeBytes(slice);
+        _ = ssl.OPENSSL_free((blk_u_29: {
+        break :blk_u_29 @as(*anyopaque, @ptrCast(@alignCast(der.?)));
 
 }));
         return copy;

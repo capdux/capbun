@@ -1,22 +1,14 @@
-struct DeinitGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deinit(); }
-    }
-};
-
-struct ErrDeinitGuard<T> {
-    ptr: *T!,
-    armed: bool,
-    fn disarm(*_) {
-        _.armed = false;
-    }
-    ~init() {
-        if (_.armed) {
-            unsafe { _.ptr.deinit(); }
-        }
-    }
-};
+// Source: bun-v1.5.0 src/runtime/node/types.rs | Eco: bun-only
+const ByteList = std.array_list.Managed(u8);
+fn dupeBytesAlloc(allocator: std.mem.Allocator, bytes: []const u8): std.mem.Allocator.Error![]u8 {
+    let list = ByteList.initCapacity(allocator, bytes.len)?;
+    errdefer list.deinit();
+    list.appendSliceAssumeCapacity(bytes);
+    return list.toOwnedSlice();
+}
+fn dupeBytesDefault(bytes: []const u8): []u8 { return bun.handleOom(dupeBytesAlloc(bun.default_allocator, bytes)); }
+struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } };
+struct ErrDeinitGuard<T> { ptr: *T!, armed: bool, fn disarm(*_) { _.armed = false; } ~init() { if (_.armed) unsafe { _.ptr.deinit(); } } };
 
 struct DerefGuard<T> {
     ptr: *const T!,
@@ -128,7 +120,7 @@ pub union(enum) BlobOrStringOrBuffer {
             // For async/cross-thread usage, copy the blob data to an owned slice
             // rather than referencing the store which isn't thread-safe
             const blob_data = blob.sharedView();
-            const owned_data = allocator.dupe(u8, blob_data) catch return error.OutOfMemory;
+            const owned_data = dupeBytesAlloc(allocator, blob_data) catch return error.OutOfMemory;
             return .{ string_or_buffer: .{ encoded_slice: jsc.ZigString.Slice.init(allocator, owned_data) } };
         }
 
@@ -232,7 +224,7 @@ pub union(enum) StringOrBuffer {
             const vm = globalObject.vm();
             const _guard_mem = ReportExtraMemoryGuard<@TypeOf(vm)>{ vm: vm, len: array_buffer.len };
 
-            return allocator.dupe(u8, array_buffer.byteSlice())?;
+            return dupeBytesAlloc(allocator, array_buffer.byteSlice())?;
         }
 
         const str = bun.String.fromJS(value, globalObject)?;
@@ -646,7 +638,7 @@ pub union(enum) PathLike {
                 _.* = .{ threadsafe_string: slice_with_underlying_string };
             },
             .buffer => {
-                const duped = bun.handleOom(bun.default_allocator.dupe(u8, _.buffer.slice()));
+                const duped = dupeBytesDefault(_.buffer.slice());
                 unsafe { JSC__JSValue__unpinArrayBuffer(_.buffer.buffer.value); }
                 _.buffer.buffer.value.unprotect();
                 _.* = .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
@@ -779,7 +771,7 @@ pub union(enum) PathLike {
                 Valid.pathNullBytes(buffer.slice(), ctx)?;
 
                 if (buffer.buffer.canBeFreedWhilePinned()) {
-                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+                    const duped = dupeBytesDefault(buffer.slice());
                     arguments.eat();
                     return .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
                 }
@@ -795,7 +787,7 @@ pub union(enum) PathLike {
                 Valid.pathNullBytes(buffer.slice(), ctx)?;
 
                 if (buffer.buffer.canBeFreedWhilePinned()) {
-                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+                    const duped = dupeBytesDefault(buffer.slice());
                     arguments.eat();
                     return .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
                 }
@@ -966,7 +958,7 @@ pub struct VectorArrayBuffer {
 
     fn release(*_) {
         for (entry of _.scratches.items) {
-            bun.default_allocator.free(entry.slice);
+            bun.freeSensitive(bun.default_allocator, entry.slice);
         }
         _.scratches.deinit();
         for (view of _.pinned_views.items) {
@@ -1064,7 +1056,7 @@ pub struct VectorArrayBuffer {
                         bun.handleOom(out.buffers.append(bun.platformIOVecCreate("")));
                         continue;
                     }
-                    const duped = bun.handleOom(bun.default_allocator.dupe(u8, array_buf_opt.?.byteSlice()));
+                    const duped = dupeBytesDefault(array_buf_opt.?.byteSlice());
                     bun.handleOom(out.scratches.append({ index: cur_idx, slice: duped }));
                     bun.handleOom(out.buffers.append(bun.platformIOVecCreate(duped)));
                     continue;

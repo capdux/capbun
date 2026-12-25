@@ -1,5 +1,6 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/node/util/parse_args.rs | Eco: bun-only
 import bun from "bun";
+const StringList = std.array_list.Managed(String);
 import validators from "./validators.zig";
 import utils from "./parse_args_utils.zig";
 
@@ -76,6 +77,18 @@ pub enum OptionTokenParseType {
     short_option_and_value,
     lone_long_option,
     long_option_and_value,
+}
+
+pub enum OptionFormKind { lone, negated, value_in_next_arg, short_and_value, long_and_value }
+pub union(OptionFormKind) OptionForm {
+    lone: void,
+    negated: void,
+    value_in_next_arg: JSValue,
+    short_and_value: String,
+    long_and_value: String,
+
+    fn takesNextArg(): bool { return _ == .value_in_next_arg; }
+    fn isNegated(): bool { return _ == .negated; }
 }
 
 pub struct OptionToken {
@@ -413,7 +426,7 @@ fn tokenizeArgs(
     while (index < num_args) : (index += 1) {
         const arg_ref = ValueRef{ jsvalue: args.get(globalThis, index)? };
         const arg = arg_ref.asBunString(globalThis);
-        ctx.owned_strings.append(bun.default_allocator, arg) catch {};
+        ctx.owned_strings.append(arg) catch {};
 
         const token_rawtype = classifyToken(arg, options);
         log(" [Arg #{d}] {s} ({f})", .{ index, @tagName(token_rawtype), arg });
@@ -638,13 +651,13 @@ pub struct ParseArgsState {
 
     /// To reuse JSValue for the "kind" field in the output tokens array ("positional", "option", "option-terminator")
     kinds_jsvalues: [3](JSValue?) = [null, null, null],
-    owned_strings: std.ArrayListUnmanaged(String) = .{},
+    owned_strings: StringList = StringList.init(bun.default_allocator),
 
     pub fn deinit(*_) {
         for (s of _.owned_strings.items) {
             s.deref();
         }
-        _.owned_strings.deinit(bun.default_allocator);
+        _.owned_strings.deinit();
     }
 
     pub fn handleToken(*_, token_generic: Token): bun.JSError!void {

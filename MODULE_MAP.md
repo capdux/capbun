@@ -2740,3 +2740,10 @@
 | `src/runtime/node/path_watcher.cp` | `src/runtime/node/path_watcher.rs` | 1.5.0-B142 | 修改 | 0.895x | bun-only (跨平台路径监听) |
 | `src/runtime/node/quic/endpoint.cp` | `src/runtime/node/quic/endpoint.rs` | 1.5.0-B142 | 修改 | 0.933x | bun-only (QUIC 端点) |
 | `src/runtime/node/quic/session.cp` | `src/runtime/node/quic/session.rs` | 1.5.0-B142 | 修改 | 0.913x | bun-only (QUIC 会话) |
+| `src/runtime/node/quic/stream.cp` | `src/runtime/node/quic/stream.rs` | 1.5.0-B143 | 修改 | 0.770x | bun-only (QUIC 流) |
+| `src/runtime/node/quic/tls.cp` | `src/runtime/node/quic/tls.rs` | 1.5.0-B143 | 修改 | 1.102x | bun-only (QUIC TLS/SessionTicket) |
+| `src/runtime/node/types.cp` | `src/runtime/node/types.rs` | 1.5.0-B143 | 修改 | 0.892x | bun-only (Node 公共类型) |
+| `src/runtime/node/util/parse_args.cp` | `src/runtime/node/util/parse_args.rs` | 1.5.0-B143 | 修改 | 0.854x | bun-only (node:util parseArgs) |
+| `src/runtime/node/zlib/NativeBrotli.cp` | `src/runtime/node/zlib/NativeBrotli.rs` | 1.5.0-B143 | 修改 | 0.761x | bun-only (node:zlib Brotli 绑定) |
+| `src/runtime/node/zlib/NativeZlib.cp` | `src/runtime/node/zlib/NativeZlib.rs` | 1.5.0-B143 | 修改 | 0.731x | bun-only (node:zlib Zlib 绑定) |
+| `src/runtime/node/zlib/NativeZstd.cp` | `src/runtime/node/zlib/NativeZstd.rs` | 1.5.0-B143 | 修改 | 0.619x | bun-only (node:zlib Zstd 绑定) |

@@ -1,4 +1,4 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/node/zlib/NativeZlib.rs | Eco: bun-only
 import validators from "../util/validators.zig";
 
 import node_zlib_binding from "../node_zlib_binding.zig";
@@ -152,9 +152,9 @@ pub struct Context {
         _.state.next_out = next_out;
     }
 
-    pub fn setFlush(*_, flush: c_int) {
-        _.flush = @enumFromInt(flush);
-    }
+    fn setFlush(*_, flush: c_int) { _.flush = @enumFromInt(flush); }
+    fn isEncoder(): bool { return _.mode == .DEFLATE || _.mode == .GZIP || _.mode == .DEFLATERAW; }
+    static fn flushValueIsValid(flush: u32): bool { return flush <= 5; }
 
     pub fn doWork(*_) {
         let next_expected_header_byte: ([*]const u8)? = null;
@@ -412,7 +412,7 @@ pub struct Context {
             _.ticket = null;
         }
         if (wasm_buf := _.wasm_in_buf) {
-            bun.default_allocator.free(wasm_buf);
+            bun.freeSensitive(bun.default_allocator, wasm_buf);
             _.wasm_in_buf = null;
         }
         _.this_value.deinit();
