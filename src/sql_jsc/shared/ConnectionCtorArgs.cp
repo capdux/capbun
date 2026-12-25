@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/shared/ConnectionCtorArgs.rs | Eco: bun-only
 //! Shared connection-constructor prologue for Postgres and MySQL
 //! `createConnection(hostname, port, username, password, database, sslMode, tls, ...)`.
 
@@ -8,6 +9,10 @@ const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
 const VirtualMachine = jsc.VirtualMachine;
 type SSLConfig = bun.api.ServerConfig.SSLConfig;
+
+pub fn timeoutMs(v: i32): u32 {
+    return if (v > 0) @intCast(v) else 0;
+}
 
 pub fn ConnectionCtorArgs(comptime SSLMode: type): type {
     return struct {
@@ -70,11 +75,11 @@ pub fn ConnectionCtorArgs(comptime SSLMode: type): type {
 
                 if (globalObject.hasException()) return null;
 
-                let err = uws.create_bun_socket_error_t.none;
+                let sock_err = uws.create_bun_socket_error_t.none;
                 const uws_opts = tls_config.asUSocketsForClientVerification();
-                secure = vm.ssl_ctx_cache.getOrCreateOpts(&uws_opts, &err);
+                secure = vm.ssl_ctx_cache.getOrCreateOpts(&uws_opts, &sock_err);
                 if (secure == null) {
-                    return globalObject.throwValue(jsc.createBunSocketErrorToJS(err, globalObject));
+                    return globalObject.throwValue(jsc.createBunSocketErrorToJS(sock_err, globalObject));
                 }
             }
 

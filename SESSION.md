@@ -2101,7 +2101,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `606 RS -> 598 CP (0.987x)`；累计 **942/942 文件**全绿（已推送 `3f194942795`）！
 - **[2026-12-26 04:26] Phase 2 Batch 95（10 个 Layer 2 修改文件 `M`，**100% 闭合整个 `src/sql/`（31/31）** + `src/sql_jsc/mysql/` 前 5 项，累计 **952 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/sql/postgres/{protocol/ParameterStatus,types/Tag,types/int_types}.cp`（3）、`src/sql/shared/{ColumnIdentifier,StackReader}.cp`（2）与 `src/sql_jsc/{mysql,mysql/{JSMySQLConnection,JSMySQLQuery,MySQLContext,MySQLRequestQueue}}.cp`（5）共 10 个修改文件（5 `standalone` + 5 `bun-only`），吸收 `Tag.arrayElement`、`timeoutMs` 非负夹紧并清零全部 `raw_alloc`/`E0230`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `1,944 RS -> 2,108 CP (1.084x)`；累计 **952/952 文件**全绿（Phase 2 已推进 191/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `1,944 RS -> 2,108 CP (1.084x)`；累计 **952/952 文件**全绿（已推送 `dafec3ba6f1`）！
+- **[2026-12-26 04:30] Phase 2 Batch 96（10 个 Layer 2 `src/sql_jsc/` 修改文件 `M`，**100% 闭合 `src/sql_jsc/mysql/`（9/9）与 `src/sql_jsc/shared/`（4/4）** + `postgres` 2 项，累计 **962 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/sql_jsc/mysql/{MySQLStatement,MySQLValue,protocol/DecodeBinaryValue,protocol/ResultSet}.cp`（4）、`src/sql_jsc/shared/{CachedStructure,ConnectionCtorArgs,QueryCtorArgs,SQLDataCell}.cp`（4）与 `src/sql_jsc/{postgres,postgres/DataCell}.cp`（2）共 10 个 `bun-only` 修改文件，吸收 MySQL `YEAR`/`INT24`/`NEWDECIMAL`/`ValueDateTime.fromText` UTC 修复、`CachedStructure.description`、`SQLDataCell` 工厂方法、`parseBytea` 边界校验与短 `DataRow` 补 `null`，并清零全部 `raw_alloc`/`zig_unmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `2,331 RS -> 2,954 CP (1.267x)`；累计 **962/962 文件**全绿（Phase 2 已推进 201/683，突破 200 项修改同步！）！
 
 
 

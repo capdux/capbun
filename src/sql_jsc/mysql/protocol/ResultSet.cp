@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/protocol/ResultSet.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import HeaderMod from "../../../sql/mysql/protocol/ResultSetHeader.zig";
@@ -10,6 +11,9 @@ import SQLQueryResultModeMod from "../../../sql/shared/SQLQueryResultMode.zig";
 import EncodeIntMod from "../../../sql/mysql/protocol/EncodeInt.zig";
 import NewReaderMod from "../../../sql/mysql/protocol/NewReader.zig";
 import DecodeBinaryValue from "./DecodeBinaryValue.zig";
+import MySQLValueMod from "../MySQLValue.zig";
+
+const DateTime = MySQLValueMod.Value.DateTime;
 
 const Data = DataMod.Data;
 const SQLDataCell = SQLDataCellMod.SQLDataCell;
@@ -46,7 +50,7 @@ struct CellsErrGuard {
             _.cells[idx].deinit();
             idx += 1;
         }
-        _.allocator.free(_.cells);
+        unsafe { _.allocator.free(_.cells); }
     }
 }
 
@@ -83,13 +87,13 @@ export struct Row {
         );
     }
 
-    pub fn deinit(*_, allocator: std.mem.Allocator)  {
+    pub fn deinit(*_, allocator: std.mem.Allocator) {
         let i: usize = 0;
         while (i < _.values.len) {
             _.values[i].deinit();
             i += 1;
         }
-        allocator.free(_.values);
+        unsafe { allocator.free(_.values); }
     }
 
     pub fn decodeInternal(*_, allocator: std.mem.Allocator, comptime Context: type, reader: NewReader(Context)): AnyMySQLError.Error!void {
@@ -108,13 +112,13 @@ export struct Row {
                     const val: f64 = bun.parseDouble(value.slice()) catch std.math.nan(f64);
                     cell.* = SQLDataCell{ tag: .float8, value: { float8: val } };
                 },
-                .MYSQL_TYPE_TINY, .MYSQL_TYPE_SHORT => {
+                .MYSQL_TYPE_TINY, .MYSQL_TYPE_SHORT, .MYSQL_TYPE_YEAR => {
                     if (column.flags.UNSIGNED) {
                         const val: u16 = std.fmt.parseInt(u16, value.slice(), 10) catch 0;
-                        cell.* = SQLDataCell{ tag: .uint4, value: { uint4: val } };
+                        cell.* = SQLDataCell.uint4(val);
                     } else {
                         const val: i16 = std.fmt.parseInt(i16, value.slice(), 10) catch 0;
-                        cell.* = SQLDataCell{ tag: .int4, value: { int4: val } };
+                        cell.* = SQLDataCell.int4(val);
                     }
                 },
                 .MYSQL_TYPE_LONG => {
@@ -170,14 +174,19 @@ export struct Row {
                     cell.* = SQLDataCell{ tag: .@"string", value: { @"string": if (slice.len > 0) bun.String.cloneUTF8(slice).value.WTFStringImpl else null }, free_value: 1 };
                 },
                 .MYSQL_TYPE_DATE, .MYSQL_TYPE_DATETIME, .MYSQL_TYPE_TIMESTAMP => {
-                    let str = bun.String.init(value.slice());
-                    const _str_guard = DerefGuard<bun.String>{ ptr: unsafe { &str } };
-                    const date = str.parseDate(_.globalObject) catch e => {
-                        * = _.globalObject.takeException(e);
-                        cell.* = SQLDataCell{ tag: .date, value: { date: std.math.nan(f64) } };
-                        return;
-                    };
-                    cell.* = SQLDataCell{ tag: .date, value: { date: date } };
+                    if (dt := DateTime.fromText(value.slice())) {
+                        const date = dt.toJSTimestamp(_.globalObject) catch e => {
+                            * = _.globalObject.takeException(e);
+                            cell.* = SQLDataCell.date(std.math.nan(f64));
+                            return;
+                        };
+                        cell.* = SQLDataCell.date(date);
+                    } else {
+                        cell.* = SQLDataCell.date(std.math.nan(f64));
+                    }
+                },
+                .MYSQL_TYPE_NEWDECIMAL => {
+                    cell.* = SQLDataCell.string(value.slice());
                 },
                 .MYSQL_TYPE_BIT => {
                     if (column.column_length == 1) {
@@ -200,7 +209,7 @@ export struct Row {
     }
 
     fn decodeText(*_, allocator: std.mem.Allocator, comptime Context: type, reader: NewReader(Context)): AnyMySQLError.Error!void {
-        const cells = allocator.alloc(SQLDataCell, _.columns.len)?;
+        const cells = unsafe { allocator.alloc(SQLDataCell, _.columns.len)? };
         @memset(cells, SQLDataCell{ tag: .@"null", value: { @"null": 0 } });
         const _cells_guard = CellsErrGuard{ cells: cells, allocator: allocator };
 
@@ -257,7 +266,7 @@ export struct Row {
         let null_bitmap = reader.read(bitmap_bytes)?;
         const _bitmap_guard = DeinitGuard<@TypeOf(null_bitmap)>{ ptr: unsafe { &null_bitmap } };
 
-        const cells = allocator.alloc(SQLDataCell, _.columns.len)?;
+        const cells = unsafe { allocator.alloc(SQLDataCell, _.columns.len)? };
         @memset(cells, SQLDataCell{ tag: .@"null", value: { @"null": 0 } });
         const _cells_guard = CellsErrGuard{ cells: cells, allocator: allocator };
         const bitmap_offset: usize = 2;

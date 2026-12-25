@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/MySQLStatement.rs | Eco: bun-only
 import CachedStructure from "../shared/CachedStructure.zig";
 import ColumnDefinition41 from "../../sql/mysql/protocol/ColumnDefinition41.zig";
 import ErrorPacket from "../../sql/mysql/protocol/ErrorPacket.zig";
@@ -66,6 +67,16 @@ pub struct DeinitGuard<T> {
         _.execution_flags = .{};
     }
 
+    pub fn clearStructure(*_) {
+        _.cached_structure.deinit();
+        _.cached_structure = .{};
+        _.fields_flags = .{};
+    }
+
+    pub fn clearDescription(*_) {
+        _.cached_structure.clearDescription();
+    }
+
     fn deinit(*_) {
         debug("MySQLStatement deinit", .{});
 
@@ -73,10 +84,10 @@ pub struct DeinitGuard<T> {
             _.columns[i].deinit();
         }
         if (_.columns.len > 0) {
-            bun.default_allocator.free(_.columns);
+            unsafe { bun.default_allocator.free(_.columns); }
         }
         if (_.params.len > 0) {
-            bun.default_allocator.free(_.params);
+            unsafe { bun.default_allocator.free(_.params); }
         }
         _.cached_structure.deinit();
         _.error_response.deinit();
@@ -140,7 +151,7 @@ pub struct DeinitGuard<T> {
                 nonDuplicatedCount -= 1;
             }
         }
-        const ids = if (nonDuplicatedCount <= jsc.JSObject.maxInlineCapacity()) stack_ids[0..nonDuplicatedCount] else bun.handleOom(bun.default_allocator.alloc(jsc.JSObject.ExternColumnIdentifier, nonDuplicatedCount));
+        const ids = if (nonDuplicatedCount <= jsc.JSObject.maxInlineCapacity()) stack_ids[0..nonDuplicatedCount] else bun.handleOom(unsafe { bun.default_allocator.alloc(jsc.JSObject.ExternColumnIdentifier, nonDuplicatedCount) });
 
         let i: usize = 0;
         for (idx of 0.._.columns.len) {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/postgres/DataCell.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
 import SQLDataCellMod from "../shared/SQLDataCell.zig";
@@ -17,7 +18,7 @@ const PgTag = pg_types.Tag;
 const String = bun.String;
 const jsc = bun.jsc;
 const JSValue = jsc.JSValue;
-const CellList = std.ArrayListUnmanaged(SQLDataCell);
+const CellList = std.array_list.Managed(SQLDataCell);
 const ByteList = std.array_list.Managed(u8);
 const debug = bun.Output.scoped(.Postgres, .visible);
 const log = bun.Output.scoped(.PostgresDataCell, .visible);
@@ -47,7 +48,7 @@ struct AllocFreeGuard<T> {
     slice: ([]T)?,
     ~init() {
         if (s := _.slice) {
-            bun.default_allocator.free(s);
+            bun.free(s);
         }
     }
 }
@@ -61,16 +62,19 @@ struct CellListGuard {
                 arr.items[idx].deinit();
                 idx += 1;
             }
-            if (arr.capacity > 0) arr.deinit(bun.default_allocator);
+            if (arr.capacity > 0) arr.deinit();
         }
     }
 }
 
 fn parseBytea(hex: []const u8): AnyPostgresError!SQLDataCell {
     const len = hex.len / 2;
-    const buf = bun.default_allocator.alloc(u8, len)?;
+    let buf_list = ByteList.init(bun.default_allocator);
+    buf_list.resize(len) catch return error.OutOfMemory;
+    const buf = buf_list.toOwnedSlice() catch return error.OutOfMemory;
     let buf_guard = AllocFreeGuard<u8>{ slice: buf };
     const decoded_len = bun.strings.decodeHexToBytes(buf, u8, hex)?;
+    if (decoded_len < len) return error.InvalidByteSequence;
     buf_guard.slice = null;
 
     return SQLDataCell{
@@ -151,7 +155,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
         return SQLDataCell{ tag: .array, value: { array: { ptr: null, len: 0, cap: 0 } } };
     }
 
-    let array = CellList{};
+    let array = CellList.init(bun.default_allocator);
     let stack_buffer: [16384]u8 = undefined;
     let array_guard = CellListGuard{ ptr: unsafe { &array } };
     let pos: usize = 1;
@@ -176,7 +180,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
             let sub_array_offset: usize = 0;
             let sub_array = parseArray(slice, bigint, arrayType, globalObject, &sub_array_offset, is_json_sub_array, depth + 1)?;
             let sub_array_guard = DeinitGuard<SQLDataCell>{ ptr: unsafe { &sub_array } };
-            array.append(bun.default_allocator, sub_array)?;
+            array.append(sub_array)?;
             sub_array_guard.ptr = null;
             pos += sub_array_offset;
             continue;
@@ -213,7 +217,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                     .bytea_array => {
                         const bytea_bytes = slice[1..current_idx];
                         if (bun.strings.startsWith(bytea_bytes, "\\\\x")) {
-                            array.append(bun.default_allocator, parseBytea(bytea_bytes[3..][0 .. bytea_bytes.len - 3])?)?;
+                            array.append(parseBytea(bytea_bytes[3..][0 .. bytea_bytes.len - 3])?)?;
                             pos += current_idx + 1;
                             continue;
                         }
@@ -224,12 +228,12 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                     .date_array => {
                         const date_str = slice[1..current_idx];
                         if (bun.strings.eqlCaseInsensitiveASCII(date_str, "infinity", false)) {
-                            array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
+                            array.append(SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
                         } else if (bun.strings.eqlCaseInsensitiveASCII(date_str, "-infinity", false)) {
-                            array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
+                            array.append(SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
                         } else {
                             const date_val = pg_types.date.timestamptzTextToMsUTC(globalObject, date_str) ?? std.math.nan(f64);
-                            array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
+                            array.append(SQLDataCell{ tag: .date, value: { date: date_val } })?;
                         }
                         pos += current_idx + 1;
                         continue;
@@ -238,10 +242,17 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                     .jsonb_array => {
                         const str_bytes = slice[1..current_idx];
                         const needs_dynamic_buffer = str_bytes.len > stack_buffer.len;
-                        const buffer = if (needs_dynamic_buffer) bun.default_allocator.alloc(u8, str_bytes.len)? else stack_buffer[0..str_bytes.len];
-                        let _buf_guard = AllocFreeGuard<u8>{ slice: if (needs_dynamic_buffer) buffer else null };
+                        let dyn_buf = ByteList.init(bun.default_allocator);
+                        defer dyn_buf.deinit();
+                        let buffer: []u8 = stack_buffer[0..0];
+                        if (needs_dynamic_buffer) {
+                            dyn_buf.resize(str_bytes.len) catch return error.OutOfMemory;
+                            buffer = dyn_buf.items;
+                        } else {
+                            buffer = stack_buffer[0..str_bytes.len];
+                        }
                         const unescaped = unescapePostgresString(str_bytes, buffer) catch return error.InvalidByteSequence;
-                        array.append(bun.default_allocator, SQLDataCell{ tag: .json, value: { json: if (unescaped.len > 0) String.cloneUTF8(unescaped).value.WTFStringImpl else null }, free_value: 1 })?;
+                        array.append(SQLDataCell{ tag: .json, value: { json: if (unescaped.len > 0) String.cloneUTF8(unescaped).value.WTFStringImpl else null }, free_value: 1 })?;
                         pos += current_idx + 1;
                         continue;
                     },
@@ -249,15 +260,22 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                 }
                 const str_bytes = slice[1..current_idx];
                 if (str_bytes.len == 0) {
-                    array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": null }, free_value: 1 })?;
+                    array.append(SQLDataCell{ tag: .@"string", value: { @"string": null }, free_value: 1 })?;
                     pos += current_idx + 1;
                     continue;
                 }
                 const needs_dynamic_buffer = str_bytes.len > stack_buffer.len;
-                const buffer = if (needs_dynamic_buffer) bun.default_allocator.alloc(u8, str_bytes.len)? else stack_buffer[0..str_bytes.len];
-                let _buf_guard = AllocFreeGuard<u8>{ slice: if (needs_dynamic_buffer) buffer else null };
+                let dyn_buf = ByteList.init(bun.default_allocator);
+                defer dyn_buf.deinit();
+                let buffer: []u8 = stack_buffer[0..0];
+                if (needs_dynamic_buffer) {
+                    dyn_buf.resize(str_bytes.len) catch return error.OutOfMemory;
+                    buffer = dyn_buf.items;
+                } else {
+                    buffer = stack_buffer[0..str_bytes.len];
+                }
                 const string_bytes = unescapePostgresString(str_bytes, buffer) catch return error.InvalidByteSequence;
-                array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": if (string_bytes.len > 0) String.cloneUTF8(string_bytes).value.WTFStringImpl else null }, free_value: 1 })?;
+                array.append(SQLDataCell{ tag: .@"string", value: { @"string": if (string_bytes.len > 0) String.cloneUTF8(string_bytes).value.WTFStringImpl else null }, free_value: 1 })?;
 
                 pos += current_idx + 1;
                 continue;
@@ -306,24 +324,24 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                         if (current_idx == 0) return error.UnsupportedArrayFormat;
                         const element = slice[0..current_idx];
                         if (bun.strings.eqlComptime(element, "NULL")) {
-                            array.append(bun.default_allocator, SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
+                            array.append(SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
                             pos += current_idx;
                             continue;
                         }
                         if (arrayType == .date_array) {
                             if (bun.strings.eqlCaseInsensitiveASCII(element, "infinity", false)) {
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
+                                array.append(SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
                             } else if (bun.strings.eqlCaseInsensitiveASCII(element, "-infinity", false)) {
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
+                                array.append(SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
                             } else {
                                 const date_val = pg_types.date.timestamptzTextToMsUTC(globalObject, element) ?? std.math.nan(f64);
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
+                                array.append(SQLDataCell{ tag: .date, value: { date: date_val } })?;
                             }
                         } else {
                             if (bun.strings.eqlComptime(element, "\\b")) {
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": bun.String.cloneUTF8("\x08").value.WTFStringImpl }, free_value: 1 })?;
+                                array.append(SQLDataCell{ tag: .@"string", value: { @"string": bun.String.cloneUTF8("\x08").value.WTFStringImpl }, free_value: 1 })?;
                             } else {
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": if (element.len > 0) bun.String.cloneUTF8(element).value.WTFStringImpl else null }, free_value: 1 })?;
+                                array.append(SQLDataCell{ tag: .@"string", value: { @"string": if (element.len > 0) bun.String.cloneUTF8(element).value.WTFStringImpl else null }, free_value: 1 })?;
                             }
                         }
                         pos += current_idx;
@@ -344,33 +362,33 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                             if (current_idx == 0) return error.UnsupportedArrayFormat;
                             const element = slice[0..current_idx];
                             if (bun.strings.eqlComptime(element, "NULL")) {
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
+                                array.append(SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
                                 pos += current_idx;
                                 continue;
                             }
                             if (arrayType == .float4_array || arrayType == .float8_array) {
-                                array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: parsePostgresFloat(element)? } })?;
+                                array.append(SQLDataCell{ tag: .float8, value: { float8: parsePostgresFloat(element)? } })?;
                                 pos += current_idx;
                                 continue;
                             }
                             switch (arrayType) {
                                 .int8_array => {
                                     if (bigint) {
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .int8, value: { int8: std.fmt.parseInt(i64, element, 0) catch return error.InvalidCharacter } })?;
+                                        array.append(SQLDataCell{ tag: .int8, value: { int8: std.fmt.parseInt(i64, element, 0) catch return error.InvalidCharacter } })?;
                                     } else {
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": if (element.len > 0) bun.String.cloneUTF8(element).value.WTFStringImpl else null }, free_value: 1 })?;
+                                        array.append(SQLDataCell{ tag: .@"string", value: { @"string": if (element.len > 0) bun.String.cloneUTF8(element).value.WTFStringImpl else null }, free_value: 1 })?;
                                     }
                                 },
                                 .cid_array, .xid_array, .oid_array => {
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .uint4, value: { uint4: std.fmt.parseInt(u32, element, 0) catch return error.InvalidCharacter } })?;
+                                    array.append(SQLDataCell{ tag: .uint4, value: { uint4: std.fmt.parseInt(u32, element, 0) catch return error.InvalidCharacter } })?;
                                 },
                                 .int2_array => {
                                     const value = std.fmt.parseInt(i16, element, 0) catch return error.InvalidCharacter;
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .int4, value: { int4: @intCast(value) } })?;
+                                    array.append(SQLDataCell{ tag: .int4, value: { int4: @intCast(value) } })?;
                                 },
                                 else => {
                                     const value = std.fmt.parseInt(i32, element, 0) catch return error.InvalidCharacter;
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .int4, value: { int4: @intCast(value) } })?;
+                                    array.append(SQLDataCell{ tag: .int4, value: { int4: @intCast(value) } })?;
                                 },
                             }
                             pos += current_idx;
@@ -380,7 +398,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                             'n', 'N' => {
                                 if (slice.len >= 4) {
                                     if (bun.strings.eqlComptime(slice[0..4], "NULL")) {
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
+                                        array.append(SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
                                         pos += 4;
                                         continue;
                                     }
@@ -390,7 +408,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                                         if (arrayType == .int4_array || arrayType == .int2_array || arrayType == .int8_array || arrayType == .oid_array || arrayType == .cid_array || arrayType == .xid_array) {
                                             return error.InvalidCharacter;
                                         }
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: std.math.nan(f64) } })?;
+                                        array.append(SQLDataCell{ tag: .float8, value: { float8: std.math.nan(f64) } })?;
                                         pos += 3;
                                         continue;
                                     }
@@ -410,12 +428,12 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                                         return error.UnsupportedArrayFormat;
                                     }
                                     const element = slice[0..current_idx];
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .json, value: { json: String.cloneUTF8(element).value.WTFStringImpl }, free_value: 1 })?;
+                                    array.append(SQLDataCell{ tag: .json, value: { json: String.cloneUTF8(element).value.WTFStringImpl }, free_value: 1 })?;
                                     pos += current_idx;
                                     continue;
                                 } else {
                                     const bool_val: u8 = if (slice[0] == 't') 1 else 0;
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .@"bool", value: { @"bool": bool_val } })?;
+                                    array.append(SQLDataCell{ tag: .@"bool", value: { @"bool": bool_val } })?;
                                     pos += 1;
                                     continue;
                                 }
@@ -423,7 +441,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                             'I', 'i' => {
                                 if (slice.len < 8) return error.UnsupportedArrayFormat;
                                 if (bun.strings.eqlCaseInsensitiveASCII(slice[0..8], "Infinity", false)) {
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
+                                    array.append(SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
                                     pos += 8;
                                     continue;
                                 }
@@ -475,7 +493,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                                             const element = if (is_negative) slice[1..] else slice;
                                             if (element.len < 8) return error.UnsupportedArrayFormat;
                                             if (bun.strings.eqlCaseInsensitiveASCII(element[0..8], "Infinity", false)) {
-                                                array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: if (is_negative) 0.0 - std.math.inf(f64) else std.math.inf(f64) } })?;
+                                                array.append(SQLDataCell{ tag: .float8, value: { float8: if (is_negative) 0.0 - std.math.inf(f64) else std.math.inf(f64) } })?;
                                                 pos += 8 + @as(usize, @intFromBool(is_negative));
                                                 break;
                                             }
@@ -494,28 +512,28 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                 }
                                 const element = slice[0..current_idx];
                                 if (is_float || arrayType == .float8_array) {
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: parsePostgresFloat(element)? } })?;
+                                    array.append(SQLDataCell{ tag: .float8, value: { float8: parsePostgresFloat(element)? } })?;
                                     pos += current_idx;
                                     continue;
                                 }
                                 switch (arrayType) {
                                     .int8_array => {
                                         if (bigint) {
-                                            array.append(bun.default_allocator, SQLDataCell{ tag: .int8, value: { int8: std.fmt.parseInt(i64, element, 0) catch return error.InvalidCharacter } })?;
+                                            array.append(SQLDataCell{ tag: .int8, value: { int8: std.fmt.parseInt(i64, element, 0) catch return error.InvalidCharacter } })?;
                                         } else {
-                                            array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": if (element.len > 0) bun.String.cloneUTF8(element).value.WTFStringImpl else null }, free_value: 1 })?;
+                                            array.append(SQLDataCell{ tag: .@"string", value: { @"string": if (element.len > 0) bun.String.cloneUTF8(element).value.WTFStringImpl else null }, free_value: 1 })?;
                                         }
                                         pos += current_idx;
                                         continue;
                                     },
                                     .cid_array, .xid_array, .oid_array => {
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .uint4, value: { uint4: std.fmt.parseInt(u32, element, 0) catch return error.InvalidCharacter } })?;
+                                        array.append(SQLDataCell{ tag: .uint4, value: { uint4: std.fmt.parseInt(u32, element, 0) catch return error.InvalidCharacter } })?;
                                         pos += current_idx;
                                         continue;
                                     },
                                     else => {
                                         const value = std.fmt.parseInt(i32, element, 0) catch return error.InvalidCharacter;
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .int4, value: { int4: @intCast(value) } })?;
+                                        array.append(SQLDataCell{ tag: .int4, value: { int4: @intCast(value) } })?;
                                         pos += current_idx;
                                         continue;
                                     },
@@ -530,7 +548,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                                         let sub_array_offset: usize = 0;
                                         let sub_array = parseArray(slice, bigint, arrayType, globalObject, &sub_array_offset, true, depth + 1)?;
                                         let sub_array_guard = DeinitGuard<SQLDataCell>{ ptr: unsafe { &sub_array } };
-                                        array.append(bun.default_allocator, sub_array)?;
+                                        array.append(sub_array)?;
                                         sub_array_guard.ptr = null;
                                         pos += sub_array_offset;
                                         continue;
@@ -566,9 +584,9 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
 
 fn buildBinaryArrayCell(comptime tag: PgTag, bytes: []const u8, dims: []const usize, pos: *usize): AnyPostgresError!SQLDataCell {
     const dim_len = dims[0];
-    let array = CellList{};
+    let array = CellList.init(bun.default_allocator);
     let array_guard = CellListGuard{ ptr: unsafe { &array } };
-    array.ensureTotalCapacity(bun.default_allocator, dim_len)?;
+    array.ensureTotalCapacity(dim_len)?;
 
     if (dims.len == 1) {
         let i: usize = 0;
@@ -577,17 +595,17 @@ fn buildBinaryArrayCell(comptime tag: PgTag, bytes: []const u8, dims: []const us
             const elen = std.mem.readInt(i32, bytes[cur .. cur + 4][0..4], .big);
             unsafe { pos.* = cur + 4; }
             if (elen == -1) {
-                array.append(bun.default_allocator, SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
+                array.append(SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
             } else {
                 const elem_cur = unsafe { pos.* };
                 const raw_bits = std.mem.readInt(u32, bytes[elem_cur .. elem_cur + 4][0..4], .big);
                 unsafe { pos.* = elem_cur + 4; }
                 if (tag == .int4_array) {
                     const val: i32 = @bitCast(raw_bits);
-                    array.append(bun.default_allocator, SQLDataCell{ tag: .int4, value: { int4: val } })?;
+                    array.append(SQLDataCell{ tag: .int4, value: { int4: val } })?;
                 } else {
                     const val: f32 = @bitCast(raw_bits);
-                    array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: @floatCast(val) } })?;
+                    array.append(SQLDataCell{ tag: .float8, value: { float8: @floatCast(val) } })?;
                 }
             }
         }
@@ -596,7 +614,7 @@ fn buildBinaryArrayCell(comptime tag: PgTag, bytes: []const u8, dims: []const us
         while (i < dim_len) : (i += 1) {
             let sub_array = buildBinaryArrayCell(tag, bytes, dims[1..], pos)?;
             let sub_guard = DeinitGuard<SQLDataCell>{ ptr: unsafe { &sub_array } };
-            array.append(bun.default_allocator, sub_array)?;
+            array.append(sub_array)?;
             sub_guard.ptr = null;
         }
     }
@@ -1071,6 +1089,28 @@ export struct Putter {
     globalObject: *jsc.JSGlobalObject,
 
     pub fn toJS(*_, globalObject: *jsc.JSGlobalObject, array: JSValue, structure: JSValue, flags: SQLDataCell.Flags, result_mode: PostgresSQLQueryResultMode, cached_structure: PostgresCachedStructure?): AnyPostgresError!JSValue {
+        // A short DataRow still has to match the Structure built from these fields.
+        while (_.count < _.fields.len && _.count < _.list.len) {
+            const idx = _.count;
+            const field = &_.fields[idx];
+            let cell = &_.list[idx];
+            unsafe {
+                cell.* = SQLDataCell{
+                    tag: .@"null",
+                    value: { @"null": 0 },
+                };
+            }
+            cell.index = switch (field.name_or_index) {
+                .index i => i,
+                else => @intCast(idx),
+            };
+            cell.isIndexedColumn = switch (field.name_or_index) {
+                .duplicate => 2,
+                .index => 1,
+                .name => 0,
+            };
+            _.count += 1;
+        }
         let names: [*]jsc.JSObject.ExternColumnIdentifier? = null;
         let names_count: u32 = 0;
         if (c := cached_structure) {

@@ -2270,3 +2270,13 @@
 | `src/sql_jsc/mysql/JSMySQLQuery.cp` | `src/sql_jsc/mysql/JSMySQLQuery.rs` | 1.5.0-B95 | 修改 | 0.830x | bun-only (强绑JSC) |
 | `src/sql_jsc/mysql/MySQLContext.cp` | `src/sql_jsc/mysql/MySQLContext.rs` | 1.5.0-B95 | 修改 | 1.000x | bun-only (强绑JSC) |
 | `src/sql_jsc/mysql/MySQLRequestQueue.cp` | `src/sql_jsc/mysql/MySQLRequestQueue.rs` | 1.5.0-B95 | 修改 | 2.211x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/MySQLStatement.cp` | `src/sql_jsc/mysql/MySQLStatement.rs` | 1.5.0-B96 | 修改 | 0.946x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/MySQLValue.cp` | `src/sql_jsc/mysql/MySQLValue.rs` | 1.5.0-B96 | 修改 | 1.586x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/protocol/DecodeBinaryValue.cp` | `src/sql_jsc/mysql/protocol/DecodeBinaryValue.rs` | 1.5.0-B96 | 修改 | 0.720x | bun-only (强绑JSC) |
+| `src/sql_jsc/mysql/protocol/ResultSet.cp` | `src/sql_jsc/mysql/protocol/ResultSet.rs` | 1.5.0-B96 | 修改 | 1.444x | bun-only (强绑JSC) |
+| `src/sql_jsc/shared/CachedStructure.cp` | `src/sql_jsc/shared/CachedStructure.rs` | 1.5.0-B96 | 修改 | 0.150x | bun-only (强绑JSC) |
+| `src/sql_jsc/shared/ConnectionCtorArgs.cp` | `src/sql_jsc/shared/ConnectionCtorArgs.rs` | 1.5.0-B96 | 修改 | 1.000x | bun-only (强绑JSC) |
+| `src/sql_jsc/shared/QueryCtorArgs.cp` | `src/sql_jsc/shared/QueryCtorArgs.rs` | 1.5.0-B96 | 修改 | 2.818x | bun-only (强绑JSC) |
+| `src/sql_jsc/shared/SQLDataCell.cp` | `src/sql_jsc/shared/SQLDataCell.rs` | 1.5.0-B96 | 修改 | 0.607x | bun-only (强绑JSC) |
+| `src/sql_jsc/postgres.cp` | `src/sql_jsc/postgres.rs` | 1.5.0-B96 | 修改 | 0.795x | bun-only (强绑JSC) |
+| `src/sql_jsc/postgres/DataCell.cp` | `src/sql_jsc/postgres/DataCell.rs` | 1.5.0-B96 | 修改 | 2.289x | bun-only (强绑JSC) |

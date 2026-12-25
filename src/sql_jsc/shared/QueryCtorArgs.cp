@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/shared/QueryCtorArgs.rs | Eco: bun-only
 //! Shared `createQuery(query, values, pendingValue?, columns?, bigint?, simple?)`
 //! constructor-argument parsing/validation used by both Postgres and MySQL.
 
@@ -13,6 +14,17 @@ const JSValue = jsc.JSValue;
     columns: JSValue,
     bigint: bool,
     simple: bool,
+
+    pub static fn validate(globalThis: *JSGlobalObject, query: JSValue, values: JSValue, simple: bool): bun.JSError!void {
+        if (simple) {
+            if ((values.getLength(globalThis))? > 0) {
+                return globalThis.throwInvalidArguments("simple query cannot have parameters", {});
+            }
+            if ((query.getLength(globalThis))? >= std.math.maxInt(i32)) {
+                return globalThis.throwInvalidArguments("query is too long", {});
+            }
+        }
+    }
 
     pub static fn parse(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!QueryCtorArgs {
         let arguments = callframe.argumentsUndef(6);
@@ -33,14 +45,7 @@ const JSValue = jsc.JSValue;
 
         const bigint = js_bigint.isBoolean() && js_bigint.asBoolean();
         const simple = js_simple.isBoolean() && js_simple.asBoolean();
-        if (simple) {
-            if ((values.getLength(globalThis))? > 0) {
-                return globalThis.throwInvalidArguments("simple query cannot have parameters", {});
-            }
-            if ((query.getLength(globalThis))? >= std.math.maxInt(i32)) {
-                return globalThis.throwInvalidArguments("query is too long", {});
-            }
-        }
+        validate(globalThis, query, values, simple)?;
         if (!pending_value.jsType().isArrayLike()) {
             return globalThis.throwInvalidArgumentType("query", "pendingValue", "Array");
         }

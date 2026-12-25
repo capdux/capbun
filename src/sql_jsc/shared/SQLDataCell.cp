@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/shared/SQLDataCell.rs | Eco: bun-only
 import bun from "bun";
 import DataMod from "../../sql/shared/Data.zig";
 import { ColumnIdentifier } from "../../sql/shared/ColumnIdentifier.zig";
@@ -10,10 +11,7 @@ const empty_u8: [0]u8 = undefined;
 
 pub struct ExceptionScopeGuard {
     scope: *jsc.ExceptionValidationScope,
-
-    ~init() {
-        _.scope.deinit();
-    }
+    ~init() { _.scope.deinit(); }
 }
 
 export enum SQLDataCellTag: u8 {
@@ -53,7 +51,7 @@ export @extern struct SQLDataCellArray {
         _.ptr = null;
         _.len = 0;
         _.cap = 0;
-        bun.default_allocator.free(allocated);
+        unsafe { bun.default_allocator.free(allocated); }
     }
 }
 
@@ -119,7 +117,6 @@ extern fn JSC__constructObjectFromDataCell(
 ): JSValue;
 
 const constructObjectFromDataCellExtern = JSC__constructObjectFromDataCell;
-
 pub type CellValue = SQLDataCellValue;
 
 export @extern struct SQLDataCell {
@@ -137,60 +134,67 @@ export @extern struct SQLDataCell {
     pub const Flags = SQLDataCellFlags;
     pub const JSC__constructObjectFromDataCell = constructObjectFromDataCellExtern;
 
-    pub fn deinit(*_)  {
+    pub fn deinit(*_) {
         if (_.free_value == 0) return;
-
         switch (_.tag) {
-            .string => {
-                if (str := _.value.string) {
-                    str.deref();
-                }
-            },
-            .json => {
-                if (str := _.value.json) {
-                    str.deref();
-                }
-            },
+            .string => { if (str := _.value.string) str.deref(); },
+            .json => { if (str := _.value.json) str.deref(); },
             .bytea => {
                 if (_.value.bytea[1] == 0) return;
-                const slice = unsafe {
+                unsafe {
                     const ptr: [*]u8 = @ptrFromInt(_.value.bytea[0]);
-                    ptr[0.._.value.bytea[1]]
-                };
-                bun.default_allocator.free(slice);
+                    bun.default_allocator.free(ptr[0.._.value.bytea[1]]);
+                }
             },
             .array => {
                 const items = _.value.array.slice();
-                let i: usize = 0;
-                while (i < items.len) {
-                    items[i].deinit();
-                    i += 1;
-                }
+                for (i of 0..items.len) items[i].deinit();
                 _.value.array.deinit();
             },
-            .typed_array => {
-                bun.default_allocator.free(_.value.typed_array.byteSlice());
-            },
+            .typed_array => unsafe { bun.default_allocator.free(_.value.typed_array.byteSlice()); },
             else => {},
         }
     }
 
+    pub static fn nullCell(): SQLDataCell {
+        return SQLDataCell{ tag: .@"null", value: SQLDataCellValue{ @"null": 0 } };
+    }
+    pub static fn boolCell(v: bool): SQLDataCell {
+        return SQLDataCell{ tag: .@"bool", value: SQLDataCellValue{ @"bool": if (v) 1 else 0 } };
+    }
+    pub static fn int4(v: i32): SQLDataCell {
+        return SQLDataCell{ tag: .int4, value: SQLDataCellValue{ int4: v } };
+    }
+    pub static fn uint4(v: u32): SQLDataCell {
+        return SQLDataCell{ tag: .uint4, value: SQLDataCellValue{ uint4: v } };
+    }
+    pub static fn int8(v: i64): SQLDataCell {
+        return SQLDataCell{ tag: .int8, value: SQLDataCellValue{ int8: v } };
+    }
+    pub static fn uint8(v: u64): SQLDataCell {
+        return SQLDataCell{ tag: .uint8, value: SQLDataCellValue{ uint8: v } };
+    }
+    pub static fn float8(v: f64): SQLDataCell {
+        return SQLDataCell{ tag: .float8, value: SQLDataCellValue{ float8: v } };
+    }
+    pub static fn date(v: f64): SQLDataCell {
+        return SQLDataCell{ tag: .date, value: SQLDataCellValue{ date: v } };
+    }
+    pub static fn rawBytes(bytes: []const u8): SQLDataCell {
+        return SQLDataCell{ tag: .raw, value: SQLDataCellValue{ raw: SQLDataCellRaw{ ptr: unsafe { @ptrCast(bytes.ptr) }, len: bytes.len } } };
+    }
+    pub static fn string(bytes: []const u8): SQLDataCell {
+        return SQLDataCell{ tag: .@"string", value: SQLDataCellValue{ @"string": if (bytes.len > 0) bun.String.cloneUTF8(bytes).value.WTFStringImpl else null }, free_value: 1 };
+    }
+    pub static fn json(bytes: []const u8): SQLDataCell {
+        return SQLDataCell{ tag: .json, value: SQLDataCellValue{ json: if (bytes.len > 0) bun.String.cloneUTF8(bytes).value.WTFStringImpl else null }, free_value: 1 };
+    }
     pub static fn nullForColumn(pos: u32, col: ColumnIdentifier): SQLDataCell {
         return SQLDataCell{ tag: .@"null", value: SQLDataCellValue{ @"null": 0 }, isIndexedColumn: switch (col) { .duplicate => 2, .index => 1, .name => 0 }, index: switch (col) { .index idx => idx, else => pos } };
     }
-
     pub static fn raw(optional_bytes: (*const Data)?): SQLDataCell {
-        if (bytes := optional_bytes) {
-            const bytes_slice = bytes.slice();
-            return SQLDataCell{
-                tag: .raw,
-                value: SQLDataCellValue{ raw: SQLDataCellRaw{ ptr: unsafe { @ptrCast(bytes_slice.ptr) }, len: bytes_slice.len } },
-            };
-        }
-        return SQLDataCell{
-            tag: .@"null",
-            value: SQLDataCellValue{ @"null": 0 },
-        };
+        if (bytes := optional_bytes) return rawBytes(bytes.slice());
+        return nullCell();
     }
 
     pub static fn constructObjectFromDataCell(

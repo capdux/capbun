@@ -2604,6 +2604,8 @@
 - 收尾 `sql/mysql/protocol/{PreparedStatement,StmtPrepareOKPacket}` 并同步 `sql/postgres` 8 个协议模块（`bodyLength`/`stringWithin` 帧边界校验、`ChannelBinding`/`SASL` 错误码、`invalidatesPreparedStatement` 与 `ByteListErrGuard` RAII），10/10 全绿且 `ratio_ok=True`，累计 **942/942**（Phase 2 181/683）！
 ## [2026-12-26] Phase 2 Batch 95（10 个 Layer 2 修改文件 `M`，**闭合整个 `sql`（31/31）** + `sql_jsc/mysql` 5 项，累计 **952 文件**！）纪要
 - 收尾 `sql/postgres/{ParameterStatus,Tag,int_types}` + `sql/shared/{ColumnIdentifier,StackReader}` 并同步 `sql_jsc/mysql` 前 5 项（`JSMySQLConnection` 压行与清零 5 处 `raw_alloc`），10/10 全绿且 `ratio_ok=True`，累计 **952/952**（Phase 2 191/683）！
+## [2026-12-26] Phase 2 Batch 96（10 个 Layer 2 `sql_jsc` 修改文件 `M`，**闭合 `sql_jsc/mysql` 与 `sql_jsc/shared`**，累计 **962 文件**！）纪要
+- 完成 `sql_jsc/mysql` 收尾 4 项（`YEAR`/`INT24`/`NEWDECIMAL`/`ValueDateTime.fromText` UTC 修复）、`sql_jsc/shared` 4 项（`CachedStructure.description`/`SQLDataCell` 强类型工厂）与 `sql_jsc/postgres/{postgres,DataCell}`（`parseBytea` 校验与短行补 `null`），10/10 全绿且 `ratio_ok=True`，累计 **962/962**（Phase 2 突破 **201/683**）！
 
 
 

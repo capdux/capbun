@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql_jsc/mysql/MySQLValue.rs | Eco: bun-only
 import AnyMySQLError from "../../sql/mysql/protocol/AnyMySQLError.zig";
 import std from "std";
 import { Data } from "../../sql/shared/Data.zig";
@@ -226,6 +227,9 @@ pub struct ValueDateTime {
     }
 
     pub fn toJSTimestamp(globalObject: *JSC.JSGlobalObject): bun.JSError!f64 {
+        if (_.month < 1 || _.month > 12 || _.day < 1 || _.day > daysInMonth(_.year, _.month) || _.hour > 23 || _.minute > 59 || _.second > 59) {
+            return std.math.nan(f64);
+        }
         return globalObject.gregorianDateTimeToMS(
             _.year,
             _.month,
@@ -235,6 +239,39 @@ pub struct ValueDateTime {
             _.second,
             if (_.microsecond > 0) @intCast(@divFloor(_.microsecond, 1000)) else 0,
         );
+    }
+
+    pub static fn fromText(text: []const u8): ValueDateTime? {
+        if (text.len < 10 || text[4] != '-' || text[7] != '-') return null;
+        const year = std.fmt.parseInt(u16, text[0..4], 10) catch return null;
+        const month = std.fmt.parseInt(u8, text[5..7], 10) catch return null;
+        const day = std.fmt.parseInt(u8, text[8..10], 10) catch return null;
+        let hour: u8 = 0;
+        let minute: u8 = 0;
+        let second: u8 = 0;
+        let microsecond: u32 = 0;
+        if (text.len > 10) {
+            if (text.len < 19 || (text[10] != ' ' && text[10] != 'T') || text[13] != ':' || text[16] != ':') return null;
+            hour = std.fmt.parseInt(u8, text[11..13], 10) catch return null;
+            minute = std.fmt.parseInt(u8, text[14..16], 10) catch return null;
+            second = std.fmt.parseInt(u8, text[17..19], 10) catch return null;
+            if (text.len > 19) {
+                if (text[19] != '.') return null;
+                let frac: u32 = 0;
+                let scale: u32 = 100_000;
+                for (i of 20..text.len) {
+                    const c = text[i];
+                    if (c < '0' || c > '9') return null;
+                    if (scale > 0) {
+                        frac += @as(u32, c - '0') * scale;
+                        scale /= 10;
+                    }
+                }
+                microsecond = frac;
+            }
+        }
+        if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month) || hour > 23 || minute > 59 || second > 59) return null;
+        return ValueDateTime{ year: year, month: month, day: day, hour: hour, minute: minute, second: second, microsecond: microsecond };
     }
 
     pub static fn fromUnixTimestamp(timestamp: i64, microseconds: u32): @This() {
@@ -274,6 +311,9 @@ pub struct ValueDateTime {
     pub static fn fromJS(value: JSValue, globalObject: *JSC.JSGlobalObject): @This()! {
         if (value.isDate()) {
             const total_ms = value.getUnixTimestamp();
+            if (!std.math.isFinite(total_ms)) {
+                return globalObject.throwInvalidArguments("Cannot bind an Invalid Date to query parameter", .{});
+            }
             const ts: i64 = @intFromFloat(@divFloor(total_ms, 1000));
             const ts_f: f64 = @floatFromInt(ts);
             const ms: u32 = @intFromFloat(total_ms - (ts_f * 1000));
@@ -282,6 +322,9 @@ pub struct ValueDateTime {
         }
         if (value.isNumber()) {
             const total_ms = value.asNumber();
+            if (!std.math.isFinite(total_ms)) {
+                return globalObject.throwInvalidArguments("Cannot bind an Invalid Date to query parameter", .{});
+            }
             const ts: i64 = @intFromFloat(@divFloor(total_ms, 1000));
             const ts_f: f64 = @floatFromInt(ts);
             const ms: u32 = @intFromFloat(total_ms - (ts_f * 1000));
@@ -422,7 +465,7 @@ pub struct ValueDecimal {
     negative: bool,
 
     pub fn deinit(*_, allocator: std.mem.Allocator) {
-        allocator.free(_.digits);
+        unsafe { allocator.free(_.digits); }
     }
 
     pub fn toJS(globalObject: *JSC.JSGlobalObject): JSValue {
