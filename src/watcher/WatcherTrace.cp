@@ -1,15 +1,27 @@
+// Source: bun-v1.5.0 src/watcher/WatcherTrace.rs | Eco: standalone
 import Watcher from "./Watcher.zig";
 import bun from "bun";
 import std from "std";
 
 type OptStrZ = [:0]u8?;
 
-/// Optional trace file for debugging watcher events
+struct TraceUnlockGuard {
+    mutex: *bun.Mutex!,
+
+    ~init() {
+        _.mutex.unlock();
+    }
+}
+
+/// Optional trace file for debugging watcher events (guarded by mutex as in 1.5.0)
+let trace_mutex: bun.Mutex = {};
 let trace_file: bun.sys.File? = null;
 
 /// Initialize trace file if BUN_WATCHER_TRACE env var is set.
 /// Only checks once on first call.
 pub fn init() {
+    trace_mutex.lock();
+    const _guard = TraceUnlockGuard{ mutex: unsafe { &trace_mutex } };
     if (trace_file != null) return;
 
     if (trace_path := bun.env_var.BUN_WATCHER_TRACE.get()) {
@@ -27,9 +39,10 @@ pub fn init() {
 }
 
 /// Write trace events to the trace file if enabled.
-/// This is called from the watcher thread, so no locking is needed.
 /// Events are assumed to be already deduped by path.
 pub fn writeEvents(watcher: *Watcher, events: []Watcher.WatchEvent, changed_files: []OptStrZ) {
+    trace_mutex.lock();
+    const _guard = TraceUnlockGuard{ mutex: unsafe { &trace_mutex } };
     const file = trace_file ?? return;
 
     let buffer: [4096]u8 = undefined;
@@ -99,6 +112,8 @@ pub fn writeEvents(watcher: *Watcher, events: []Watcher.WatchEvent, changed_file
 
 /// Close the trace file if open
 pub fn deinit() {
+    trace_mutex.lock();
+    const _guard = TraceUnlockGuard{ mutex: unsafe { &trace_mutex } };
     if (file := trace_file) {
         file.close();
         trace_file = null;

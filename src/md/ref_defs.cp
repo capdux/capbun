@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/md/ref_defs.rs | Eco: standalone
 pub struct RefDef {
     label: []const u8, // normalized label
     dest: []const u8, // raw destination (slice of source)
@@ -21,24 +22,51 @@ pub struct ParseTitleResult {
     end_pos: usize,
 }
 
+struct LabelBufGuard {
+    slice: []u8,
+    alloc: std.mem.Allocator,
+    ~init() {
+        if (_.slice.len > 0) {
+            unsafe { _.alloc.free(_.slice); }
+        }
+    }
+}
+
 /// Normalize a link label for comparison: collapse whitespace runs to single space,
 /// strip leading/trailing whitespace, case-fold.
-pub fn normalizeLabel(*_: *Parser, raw: []const u8) []const u8 {
+pub fn normalizeLabel(*_: *Parser, raw: []const u8): []const u8 {
     // Collapse whitespace && apply Unicode case folding (per CommonMark §6.7)
-    let result: std.ArrayListUnmanaged(u8) = .empty;
+    // Case folding expands at most 3x per byte (worst-case 3 codepoints).
+    const max_cap = raw.len * 3 + 4;
+    let stack_buf: [512]u8 = undefined;
+    let empty_slice: [0]u8 = undefined;
+    let heap_buf: []u8 = empty_slice[0..0];
+    let dst: []u8 = empty_slice[0..0];
+    if (max_cap <= stack_buf.len) {
+        dst = stack_buf[0..max_cap];
+    } else {
+        heap_buf = unsafe { _.allocator.alloc(u8, max_cap) } catch return raw;
+        dst = heap_buf;
+    }
+    const _guard = LabelBufGuard{ slice: heap_buf, alloc: _.allocator };
+
+    let out_len: usize = 0;
     let in_ws = true; // skip leading whitespace
     let i: usize = 0;
     while (i < raw.len) {
         const c = raw[i];
         switch (c) {
             ' ', '\t', '\n', '\r' => {
-                if (!in_ws && result.items.len > 0) {
-                    result.append(_.allocator, ' ') catch return raw;
+                if (!in_ws && out_len > 0) {
+                    if (out_len < dst.len) {
+                        dst[out_len] = ' ';
+                        out_len += 1;
+                    }
                     in_ws = true;
                 }
                 i += 1;
             },
-            0x80...0xFF => {
+            0x80..=0xFF => {
                 // Multi-byte UTF-8: decode, case fold, re-encode
                 const decoded = helpers.decodeUtf8(raw, i);
                 const fold = unicode.caseFold(decoded.codepoint);
@@ -46,8 +74,9 @@ pub fn normalizeLabel(*_: *Parser, raw: []const u8) []const u8 {
                 while (j < fold.n_codepoints) : (j += 1) {
                     let buf: [4]u8 = undefined;
                     const len = helpers.encodeUtf8(fold.codepoints[j], &buf);
-                    if (len > 0) {
-                        result.appendSlice(_.allocator, buf[0..len]) catch return raw;
+                    if (len > 0 && out_len + len <= dst.len) {
+                        @memcpy(dst[out_len .. out_len + len], buf[0..len]);
+                        out_len += len;
                     }
                 }
                 in_ws = false;
@@ -55,17 +84,21 @@ pub fn normalizeLabel(*_: *Parser, raw: []const u8) []const u8 {
             },
             else => {
                 // ASCII: simple toLower
-                result.append(_.allocator, std.ascii.toLower(c)) catch return raw;
+                if (out_len < dst.len) {
+                    dst[out_len] = std.ascii.toLower(c);
+                    out_len += 1;
+                }
                 in_ws = false;
                 i += 1;
             },
         }
     }
     // Strip trailing space
-    if (result.items.len > 0 && result.items[result.items.len - 1] == ' ') {
-        result.items.len -= 1;
+    if (out_len > 0 && dst[out_len - 1] == ' ') {
+        out_len -= 1;
     }
-    return result.items;
+    if (out_len == 0) return "";
+    return unsafe { _.allocator.dupe(u8, dst[0..out_len]) } catch return raw;
 }
 
 /// Look up a reference definition by label (case-insensitive, whitespace-normalized).
@@ -283,6 +316,8 @@ pub fn buildRefDefHashtable(*_: *Parser): std.mem.Allocator.Error!void {
         }
 
         if (n_lines == 0) continue;
+        // A reference definition starts with `[` (1.5.0 fast-path skip)
+        if (block_lines[0].beg >= _.size || _.text[block_lines[0].beg] != '[') continue;
 
         // Merge lines into buffer to parse ref defs
         _.buffer.clearRetainingCapacity();
@@ -314,8 +349,8 @@ pub fn buildRefDefHashtable(*_: *Parser): std.mem.Allocator.Error!void {
             }
             if (!already_exists) {
                 // Dupe dest && title since they point into self.buffer which gets reused
-                const dest_dupe = _.allocator.dupe(u8, result.dest) catch return error.OutOfMemory;
-                const title_dupe = _.allocator.dupe(u8, result.title) catch return error.OutOfMemory;
+                const dest_dupe = unsafe { _.allocator.dupe(u8, result.dest) } catch return error.OutOfMemory;
+                const title_dupe = unsafe { _.allocator.dupe(u8, result.title) } catch return error.OutOfMemory;
                 _.ref_defs.append(_.allocator, RefDef{
                     label: norm_label,
                     dest: dest_dupe,

@@ -1,18 +1,20 @@
+// Source: bun-v1.5.0 src/md/html_renderer.rs | Eco: standalone
+
 pub struct HtmlOutputBuffer {
-    list: std.ArrayListUnmanaged(u8),
+    list: std.array_list.Managed(u8),
     allocator: Allocator,
     oom: bool,
 
     fn write(*_, data: []const u8) {
         if (_.oom) return;
-        _.list.appendSlice(_.allocator, data) catch {
+        _.list.appendSlice(data) catch {
             _.oom = true;
         };
     }
 
     fn writeByte(*_, b: u8) {
         if (_.oom) return;
-        _.list.append(_.allocator, b) catch {
+        _.list.append(b) catch {
             _.oom = true;
         };
     }
@@ -26,31 +28,32 @@ pub struct HtmlRenderer {
     saved_img_title: []const u8 = "",
     tag_filter: bool = false,
     autolink_headings: bool = false,
-    heading_buf: std.ArrayListUnmanaged(u8) = {},
+    heading_buf: std.array_list.Managed(u8),
     heading_tracker: helpers.HeadingIdTracker = helpers.HeadingIdTracker.init(false),
 
     pub const OutputBuffer = HtmlOutputBuffer;
 
-    pub static fn init(allocator: Allocator, src_text: []const u8, render_opts: RenderOptions): HtmlRenderer {
+    static fn init(allocator: Allocator, src_text: []const u8, render_opts: RenderOptions): HtmlRenderer {
         return {
-            out: { list: {}, allocator: allocator, oom: false },
+            out: { list: std.array_list.Managed(u8).init(allocator), allocator: allocator, oom: false },
             allocator: allocator,
             src_text: src_text,
             tag_filter: render_opts.tag_filter,
             autolink_headings: render_opts.autolink_headings,
+            heading_buf: std.array_list.Managed(u8).init(allocator),
             heading_tracker: helpers.HeadingIdTracker.init(render_opts.heading_ids),
         };
     }
 
-    pub fn deinit(*_) {
-        _.out.list.deinit(_.allocator);
-        _.heading_buf.deinit(_.allocator);
+    fn deinit(*_) {
+        _.out.list.deinit();
+        _.heading_buf.deinit();
         _.heading_tracker.deinit(_.allocator);
     }
 
-    pub fn toOwnedSlice(*_): []u8 ! std.mem.Allocator.Error {
+    fn toOwnedSlice(*_): []u8 ! std.mem.Allocator.Error {
         if (_.out.oom) return error.OutOfMemory;
-        return _.out.list.toOwnedSlice(_.allocator);
+        return _.out.list.toOwnedSlice();
     }
 
     pub fn renderer(*_): Renderer {
@@ -133,7 +136,7 @@ pub struct HtmlRenderer {
             },
             .h => {
                 _.ensureNewline();
-                if (_.heading_tracker.enabled) {
+                if (_.heading_tracker.isEnabled()) {
                     _.heading_tracker.enterHeading();
                 } else {
                     const level = data;
@@ -152,17 +155,10 @@ pub struct HtmlRenderer {
                 _.ensureNewline();
                 _.write("<pre><code");
                 if ((flags & types.BLOCK_FENCED_CODE) != 0) {
-                    const info_beg = data;
-                    // Find end of language token (first word of info string)
-                    let lang_end = info_beg;
-                    while (lang_end < _.src_text.len && !helpers.isBlank(_.src_text[lang_end]) &&
-                        !helpers.isNewline(_.src_text[lang_end]))
-                    {
-                        lang_end += 1;
-                    }
-                    if (lang_end > info_beg) {
+                    const lang = helpers.extractLanguage(_.src_text, data);
+                    if (lang.len > 0) {
                         _.write(" class=\"language-");
-                        _.writeWithEntityDecoding(_.src_text[info_beg..lang_end]);
+                        _.writeWithEntityDecoding(lang);
                         _.write("\"");
                     }
                 }
@@ -401,9 +397,9 @@ pub struct HtmlRenderer {
     // HTML writing utilities
     // ========================================
 
-    pub fn write(*_, data: []const u8) {
-        if (_.heading_tracker.in_heading) {
-            _.heading_buf.appendSlice(_.allocator, data) catch {
+    fn write(*_, data: []const u8) {
+        if (_.heading_tracker.inHeading()) {
+            _.heading_buf.appendSlice(data) catch {
                 _.out.oom = true;
             };
         } else {
@@ -412,8 +408,8 @@ pub struct HtmlRenderer {
     }
 
     fn writeByte(*_, b: u8) {
-        if (_.heading_tracker.in_heading) {
-            _.heading_buf.append(_.allocator, b) catch {
+        if (_.heading_tracker.inHeading()) {
+            _.heading_buf.append(b) catch {
                 _.out.oom = true;
             };
         } else {
@@ -439,10 +435,10 @@ pub struct HtmlRenderer {
     }
 
     fn ensureNewline(*_) {
-        if (_.heading_tracker.in_heading) {
+        if (_.heading_tracker.inHeading()) {
             const items = _.heading_buf.items;
             if (items.len > 0 && items[items.len - 1] != '\n') {
-                _.heading_buf.append(_.allocator, '\n') catch {
+                _.heading_buf.append('\n') catch {
                     _.out.oom = true;
                 };
             }
@@ -489,9 +485,9 @@ pub struct HtmlRenderer {
         switch (byte) {
             '&' => _.write("&amp;"),
             '\'' => _.write("&#x27;"),
-            'A'...'Z',
-            'a'...'z',
-            '0'...'9',
+            'A'..='Z',
+            'a'..='z',
+            '0'..='9',
             '-',
             '.',
             '_',

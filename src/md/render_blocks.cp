@@ -1,8 +1,9 @@
-struct AllocDeinitPtrGuard<T> {
-    ptr: *T!,
+// Source: bun-v1.5.0 src/md/render_blocks.rs | Eco: standalone
+struct SliceFreeGuard {
+    slice: []u8,
     alloc: std.mem.Allocator,
     ~init() {
-        unsafe { _.ptr.deinit(_.alloc); }
+        if (_.slice.len > 0) unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -78,7 +79,12 @@ pub fn processTableBlock(*_: *Parser, block_lines: []const VerbatimLine, col_cou
 }
 
 pub fn processTableRow(*_: *Parser, vline: VerbatimLine, is_header: bool, col_count: u32): Parser.Error!void {
-    const row_text = _.text[vline.beg..vline.end];
+    const raw_row = _.text[vline.beg..vline.end];
+    // Trim trailing blanks (1.5.0)
+    let row_end = raw_row.len;
+    while (row_end > 0 && helpers.isBlank(raw_row[row_end - 1])) row_end -= 1;
+    const row_text = raw_row[0..row_end];
+    const cell_type: BlockType = if (is_header) .th else .td;
     let start: usize = 0;
     let cell_index: u32 = 0;
 
@@ -105,7 +111,6 @@ pub fn processTableRow(*_: *Parser, vline: VerbatimLine, is_header: bool, col_co
         while (cell_beg < cell_end && helpers.isBlank(row_text[cell_beg])) cell_beg += 1;
         while (cell_end > cell_beg && helpers.isBlank(row_text[cell_end - 1])) cell_end -= 1;
 
-        const cell_type: BlockType = if (is_header) .th else .td;
         const align_data: u32 = if (cell_index < types.TABLE_MAXCOLCOUNT) @intFromEnum(_.table_alignments[cell_index]) else 0;
         _.enterBlock(cell_type, align_data, 0)?;
         if (cell_beg < cell_end) {
@@ -114,25 +119,32 @@ pub fn processTableRow(*_: *Parser, vline: VerbatimLine, is_header: bool, col_co
             // replacing \| with | before inline processing. This matters for
             // code spans where backslash escapes don't apply.
             if (std.mem.indexOf(u8, cell_content, "\\|") != null) {
-                let buf: std.ArrayListUnmanaged(u8) = {};
-                const _buf_guard = AllocDeinitPtrGuard<std.ArrayListUnmanaged(u8)>{ ptr: unsafe { &buf }, alloc: _.allocator };
+                let stack_buf: [1024]u8 = undefined;
+                let empty_slice: [0]u8 = undefined;
+                let heap_slice: []u8 = empty_slice[0..0];
+                let dst: []u8 = if (cell_content.len <= stack_buf.len) stack_buf[0..cell_content.len] else empty_slice[0..0];
+                if (dst.len == 0) {
+                    if (alloc_buf := unsafe { _.allocator.alloc(u8, cell_content.len) } catch null) {
+                        heap_slice = alloc_buf;
+                        dst = alloc_buf;
+                    }
+                }
+                const _heap_guard = SliceFreeGuard{ slice: heap_slice, alloc: _.allocator };
                 let unescaped = cell_content;
-                let cap_ok = true;
-                buf.ensureTotalCapacity(_.allocator, cell_content.len) catch {
-                    cap_ok = false;
-                };
-                if (cap_ok) {
+                if (dst.len >= cell_content.len) {
                     let ci: usize = 0;
+                    let wi: usize = 0;
                     while (ci < cell_content.len) {
                         if (cell_content[ci] == '\\' && ci + 1 < cell_content.len && cell_content[ci + 1] == '|') {
-                            buf.appendAssumeCapacity('|');
+                            dst[wi] = '|';
                             ci += 2;
                         } else {
-                            buf.appendAssumeCapacity(cell_content[ci]);
+                            dst[wi] = cell_content[ci];
                             ci += 1;
                         }
+                        wi += 1;
                     }
-                    unescaped = buf.items;
+                    unescaped = dst[0..wi];
                 }
                 _.processInlineContent(unescaped, vline.beg + @as(OFF, @intCast(cell_beg)))?;
             } else {
@@ -141,16 +153,10 @@ pub fn processTableRow(*_: *Parser, vline: VerbatimLine, is_header: bool, col_co
         }
         _.leaveBlock(cell_type, 0)?;
         cell_index += 1;
-
-        if (end < row_text.len) {
-            start = end + 1; // skip |
-        } else {
-            break;
-        }
+        if (end < row_text.len) start = end + 1 else break;
     }
 
     // Pad short rows with empty cells
-    const cell_type: BlockType = if (is_header) .th else .td;
     while (cell_index < col_count) {
         const align_data: u32 = if (cell_index < types.TABLE_MAXCOLCOUNT) @intFromEnum(_.table_alignments[cell_index]) else 0;
         _.enterBlock(cell_type, align_data, 0)?;

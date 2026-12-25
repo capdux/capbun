@@ -1,5 +1,7 @@
+// Source: bun-v1.5.0 src/md/helpers.rs | Eco: standalone
+
 /// Check if a byte is ASCII whitespace (space, tab, LF, CR, FF, VT).
-pub inline fn isWhitespace(c: u8) bool {
+pub inline fn isWhitespace(c: u8): bool {
     return switch (c) {
         ' ', '\t', '\n', '\r', 0x0C, 0x0B => true,
         else => false,
@@ -7,48 +9,48 @@ pub inline fn isWhitespace(c: u8) bool {
 }
 
 /// Check if a byte is a blank character (space || tab).
-pub inline fn isBlank(c: u8) bool {
+pub inline fn isBlank(c: u8): bool {
     return c == ' ' || c == '\t';
 }
 
 /// Check if a byte is a newline (CR || LF).
-pub inline fn isNewline(c: u8) bool {
+pub inline fn isNewline(c: u8): bool {
     return c == '\n' || c == '\r';
 }
 
 /// Check if a byte is a newline || NUL (used for end-of-line detection).
-pub inline fn isNewlineOrNul(c: u8) bool {
+pub inline fn isNewlineOrNul(c: u8): bool {
     return c == '\n' || c == '\r' || c == 0;
 }
 
 /// Check if byte is ASCII alphanumeric.
-pub inline fn isAlphaNum(c: u8) bool {
+pub inline fn isAlphaNum(c: u8): bool {
     return std.ascii.isAlphanumeric(c);
 }
 
 /// Check if byte is ASCII alpha.
-pub inline fn isAlpha(c: u8) bool {
+pub inline fn isAlpha(c: u8): bool {
     return std.ascii.isAlphabetic(c);
 }
 
 /// Check if byte is ASCII digit.
-pub inline fn isDigit(c: u8) bool {
+pub inline fn isDigit(c: u8): bool {
     return std.ascii.isDigit(c);
 }
 
 /// Check if byte is ASCII hex digit.
-pub inline fn isHexDigit(c: u8) bool {
+pub inline fn isHexDigit(c: u8): bool {
     return std.ascii.isHex(c);
 }
 
 /// Check if a Unicode codepoint is whitespace per CommonMark spec.
 /// This includes ASCII whitespace + Unicode Zs category.
-pub fn isUnicodeWhitespace(codepoint: u21) bool {
+pub fn isUnicodeWhitespace(codepoint: u21): bool {
     if (codepoint < 128) return isWhitespace(@intCast(codepoint));
     return switch (codepoint) {
         0x00A0, // NO-BREAK SPACE
         0x1680, // OGHAM SPACE MARK
-        0x2000...0x200A, // EN QUAD...HAIR SPACE
+        0x2000..=0x200A, // EN QUAD..=HAIR SPACE
         0x202F, // NARROW NO-BREAK SPACE
         0x205F, // MEDIUM MATHEMATICAL SPACE
         0x3000 // IDEOGRAPHIC SPACE
@@ -58,14 +60,14 @@ pub fn isUnicodeWhitespace(codepoint: u21) bool {
 }
 
 /// Check if a Unicode codepoint is punctuation per CommonMark spec.
-pub fn isUnicodePunctuation(codepoint: u21) bool {
-    if (codepoint < 128) return isAsciiPunctuation(@intCast(codepoint));
+pub fn isUnicodePunctuation(codepoint: u21): bool {
+    if (codepoint <= 0x7F) return isAsciiPunctuation(@intCast(codepoint));
     // Unicode categories Pc, Pd, Pe, Pf, Pi, Po, Ps, Sc, Sk, Sm, So
     return isUnicodePunctuationExtended(codepoint);
 }
 
 /// Check if byte is ASCII punctuation per CommonMark spec.
-pub inline fn isAsciiPunctuation(c: u8) bool {
+pub inline fn isAsciiPunctuation(c: u8): bool {
     return switch (c) {
         '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/' => true,
         ':', ';', '<', '=', '>', '?', '@' => true,
@@ -77,7 +79,7 @@ pub inline fn isAsciiPunctuation(c: u8) bool {
 
 /// Extended Unicode punctuation check (non-ASCII).
 /// Unicode general "P" && "S" categories, matching md4c's punct map.
-fn isUnicodePunctuationExtended(codepoint: u21) bool {
+fn isUnicodePunctuationExtended(codepoint: u21): bool {
     for (range of unicode_punctuation_ranges) {
         if (codepoint >= range[0] && codepoint <= range[1]) return true;
         if (codepoint < range[0]) return false;
@@ -86,7 +88,7 @@ fn isUnicodePunctuationExtended(codepoint: u21) bool {
 }
 
 /// Check if a character at a given offset matches any character in the set.
-pub inline fn isAnyOf(text: []const u8, off: OFF, chars: []const u8) bool {
+pub inline fn isAnyOf(text: []const u8, off: OFF, chars: []const u8): bool {
     if (off >= text.len) return false;
     const c = text[off];
     for (ch of chars) {
@@ -102,7 +104,7 @@ pub struct LineIndentResult {
 
 /// Get the indentation of a line starting from `off`, counting spaces && tabs.
 /// Returns the indent width && advances `off` past the whitespace.
-pub fn lineIndentation(text: []const u8, total_indent: u32, off_start: u32) LineIndentResult {
+pub fn lineIndentation(text: []const u8, total_indent: u32, off_start: u32): LineIndentResult {
     let off: u32 = off_start;
     let indent: u32 = 0;
     while (off < text.len && isBlank(text[off])) {
@@ -123,7 +125,7 @@ pub struct Utf8DecodeResult {
 
 /// Decode a UTF-8 codepoint from the text at the given offset.
 /// Returns the codepoint && the number of bytes consumed.
-pub fn decodeUtf8(text: []const u8, off: usize) Utf8DecodeResult {
+pub fn decodeUtf8(text: []const u8, off: usize): Utf8DecodeResult {
     if (off >= text.len) return { codepoint: 0, len: 1 };
     const b0 = text[off];
     if (b0 < 0x80) return { codepoint: b0, len: 1 };
@@ -144,7 +146,7 @@ pub fn decodeUtf8(text: []const u8, off: usize) Utf8DecodeResult {
 /// Decode the UTF-8 codepoint ending just before position `off` (i.e. the
 /// codepoint whose last byte is at `text[off - 1]`).
 /// Returns the codepoint && the number of bytes it occupies.
-pub fn decodeUtf8Backward(text: []const u8, off: usize) Utf8DecodeResult {
+pub fn decodeUtf8Backward(text: []const u8, off: usize): Utf8DecodeResult {
     if (off == 0 || off > text.len) return { codepoint: 0, len: 1 };
     const last = text[off - 1];
     if (last < 0x80) return { codepoint: last, len: 1 };
@@ -158,12 +160,12 @@ pub fn decodeUtf8Backward(text: []const u8, off: usize) Utf8DecodeResult {
 }
 
 /// Encode a Unicode codepoint as UTF-8.
-pub fn encodeUtf8(codepoint: u21, buf: *[4]u8) u3 {
+pub fn encodeUtf8(codepoint: u21, buf: *[4]u8): u3 {
     return @intCast(bun.strings.encodeWTF8RuneT(buf, u21, codepoint));
 }
 
 /// Skip UTF-8 BOM if present at the start of the text.
-pub fn skipUtf8Bom(text: []const u8) []const u8 {
+pub fn skipUtf8Bom(text: []const u8): []const u8 {
     if (text.len >= 3 && text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF) {
         return text[3..];
     }
@@ -171,13 +173,13 @@ pub fn skipUtf8Bom(text: []const u8) []const u8 {
 }
 
 /// Case-insensitive ASCII comparison.
-pub fn asciiCaseEql(a: []const u8, b: []const u8) bool {
+pub fn asciiCaseEql(a: []const u8, b: []const u8): bool {
     return bun.strings.eqlCaseInsensitiveASCIIICheckLength(a, b);
 }
 
 /// Find an HTML entity starting at `start` (which must point to '&').
 /// Returns the end position (one past the ';') || null if no valid entity found.
-pub fn findEntity(content: []const u8, start: usize) ?usize {
+pub fn findEntity(content: []const u8, start: usize): usize? {
     if (start + 2 >= content.len) return null;
 
     // Numeric entity
@@ -309,16 +311,16 @@ const unicode_punctuation_ranges: [335][2]u21 = [
 // zig fmt: on
 
 /// Parse a numeric character reference (&#DDD; || &#xHHH;) && return the codepoint.
-pub fn parseEntityCodepoint(entity_text: []const u8) ?u21 {
+pub fn parseEntityCodepoint(entity_text: []const u8): u21? {
     if (entity_text.len < 4 || entity_text[0] != '&' || entity_text[1] != '#') return null;
     let cp: u32 = 0;
     if (entity_text[2] == 'x' || entity_text[2] == 'X') {
         for (ec of entity_text[3..]) {
             if (ec == ';') break;
             cp = cp *% 16 +% switch (ec) {
-                '0'...'9' => ec - '0',
-                'a'...'f' => ec - 'a' + 10,
-                'A'...'F' => ec - 'A' + 10,
+                '0'..='9' => ec - '0',
+                'a'..='f' => ec - 'a' + 10,
+                'A'..='F' => ec - 'A' + 10,
                 else => 0,
             };
         }
@@ -352,10 +354,77 @@ pub fn decodeEntityToUtf8(entity_text: []const u8, out: *[8]u8): ([]const u8)? {
     return null;
 }
 
+/// Slice the language token out of a fenced-code info string (bun-v1.5.0).
+pub inline fn extractLanguage(src_text: []const u8, info_beg: u32): []const u8 {
+    let lang_end: usize = info_beg;
+    while (lang_end < src_text.len) {
+        const c = src_text[lang_end];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') break;
+        lang_end += 1;
+    }
+    if (lang_end > info_beg) {
+        return src_text[info_beg..lang_end];
+    }
+    return "";
+}
+
+/// Lightweight RAII-friendly dynamic byte buffer isolating allocator calls inside `unsafe`.
+pub struct SlugByteBuf {
+    items: []u8 = "",
+    capacity: usize = 0,
+
+    fn deinit(*_, allocator: Allocator) {
+        if (_.capacity > 0) {
+            const raw = _.items.ptr;
+            unsafe { allocator.free(raw[0.._.capacity]); }
+        }
+        _.items = "";
+        _.capacity = 0;
+    }
+
+    fn clearRetainingCapacity(*_) {
+        _.items.len = 0;
+    }
+
+    fn shrinkRetainingCapacity(*_, new_len: usize) {
+        if (new_len < _.items.len) _.items.len = new_len;
+    }
+
+    fn ensureUnusedCapacity(*_, allocator: Allocator, extra: usize): void ! Allocator.Error {
+        const needed = _.items.len + extra;
+        if (needed <= _.capacity) return;
+        let next_cap: usize = if (_.capacity == 0) 32 else _.capacity * 2;
+        while (next_cap < needed) next_cap *= 2;
+        const mem = unsafe { allocator.alloc(u8, next_cap)? };
+        if (_.items.len > 0) @memcpy(mem[0.._.items.len], _.items);
+        if (_.capacity > 0) {
+            const old_ptr = _.items.ptr;
+            unsafe { allocator.free(old_ptr[0.._.capacity]); }
+        }
+        _.items = mem[0.._.items.len];
+        _.capacity = next_cap;
+    }
+
+    fn append(*_, allocator: Allocator, b: u8): void ! Allocator.Error {
+        _.ensureUnusedCapacity(allocator, 1)?;
+        const old_len = _.items.len;
+        unsafe { _.items.ptr[old_len] = b; }
+        _.items.len = old_len + 1;
+    }
+
+    fn appendSlice(*_, allocator: Allocator, data: []const u8): void ! Allocator.Error {
+        if (data.len == 0) return;
+        _.ensureUnusedCapacity(allocator, data.len)?;
+        const old_len = _.items.len;
+        unsafe { @memcpy(_.items.ptr[old_len .. old_len + data.len], data); }
+        _.items.len = old_len + data.len;
+    }
+}
+
 /// Generate a GitHub-compatible slug from text content.
 /// Modifies text_buf in-place. Uses slug_counts for -N deduplication.
 pub fn generateSlug(
-    text_buf: *std.ArrayListUnmanaged(u8),
+    text_buf: *SlugByteBuf,
     slug_counts: *bun.StringHashMapUnmanaged(u32),
     allocator: Allocator,
 ): []const u8 {
@@ -394,10 +463,12 @@ pub fn generateSlug(
 
     if (!gop.found_existing) {
         // First occurrence — store a duped key so the map owns it
-        gop.key_ptr.* = allocator.dupe(u8, base_slug) catch {
-            // Dupe failed: remove the entry so deinit won't free a pointer into text_buf
-            slug_counts.removeByPtr(gop.key_ptr);
-            return base_slug;
+        gop.key_ptr.* = unsafe {
+            allocator.dupe(u8, base_slug) catch {
+                // Dupe failed: remove the entry so deinit won't free a pointer into text_buf
+                slug_counts.removeByPtr(gop.key_ptr);
+                return base_slug;
+            }
         };
         gop.value_ptr.* = 0;
         return base_slug;
@@ -428,30 +499,38 @@ pub fn generateSlug(
 pub struct HeadingIdTracker {
     enabled: bool,
     in_heading: bool = false,
-    text_buf: std.ArrayListUnmanaged(u8) = {},
+    text_buf: SlugByteBuf = {},
     slug_counts: bun.StringHashMapUnmanaged(u32) = {},
 
-    pub static fn init(enabled: bool): HeadingIdTracker {
+    static fn init(enabled: bool): HeadingIdTracker {
         return { enabled: enabled };
     }
 
-    pub fn deinit(*_, allocator: Allocator)  {
+    fn isEnabled(): bool {
+        return _.enabled;
+    }
+
+    fn inHeading(): bool {
+        return _.in_heading;
+    }
+
+    fn deinit(*_, allocator: Allocator) {
         _.text_buf.deinit(allocator);
         let it = _.slug_counts.iterator();
         while (entry := it.next()) {
-            allocator.free(unsafe { @constCast(entry.key_ptr.*) });
+            unsafe { allocator.free(@constCast(entry.key_ptr.*)); }
         }
         _.slug_counts.deinit(allocator);
     }
 
     /// Call on entering a heading block.
-    pub fn enterHeading(*_)  {
+    fn enterHeading(*_) {
         if (_.enabled) _.in_heading = true;
     }
 
     /// Call from text callback to accumulate text for slug.
     /// No-op if not inside a heading || disabled.
-    pub fn trackText(*_, text_type: TextType, content: []const u8, allocator: Allocator)  {
+    fn trackText(*_, text_type: TextType, content: []const u8, allocator: Allocator) {
         if (!_.in_heading) return;
         switch (text_type) {
             .null_char => _.text_buf.appendSlice(allocator, "\xEF\xBF\xBD") catch {},
@@ -467,14 +546,14 @@ pub struct HeadingIdTracker {
     }
 
     /// Call on leaving a heading block. Returns slug (valid until clearAfterHeading).
-    pub fn leaveHeading(*_, allocator: Allocator): ([]const u8)? {
+    fn leaveHeading(*_, allocator: Allocator): ([]const u8)? {
         if (!_.enabled) return null;
         _.in_heading = false;
         return generateSlug(&_.text_buf, &_.slug_counts, allocator);
     }
 
     /// Call after using the slug to reset text buffer.
-    pub fn clearAfterHeading(*_)  {
+    fn clearAfterHeading(*_) {
         _.text_buf.clearRetainingCapacity();
     }
 }

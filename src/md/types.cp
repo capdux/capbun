@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/md/types.rs | Eco: standalone
 /// Offset into the input document.
 pub const OFF = u32;
 /// Size type.
@@ -143,6 +144,23 @@ pub struct Renderer {
     }
 }
 
+/// Kind of autolink (1.5.0).
+pub enum AutolinkKind : u8 {
+    uri,
+    email,
+    permissive_url,
+    permissive_email,
+    permissive_www,
+
+    pub fn hrefPrefix(): []const u8 {
+        return switch (_) {
+            .uri, .permissive_url => "",
+            .email, .permissive_email => "mailto:",
+            .permissive_www => "http://",
+        };
+    }
+}
+
 /// Detail data for span events (links, images, wikilinks).
 pub struct SpanDetail {
     href: []const u8 = "",
@@ -155,6 +173,16 @@ pub struct SpanDetail {
     permissive_autolink: bool = false,
     /// Permissive www autolink: prepend "http://" to href
     autolink_www: bool = false,
+
+    pub fn autolinkKind(): AutolinkKind? {
+        if (_.autolink) return if (_.autolink_email) .email else .uri;
+        if (_.permissive_autolink) {
+            if (_.autolink_www) return .permissive_www;
+            if (_.autolink_email) return .permissive_email;
+            return .permissive_url;
+        }
+        return null;
+    }
 }
 
 pub enum _AttrSubstrType : u8 {
@@ -202,6 +230,28 @@ pub enum LineType : u8 {
     tableunderline,
 }
 
+/// CommonMark's seven kinds of HTML block (1.5.0).
+pub enum HtmlBlockType : u8 {
+    raw_text_tag,
+    comment,
+    processing_instruction,
+    declaration,
+    cdata,
+    block_level_tag,
+    complete_tag,
+
+    pub fn endsAtBlankLine(): bool {
+        return _ == .block_level_tag || _ == .complete_tag;
+    }
+}
+
+/// Strikethrough mode (1.5.0).
+pub enum Strikethrough : u8 {
+    off,
+    one_or_two_tildes,
+    two_tildes,
+}
+
 /// A line analysis result.
 pub struct Line {
     type: LineType = .blank,
@@ -246,6 +296,8 @@ pub const BLOCK_LOOSE_LIST: u32 = 0x04;
 pub const BLOCK_SETEXT_HEADER: u32 = 0x08;
 pub const BLOCK_FENCED_CODE: u32 = 0x10;
 pub const BLOCK_REF_DEF_ONLY: u32 = 0x20;
+pub const BLOCK_FOOTNOTE: u32 = 0x200;
+pub const BLOCK_DIRECTIVE: u32 = 0x400;
 
 /// Block descriptor stored in block_bytes buffer.
 pub struct Block {

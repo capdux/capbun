@@ -1,9 +1,13 @@
+// Source: bun-v1.5.0 src/md/root.rs | Eco: standalone
 // Re-export types needed by external renderers (e.g. JS callback renderer).
 pub const Renderer = types.Renderer;
 pub const BlockType = types.BlockType;
 pub const SpanType = types.SpanType;
 pub const TextType = types.TextType;
 pub const SpanDetail = types.SpanDetail;
+pub const AutolinkKind = types.AutolinkKind;
+pub const HtmlBlockType = types.HtmlBlockType;
+pub const Strikethrough = types.Strikethrough;
 pub const Align = types.Align;
 pub const BLOCK_FENCED_CODE = types.BLOCK_FENCED_CODE;
 

@@ -2582,6 +2582,8 @@
 - 完成 `threading/{Condition,Futex,Mutex,ThreadPool,WaitGroup,guarded,unbounded_queue,work_pool}`（`notifyMany` 防唤醒丢失、`MutexGuard`/`Pending` RAII、`unlockRaw`/`wakeRaw`、`ThreadPool` 18MB Windows 栈与限流）与 `bun_core/{fmt,output,util}`（`writeSocketPath`/`NodeNumber`/`Synchronized` RAII、`SensitiveCString` 安全清零），11/11 全绿，**Layer 0–1 (71/71) 100% 闭合**，3 路全面切入 Layer 2！
 ## [2026-12-26] Phase 2 Batch 84（10 个 Layer 2 修改文件 `M`，**闭合 `event_loop`/`exe_format`**，累计 **842 文件**！）纪要
 - Layer 2 首战告捷：完成 `event_loop/*`（6 项：`EnteredEventLoop`/`ContextId`/重入安全 `DeferredTaskQueue`/`Clock`/`epoch`/`MiniEventLoop` 去 `raw_alloc`）、`exe_format/{macho,pe}`（节表/签名/VA 溢出校验、`.bundata`/`.buncode` 重打包）与 `watcher/{INotifyWatcher,KEventWatcher}`（`eventfd`/`EVFILT.USER` `wake` + `~init()`），10/10 全绿，累计 **842/842**（Phase 2 81/683）！
+## [2026-12-26] Phase 2 Batch 85（10 个 Layer 2 修改文件 `M`，**闭合 `watcher`** + `md` 前 7 项，累计 **852 文件**！）纪要
+- 完成 `watcher/{Watcher,WatcherTrace,WindowsWatcher}`（`wake`/`TraceUnlockGuard`/`read_pending` 与清零 7 处 `raw_alloc`）及 `md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}`（`AutolinkKind`/`HtmlBlockType`/`Strikethrough`/`extractLanguage` 并根除全部 `ArrayListUnmanaged`），10/10 全绿且 10/10 `ratio_ok=True`，累计 **852/852**（Phase 2 91/683）！
 
 
 

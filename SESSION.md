@@ -2065,7 +2065,10 @@
   - 独立复核 11/11 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `15,911 RS -> 6,475 CP (0.407x)`；**Layer 0–1 (71/71) 100.0% 闭合**，累计 **832/832 文件**全绿（已推送 `b9a6586cb52`）！
 - **[2026-12-26 03:40] Phase 2 Batch 84（10 个 Layer 2 修改文件 `M`，**Layer 2 首战即 100% 闭合 `src/event_loop/` 与 `src/exe_format/`** + `watcher` 2 项，累计 **842 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/event_loop/{AnyEventLoop,AnyTaskWithExtraContext,ConcurrentTask,DeferredTaskQueue,EventLoopTimer,MiniEventLoop}.cp`（6）、`src/exe_format/{macho,pe}.cp`（2）与 `src/watcher/{INotifyWatcher,KEventWatcher}.cp`（2）共 10 个修改文件（2 `standalone` + 8 `decouple`），吸收 `EnteredEventLoop`/`ContextId`/`DeferredTaskQueue` 重入防活锁、`Clock`/`epoch`、`macho` 节表边界与签名溢出校验、`pe` `.bundata`/`.buncode` 重打包与 `INotify`/`KEvent` `wake`/`~init()`，清零全部 `E0230`/`raw_alloc`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,184 RS -> 3,008 CP (0.719x)`；累计 **842/842 文件**全绿（Phase 2 已推进 81/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,184 RS -> 3,008 CP (0.719x)`；累计 **842/842 文件**全绿（已推送 `10e47a7ab45`）！
+- **[2026-12-26 03:45] Phase 2 Batch 85（10 个 Layer 2 修改文件 `M`，**100% 闭合 `src/watcher/`** + `src/md/` 前 7 项，累计 **852 文件**！）里程碑完成与提交**：
+  - 子智能体并行同步 `src/watcher/{Watcher,WatcherTrace,WindowsWatcher}.cp`（3）与 `src/md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}.cp`（7）共 10 个修改文件（8 `standalone` + 2 `decouple`），吸收 `Watcher.wake`/`TraceUnlockGuard`/`WindowsWatcher.read_pending`、`AutolinkKind`/`HtmlBlockType`/`Strikethrough`/`extractLanguage`/`HeadingIdTracker` 并根除全部历史 `raw_alloc`/`ArrayListUnmanaged`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例、10/10 `ratio_ok=True`）及 `ast-check`，总行数 `4,278 RS -> 3,857 CP (0.902x)`；累计 **852/852 文件**全绿（Phase 2 已推进 91/683）！
 
 
 

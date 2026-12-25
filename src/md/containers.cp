@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/md/containers.rs | Eco: standalone
 pub fn pushContainer(*_: *Parser, cont: *const Container): Allocator.Error!void {
     if (_.n_containers >= _.containers.items.len) {
         _.containers.append(_.allocator, unsafe { cont.* })?;
@@ -34,10 +35,16 @@ pub fn pushContainerBytes(*_: *Parser, block_type: BlockType, data: u32, flags: 
     }
 }
 
+fn containerTaskMark(parser: *const Parser, c: *const Container): u32 {
+    if (!c.is_task || c.task_mark_off >= parser.text.len) return 0;
+    return @as(u32, parser.text[c.task_mark_off]);
+}
+
 pub fn enterChildContainers(*_: *Parser, count: u32): Allocator.Error!void {
     let i: u32 = _.n_containers - count;
     while (i < _.n_containers) : (i += 1) {
         let c = &_.containers.items[i];
+        const task_mark = containerTaskMark(_, c);
         // Emit container opener blocks
         if (c.ch == '>') {
             _.pushContainerBytes(.quote, 0, types.BLOCK_CONTAINER_OPENER)?;
@@ -47,14 +54,14 @@ pub fn enterChildContainers(*_: *Parser, count: u32): Allocator.Error!void {
             c.block_byte_off = @intCast((_.block_bytes.items.len + align_mask_) & ~align_mask_);
             // Unordered list + list item
             _.pushContainerBytes(.ul, 0, types.BLOCK_CONTAINER_OPENER)?;
-            _.pushContainerBytes(.li, if (c.is_task) @as(u32, _.text[c.task_mark_off]) else 0, types.BLOCK_CONTAINER_OPENER)?;
+            _.pushContainerBytes(.li, task_mark, types.BLOCK_CONTAINER_OPENER)?;
         } else if (c.ch == '.' || c.ch == ')') {
             // Save opener position for later loose-list patching
             const align_mask_: usize = @alignOf(BlockHeader) - 1;
             c.block_byte_off = @intCast((_.block_bytes.items.len + align_mask_) & ~align_mask_);
             // Ordered list + list item
             _.pushContainerBytes(.ol, c.start, types.BLOCK_CONTAINER_OPENER)?;
-            _.pushContainerBytes(.li, if (c.is_task) @as(u32, _.text[c.task_mark_off]) else 0, types.BLOCK_CONTAINER_OPENER)?;
+            _.pushContainerBytes(.li, task_mark, types.BLOCK_CONTAINER_OPENER)?;
         }
     }
 }
@@ -64,6 +71,7 @@ pub fn leaveChildContainers(*_: *Parser, keep: u32): Allocator.Error!void {
         _.n_containers -= 1;
         let c = &_.containers.items[_.n_containers];
         const loose_flag: u32 = if (c.is_loose) types.BLOCK_LOOSE_LIST else 0;
+        const task_mark = containerTaskMark(_, c);
 
         // Emit container closer blocks
         if (c.ch == '>') {
@@ -74,7 +82,7 @@ pub fn leaveChildContainers(*_: *Parser, keep: u32): Allocator.Error!void {
                 let opener_hdr = _.getBlockHeaderAt(c.block_byte_off);
                 opener_hdr.flags |= types.BLOCK_LOOSE_LIST;
             }
-            _.pushContainerBytes(.li, if (c.is_task) @as(u32, _.text[c.task_mark_off]) else 0, types.BLOCK_CONTAINER_CLOSER)?;
+            _.pushContainerBytes(.li, task_mark, types.BLOCK_CONTAINER_CLOSER)?;
             _.pushContainerBytes(.ul, 0, types.BLOCK_CONTAINER_CLOSER | loose_flag)?;
         } else if (c.ch == '.' || c.ch == ')') {
             // Retroactively patch the opener with loose flag
@@ -82,7 +90,7 @@ pub fn leaveChildContainers(*_: *Parser, keep: u32): Allocator.Error!void {
                 let opener_hdr = _.getBlockHeaderAt(c.block_byte_off);
                 opener_hdr.flags |= types.BLOCK_LOOSE_LIST;
             }
-            _.pushContainerBytes(.li, if (c.is_task) @as(u32, _.text[c.task_mark_off]) else 0, types.BLOCK_CONTAINER_CLOSER)?;
+            _.pushContainerBytes(.li, task_mark, types.BLOCK_CONTAINER_CLOSER)?;
             _.pushContainerBytes(.ol, c.start, types.BLOCK_CONTAINER_CLOSER | loose_flag)?;
         }
     }

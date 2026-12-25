@@ -3394,6 +3394,9 @@
 ## [2026-12-26] Phase 2 Batch 84（10 个 Layer 2 修改文件 `M`，0.719x，**100% 闭合 `event_loop`/`exe_format`**，`--strict-raii` 10/10 全绿，累计 **842 文件**！）
 - 增量同步 `src/event_loop/{AnyEventLoop,AnyTaskWithExtraContext,ConcurrentTask,DeferredTaskQueue,EventLoopTimer,MiniEventLoop}.{cp,zig}`、`src/exe_format/{macho,pe}.{cp,zig}` 与 `src/watcher/{INotifyWatcher,KEventWatcher}.{cp,zig}`（2 `standalone` + 8 `decouple`，RS 4,184 → CP 3,008）。
 - 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 85（10 个 Layer 2 修改文件 `M`，0.902x，**100% 闭合 `watcher`** + `md` 前 7 项，`--strict-raii` 10/10 全绿，累计 **852 文件**！）
+- 增量同步 `src/watcher/{Watcher,WatcherTrace,WindowsWatcher}.{cp,zig}` 与 `src/md/{types,root,containers,render_blocks,ref_defs,helpers,html_renderer}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 4,278 → CP 3,857）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

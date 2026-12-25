@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/watcher/Watcher.rs | Eco: decouple
 import std from "std";
 import bun from "bun";
 import INotifyWatcher from "./INotifyWatcher.zig";
@@ -155,7 +156,19 @@ pub struct DestroyGuard<T> {
     ptr: (*T!)?,
     allocator: std.mem.Allocator,
     ~init() {
-        if (p := _.ptr) _.allocator.destroy(p);
+        if (p := _.ptr) {
+            unsafe { _.allocator.destroy(p); }
+        }
+    }
+}
+
+pub struct WatchEventsErrGuard {
+    slice: []WatchEvent,
+    allocator: std.mem.Allocator,
+    ~errinit() {
+        if (_.slice.len > 0) {
+            unsafe { _.allocator.free(_.slice); }
+        }
     }
 }
 
@@ -197,8 +210,10 @@ pub struct PathBufferGuard {
     pub static fn init(comptime T: type, ctx: *T, fs: *bun.fs.FileSystem, allocator: std.mem.Allocator): anyerror!*Watcher {
         const wrapped = InitWrapped(T);
 
-        let watcher = allocator.create(Watcher)?;
+        let watcher = unsafe { allocator.create(Watcher)? };
         let watcher_guard = DestroyGuard<Watcher>{ ptr: watcher, allocator: allocator };
+        const watch_events = unsafe { allocator.alloc(WatchEvent, max_count)? };
+        const _events_err_guard = WatchEventsErrGuard{ slice: watch_events, allocator: allocator };
         unsafe {
             watcher.* = Watcher{
                 fs: fs,
@@ -211,11 +226,10 @@ pub struct PathBufferGuard {
                 onFileUpdate: &wrapped.onFileUpdateWrapped,
                 onError: &wrapped.onErrorWrapped,
                 platform: Platform{},
-                watch_events: allocator.alloc(WatchEvent, max_count)?,
+                watch_events: watch_events,
                 changed_filepaths: [null; max_count],
             };
         }
-        errdefer allocator.free(watcher.watch_events);
 
         Platform.init(&watcher.platform, fs.top_level_dir)?;
 
@@ -223,6 +237,22 @@ pub struct PathBufferGuard {
 
         watcher_guard.ptr = null;
         return watcher;
+    }
+
+    /// Wake the watcher thread from a blocking platform wait (1.5.0).
+    pub fn wake(*_) {
+        _.platform.wake();
+    }
+
+    /// Lock, check `running`, trace, dispatch `onFileUpdate`, and flush evictions (1.5.0).
+    pub fn dispatchFileUpdates(*_, events: []WatchEvent, changed_files: []ChangedFilePath) {
+        _.mutex.lock();
+        const _lock_guard = MutexUnlockGuard{ mutex: unsafe { &_.mutex } };
+        if (_.running) {
+            WatcherTrace.writeEvents(_, events, changed_files);
+            _.onFileUpdate(_.ctx, events, changed_files, _.watchlist);
+            _.flushEvictions();
+        }
     }
 
     pub fn writeTraceEvents(*_, events: []WatchEvent, changed_files: []ChangedFilePath)  {
@@ -237,9 +267,10 @@ pub struct PathBufferGuard {
     pub fn deinit(*_, close_descriptors: bool)  {
         if (_.watchloop_handle != null) {
             _.mutex.lock();
-            const _lock_guard = MutexUnlockGuard{ mutex: &_.mutex };
+            const _lock_guard = MutexUnlockGuard{ mutex: unsafe { &_.mutex } };
             _.close_descriptors = close_descriptors;
             _.running = false;
+            _.wake();
         } else {
             if (close_descriptors && _.running) {
                 const fds = _.watchlist.items(.fd);
@@ -249,7 +280,7 @@ pub struct PathBufferGuard {
             }
             _.watchlist.deinit(_.allocator);
             const allocator = _.allocator;
-            allocator.destroy(_);
+            unsafe { allocator.destroy(_); }
         }
     }
 
@@ -287,7 +318,7 @@ pub struct PathBufferGuard {
         WatcherTrace.deinit();
 
         const allocator = _.allocator;
-        allocator.destroy(_);
+        unsafe { allocator.destroy(_); }
     }
 
     pub fn flushEvictions(*_)  {
@@ -390,7 +421,7 @@ pub struct PathBufferGuard {
         const watchlist_id = _.watchlist.len;
 
         const file_path_: string = if (comptime clone_file_path)
-            bun.asByteSlice(bun.handleOom(_.allocator.dupeZ(u8, file_path)))
+            bun.asByteSlice(bun.handleOom(unsafe { _.allocator.dupeZ(u8, file_path) }))
         else
             file_path;
 
@@ -444,7 +475,7 @@ pub struct PathBufferGuard {
         };
 
         const file_path_: string = if (comptime clone_file_path)
-            bun.asByteSlice(bun.handleOom(_.allocator.dupeZ(u8, file_path)))
+            bun.asByteSlice(bun.handleOom(unsafe { _.allocator.dupeZ(u8, file_path) }))
         else
             file_path;
 

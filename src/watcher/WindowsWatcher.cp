@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/watcher/WindowsWatcher.rs | Eco: decouple
 //! Bun's filesystem watcher implementation for windows using kernel32
 
 import std from "std";
@@ -36,9 +37,11 @@ pub struct FileEvent {
 pub struct DirWatcher {
     overlapped: w.OVERLAPPED = std.mem.zeroes(w.OVERLAPPED),
     @align(4) buf: [65536]u8 = undefined,
-    dirHandle: w.HANDLE,
+    dirHandle: w.HANDLE = w.INVALID_HANDLE_VALUE,
+    read_pending: bool = false,
 
     pub fn prepare(*_): bun.sys.Maybe(void) {
+        if (_.read_pending) return .success;
         const filter = w.FileNotifyChangeFilter{ file_name: true, dir_name: true, last_write: true, creation: true };
         if (w.kernel32.ReadDirectoryChangesW(_.dirHandle, &_.buf, _.buf.len, 1, filter, null, &_.overlapped, null) == 0) {
             const e = w.kernel32.GetLastError();
@@ -48,6 +51,7 @@ pub struct DirWatcher {
                 syscall: .watch,
             } };
         }
+        _.read_pending = true;
         log("read directory changes!", {});
         return .success;
     }
@@ -95,12 +99,23 @@ struct HandleErrGuard {
     }
 }
 
+struct MutexUnlockGuard<T> {
+    mutex: *T!,
+    ~init() {
+        _.mutex.unlock();
+    }
+}
+
 @root struct WindowsWatcher {
     mutex: Mutex = {},
-    iocp: w.HANDLE = undefined,
-    watcher: DirWatcher = undefined,
+    iocp: w.HANDLE = w.INVALID_HANDLE_VALUE,
+    watcher: DirWatcher = {},
     buf: bun.PathBuffer = undefined,
     base_idx: usize = 0,
+
+    ~init() {
+        _.stop();
+    }
 
     pub fn init(*_, root: []const u8): ! {
         let pathbuf: bun.WPathBuffer = undefined;
@@ -109,7 +124,7 @@ struct HandleErrGuard {
         let nt_name = w.UNICODE_STRING{
             Length: path_len_bytes,
             MaximumLength: path_len_bytes,
-            Buffer: @constCast(wpath.ptr),
+            Buffer: unsafe { @constCast(wpath.ptr) },
         };
         let attr = w.OBJECT_ATTRIBUTES{
             Length: @sizeOf(w.OBJECT_ATTRIBUTES),
@@ -186,6 +201,7 @@ struct HandleErrGuard {
                 if (ptr != &_.watcher.overlapped) {
                     continue;
                 }
+                _.watcher.read_pending = false;
                 if (nbytes == 0) {
                     log("shutdown notification in WindowsWatcher.next", {});
                     return { err: {
@@ -195,6 +211,10 @@ struct HandleErrGuard {
                 }
                 return { result: EventIterator{ watcher: &_.watcher } };
             } else {
+                // Wake-up packet posted by `wake()` has null overlapped.
+                if (nbytes == 0 && key == 0) {
+                    return { result: null };
+                }
                 log("GetQueuedCompletionStatus returned no overlapped event", {});
                 return { err: {
                     errno: @truncate(@intFromEnum(bun.sys.E.INVAL)),
@@ -204,9 +224,23 @@ struct HandleErrGuard {
         }
     }
 
+    /// Wake a blocked `GetQueuedCompletionStatus` wait on the watcher thread (1.5.0).
+    pub fn wake(*_) {
+        if (_.iocp != w.INVALID_HANDLE_VALUE) {
+            * = w.kernel32.PostQueuedCompletionStatus(_.iocp, 0, 0, null);
+        }
+    }
+
     pub fn stop(*_) {
-        w.CloseHandle(_.watcher.dirHandle);
-        w.CloseHandle(_.iocp);
+        if (_.watcher.dirHandle != w.INVALID_HANDLE_VALUE) {
+            w.CloseHandle(_.watcher.dirHandle);
+            _.watcher.dirHandle = w.INVALID_HANDLE_VALUE;
+        }
+        if (_.iocp != w.INVALID_HANDLE_VALUE) {
+            w.CloseHandle(_.iocp);
+            _.iocp = w.INVALID_HANDLE_VALUE;
+        }
+        _.watcher.read_pending = false;
     }
 
     pub static fn watchLoopCycle(watcher: *bun.Watcher): bun.sys.Maybe(void) {
@@ -222,30 +256,36 @@ struct HandleErrGuard {
                 .result => |it| it ?? break,
             };
             timeout = Timeout.none;
-            const item_paths = watcher.watchlist.items(.file_path);
-            log("number of watched items: {d}", [item_paths.len]);
             while (event := iter.next()) {
                 const convert_res = bun.strings.copyUTF16IntoUTF8(buf[base_idx..], event.filename);
                 const eventpath = buf[0 .. base_idx + convert_res.written];
 
                 log("watcher update event: (filename: {s}, action: {s}", [eventpath, @tagName(event.action)]);
 
-                for (item_idx of 0..item_paths.len) {
-                    const path = item_paths[item_idx];
-                    const rel = bun.path.isParentOrEqual(path, eventpath);
-                    log("checking path: {s} = .{s}", [path, @tagName(rel)]);
-                    if (rel == .unrelated) continue;
-
-                    if (event_id >= watcher.watch_events.len) {
-                        switch (processWatchEventBatch(watcher, event_id)) {
-                            .err => |e| return { err: e },
-                            .result => {},
+                // Walk backwards under mutex because eviction is swap-remove (1.5.0).
+                let item_idx: usize = std.math.maxInt(usize);
+                while (true) {
+                    {
+                        watcher.mutex.lock();
+                        const _lock_guard = MutexUnlockGuard<@TypeOf(watcher.mutex)>{ mutex: unsafe { &watcher.mutex } };
+                        const item_paths = watcher.watchlist.items(.file_path);
+                        item_idx = @min(item_idx, item_paths.len);
+                        while (item_idx > 0 && event_id < watcher.watch_events.len) {
+                            item_idx -= 1;
+                            const path = item_paths[item_idx];
+                            const rel = bun.path.isParentOrEqual(path, eventpath);
+                            log("checking path: {s} = .{s}", [path, @tagName(rel)]);
+                            if (rel == .unrelated) continue;
+                            watcher.watch_events[event_id] = createWatchEvent(event, @truncate(item_idx));
+                            event_id += 1;
                         }
-                        event_id = 0;
                     }
-
-                    watcher.watch_events[event_id] = createWatchEvent(event, @truncate(item_idx));
-                    event_id += 1;
+                    if (item_idx == 0) break;
+                    switch (processWatchEventBatch(watcher, event_id)) {
+                        .err => |e| return { err: e },
+                        .result => {},
+                    }
+                    event_id = 0;
                 }
             }
         }
@@ -266,7 +306,8 @@ struct HandleErrGuard {
         }
 
         let all_events = watcher.watch_events[0..event_count];
-        std.sort.pdq(WatchEvent, all_events, {}, WatchEvent.sortByIndex);
+        const empty_sort_ctx: void = undefined;
+        std.sort.pdq(WatchEvent, all_events, empty_sort_ctx, WatchEvent.sortByIndex);
 
         let last_event_index: usize = 0;
         let last_event_id: u32 = std.math.maxInt(u32);
