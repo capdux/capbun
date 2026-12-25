@@ -3276,6 +3276,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 45（10 文件，1.386x，`--strict-raii` 全绿，闭合 `blob/windows/` 6/6 + Cookie/package_files/startup_options 等，突破 **450 文件**！）
 - 新增 `src/runtime/{cli/{startup_options,compile_command/library/package_files,fuzzilli_compile_loop,short_run},webcore/{Cookie,blob/windows/mod},code_resolver_testing,removed_feature,test_runner/module_mock,webview/chrome_socket}.{cp,zig}`（10 文件：2 `standalone` + 3 `decouple` + 5 `bun-only`，RS 3,425 → CP 4,746）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 46（10 文件，1.506x，`--strict-raii` 全绿，`src/runtime/` 10 大重型模块，累计 460 文件）
+- 新增 `src/runtime/{cli/{compile_command/{library/declarations,configuration},fuzzilli_run_comparison,check_command/declarations},test_runner/{dom_format,test_context_fixtures,expect_deferred},webcore/websocket/{events,WebSocketUpgradeClient},node/node_zip_binding}.{cp,zig}`（10 文件：3 `standalone` + 1 `decouple` + 6 `bun-only`，RS 8,718 → CP 13,131）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

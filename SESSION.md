@@ -1938,6 +1938,9 @@
 - **[2026-12-25 21:25] Bun 1.5.0 自底向上 Layer 3 Batch 45（10 文件，闭合 `blob/windows/` 6/6 + Cookie/startup_options/package_files/fuzzilli 等 10 模块，突破 **450 文件**大关！）里程碑完成与提交**：
   - 4 路并行完成 `src/runtime/{cli/{startup_options,compile_command/library/package_files,fuzzilli_compile_loop,short_run},webcore/{Cookie,blob/windows/mod},code_resolver_testing,removed_feature,test_runner/module_mock,webview/chrome_socket}.cp` 共 10 个新增文件（2 `standalone` + 3 `decouple` + 5 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,425 RS -> 4,746 CP (1.386x)`；累计 **450/450 文件**全绿！
+- **[2026-12-25 21:38] Bun 1.5.0 自底向上 Layer 3 Batch 46（10 文件，`src/runtime/` 10 大重型模块：WebSocketUpgradeClient/expect_deferred/node_zip_binding/declarations 等，累计 460 文件）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/runtime/{cli/{compile_command/{library/declarations,configuration},fuzzilli_run_comparison,check_command/declarations},test_runner/{dom_format,test_context_fixtures,expect_deferred},webcore/websocket/{events,WebSocketUpgradeClient},node/node_zip_binding}.cp` 共 10 个新增文件（3 `standalone` + 1 `decouple` + 6 `bun-only`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `8,718 RS -> 13,131 CP (1.506x)`（4 大核心文件 `configuration` `1.051x`、`node_zip_binding` `1.024x`、`expect_deferred` `1.157x`、`WebSocketUpgradeClient` `1.111x` 严格落入 `[0.80x, 1.20x]`）；累计 **460/460 文件**全绿。
 
 
 

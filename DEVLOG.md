@@ -2503,6 +2503,8 @@
 - 完成 `URLPattern`（复用 `url_pattern/*` 全家桶）、`url_pattern/parser`（`standalone`）、`WebSocket`、`node_http_parser`、`api/cron_os`、`read_ahead`（`1.166x`）、`cli/content_mapper_process`（`decouple`，规避 `cpc` prelude `Child` 遮蔽命名为 `MapperChild`）与 `test_runner/{expect/mock_results,vi_wait,test_context}`。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 45（10 文件，闭合 `blob/windows/` 6/6 + Cookie/package_files/startup_options，突破 **450 文件**）纪要
 - 完成 `Cookie`（`decouple`）、`cli/startup_options`（`decouple`）、`compile_command/library/package_files`（`standalone`）、`cli/fuzzilli_compile_loop`（`standalone`）、`code_resolver_testing`、`webcore/blob/windows/mod`（闭合 6/6）、`cli/short_run`、`removed_feature`、`test_runner/module_mock` 与 `webview/chrome_socket`（复用 `NativeWebSocket`），累计突破 **450/450** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 3 Batch 46（10 文件，`src/runtime/` 10 大重型模块，累计 460 文件）纪要
+- 完成 `WebSocketUpgradeClient`（1,640L=`1.111x`，HTTP/HTTPS+CONNECT 隧道+RFC 6455/7692）、`expect_deferred`（1,411L=`1.157x`）、`node_zip_binding`（962L=`1.024x`）、`compile_command/configuration`（785L=`1.051x`, `standalone`）、`library/declarations`/`fuzzilli_run_comparison`（`standalone`）、`check_command/declarations`（`decouple`）、`dom_format`/`test_context_fixtures`/`websocket/events`。
 
 
 

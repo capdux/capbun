@@ -1768,3 +1768,13 @@
 | `src/runtime/removed_feature.cp` | `src/runtime/removed_feature.rs` | 1.5.0-B45 | 新增 | 0.955x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/test_runner/module_mock.cp` | `src/runtime/test_runner/module_mock.rs` | 1.5.0-B45 | 新增 | 0.750x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/webview/chrome_socket.cp` | `src/runtime/webview/chrome_socket.rs` | 1.5.0-B45 | 新增 | 1.900x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/compile_command/library/declarations.cp` | `src/runtime/cli/compile_command/library/declarations.rs` | 1.5.0-B46 | 新增 | 2.964x | standalone (零JSC) |
+| `src/runtime/test_runner/dom_format.cp` | `src/runtime/test_runner/dom_format.rs` | 1.5.0-B46 | 新增 | 1.709x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/compile_command/configuration.cp` | `src/runtime/cli/compile_command/configuration.rs` | 1.5.0-B46 | 新增 | 1.051x | standalone (零JSC) |
+| `src/runtime/webcore/websocket/events.cp` | `src/runtime/webcore/websocket/events.rs` | 1.5.0-B46 | 新增 | 1.611x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/fuzzilli_run_comparison.cp` | `src/runtime/cli/fuzzilli_run_comparison.rs` | 1.5.0-B46 | 新增 | 2.050x | standalone (零JSC) |
+| `src/runtime/cli/check_command/declarations.cp` | `src/runtime/cli/check_command/declarations.rs` | 1.5.0-B46 | 新增 | 1.423x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/test_runner/test_context_fixtures.cp` | `src/runtime/test_runner/test_context_fixtures.rs` | 1.5.0-B46 | 新增 | 1.892x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/node_zip_binding.cp` | `src/runtime/node/node_zip_binding.rs` | 1.5.0-B46 | 新增 | 1.024x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect_deferred.cp` | `src/runtime/test_runner/expect_deferred.rs` | 1.5.0-B46 | 新增 | 1.157x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/WebSocketUpgradeClient.cp` | `src/runtime/webcore/websocket/WebSocketUpgradeClient.rs` | 1.5.0-B46 | 新增 | 1.111x | bun-only (紧耦合JSC/VM) |
