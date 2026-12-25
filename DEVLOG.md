@@ -2755,3 +2755,5 @@
 - **Phase 3 Batch 168 (`src/aot/modules/`)**: 一次性落盘 10 个千行级模块图与求值顺序核心模块（`graph`/`mod`/`requests`/`bootstrap`/`known_members`/`evicted`/`order`/`namespace_members` 等，合计 11.86kL Rust -> 13.35kL CP，1.126x）；`aot/modules` 剩余最后 5 个大模块已全部在途，并已无缝切入 Layer A4 `src/aot/lower/`。
 
 - **Phase 3 Batch 169 (`aot/modules` + `aot/lower`)**: 完成 `imports`/`exports`/`wrapped`/`summary` 等 4 个千行级模块解析核心（Tarjan SCC、Dijkstra 调用图、CJS 导出摘要）及 Layer A4 `aot/lower` 首批 6 模块，10/10 严格在 `[0.941x, 1.173x]`。
+
+- **Phase 3 Batch 170 (`src/aot/lower/`)**: 推进 Layer A4 `layouts`/`scope`/`class`/`control`/`types`/`convert` 等 10 个子模块 1:1 迁移，10/10 严格在 `[0.903x, 1.198x]`。
