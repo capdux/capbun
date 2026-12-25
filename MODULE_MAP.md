@@ -1788,3 +1788,13 @@
 | `src/sema/module_format/main_module.cp` | `src/sema/module_format/main_module.rs` | 1.5.0-B47 | 新增 | 2.394x | standalone (零JSC) |
 | `src/sema/module_format.cp` | `src/sema/module_format.rs` | 1.5.0-B47 | 新增 | 1.506x | standalone (零JSC) |
 | `src/sema/bind/property_place.cp` | `src/sema/bind/property_place.rs` | 1.5.0-B47 | 新增 | 5.647x | standalone (零JSC) |
+| `src/sema/bind/runtime/bits.cp` | `src/sema/bind/runtime/bits.rs` | 1.5.0-B48 | 新增 | 2.580x | standalone (零JSC) |
+| `src/sema/driver/compile/parts.cp` | `src/sema/driver/compile/parts.rs` | 1.5.0-B48 | 新增 | 2.667x | standalone (零JSC) |
+| `src/sema/bind/closed_module.cp` | `src/sema/bind/closed_module.rs` | 1.5.0-B48 | 新增 | 6.784x | standalone (零JSC) |
+| `src/sema/util/helpers.cp` | `src/sema/util/helpers.rs` | 1.5.0-B48 | 新增 | 2.964x | standalone (零JSC) |
+| `src/sema/driver/compile/runtime_json.cp` | `src/sema/driver/compile/runtime_json.rs` | 1.5.0-B48 | 新增 | 5.794x | standalone (零JSC) |
+| `src/sema/resolve/project_resolvers.cp` | `src/sema/resolve/project_resolvers.rs` | 1.5.0-B48 | 新增 | 6.422x | standalone (零JSC) |
+| `src/sema/resolve/code/declarations.cp` | `src/sema/resolve/code/declarations.rs` | 1.5.0-B48 | 新增 | 5.426x | standalone (零JSC) |
+| `src/sema/driver/compile/disk.cp` | `src/sema/driver/compile/disk.rs` | 1.5.0-B48 | 新增 | 2.071x | standalone (零JSC) |
+| `src/sema/driver/compile/queue.cp` | `src/sema/driver/compile/queue.rs` | 1.5.0-B48 | 新增 | 2.274x | standalone (零JSC) |
+| `src/sema/driver/compile/locator.cp` | `src/sema/driver/compile/locator.rs` | 1.5.0-B48 | 新增 | 2.931x | standalone (零JSC) |

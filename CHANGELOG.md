@@ -3283,6 +3283,9 @@
 - 新增 `src/runtime/{cli/{compile_options,compile_command/build,run_compiled},napi/uv,webcore/websocket/websocket_client}.{cp,zig}`（5 大收官文件，RS 8,561 → CP 10,058, `1.175x`，**100% 闭合整个 `src/runtime/` 新增树**）。
 - 新增 `src/sema/{erasure,module_format,module_format/{esm_syntax,main_module},bind/property_place}.{cp,zig}`（5 文件 `standalone`，RS 223 → CP 625）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 48（10 文件，3.982x，`--strict-raii` 全绿，`src/sema/` 10 个 `standalone` 模块，累计 480 文件）
+- 新增 `src/sema/{bind/{runtime/bits,closed_module},driver/compile/{parts,runtime_json,disk,queue,locator},util/helpers,resolve/{project_resolvers,code/declarations}}.{cp,zig}`（10 文件全 `standalone`，RS 608 → CP 2,421）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

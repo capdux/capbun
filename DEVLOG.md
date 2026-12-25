@@ -2508,6 +2508,8 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 3→2 Batch 47（10 文件，**闭合全部 `src/runtime/` 新增** + `src/sema/` 起步，累计 470 文件）纪要
 - **`src/runtime/` 100% 闭合**：5 大终局文件全数落入 `[0.80x, 1.20x]`：`cli/compile_options` (`1.189x`)、`cli/compile_command/build` (`1.199x`)、`napi/uv` (`1.113x`, 28 个 `uv_*` ABI+布局断言)、`cli/run_compiled` (`1.199x`, AOT 进程交接+memfd+program-file)、`webcore/websocket/websocket_client` (`1.174x`, RFC 6455/7692 统一状态机+环形背压缓冲)。
 - **正式切入 `src/sema/`（纯 `standalone`）**：完成 `erasure`、`module_format/{esm_syntax,main_module}` + `module_format` 与 `bind/property_place`（4-inline `SmallAtomVec` RAII）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 48（10 文件，`src/sema/` 10 个 `standalone` 模块，累计 480 文件）纪要
+- 完成 `bind/{runtime/bits,closed_module}`、`driver/compile/{parts,runtime_json,disk,queue,locator}`、`util/helpers`、`resolve/{project_resolvers,code/declarations}` 共 10 个纯零 JSC `standalone` 语义分析基础模块；全部以 `~init()` RAII 与只读/独占借用收窄落盘，累计达 **480/480** 文件全绿！
 
 
 
