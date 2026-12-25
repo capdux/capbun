@@ -3295,6 +3295,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 51（10 文件，1.376x，`--strict-raii` 全绿，`src/sema/check/aot/` 10 个 `standalone` 模块，累计 510 文件）
 - 新增 `src/sema/check/aot/{type_identity,type_identity/lanes,early_errors,diagnostic_location,alias_mentions,diagnostic_subject,early_errors/{syntax_class,sink},type_shape/{primitives,unions}}.{cp,zig}`（10 文件全 `standalone`，RS 686 → CP 944）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 52（10 文件，1.154x，`--strict-raii` 全绿，`src/sema/` 10 个 `standalone` 模块，累计 520 文件）
+- 新增 `src/sema/{check/{aot/{lowering_hooks,early_errors/{report,names},mod,const_inlining},related,errors_js},driver/incremental/ahead,fold/folder_commonjs,import_sites/scan}.{cp,zig}`（10 文件全 `standalone`，RS 1,098 → CP 1,267）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

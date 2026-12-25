@@ -1828,3 +1828,13 @@
 | `src/sema/check/aot/type_shape/primitives.cp` | `src/sema/check/aot/type_shape/primitives.rs` | 1.5.0-B51 | 新增 | 1.750x | standalone (零JSC) |
 | `src/sema/check/aot/early_errors/sink.cp` | `src/sema/check/aot/early_errors/sink.rs` | 1.5.0-B51 | 新增 | 0.959x | standalone (零JSC) |
 | `src/sema/check/aot/type_shape/unions.cp` | `src/sema/check/aot/type_shape/unions.rs` | 1.5.0-B51 | 新增 | 1.061x | standalone (零JSC) |
+| `src/sema/check/aot/lowering_hooks.cp` | `src/sema/check/aot/lowering_hooks.rs` | 1.5.0-B52 | 新增 | 1.000x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/report.cp` | `src/sema/check/aot/early_errors/report.rs` | 1.5.0-B52 | 新增 | 1.346x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/names.cp` | `src/sema/check/aot/early_errors/names.rs` | 1.5.0-B52 | 新增 | 1.176x | standalone (零JSC) |
+| `src/sema/check/related.cp` | `src/sema/check/related.rs` | 1.5.0-B52 | 新增 | 1.046x | standalone (零JSC) |
+| `src/sema/check/aot/mod.cp` | `src/sema/check/aot/mod.rs` | 1.5.0-B52 | 新增 | 0.988x | standalone (零JSC) |
+| `src/sema/check/aot/const_inlining.cp` | `src/sema/check/aot/const_inlining.rs` | 1.5.0-B52 | 新增 | 1.288x | standalone (零JSC) |
+| `src/sema/check/errors_js.cp` | `src/sema/check/errors_js.rs` | 1.5.0-B52 | 新增 | 1.095x | standalone (零JSC) |
+| `src/sema/driver/incremental/ahead.cp` | `src/sema/driver/incremental/ahead.rs` | 1.5.0-B52 | 新增 | 1.353x | standalone (零JSC) |
+| `src/sema/fold/folder_commonjs.cp` | `src/sema/fold/folder_commonjs.rs` | 1.5.0-B52 | 新增 | 1.098x | standalone (零JSC) |
+| `src/sema/import_sites/scan.cp` | `src/sema/import_sites/scan.rs` | 1.5.0-B52 | 新增 | 1.107x | standalone (零JSC) |
