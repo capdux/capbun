@@ -2048,3 +2048,13 @@
 | `src/bundler/aot/native_plugins.cp` | `src/bundler/aot/native_plugins.rs` | 1.5.0-B73 | 新增 | 1.036x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/aot/paths.cp` | `src/bundler/aot/paths.rs` | 1.5.0-B73 | 新增 | 0.979x | decouple (去Bun桥接后可进生态) |
 | `src/bundler/aot/mod.cp` | `src/bundler/aot/mod.rs` | 1.5.0-B73 | 新增 | 0.975x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/output.cp` | `src/bundler/aot/output.rs` | 1.5.0-B74 | 新增 | 0.972x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/metafile.cp` | `src/bundler/aot/metafile.rs` | 1.5.0-B74 | 新增 | 1.066x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/defines.cp` | `src/bundler/aot/defines.rs` | 1.5.0-B74 | 新增 | 1.118x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/page_bundles.cp` | `src/bundler/aot/page_bundles.rs` | 1.5.0-B74 | 新增 | 0.938x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/data_values.cp` | `src/bundler/aot/data_values.rs` | 1.5.0-B74 | 新增 | 1.188x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/data_loaders.cp` | `src/bundler/aot/data_loaders.rs` | 1.5.0-B74 | 新增 | 0.812x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/options.cp` | `src/bundler/aot/options.rs` | 1.5.0-B74 | 新增 | 1.198x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/assets.cp` | `src/bundler/aot/assets.rs` | 1.5.0-B74 | 新增 | 0.898x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/plugins.cp` | `src/bundler/aot/plugins.rs` | 1.5.0-B74 | 新增 | 0.832x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/services.cp` | `src/bundler/aot/services.rs` | 1.5.0-B74 | 新增 | 1.176x | decouple (去Bun桥接后可进生态) |

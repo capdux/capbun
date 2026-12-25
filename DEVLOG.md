@@ -2560,6 +2560,8 @@
 - 一次性闭合 `test_schedule/lib`、`lint/driver/walk`、`react_compiler/observer`、`pod/lib`、`trim/removable_features/lib`、`hpack/lib`、`jsc/webcore`、`install/windows-shim/command_line`、`histogram/lib` 与 `options_types/aot_options`，整批 `1.027x`，累计达 **720/720** 文件全绿！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 73（10 文件，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.065x`，累计 730 文件）纪要
 - 闭合 `s3_signing/upload`、`builtin_sources/lib`、`text_diff/bits` 并完成 `src/bundler/aot/` 前 7 个核心模块（复用 `../input_source_map.cp` 的 `OwnedBytes`/`OwnedList<T>`，几乎 1:1 对齐），累计达 **730/730** 文件全绿！
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 74（10 文件，**100% 闭合整个 `src/bundler/` 新增树**，**10/10 落入 `[0.80x, 1.20x]`**，整批 `1.023x`，累计 740 文件）纪要
+- 完成 `src/bundler/aot/` 剩余全部 10 个核心模块（`output`, `metafile`, `defines`, `page_bundles`, `data_values`, `data_loaders`, `options`, `assets`, `plugins`, `services`），整批 `1.023x`，至此 **`src/bundler/` 1.5.0 新增 100% 闭合**，累计达 **740/740** 文件全绿！
 
 
 

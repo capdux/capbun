@@ -3361,6 +3361,9 @@
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 73（10 文件，1.065x，**10/10 全部落入 ±20%**，`--strict-raii` 全绿，累计 730 文件）
 - 新增 `src/{s3_signing/upload,builtin_sources/lib,text_diff/bits,bundler/aot/{css_modules,components,database_log,testing,native_plugins,paths,mod}}.{cp,zig}`（2 `standalone` + 8 `decouple`，RS 2,779 → CP 2,961）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 74（10 文件，1.023x，**连续第 2 批 10/10 落入 ±20%**，**100% 闭合 `src/bundler/` 新增**，`--strict-raii` 全绿，累计 740 文件）
+- 新增 `src/bundler/aot/{output,metafile,defines,page_bundles,data_values,data_loaders,options,assets,plugins,services}.{cp,zig}`（10 文件全 `decouple`，RS 6,634 → CP 6,786）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
