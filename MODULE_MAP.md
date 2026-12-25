@@ -1858,3 +1858,13 @@
 | `src/sema/parser/pragmas/code_pragmas.cp` | `src/sema/parser/pragmas/code_pragmas.rs` | 1.5.0-B54 | 新增 | 1.173x | standalone (零JSC) |
 | `src/sema/driver/compile/roles.cp` | `src/sema/driver/compile/roles.rs` | 1.5.0-B54 | 新增 | 1.169x | standalone (零JSC) |
 | `src/sema/standalone/visit_node.cp` | `src/sema/standalone/visit_node.rs` | 1.5.0-B54 | 新增 | 1.117x | standalone (零JSC) |
+| `src/sema/check/aot/super_calls.cp` | `src/sema/check/aot/super_calls.rs` | 1.5.0-B55 | 新增 | 1.135x | standalone (零JSC) |
+| `src/sema/check/aot/declared_signatures.cp` | `src/sema/check/aot/declared_signatures.rs` | 1.5.0-B55 | 新增 | 1.159x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/objects.cp` | `src/sema/check/aot/type_shape/objects.rs` | 1.5.0-B55 | 新增 | 1.102x | standalone (零JSC) |
+| `src/sema/bind/runtime/implicit_references.cp` | `src/sema/bind/runtime/implicit_references.rs` | 1.5.0-B55 | 新增 | 1.190x | standalone (零JSC) |
+| `src/sema/lib.cp` | `src/sema/lib.rs` | 1.5.0-B55 | 新增 | 1.028x | standalone (零JSC) |
+| `src/sema/module_format/this_of_file.cp` | `src/sema/module_format/this_of_file.rs` | 1.5.0-B55 | 新增 | 1.309x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape.cp` | `src/sema/check/aot/type_shape.rs` | 1.5.0-B55 | 新增 | 0.898x | standalone (零JSC) |
+| `src/sema/check/aot/type_shape/recursive_conditionals.cp` | `src/sema/check/aot/type_shape/recursive_conditionals.rs` | 1.5.0-B55 | 新增 | 1.189x | standalone (零JSC) |
+| `src/sema/check/aot/early_errors/classes.cp` | `src/sema/check/aot/early_errors/classes.rs` | 1.5.0-B55 | 新增 | 1.165x | standalone (零JSC) |
+| `src/sema/check/aot/diagnostic_class.cp` | `src/sema/check/aot/diagnostic_class.rs` | 1.5.0-B55 | 新增 | 0.830x | standalone (零JSC) |

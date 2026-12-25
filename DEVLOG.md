@@ -2522,6 +2522,8 @@
 - 完成 `fold/known_constructors`、`hir/module_syntax`、`program/explain_files`、`check/aot/{type_arguments,builtin_types}`、`parser/parser/pure_calls`、`bind/runtime/{binding_kinds,metadata_references}`、`check/related_expected` 与 `driver/compile/log_message`，后 5 项全数落入 `[0.80x, 1.20x]`，累计达 **530/530** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 54（10 文件，`src/sema/`，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.113x`，累计 540 文件）纪要
 - 完成 `fold/inputs`、`check/aot/{program_symbols,type_relations}`、`standalone/{lib,visit_node}`、`ecmascript`、`program/aliases_in_progress`、`parser/{lexer/runtime_text,pragmas/code_pragmas}` 与 `driver/compile/roles`；10/10 全数控制在 `0.938x ~ 1.185x`（整批 `1.113x`），累计达 **540/540** 文件全绿！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 55（10 文件，`src/sema/`，9/10 落入 `[0.80x, 1.20x]`，整批 `1.105x`，累计 550 文件）纪要
+- 完成 `check/aot/{super_calls,declared_signatures,type_shape,type_shape/{objects,recursive_conditionals},early_errors/classes,diagnostic_class}`、`bind/runtime/implicit_references`、`sema/lib` 与 `module_format/this_of_file`（含 `PositionSet`/`OwnedVec`/`RecursiveCondCache` RAII `~init()`），整批 `1.105x`，累计达 **550/550** 文件全绿！
 
 
 
