@@ -3490,3 +3490,6 @@
 ## [2026-12-26] Phase 2 Batch 115（6 个 `jsc` 闭合 + 4 个 Layer 3 `install` 修改文件 `M`，0.738x，`--strict-raii` 全绿，累计 **1,152 文件**！）
 - 增量同步 `src/jsc/{VirtualMachine,resolve_path_jsc,resolver_jsc,uuid,virtual_machine_exports,web_worker}.{cp,zig}`（`bun-only` ×6，`src/jsc/` 67/67 100% 闭合！）与 `src/install/{PackageManager,PackageManager/add_remove_with_filter,PackageManager/install_with_manager,PackageManager/package_json_write_back}.{cp,zig}`（`decouple` ×4），RS 16,118 → CP 11,889。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Layer 2 全仓 100% 闭合，Layer 3 `src/install/` 正式推进！
+## [2026-12-26] Phase 2 Batch 116（10 个 Layer 3 `src/install/` 修改文件 `M`，0.861x，`--strict-raii` 全绿，累计 **1,162 文件**！）
+- 增量同步 `src/install/{PackageManager/{patchPackage,processDependencyList,runTasks,security_scanner,updatePackageJSONAndInstall,workspace_manifests,workspace_selection},PackageManagerTask,PackageManifestMap,TarballStream}.{cp,zig}`（`decouple` ×10），RS 8,966 → CP 7,717。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 突破 **401/683 (58.7%)**！

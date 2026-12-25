@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/updatePackageJSONAndInstall.rs | Eco: decouple
 import bun from "bun";
 const Environment = bun.Environment;
 const Global = bun.Global;
@@ -48,7 +49,7 @@ pub struct FreeGuard<T> {
     slice: T,
     allocator: std.mem.Allocator,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -118,7 +119,7 @@ pub struct Analyzer {
         *_,
         result: *bun.bundle_v2.BundleV2.DependenciesScanner.Result,
     )! {
-        let positionals = bun.handleOom(bun.default_allocator.alloc(string, result.dependencies.keys().len + 1));
+        let positionals = bun.handleOom(unsafe { bun.default_allocator.alloc(string, result.dependencies.keys().len + 1) });
         positionals[0] = "add";
         bun.copy(string, positionals[1..], result.dependencies.keys());
         _.cli.positionals = positionals;

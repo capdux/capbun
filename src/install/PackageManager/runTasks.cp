@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/runTasks.rs | Eco: decouple
 import bun from "bun";
 
 type string = []const u8;
@@ -663,7 +664,7 @@ pub fn runTasks(
 
         if (clone_output := task.git_clone_output) {
             defer {
-                manager.allocator.free(clone_output);
+                unsafe { manager.allocator.free(clone_output); }
                 task.git_clone_output = null;
             }
             if (clone_output.len > 0) {

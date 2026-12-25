@@ -2470,3 +2470,13 @@
 | `src/install/PackageManager/add_remove_with_filter.cp` | `src/install/PackageManager/add_remove_with_filter.rs` | 1.5.0-B115 | 修改 | 1.001x | decouple (包管理过滤) |
 | `src/install/PackageManager/install_with_manager.cp` | `src/install/PackageManager/install_with_manager.rs` | 1.5.0-B115 | 修改 | 0.610x | decouple (包管理安装) |
 | `src/install/PackageManager/package_json_write_back.cp` | `src/install/PackageManager/package_json_write_back.rs` | 1.5.0-B115 | 修改 | 0.921x | decouple (package.json 回写) |
+| `src/install/PackageManager/patchPackage.cp` | `src/install/PackageManager/patchPackage.rs` | 1.5.0-B116 | 修改 | 0.690x | decouple (包补丁安装) |
+| `src/install/PackageManager/processDependencyList.cp` | `src/install/PackageManager/processDependencyList.rs` | 1.5.0-B116 | 修改 | 0.504x | decouple (依赖列表解析) |
+| `src/install/PackageManager/runTasks.cp` | `src/install/PackageManager/runTasks.rs` | 1.5.0-B116 | 修改 | 0.909x | decouple (安装任务调度) |
+| `src/install/PackageManager/security_scanner.cp` | `src/install/PackageManager/security_scanner.rs` | 1.5.0-B116 | 修改 | 1.047x | decouple (安全扫描器) |
+| `src/install/PackageManager/updatePackageJSONAndInstall.cp` | `src/install/PackageManager/updatePackageJSONAndInstall.rs` | 1.5.0-B116 | 修改 | 1.046x | decouple (更新安装编排) |
+| `src/install/PackageManager/workspace_manifests.cp` | `src/install/PackageManager/workspace_manifests.rs` | 1.5.0-B116 | 修改 | 0.332x | decouple (Workspace 清单) |
+| `src/install/PackageManager/workspace_selection.cp` | `src/install/PackageManager/workspace_selection.rs` | 1.5.0-B116 | 修改 | 0.922x | decouple (Workspace 选择) |
+| `src/install/PackageManagerTask.cp` | `src/install/PackageManagerTask.rs` | 1.5.0-B116 | 修改 | 0.971x | decouple (包管理任务) |
+| `src/install/PackageManifestMap.cp` | `src/install/PackageManifestMap.rs` | 1.5.0-B116 | 修改 | 0.667x | decouple (包清单映射) |
+| `src/install/TarballStream.cp` | `src/install/TarballStream.rs` | 1.5.0-B116 | 修改 | 1.316x | decouple (Tarball 流解压) |

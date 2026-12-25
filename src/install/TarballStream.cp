@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/TarballStream.rs | Eco: decouple
 import install from "./install.zig";
 import bun from "bun";
 import integrity_mod from "./integrity.zig";
@@ -71,7 +72,7 @@ mutex: Mutex = {},
 
 /// Compressed .tgz bytes that have arrived from the HTTP thread but have
 /// not yet been consumed by libarchive.
-pending: std.ArrayListUnmanaged(u8) = {},
+pending: std.array_list.Managed(u8),
 
 /// True once the HTTP thread has delivered the final chunk (or an error).
 closed: bool = false,
@@ -98,7 +99,7 @@ draining: std.atomic.Value(bool) = .init(false),
 /// read callback hands out `reading.items[read_pos..]` and advances
 /// `read_pos`; the slice must remain valid until the next callback, so
 /// we only recycle this buffer on the *following* swap.
-reading: std.ArrayListUnmanaged(u8) = {},
+reading: std.array_list.Managed(u8),
 read_pos: usize = 0,
 
 archive: (*lib.Archive)? = null,
@@ -183,6 +184,8 @@ pub fn init(
 
     return TarballStream.new({
         allocator: allocator,
+        pending: std.array_list.Managed(u8).init(allocator),
+        reading: std.array_list.Managed(u8).init(allocator),
         extract_task: extract_task,
         network_task: network_task,
         package_manager: manager,
@@ -202,9 +205,9 @@ pub static fn deinit(client: *TarballStream) {
         * = a.readClose();
         * = a.readFree();
     }
-    if (client.tmpname.len > 0) client.allocator.free(client.tmpname);
-    client.pending.deinit(client.allocator);
-    client.reading.deinit(client.allocator);
+    if (client.tmpname.len > 0) unsafe { client.allocator.free(client.tmpname); }
+    client.pending.deinit();
+    client.reading.deinit();
     bun.destroy(client);
 }
 
@@ -215,7 +218,7 @@ pub static fn deinit(client: *TarballStream) {
 pub static fn onChunk(client: *TarballStream, chunk: []const u8, is_last: bool, e: anyerror?) {
     client.mutex.lock();
     if (chunk.len > 0) {
-        bun.handleOom(client.pending.appendSlice(client.allocator, chunk));
+        bun.handleOom(client.pending.appendSlice(chunk));
         client.bytes_received += chunk.len;
     }
     if (is_last) client.closed = true;
@@ -278,7 +281,7 @@ static fn drain(client: *TarballStream) {
         // now rather than carrying its capacity until `finish()`.
         // `reading` is drain-local (only the read callback touches
         // it, and that runs inside `step()`), so this needs no lock.
-        client.reading.clearAndFree(client.allocator);
+        client.reading.clearAndFree();
         client.read_pos = 0;
 
         client.mutex.lock();
@@ -341,7 +344,7 @@ static fn takePending(client: *TarballStream): bool {
         // Previous buffer fully consumed — swap so the HTTP thread can
         // reuse its capacity without reallocating.
         client.reading.clearRetainingCapacity();
-        std.mem.swap(std.ArrayListUnmanaged(u8), &client.reading, &client.pending);
+        std.mem.swap(std.array_list.Managed(u8), &client.reading, &client.pending);
         client.read_pos = 0;
     } else {
         // libarchive still holds a slice into `reading` (the read
@@ -355,7 +358,7 @@ static fn takePending(client: *TarballStream): bool {
         std.mem.copyForwards(u8, client.reading.items[0..remaining], client.reading.items[client.read_pos..]);
         client.reading.items.len = remaining;
         client.read_pos = 0;
-        bun.handleOom(client.reading.appendSlice(client.allocator, client.pending.items));
+        bun.handleOom(client.reading.appendSlice(client.pending.items));
         client.pending.clearRetainingCapacity();
     }
     return true;
@@ -462,7 +465,7 @@ static fn openDestination(client: *TarballStream)! {
         buf[0..],
         bun.fastRandom(),
     )?;
-    client.tmpname = client.allocator.dupeZ(u8, tmpname)?;
+    client.tmpname = unsafe { client.allocator.dupeZ(u8, tmpname) }?;
 
     client.dest = .fromStdDir(bun.MakePath.makeOpenPath(tarball.temp_dir, client.tmpname, {})?);
 }

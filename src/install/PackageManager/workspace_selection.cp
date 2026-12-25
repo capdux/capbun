@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/workspace_selection.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -31,12 +32,12 @@ pub struct LinkTargets {
     importers: []const (PackageNameHash?),
 
     pub static fn fromImporters(allocator: Allocator, hashes: []const (PackageNameHash?)): !LinkTargets {
-        const duped = allocator.dupe(PackageNameHash?, hashes)?;
+        const duped = unsafe { allocator.dupe(PackageNameHash?, hashes) }?;
         return LinkTargets{ importers: duped };
     }
 
     pub fn deinit(*_, allocator: Allocator) {
-        allocator.free(_.importers);
+        unsafe { allocator.free(_.importers); }
     }
 }
 
@@ -71,10 +72,10 @@ pub const WorkspaceGraph = struct {
     dependents: []std.array_list.Managed(u32),
 
     pub static fn fromEdges(allocator: Allocator, n: usize, edges: []const Edge): WorkspaceGraph! {
-        let deps_adj = allocator.alloc(std.array_list.Managed(u32), n)?;
-        errdefer allocator.free(deps_adj);
-        let dependents_adj = allocator.alloc(std.array_list.Managed(u32), n)?;
-        errdefer allocator.free(dependents_adj);
+        let deps_adj = unsafe { allocator.alloc(std.array_list.Managed(u32), n) }?;
+        errdefer unsafe { allocator.free(deps_adj); }
+        let dependents_adj = unsafe { allocator.alloc(std.array_list.Managed(u32), n) }?;
+        errdefer unsafe { allocator.free(dependents_adj); }
         let i: usize = 0;
         while (i < n) : (i += 1) {
             deps_adj[i] = std.array_list.Managed(u32).init(allocator);
@@ -102,8 +103,8 @@ pub const WorkspaceGraph = struct {
         for (*list of _.dependents) {
             list.deinit();
         }
-        _.allocator.free(_.dependencies);
-        _.allocator.free(_.dependents);
+        unsafe { _.allocator.free(_.dependencies); }
+        unsafe { _.allocator.free(_.dependents); }
     }
 
     pub static fn fromLockfile(
@@ -133,8 +134,8 @@ pub const WorkspaceGraph = struct {
         const resolutions = lockfile.buffers.resolutions.items;
         const dependencies = lockfile.buffers.dependencies.items;
 
-        let candidate_of = allocator.alloc(u32, pkg_resolutions.len)?;
-        defer allocator.free(candidate_of);
+        let candidate_of = unsafe { allocator.alloc(u32, pkg_resolutions.len) }?;
+        defer unsafe { allocator.free(candidate_of); }
         let p_i: usize = 0;
         while (p_i < pkg_resolutions.len) : (p_i += 1) {
             const res = pkg_resolutions[p_i];
@@ -145,10 +146,10 @@ pub const WorkspaceGraph = struct {
             };
         }
 
-        let deps_adj = allocator.alloc(std.array_list.Managed(u32), n)?;
-        errdefer allocator.free(deps_adj);
-        let dependents_adj = allocator.alloc(std.array_list.Managed(u32), n)?;
-        errdefer allocator.free(dependents_adj);
+        let deps_adj = unsafe { allocator.alloc(std.array_list.Managed(u32), n) }?;
+        errdefer unsafe { allocator.free(deps_adj); }
+        let dependents_adj = unsafe { allocator.alloc(std.array_list.Managed(u32), n) }?;
+        errdefer unsafe { allocator.free(dependents_adj); }
         let j: usize = 0;
         while (j < n) : (j += 1) {
             deps_adj[j] = std.array_list.Managed(u32).init(allocator);
@@ -294,7 +295,7 @@ fn parseSelector(
         const parts: [1][]const u8 = [remain[1 .. remain.len - 1]];
         if (joined_abs := Path.joinAbsStringBufChecked(original_cwd, path_buf, &parts, .posix)) {
             const joined = strings.withoutTrailingSlash(joined_abs);
-            const dup = allocator.dupe(u8, joined)?;
+            const dup = unsafe { allocator.dupe(u8, joined) }?;
             owned_buf = dup;
             base = Base{ subtree: dup };
         } else {
@@ -305,7 +306,7 @@ fn parseSelector(
         const parts: [1][]const u8 = [remain];
         if (joined_abs := Path.joinAbsStringBufChecked(original_cwd, path_buf, &parts, .posix)) {
             const joined = strings.withoutTrailingSlash(joined_abs);
-            const dup = allocator.dupe(u8, joined)?;
+            const dup = unsafe { allocator.dupe(u8, joined) }?;
             owned_buf = dup;
             base = Base{ path: dup };
         } else {
@@ -445,7 +446,7 @@ pub fn select(
     while (pat_i < patterns.len) : (pat_i += 1) {
         const raw = patterns[pat_i];
         const sel = parseSelector(allocator, raw, original_cwd, *path_buf)?;
-        defer if (ob := sel.owned_buf) allocator.free(ob);
+        defer if (ob := sel.owned_buf) unsafe { allocator.free(ob); }
 
         let set = DynamicBitSet.initEmpty(allocator, n)?;
         defer set.deinit();
@@ -522,18 +523,18 @@ pub fn selectLockfileWorkspaces(
     const string_buf = lockfile.buffers.string_bytes.items;
     const top_level_dir = Fs.FileSystem.instance.top_level_dir;
 
-    let dirs = allocator.alloc([]u8, ids.items.len)?;
+    let dirs = unsafe { allocator.alloc([]u8, ids.items.len) }?;
     let dirs_init: usize = 0;
     defer {
         let d_i: usize = 0;
         while (d_i < dirs_init) : (d_i += 1) {
-            allocator.free(dirs[d_i]);
+            unsafe { allocator.free(dirs[d_i]); }
         }
-        allocator.free(dirs);
+        unsafe { allocator.free(dirs); }
     }
 
-    let candidates = allocator.alloc(Candidate, ids.items.len)?;
-    defer allocator.free(candidates);
+    let candidates = unsafe { allocator.alloc(Candidate, ids.items.len) }?;
+    defer unsafe { allocator.free(candidates); }
 
     let path_buf: bun.PathBuffer = undefined;
     let idx: usize = 0;
@@ -543,7 +544,7 @@ pub fn selectLockfileWorkspaces(
         const rel: []const u8 = if (res.tag == .workspace) res.value.workspace.slice(string_buf) else ".";
         const parts: [1][]const u8 = [rel];
         const joined = strings.withoutTrailingSlash(Path.joinAbsStringBuf(top_level_dir, *path_buf, &parts, .posix));
-        dirs[idx] = allocator.dupe(u8, joined)?;
+        dirs[idx] = unsafe { allocator.dupe(u8, joined) }?;
         dirs_init += 1;
         candidates[idx] = Candidate{
             name: pkg_names[pkg_id].slice(string_buf),
@@ -555,8 +556,8 @@ pub fn selectLockfileWorkspaces(
     let graph: WorkspaceGraph? = null;
     defer if (*g := graph) g.deinit();
     if (firstRelational(patterns) != null) {
-        let hashes = allocator.alloc(PackageNameHash?, ids.items.len)?;
-        defer allocator.free(hashes);
+        let hashes = unsafe { allocator.alloc(PackageNameHash?, ids.items.len) }?;
+        defer unsafe { allocator.free(hashes); }
         idx = 0;
         while (idx < ids.items.len) : (idx += 1) {
             const pkg_id = ids.items[idx];
@@ -605,14 +606,14 @@ pub fn unmatchedMessage(allocator: Allocator, patterns: []const []const u8): []u
 
 pub fn warnUnmatched(allocator: Allocator, patterns: []const []const u8, unmatched_patterns: []const usize) {
     if (unmatched_patterns.len == 0) return;
-    let unmatched = allocator.alloc([]const u8, unmatched_patterns.len) catch return;
-    defer allocator.free(unmatched);
+    let unmatched = unsafe { allocator.alloc([]const u8, unmatched_patterns.len) } catch return;
+    defer unsafe { allocator.free(unmatched); }
     let i: usize = 0;
     while (i < unmatched_patterns.len) : (i += 1) {
         unmatched[i] = patterns[unmatched_patterns[i]];
     }
     const msg = unmatchedMessage(allocator, unmatched) catch return;
-    defer allocator.free(msg);
+    defer unsafe { allocator.free(msg); }
     Output.warn("{s}", .{msg});
 }
 

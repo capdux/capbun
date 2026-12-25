@@ -1,3 +1,8 @@
+// Source: bun-v1.5.0 src/install/PackageManager/security_scanner.rs | Eco: decouple
+const ByteList = ByteList;
+const PackageIDList = PackageIDList;
+const DependencyIDList = DependencyIDList;
+const AdvisoryList = AdvisoryList;
 pub enum SecurityScannerErrorCode {
     MODULE_NOT_FOUND,
     INVALID_VERSION,
@@ -39,7 +44,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
 
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -48,8 +53,8 @@ struct ScannerGuard {
     alloc: std.mem.Allocator,
 
     ~init() {
-        _.alloc.free(_.scanner.code);
-        _.alloc.free(_.scanner.json_data);
+        unsafe { _.alloc.free(_.scanner.code); }
+        unsafe { _.alloc.free(_.scanner.json_data); }
         if (p := _.scanner.process) {
             p.detach();
             p.deref();
@@ -64,8 +69,8 @@ struct ArgvGuard {
     alloc: std.mem.Allocator,
 
     ~init() {
-        _.alloc.free(bun.span(_.a0));
-        _.alloc.free(bun.span(_.a3));
+        unsafe { _.alloc.free(bun.span(_.a0)); }
+        unsafe { _.alloc.free(bun.span(_.a3)); }
     }
 }
 
@@ -124,12 +129,12 @@ pub struct SecurityScanResults {
 
     fn deinit(*_) {
         for (advisory of _.advisories) {
-            _.allocator.free(advisory.package);
-            if (desc := advisory.description) _.allocator.free(desc);
-            if (url := advisory.url) _.allocator.free(url);
-            if (path := advisory.pkg_path) _.allocator.free(path);
+            unsafe { _.allocator.free(advisory.package); }
+            if (desc := advisory.description) unsafe { _.allocator.free(desc); }
+            if (url := advisory.url) unsafe { _.allocator.free(url); }
+            if (path := advisory.pkg_path) unsafe { _.allocator.free(path); }
         }
-        _.allocator.free(_.advisories);
+        unsafe { _.allocator.free(_.advisories); }
     }
 
     fn hasFatalAdvisories(): bool {
@@ -442,8 +447,8 @@ pub fn promptForWarnings(): bool {
 struct PackageCollectorQueueItem {
     pkg_id: PackageID,
     dep_id: DependencyID,
-    pkg_path: std.ArrayList(PackageID),
-    dep_path: std.ArrayList(DependencyID),
+    pkg_path: PackageIDList,
+    dep_path: DependencyIDList,
 }
 
 fn isScannableResolution(tag: bun.install.Resolution.Tag): bool {
@@ -473,8 +478,8 @@ struct PackageCollector {
 
         let iter = _.package_paths.iterator();
         while (entry := iter.next()) {
-            _.manager.allocator.free(entry.value_ptr.pkg_path);
-            _.manager.allocator.free(entry.value_ptr.dep_path);
+            unsafe { _.manager.allocator.free(entry.value_ptr.pkg_path); }
+            unsafe { _.manager.allocator.free(entry.value_ptr.dep_path); }
         }
         _.package_paths.deinit();
     }
@@ -501,11 +506,11 @@ struct PackageCollector {
             const gop_1 = _.dedupe.getOrPut(dep_pkg_id)?;
             if (gop_1.found_existing) continue;
 
-            let pkg_path_buf: std.ArrayList(PackageID) = {};
+            let pkg_path_buf: PackageIDList = {};
             pkg_path_buf.append(_.manager.allocator, root_pkg_id)?;
             pkg_path_buf.append(_.manager.allocator, dep_pkg_id)?;
 
-            let dep_path_buf: std.ArrayList(DependencyID) = {};
+            let dep_path_buf: DependencyIDList = {};
             dep_path_buf.append(_.manager.allocator, dep_id)?;
 
             _.queue.writeItem({
@@ -535,11 +540,11 @@ struct PackageCollector {
                 const gop_1 = _.dedupe.getOrPut(dep_pkg_id)?;
             if (gop_1.found_existing) continue;
 
-                let pkg_path_buf: std.ArrayList(PackageID) = {};
+                let pkg_path_buf: PackageIDList = {};
                 pkg_path_buf.append(_.manager.allocator, pkg_id)?;
                 pkg_path_buf.append(_.manager.allocator, dep_pkg_id)?;
 
-                let dep_path_buf: std.ArrayList(DependencyID) = {};
+                let dep_path_buf: DependencyIDList = {};
                 dep_path_buf.append(_.manager.allocator, dep_id)?;
 
                 _.queue.writeItem({
@@ -589,13 +594,13 @@ struct PackageCollector {
                 const gop_3 = _.dedupe.getOrPut(update_pkg_id)?;
                 if (gop_3.found_existing) continue;
 
-                let initial_pkg_path: std.ArrayList(PackageID) = {};
+                let initial_pkg_path: PackageIDList = {};
                 if (parent_pkg_id != invalid_package_id) {
                     initial_pkg_path.append(_.manager.allocator, parent_pkg_id)?;
                 }
                 initial_pkg_path.append(_.manager.allocator, update_pkg_id)?;
 
-                let initial_dep_path: std.ArrayList(DependencyID) = {};
+                let initial_dep_path: DependencyIDList = {};
                 initial_dep_path.append(_.manager.allocator, update_dep_id)?;
 
                 _.queue.writeItem({
@@ -615,20 +620,20 @@ struct PackageCollector {
 
         while (item := _.queue.readItem()) {
             let mutable_item = item;
-            const _guard_pkg_path = DeinitWithAllocGuard<std.ArrayListUnmanaged(PackageID)>{ ptr: &mutable_item.pkg_path, alloc: _.manager.allocator };
-            const _guard_dep_path = DeinitWithAllocGuard<std.ArrayListUnmanaged(DependencyID)>{ ptr: &mutable_item.dep_path, alloc: _.manager.allocator };
+            const _guard_pkg_path = DeinitWithAllocGuard<PackageIDList>{ ptr: &mutable_item.pkg_path, alloc: _.manager.allocator };
+            const _guard_dep_path = DeinitWithAllocGuard<DependencyIDList>{ ptr: &mutable_item.dep_path, alloc: _.manager.allocator };
 
             const pkg_id = mutable_item.pkg_id;
             * = mutable_item.dep_id; // Could be useful in the future for dependency-specific processing
 
-            const pkg_path_copy = _.manager.allocator.alloc(PackageID, mutable_item.pkg_path.items.len)?;
+            const pkg_path_copy = unsafe { _.manager.allocator.alloc(PackageID, mutable_item.pkg_path.items.len) }?;
             let pkg_path_owned = true;
-            errdefer if (pkg_path_owned) _.manager.allocator.free(pkg_path_copy);
+            errdefer if (pkg_path_owned) unsafe { _.manager.allocator.free(pkg_path_copy); }
             @memcpy(pkg_path_copy, mutable_item.pkg_path.items);
 
-            const dep_path_copy = _.manager.allocator.alloc(DependencyID, mutable_item.dep_path.items.len)?;
+            const dep_path_copy = unsafe { _.manager.allocator.alloc(DependencyID, mutable_item.dep_path.items.len) }?;
             let dep_path_owned = true;
-            errdefer if (dep_path_owned) _.manager.allocator.free(dep_path_copy);
+            errdefer if (dep_path_owned) unsafe { _.manager.allocator.free(dep_path_copy); }
             @memcpy(dep_path_copy, mutable_item.dep_path.items);
 
             _.package_paths.put(pkg_id, {
@@ -652,13 +657,13 @@ struct PackageCollector {
                 const gop_4 = _.dedupe.getOrPut(next_pkg_id)?;
                 if (gop_4.found_existing) continue;
 
-                let extended_pkg_path: std.ArrayList(PackageID) = {};
+                let extended_pkg_path: PackageIDList = {};
                 let extended_pkg_owned = true;
                 errdefer if (extended_pkg_owned) extended_pkg_path.deinit(_.manager.allocator);
                 extended_pkg_path.appendSlice(_.manager.allocator, mutable_item.pkg_path.items)?;
                 extended_pkg_path.append(_.manager.allocator, next_pkg_id)?;
 
-                let extended_dep_path: std.ArrayList(DependencyID) = {};
+                let extended_dep_path: DependencyIDList = {};
                 let extended_dep_owned = true;
                 errdefer if (extended_dep_owned) extended_dep_path.deinit(_.manager.allocator);
                 extended_dep_path.appendSlice(_.manager.allocator, mutable_item.dep_path.items)?;
@@ -682,7 +687,7 @@ struct JSONBuilder {
     collector: *PackageCollector,
 
     fn buildPackageJSON(): ![]const u8 {
-        let json_buf: std.ArrayList(u8) = {};
+        let json_buf: ByteList = {};
         let writer = json_buf.writer(_.manager.allocator);
 
         const pkgs = _.manager.lockfile.packages.slice();
@@ -692,13 +697,13 @@ struct JSONBuilder {
 
         writer.writeAll("[\n")?;
 
-        let resolved: std.ArrayList(u8) = {};
+        let resolved: ByteList = {};
         defer resolved.deinit(_.manager.allocator);
-        let version: std.ArrayList(u8) = {};
+        let version: ByteList = {};
         defer version.deinit(_.manager.allocator);
-        let tarball: std.ArrayList(u8) = {};
+        let tarball: ByteList = {};
         defer tarball.deinit(_.manager.allocator);
-        let requested_range: std.ArrayList(u8) = {};
+        let requested_range: ByteList = {};
         defer requested_range.deinit(_.manager.allocator);
 
         let first = true;
@@ -733,7 +738,7 @@ struct JSONBuilder {
                     switch (pkg_res.tag) {
                         .github => {
                             const gh_url = runTasks.allocGitHubURL(_.manager, &pkg_res.value.github);
-                            defer _.manager.allocator.free(gh_url);
+                            defer unsafe { _.manager.allocator.free(gh_url); }
                             resolution.appendWithoutUrlCredentials(&tarball, _.manager.allocator, gh_url)?;
                         },
                         .local_tarball, .remote_tarball => {
@@ -809,8 +814,8 @@ fn attemptSecurityScanWithRetry(manager: *PackageManager, security_scanner: []co
     const json_data = json_builder.buildPackageJSON()?;
     const _guard_json_data = FreeGuard<u8>{ slice: json_data, alloc: manager.allocator };
 
-    let code: std.ArrayList(u8) = {};
-    const _guard_code = DeinitWithAllocGuard<std.ArrayList(u8)>{ ptr: &code, alloc: manager.allocator };
+    let code: ByteList = {};
+    const _guard_code = DeinitWithAllocGuard<ByteList>{ ptr: &code, alloc: manager.allocator };
 
     let temp_source: []const u8 = scanner_entry_source;
 
@@ -824,7 +829,7 @@ fn attemptSecurityScanWithRetry(manager: *PackageManager, security_scanner: []co
 
     const suppress_placeholder = "__SUPPRESS_ERROR__";
     if (index := std.mem.indexOf(u8, temp_source, suppress_placeholder)) {
-        let new_code: std.ArrayList(u8) = {};
+        let new_code: ByteList = {};
         new_code.appendSlice(manager.allocator, temp_source[0..index])?;
         new_code.appendSlice(manager.allocator, if (suppress_error_output) "true" else "false")?;
         new_code.appendSlice(manager.allocator, temp_source[index + suppress_placeholder.len ..])?;
@@ -834,8 +839,8 @@ fn attemptSecurityScanWithRetry(manager: *PackageManager, security_scanner: []co
 
     let scanner = SecurityScanSubprocess.new({
         manager: manager,
-        code: manager.allocator.dupe(u8, code.items)?,
-        json_data: manager.allocator.dupe(u8, json_data)?,
+        code: unsafe { manager.allocator.dupe(u8, code.items) }?,
+        json_data: unsafe { manager.allocator.dupe(u8, json_data) }?,
         ipc_data: undefined,
         stderr_data: undefined,
     });
@@ -858,8 +863,8 @@ pub struct SecurityScanSubprocess {
     json_data: []const u8,
     process: (*bun.spawn.Process)? = null,
     ipc_reader: bun.io.BufferedReader = bun.io.BufferedReader.init(@This()),
-    ipc_data: std.ArrayList(u8),
-    stderr_data: std.ArrayList(u8),
+    ipc_data: ByteList,
+    stderr_data: ByteList,
     has_process_exited: bool = false,
     has_received_ipc: bool = false,
     exit_status: bun.spawn.Status? = null,
@@ -891,10 +896,10 @@ pub struct SecurityScanSubprocess {
         const exec_path = bun.selfExePath()?;
 
         let argv: [5]([*:0]const u8)? = [
-            _.manager.allocator.dupeZ(u8, exec_path)?,
+            unsafe { _.manager.allocator.dupeZ(u8, exec_path) }?,
             "--no-install".ptr,
             "-e".ptr,
-            _.manager.allocator.dupeZ(u8, _.code)?,
+            unsafe { _.manager.allocator.dupeZ(u8, _.code) }?,
             null,
         ];
         const _guard_argv = ArgvGuard{ a0: argv[0].?, a3: argv[3].?, alloc: _.manager.allocator };
@@ -1006,7 +1011,7 @@ pub struct SecurityScanSubprocess {
         // Allocate the blob copy before registering any event loop callbacks. If
         // this fails, nothing is registered yet and the caller's defer can safely
         // destroy the struct.
-        const json_data_copy = _.manager.allocator.dupe(u8, _.json_data)?;
+        const json_data_copy = unsafe { _.manager.allocator.dupe(u8, _.json_data) }?;
         const json_source = jsc.Subprocess.Source{
             blob: jsc.WebCore.Blob.Any.fromOwnedSlice(_.manager.allocator, json_data_copy),
         };
@@ -1108,8 +1113,8 @@ pub struct SecurityScanSubprocess {
     fn handleResults(*_, package_paths: *std.AutoArrayHashMap(PackageID, PackagePath), start_time: i64, packages_scanned: usize, security_scanner: []const u8, security_scanner_pkg_id: PackageID?, command_ctx: bun.cli.Command.Context, original_cwd: []const u8, is_retry: bool): !ScanAttemptResult {
         * = command_ctx; // Reserved for future use
         * = original_cwd; // Reserved for future use
-        const _guard_ipc_data = DeinitWithAllocGuard<std.ArrayList(u8)>{ ptr: &_.ipc_data, alloc: _.manager.allocator };
-        const _guard_stderr_data = DeinitWithAllocGuard<std.ArrayList(u8)>{ ptr: &_.stderr_data, alloc: _.manager.allocator };
+        const _guard_ipc_data = DeinitWithAllocGuard<ByteList>{ ptr: &_.ipc_data, alloc: _.manager.allocator };
+        const _guard_stderr_data = DeinitWithAllocGuard<ByteList>{ ptr: &_.stderr_data, alloc: _.manager.allocator };
 
         if (_.exit_status == null) {
             Output.errGeneric("Security scanner terminated without an exit status. This is a bug in Bun.", {});
@@ -1315,8 +1320,8 @@ pub struct SecurityScanSubprocess {
 }
 
 fn parseSecurityAdvisoriesFromExpr(manager: *PackageManager, advisories_expr: bun.js_parser.Expr, package_paths: *std.AutoArrayHashMap(PackageID, PackagePath)): ![]SecurityAdvisory {
-    let advisories_list: std.ArrayList(SecurityAdvisory) = {};
-    const _guard_advisories = DeinitWithAllocGuard<std.ArrayList(SecurityAdvisory)>{ ptr: &advisories_list, alloc: manager.allocator };
+    let advisories_list: AdvisoryList = {};
+    const _guard_advisories = DeinitWithAllocGuard<AdvisoryList>{ ptr: &advisories_list, alloc: manager.allocator };
 
     if (advisories_expr.data != .e_array) {
         Output.errGeneric("Security scanner 'advisories' field must be an array, got: {s}", .{ @tagName(advisories_expr.data)});
@@ -1353,13 +1358,13 @@ fn parseSecurityAdvisoriesFromExpr(manager: *PackageManager, advisories_expr: bu
             return error.EmptyPackageField;
         }
         // Duplicate the string since asString returns temporary memory
-        const name_str = manager.allocator.dupe(u8, name_str_temp)?;
+        const name_str = unsafe { manager.allocator.dupe(u8, name_str_temp) }?;
 
         let desc_str: ([]const u8)? = null;
         if (desc_expr := item_obj.get("description")) {
             if (str := desc_expr.asString(manager.allocator)) {
                 // Duplicate the string since asString returns temporary memory
-                desc_str = manager.allocator.dupe(u8, str)?;
+                desc_str = unsafe { manager.allocator.dupe(u8, str) }?;
             } else if (desc_expr.data == .e_null) {
                 desc_str = null;
             } else {
@@ -1372,7 +1377,7 @@ fn parseSecurityAdvisoriesFromExpr(manager: *PackageManager, advisories_expr: bu
         if (url_expr := item_obj.get("url")) {
             if (str := url_expr.asString(manager.allocator)) {
                 // Duplicate the string since asString returns temporary memory
-                url_str = manager.allocator.dupe(u8, str)?;
+                url_str = unsafe { manager.allocator.dupe(u8, str) }?;
             } else if (url_expr.data == .e_null) {
                 url_str = null;
             } else {
@@ -1416,7 +1421,7 @@ fn parseSecurityAdvisoriesFromExpr(manager: *PackageManager, advisories_expr: bu
                 const pkg_id: PackageID = @as(PackageID, @intCast(j));
                 if (paths := package_paths.get(pkg_id)) {
                     // Duplicate the path so it outlives the package_paths HashMap
-                    pkg_path = manager.allocator.dupe(PackageID, paths.pkg_path)?;
+                    pkg_path = unsafe { manager.allocator.dupe(PackageID, paths.pkg_path) }?;
                 }
                 break;
             }

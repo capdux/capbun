@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManager/workspace_manifests.rs | Eco: decouple
 import bun from "bun";
 import install from "../install.zig";
 import Lockfile from "../lockfile.zig";
@@ -43,7 +44,7 @@ pub struct ScratchManifests {
             name_hash: null,
             package_json_path: add_remove_with_filter.rootPackageJsonPath(manager.allocator),
         };
-        defer manager.allocator.free(root_target.package_json_path);
+        defer unsafe { manager.allocator.free(root_target.package_json_path); }
 
         const entry = add_remove_with_filter.fetchEntry(manager, &root_target);
         const root_source = entry.source;

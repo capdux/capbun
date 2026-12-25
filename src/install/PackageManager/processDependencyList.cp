@@ -1,8 +1,9 @@
+// Source: bun-v1.5.0 src/install/PackageManager/processDependencyList.rs | Eco: decouple
 pub struct FreeAllocGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -222,7 +223,7 @@ pub fn processExtractedTarballPackage(
                     json.buf,
                 );
                 initializeStore();
-                const json_root = JSON.parsePackageJSONUTF8(
+                const json_root = BunJSON.parsePackageJSONUTF8(
                     package_json_source,
                     manager.log,
                     manager.allocator,
@@ -339,7 +340,7 @@ import bun from "bun";
 const Environment = bun.Environment;
 const Global = bun.Global;
 const JSAst = bun.ast;
-const JSON = bun.json;
+const BunJSON = bun.json;
 const Output = bun.Output;
 const Path = bun.path;
 const Syscall = bun.sys;

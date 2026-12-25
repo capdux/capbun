@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManifestMap.rs | Eco: decouple
 import install from "./install.zig";
 const Npm = install.Npm;
 const PackageManager = install.PackageManager;

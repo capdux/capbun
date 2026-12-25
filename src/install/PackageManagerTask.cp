@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/install/PackageManagerTask.rs | Eco: decouple
 //! Schedule long-running callbacks for a task
 //! Slow stuff is broken into tasks, each can run independently without locks
 
@@ -35,7 +36,7 @@ struct FreeGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.alloc.free(_.slice);
+        unsafe { _.alloc.free(_.slice); }
     }
 }
 
@@ -52,7 +53,15 @@ pub enum Id: u64 {
         hasher.update("npm-package:");
         hasher.update(package_name);
         hasher.update("@");
-        hasher.update(std.mem.asBytes(&package_version));
+        // Not the bytes of `package_version`: the offset of a long tag moves when the lockfile is cleaned.
+        const version_parts: [5]u64 = [
+            package_version.major,
+            package_version.minor,
+            package_version.patch,
+            package_version.tag.pre.hash,
+            package_version.tag.build.hash,
+        ];
+        hasher.update(std.mem.asBytes(&version_parts));
         return @enumFromInt(hasher.final());
     }
 

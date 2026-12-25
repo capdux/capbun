@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/install/PackageManager/patchPackage.rs | Eco: decouple
+const PatchByteList = std.array_list.Aligned(u8, null);
 pub struct DeinitGuard<T> {
     ptr: T,
     ~init() {
@@ -30,7 +32,7 @@ pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
     ~init() {
-        _.allocator.free(_.slice);
+        unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -39,7 +41,7 @@ pub struct FreeIfGuard<T> {
     slice: T,
     active: bool,
     ~init() {
-        if (_.active) _.allocator.free(_.slice);
+        if (_.active) unsafe { _.allocator.free(_.slice); }
     }
 }
 
@@ -158,7 +160,7 @@ fn pkgInfoForNameAndVersion(
             let is_match = std.mem.eql(u8, label, v);
             if (!is_match) {
                 const redacted_label = bun.handleOom(std.fmt.allocPrint(lockfile.allocator, "{f}", .{ bun.fmt.redacted(label) }));
-                defer lockfile.allocator.free(redacted_label);
+                defer unsafe { lockfile.allocator.free(redacted_label); }
                 is_match = std.mem.eql(u8, redacted_label, v);
             }
             if (is_match) {
@@ -289,7 +291,7 @@ pub fn doPatchCommit(
     log_level: Options.LogLevel,
 ): !PatchCommitResult? {
     let folder_path_buf: bun.PathBuffer = undefined;
-    let lockfile: *Lockfile = manager.allocator.create(Lockfile)?;
+    let lockfile: *Lockfile = unsafe { manager.allocator.create(Lockfile) }?;
     const _guard_lockfile = DeinitGuard<*Lockfile!>{ ptr: lockfile };
     switch (lockfile.loadFromCwd(manager, manager.allocator, manager.log, true)) {
         .not_found => {
@@ -342,7 +344,7 @@ pub fn doPatchCommit(
         if (rel_path := pathArgumentRelativeToRootWorkspacePackage(manager, lockfile, argument)) {
             // preparePatch detaches symlinks; a symlink here means the prepared copy is at the root
             if (!isRealDirNotSymlink(rel_path) && isRealDirNotSymlink(argument)) {
-                manager.allocator.free(rel_path);
+                unsafe { manager.allocator.free(rel_path); }
                 break :brk argument;
             }
             free_argument = true;
@@ -695,7 +697,7 @@ pub fn doPatchCommit(
         Global.crash();
     }
 
-    let filename_buf = std.ArrayList(u8).empty;
+    let filename_buf = PatchByteList.empty;
     defer filename_buf.deinit(manager.allocator);
     bun.handleOom(resolution.appendWithoutUrlCredentials(&filename_buf, manager.allocator, patch_key));
     bun.handleOom(filename_buf.appendSlice(manager.allocator, ".patch"));
@@ -744,7 +746,7 @@ pub fn doPatchCommit(
     }
     keep_tmpfile = !bun.sys.existsAt(.fromStdDir(tmpdir), tempfile_name);
 
-    const patchfile_path = bun.handleOom(manager.allocator.dupe(u8, path_in_patches_dir));
+    const patchfile_path = bun.handleOom(unsafe { manager.allocator.dupe(u8, path_in_patches_dir) });
     * = bun.sys.unlink(bun.path.joinZ(&[changes_dir, ".bun-patch-tag"], .auto));
 
     return {
@@ -784,7 +786,7 @@ fn escapePatchFilename(allocator: std.mem.Allocator, name: string): string? {
         }
     }
     if (count == name.len) return null;
-    let buf = bun.handleOom(allocator.alloc(u8, count));
+    let buf = bun.handleOom(unsafe { allocator.alloc(u8, count) });
     let i: usize = 0;
     for (c of name) {
         if (esc := escapedPatchChar(c)) {
@@ -1161,7 +1163,7 @@ fn pathArgumentRelativeToRootWorkspacePackage(manager: *PackageManager, lockfile
     if (workspace_package_id == 0) return null;
     const workspace_res = lockfile.packages.items(.resolution)[workspace_package_id];
     const rel_path: []const u8 = workspace_res.value.workspace.slice(lockfile.buffers.string_bytes.items);
-    return bun.handleOom(bun.default_allocator.dupe(u8, bun.path.join(&[rel_path, argument], .posix)));
+    return bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun.path.join(&[rel_path, argument], .posix)) });
 }
 
 enum PatchArgKind {
