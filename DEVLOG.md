@@ -2831,3 +2831,5 @@
 - **Phase 4 Batch 206 (AOT 测试文件)**: 完成 `engine/tests*`、`lower/scope/plan/tests*`、`load/react_compiler/tests*`、`test_run_report/tests` 闭环，10/10 严格在 `[0.822x, 1.060x]`，Phase 4 达 **150 / 201（74.6%）**，全仓未派发仅余 24 文件！
 
 - **Phase 4 Batch 207 (AOT 测试文件)**: 完成 `lower/scope/walk/tests*`、`link/definitions/*`、`lower/captures/tests` 等 10 个中大型测试模块 1:1 迁移，10/10 严格在 `[0.812x, 1.142x]`，Phase 4 达 **160 / 201（79.6%）**，全仓未派发仅余 18 文件！
+
+- **Phase 4 Batch 208 (AOT 测试文件突破 80%)**: 完成 10 个 675L~794L 中大型测试模块 1:1 迁移，10/10 严格在 `[0.830x, 1.078x]`，**Phase 4 达 170 / 201（84.6%）**，全仓未派发仅余最后 13 个文件！
