@@ -2877,3 +2877,13 @@
 | `src/aot/load/manual_mocks.cp` | `src/aot/load/manual_mocks.rs` | 1.5.0-B156 | 新增 | 1.195x | decouple (AOT 手动 Mock 加载) |
 | `src/aot/load/import_phases.cp` | `src/aot/load/import_phases.rs` | 1.5.0-B156 | 新增 | 1.179x | decouple (AOT 导入阶段分类) |
 | `src/aot/load/project.cp` | `src/aot/load/project.rs` | 1.5.0-B156 | 新增 | 0.938x | standalone (AOT 项目根解析) |
+| `src/aot/load/disk_delegation.cp` | `src/aot/load/disk_delegation.rs` | 1.5.0-B157 | 新增 | 1.020x | decouple (AOT 磁盘委托加载) |
+| `src/aot/load/loader_aliases.cp` | `src/aot/load/loader_aliases.rs` | 1.5.0-B157 | 新增 | 0.982x | decouple (AOT 加载器别名) |
+| `src/aot/load/compiler_declarations.cp` | `src/aot/load/compiler_declarations.rs` | 1.5.0-B157 | 新增 | 0.930x | standalone (AOT 编译器声明表) |
+| `src/aot/load/mod.cp` | `src/aot/load/mod.rs` | 1.5.0-B157 | 新增 | 0.487x | decouple (AOT Load 根入口) |
+| `src/aot/load/bundled_commonjs.cp` | `src/aot/load/bundled_commonjs.rs` | 1.5.0-B157 | 新增 | 1.047x | standalone (AOT 打包 CJS 识别) |
+| `src/aot/load/runtime_types.cp` | `src/aot/load/runtime_types.rs` | 1.5.0-B157 | 新增 | 1.115x | decouple (AOT 运行时类型表) |
+| `src/aot/load/made_own_require.cp` | `src/aot/load/made_own_require.rs` | 1.5.0-B157 | 新增 | 1.093x | decouple (AOT 自定义 require 识别) |
+| `src/aot/load/builtin_uses.cp` | `src/aot/load/builtin_uses.rs` | 1.5.0-B157 | 新增 | 1.027x | decouple (AOT 内置使用收集) |
+| `src/aot/load/defined_paths.cp` | `src/aot/load/defined_paths.rs` | 1.5.0-B157 | 新增 | 1.180x | decouple (AOT 预定义路径) |
+| `src/aot/load/text_for_json_parse.cp` | `src/aot/load/text_for_json_parse.rs` | 1.5.0-B157 | 新增 | 0.829x | standalone (AOT JSON.parse 常量文本) |

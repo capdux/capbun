@@ -2729,3 +2729,5 @@
 - 完成 `report/{code_forms,summary,positions,format,obfuscation_map,allocations,entry,json,levels,names}` 10 项，整批 `0.971x`（10/10 精准落入 `[0.851x, 1.156x]`），Phase 3 突破 **25.1% (120/479)**！
 ## [2026-12-26] Phase 3 Batch 156（5 个 `report` + 5 个 `load`，累计 **1,559 文件**！）纪要
 - 完成 `report/{outline,runtime_use,source_texts,wording,outline/waits}` 与 `load` 首批 5 项，整批 `1.080x`（10/10 精准落入 ±20%），Phase 3 达 **130/479 (27.1%)**！
+## [2026-12-26] Phase 3 Batch 157（10 个 `src/aot/load/` 模块，累计 **1,569 文件**！）纪要
+- 完成 `load` 10 项轻量元数据与识别模块，整批 `0.974x`，累计 **1,569/1,569**（Phase 3: **140/479 = 29.2%**）！
