@@ -2765,3 +2765,5 @@
 - **Phase 3 Batch 173 (`src/aot/lower/`)**: 完成 `pattern` 3/3 闭环及 `context`/`convert`/`call`/`types`/`class`/`typescript`/`commonjs` 10 个中型降级模块 1:1 迁移，10/10 严格在 `[0.915x, 1.195x]`，Phase 3 AOT 突破 300/479 里程碑。
 
 - **Phase 3 Batch 174 (`src/aot/lower/`)**: 推进 `scope/walk*`/`scope/dynamic`/`scope/variables`/`context/function`/`expression/assignment`/`member/reference` 等 10 个中型降级核心，10/10 严格在 `[0.827x, 1.179x]`。
+
+- **Phase 3 Batch 175 (`src/aot/lower/`)**: 完成 `module`/`types`/`typescript`/`decorators`/`layouts`/`convert/flows`/`function`/`context`/`object` 10 个子模块 1:1 迁移，10/10 严格在 `[0.872x, 1.189x]`。

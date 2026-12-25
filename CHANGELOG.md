@@ -3653,3 +3653,5 @@
 - **Phase 3 Batch 173** (`src/aot/lower/` 10 中型模块，累计 1,729，AOT 突破 300): 新增 `context/private_names`, `convert/members`, `call/intrinsic_operation`, `call/assignment_of_literals`, `types/mapping`, `class/definition`, `pattern/view`, `typescript/enums`, `commonjs/path_comparisons`, `class/members` 的 `.cp`/`.zig`（RS 2,566L -> CP 2,823L，1.100x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 174** (`src/aot/lower/` 10 中型模块，累计 1,739): 新增 `convert/edges`, `scope/walk`, `scope/walk/statements`, `scope/dynamic`, `scope/variables`, `scope/walk/classes`, `context/function`, `expression/assignment`, `member/reference`, `call/assignment_to_new_object` 的 `.cp`/`.zig`（RS 2,915L -> CP 3,022L，1.037x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 175** (`src/aot/lower/` 10 模块，累计 1,749): 新增 `module/runtime_value`, `types/exploration`, `typescript/containers`, `decorators/legacy`, `layouts/namespace_literals`, `module/facades`, `convert/flows/members`, `function/closures`, `context/function_table`, `object/builder` 的 `.cp`/`.zig`（RS 1,709L -> CP 1,770L，1.036x，10/10 0 违例 + `ast-check` PASS）。
