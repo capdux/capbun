@@ -3598,3 +3598,13 @@
 | `src/aot/load/sources/tests.cp` | `src/aot/load/sources/tests.rs` | 新增 | `decouple` | 947 | 1115 | 1.177x |
 | `src/aot/modules/test_run_evictions.cp` | `src/aot/modules/test_run_evictions.rs` | 新增 | `decouple` | 956 | 1145 | 1.198x |
 | `src/aot/tests/support/test_file.cp` | `src/aot/tests/support/test_file.rs` | 新增 | `decouple` | 1029 | 1122 | 1.090x |
+| `src/aot/modules/requests/tests.cp` | `src/aot/modules/requests/tests.rs` | 新增 | `decouple` | 1076 | 921 | 0.856x |
+| `src/aot/ir/finish/tests.cp` | `src/aot/ir/finish/tests.rs` | 新增 | `decouple` | 1088 | 1171 | 1.076x |
+| `src/aot/lower/types/tests.cp` | `src/aot/lower/types/tests.rs` | 新增 | `decouple` | 1145 | 917 | 0.801x |
+| `src/aot/compile/module_reach_tests.cp` | `src/aot/compile/module_reach_tests.rs` | 新增 | `decouple` | 1278 | 1473 | 1.153x |
+| `src/aot/link/module_records/tests.cp` | `src/aot/link/module_records/tests.rs` | 新增 | `decouple` | 1297 | 1512 | 1.166x |
+| `src/aot/lower/module/test_run_ways.cp` | `src/aot/lower/module/test_run_ways.rs` | 新增 | `decouple` | 1372 | 1598 | 1.165x |
+| `src/aot/tests/ir_tests.cp` | `src/aot/tests/ir_tests.rs` | 新增 | `decouple` | 1374 | 1483 | 1.079x |
+| `src/aot/modules/exports/tests.cp` | `src/aot/modules/exports/tests.rs` | 新增 | `decouple` | 1418 | 1260 | 0.889x |
+| `src/aot/ir/ssa/tests.cp` | `src/aot/ir/ssa/tests.rs` | 新增 | `decouple` | 1419 | 1693 | 1.193x |
+| `src/aot/builtins/resolve/tests/exposure.cp` | `src/aot/builtins/resolve/tests/exposure.rs` | 新增 | `decouple` | 1462 | 1754 | 1.200x |
