@@ -1428,3 +1428,13 @@
 | `src/exe_format/pe_ranges.cp` | `src/exe_format/pe_ranges.rs` | 1.5.0-B11 | 新增 | 1.162x | standalone (零JSC) |
 | `src/exe_format/identity.cp` | `src/exe_format/identity.rs` | 1.5.0-B11 | 新增 | 0.381x | standalone (零JSC) |
 | `src/exe_format/elf_payload.cp` | `src/exe_format/elf_payload.rs` | 1.5.0-B11 | 新增 | 0.691x | standalone (零JSC) |
+| `src/cron/crontab.cp` | `src/cron/crontab.rs` | 1.5.0-B12 | 新增 | 1.172x | standalone (零JSC) |
+| `src/cron/expression.cp` | `src/cron/expression.rs` | 1.5.0-B12 | 新增 | 1.170x | standalone (零JSC) |
+| `src/cron/launchd.cp` | `src/cron/launchd.rs` | 1.5.0-B12 | 新增 | 1.139x | standalone (零JSC) |
+| `src/cron/schtasks.cp` | `src/cron/schtasks.rs` | 1.5.0-B12 | 新增 | 1.078x | standalone (零JSC) |
+| `src/cron/mod.cp` | `src/cron/lib.rs` | 1.5.0-B12 | 新增 | 1.133x | standalone (零JSC) |
+| `src/pod/foreign.cp` | `src/pod/foreign.rs` | 1.5.0-B12 | 新增 | 1.163x | standalone (零JSC) |
+| `src/pod/mod.cp` | `src/pod/lib.rs` | 1.5.0-B12 | 新增 | 1.189x | standalone (零JSC) |
+| `src/global_allocator/c_library.cp` | `src/global_allocator/c_library.rs` | 1.5.0-B12 | 新增 | 1.190x | decouple (去Bun桥接后可进生态) |
+| `src/global_allocator/sorted.cp` | `src/global_allocator/sorted.rs` | 1.5.0-B12 | 新增 | 1.105x | decouple (去Bun桥接后可进生态) |
+| `src/global_allocator/mod.cp` | `src/global_allocator/lib.rs` | 1.5.0-B12 | 新增 | 1.064x | decouple (去Bun桥接后可进生态) |

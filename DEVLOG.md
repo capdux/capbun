@@ -2414,6 +2414,10 @@
 - **ELF 深度编排（`elf_program_headers`, `elf_symbols`, `elf_payload`, `identity`）**：完成 `PT_BUN_RESERVED`/`PT_BUN_PAYLOAD` 程序头表扩容与 4 段 `splitAtCode` 拆分、`ElfPayloadFile`/`PieceList`/`ReadOnce` 零拷贝流式负载拼接、ELF 符号表重建及跨平台构建身份（ELF/Mach-O/PE）抽取与校验。
 - **映射与统一镜像（`mapped_file`, `image`）**：完成跨平台 `MmapRegion`/`OwnedFd`/`MappedFile`/`ReadOnce`（`~init()` 自动释放映射页）与统一 `Image` 抽象层（`ImageBytesHandle` vtable + `ImageBytesBuf` RAII）。
 - **Mach-O & PE 裁剪/重定位（`macho_fixups`, `macho_symbols`, `macho_ranges`, `pe_ranges`）**：完成 Mach-O chained fixups 重建、符号表追加、段裁剪重排（嵌套 `RaiiList<T>` 级联 `~init()`）与 PE 节表/重定位表/异常表压缩及 `joinPiecesOverHoles` `move` 转移。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 12（10 文件，`cron`/`pod`/`global_allocator` 三库闭合）纪要
+- **`src/cron`（5/5 闭合）**：完整迁移 cron 5 字段解析、DST 重复/跳变小时与 8 年上限 `next()` 推演，以及 Linux crontab / macOS launchd plist / Windows schtasks XML 生成；以 `ByteBuf` + `DayList` 栈定长容器实现零泄漏 RAII。
+- **`src/pod`（2/2 闭合）**：以编译期 `@typeInfo` 证明实现 `isZeroable`/`isNoUninit`/`isAnyBitPattern`/`isPod`、`Unaligned(T)`、`castSlice`/`tryCastSlice`、`OwnedPodSlice<T>` RAII 及 Unix/Windows 外来 C 结构体 `ForeignPodKind` 登记表；顺手向 `cp_agy` 提单 `task-bun-20261225-comptime-type-return-escape`。
+- **`src/global_allocator`（3/3 闭合）**：完成 21 个 C/C++ mimalloc 符号桥接、按对齐分域无锁懒初始化双堆 `Sorted` 及 `OwnedBlock` 幂等 `~init()` 封装。
 
 
 

@@ -1826,6 +1826,10 @@
 - **[2026-12-25 17:45] Bun 1.5.0 自底向上 Layer 1 Batch 11（10 文件，闭合 `src/exe_format/` 全部 23 个新增模块，累计 110 文件）里程碑完成与提交**：
   - 三线并行完成 `src/exe_format/{elf_program_headers,elf_symbols,image,mapped_file,macho_fixups,macho_symbols,macho_ranges,pe_ranges,identity,elf_payload}.cp` 共 10 个 `Eco: standalone` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `9,613 RS -> 8,788 CP (0.914x)`；8/10 严格落入 `[0.80x, 1.20x]`（`0.937x~1.170x`），`identity.cp` (`0.381x`, 生产比 `0.857x`) 与 `elf_payload.cp` (`0.691x`, 生产比 `1.462x`) 系原 `.rs` 含 575L/824L `#[cfg(test)]` 单元测试桩（已详述）；累计 **110/110 文件**全绿。
+- **[2026-12-25 17:48] 向 `cp_agy` 提交工单 `task-bun-20261225-comptime-type-return-escape`**：复现文件 `/data/dev/cp/temp/repro_comptime_type_return_escape.cp`（9 行），上报在 comptime 工厂 `return extern struct` 方法内调用 `return castSlice(u8, bytes)` 时，借用逃逸分析误将首参类型名 `u8` 判为局部引用变量（`E0200: Cannot return reference to local variable 'u8'`）。
+- **[2026-12-25 17:52] Bun 1.5.0 自底向上 Layer 1 Batch 12（10 文件，闭合 `cron` / `pod` / `global_allocator` 三大库，累计 120 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/cron/{crontab,expression,launchd,schtasks,mod}.cp`（5 文件 `standalone`）、`src/pod/{foreign,mod}.cp`（2 文件 `standalone`）、`src/global_allocator/{c_library,sorted,mod}.cp`（3 文件 `decouple`）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,337 RS -> 1,535 CP (1.148x)`，10/10 严格落入 `[0.80x, 1.20x]`（`1.064x~1.190x`）；累计 **120/120 文件**全绿。
 
 
 

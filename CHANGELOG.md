@@ -3154,6 +3154,11 @@
 - 新增 `src/exe_format/{macho_fixups,macho_symbols,macho_ranges,pe_ranges}.{cp,zig}`（4 文件，RS 3,290 → CP 3,620, 1.100x）。
 - 新增 `src/exe_format/{identity,elf_payload}.{cp,zig}`（2 文件，RS 2,598 → CP 1,474, 0.567x；原 `.rs` 含 1,399 行 `#[cfg(test)]`，生产代码 100% 完整迁移）。
 - 10/10 全部 `Eco: standalone` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`，`src/exe_format/` 23 个新增模块 100% 闭合。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 1 Batch 12（10 文件，1.148x，`--strict-raii` 全绿，`cron`/`pod`/`global_allocator` 三库闭合，累计 120 文件）
+- 新增 `src/cron/{crontab,expression,launchd,schtasks,mod}.{cp,zig}`（5 文件 `standalone`，RS 676 → CP 770, 1.139x，闭合 `src/cron` 5/5）。
+- 新增 `src/pod/{foreign,mod}.{cp,zig}`（2 文件 `standalone`，RS 436 → CP 516, 1.183x，闭合 `src/pod` 2/2）。
+- 新增 `src/global_allocator/{c_library,sorted,mod}.{cp,zig}`（3 文件 `decouple`，RS 225 → CP 249, 1.107x，闭合 `src/global_allocator` 3/3）。
+- 10/10 严格落入 `[0.80x, 1.20x]`（`1.064x~1.190x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
