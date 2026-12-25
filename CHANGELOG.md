@@ -3242,6 +3242,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 34（10 文件，1.579x，`--strict-raii` 全绿，`src/jsc/` + `webcore/` 10 大核心文件，累计 340 文件）
 - 新增 `src/jsc/{import_order,JSFinalObject,compiled_program,webcore/{MessagePort,Worker,AbortSignal,EventTarget,DOMURL,structured_clone/{copier,format}}}.{cp,zig}`（10 文件 `bun-only`，RS 8,063 → CP 12,735, 1.579x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2→3 Batch 35（10 文件，1.519x，`--strict-raii` 全绿，`FetchHeaders`/`deserializer` + `src/runtime/` 首批 8 模块，突破 **350 文件**！）
+- 新增 `src/jsc/webcore/{FetchHeaders,structured_clone/deserializer}.{cp,zig}`（2 大文件 `bun-only`，RS 3,224 → CP 3,859, 1.197x）。
+- 新增 `src/runtime/{webcore/{serializable,url_pattern/component,websocket/{WebSocketProxy,native,payload,WebSocketDeflate},blob/memfd},server/PendingRequest}.{cp,zig}`（8 文件 `bun-only`，RS 616 → CP 1,974）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -2480,6 +2480,9 @@
 - 完成 `BroadcastChannel`、`structured_clone` + `{message,table}`、`JSArrayBuffer`（1.096x，`ArrayBufferContents.~init()`）、`worker_mailbox`（`Mailbox`/`Inbox`/`ErrorReport` RAII）、`Performance`（开放寻址 wyhash `ByNameTable` + 稳定 chronological 排序）、`bindgen/cells`（`Strong`/`WeakRealm`/`WeakWrapper` RAII）、`URLSearchParams`（form-urlencoded + ANSI 剔除）与 `DomContext`（迭代式模块图销毁）。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 34（10 文件，`src/jsc/` + `webcore/` 10 大核心文件，累计 340 文件）纪要
 - 完成 `structured_clone/{copier,format}`（WebKit v14 49 标签 + `finish` 敏感清零，`format.cp` `1.062x`）、`import_order`（ESM 拓扑+SCC+最小堆）、`MessagePort`（1024/turn drain 预算）、`JSFinalObject`（64 位黄金比例 `DictionaryNames`）、`Worker`（全生命周期+heap/CPU 剖析）、`AbortSignal`/`EventTarget`/`DOMURL` 与 `compiled_program`（1,718L=`1.136x`，AOT 镜像/MDWE/线程页 RAII）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2→3 Batch 35（10 文件，`FetchHeaders`/`deserializer` + `src/runtime/` 首批 8 模块，突破 **350 文件**）纪要
+- **`src/jsc/webcore/` 两大重型模块**：`FetchHeaders.cp`（1,453L=`1.198x`，复用 `HTTPHeaderName`/`webidl`，128-bit 位图排序 + `HeadersRef` RAII）与 `structured_clone/deserializer.cp`（2,406L=`1.196x`，显式 `resumeLoop` 帧栈 + 深度 40,000 防护 + 全类型循环引用回填）。
+- **正式切入 Layer 3 `src/runtime/`**：完成 `webcore/{serializable,url_pattern/component,websocket/{WebSocketProxy,native,payload,WebSocketDeflate},blob/memfd}` 与 `server/PendingRequest`，全量 `~init()` 确定性析构。
 
 
 

@@ -1658,3 +1658,13 @@
 | `src/jsc/webcore/DOMURL.cp` | `src/jsc/webcore/DOMURL.rs` | 1.5.0-B34 | 新增 | 1.707x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/compiled_program.cp` | `src/jsc/compiled_program.rs` | 1.5.0-B34 | 新增 | 1.136x | bun-only (紧耦合JSC/VM) |
 | `src/jsc/webcore/structured_clone/format.cp` | `src/jsc/webcore/structured_clone/format.rs` | 1.5.0-B34 | 新增 | 1.062x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/FetchHeaders.cp` | `src/jsc/webcore/FetchHeaders.rs` | 1.5.0-B35 | 新增 | 1.198x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/webcore/structured_clone/deserializer.cp` | `src/jsc/webcore/structured_clone/deserializer.rs` | 1.5.0-B35 | 新增 | 1.196x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/serializable.cp` | `src/runtime/webcore/serializable.rs` | 1.5.0-B35 | 新增 | 3.175x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/url_pattern/component.cp` | `src/runtime/webcore/url_pattern/component.rs` | 1.5.0-B35 | 新增 | 5.138x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/WebSocketProxy.cp` | `src/runtime/webcore/websocket/WebSocketProxy.rs` | 1.5.0-B35 | 新增 | 2.178x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/native.cp` | `src/runtime/webcore/websocket/native.rs` | 1.5.0-B35 | 新增 | 2.169x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/payload.cp` | `src/runtime/webcore/websocket/payload.rs` | 1.5.0-B35 | 新增 | 4.133x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/websocket/WebSocketDeflate.cp` | `src/runtime/webcore/websocket/WebSocketDeflate.rs` | 1.5.0-B35 | 新增 | 2.776x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/blob/memfd.cp` | `src/runtime/webcore/blob/memfd.rs` | 1.5.0-B35 | 新增 | 3.287x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/server/PendingRequest.cp` | `src/runtime/server/PendingRequest.rs` | 1.5.0-B35 | 新增 | 3.098x | bun-only (紧耦合JSC/VM) |

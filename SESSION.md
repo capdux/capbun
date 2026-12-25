@@ -1902,6 +1902,9 @@
 - **[2026-12-25 20:32] Bun 1.5.0 自底向上 Layer 2 Batch 34（10 文件，`src/jsc/` + `webcore/` 10 大核心大文件，累计 340 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/jsc/{import_order,JSFinalObject,compiled_program,webcore/{MessagePort,Worker,AbortSignal,EventTarget,DOMURL,structured_clone/{copier,format}}}.cp` 共 10 个 `Eco: bun-only` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `8,063 RS -> 12,735 CP (1.579x)`（`compiled_program.cp` `1.136x`、`format.cp` `1.062x` 严格落入 `[0.80x, 1.20x]`，其余因自包含 `@c` JSC FFI 与多级 `~init()` RAII 守卫略高，已详述）；累计 **340/340 文件**全绿。
+- **[2026-12-25 20:39] Bun 1.5.0 自底向上 Layer 2→3 Batch 35（10 文件，`FetchHeaders`/`deserializer` 两大重型模块 + `src/runtime/` 首批 8 模块，突破 **350 文件**大关！）里程碑完成与提交**：
+  - 3 路子智能体并行完成 `src/jsc/webcore/{FetchHeaders,structured_clone/deserializer}.cp`（2 大文件，双双严格落入 `[0.80x, 1.20x]`：`1.198x`/`1.196x`）与 `src/runtime/{webcore/{serializable,url_pattern/component,websocket/{WebSocketProxy,native,payload,WebSocketDeflate},blob/memfd},server/PendingRequest}.cp`（8 文件 `bun-only`）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,840 RS -> 5,833 CP (1.519x)`；累计 **350/350 文件**全绿！
 
 
 
