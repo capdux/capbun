@@ -3657,3 +3657,5 @@
 - **Phase 3 Batch 175** (`src/aot/lower/` 10 模块，累计 1,749): 新增 `module/runtime_value`, `types/exploration`, `typescript/containers`, `decorators/legacy`, `layouts/namespace_literals`, `module/facades`, `convert/flows/members`, `function/closures`, `context/function_table`, `object/builder` 的 `.cp`/`.zig`（RS 1,709L -> CP 1,770L，1.036x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 176** (`src/aot/lower/` 10 模块，累计 1,759): 新增 `layouts/own_fields`, `jsx/props`, `quoted_source/jsx`, `convert/flows/parts`, `parameters/binding`, `captures/values`, `decorators/metadata`, `switch/dispatch`, `module/throwing`, `function/this` 的 `.cp`/`.zig`（RS 2,132L -> CP 2,208L，1.036x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 177** (`src/aot/lower/` 10 中型模块，累计 1,769，AOT 突破 70%): 新增 `expression/array`, `call/array_makers`, `convert/flows`, `context/shown_names`, `private_names/access`, `scope/walk/functions`, `typescript/enum_values`, `commonjs/body`, `scope/plan/tables`, `captures/needs` 的 `.cp`/`.zig`（RS 3,881L -> CP 4,255L，1.096x，10/10 0 违例 + `ast-check` PASS）。

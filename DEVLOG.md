@@ -2769,3 +2769,5 @@
 - **Phase 3 Batch 175 (`src/aot/lower/`)**: 完成 `module`/`types`/`typescript`/`decorators`/`layouts`/`convert/flows`/`function`/`context`/`object` 10 个子模块 1:1 迁移，10/10 严格在 `[0.872x, 1.189x]`。
 
 - **Phase 3 Batch 176 (`src/aot/lower/`)**: 完成 `convert/flows` 2/2、`parameters` 2/2 闭环及 `layouts`/`jsx`/`quoted_source`/`captures`/`decorators`/`switch`/`module`/`function` 共 10 个子模块 1:1 迁移，10/10 严格在 `[0.897x, 1.127x]`，Phase 3 AOT 达 **330 / 479（68.9%）**。
+
+- **Phase 3 Batch 177 (`src/aot/lower/`)**: 完成 `context` 4/4、`private_names` 2/2、`typescript` 4/4、`captures` 2/2 闭环及 `expression`/`call`/`convert`/`scope`/`commonjs` 共 10 个中型模块 1:1 迁移，10/10 严格在 `[0.941x, 1.196x]`，**Phase 3 AOT 达到 340 / 479（71.0%）**。
