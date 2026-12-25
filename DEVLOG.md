@@ -2542,6 +2542,8 @@
 - 完成 `bind/{runtime,runtime/{lookup,stability,stores,direct_evals}}`、`module_format/decide`、`parser/parser/skipped_blocks`、`check/aot/early_errors/expressions`、`program/projects` 与 `hir/runtime_syntax`，累计达 **630/630** 文件全绿！
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 64（10 文件，`src/sema/`，7/10 落入 `[0.80x, 1.20x]`，累计 640 文件）纪要
 - 完成 `config/build_options`、`program/{code_barrels/object_reads,code_load}`、`driver/incremental/affected`、`fold/{removed_by_bun_run,folder_operators}`、`check/aot/{call_target,answers,builtin_types/resolve}` 与 `bind/runtime/declarations`，累计达 **640/640** 文件全绿（1.5.0 新增 `src/sema/` 仅剩 56 个）！
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 65（10 文件，`src/sema/`，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.085x`，累计 650 文件）纪要
+- 完成 `hir_from_data/builder`、`driver/incremental/state`、`fold/{folder_fields,folder}`、`bind/{decorator_metadata,runtime/references}`、`check/{class_members_by_name,aot/type_identity/walk}`、`standalone/native_libraries` 与 `resolve/code_host`，10/10 全数控制在 `0.875x ~ 1.194x`（总计 5,450 RS → 5,913 CP），累计达 **650/650** 文件全绿！
 
 
 

@@ -1958,3 +1958,13 @@
 | `src/sema/bind/runtime/declarations.cp` | `src/sema/bind/runtime/declarations.rs` | 1.5.0-B64 | 新增 | 1.193x | standalone (零JSC) |
 | `src/sema/fold/folder_operators.cp` | `src/sema/fold/folder_operators.rs` | 1.5.0-B64 | 新增 | 1.191x | standalone (零JSC) |
 | `src/sema/check/aot/builtin_types/resolve.cp` | `src/sema/check/aot/builtin_types/resolve.rs` | 1.5.0-B64 | 新增 | 1.196x | standalone (零JSC) |
+| `src/sema/hir_from_data/builder.cp` | `src/sema/hir_from_data/builder.rs` | 1.5.0-B65 | 新增 | 1.119x | standalone (零JSC) |
+| `src/sema/driver/incremental/state.cp` | `src/sema/driver/incremental/state.rs` | 1.5.0-B65 | 新增 | 1.126x | standalone (零JSC) |
+| `src/sema/fold/folder_fields.cp` | `src/sema/fold/folder_fields.rs` | 1.5.0-B65 | 新增 | 1.097x | standalone (零JSC) |
+| `src/sema/bind/decorator_metadata.cp` | `src/sema/bind/decorator_metadata.rs` | 1.5.0-B65 | 新增 | 0.875x | standalone (零JSC) |
+| `src/sema/check/class_members_by_name.cp` | `src/sema/check/class_members_by_name.rs` | 1.5.0-B65 | 新增 | 1.058x | standalone (零JSC) |
+| `src/sema/fold/folder.cp` | `src/sema/fold/folder.rs` | 1.5.0-B65 | 新增 | 1.022x | standalone (零JSC) |
+| `src/sema/standalone/native_libraries.cp` | `src/sema/standalone/native_libraries.rs` | 1.5.0-B65 | 新增 | 1.072x | standalone (零JSC) |
+| `src/sema/bind/runtime/references.cp` | `src/sema/bind/runtime/references.rs` | 1.5.0-B65 | 新增 | 1.194x | standalone (零JSC) |
+| `src/sema/check/aot/type_identity/walk.cp` | `src/sema/check/aot/type_identity/walk.rs` | 1.5.0-B65 | 新增 | 1.138x | standalone (零JSC) |
+| `src/sema/resolve/code_host.cp` | `src/sema/resolve/code_host.rs` | 1.5.0-B65 | 新增 | 1.132x | standalone (零JSC) |
