@@ -1688,3 +1688,13 @@
 | `src/runtime/webcore/blob/fd_job.cp` | `src/runtime/webcore/blob/fd_job.rs` | 1.5.0-B37 | 新增 | 2.761x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/webcore/websocket/tls.cp` | `src/runtime/webcore/websocket/tls.rs` | 1.5.0-B37 | 新增 | 2.045x | bun-only (紧耦合JSC/VM) |
 | `src/runtime/timer/js_timer.cp` | `src/runtime/timer/js_timer.rs` | 1.5.0-B37 | 新增 | 1.462x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/cli/compile_command/command.cp` | `src/runtime/cli/compile_command/command.rs` | 1.5.0-B38 | 新增 | 3.603x | standalone (零JSC) |
+| `src/runtime/cli/compile_command/printing.cp` | `src/runtime/cli/compile_command/printing.rs` | 1.5.0-B38 | 新增 | 3.037x | standalone (零JSC) |
+| `src/runtime/test_runner/expect/numbers.cp` | `src/runtime/test_runner/expect/numbers.rs` | 1.5.0-B38 | 新增 | 3.158x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/equality.cp` | `src/runtime/test_runner/expect/equality.rs` | 1.5.0-B38 | 新增 | 3.074x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/expect/text.cp` | `src/runtime/test_runner/expect/text.rs` | 1.5.0-B38 | 新增 | 3.219x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/blob/windows/write_file.cp` | `src/runtime/webcore/blob/windows/write_file.rs` | 1.5.0-B38 | 新增 | 2.155x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/webcore/blob/windows/job_file.cp` | `src/runtime/webcore/blob/windows/job_file.rs` | 1.5.0-B38 | 新增 | 2.857x | decouple (去Bun桥接后可进生态) |
+| `src/runtime/webcore/blob/windows/read_file.cp` | `src/runtime/webcore/blob/windows/read_file.rs` | 1.5.0-B38 | 新增 | 2.463x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/test_runner/vi_utils.cp` | `src/runtime/test_runner/vi_utils.rs` | 1.5.0-B38 | 新增 | 1.945x | bun-only (紧耦合JSC/VM) |
+| `src/runtime/node/node_os_windows.cp` | `src/runtime/node/node_os_windows.rs` | 1.5.0-B38 | 新增 | 2.267x | bun-only (紧耦合JSC/VM) |
