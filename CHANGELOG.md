@@ -3358,6 +3358,9 @@
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 72（10 文件，1.027x，`--strict-raii` 全绿，累计 720 文件）
 - 新增 `src/{test_schedule/lib,lint/driver/walk,react_compiler/observer,pod/lib,trim/removable_features/lib,hpack/lib,jsc/webcore,install/windows-shim/command_line,histogram/lib,options_types/aot_options}.{cp,zig}`（9 `standalone` + 1 `bun-only`，RS 2,763 → CP 2,838），闭合 9 个独立 crate 的 1.5.0 新增。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 73（10 文件，1.065x，**10/10 全部落入 ±20%**，`--strict-raii` 全绿，累计 730 文件）
+- 新增 `src/{s3_signing/upload,builtin_sources/lib,text_diff/bits,bundler/aot/{css_modules,components,database_log,testing,native_plugins,paths,mod}}.{cp,zig}`（2 `standalone` + 8 `decouple`，RS 2,779 → CP 2,961）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

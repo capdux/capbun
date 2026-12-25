@@ -2558,6 +2558,8 @@
 - 一次性闭合 `hash/fx`、`sql/mysql/protocol/PacketReader`、`errno/uv`、`url/{form_urlencoded,uri_component}`、`sourcemap/InputSourceMap`、`node_path/tidy`、`lint/{js_plugin/types,utils/words}` 与 `icu_data/lib`，10/10 全数控制在 `0.862x ~ 1.194x`，累计达 **710/710** 文件全绿！
 ## [2026-12-26] Bun 1.5.0 自底向上 Layer 1-2 Batch 72（10 文件，独立 crate 闭合波，整批 `1.027x`，累计 720 文件）纪要
 - 一次性闭合 `test_schedule/lib`、`lint/driver/walk`、`react_compiler/observer`、`pod/lib`、`trim/removable_features/lib`、`hpack/lib`、`jsc/webcore`、`install/windows-shim/command_line`、`histogram/lib` 与 `options_types/aot_options`，整批 `1.027x`，累计达 **720/720** 文件全绿！
+## [2026-12-26] Bun 1.5.0 自底向上 Layer 2 Batch 73（10 文件，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.065x`，累计 730 文件）纪要
+- 闭合 `s3_signing/upload`、`builtin_sources/lib`、`text_diff/bits` 并完成 `src/bundler/aot/` 前 7 个核心模块（复用 `../input_source_map.cp` 的 `OwnedBytes`/`OwnedList<T>`，几乎 1:1 对齐），累计达 **730/730** 文件全绿！
 
 
 

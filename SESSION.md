@@ -2022,6 +2022,9 @@
 - **[2026-12-26 01:29] Bun 1.5.0 自底向上 Layer 1-2 Batch 72（10 文件，独立 crate 闭合波：`test_schedule`/`lint`/`react_compiler`/`pod`/`trim`/`hpack`/`jsc/webcore`/`install`/`histogram`/`options_types`，整批 `1.027x`，累计 720 文件）里程碑完成与提交**：
   - 子智能体并行完成 `src/{test_schedule/lib,lint/driver/walk,react_compiler/observer,pod/lib,trim/removable_features/lib,hpack/lib,jsc/webcore,install/windows-shim/command_line,histogram/lib,options_types/aot_options}.cp` 共 10 个新增文件（9 `standalone` + 1 `bun-only`）。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,763 RS -> 2,838 CP (1.027x)`；累计 **720/720 文件**全绿！
+- **[2026-12-26 01:35] Bun 1.5.0 自底向上 Layer 2 Batch 73（10 文件，`s3_signing`/`builtin_sources`/`text_diff` + `src/bundler/aot/` 首批 7 模块，**10/10 满贯全部落入 `[0.80x, 1.20x]`**，整批 `1.065x`，累计 730 文件）里程碑完成与提交**：
+  - 子智能体并行完成 `src/{s3_signing/upload,builtin_sources/lib,text_diff/bits,bundler/aot/{css_modules,components,database_log,testing,native_plugins,paths,mod}}.cp` 共 10 个新增文件（2 `standalone` + 8 `decouple`）。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,779 RS -> 2,961 CP (1.065x)`，**10/10 零超标**；累计 **730/730 文件**全绿！
 
 
 

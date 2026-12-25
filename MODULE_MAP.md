@@ -2038,3 +2038,13 @@
 | `src/install/windows-shim/command_line.cp` | `src/install/windows-shim/command_line.rs` | 1.5.0-B72 | 新增 | 0.840x | standalone (零JSC) |
 | `src/histogram/lib.cp` | `src/histogram/lib.rs` | 1.5.0-B72 | 新增 | 1.136x | standalone (零JSC) |
 | `src/options_types/aot_options.cp` | `src/options_types/aot_options.rs` | 1.5.0-B72 | 新增 | 1.028x | standalone (零JSC) |
+| `src/s3_signing/upload.cp` | `src/s3_signing/upload.rs` | 1.5.0-B73 | 新增 | 1.158x | standalone (零JSC) |
+| `src/builtin_sources/lib.cp` | `src/builtin_sources/lib.rs` | 1.5.0-B73 | 新增 | 1.136x | decouple (去Bun桥接后可进生态) |
+| `src/text_diff/bits.cp` | `src/text_diff/bits.rs` | 1.5.0-B73 | 新增 | 1.027x | standalone (零JSC) |
+| `src/bundler/aot/css_modules.cp` | `src/bundler/aot/css_modules.rs` | 1.5.0-B73 | 新增 | 1.048x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/components.cp` | `src/bundler/aot/components.rs` | 1.5.0-B73 | 新增 | 1.018x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/database_log.cp` | `src/bundler/aot/database_log.rs` | 1.5.0-B73 | 新增 | 1.116x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/testing.cp` | `src/bundler/aot/testing.rs` | 1.5.0-B73 | 新增 | 1.033x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/native_plugins.cp` | `src/bundler/aot/native_plugins.rs` | 1.5.0-B73 | 新增 | 1.036x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/paths.cp` | `src/bundler/aot/paths.rs` | 1.5.0-B73 | 新增 | 0.979x | decouple (去Bun桥接后可进生态) |
+| `src/bundler/aot/mod.cp` | `src/bundler/aot/mod.rs` | 1.5.0-B73 | 新增 | 0.975x | decouple (去Bun桥接后可进生态) |
