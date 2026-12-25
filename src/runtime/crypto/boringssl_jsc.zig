@@ -10,6 +10,7 @@ const jsc = bun.jsc;
 const boring = bun.BoringSSL.c;
 
 pub fn ERR_toJS(globalThis: *jsc.JSGlobalObject, err_code: u32) jsc.JSValue {
+        _ = boring.ERR_clear_error();
         const prefix: []const u8 = "BoringSSL ";
         var outbuf: [139]u8 = undefined;
         _ = &outbuf;

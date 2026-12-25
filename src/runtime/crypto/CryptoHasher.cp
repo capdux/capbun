@@ -1,4 +1,4 @@
-// Bun CryptoHasher implementation in CP language
+// Source: bun-v1.5.0 src/runtime/crypto/CryptoHasher.rs | Eco: bun-only
 // Converted from src/runtime/crypto/CryptoHasher.zig
 
 import Hashers from "../../sha_hmac/sha.zig";
@@ -21,6 +21,12 @@ const Crypto = jsc.API.Bun.Crypto;
 const EVP = Crypto.EVP;
 const HMAC = Crypto.HMAC;
 const createCryptoError = Crypto.createCryptoError;
+
+fn dupeDigestBytes(src: []const u8): []u8 {
+    let buf = std.array_list.Managed(u8).init(default_allocator);
+    buf.appendSlice(src) catch unreachable;
+    return buf.toOwnedSlice() catch unreachable;
+}
 
 pub struct DeinitGuard<T> {
     ptr: *T!,
@@ -903,7 +909,7 @@ pub fn StaticCryptoHasher(comptime Hasher: type, comptime name: []const u8): typ
                 } else {
                     Hasher.hash(input.slice(), &output_digest_buf);
                 }
-                const array_buffer_out = jsc.ArrayBuffer.fromBytes(bun.default_allocator.dupe(u8, &output_digest_buf) catch unreachable, .Uint8Array);
+                const array_buffer_out = jsc.ArrayBuffer.fromBytes(dupeDigestBytes(&output_digest_buf), .Uint8Array);
                 return array_buffer_out.toJSUnchecked(globalThis);
             }
         }
@@ -943,9 +949,7 @@ pub fn StaticCryptoHasher(comptime Hasher: type, comptime name: []const u8): typ
         pub static fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): (*@This()) ! bun.JSError {
             * = globalThis;
             * = callframe;
-            const obj = bun.default_allocator.create(@This())?;
-            obj.* = .{ .hashing = Hasher.init() };
-            return obj;
+            return bun.new(@This(), .{ .hashing = Hasher.init() });
         }
 
         pub static fn getter(
@@ -1019,7 +1023,7 @@ pub fn StaticCryptoHasher(comptime Hasher: type, comptime name: []const u8): typ
                 let output_digest_buf: Hasher.Digest = std.mem.zeroes(Hasher.Digest);
                 _.hashing.final(&output_digest_buf);
                 _.digested = true;
-                const array_buffer_out = jsc.ArrayBuffer.fromBytes(bun.default_allocator.dupe(u8, &output_digest_buf) catch unreachable, .Uint8Array);
+                const array_buffer_out = jsc.ArrayBuffer.fromBytes(dupeDigestBytes(&output_digest_buf), .Uint8Array);
                 return array_buffer_out.toJSUnchecked(globalThis);
             }
         }
@@ -1034,7 +1038,7 @@ pub fn StaticCryptoHasher(comptime Hasher: type, comptime name: []const u8): typ
         }
 
         pub fn release(*_) {
-            VirtualMachine.get().allocator.destroy(_);
+            bun.destroy(_);
         }
 
         pub fn finalize(*_) {

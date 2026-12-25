@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/s3/xml_response.rs | Eco: decouple
 //! S3 answers in XML; its responses are read through the XML parser (the
 //! `{ name, attributes, children }` node shape, whose text is exact) and the
 //! few strings wanted are copied out.
@@ -38,27 +39,27 @@ pub const Node = struct {
     }
 
     pub fn text(allocator: std.mem.Allocator): ([]u8)? {
+        let out = std.array_list.Managed(u8).init(allocator);
+        errdefer out.deinit();
         if (_.children.len == 0) {
-            return allocator.alloc(u8, 0) catch bun.outOfMemory();
+            return out.toOwnedSlice() catch bun.outOfMemory();
         }
         if (_.children.len == 1) {
             const only = _.children[0];
             if (only.data != .e_string) return null;
-            return allocator.dupe(u8, only.data.e_string.data) catch bun.outOfMemory();
+            out.appendSlice(only.data.e_string.data) catch bun.outOfMemory();
+            return out.toOwnedSlice() catch bun.outOfMemory();
         }
         let total: usize = 0;
         for (run of _.children) {
             if (run.data != .e_string) return null;
             total += run.data.e_string.data.len;
         }
-        let buf = allocator.alloc(u8, total) catch bun.outOfMemory();
-        let offset: usize = 0;
+        out.ensureTotalCapacityPrecise(total) catch bun.outOfMemory();
         for (run of _.children) {
-            const s = run.data.e_string.data;
-            @memcpy(buf[offset .. offset + s.len], s);
-            offset += s.len;
+            out.appendSliceAssumeCapacity(run.data.e_string.data);
         }
-        return buf;
+        return out.toOwnedSlice() catch bun.outOfMemory();
     }
 
     pub fn childText(name: []const u8, allocator: std.mem.Allocator): ([]u8)? {
@@ -69,7 +70,8 @@ pub const Node = struct {
     pub fn childNonemptyText(name: []const u8, allocator: std.mem.Allocator): ([]u8)? {
         const t = _.childText(name, allocator) ?? return null;
         if (t.len == 0) {
-            allocator.free(t);
+            let owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, t);
+            owned.deinit();
             return null;
         }
         return t;
@@ -77,15 +79,17 @@ pub const Node = struct {
 
     pub fn childI64(name: []const u8): i64? {
         const t = _.childText(name, bun.default_allocator) ?? return null;
-        defer bun.default_allocator.free(t);
-        const trimmed = bun.strings.trim(t, " \t\r\n");
+        let owned = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, t);
+        defer owned.deinit();
+        const trimmed = bun.strings.trim(owned.items, " \t\r\n");
         return std.fmt.parseInt(i64, trimmed, 10) catch null;
     }
 
     pub fn childBool(name: []const u8): bool? {
         const t = _.childText(name, bun.default_allocator) ?? return null;
-        defer bun.default_allocator.free(t);
-        const trimmed = bun.strings.trim(t, " \t\r\n");
+        let owned = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, t);
+        defer owned.deinit();
+        const trimmed = bun.strings.trim(owned.items, " \t\r\n");
         if (bun.strings.eqlComptime(trimmed, "true")) return true;
         if (bun.strings.eqlComptime(trimmed, "false")) return false;
         return null;
@@ -97,8 +101,14 @@ pub const ErrorBody = struct {
     message: ([]u8)? = null,
 
     pub fn deinit(*_, allocator: std.mem.Allocator) {
-        if (c := _.code) allocator.free(c);
-        if (m := _.message) allocator.free(m);
+        if (c := _.code) {
+            let owned_c = std.array_list.Managed(u8).fromOwnedSlice(allocator, c);
+            owned_c.deinit();
+        }
+        if (m := _.message) {
+            let owned_m = std.array_list.Managed(u8).fromOwnedSlice(allocator, m);
+            owned_m.deinit();
+        }
     }
 };
 
@@ -127,6 +137,17 @@ pub fn parseWith(comptime R: type, body_raw: []const u8, ctx: auto, comptime cal
     const root_expr = xml.parse(source, &log, allocator, opts) catch return null;
     const root = Node.of(root_expr) ?? return null;
     return callback(ctx, root);
+}
+
+fn readUploadId(_: void, root: Node): ([]u8)? {
+    if (!bun.strings.eqlComptime(root.name, "InitiateMultipartUploadResult")) return null;
+    return root.childText("UploadId", bun.default_allocator);
+}
+
+/// `<InitiateMultipartUploadResult><Bucket/><Key/><UploadId/></…>`
+pub fn parseUploadId(body: []const u8): ([]u8)? {
+    const empty_ctx: void = undefined;
+    return parseWith(([]u8)?, body, empty_ctx, readUploadId) ?? null;
 }
 
 fn readErrorBody(_: void, root: Node): ErrorBody? {

@@ -1,4 +1,4 @@
-// src/runtime/crypto/PBKDF2.cp
+// Source: bun-v1.5.0 src/runtime/crypto/PBKDF2.rs | Eco: bun-only
 
 import bun from "bun";
 const Async = bun.Async;
@@ -16,34 +16,19 @@ const ZigString = jsc.ZigString;
 const EVP = jsc.API.Bun.Crypto.EVP;
 const Algorithm = EVP.Algorithm;
 
-struct ReleaseGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.release(); }
-    }
-}
-
-struct DeinitGuard<T> {
-    ptr: *T!,
-    ~init() {
-        unsafe { _.ptr.deinit(); }
-    }
-}
-
+struct ReleaseGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.release(); } } }
+struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
 struct PBKDF2ExceptionGuard {
-    ptr: *PBKDF2!,
-    globalThis: *jsc.JSGlobalObject!,
-    is_async: bool,
+    ptr: *PBKDF2!, globalThis: *jsc.JSGlobalObject!, is_async: bool,
     ~init() {
         if (unsafe { _.globalThis.hasException() }) {
-            if (_.is_async) {
-                unsafe { _.ptr.deinitAndUnprotect(); }
-            } else {
-                unsafe { _.ptr.deinit(); }
-            }
+            if (_.is_async) { unsafe { _.ptr.deinitAndUnprotect(); } } else { unsafe { _.ptr.deinit(); } }
         }
     }
 }
+fn allocBytes(len: usize): ([]u8)! { let buf = std.array_list.Managed(u8).init(default_allocator); buf.resize(len)?; return buf.toOwnedSlice()?; }
+fn dupeBytes(src: []const u8): ([]u8)! { let buf = std.array_list.Managed(u8).init(default_allocator); buf.appendSlice(src)?; return buf.toOwnedSlice()?; }
+fn freeBytes(slice: []u8) { if (slice.len > 0) { let buf = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, slice); buf.deinit(); } }
 
 pub struct Job_ {
     pbkdf2: PBKDF2,
@@ -63,7 +48,7 @@ pub struct Job_ {
     pub static fn runTask(task: *jsc.WorkPoolTask) {
         let job: *Job_ = @fieldParentPtr("task", task);
         defer { const ct = jsc.ConcurrentTask.create(job.any_task.task()); if (t := job.ticket) t.post(ct) else job.vm.enqueueTaskConcurrent(ct); }
-        job.output = bun.default_allocator.alloc(u8, @as(usize, @intCast(job.pbkdf2.length))) catch {
+        job.output = allocBytes(@as(usize, @intCast(job.pbkdf2.length))) catch {
             job.err = true;
             return;
         };
@@ -72,7 +57,7 @@ pub struct Job_ {
             job.err = true;
             clear_err();
 
-            bun.default_allocator.free(job.output);
+            freeBytes(job.output);
             job.output = job.output[0..0];
         }
     }
@@ -104,7 +89,7 @@ pub struct Job_ {
         if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         _.pbkdf2.deinitAndUnprotect();
         _.promise.deinit();
-        bun.default_allocator.free(_.output);
+        freeBytes(_.output);
         bun.destroy(_);
     }
 
@@ -192,7 +177,7 @@ fn readInput(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, name: []const u8
         return globalThis.throwInvalidArguments(too_long_msg, .{});
     }
     if (!is_async) return sob;
-    const owned = bun.default_allocator.dupe(u8, sob.slice()) catch e => {
+    const owned = dupeBytes(sob.slice()) catch e => {
         sob.deinit();
         return e;
     };
@@ -206,8 +191,12 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
     const arg1 = args[1];
     const arg2 = args[2];
     const arg3 = args[3];
-    const arg4 = args[4];
-    const arg5 = args[5];
+    let arg4 = args[4];
+    let arg5 = args[5];
+    if (is_async && arg4.isFunction()) {
+        arg5 = arg4;
+        arg4 = .js_undefined;
+    }
 
     if (!arg3.isNumber()) {
         return globalThis.throwInvalidArgumentTypeValue("keylen", "number", arg3);

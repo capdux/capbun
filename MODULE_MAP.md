@@ -2620,3 +2620,13 @@
 | `src/runtime/webcore/s3/client.cp` | `src/runtime/webcore/s3/client.rs` | 1.5.0-B130 | 修改 | 1.261x | bun-only (S3 客户端实现) |
 | `src/runtime/webcore/s3/download_stream.cp` | `src/runtime/webcore/s3/download_stream.rs` | 1.5.0-B130 | 修改 | 0.951x | bun-only (S3 下载流) |
 | `src/runtime/webcore/s3/multipart.cp` | `src/runtime/webcore/s3/multipart.rs` | 1.5.0-B130 | 修改 | 1.773x | bun-only (S3 分片上传) |
+| `src/runtime/webcore/s3/simple_request.cp` | `src/runtime/webcore/s3/simple_request.rs` | 1.5.0-B131 | 修改 | 0.834x | bun-only (S3 简单请求) |
+| `src/runtime/webcore/s3/xml_response.cp` | `src/runtime/webcore/s3/xml_response.rs` | 1.5.0-B131 | 修改 | 1.139x | decouple (S3 XML 响应解析) |
+| `src/runtime/crypto/CryptoHasher.cp` | `src/runtime/crypto/CryptoHasher.rs` | 1.5.0-B131 | 修改 | 1.442x | bun-only (Bun.CryptoHasher) |
+| `src/runtime/crypto/EVP.cp` | `src/runtime/crypto/EVP.rs` | 1.5.0-B131 | 修改 | 0.919x | decouple (BoringSSL EVP 摘要) |
+| `src/runtime/crypto/HMAC.cp` | `src/runtime/crypto/HMAC.rs` | 1.5.0-B131 | 修改 | 0.788x | decouple (BoringSSL HMAC) |
+| `src/runtime/crypto/PBKDF2.cp` | `src/runtime/crypto/PBKDF2.rs` | 1.5.0-B131 | 修改 | 1.763x | bun-only (PBKDF2 密钥派生) |
+| `src/runtime/crypto/PasswordObject.cp` | `src/runtime/crypto/PasswordObject.rs` | 1.5.0-B131 | 修改 | 1.504x | bun-only (Bun.password Argon2/bcrypt) |
+| `src/runtime/crypto/boringssl_jsc.cp` | `src/runtime/crypto/boringssl_jsc.rs` | 1.5.0-B131 | 修改 | 0.236x | bun-only (BoringSSL 错误桥接) |
+| `src/runtime/timer/DateHeaderTimer.cp` | `src/runtime/timer/DateHeaderTimer.rs` | 1.5.0-B131 | 修改 | 1.622x | bun-only (HTTP Date 头定时器) |
+| `src/runtime/timer/ImmediateObject.cp` | `src/runtime/timer/ImmediateObject.rs` | 1.5.0-B131 | 修改 | 0.573x | bun-only (setImmediate 对象) |

@@ -1,4 +1,4 @@
-// src/runtime/crypto/PasswordObject.cp
+// Source: bun-v1.5.0 src/runtime/crypto/PasswordObject.rs | Eco: bun-only
 
 import bun from "bun";
 const Async = bun.Async;
@@ -21,11 +21,27 @@ pub struct DeinitGuard<T> {
     }
 }
 
+fn dupeBytesWith(allocator: std.mem.Allocator, src: []const u8): ([]u8)! {
+    let buf = std.array_list.Managed(u8).init(allocator);
+    buf.appendSlice(src)?;
+    return buf.toOwnedSlice()?;
+}
+
+fn freeConstBytes(slice: []const u8) {
+    if (slice.len > 0) {
+        let buf = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, unsafe { @constCast(slice) });
+        buf.deinit();
+    }
+}
+
 pub struct FreeGuard<T> {
     slice: ([]const T)? = null;
     ~init() {
         if (s := _.slice) {
-            bun.default_allocator.free(s);
+            if (s.len > 0) {
+                let buf = std.array_list.Managed(T).fromOwnedSlice(default_allocator, unsafe { @constCast(s) });
+                buf.deinit();
+            }
         }
     }
 }
@@ -243,6 +259,25 @@ pub class PasswordObject {
 
     pub const HashError = pwhash.Error || error{UnsupportedAlgorithm};
 
+    static fn hashArgon2(
+        allocator: std.mem.Allocator,
+        argon_allocator: std.mem.Allocator,
+        password: []const u8,
+        argon: Argon2Params_,
+        mode: pwhash.argon2.Mode,
+    ): HashError![]const u8 {
+        let outbuf: [4096]u8 = undefined;
+        @memset(&outbuf, 0);
+        const hash_options = pwhash.argon2.HashOptions{
+            .params = argon.toParams(),
+            .allocator = argon_allocator,
+            .mode = mode,
+            .encoding = .phc,
+        };
+        const out_bytes = pwhash.argon2.strHash(password, hash_options, &outbuf)?;
+        return dupeBytesWith(allocator, out_bytes)?;
+    }
+
     pub static fn hash(
         allocator: std.mem.Allocator,
         password: []const u8,
@@ -250,42 +285,9 @@ pub class PasswordObject {
     ): HashError![]const u8 {
         const argon_allocator = if (bun.Environment.enable_asan) std.heap.c_allocator else allocator;
         switch (algorithm) {
-            .argon2i argon => {
-                let outbuf: [4096]u8 = undefined;
-                @memset(&outbuf, 0);
-                const hash_options = pwhash.argon2.HashOptions{
-                    .params = argon.toParams(),
-                    .allocator = argon_allocator,
-                    .mode = .argon2i,
-                    .encoding = .phc,
-                };
-                const out_bytes = pwhash.argon2.strHash(password, hash_options, &outbuf)?;
-                return allocator.dupe(u8, out_bytes)?;
-            },
-            .argon2d argon => {
-                let outbuf: [4096]u8 = undefined;
-                @memset(&outbuf, 0);
-                const hash_options = pwhash.argon2.HashOptions{
-                    .params = argon.toParams(),
-                    .allocator = argon_allocator,
-                    .mode = .argon2d,
-                    .encoding = .phc,
-                };
-                const out_bytes = pwhash.argon2.strHash(password, hash_options, &outbuf)?;
-                return allocator.dupe(u8, out_bytes)?;
-            },
-            .argon2id argon => {
-                let outbuf: [4096]u8 = undefined;
-                @memset(&outbuf, 0);
-                const hash_options = pwhash.argon2.HashOptions{
-                    .params = argon.toParams(),
-                    .allocator = argon_allocator,
-                    .mode = .argon2id,
-                    .encoding = .phc,
-                };
-                const out_bytes = pwhash.argon2.strHash(password, hash_options, &outbuf)?;
-                return allocator.dupe(u8, out_bytes)?;
-            },
+            .argon2i argon => return hashArgon2(allocator, argon_allocator, password, argon, .argon2i),
+            .argon2d argon => return hashArgon2(allocator, argon_allocator, password, argon, .argon2d),
+            .argon2id argon => return hashArgon2(allocator, argon_allocator, password, argon, .argon2id),
             .bcrypt cost => {
                 let outbuf: [4096]u8 = undefined;
                 @memset(&outbuf, 0);
@@ -309,7 +311,7 @@ pub class PasswordObject {
                     .encoding = .crypt,
                 };
                 const out_bytes = pwhash.bcrypt.strHash(password_to_use, hash_options, outbuf_slice)?;
-                return allocator.dupe(u8, out_bytes)?;
+                return dupeBytesWith(allocator, out_bytes)?;
             },
         }
     }
@@ -415,7 +417,9 @@ pub class PasswordObject {
 }
 
 pub fn formatPasswordErrorCode(err_name: []const u8): ([]const u8)? {
-    let out = bun.default_allocator.alloc(u8, err_name.len * 2 + 9) catch return null;
+    let buf = std.array_list.Managed(u8).init(default_allocator);
+    buf.resize(err_name.len * 2 + 9) catch return null;
+    let out = buf.toOwnedSlice() catch return null;
     @memcpy(out[0..8], "PASSWORD");
     let j: usize = 8;
     for (i of 0..err_name.len) {
@@ -818,17 +822,17 @@ pub class JSPasswordObject {
         const owned_password = jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[0], bun.default_allocator)?;
 
         const owned_hash = jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[1], bun.default_allocator) catch e => {
-            bun.default_allocator.free(owned_password);
+            freeConstBytes(owned_password);
             return e;
         };
 
         if (owned_hash.len == 0) {
-            bun.default_allocator.free(owned_password);
+            freeConstBytes(owned_password);
             return jsc.JSPromise.resolvedPromiseValue(globalObject, .false);
         }
 
         if (owned_password.len == 0) {
-            bun.default_allocator.free(owned_hash);
+            freeConstBytes(owned_hash);
             return jsc.JSPromise.resolvedPromiseValue(globalObject, .false);
         }
 

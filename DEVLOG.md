@@ -2677,3 +2677,5 @@
 - 完成 `Blob`（4,800L，#49867 + 清零 36 处 `raw_alloc`）+ `Body`（#50725）+ `fetch`/`FetchTasklet`（#51088 + 清零 35 处 `raw_alloc`）+ `streams`/`FileReader`/`FileSink`/`FormData`/`webcore` 10 项，整批 `0.857x`，累计 **1,292/1,292**（Phase 2 **531/683 = 77.7%**）！
 ## [2026-12-26] Phase 2 Batch 130（10 个 `src/runtime/webcore/` 修改文件 `M`，累计 **1,302 文件**！）纪要
 - 完成 `ReadableStream`/`Request`/`Response`/`S3Client`/`S3File`/`Sink`/`FetchSession`/`s3/{client,download_stream,multipart}` 10 项（清零 42+ 处 `raw_alloc`），整批 `1.014x`，总累计突破 **1,302/1,302**（Phase 2 **541/683 = 79.2%**，`src/runtime/webcore/` 39/39 全部验收闭合）！
+## [2026-12-26] Phase 2 Batch 131（`webcore` 39/39 + `crypto` 6/6 闭合 + `timer` 2 项，累计 **1,312 文件**！）纪要
+- 收尾 `webcore` 39/39（`parseUploadId`）与 `crypto` 6/6（blake2b/2s、`hashArgon2`、`ERR_clear_error`，清零 29 处 `raw_alloc`），整批 `1.165x`，Phase 2 正式突破 **80.7% (551/683)**！

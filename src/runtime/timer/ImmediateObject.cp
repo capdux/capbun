@@ -1,5 +1,8 @@
+// Source: bun-v1.5.0 src/runtime/timer/ImmediateObject.rs | Eco: bun-only
 import bun from "bun";
 import Debugger from "../../jsc/Debugger.zig";
+
+pub enum Phase: u8 { live, dequeued, done }
 
 const EventLoopTimer = bun.api.Timer.EventLoopTimer;
 const ID = bun.api.Timer.ID;

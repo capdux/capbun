@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/runtime/webcore/s3/simple_request.rs | Eco: bun-only
 // S3 simple request executor in CP
 import * as ListObjects from "./list_objects.zig";
 import * as xml_response from "./xml_response.zig";
@@ -181,10 +182,12 @@ export class S3HttpSimpleTask {
         _.sign_result.deinit();
         _.http.clearData();
         if (range := _.range) {
-            bun.default_allocator.free(range);
+            let owned_r = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(range) });
+            owned_r.deinit();
         }
         if (_.proxy_url.len > 0) {
-            bun.default_allocator.free(_.proxy_url);
+            let owned_p = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(_.proxy_url) });
+            owned_p.deinit();
         }
         if (*metadata := _.result.metadata) {
             metadata.deinit(bun.default_allocator);
@@ -454,7 +457,10 @@ pub fn executeSimpleS3Request(
         .request_payer = options.request_payer,
     };
     let result = _.signRequest(sign_options, false, null) catch sign_err => {
-        if (range_ := options.range) bun.default_allocator.free(range_);
+        if (range_ := options.range) {
+            let owned_r = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(range_) });
+            owned_r.deinit();
+        }
         const error_code_and_message = getSignErrorCodeAndMessage(sign_err);
         callback.fail(error_code_and_message.code, error_code_and_message.message, callback_context)?;
         return;
@@ -489,7 +495,13 @@ pub fn executeSimpleS3Request(
 
     const url = bun.URL.parse(result.url);
     const proxy = options.proxy_url ?? "";
-    task.proxy_url = if (proxy.len > 0) bun.handleOom(bun.default_allocator.dupe(u8, proxy)) else "";
+    if (proxy.len > 0) {
+        let plist = std.array_list.Managed(u8).init(bun.default_allocator);
+        bun.handleOom(plist.appendSlice(proxy));
+        task.proxy_url = bun.handleOom(plist.toOwnedSlice());
+    } else {
+        task.proxy_url = "";
+    }
     task.http = bun.http.AsyncHTTP.init(
         bun.default_allocator,
         options.method,

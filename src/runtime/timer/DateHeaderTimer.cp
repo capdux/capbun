@@ -1,14 +1,8 @@
-/// DateHeaderTimer manages the periodic updating of the "Date" header in Bun.serve().
-///
-/// This timer ensures that HTTP responses include an up-to-date Date header by
-/// updating the date every second when there are active connections.
-
+// Source: bun-v1.5.0 src/runtime/timer/DateHeaderTimer.rs | Eco: bun-only
 import bun from "bun";
 const uws = bun.uws;
-
 const jsc = bun.jsc;
 const VirtualMachine = jsc.VirtualMachine;
-
 const log = bun.Output.scoped(.DateHeaderTimer, .visible);
 
 @root
@@ -55,5 +49,12 @@ export class DateHeaderTimer {
 @export @c fn Bun__internal_ensureDateHeaderTimerIsEnabled(loop: *uws.Loop) {
     if (vm := jsc.VirtualMachine.getOrNull()) {
         vm.timer.updateDateHeaderTimerIfNecessary(loop, vm);
+    }
+}
+
+@export @c fn Bun__DateHeaderTimer__start() {
+    if (vm := jsc.VirtualMachine.getOrNull()) {
+        const deadline = bun.timespec.now(.force_real_time).addMs(std.time.ms_per_s);
+        vm.timer.update(&vm.timer.date_header_timer.event_loop_timer, unsafe { &deadline });
     }
 }

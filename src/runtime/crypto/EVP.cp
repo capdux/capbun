@@ -1,4 +1,4 @@
-// src/runtime/crypto/EVP.cp
+// Source: bun-v1.5.0 src/runtime/crypto/EVP.rs | Eco: decouple
 
 import bun from "bun";
 import PBKDF2_ from "./PBKDF2.zig";
@@ -97,6 +97,8 @@ pub enum Algorithm {
         .{ "sha-512_256", .@"sha512-256" },
         .{ "sha-512256", .@"sha512-256" },
         .{ "sha512-256", .@"sha512-256" },
+        .{ "blake2b-512", .blake2b512 },
+        .{ "blake2s-256", .blake2s256 },
         .{ "sha384", .sha384 },
         .{ "sha3-224", .@"sha3-224" },
         .{ "sha3-256", .@"sha3-256" },
@@ -172,7 +174,7 @@ err CopyError {
     }
 
     fn size(): u16 {
-        return @as(u16, @truncate(BoringSSL.EVP_MD_CTX_size(&_.ctx)));
+        return @as(u16, @truncate(BoringSSL.EVP_MD_size(_.md)));
     }
 
     fn copy(engine: *BoringSSL.ENGINE): EVP ! CopyError {
@@ -202,6 +204,22 @@ err CopyError {
         let name_str = name.toSlice(global.allocator());
         const _guard = DeinitPtrGuard<@TypeOf(name_str)>{ ptr: unsafe { &name_str } };
         return byNameAndEngine(global.bunVM().rareData().boringEngine(), name_str.slice());
+    }
+
+    static fn initNoEngine(algorithm: Algorithm, md: *const BoringSSL.EVP_MD): EVP {
+        bun.BoringSSL.load();
+        let ctx: BoringSSL.EVP_MD_CTX = undefined;
+        BoringSSL.EVP_MD_CTX_init(&ctx);
+        * = BoringSSL.EVP_DigestInit_ex(&ctx, md, null);
+        return .{ ctx: ctx, md: md, algorithm: algorithm };
+    }
+
+    static fn byNameNoEngine(name: []const u8): EVP? {
+        if (algorithm := Algorithm.map.getWithEql(name, strings.eqlCaseInsensitiveASCIIIgnoreLength)) {
+            if (md := algorithm.md()) return EVP.initNoEngine(algorithm, md);
+            if (md := BoringSSL.EVP_get_digestbyname(@tagName(algorithm))) return EVP.initNoEngine(algorithm, md);
+        }
+        return null;
     }
 
     fn deinit(*_) {
