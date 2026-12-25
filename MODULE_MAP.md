@@ -3099,3 +3099,17 @@
 | `src/aot/lower/typescript/enums.cp` | `src/aot/lower/typescript/enums.rs` | 新增 | `decouple` | 265 | 315 | 1.189x |
 | `src/aot/lower/commonjs/path_comparisons.cp` | `src/aot/lower/commonjs/path_comparisons.rs` | 新增 | `decouple` | 266 | 294 | 1.105x |
 | `src/aot/lower/class/members.cp` | `src/aot/lower/class/members.rs` | 新增 | `decouple` | 271 | 293 | 1.081x |
+
+### Phase 3 · Batch 174（`src/aot/lower/` 10 个中型子模块，累计 1,739 / 1,739，AOT 310 / 479 = 64.7%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/convert/edges.cp` | `src/aot/lower/convert/edges.rs` | 新增 | `decouple` | 276 | 295 | 1.069x |
+| `src/aot/lower/scope/walk.cp` | `src/aot/lower/scope/walk.rs` | 新增 | `decouple` | 286 | 324 | 1.133x |
+| `src/aot/lower/scope/walk/statements.cp` | `src/aot/lower/scope/walk/statements.rs` | 新增 | `decouple` | 286 | 325 | 1.136x |
+| `src/aot/lower/scope/dynamic.cp` | `src/aot/lower/scope/dynamic.rs` | 新增 | `decouple` | 289 | 290 | 1.003x |
+| `src/aot/lower/scope/variables.cp` | `src/aot/lower/scope/variables.rs` | 新增 | `decouple` | 290 | 286 | 0.986x |
+| `src/aot/lower/scope/walk/classes.cp` | `src/aot/lower/scope/walk/classes.rs` | 新增 | `decouple` | 290 | 342 | 1.179x |
+| `src/aot/lower/context/function.cp` | `src/aot/lower/context/function.rs` | 新增 | `decouple` | 294 | 243 | 0.827x |
+| `src/aot/lower/expression/assignment.cp` | `src/aot/lower/expression/assignment.rs` | 新增 | `decouple` | 299 | 298 | 0.997x |
+| `src/aot/lower/member/reference.cp` | `src/aot/lower/member/reference.rs` | 新增 | `decouple` | 302 | 272 | 0.901x |
+| `src/aot/lower/call/assignment_to_new_object.cp` | `src/aot/lower/call/assignment_to_new_object.rs` | 新增 | `decouple` | 303 | 347 | 1.145x |
