@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/ColumnDefinition41.rs | Eco: standalone
 import std from "std";
 import types from "../MySQLTypes.zig";
 import ColumnIdentifierMod from "../../shared/ColumnIdentifier.zig";
@@ -29,6 +30,12 @@ fn extendedMetadataIsJson(bytes_in: []const u8): anyerror!bool {
     return is_json;
 }
 
+export enum Changed {
+    Nothing,
+    Description,
+    Name,
+}
+
 export @packed struct ColumnFlags {
     NOT_NULL: bool = false, PRI_KEY: bool = false, UNIQUE_KEY: bool = false, MULTIPLE_KEY: bool = false,
     BLOB: bool = false, UNSIGNED: bool = false, ZEROFILL: bool = false, BINARY: bool = false,
@@ -47,6 +54,11 @@ export @packed struct ColumnFlags {
     pub fn deinit(*_)  {
         _.catalog.deinit(); _.schema.deinit(); _.table.deinit(); _.org_table.deinit();
         _.name.deinit(); _.org_name.deinit(); _.name_or_index.deinit();
+    }
+
+    pub fn resetName(*_) {
+        _.name.deinit();
+        _.name = Data.Empty;
     }
 
     pub fn decodeInternal(*_, comptime Context: type, reader: NewReader(Context)): anyerror!void {

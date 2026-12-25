@@ -4,10 +4,15 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -15,9 +20,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -25,6 +34,11 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val >> shift;
 }
+pub const DecodedPacketHeader = struct {
+    header: PacketHeader,
+    rest: []const u8,
+};
+
 pub const PacketHeader = @This();
 
 length: u24,
@@ -34,11 +48,19 @@ pub fn decode(bytes: []const u8) ?PacketHeader {
         if ((bytes.len < 4)) {
             return null;
         }
-        return PacketHeader{ .length = (((if (comptime @typeInfo(@TypeOf(bytes[0])) == .@"enum") cp_cast_int(u24, @intFromEnum(bytes[0])) else cp_cast_int(u24, bytes[0])) | cp_shl((if (comptime @typeInfo(@TypeOf(bytes[1])) == .@"enum") cp_cast_int(u24, @intFromEnum(bytes[1])) else cp_cast_int(u24, bytes[1])), 8)) | cp_shl((if (comptime @typeInfo(@TypeOf(bytes[2])) == .@"enum") cp_cast_int(u24, @intFromEnum(bytes[2])) else cp_cast_int(u24, bytes[2])), 16)), .sequence_id = bytes[3] };
+        return PacketHeader{ .length = (((if (comptime @typeInfo(@TypeOf(bytes[0])) == .@"enum") cp_cast_int(u24, @intFromEnum(bytes[0])) else if (comptime @typeInfo(@TypeOf(bytes[0])) == .pointer and @typeInfo(@TypeOf(bytes[0])).pointer.size != .slice) cp_cast_int(u24, @intFromPtr(bytes[0])) else cp_cast_int(u24, bytes[0])) | cp_shl((if (comptime @typeInfo(@TypeOf(bytes[1])) == .@"enum") cp_cast_int(u24, @intFromEnum(bytes[1])) else if (comptime @typeInfo(@TypeOf(bytes[1])) == .pointer and @typeInfo(@TypeOf(bytes[1])).pointer.size != .slice) cp_cast_int(u24, @intFromPtr(bytes[1])) else cp_cast_int(u24, bytes[1])), 8)) | cp_shl((if (comptime @typeInfo(@TypeOf(bytes[2])) == .@"enum") cp_cast_int(u24, @intFromEnum(bytes[2])) else if (comptime @typeInfo(@TypeOf(bytes[2])) == .pointer and @typeInfo(@TypeOf(bytes[2])).pointer.size != .slice) cp_cast_int(u24, @intFromPtr(bytes[2])) else cp_cast_int(u24, bytes[2])), 16)), .sequence_id = bytes[3] };
+}
+
+pub fn decodeWithRest(bytes: []const u8) ?DecodedPacketHeader {
+        const hdr = ((decode(bytes)) orelse { return null; });
+        return DecodedPacketHeader{ .header = hdr, .rest = bytes[4..] };
 }
 
 pub fn encode(self: PacketHeader) [4]u8 {
-        return .{ @intCast((self.length & 255)), @intCast((cp_shr(self.length, 8) & 255)), @intCast((cp_shr(self.length, 16) & 255)), self.sequence_id };
+        var le: [4]u8 = undefined;
+        _ = &le;
+        _ = std.mem.writeInt(u32, (&le), (if (comptime @typeInfo(@TypeOf(self.length)) == .@"enum") cp_cast_int(u32, @intFromEnum(self.length)) else if (comptime @typeInfo(@TypeOf(self.length)) == .pointer and @typeInfo(@TypeOf(self.length)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(self.length)) else cp_cast_int(u32, self.length)), .little);
+        return [4]u8{ le[0], le[1], le[2], self.sequence_id };
 }
 pub const size = 4;
 pub const MAX_PAYLOAD_LENGTH: usize = 16777215;

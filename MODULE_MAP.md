@@ -2240,3 +2240,13 @@
 | `src/sql/mysql/StatusFlags.cp` | `src/sql/mysql/StatusFlags.rs` | 1.5.0-B92 | 修改 | 1.739x | standalone (零JSC) |
 | `src/sql/mysql/protocol/AnyMySQLError.cp` | `src/sql/mysql/protocol/AnyMySQLError.rs` | 1.5.0-B92 | 修改 | 0.605x | standalone (零JSC) |
 | `src/sql/mysql/protocol/Auth.cp` | `src/sql/mysql/protocol/Auth.rs` | 1.5.0-B92 | 修改 | 1.282x | standalone (零JSC) |
+| `src/sql/mysql/protocol/AuthSwitchRequest.cp` | `src/sql/mysql/protocol/AuthSwitchRequest.rs` | 1.5.0-B93 | 修改 | 0.909x | standalone (零JSC) |
+| `src/sql/mysql/protocol/ColumnDefinition41.cp` | `src/sql/mysql/protocol/ColumnDefinition41.rs` | 1.5.0-B93 | 修改 | 0.532x | standalone (零JSC) |
+| `src/sql/mysql/protocol/EOFPacket.cp` | `src/sql/mysql/protocol/EOFPacket.rs` | 1.5.0-B93 | 修改 | 0.667x | standalone (零JSC) |
+| `src/sql/mysql/protocol/EncodeInt.cp` | `src/sql/mysql/protocol/EncodeInt.rs` | 1.5.0-B93 | 修改 | 0.847x | standalone (零JSC) |
+| `src/sql/mysql/protocol/ErrorPacket.cp` | `src/sql/mysql/protocol/ErrorPacket.rs` | 1.5.0-B93 | 修改 | 0.846x | standalone (零JSC) |
+| `src/sql/mysql/protocol/HandshakeResponse41.cp` | `src/sql/mysql/protocol/HandshakeResponse41.rs` | 1.5.0-B93 | 修改 | 1.269x | standalone (零JSC) |
+| `src/sql/mysql/protocol/HandshakeV10.cp` | `src/sql/mysql/protocol/HandshakeV10.rs` | 1.5.0-B93 | 修改 | 0.853x | standalone (零JSC) |
+| `src/sql/mysql/protocol/OKPacket.cp` | `src/sql/mysql/protocol/OKPacket.rs` | 1.5.0-B93 | 修改 | 1.179x | standalone (零JSC) |
+| `src/sql/mysql/protocol/PacketHeader.cp` | `src/sql/mysql/protocol/PacketHeader.rs` | 1.5.0-B93 | 修改 | 0.966x | standalone (零JSC) |
+| `src/sql/mysql/protocol/PacketType.cp` | `src/sql/mysql/protocol/PacketType.rs` | 1.5.0-B93 | 修改 | 0.632x | standalone (零JSC) |

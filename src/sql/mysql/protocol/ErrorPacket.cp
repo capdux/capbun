@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/ErrorPacket.rs | Eco: standalone
 import ErrorPacketJsc from "../../../sql_jsc/mysql/protocol/error_packet_jsc.zig";
 import DataMod from "../../shared/Data.zig";
 import NewReaderMod from "./NewReader.zig";
@@ -8,10 +9,7 @@ const decoderWrap = NewReaderMod.decoderWrap;
 
 pub struct DataGuard {
     val: Data,
-
-    ~init() {
-        _.val.deinit();
-    }
+    ~init() { _.val.deinit(); }
 }
 
 export struct MySQLErrorOptions {
@@ -30,15 +28,13 @@ export struct MySQLErrorOptions {
     pub const createMySQLError = ErrorPacketJsc.createMySQLError;
     pub const toJS = ErrorPacketJsc.toJS;
 
-    pub fn deinit(*_)  {
+    pub fn deinit(*_) {
         _.error_message.deinit();
     }
 
     pub fn decodeInternal(*_, comptime Context: type, reader: NewReader(Context)): anyerror!void {
         _.header = reader.int(u8)?;
-        if (_.header != 0xff) {
-            return error.InvalidErrorPacket;
-        }
+        if (_.header != 0xff) return error.InvalidErrorPacket;
 
         _.error_code = reader.int(u16)?;
 

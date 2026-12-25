@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/OKPacket.rs | Eco: standalone
 import DataMod from "../../shared/Data.zig";
 import StatusFlagsMod from "../StatusFlags.zig";
 import NewReaderMod from "./NewReader.zig";

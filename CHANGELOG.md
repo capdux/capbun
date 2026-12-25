@@ -3418,6 +3418,9 @@
 ## [2026-12-26] Phase 2 Batch 92（10 个 Layer 2 修改文件 `M`，0.911x，**100% 闭合 `uws_sys`（22/22）** + `sql/mysql` 6 项，`--strict-raii` 全绿，累计 **922 文件**！）
 - 增量同步 `src/uws_sys/{socket,udp,us_socket_t,vtable}.{cp,zig}` 与 `src/sql/mysql/{AuthMethod,Capabilities,MySQLRequest,StatusFlags,protocol/AnyMySQLError,protocol/Auth}.{cp,zig}`（5 `standalone` + 5 `decouple`，RS 2,737 → CP 2,494）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 93（10 个 Layer 2 `sql/mysql/protocol` 修改文件 `M`，0.825x，`--strict-raii` 10/10 全绿，累计 **932 文件**！）
+- 增量同步 `src/sql/mysql/protocol/{AuthSwitchRequest,ColumnDefinition41,EOFPacket,EncodeInt,ErrorPacket,HandshakeResponse41,HandshakeV10,OKPacket,PacketHeader,PacketType}.{cp,zig}`（10 文件全 `standalone`，RS 699 → CP 577）。
+- 10/10 通过 `--strict-raii`（0 静态违例、10/10 `ratio_ok=True`）与 `zig ast-check`。
 
 
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/sql/mysql/protocol/EOFPacket.rs | Eco: standalone
 import StatusFlagsMod from "../StatusFlags.zig";
 import NewReaderMod from "./NewReader.zig";
 
@@ -12,10 +13,7 @@ const decoderWrap = NewReaderMod.decoderWrap;
 
     pub fn decodeInternal(*_, comptime Context: type, reader: NewReader(Context)): anyerror!void {
         _.header = reader.int(u8)?;
-        if (_.header != 0xfe) {
-            return error.InvalidEOFPacket;
-        }
-
+        if (_.header != 0xfe) return error.InvalidEOFPacket;
         _.warnings = reader.int(u16)?;
         _.status_flags = StatusFlags.fromInt(reader.int(u16)?);
     }
