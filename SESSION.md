@@ -1845,6 +1845,9 @@
 - **[2026-12-25 18:22] Bun 1.5.0 自底向上 Layer 2 Batch 16（10 文件，闭合 `http` / `css` / `valkey` 全部新增模块，累计 160 文件）里程碑完成与提交**：
   - 三线并行完成 `src/http/{verbose,RequestTrace}.cp`（2 文件）、`src/css/{comments,properties/{longhands,property_table},rules/{known,mangle}}.cp`（5 文件）与 `src/valkey/{listeners,command,client}.cp`（3 文件）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,319 RS -> 3,672 CP (1.106x)`；9/10 严格落入 `[0.80x, 1.20x]`（`0.912x~1.165x`），`css/rules/mangle.cp` (`1.212x`, +3 行) 因内联 3 个带 `~init()` 的 RAII 容器（已详述）；累计 **160/160 文件**全绿。
+- **[2026-12-25 18:33] Bun 1.5.0 自底向上 Layer 2 Batch 17（10 文件，闭合 `js_printer` / `sql` 全部新增模块，累计 170 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/js_printer/{line_limit,print_jsx,late_fold,keep_names}.cp`（4 文件）、`src/sql/mysql/{protocol/PacketWriter,Session}.cp`（2 文件）、`src/sql/postgres/{frontend,handshake,pipeline}.cp`（3 文件）与 `src/resolver/esm_failure.cp`（1 文件）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,396 RS -> 3,940 CP (1.160x)`；8/10 严格落入 `[0.80x, 1.20x]`（`1.064x~1.192x`），`postgres/frontend.cp` (`1.404x`) 与 `resolver/esm_failure.cp` (`1.548x`) 为 <90L 小文件且各自内联 ~45L RAII 缓冲容器（已详述）；累计 **170/170 文件**全绿。
 
 
 

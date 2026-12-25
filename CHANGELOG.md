@@ -3176,6 +3176,11 @@
 - 新增 `src/css/{comments,properties/{longhands,property_table},rules/{known,mangle}}.{cp,zig}`（5 文件，RS 1,257 → CP 1,283, 1.021x，闭合 `src/css/` 全部新增）。
 - 新增 `src/valkey/{listeners,command,client}.{cp,zig}`（3 文件，RS 1,517 → CP 1,765, 1.163x，闭合 `src/valkey/` 全部新增）。
 - 10/10 全部 `Eco: decouple` 并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 17（10 文件，1.160x，`--strict-raii` 全绿，`js_printer`/`sql` 新增闭合，累计 170 文件）
+- 新增 `src/js_printer/{line_limit,print_jsx,late_fold,keep_names}.{cp,zig}`（4 文件，RS 1,311 → CP 1,535, 1.171x，闭合 `src/js_printer/` 全部新增）。
+- 新增 `src/sql/mysql/{protocol/PacketWriter,Session}.{cp,zig}` 与 `src/sql/postgres/{frontend,handshake,pipeline}.{cp,zig}`（5 文件，RS 2,001 → CP 2,275, 1.137x，闭合 `src/sql/` 全部新增）。
+- 新增 `src/resolver/esm_failure.{cp,zig}`（RS 84 → CP 130, 1.548x，含 45L RAII `OwnedNote`）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -2431,6 +2431,10 @@
 - **`src/http/{verbose,RequestTrace}`**：完成 `fetch({ verbose: true })` curl/响应格式化器与跨线程 `RequestTrace`/`EventQueue`（`std.Thread.Mutex` + 环形队列级联 `~init()`）及 HTTP/1.1 vs HTTP/2+ `textOfHead`。
 - **`src/css/`（5/5 新增闭合）**：完成 217 项 CSS 属性表（`property_table`）、长属性集合（`longhands`）、合法注释列表（`comments`）、已知 `@rule` 解析（`known`）及 `@media`/`@layer` 去重与混淆（`mangle`，全链路 `move`+`take`+`~init()`）。
 - **`src/valkey/`（3/3 新增闭合）**：完成发布订阅监听表（`listeners`）、RESP 命令编码与 pipeline 禁用表（`command`）及无 Socket/Timer 耦合的 9 态纯状态机 `Client(P)`（`client`，`OffsetByteBuf`/`ReplyScanner`/`RingDeque(T)` 全 RAII）。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 17（10 文件，`js_printer`/`sql` 新增全闭合，累计 170 文件）纪要
+- **`src/js_printer/`（4/4 新增闭合）**：完成 `line_limit`、`print_jsx`（零分配分段属性名校验）、`late_fold`（`OwnedBuf<T>` + `FoldStore` RAII 常量折叠）与 `keep_names`（tagged union `NameTarget` 替代 `&dyn Fn`）。
+- **`src/sql/`（5/5 新增闭合）**：完成 MySQL `PacketWriter`（>=16MB 多包分片）+ `Session`（明文注入防护/auth-switch 上限/全链路 `~init()`）及 Postgres `frontend`（wire 编码）+ `handshake`（`std.crypto.secureZero` 清零凭据 + SCRAM-SHA-256-PLUS）+ `pipeline`（侵入式 `StmtPtr` + 环形队列 `EntryDeque`）。
+- **`src/resolver/esm_failure.cp`**：完成 ESM `"exports"`/`"imports"` 解析失败诊断说明与 `OwnedNote` RAII 封装。
 
 
 

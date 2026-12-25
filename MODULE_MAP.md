@@ -1478,3 +1478,13 @@
 | `src/valkey/listeners.cp` | `src/valkey/listeners.rs` | 1.5.0-B16 | 新增 | 1.149x | decouple (去Bun桥接后可进生态) |
 | `src/valkey/command.cp` | `src/valkey/command.rs` | 1.5.0-B16 | 新增 | 1.160x | decouple (去Bun桥接后可进生态) |
 | `src/valkey/client.cp` | `src/valkey/client.rs` | 1.5.0-B16 | 新增 | 1.165x | decouple (去Bun桥接后可进生态) |
+| `src/js_printer/line_limit.cp` | `src/js_printer/line_limit.rs` | 1.5.0-B17 | 新增 | 1.160x | standalone (零JSC) |
+| `src/js_printer/print_jsx.cp` | `src/js_printer/print_jsx.rs` | 1.5.0-B17 | 新增 | 1.192x | decouple (去Bun桥接后可进生态) |
+| `src/js_printer/late_fold.cp` | `src/js_printer/late_fold.rs` | 1.5.0-B17 | 新增 | 1.192x | decouple (去Bun桥接后可进生态) |
+| `src/js_printer/keep_names.cp` | `src/js_printer/keep_names.rs` | 1.5.0-B17 | 新增 | 1.147x | decouple (去Bun桥接后可进生态) |
+| `src/sql/mysql/protocol/PacketWriter.cp` | `src/sql/mysql/protocol/PacketWriter.rs` | 1.5.0-B17 | 新增 | 1.190x | decouple (去Bun桥接后可进生态) |
+| `src/sql/mysql/Session.cp` | `src/sql/mysql/Session.rs` | 1.5.0-B17 | 新增 | 1.182x | decouple (去Bun桥接后可进生态) |
+| `src/sql/postgres/frontend.cp` | `src/sql/postgres/frontend.rs` | 1.5.0-B17 | 新增 | 1.404x | standalone (零JSC) |
+| `src/sql/postgres/handshake.cp` | `src/sql/postgres/handshake.rs` | 1.5.0-B17 | 新增 | 1.105x | decouple (去Bun桥接后可进生态) |
+| `src/sql/postgres/pipeline.cp` | `src/sql/postgres/pipeline.rs` | 1.5.0-B17 | 新增 | 1.064x | decouple (去Bun桥接后可进生态) |
+| `src/resolver/esm_failure.cp` | `src/resolver/esm_failure.rs` | 1.5.0-B17 | 新增 | 1.548x | decouple (去Bun桥接后可进生态) |
