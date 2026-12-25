@@ -1884,6 +1884,9 @@
 - **[2026-12-25 19:57] Bun 1.5.0 自底向上 Layer 2 Batch 28（10 文件，`src/sys/windows/` 10 个核心 Win32/NT 模块，累计 280 文件）里程碑完成与提交**：
   - 3 路子智能体并行完成 `src/sys/windows/{interrupt,crash_dump,registry,process_info,resolver,pipe,named_pipe,sync_io,console,rescle}.cp` 共 10 个 `Eco: decouple` 新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,235 RS -> 3,611 CP (1.616x)`（自包含 Win32/NT `@c` FFI 声明、布局断言与 `~init()` 句柄/资源 RAII 守卫导致比例高于 1.20x，均已详述）；累计 **280/280 文件**全绿。
+- **[2026-12-25 20:03] Bun 1.5.0 自底向上 Layer 2 Batch 29（10 文件，**闭合全部 `src/sys/` 新增树** + `src/jsc/` 首批 7 模块，累计 290 文件）里程碑完成与提交**：
+  - 4 路并行完成 `src/sys/windows/{process,private_folder,fs}.cp`（3 文件 `decouple`，`fs.cp` 1,492L=`1.198x`，正式闭合全部 `src/sys/` 新增）与 `src/jsc/{WorkerRoomTimer,ProcessEnv,ErrorInstance,AbortSignalTimeout,WebAssembly,unsettled_top_level_await,MarkedList}.cp`（7 文件 `bun-only`）共 10 个新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `3,537 RS -> 5,397 CP (1.526x)`；其中 `fs`/`ErrorInstance`/`WebAssembly`/`MarkedList` 严格落入 `[0.80x, 1.20x]`，其余因自包含 `@c` Win32/JSC FFI 声明与 RAII 守卫略高（已详述）；累计 **290/290 文件**全绿。
 
 
 

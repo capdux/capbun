@@ -1598,3 +1598,13 @@
 | `src/sys/windows/sync_io.cp` | `src/sys/windows/sync_io.rs` | 1.5.0-B28 | 新增 | 1.953x | decouple (去Bun桥接后可进生态) |
 | `src/sys/windows/console.cp` | `src/sys/windows/console.rs` | 1.5.0-B28 | 新增 | 1.170x | decouple (去Bun桥接后可进生态) |
 | `src/sys/windows/rescle.cp` | `src/sys/windows/rescle.rs` | 1.5.0-B28 | 新增 | 1.221x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/process.cp` | `src/sys/windows/process.rs` | 1.5.0-B29 | 新增 | 2.006x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/private_folder.cp` | `src/sys/windows/private_folder.rs` | 1.5.0-B29 | 新增 | 1.648x | decouple (去Bun桥接后可进生态) |
+| `src/sys/windows/fs.cp` | `src/sys/windows/fs.rs` | 1.5.0-B29 | 新增 | 1.198x | decouple (去Bun桥接后可进生态) |
+| `src/jsc/WorkerRoomTimer.cp` | `src/jsc/WorkerRoomTimer.rs` | 1.5.0-B29 | 新增 | 2.676x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/ProcessEnv.cp` | `src/jsc/ProcessEnv.rs` | 1.5.0-B29 | 新增 | 1.268x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/ErrorInstance.cp` | `src/jsc/ErrorInstance.rs` | 1.5.0-B29 | 新增 | 0.912x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/AbortSignalTimeout.cp` | `src/jsc/AbortSignalTimeout.rs` | 1.5.0-B29 | 新增 | 2.414x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/WebAssembly.cp` | `src/jsc/WebAssembly.rs` | 1.5.0-B29 | 新增 | 1.033x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/unsettled_top_level_await.cp` | `src/jsc/unsettled_top_level_await.rs` | 1.5.0-B29 | 新增 | 2.296x | bun-only (紧耦合JSC/VM) |
+| `src/jsc/MarkedList.cp` | `src/jsc/MarkedList.rs` | 1.5.0-B29 | 新增 | 0.994x | bun-only (紧耦合JSC/VM) |

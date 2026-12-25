@@ -2467,6 +2467,9 @@
 - `src/sys/windows/{user,console_title,pseudo_console,pipe_readers,cpu,network_interfaces,startup,system,nt}.cp` 完整内联 Win32/NT `@c` FFI 声明，封装 `OwnedHandle`/`PseudoConsole`/`SharedPipeReaders`/`RegKey`/`NtPath`（`~init()` 确定性释放 `ClosePseudoConsole`/`CloseHandle`/`RegCloseKey`/`RtlReleaseRelativeName`+`RtlFreeUnicodeString`），全部复用 `../windows_format/` 编解码器。
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 28（10 文件，`sys/windows` 10 核心 Win32/NT 模块，累计 280 文件）纪要
 - 完成 `interrupt`、`crash_dump`（`CoTaskMemFree` + 失败删除标记）、`registry`、`process_info`（`@assertLayout(ResourceUsage, 48)`）、`resolver`（`AddrInfoList.~init()`）、`pipe`/`named_pipe`/`sync_io`（`@tls spare_event` + 原子 `StatusBlock` + 64KB 远程管道降级 + 无锁 `writeAfterCrash`）、`console`（PEB 句柄规避 + Wine 回退 + 代理对分块）与 `rescle`（`Module`/`Update`/`OwnedFile` 确定性回滚/解除映射），全部复用 `../windows_format/`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 29（10 文件，闭合全部 `src/sys/` 新增 + `src/jsc/` 首批 7 模块，累计 290 文件）纪要
+- **`src/sys/` 全部新增彻底闭合**：`process.cp`（`ProcThreadAttributeList`/`Descriptor`/ConPTY/Job）、`private_folder.cp`（SDDL/ACL/Reparse 校验/`LocalMem.~init()`/`TemporaryFolder`）与 `fs.cp`（1,492L=`1.198x`，完整 Win32/NT 文件系统操作并复用 `nt`/`sync_io`/`console`/`windows_format/*`）。
+- **`src/jsc/` 首批 7 模块（`bun-only`）**：完成 `WorkerRoomTimer`（`ArmedRoomTimer.~init()`）、`ProcessEnv`（`SharedEnvStore.~init()`）、`ErrorInstance`、`AbortSignalTimeout`、`WebAssembly`（`WasmModule`/`SharedWasmMemory` RAII）、`unsettled_top_level_await`（exit 13 报告）与 `MarkedList`（栈钉扎 `MarkedListScope.~init()`）。
 
 
 

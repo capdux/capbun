@@ -3223,6 +3223,10 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 28（10 文件，1.616x，`--strict-raii` 全绿，`sys/windows` 10 核心模块，累计 280 文件）
 - 新增 `src/sys/windows/{interrupt,crash_dump,registry,process_info,resolver,pipe,named_pipe,sync_io,console,rescle}.{cp,zig}`（10 文件 `decouple`，RS 2,235 → CP 3,611, 1.616x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 29（10 文件，1.526x，`--strict-raii` 全绿，闭合全部 `src/sys/` 新增 + `src/jsc/` 首批 7 模块，累计 290 文件）
+- 新增 `src/sys/windows/{process,private_folder,fs}.{cp,zig}`（3 文件 `decouple`，RS 2,865 → CP 4,328，闭合全部 `src/sys/` 新增）。
+- 新增 `src/jsc/{WorkerRoomTimer,ProcessEnv,ErrorInstance,AbortSignalTimeout,WebAssembly,unsettled_top_level_await,MarkedList}.{cp,zig}`（7 文件 `bun-only`，RS 672 → CP 1,069）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 
