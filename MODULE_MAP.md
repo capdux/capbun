@@ -2079,3 +2079,13 @@
 | `src/sema/driver/typed_files.cp` | `src/sema/driver/typed_files.rs` | 1.5.0-B76 | 新增 | 1.924x | standalone (零JSC) |
 | `src/sema/check/aot/inferred_from_use.cp` | `src/sema/check/aot/inferred_from_use.rs` | 1.5.0-B76 | 新增 | 1.128x | standalone (零JSC) |
 | `src/sema/import_sites/alternatives.cp` | `src/sema/import_sites/alternatives.rs` | 1.5.0-B76 | 新增 | 0.909x | standalone (零JSC) |
+| `src/bun_alloc/MimallocArena.cp` | `src/bun_alloc/MimallocArena.rs` | 1.5.0-B77 | 修改 | 0.687x | decouple (去Bun桥接后可进生态) |
+| `src/bun_alloc/basic.cp` | `src/bun_alloc/basic.rs` | 1.5.0-B77 | 修改 | 6.731x | standalone (零JSC) |
+| `src/bun_alloc/heap_breakdown.cp` | `src/bun_alloc/heap_breakdown.rs` | 1.5.0-B77 | 修改 | 49.667x | standalone (零JSC) |
+| `src/bun_core/Global.cp` | `src/bun_core/Global.rs` | 1.5.0-B77 | 修改 | 0.444x | decouple (去Bun桥接后可进生态) |
+| `src/bun_core/Progress.cp` | `src/bun_core/Progress.rs` | 1.5.0-B77 | 修改 | 0.984x | standalone (零JSC) |
+| `src/bun_core/env.cp` | `src/bun_core/env.rs` | 1.5.0-B77 | 修改 | 0.922x | standalone (零JSC) |
+| `src/bun_core/env_var.cp` | `src/bun_core/env_var.rs` | 1.5.0-B77 | 修改 | 0.653x | standalone (零JSC) |
+| `src/bun_core/feature_flags.cp` | `src/bun_core/feature_flags.rs` | 1.5.0-B77 | 修改 | 1.312x | standalone (零JSC) |
+| `src/bun_core/ip_address.cp` | `src/bun_core/ip_address.rs` | 1.5.0-B77 | 修改 | 1.110x | standalone (零JSC) |
+| `src/bun_core/result.cp` | `src/bun_core/result.rs` | 1.5.0-B77 | 修改 | 0.937x | standalone (零JSC) |

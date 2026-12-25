@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/env.rs | Eco: standalone
 import builtin from "builtin";
 import bun from "bun";
 import std from "std";
@@ -61,6 +62,7 @@ pub const codegen_embed = build_options.codegen_embed;
 pub const version: std.SemanticVersion = build_options.version;
 pub const version_string = std.fmt.comptimePrint("{d}.{d}.{d}", [version.major, version.minor, version.patch]);
 
+// Retained for downstream compatibility (removed in bun-v1.5.0 env.rs).
 pub inline fn onlyMac() {
     if (comptime !isMac) {
         unreachable;

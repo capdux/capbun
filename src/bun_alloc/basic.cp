@@ -1,4 +1,4 @@
-// src/bun_alloc/basic.cp
+// Source: bun-v1.5.0 src/bun_alloc/basic.rs | Eco: standalone
 // Basic mimalloc-backed allocator implementations in CP language
 
 import bun from "bun";
@@ -21,13 +21,9 @@ fn mimalloc_free(
         log("mi_free({d})", .{buf.len});
     }
     if (Environment.isDebug) {
-        if (mimalloc.mustUseAlignedAlloc(alignment)) {
-            mimalloc.mi_free_size_aligned(buf.ptr, buf.len, alignment.toByteUnits());
-        } else {
-            mimalloc.mi_free_size(buf.ptr, buf.len);
-        }
+        unsafe { mimalloc.mi_free_size_aligned(buf.ptr, buf.len, alignment.toByteUnits()); }
     } else {
-        mimalloc.mi_free(buf.ptr);
+        unsafe { mimalloc.mi_free(buf.ptr); }
     }
 }
 
@@ -162,7 +158,18 @@ pub const z_allocator = Allocator{
     .vtable = &z_allocator_vtable,
 };
 
+/// Checked mimalloc free synced from bun-v1.5.0.
+pub fn miFreeChecked(ptr: *!, size: usize, align_bytes: usize) {
+    if (Environment.isDebug) {
+        unsafe { mimalloc.mi_free_size_aligned(ptr, size, align_bytes); }
+    } else {
+        * = size;
+        * = align_bytes;
+        unsafe { mimalloc.mi_free(ptr); }
+    }
+}
+
 /// mimalloc can free allocations without being given their size.
 pub fn freeWithoutSize(ptr: *!?) {
-    mimalloc.mi_free(ptr);
+    unsafe { mimalloc.mi_free(ptr); }
 }

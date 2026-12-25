@@ -101,24 +101,6 @@ pub const BoolStoredType = enum(u8) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const UnsignedErrorHandling = enum {
-    debug_warn,
-    not_set,
-    default_fallback,
-    truthy_cast,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const EmptyStringAs = union(enum) {
-    value: u64,
-    erroneous: void,
-    pub fn has(s: []const u8) bool { if (comptime @typeInfo(@This()).@"union".tag_type) |TagType| { return std.meta.stringToEnum(TagType, s) != null; } return false; }
-    pub fn name(self: @This()) []const u8 { return @tagName(self); }
-};
-
 pub const feature_flag = struct {
     pub const BUN_ASSUME_PERFECT_INCREMENTAL = newFeatureFlagOpt("BUN_ASSUME_PERFECT_INCREMENTAL");
     pub const BUN_BE_BUN = newFeatureFlag("BUN_BE_BUN");
@@ -128,6 +110,8 @@ pub const feature_flag = struct {
     pub const BUN_FEATURE_FLAG_DISABLE_IGNORE_SCRIPTS = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_IGNORE_SCRIPTS");
     pub const BUN_FEATURE_FLAG_DISABLE_ADDRCONFIG = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_ADDRCONFIG");
     pub const BUN_FEATURE_FLAG_DISABLE_ASYNC_TRANSPILER = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_ASYNC_TRANSPILER");
+    pub const BUN_FEATURE_FLAG_DISABLE_DEFERRED_REQUIRE = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_DEFERRED_REQUIRE");
+    pub const BUN_FEATURE_FLAG_DISABLE_SETTLED_FORMAT = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_SETTLED_FORMAT");
     pub const BUN_FEATURE_FLAG_DISABLE_ISOLATION_SOURCE_CACHE = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_ISOLATION_SOURCE_CACHE");
     pub const BUN_FEATURE_FLAG_DISABLE_DNS_CACHE = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_DNS_CACHE");
     pub const BUN_FEATURE_FLAG_DISABLE_DNS_CACHE_LIBINFO = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_DNS_CACHE_LIBINFO");
@@ -139,6 +123,7 @@ pub const feature_flag = struct {
     pub const BUN_FEATURE_FLAG_DISABLE_IPV6 = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_IPV6");
     pub const BUN_FEATURE_FLAG_DISABLE_MEMFD = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_MEMFD");
     pub const BUN_FEATURE_FLAG_DISABLE_REDIS_AUTO_PIPELINING = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_REDIS_AUTO_PIPELINING");
+    pub const BUN_FEATURE_FLAG_DISABLE_RESOLVE_BENEATH = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_RESOLVE_BENEATH");
     pub const BUN_FEATURE_FLAG_DISABLE_RWF_NONBLOCK = newFeatureFlag("BUN_FEATURE_FLAG_DISABLE_RWF_NONBLOCK");
     pub const BUN_DISABLE_SLOW_LIFECYCLE_SCRIPT_LOGGING = newFeatureFlag("BUN_DISABLE_SLOW_LIFECYCLE_SCRIPT_LOGGING");
     pub const BUN_DISABLE_SOURCE_CODE_PREVIEW = newFeatureFlag("BUN_DISABLE_SOURCE_CODE_PREVIEW");
@@ -156,6 +141,7 @@ pub const feature_flag = struct {
     pub const BUN_FEATURE_FLAG_FORCE_WINDOWS_JUNCTIONS = newFeatureFlag("BUN_FEATURE_FLAG_FORCE_WINDOWS_JUNCTIONS");
     pub const BUN_INSTRUMENTS = newFeatureFlag("BUN_INSTRUMENTS");
     pub const BUN_INTERNAL_BUNX_INSTALL = newFeatureFlag("BUN_INTERNAL_BUNX_INSTALL");
+    pub const BUN_INTERNAL_CHECK_COMPRESSION = newFeatureFlag("BUN_INTERNAL_CHECK_COMPRESSION");
     pub const BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN = newFeatureFlag("BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN");
     pub const BUN_INTERNAL_SUPPRESS_CRASH_ON_NAPI_ABORT = newFeatureFlag("BUN_INTERNAL_SUPPRESS_CRASH_ON_NAPI_ABORT");
     pub const BUN_INTERNAL_SUPPRESS_CRASH_ON_PROCESS_KILL_SELF = newFeatureFlag("BUN_INTERNAL_SUPPRESS_CRASH_ON_PROCESS_KILL_SELF");
@@ -175,9 +161,15 @@ pub const BoolCtorOptions = struct {
     default: ?bool = null,
 };
 
+pub const UnsignedErrorHandling = union(enum) {
+    debug_warn: void,
+    not_set: void,
+    default_fallback: void,
+    truthy_cast: u64,
+};
+
 pub const UnsignedDeserOpts = struct {
     error_handling: UnsignedErrorHandling = .debug_warn,
-    empty_string_as: EmptyStringAs = .erroneous,
 };
 
 pub const UnsignedCtorOptions = struct {
@@ -221,6 +213,7 @@ const KeyType = [:0]const u8;
 pub const AGENT = New(kind.string, "AGENT", StringCtorOptions{  });
 pub const BUN_AGENT_RULE_DISABLED = New(kind.boolean, "BUN_AGENT_RULE_DISABLED", BoolCtorOptions{ .default = false });
 pub const BUN_COMPILE_TARGET_TARBALL_URL = New(kind.string, "BUN_COMPILE_TARGET_TARBALL_URL", StringCtorOptions{  });
+pub const BUN_JSC_logAOTPhaseTimes = New(kind.boolean, "BUN_JSC_logAOTPhaseTimes", BoolCtorOptions{ .default = false });
 pub const BUN_CONFIG_DISABLE_COPY_FILE_RANGE = New(kind.boolean, "BUN_CONFIG_DISABLE_COPY_FILE_RANGE", BoolCtorOptions{ .default = false });
 pub const BUN_CONFIG_DISABLE_ioctl_ficlonerange = New(kind.boolean, "BUN_CONFIG_DISABLE_ioctl_ficlonerange", BoolCtorOptions{ .default = false });
 pub const BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS = New(kind.unsigned, "BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS", UnsignedCtorOptions{ .default = 30 });
@@ -228,6 +221,9 @@ pub const BUN_CONFIG_CONNECT_ATTEMPT_DELAY_MS = New(kind.unsigned, "BUN_CONFIG_C
 pub const BUN_CONFIG_HTTP_IDLE_TIMEOUT = New(kind.unsigned, "BUN_CONFIG_HTTP_IDLE_TIMEOUT", UnsignedCtorOptions{ .default = 300 });
 pub const BUN_CONFIG_WS_HANDSHAKE_TIMEOUT = New(kind.unsigned, "BUN_CONFIG_WS_HANDSHAKE_TIMEOUT", UnsignedCtorOptions{ .default = 120 });
 pub const BUN_CRASH_REPORT_URL = New(kind.string, "BUN_CRASH_REPORT_URL", StringCtorOptions{  });
+pub const BUN_AOT_VERBOSE = New(kind.boolean, "BUN_AOT_VERBOSE", BoolCtorOptions{ .default = false });
+pub const BUN_AOT_ORDER_OUT = New(kind.string, "BUN_AOT_ORDER_OUT", StringCtorOptions{  });
+pub const BUN_AOT_WRITES_PROGRAM_ALONE = New(kind.boolean, "BUN_AOT_WRITES_PROGRAM_ALONE", BoolCtorOptions{ .default = false });
 pub const BUN_DEBUG = New(kind.string, "BUN_DEBUG", StringCtorOptions{  });
 pub const BUN_DEBUG_ALL = New(kind.boolean, "BUN_DEBUG_ALL", BoolCtorOptions{  });
 pub const BUN_DEBUG_CSS_ORDER = New(kind.boolean, "BUN_DEBUG_CSS_ORDER", BoolCtorOptions{ .default = false });
@@ -237,6 +233,11 @@ pub const BUN_INTERNAL_NAPI_FORCE_MUSL_CHECK = New(kind.boolean, "BUN_INTERNAL_N
 pub const BUN_DEBUG_HASH_RANDOM_SEED = New(kind.unsigned, "BUN_DEBUG_HASH_RANDOM_SEED", UnsignedCtorOptions{ .deser = UnsignedDeserOpts{ .error_handling = .not_set } });
 pub const BUN_DEBUG_QUIET_LOGS = New(kind.boolean, "BUN_DEBUG_QUIET_LOGS", BoolCtorOptions{  });
 pub const BUN_DEBUG_TEST_TEXT_LOCKFILE = New(kind.boolean, "BUN_DEBUG_TEST_TEXT_LOCKFILE", BoolCtorOptions{ .default = false });
+pub const BUN_DEBUG_TEST_UNTRIMMED_OUTFILE = New(kind.string, "BUN_DEBUG_TEST_UNTRIMMED_OUTFILE", StringCtorOptions{  });
+pub const BUN_DEBUG_TEST_AOT_WORDS = New(kind.string, "BUN_DEBUG_TEST_AOT_WORDS", StringCtorOptions{  });
+pub const BUN_DEBUG_TEST_AOT_PROGRAM_FILE = New(kind.string, "BUN_DEBUG_TEST_AOT_PROGRAM_FILE", StringCtorOptions{  });
+pub const BUN_DEBUG_TEST_CONTENT_MAPPER_TIMEOUT_MS = New(kind.unsigned, "BUN_DEBUG_TEST_CONTENT_MAPPER_TIMEOUT_MS", UnsignedCtorOptions{  });
+pub const BUN_DEBUG_TEST_PIPE_CONNECT_TIMEOUT_MS = New(kind.unsigned, "BUN_DEBUG_TEST_PIPE_CONNECT_TIMEOUT_MS", UnsignedCtorOptions{ .default = 30000 });
 pub const BUN_DEV_SERVER_TEST_RUNNER = New(kind.string, "BUN_DEV_SERVER_TEST_RUNNER", StringCtorOptions{  });
 pub const BUN_ENABLE_CRASH_REPORTING = New(kind.boolean, "BUN_ENABLE_CRASH_REPORTING", BoolCtorOptions{  });
 pub const BUN_FEATURE_FLAG_NO_ORPHANS = New(kind.boolean, "BUN_FEATURE_FLAG_NO_ORPHANS", BoolCtorOptions{ .default = false });
@@ -273,7 +274,7 @@ pub const CURSOR_AGENT_RULE_DISABLED = New(kind.boolean, "CURSOR_AGENT_RULE_DISA
 pub const CURSOR_TRACE_ID = New(kind.boolean, "CURSOR_TRACE_ID", BoolCtorOptions{ .default = false });
 pub const DO_NOT_TRACK = New(kind.boolean, "DO_NOT_TRACK", BoolCtorOptions{ .default = false });
 pub const DYLD_ROOT_PATH = PlatformSpecificNew(kind.string, "DYLD_ROOT_PATH", null, StringCtorOptions{  });
-pub const FORCE_COLOR = New(kind.unsigned, "FORCE_COLOR", UnsignedCtorOptions{ .deser = UnsignedDeserOpts{ .error_handling = .truthy_cast, .empty_string_as = EmptyStringAs{ .value = 1 } } });
+pub const FORCE_COLOR = New(kind.unsigned, "FORCE_COLOR", UnsignedCtorOptions{ .deser = UnsignedDeserOpts{ .error_handling = UnsignedErrorHandling{ .truthy_cast = 1 } } });
 pub const fpath = PlatformSpecificNew(kind.string, "fpath", null, StringCtorOptions{  });
 pub const GIT_SHA = New(kind.string, "GIT_SHA", StringCtorOptions{  });
 pub const GITHUB_ACTIONS = New(kind.boolean, "GITHUB_ACTIONS", BoolCtorOptions{ .default = false });
@@ -283,9 +284,11 @@ pub const GITHUB_SERVER_URL = New(kind.string, "GITHUB_SERVER_URL", StringCtorOp
 pub const GITHUB_SHA = New(kind.string, "GITHUB_SHA", StringCtorOptions{  });
 pub const GITHUB_WORKSPACE = New(kind.string, "GITHUB_WORKSPACE", StringCtorOptions{  });
 pub const HOME = PlatformSpecificNew(kind.string, "HOME", "USERPROFILE", StringCtorOptions{  });
+pub const HOSTALIASES = New(kind.string, "HOSTALIASES", StringCtorOptions{  });
 pub const HYPERFINE_RANDOMIZED_ENVIRONMENT_OFFSET = New(kind.string, "HYPERFINE_RANDOMIZED_ENVIRONMENT_OFFSET", StringCtorOptions{  });
 pub const IS_BUN_AUTO_UPDATE = New(kind.boolean, "IS_BUN_AUTO_UPDATE", BoolCtorOptions{ .default = false });
 pub const JENKINS_URL = New(kind.string, "JENKINS_URL", StringCtorOptions{  });
+pub const LOCALDOMAIN = New(kind.string, "LOCALDOMAIN", StringCtorOptions{  });
 pub const MI_VERBOSE = New(kind.boolean, "MI_VERBOSE", BoolCtorOptions{ .default = false });
 pub const NO_COLOR = New(kind.boolean, "NO_COLOR", BoolCtorOptions{ .default = false });
 pub const NODE_CHANNEL_FD = New(kind.string, "NODE_CHANNEL_FD", StringCtorOptions{  });
@@ -295,6 +298,7 @@ pub const NODE_USE_SYSTEM_CA = New(kind.boolean, "NODE_USE_SYSTEM_CA", BoolCtorO
 pub const npm_lifecycle_event = New(kind.string, "npm_lifecycle_event", StringCtorOptions{  });
 pub const PATH = New(kind.string, "PATH", StringCtorOptions{  });
 pub const REPL_ID = New(kind.boolean, "REPL_ID", BoolCtorOptions{ .default = false });
+pub const RES_OPTIONS = New(kind.string, "RES_OPTIONS", StringCtorOptions{  });
 pub const RUNNER_DEBUG = New(kind.boolean, "RUNNER_DEBUG", BoolCtorOptions{ .default = false });
 pub const SDKROOT = PlatformSpecificNew(kind.string, "SDKROOT", null, StringCtorOptions{  });
 pub const SHELL = PlatformSpecificNew(kind.string, "SHELL", null, StringCtorOptions{  });
@@ -446,15 +450,7 @@ pub inline fn deserAndInvalidate(self: *@This(), raw_env: ?[]const u8) ?u64 {
                 return null;
             }
             if (std.mem.eql(u8, raw_env.?, "")) {
-                switch (ip.opts.deser.empty_string_as) {
-.value => |v| {
-_ = self.value.store(v, .monotonic);
-                return v;
-},
-.erroneous => {
-return self.handleError(raw_env.?, "is an empty string");
-},
-}
+                return self.handleError(raw_env.?, "is an empty string");
             }
             const formatted = (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(StoredType, raw_env.?, 10)) catch |e| { _ = &e; if ((e == error.Overflow)) {
                 return self.handleError(raw_env.?, "overflows u64");
@@ -482,14 +478,10 @@ _ = bun.Output.debugWarn(fmt, .{ ip.var_name, raw_env });
 _ = self.value.store(Self.not_set_sentinel, .monotonic);
             return null;
 },
-.truthy_cast => {
-if (stringIsTruthyImpl(raw_env)) {
-                _ = self.value.store(1, .monotonic);
-                return 1;
-            } else {
-                _ = self.value.store(0, .monotonic);
-                return 0;
-            }
+.truthy_cast => |empty_string_as| {
+const val: u64 = (if ((raw_env.len == 0)) empty_string_as else (if (stringIsTruthyImpl(raw_env)) 1 else 0));
+            _ = self.value.store(val, .monotonic);
+            return val;
 },
 .default_fallback => {
 if (comptime (ip.opts.default != null)) {

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/feature_flags.rs | Eco: standalone
 //! If you are adding feature-flags to this file, you are in the wrong spot. Go to env_var.zig
 //! instead.
 
@@ -122,6 +123,7 @@ pub const windows_bunx_fast_path = true;
 // TODO: fix Windows-only test failures in fetch-preconnect.test.ts
 pub const is_fetch_preconnect_supported = env.isPosix;
 
+// Removed in Bun 1.5.0; retained for downstream compatibility.
 pub const libdeflate_supported = env.isNative;
 
 // Mostly exists as a way to turn it off later, if necessary.

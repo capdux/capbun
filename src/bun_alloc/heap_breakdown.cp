@@ -1,5 +1,6 @@
-// src/bun_alloc/heap_breakdown.cp
+// Source: bun-v1.5.0 src/bun_alloc/heap_breakdown.rs | Eco: standalone
 // Named allocation zones and heap breakdown tracking in CP language
+// Note: bun-v1.5.0 removed Zone FFI in Rust; Zone exports are retained here for downstream compatibility.
 
 import bun from "bun";
 import std from "std";

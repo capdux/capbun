@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/bun_core/Global.rs | Eco: decouple
 const Global = @This();
 
 /// Does not have the canary tag, because it is exposed in `Bun.version`
@@ -67,6 +68,59 @@ pub inline fn getStartTime(): i128 {
     return bun.start_time;
 }
 
+// ── Executable working directory (bun-v1.5.0) ────────────────────────────────
+let has_working_directory_in_executable = std.atomic.Value(bool).init(false);
+let working_directory_in_executable_lock = bun.RwLock{};
+let working_directory_in_executable_val: ([]const u8)? = null;
+
+/// `process.chdir()` into a folder that only the executable holds, without a trailing separator.
+pub fn setWorkingDirectoryInExecutable(directory: ([]const u8)?) {
+    working_directory_in_executable_lock.lock();
+    defer working_directory_in_executable_lock.unlock();
+    working_directory_in_executable_val = directory;
+    has_working_directory_in_executable.store(directory != null, .release);
+}
+
+/// Where `process.cwd()`, `path.resolve()`, `node:fs` and `Bun.file()` start if inside the executable.
+pub inline fn workingDirectoryInExecutable(): ([]const u8)? {
+    if (!has_working_directory_in_executable.load(.acquire)) {
+        return null;
+    }
+    working_directory_in_executable_lock.lockShared();
+    defer working_directory_in_executable_lock.unlockShared();
+    return working_directory_in_executable_val;
+}
+
+// ── Fixed 31-frame stack-trace buffer (bun-v1.5.0) ───────────────────────────
+pub struct StoredTrace {
+    data: [31]usize = [0; 31],
+    index: usize = 0,
+
+    pub const EMPTY = StoredTrace{};
+
+    pub inline fn trace(): []const usize {
+        const n = @min(_.index, _.data.len);
+        return _.data[0..n];
+    }
+}
+
+pub struct DumpStackTraceOptions {
+    frame_count: usize = 31,
+    stop_at_jsc_llint: bool = true,
+    skip_stdlib: bool = false,
+}
+
+pub fn dumpStackTrace(trace_addrs: []const usize, limits: DumpStackTraceOptions) {
+    Output.flush();
+    const limit = @min(trace_addrs.len, limits.frame_count);
+    let i: usize = 0;
+    while (i < limit) : (i += 1) {
+        const addr = trace_addrs[i];
+        if (addr == 0) break;
+        Output.errorWriter().print("    at 0x{x}\n", [addr]) catch {};
+    }
+}
+
 // TODO: SetThreadDescription (kernel32, winapi) when Windows thread naming is enabled
 
 pub fn setThreadName(name: [:0]const u8) {
@@ -82,12 +136,19 @@ pub fn setThreadName(name: [:0]const u8) {
     }
 }
 
-const ExitFn = @c ((): void);
+const ExitFn = *const fn () callconv(.c) void;
 
-let on_exit_callbacks: std.ArrayListUnmanaged(ExitFn) = .empty;
+let on_exit_callbacks: [64]ExitFn = undefined;
+let on_exit_callbacks_len: usize = 0;
+
 @export @c fn Bun__atexit(function: ExitFn) {
-    if (std.mem.indexOfScalar(ExitFn, on_exit_callbacks.items, function) == null) {
-        on_exit_callbacks.append(bun.default_allocator, function) catch {};
+    let i: usize = 0;
+    while (i < on_exit_callbacks_len) : (i += 1) {
+        if (on_exit_callbacks[i] == function) return;
+    }
+    if (on_exit_callbacks_len < on_exit_callbacks.len) {
+        on_exit_callbacks[on_exit_callbacks_len] = function;
+        on_exit_callbacks_len += 1;
     }
 }
 
@@ -96,10 +157,11 @@ pub fn addExitCallback(function: ExitFn) {
 }
 
 pub fn runExitCallbacks() {
-    for (callback of on_exit_callbacks.items) {
-        callback();
+    let i: usize = 0;
+    while (i < on_exit_callbacks_len) : (i += 1) {
+        on_exit_callbacks[i]();
     }
-    on_exit_callbacks.items.len = 0;
+    on_exit_callbacks_len = 0;
 }
 
 let is_exiting = std.atomic.Value(bool).init(false);
@@ -221,7 +283,7 @@ pub struct BunInfo {
     pub platform: analytics.GenerateHeader.GeneratePlatform.Platform,
 
     const analytics = bun.analytics;
-    const JSON = bun.json;
+    const BunJSON = bun.json;
     const JSAst = bun.ast;
     pub static fn generate(comptime Bundler: type, b: Bundler, allocator: std.mem.Allocator): JSAst.Expr! {
         * = b;
@@ -230,12 +292,88 @@ pub struct BunInfo {
             platform: analytics.GenerateHeader.GeneratePlatform.forOS(),
         };
 
-        return JSON.toAST(allocator, BunInfo, info)?;
+        return BunJSON.toAST(allocator, BunInfo, info)?;
     }
 }
 
 pub const user_agent = std.fmt.comptimePrint("Bun/{s}", [Global.package_json_version]);
 pub export const Bun__userAgent: cstr = Global.user_agent;
+
+// ── CA store flags & default CA sources (bun-v1.5.0) ─────────────────────────
+const ca_store_flags: [3][:0]const u8 = ["--use-system-ca", "--use-openssl-ca", "--use-bundled-ca"];
+let passed_ca_store_flag = std.atomic.Value(u8).init(3);
+
+pub fn isCaStoreFlag(arg: []const u8): bool {
+    for (flag of ca_store_flags) {
+        if (std.mem.eql(u8, flag, arg)) return true;
+    }
+    return false;
+}
+
+/// The one of `ca_store_flags` that was passed, to forward to spawned `bun` processes.
+pub fn caStoreFlag(): ([:0]const u8)? {
+    const idx = passed_ca_store_flag.load(.monotonic);
+    if (idx < ca_store_flags.len) {
+        return ca_store_flags[idx];
+    }
+    return null;
+}
+
+/// Handles `--use-system-ca`, `--use-openssl-ca`, and `--use-bundled-ca`.
+pub fn setCaStoreFromFlags(has_flag: *const fn ([]const u8) bool) {
+    let count: usize = 0;
+    let chosen: u8 = 3;
+    let i: usize = 0;
+    while (i < ca_store_flags.len) : (i += 1) {
+        if (has_flag(ca_store_flags[i])) {
+            count += 1;
+            chosen = u8(i);
+        }
+    }
+    if (count > 1) {
+        Output.prettyErrorln("<r><red>error<r>: Cannot use more than one of --use-system-ca, --use-openssl-ca, and --use-bundled-ca", {});
+        exit(1);
+    }
+    passed_ca_store_flag.store(chosen, .monotonic);
+}
+
+/// The roots in the default certificate store, besides `NODE_EXTRA_CA_CERTS` and OpenSSL's default paths.
+@c pub struct DefaultCASources {
+    bundled: bool,
+    system: bool,
+}
+
+@export @c fn Bun__defaultCASources(): DefaultCASources {
+    if (flag := caStoreFlag()) {
+        if (std.mem.eql(u8, flag, "--use-system-ca")) {
+            return DefaultCASources{ bundled: true, system: true };
+        }
+        if (std.mem.eql(u8, flag, "--use-openssl-ca")) {
+            return DefaultCASources{ bundled: false, system: false };
+        }
+    }
+    return DefaultCASources{
+        bundled: true,
+        system: bun.env_var.NODE_USE_SYSTEM_CA.get() ?? false,
+    };
+}
+
+/// Returns the `tls.getCACertificates()` types that are part of `"default"`.
+pub fn defaultCaCertificateTypes(out: *[3][]const u8): [][]const u8 {
+    const sources = Bun__defaultCASources();
+    let n: usize = 0;
+    if (sources.bundled) {
+        out[n] = "bundled";
+        n += 1;
+    }
+    if (sources.system) {
+        out[n] = "system";
+        n += 1;
+    }
+    out[n] = "extra";
+    n += 1;
+    return out[0..n];
+}
 
 comptime {
     @export(&bun_is_exiting, { name: "bun_is_exiting" });

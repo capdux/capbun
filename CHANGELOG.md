@@ -3370,6 +3370,9 @@
 ## [2026-12-26] Bun 1.5.0 Plan A 新增 100% 终局闭合 — Batch 76（11 文件，单批 34,807 行 CP，`--strict-raii` 全绿，累计 **761 文件**，`725/725` 零剩余！）
 - 新增 `src/{sort,http1,trim,cron,global_allocator}/lib.{cp,zig}`、`src/jsc/webcore/structured_clone/serializer.{cp,zig}`、`src/resolver/compiled_program.{cp,zig}`、`src/standalone_graph/compiled_program.{cp,zig}` 与 `src/sema/{driver/typed_files,check/aot/inferred_from_use,import_sites/alternatives}.{cp,zig}`（8 `standalone` + 2 `decouple` + 1 `bun-only`，RS 28,586 → CP 34,807）。
 - 11/11 通过 `cpc brief --strict-raii` 与 `zig ast-check`；**Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件 100.0% 闭合！**
+## [2026-12-26] Phase 2 Batch 77（10 个 Layer 0 修改文件 `M`，0.802x，`--strict-raii` 0 静态违例 + `ast-check` 全绿，累计 771 文件）
+- 增量同步 `src/bun_alloc/{MimallocArena,basic,heap_breakdown}.{cp,zig}` 与 `src/bun_core/{Global,Progress,env,env_var,feature_flags,ip_address,result}.{cp,zig}`（8 `standalone` + 2 `decouple`，RS 4,310 → CP 3,458）。
+- 10/10 完整吸收 1.5.0 核心增量并保留原有 `pub` 兼容接口，通过 `--strict-raii` 与 `zig ast-check`。
 
 
 

@@ -2040,6 +2040,12 @@
 - **[2026-12-26 02:42] 用户提问 <-> 主智能体回应（Plan A 新增 100% 闭合盘点）**：
   - **用户**：`已经迁移了多少个文件? 还剩多少个文件?`
   - **主智能体**：汇报历史性里程碑：Batch 76 推送后累计已迁移 **761 个** `.cp` 文件（761/761 全绿），**Bun 1.5.0 Plan A 全部 725 个新增非测试 `.rs` 文件已 100.0% 闭合（剩余 0 个！）**；三档跳过 vendor C 563 个、Plan B (`aot`/`codegen`) 502 个、延后 `dns` 16 个；下一阶段将转入 1.4.5→1.5.0 修改文件 (`M`, Plan A 2,521 个) 的特性增量筛选与同步。
+- **[2026-12-26 03:05] 用户指令 <-> 主智能体回应（启动 Phase 2 修改文件增量同步 + Phase 3 解冻 AOT 全量 1:1 迁移）**：
+  - **用户**：`1, 完成后, 解冻 AOT, 完成 AOT部分所有文件 1:1 迁移`
+  - **主智能体**：确认两阶段路线：立即启动 **Phase 2**（扫描并筛选 `bun-v1.4.5..bun-v1.5.0` Plan A 修改文件 `M` 中的核心特性/行为变更，自底向上 3 路并行 + 10 文件/批 1:1 同步至纯 Safe CP）；Phase 2 完成后立即解冻 **Phase 3**（`src/aot/` + `src/codegen/` 全部 502 个非测试 `.rs` 文件 1:1 迁移至纯 Safe CP）。
+- **[2026-12-26 03:15] Phase 2 Batch 77（10 个 Layer 0 修改文件 `M`：`bun_alloc` 3 + `bun_core` 7，累计 771 文件）里程碑完成与提交**：
+  - 3 路子智能体并行同步 `src/bun_alloc/{MimallocArena,basic,heap_breakdown}.cp` 与 `src/bun_core/{Global,Progress,env,env_var,feature_flags,ip_address,result}.cp` 共 10 个修改文件（8 `standalone` + 2 `decouple`），完整吸收 1.5.0 `BlockChunk`/CA Store/12 项新环境变量/`inet_aton` 安全修复/`coreutils_error_map`/`NodeId` 进度条，同时保留全部既有对外 `pub` 符号。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `4,310 RS -> 3,458 CP (0.802x)`；累计 **771/771 文件**全绿！
 
 
 
