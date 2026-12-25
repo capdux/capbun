@@ -5,7 +5,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 comptime {
     if (Environment.isPosix) {
         _ = &Bun__ensureSignalHandler;
@@ -13,9 +14,15 @@ comptime {
     }
 
 }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -23,9 +30,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -55,7 +66,7 @@ pub fn enqueue(self: *PosixSignalHandle, signal: u8) bool {
                 return false;
             }
             const next_tail = (tail +% 1);
-            const next_state: u32 = (cp_shl((if (comptime @typeInfo(@TypeOf(head)) == .@"enum") cp_cast_int(u32, @intFromEnum(head)) else cp_cast_int(u32, head)), 16) | (if (comptime @typeInfo(@TypeOf(next_tail)) == .@"enum") cp_cast_int(u32, @intFromEnum(next_tail)) else cp_cast_int(u32, next_tail)));
+            const next_state: u32 = (cp_shl((if (comptime @typeInfo(@TypeOf(head)) == .@"enum") cp_cast_int(u32, @intFromEnum(head)) else if (comptime @typeInfo(@TypeOf(head)) == .pointer and @typeInfo(@TypeOf(head)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(head)) else cp_cast_int(u32, head)), 16) | (if (comptime @typeInfo(@TypeOf(next_tail)) == .@"enum") cp_cast_int(u32, @intFromEnum(next_tail)) else if (comptime @typeInfo(@TypeOf(next_tail)) == .pointer and @typeInfo(@TypeOf(next_tail)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(next_tail)) else cp_cast_int(u32, next_tail)));
             if (self.state.cmpxchgWeak(cur, next_state, .acq_rel, .acquire)) |actual| {
                 _ = &actual;
                 cur = actual;
@@ -89,7 +100,7 @@ pub fn dequeue(self: *PosixSignalHandle) ?u8 {
         const next_head = (head +% 1);
         var c = cur;
         _ = &c;
-        while (self.state.cmpxchgWeak(c, (cp_shl((if (comptime @typeInfo(@TypeOf(next_head)) == .@"enum") cp_cast_int(u32, @intFromEnum(next_head)) else cp_cast_int(u32, next_head)), 16) | (c & 65535)), .release, .acquire)) |actual| {
+        while (self.state.cmpxchgWeak(c, (cp_shl((if (comptime @typeInfo(@TypeOf(next_head)) == .@"enum") cp_cast_int(u32, @intFromEnum(next_head)) else if (comptime @typeInfo(@TypeOf(next_head)) == .pointer and @typeInfo(@TypeOf(next_head)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(next_head)) else cp_cast_int(u32, next_head)), 16) | (c & 65535)), .release, .acquire)) |actual| {
             c = actual;
         }
         return signal;
@@ -98,7 +109,18 @@ pub fn dequeue(self: *PosixSignalHandle) ?u8 {
 pub fn drain(self: *PosixSignalHandle, event_loop: *jsc.EventLoop) usize {
         var count: usize = 0;
         _ = &count;
+        var seen_mask: u32 = 0;
+        _ = &seen_mask;
         while (self.dequeue()) |signal| {
+            if (comptime Environment.isWindows) {
+                if ((signal < 32)) {
+                    const bit: u32 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), signal);
+                    if (((seen_mask & bit) != 0)) {
+                        continue;
+                    }
+                    seen_mask = (seen_mask | bit);
+                }
+            }
             var task = jsc.Task.init((&dummy_posix_signal_task));
             _ = &task;
             _ = task.setUintptr(signal);
@@ -126,6 +148,14 @@ pub const PosixSignalTask = struct {
 
 pub fn runFromJSThread(number: u8, globalObject: *jsc.JSGlobalObject) void {
             const handled = Bun__onSignalForJS(number, globalObject);
+            if (comptime Environment.isPosix) {
+                const num_i32: i32 = @intCast(number);
+                if ((isEndSignal(num_i32) and (number < 32))) {
+                    const mask: u32 = (~cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), number));
+                    _ = unseen_signals.fetchAnd(mask, .seq_cst);
+                    _ = signals_sent_by_script.fetchAnd(mask, .seq_cst);
+                }
+            }
             if ((handled and (number == @intFromEnum(bun.SignalCode.SIGINT)))) {
                 if (VirtualMachine.getMainThreadVM()) |vm| {
                     _ = &vm;
@@ -141,12 +171,68 @@ pub fn runFromJSThread(number: u8, globalObject: *jsc.JSGlobalObject) void {
 
 const VirtualMachine = jsc.VirtualMachine;
 const buffer_size: usize = 8192;
+var is_restarting: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+var unseen_signals: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+var signals_sent_by_script: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
 var dummy_posix_signal_task: PosixSignalTask = PosixSignalTask{ .number = 0 };
 
 extern "c" fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject) callconv(.c) bool;
 
+pub fn isEndSignal(number: i32) bool {
+        if (comptime Environment.isPosix) {
+            return ((((number == @intFromEnum(bun.SignalCode.SIGHUP)) or (number == @intFromEnum(bun.SignalCode.SIGINT))) or (number == @intFromEnum(bun.SignalCode.SIGQUIT))) or (number == @intFromEnum(bun.SignalCode.SIGTERM)));
+        }
+        return false;
+}
+
+pub fn sendUnseenSignalsAgain() void {
+        if (comptime Environment.isPosix) {
+            const unseen = (unseen_signals.load(.seq_cst) & (~signals_sent_by_script.load(.seq_cst)));
+            const end_sigs: [4]i32 = [4]i32{ @intFromEnum(bun.SignalCode.SIGHUP), @intFromEnum(bun.SignalCode.SIGINT), @intFromEnum(bun.SignalCode.SIGQUIT), @intFromEnum(bun.SignalCode.SIGTERM) };
+            for (cp_iter_slice(end_sigs)) |sig| {
+                _ = &sig;
+                if (((sig >= 0) and (sig < 32))) {
+                    const bit: u32 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), sig);
+                    if (((unseen & bit) != 0)) {
+                        _ = std.c.kill(std.c.getpid(), sig);
+                    }
+                }
+            }
+        }
+}
+
+pub fn didNotRestart() void {
+        if (comptime Environment.isPosix) {
+            _ = is_restarting.store(false, .seq_cst);
+        }
+}
+
+pub export fn Bun__willRestartProcess() callconv(.c) void {
+        if (comptime Environment.isPosix) {
+            _ = is_restarting.store(true, .seq_cst);
+            _ = sendUnseenSignalsAgain();
+        }
+}
+
+pub export fn Bun__willSendSignalToSelf(number: i32) callconv(.c) void {
+        if (comptime Environment.isPosix) {
+            if (((isEndSignal(number) and (number >= 0)) and (number < 32))) {
+                const bit: u32 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), number);
+                _ = signals_sent_by_script.fetchOr(bit, .seq_cst);
+            }
+        }
+}
+
 pub export fn Bun__onPosixSignal(number: i32) callconv(.c) void {
         if (comptime Environment.isPosix) {
+            if (((isEndSignal(number) and (number >= 0)) and (number < 32))) {
+                const bit: u32 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), number);
+                _ = unseen_signals.fetchOr(bit, .seq_cst);
+                if (is_restarting.load(.seq_cst)) {
+                    _ = sendUnseenSignalsAgain();
+                    return;
+                }
+            }
             if (((number <= 0) or (number > 255))) {
                 return;
             }

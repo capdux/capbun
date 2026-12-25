@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/Strong.rs | Eco: bun-only
 import bun from "bun";
 import DeprecatedStrong from "./DeprecatedStrong.zig";
 const jsc = bun.jsc;
@@ -61,6 +62,20 @@ pub struct Optional {
         }
     }
 
+    fn clear(*_) {
+        _.deinit();
+    }
+
+    fn take(*_): Optional {
+        const taken = _.*;
+        _.* = empty;
+        return taken;
+    }
+
+    fn isAllocated(): bool {
+        return _.@"impl" != null;
+    }
+
     fn call(*_, global: *jsc.JSGlobalObject, args: []const jsc.JSValue): jsc.JSValue {
         if (function := _.trySwap()) {
             return function.call(global, args);
@@ -107,6 +122,40 @@ pub struct Optional {
         }
         if (value == .zero) return;
         _.@"impl" = Impl.init(global, value);
+    }
+}
+
+/// As `Optional`, but an allocated slot always has a value.
+pub struct StrongCell {
+    value: Strong? = null,
+
+    fn get(): jsc.JSValue? {
+        if (s := _.value) {
+            return s.get();
+        }
+        return null;
+    }
+
+    fn isSome(): bool {
+        return _.value != null;
+    }
+
+    fn set(*_, value: Strong) {
+        if (*prev := _.value) {
+            prev.deinit();
+        }
+        _.value = value;
+    }
+
+    fn clear(*_) {
+        if (*prev := _.value) {
+            prev.deinit();
+            _.value = null;
+        }
+    }
+
+    fn deinit(*_) {
+        _.clear();
     }
 }
 

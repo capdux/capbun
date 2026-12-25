@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/SavedSourceMap.rs | Eco: bun-only
 import bun from "bun";
 
 const Environment = bun.Environment;
@@ -49,9 +50,17 @@ pub struct FreeGuard<T> {
     slice: []T,
     ~init() {
         if (_.slice.len > 0) {
-            _.alloc.free(_.slice);
+            let owned = std.array_list.Managed(T).fromOwnedSlice(_.alloc, _.slice);
+            owned.deinit();
         }
     }
+}
+
+/// As `Bun::hasCommonJSExtension()`, which decides whether C++ calls `storeWaiting`.
+pub fn hasCommonJSExtension(path: []const u8): bool {
+    const end = bun.strings.indexOfChar(path, '?') ?? path.len;
+    const clean = path[0..end];
+    return bun.strings.endsWithComptime(clean, ".cjs") || bun.strings.endsWithComptime(clean, ".cts");
 }
 
 @root struct SavedSourceMap {
@@ -215,11 +224,18 @@ pub fn putMappings(*_, source: *const logger.Source, mappings: MutableString)! {
         }
     }
 
-    const blob = bun.default_allocator.dupe(u8, mappings.list.items)?;
+    let blob_buf = std.array_list.Managed(u8).init(bun.default_allocator);
+    errdefer blob_buf.deinit();
+    blob_buf.appendSlice(mappings.list.items)?;
+    const blob = blob_buf.toOwnedSlice()?;
     let blob_guard = FreeGuard<u8>{ alloc: bun.default_allocator, slice: blob };
     const InternalSourceMapPtr = @FieldType(struct { p: *InternalSourceMap }, "p");
     _.putValue(source.path.text, Value.init(bun.cast(InternalSourceMapPtr, blob.ptr)))?;
     blob_guard.slice = [];
+}
+
+pub fn putParsed(*_, path: []const u8, parsed: *ParsedSourceMap) {
+    bun.handleOom(_.putValue(path, Value.init(parsed)));
 }
 
 pub fn putValue(*_, path: []const u8, value: Value)! {

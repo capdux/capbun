@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/RuntimeTranspilerCache.rs | Eco: bun-only
 /// ** Update the version number when any breaking changes are made to the cache format or to the JS parser **
 /// Version 3: "Infinity" becomes "1/0".
 /// Version 4: TypeScript enums are properly handled + more constant folding
@@ -17,7 +18,8 @@
 /// Version 18: Include ESM record (module info) with an ES Module, see #15758
 /// Version 19: Sourcemap blob is InternalSourceMap (varint stream + sync points), not VLQ.
 /// Version 20: InternalSourceMap stream is bit-packed windows.
-const expected_version = 20;
+/// Version 21..69 (Bun 1.5.0): parser/printer esbuild 0.28 parity, vitest/test-api feature hashing, ModuleInfo phase bits, decorator/CJS fixes.
+const expected_version = 69;
 
 const debug = Output.scoped(.cache, .visible);
 const MINIMUM_CACHE_SIZE = 4 * 1024;
@@ -25,6 +27,18 @@ const MINIMUM_CACHE_SIZE = 4 * 1024;
 // When making parser changes, it gets extremely confusing.
 let bun_debug_restore_from_cache = false;
 
+fn allocBytes(allocator: std.mem.Allocator, len: usize): ![]u8 {
+    let buf = std.array_list.Managed(u8).init(allocator);
+    errdefer buf.deinit();
+    buf.resize(len)?;
+    return buf.toOwnedSlice()?;
+}
+
+fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) {
+    if (slice.len == 0) return;
+    let owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(slice) });
+    owned.deinit();
+}
 
 struct OwnedSlice {
     slice: []u8 = [],
@@ -32,7 +46,7 @@ struct OwnedSlice {
 
     ~init() {
         if (_.slice.len > 0) {
-            _.allocator.free(_.slice);
+            freeBytes(_.allocator, _.slice);
         }
     }
 
@@ -238,7 +252,7 @@ pub union(enum) _OutputCode {
     fn deinit(*_, allocator: std.mem.Allocator) {
         switch (_.*) {
             .utf8 => {
-                allocator.free(_.utf8);
+                freeBytes(allocator, _.utf8);
             },
             .string => _.string.deref(),
         }
@@ -263,10 +277,10 @@ pub struct _Entry {
     fn deinit(*_, sourcemap_allocator: std.mem.Allocator, output_code_allocator: std.mem.Allocator, esm_record_allocator: std.mem.Allocator) {
         _.output_code.deinit(output_code_allocator);
         if (_.sourcemap.len > 0) {
-            sourcemap_allocator.free(_.sourcemap);
+            freeBytes(sourcemap_allocator, _.sourcemap);
         }
         if (_.esm_record.len > 0) {
-            esm_record_allocator.free(_.esm_record);
+            freeBytes(esm_record_allocator, _.esm_record);
         }
     }
 
@@ -413,7 +427,7 @@ pub struct _Entry {
             .{ string: bun.String.empty }
         else switch (_.metadata.output_encoding) {
             .utf8 => brk: {
-                let utf8 = OwnedSlice{ slice: output_code_allocator.alloc(u8, _.metadata.output_byte_length)?, allocator: output_code_allocator }
+                let utf8 = OwnedSlice{ slice: allocBytes(output_code_allocator, _.metadata.output_byte_length)?, allocator: output_code_allocator }
                 const read_bytes = file.preadAll(utf8.slice, _.metadata.output_byte_offset)?;
                 if (read_bytes != _.metadata.output_byte_length) {
                     return error.MissingData;
@@ -466,7 +480,7 @@ pub struct _Entry {
             return error.InvalidSourceMap;
         }
         if (_.metadata.sourcemap_byte_length > 0) {
-            let sourcemap = OwnedSlice{ slice: sourcemap_allocator.alloc(u8, _.metadata.sourcemap_byte_length)?, allocator: sourcemap_allocator }
+            let sourcemap = OwnedSlice{ slice: allocBytes(sourcemap_allocator, _.metadata.sourcemap_byte_length)?, allocator: sourcemap_allocator }
             const read_bytes = file.preadAll(sourcemap.slice, _.metadata.sourcemap_byte_offset)?;
             if (read_bytes != _.metadata.sourcemap_byte_length) {
                 return error.MissingData;
@@ -479,10 +493,10 @@ pub struct _Entry {
 
             _.sourcemap = sourcemap.take();
         }
-        errdefer if (_.sourcemap.len > 0) sourcemap_allocator.free(_.sourcemap);
+        errdefer if (_.sourcemap.len > 0) freeBytes(sourcemap_allocator, _.sourcemap);
 
         if (_.metadata.esm_record_byte_length > 0) {
-            let esm_record = OwnedSlice{ slice: esm_record_allocator.alloc(u8, _.metadata.esm_record_byte_length)?, allocator: esm_record_allocator }
+            let esm_record = OwnedSlice{ slice: allocBytes(esm_record_allocator, _.metadata.esm_record_byte_length)?, allocator: esm_record_allocator }
             const read_bytes = file.preadAll(esm_record.slice, _.metadata.esm_record_byte_offset)?;
             if (read_bytes != _.metadata.esm_record_byte_length) {
                 return error.MissingData;
@@ -825,6 +839,17 @@ pub struct RuntimeTranspilerCache {
         };
         if (comptime bun.Environment.allow_assert)
             debug("put() = {d} bytes", .{ out_code.latin1().len });
+    }
+
+    pub static fn isDisabled(): bool {
+        return RuntimeTranspilerCache.is_disabled;
+    }
+
+    pub static fn isDisabledByEnv(): bool {
+        if (v := bun.env_var.BUN_RUNTIME_TRANSPILER_CACHE_PATH.get()) {
+            return v.len == 0 || bun.strings.eqlComptime(v, "0");
+        }
+        return false;
     }
 }
 

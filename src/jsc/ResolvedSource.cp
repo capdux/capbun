@@ -1,3 +1,33 @@
+// Source: bun-v1.5.0 src/jsc/ResolvedSource.rs | Eco: bun-only
+pub enum ModuleSystem {
+    esm,
+    commonjs,
+
+    fn toFormat(): bun.options.Format {
+        return switch (_) {
+            .esm => .esm,
+            .commonjs => .cjs,
+        };
+    }
+}
+
+/// The AST fields a `ResolvedSource` needs, copied out before the printer consumes the AST.
+pub struct PrintedAst {
+    system: ModuleSystem = .esm,
+    depends_on_more_than_source: bool = false,
+
+    static fn cached(system: ModuleSystem): PrintedAst {
+        return PrintedAst{
+            system: system,
+            depends_on_more_than_source: false,
+        };
+    }
+
+    fn dependsOnMoreThanSource(): bool {
+        return _.depends_on_more_than_source;
+    }
+}
+
 @c pub struct ResolvedSource {
     /// Specifier's lifetime is the caller from C++
     /// https://github.com/oven-sh/bun/issues/9521

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/RuntimeTranspilerStore.rs | Eco: bun-only
 import Fs from "../resolver/fs.zig";
 import analyze_transpiled_module from "../bundler/analyze_transpiled_module.zig";
 import node_fallbacks from "../resolver/node_fallbacks.zig";
@@ -63,12 +64,25 @@ struct DerefGuard<T> {
     }
 }
 
+fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) {
+    if (slice.len == 0) return;
+    let owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(slice) });
+    owned.deinit();
+}
+
+fn dupeBytes(allocator: std.mem.Allocator, slice: []const u8): ![]u8 {
+    let buf = std.array_list.Managed(u8).init(allocator);
+    errdefer buf.deinit();
+    buf.appendSlice(slice)?;
+    return buf.toOwnedSlice()?;
+}
+
 struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T?,
     ~init() {
         if (s := _.slice) {
-            _.allocator.free(s);
+            freeBytes(_.allocator, s);
             _.slice = null;
         }
     }
@@ -231,7 +245,7 @@ pub struct TranspilerJobInternal {
     pub const Fetcher = TranspilerJobFetcher;
 
     fn deinit(*_) {
-        bun.default_allocator.free(_.path.text);
+        freeBytes(bun.default_allocator, _.path.text);
 
         _.poll_ref.disable();
         if (*t := _.ticket) {
@@ -325,11 +339,10 @@ pub struct TranspilerJobInternal {
         }
 
         if (ast_memory_store == null) {
-            ast_memory_store = bun.handleOom(bun.default_allocator.create(js_ast.ASTMemoryAllocator));
-            ast_memory_store.?.* = js_ast.ASTMemoryAllocator{
+            ast_memory_store = bun.new(js_ast.ASTMemoryAllocator, js_ast.ASTMemoryAllocator{
                 .allocator = allocator,
                 .previous = null,
-            };
+            });
         }
 
         let ast_scope = ast_memory_store.?.enter(allocator);
@@ -527,7 +540,7 @@ pub struct TranspilerJobInternal {
                     .string => entry.output_code.string,
                     .utf8 => brk: {
                         const result = bun.String.cloneUTF8(entry.output_code.utf8);
-                        cache.output_code_allocator.free(entry.output_code.utf8);
+                        freeBytes(cache.output_code_allocator, entry.output_code.utf8);
                         entry.output_code.utf8 = "";
                         break :brk result;
                     },
@@ -567,8 +580,7 @@ pub struct TranspilerJobInternal {
 
         if (source_code_printer == null) {
             const writer = js_printer.BufferWriter.init(bun.default_allocator);
-            source_code_printer = bun.default_allocator.create(js_printer.BufferPrinter) catch unreachable;
-            source_code_printer.?.* = js_printer.BufferPrinter.init(writer);
+            source_code_printer = bun.new(js_printer.BufferPrinter, js_printer.BufferPrinter.init(writer));
             source_code_printer.?.ctx.append_null_byte = false;
         }
 
@@ -687,7 +699,7 @@ pub struct RuntimeTranspilerStore {
         package_json: (*const PackageJSON)?,
     ): *! {
         let job: *TranspilerJobInternal = _.store.get();
-        const owned_path = Fs.Path.init(bun.default_allocator.dupe(u8, path.text) catch unreachable);
+        const owned_path = Fs.Path.init(dupeBytes(bun.default_allocator, path.text) catch unreachable);
         const promise = jsc.JSInternalPromise.create(globalObject);
 
         let resolved_source = ResolvedSource{};

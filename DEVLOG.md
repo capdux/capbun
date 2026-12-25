@@ -2636,6 +2636,8 @@
 - 完成 `jsc` 10 项核心绑定（`JSArray` 14 FFI、`JSGlobalObject` `AsyncContext`、`JSSet`/`JSMapOrSetIterator`、`JSBigInt`、`ErrorCode.withMessage`），10/10 全绿，**Phase 2 修改同步正式过半（50.0%）**，累计 **1,102/1,102**！
 ## [2026-12-26] Phase 2 Batch 111（10 个 Layer 2 `jsc` 修改文件 `M`，累计 **1,112 文件**！）纪要
 - 完成 `jsc` 10 项核心绑定（`JSType` 1.5.0 WebKit 编号、`JSObject` uncloneable/untransferable、`JSRef.keepObjectIf`、`MarkedArgumentBuffer.constructArray`），10/10 全绿，累计 **1,112/1,112**（Phase 2 351/683）！
+## [2026-12-26] Phase 2 Batch 112（10 个 Layer 2 `jsc` 修改文件 `M`，累计 **1,122 文件**！）纪要
+- 完成 `jsc` 10 项运行时支撑（`PosixSignalHandle` 信号重启重发、`ResolveMessage.createModuleNotFound`、`RuntimeTranspilerCache` v69、`OwnedSourceProvider` RAII 与清零 25 处 `raw_alloc`），10/10 全绿，累计 **1,122/1,122**（Phase 2 361/683 = 52.9%）！
 
 
 

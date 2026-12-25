@@ -2430,3 +2430,13 @@
 | `src/jsc/JSType.cp` | `src/jsc/JSType.rs` | 1.5.0-B111 | 修改 | 1.019x | bun-only (强绑JSC) |
 | `src/jsc/JSUint8Array.cp` | `src/jsc/JSUint8Array.rs` | 1.5.0-B111 | 修改 | 1.053x | bun-only (强绑JSC) |
 | `src/jsc/MarkedArgumentBuffer.cp` | `src/jsc/MarkedArgumentBuffer.rs` | 1.5.0-B111 | 修改 | 0.782x | bun-only (强绑JSC) |
+| `src/jsc/NodeModuleModule.cp` | `src/jsc/NodeModuleModule.rs` | 1.5.0-B112 | 修改 | 1.055x | bun-only (强绑JSC) |
+| `src/jsc/PosixSignalHandle.cp` | `src/jsc/PosixSignalHandle.rs` | 1.5.0-B112 | 修改 | 0.836x | bun-only (强绑JSC) |
+| `src/jsc/ProcessAutoKiller.cp` | `src/jsc/ProcessAutoKiller.rs` | 1.5.0-B112 | 修改 | 0.943x | bun-only (强绑JSC) |
+| `src/jsc/ResolveMessage.cp` | `src/jsc/ResolveMessage.rs` | 1.5.0-B112 | 修改 | 0.827x | bun-only (强绑JSC) |
+| `src/jsc/ResolvedSource.cp` | `src/jsc/ResolvedSource.rs` | 1.5.0-B112 | 修改 | 0.379x | bun-only (强绑JSC) |
+| `src/jsc/RuntimeTranspilerCache.cp` | `src/jsc/RuntimeTranspilerCache.rs` | 1.5.0-B112 | 修改 | 0.940x | bun-only (强绑JSC) |
+| `src/jsc/RuntimeTranspilerStore.cp` | `src/jsc/RuntimeTranspilerStore.rs` | 1.5.0-B112 | 修改 | 0.670x | bun-only (强绑JSC) |
+| `src/jsc/SavedSourceMap.cp` | `src/jsc/SavedSourceMap.rs` | 1.5.0-B112 | 修改 | 1.960x | bun-only (强绑JSC) |
+| `src/jsc/SourceProvider.cp` | `src/jsc/SourceProvider.rs` | 1.5.0-B112 | 修改 | 1.467x | bun-only (强绑JSC) |
+| `src/jsc/Strong.cp` | `src/jsc/Strong.rs` | 1.5.0-B112 | 修改 | 0.724x | bun-only (强绑JSC) |

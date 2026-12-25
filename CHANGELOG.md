@@ -3475,6 +3475,9 @@
 ## [2026-12-26] Phase 2 Batch 111（10 个 Layer 2 `jsc` 修改文件 `M`，0.595x，`--strict-raii` 全绿，累计 **1,112 文件**！）
 - 增量同步 `src/jsc/{JSModuleLoader,JSObject,JSPromise,JSPropertyIterator,JSRef,JSSecrets,JSString,JSType,JSUint8Array,MarkedArgumentBuffer}.{cp,zig}`（10 文件全 `bun-only`，RS 3,834 → CP 2,280）。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
+## [2026-12-26] Phase 2 Batch 112（10 个 Layer 2 `jsc` 修改文件 `M`，0.864x，`--strict-raii` 全绿，累计 **1,122 文件**！）
+- 增量同步 `src/jsc/{NodeModuleModule,PosixSignalHandle,ProcessAutoKiller,ResolveMessage,ResolvedSource,RuntimeTranspilerCache,RuntimeTranspilerStore,SavedSourceMap,SourceProvider,Strong}.{cp,zig}`（10 文件全 `bun-only`，RS 3,726 → CP 3,220）。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`。
 
 
 

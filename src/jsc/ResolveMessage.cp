@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/ResolveMessage.rs | Eco: bun-only
 import Resolver from "../resolver/resolver.zig";
 
 import bun from "bun";
@@ -146,14 +147,30 @@ pub struct ResolveMessage {
     }
 
     pub fn toStringFn(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
-        const text = std.fmt.allocPrint(default_allocator, "ResolveMessage: {s}", .{ _.msg.data.text }) catch {
+        let buf = std.array_list.Managed(u8).init(default_allocator);
+        if (node_msg := _.nodeMessage(default_allocator)) {
+            let owned_node = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, node_msg);
+            defer owned_node.deinit();
+            buf.writer().print("ResolveMessage: {s}", .{ owned_node.items }) catch {
+                buf.deinit();
+                return globalThis.throwOutOfMemoryValue();
+            };
+        } else {
+            buf.writer().print("ResolveMessage: {s}", .{ _.msg.data.text }) catch {
+                buf.deinit();
+                return globalThis.throwOutOfMemoryValue();
+            };
+        }
+        const text = buf.toOwnedSlice() catch {
+            buf.deinit();
             return globalThis.throwOutOfMemoryValue();
         };
         let str = ZigString.init(text);
         str.setOutputEncoding();
         if (str.isUTF8()) {
             const out = str.toJS(globalThis);
-            default_allocator.free(text);
+            let owned_text = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, text);
+            owned_text.deinit();
             return out;
         }
 
@@ -190,17 +207,43 @@ pub struct ResolveMessage {
         msg: logger.Msg,
         referrer: string,
     ): bun.OOM!jsc.JSValue {
-        let resolve_error = allocator.create(ResolveMessage)?;
-        errdefer allocator.destroy(resolve_error);
         let cloned_msg = msg.clone(allocator)?;
         errdefer cloned_msg.deinit(allocator);
-        resolve_error.* = {
+        let ref_buf = std.array_list.Managed(u8).init(allocator);
+        errdefer ref_buf.deinit();
+        ref_buf.appendSlice(referrer)?;
+        const duped_referrer = ref_buf.toOwnedSlice()?;
+        let resolve_error = bun.new(ResolveMessage, ResolveMessage{
             msg: cloned_msg,
             allocator: allocator,
-            referrer: Fs.Path.init(allocator.dupe(u8, referrer)?),
+            referrer: Fs.Path.init(duped_referrer),
             logged: false,
-        };
+        });
         return resolve_error.toJS(globalThis);
+    }
+
+    /// What a failed resolution of `specifier` from `referrer` throws.
+    static fn createModuleNotFound(
+        globalThis: *JSGlobalObject,
+        allocator: std.mem.Allocator,
+        specifier: string,
+        referrer: string,
+        import_kind: bun.ImportKind,
+    ): bun.OOM!jsc.JSValue {
+        const text = ResolveMessage.fmt(allocator, specifier, referrer, error.ModuleNotFound, import_kind) catch return error.OutOfMemory;
+        let owned_text = std.array_list.Managed(u8).fromOwnedSlice(allocator, unsafe { @constCast(text) });
+        defer owned_text.deinit();
+        const msg = logger.Msg{
+            metadata: .{
+                resolve: .{
+                    specifier: logger.BabyString.@"in"(owned_text.items, specifier),
+                    import_kind: import_kind,
+                    @"err": error.ModuleNotFound,
+                },
+            },
+            data: logger.rangeData(null, logger.Range.none, owned_text.items),
+        };
+        return ResolveMessage.create(globalThis, allocator, msg, referrer);
     }
 
     pub fn getPosition(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue { return bun.api.BuildMessage.generatePositionObject(_.msg, globalThis); }
@@ -241,10 +284,28 @@ pub struct ResolveMessage {
 
     pub fn getMessage(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
         if (node_msg := _.nodeMessage(default_allocator)) {
-            defer default_allocator.free(node_msg);
-            return ZigString.fromUTF8(node_msg).toJS(globalThis);
+            let owned_msg = std.array_list.Managed(u8).fromOwnedSlice(default_allocator, node_msg);
+            defer owned_msg.deinit();
+            return ZigString.fromUTF8(owned_msg.items).toJS(globalThis);
         }
         return ZigString.fromUTF8(_.msg.data.text).toJS(globalThis);
+    }
+
+    pub fn getRequireStack(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
+        const shape = _.nodeErrorShape() ?? return jsc.JSValue.js_undefined;
+        if (shape.kind != .require && shape.kind != .require_resolve) {
+            return jsc.JSValue.js_undefined;
+        }
+        if (referrer := shape.referrer) {
+            let arr = jsc.JSValue.createEmptyArray(globalThis, 1)?;
+            arr.putIndex(globalThis, 0, ZigString.fromUTF8(referrer).toJS(globalThis))?;
+            return arr;
+        }
+        return jsc.JSValue.createEmptyArray(globalThis, 0);
+    }
+
+    pub fn getStack(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
+        return _.toStringFn(globalThis);
     }
 
     pub fn getLevel(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue { return ZigString.init(_.msg.kind.string()).toJS(globalThis); }
@@ -265,8 +326,29 @@ pub struct ResolveMessage {
     @callconv("c") pub fn finalize(*_) {
         _.msg.deinit(_.allocator);
         if (referrer := _.referrer) {
-            _.allocator.free(referrer.text);
+            let owned_ref = std.array_list.Managed(u8).fromOwnedSlice(_.allocator, unsafe { @constCast(referrer.text) });
+            owned_ref.deinit();
         }
-        _.allocator.destroy(_);
+        bun.destroy(_);
     }
+}
+
+@export @c fn ResolveMessage__createModuleNotFound(
+    global: *JSGlobalObject,
+    specifier: *const bun.String,
+    referrer: *const bun.String,
+    is_for_require: bool,
+): jsc.JSValue {
+    const import_kind: bun.ImportKind = if (is_for_require) .require else .dynamic;
+    let spec_utf8 = specifier.toUTF8(default_allocator);
+    defer spec_utf8.deinit();
+    let ref_utf8 = referrer.toUTF8(default_allocator);
+    defer ref_utf8.deinit();
+    return ResolveMessage.createModuleNotFound(
+        global,
+        default_allocator,
+        spec_utf8.slice(),
+        ref_utf8.slice(),
+        import_kind,
+    ) catch bun.outOfMemory();
 }

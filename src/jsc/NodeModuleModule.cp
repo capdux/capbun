@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/NodeModuleModule.rs | Eco: bun-only
 import bun from "bun";
 
 const jsc = bun.jsc;
@@ -118,7 +119,9 @@ fn onRequireExtensionModify(global: *jsc.JSGlobalObject, str: []const u8, loader
 
     const gop = list.getOrPut(bun.default_allocator, str)?;
     if (!gop.found_existing) {
-        gop.key_ptr.* = bun.default_allocator.dupe(u8, str)?;
+        let key_buf = std.array_list.Managed(u8).init(bun.default_allocator);
+        key_buf.appendSlice(str)?;
+        gop.key_ptr.* = key_buf.toOwnedSlice()?;
         if (is_built_in) {
             vm.has_mutated_built_in_extensions += 1;
         }
@@ -150,7 +153,8 @@ fn onRequireExtensionModifyNonFunction(global: *JSGlobalObject, str: []const u8)
     const is_built_in = bun.options.defaultLoaders.get(str) != null;
 
     if (prev := list.fetchSwapRemove(str)) {
-        bun.default_allocator.free(prev.key);
+        let owned_key = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(prev.key) });
+        owned_key.deinit();
         if (is_built_in) {
             vm.has_mutated_built_in_extensions -= 1;
         }
@@ -162,6 +166,23 @@ fn onRequireExtensionModifyNonFunction(global: *JSGlobalObject, str: []const u8)
             },
         }
     }
+}
+
+pub fn forgetRequireExtensions(vm: *jsc.VirtualMachine) {
+    let list = &vm.commonjs_custom_extensions;
+    for (entry_key of list.keys()) {
+        let owned_key = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(entry_key) });
+        owned_key.deinit();
+    }
+    for (*entry_val of list.values()) {
+        switch (entry_val.*) {
+            .loader => {},
+            .custom => |*strong| strong.deinit(),
+        }
+    }
+    list.clearRetainingCapacity();
+    vm.has_mutated_built_in_extensions = 0;
+    vm.transpiler.resolver.opts.extra_cjs_extensions = list.keys();
 }
 
 pub fn findLongestRegisteredExtension(vm: *jsc.VirtualMachine, filename: []const u8): CustomLoader? {

@@ -2149,7 +2149,10 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,988 RS -> 2,116 CP (0.708x)`；**Phase 2 正式过半（341/683 = 50.0%）**，累计 **1,102/1,102 文件**全绿（已推送 `cb5fd402029`）！
 - **[2026-12-26 05:45] Phase 2 Batch 111（10 个 Layer 2 `src/jsc/` 修改文件 `M`，累计 **1,112 文件**！）里程碑完成与提交**：
   - 子智能体并行同步 `src/jsc/{JSModuleLoader,JSObject,JSPromise,JSPropertyIterator,JSRef,JSSecrets,JSString,JSType,JSUint8Array,MarkedArgumentBuffer}.cp` 共 10 个 `bun-only` 修改文件，吸收 `JSType` 1.5.0 WebKit 编号（`CompiledEnvironment`/`CompiledClosure`/`CompiledObject`/`SlimClosure`）、`JSObject` uncloneable/untransferable 标记、`JSRef.keepObjectIf` 与 `MarkedArgumentBuffer.constructArray`。
-  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,834 RS -> 2,280 CP (0.595x)`；累计 **1,112/1,112 文件**全绿（Phase 2 已推进 351/683）！
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,834 RS -> 2,280 CP (0.595x)`；累计 **1,112/1,112 文件**全绿（已推送 `981a5b8c6cf`）！
+- **[2026-12-26 05:50] Phase 2 Batch 112（10 个 Layer 2 `src/jsc/` 修改文件 `M`，累计 **1,122 文件**！）里程碑完成与提交**：
+  - 子智能体同步 `src/jsc/{NodeModuleModule,PosixSignalHandle,ProcessAutoKiller,ResolveMessage,ResolvedSource,RuntimeTranspilerCache,RuntimeTranspilerStore,SavedSourceMap,SourceProvider,Strong}.cp` 共 10 个 `bun-only` 修改文件，吸收 `forgetRequireExtensions`、`PosixSignalHandle` Windows 信号合并与 Unix 重启重发、`createModuleNotFound`、`expected_version = 69`、`OwnedSourceProvider` RAII 与 `StrongCell`，并清零 25 处 `raw_alloc`。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,726 RS -> 3,220 CP (0.864x)`；累计 **1,122/1,122 文件**全绿（Phase 2 已推进 361/683 = 52.9%！）！
 
 
 

@@ -1,3 +1,4 @@
+// Source: bun-v1.5.0 src/jsc/PosixSignalHandle.rs | Eco: bun-only
 // POSIX Signal Handle and task queue bridging for JavaScriptCore in CP
 import { Environment, jsc } from "bun";
 import bun from "bun";
@@ -68,7 +69,16 @@ const buffer_size: usize = 8192;
     /// Called by the main thread.
     pub fn drain(_: *PosixSignalHandle, event_loop: *jsc.EventLoop): usize {
         let count: usize = 0;
+        let seen_mask: u32 = 0;
         while (signal := _.dequeue()) {
+            // Repeated console events coalesce into one signal on Windows, as in Node.js.
+            if (comptime Environment.isWindows) {
+                if (signal < 32) {
+                    const bit: u32 = @as(u32, 1) << @intCast(signal);
+                    if ((seen_mask & bit) != 0) continue;
+                    seen_mask |= bit;
+                }
+            }
             let task = jsc.Task.init(&dummy_posix_signal_task);
             task.setUintptr(signal);
             event_loop.enqueueTask(task);
@@ -96,6 +106,62 @@ const buffer_size: usize = 8192;
     fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject): bool;
 }
 
+let is_restarting: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+let unseen_signals: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+let signals_sent_by_script: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+
+fn isEndSignal(number: i32): bool {
+    if (comptime Environment.isPosix) {
+        return number == @intFromEnum(bun.SignalCode.SIGHUP) ||
+            number == @intFromEnum(bun.SignalCode.SIGINT) ||
+            number == @intFromEnum(bun.SignalCode.SIGQUIT) ||
+            number == @intFromEnum(bun.SignalCode.SIGTERM);
+    }
+    return false;
+}
+
+fn sendUnseenSignalsAgain() {
+    if (comptime Environment.isPosix) {
+        const unseen = unseen_signals.load(.seq_cst) & ~signals_sent_by_script.load(.seq_cst);
+        const end_sigs: [4]i32 = [
+            @intFromEnum(bun.SignalCode.SIGHUP),
+            @intFromEnum(bun.SignalCode.SIGINT),
+            @intFromEnum(bun.SignalCode.SIGQUIT),
+            @intFromEnum(bun.SignalCode.SIGTERM),
+        ];
+        for (sig of end_sigs) {
+            if (sig >= 0 && sig < 32) {
+                const bit: u32 = @as(u32, 1) << @intCast(sig);
+                if ((unseen & bit) != 0) {
+                    * = std.c.kill(std.c.getpid(), sig);
+                }
+            }
+        }
+    }
+}
+
+pub fn didNotRestart() {
+    if (comptime Environment.isPosix) {
+        is_restarting.store(false, .seq_cst);
+    }
+}
+
+@export @c fn Bun__willRestartProcess() {
+    if (comptime Environment.isPosix) {
+        is_restarting.store(true, .seq_cst);
+        sendUnseenSignalsAgain();
+    }
+}
+
+@export @c fn Bun__willSendSignalToSelf(number: i32) {
+    if (comptime Environment.isPosix) {
+        if (isEndSignal(number) && number >= 0 && number < 32) {
+            const bit: u32 = @as(u32, 1) << @intCast(number);
+            * = signals_sent_by_script.fetchOr(bit, .seq_cst);
+        }
+    }
+}
+
 let dummy_posix_signal_task: PosixSignalTask = PosixSignalTask{ number: 0 };
 
 pub struct PosixSignalTask {
@@ -105,6 +171,14 @@ pub struct PosixSignalTask {
 
     pub static fn runFromJSThread(number: u8, globalObject: *jsc.JSGlobalObject) {
         const handled = Bun__onSignalForJS(number, globalObject);
+        if (comptime Environment.isPosix) {
+            const num_i32: i32 = @intCast(number);
+            if (isEndSignal(num_i32) && number < 32) {
+                const mask: u32 = ~(@as(u32, 1) << @intCast(number));
+                * = unseen_signals.fetchAnd(mask, .seq_cst);
+                * = signals_sent_by_script.fetchAnd(mask, .seq_cst);
+            }
+        }
         if (handled && number == @intFromEnum(bun.SignalCode.SIGINT)) {
             if (vm := VirtualMachine.getMainThreadVM()) {
                 if (sh := vm.eventLoop().signal_handler) {
@@ -118,6 +192,14 @@ pub struct PosixSignalTask {
 /// This is the signal handler entry point. Calls enqueue on the ring buffer.
 @export @c fn Bun__onPosixSignal(number: i32) {
     if (comptime Environment.isPosix) {
+        if (isEndSignal(number) && number >= 0 && number < 32) {
+            const bit: u32 = @as(u32, 1) << @intCast(number);
+            * = unseen_signals.fetchOr(bit, .seq_cst);
+            if (is_restarting.load(.seq_cst)) {
+                sendUnseenSignalsAgain();
+                return;
+            }
+        }
         if (number <= 0 || number > 255) return;
         if (vm := VirtualMachine.getMainThreadVM()) {
             if (sh := vm.eventLoop().signal_handler) {
