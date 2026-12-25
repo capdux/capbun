@@ -1,14 +1,4 @@
-//! Streams an already-open file descriptor to a uWS `AnyResponse`, handling
-//! backpressure, client aborts, and fd lifetime. Shared by `FileRoute` (static
-//! file routes) and `RequestContext` (file-blob bodies returned from `fetch`
-//! handlers) so both get the same abort-safe lifecycle and so the SSL/Windows
-//! path streams instead of buffering the whole file.
-//!
-//! The caller writes status + headers first, then hands off body streaming by
-//! calling `start()`. Exactly one of `on_complete` / `on_error` fires, exactly
-//! once; after it fires the caller must not touch `resp` body methods again.
-
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/server/FileResponseStream.rs | Eco: bun-only
 import bun from "bun";
 const Async = bun.Async;
 const jsc = bun.jsc;
@@ -17,7 +7,6 @@ const AnyResponse = uws.AnyResponse;
 type AbortFn = *const fn (*!, AnyResponse) void;
 struct DerefGuard<T> { val: T, ~init() { _.val.deref(); } }
 struct OptDerefGuard<T> { val: T? = null, ~init() { if (v := _.val) { v.deref(); } } }
-
 const log = bun.Output.scoped(.FileResponseStream, .hidden);
 
 @packed(u8) struct _State {
@@ -28,16 +17,27 @@ const log = bun.Output.scoped(.FileResponseStream, .hidden);
     read_ref_held: bool = false,
     _: u3 = 0,
 }
-
 enum _Mode { reader, sendfile }
-
 struct _Sendfile {
     socket_fd: bun.FD = bun.invalid_fd,
     remain: u64 = 0,
     offset: u64 = 0,
     has_set_on_writable: bool = false,
 }
-
+pub struct StreamFd {
+    fd: bun.FD,
+    owned: bool,
+    static fn borrowed(fd: bun.FD): StreamFd { return StreamFd{ fd: fd, owned: false }; }
+    static fn fromOwned(fd: bun.FD): StreamFd { return StreamFd{ fd: fd, owned: true }; }
+    fn get(): bun.FD { return _.fd; }
+    ~init() {
+        if (_.owned && _.fd != bun.invalid_fd) {
+            _.owned = false;
+            const empty_loop: void = undefined;
+            if (comptime bun.Environment.isWindows) bun.Async.Closer.close(_.fd, bun.windows.libuv.Loop.get()) else bun.Async.Closer.close(_.fd, empty_loop);
+        }
+    }
+}
 pub struct _StartOptions {
     fd: bun.FD,
     auto_close: bool = true,
@@ -45,16 +45,11 @@ pub struct _StartOptions {
     vm: *jsc.VirtualMachine,
     file_type: bun.io.FileType,
     pollable: bool,
-    /// Byte offset into the file to begin reading from.
     offset: u64 = 0,
-    /// Maximum bytes to send; `null` reads to EOF. For regular files this
-    /// should be `stat.size - offset` (after Range/slice clamping).
     length: u64? = null,
     idle_timeout: u8,
     ctx: *!,
     on_complete: *const fn (*!, AnyResponse) void,
-    /// Fires instead of `on_complete` when the client disconnects mid-stream.
-    /// If null, abort is reported via `on_complete`.
     on_abort: AbortFn? = null,
     on_error: *const fn (*!, AnyResponse, bun.sys.Error) void,
     slot: (*((*FileResponseStream)?))? = null,

@@ -3550,3 +3550,6 @@
 ## [2026-12-26] Phase 2 Batch 135（`socket` 12/12 闭合 + `server` 3 项，0.782x，`--strict-raii` 全绿，累计 **1,352 文件**！）
 - 增量同步 `src/runtime/{socket/{UpgradedDuplex,WindowsNamedPipe,tls_socket_functions,udp_socket,uws_dispatch,uws_handlers,uws_jsc},server/{AnyRequestContext,DevErrorPage,DirectoryRoute}}.{cp,zig}`（`bun-only` ×10），RS 6,281 → CP 4,911。
 - 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，累计 **1,352/1,352**（Phase 2 **591/683 = 86.5%**）！
+## [2026-12-26] Phase 2 Batch 136（10 个 `src/runtime/server/` 修改文件 `M` 13/13 闭合，0.765x，`--strict-raii` 全绿，累计 **1,362 文件**！）
+- 增量同步 `src/runtime/server/{FileResponseStream,FileRoute,RangeRequest,HTMLBundle,NodeHTTPResponse,RequestContext,ServerConfig,ServerWebSocket,StaticRoute,WebSocketServerContext}.{cp,zig}`（`decouple` ×1 + `bun-only` ×9，**`src/runtime/server/` 13/13 100% 闭合！**），RS 12,720 → CP 9,725。
+- 10/10 通过 `--strict-raii`（0 静态违例）与 `zig ast-check`，Phase 2 正式突破 **601/683 (88.0%)**！

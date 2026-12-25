@@ -2670,3 +2670,13 @@
 | `src/runtime/server/AnyRequestContext.cp` | `src/runtime/server/AnyRequestContext.rs` | 1.5.0-B135 | 修改 | 0.379x | bun-only (HTTP 请求上下文抽象) |
 | `src/runtime/server/DevErrorPage.cp` | `src/runtime/server/DevErrorPage.rs` | 1.5.0-B135 | 修改 | 0.950x | bun-only (开发错误页渲染) |
 | `src/runtime/server/DirectoryRoute.cp` | `src/runtime/server/DirectoryRoute.rs` | 1.5.0-B135 | 修改 | 1.167x | bun-only (目录路由服务) |
+| `src/runtime/server/FileResponseStream.cp` | `src/runtime/server/FileResponseStream.rs` | 1.5.0-B136 | 修改 | 0.824x | bun-only (文件响应流) |
+| `src/runtime/server/FileRoute.cp` | `src/runtime/server/FileRoute.rs` | 1.5.0-B136 | 修改 | 0.842x | bun-only (静态文件路由) |
+| `src/runtime/server/RangeRequest.cp` | `src/runtime/server/RangeRequest.rs` | 1.5.0-B136 | 修改 | 0.386x | decouple (HTTP Range 解析) |
+| `src/runtime/server/HTMLBundle.cp` | `src/runtime/server/HTMLBundle.rs` | 1.5.0-B136 | 修改 | 0.879x | bun-only (HTMLBundle 路由) |
+| `src/runtime/server/NodeHTTPResponse.cp` | `src/runtime/server/NodeHTTPResponse.rs` | 1.5.0-B136 | 修改 | 0.494x | bun-only (node:http 响应桥接) |
+| `src/runtime/server/RequestContext.cp` | `src/runtime/server/RequestContext.rs` | 1.5.0-B136 | 修改 | 0.764x | bun-only (Bun.serve 请求上下文) |
+| `src/runtime/server/ServerConfig.cp` | `src/runtime/server/ServerConfig.rs` | 1.5.0-B136 | 修改 | 0.900x | bun-only (Bun.serve 配置解析) |
+| `src/runtime/server/ServerWebSocket.cp` | `src/runtime/server/ServerWebSocket.rs` | 1.5.0-B136 | 修改 | 1.040x | bun-only (服务端 WebSocket) |
+| `src/runtime/server/StaticRoute.cp` | `src/runtime/server/StaticRoute.rs` | 1.5.0-B136 | 修改 | 1.077x | bun-only (静态内存路由) |
+| `src/runtime/server/WebSocketServerContext.cp` | `src/runtime/server/WebSocketServerContext.rs` | 1.5.0-B136 | 修改 | 0.850x | bun-only (WebSocket 服务端上下文) |

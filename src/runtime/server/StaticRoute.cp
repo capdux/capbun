@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/server/StaticRoute.rs | Eco: bun-only
+
 import bun from "bun";
 import HTTPStatusText from "./HTTPStatusText.cp";
 const jsc = bun.jsc;
@@ -78,7 +80,6 @@ pub struct InitFromBytesOptions {
     fn deinit(*_) {
         _.blob.detach();
         _.headers.deinit();
-
         bun.destroy(_);
     }
 
@@ -117,18 +118,8 @@ pub struct InitFromBytesOptions {
 
             const blob: AnyBlob = brk: {
                 switch (bodyValue.*) {
-                    .Used => {
-                        return globalThis.throwInvalidArguments("Response body has already been used", .{});
-                    },
-
-                    .Null, .Empty => {
-                        break :brk .{
-                            .InternalBlob = .{
-                                .bytes = std.array_list.Managed(u8).init(bun.default_allocator),
-                            },
-                        };
-                    },
-
+                    .Used => return globalThis.throwInvalidArguments("Response body has already been used", .{}),
+                    .Null, .Empty => break :brk .{ .InternalBlob = .{ .bytes = std.array_list.Managed(u8).init(bun.default_allocator) } },
                     .Blob, .InternalBlob, .WTFStringImpl => {
                         if (bodyValue.* == .Blob && bodyValue.Blob.needsToReadFile()) {
                             return globalThis.throwTODO("TODO: support Bun.file(path) in static routes");
@@ -138,19 +129,11 @@ pub struct InitFromBytesOptions {
                         if (was_string && blob.content_type.len == 0) {
                             blob.content_type = bun.http.MimeType.text.value;
                         }
-                        bun.assertf(
-                            !blob.isHeapAllocated(),
-                            "expected blob not to be heap-allocated",
-                            .{},
-                        );
+                        bun.assertf(!blob.isHeapAllocated(), "expected blob not to be heap-allocated", .{});
                         bodyValue.* = .{ .Blob = blob.dupe() };
-
                         break :brk .{ .Blob = blob };
                     },
-
-                    else => {
-                        return globalThis.throwInvalidArguments("Body must be fully buffered before it can be used in a static route. Consider calling new Response(await response.blob()) to buffer the body.", .{});
-                    },
+                    else => return globalThis.throwInvalidArguments("Body must be fully buffered before it can be used in a static route. Consider calling new Response(await response.blob()) to buffer the body.", .{}),
                 }
             };
 
@@ -199,6 +182,14 @@ pub struct InitFromBytesOptions {
                 .server = null,
                 .status_code = response.statusCode(),
             });
+        }
+
+        // `Bun.file()` of a file embedded in a compiled executable is an in-memory Blob. Serve it like `new Response(blob)`.
+        if (blob := argument.as(jsc.WebCore.Blob)) {
+            if (!blob.needsToReadFile() && !blob.isS3()) {
+                const any_blob = AnyBlob{ .Blob = blob.dupe() };
+                return StaticRoute.initFromAnyBlob(&any_blob, .{ .server = null, .status_code = 200 });
+            }
         }
 
         return null;

@@ -167,7 +167,8 @@ pub fn DestroyGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.alloc.destroy(self.ptr);
+                _ = self.alloc;
+                _ = bun.destroy(self.ptr);
         }
     };
 }
@@ -422,6 +423,25 @@ const FetchHeaders = jsc.WebCore.FetchHeaders;
 const Request = jsc.WebCore.Request;
 const Response = jsc.WebCore.Response;
 
+pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void {
+        if ((s.len == 0)) {
+            return;
+        }
+        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_0: {
+        break :blk_u_0 @constCast(s);
+
+}));
+        _ = &list;
+        _ = list.deinit();
+}
+
+pub fn dupeBytesWith(alloc: std.mem.Allocator, s: []const u8) std.mem.Allocator.Error![]u8 {
+        var list = std.array_list.Managed(u8).init(alloc);
+        _ = &list;
+        _ = try list.appendSlice(s);
+        return list.toOwnedSlice();
+}
+
 pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, comptime ThisServer: type, comptime http3: bool) type {
         return struct {
     server: ?*ThisServer,
@@ -443,7 +463,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
     if_range: ?[]const u8 = null,
     request_body_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
     request_body: ?*WebCore.Body.Value.HiveRef = null,
-    request_body_buf: std.ArrayListUnmanaged(u8) = .{},
+    request_body_buf: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     request_body_content_len: usize = 0,
     request_body_received_len: usize = 0,
     sink: ?*ResponseStream.JSSink = null,
@@ -451,7 +471,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
     file_stream: ?*FileResponseStream = null,
     response_body_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
     pathname: bun.String = bun.String.empty,
-    response_buf_owned: std.ArrayListUnmanaged(u8) = .{},
+    response_buf_owned: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     defer_deinit_until_callback_completes: ?*bool = null,
     additional_on_abort: ?AdditionalOnAbortCallback = null,
     promise_cell: jsc.JSValue = jsc.JSValue.zero,
@@ -715,11 +735,11 @@ pub fn deinit(self: *@This()) void {
             if (comptime Environment.isDebug) {
                 _ = assert(self.flags.has_finalized);
             }
-            _ = self.request_body_buf.clearAndFree(self.allocator);
-            _ = self.response_buf_owned.clearAndFree(self.allocator);
+            _ = self.request_body_buf.clearAndFree();
+            _ = self.response_buf_owned.clearAndFree();
             if (self.if_range) |ir| {
                 _ = &ir;
-                _ = self.allocator.free(ir);
+                _ = freeSlice(u8, self.allocator, ir);
                 self.if_range = null;
             }
             _ = self.response_weakref.deref();
@@ -891,7 +911,7 @@ pub fn renderDefaultError(self: *@This(), arena_allocator: std.mem.Allocator, lo
             const msg = ((std.fmt.allocPrint(arena_allocator, (comptime Output.prettyFmt(fmt, false)), args)) catch unreachable);
             const bb = bun.handleOom((DevErrorPage{ .message = msg, .cwd = VirtualMachine.get().transpiler.fs.top_level_dir, .exceptions = exceptions, .log = log }).render(self.allocator));
             if (((self.resp == null) or self.resp.?.tryEnd(bb, bb.len, self.shouldCloseConnection()))) {
-                _ = self.allocator.free(bb);
+                _ = freeSlice(u8, self.allocator, bb);
                 _ = self.detachResponse();
                 _ = self.endRequestStreamingAndDrain();
                 _ = self.finalizeWithoutDeinit();
@@ -899,7 +919,7 @@ pub fn renderDefaultError(self: *@This(), arena_allocator: std.mem.Allocator, lo
                 return;
             }
             self.flags.has_marked_pending = true;
-            self.response_buf_owned = std.ArrayListUnmanaged(u8){ .items = bb, .capacity = bb.len };
+            self.response_buf_owned = std.array_list.Managed(u8).fromOwnedSlice(self.allocator, bb);
             if (self.resp) |resp| {
                 _ = &resp;
                 _ = resp.onWritable(self, onWritableCompleteResponseBuffer);
@@ -1123,11 +1143,11 @@ pub fn create(self: *@This(), server: *ThisServer, req: *Req, resp: *App.Respons
                     if ((ir.len == 0)) {
                         final_range = .none;
                     } else {
-                        if_range = bun.handleOom(server.allocator.dupe(u8, ir));
+                        if_range = bun.handleOom(dupeBytesWith(server.allocator, ir));
                     }
                 }
             }
-            self.* = .{ .allocator = server.allocator, .resp = resp, .req = req, .method = ((method) orelse (((HTTP.Method.which(req.method())) orelse (.GET)))), .server = server, .defer_deinit_until_callback_completes = should_deinit_context, .range = final_range, .if_range = if_range };
+            self.* = .{ .allocator = server.allocator, .request_body_buf = std.array_list.Managed(u8).init(server.allocator), .response_buf_owned = std.array_list.Managed(u8).init(server.allocator), .resp = resp, .req = req, .method = ((method) orelse (((HTTP.Method.which(req.method())) orelse (.GET)))), .server = server, .defer_deinit_until_callback_completes = should_deinit_context, .range = final_range, .if_range = if_range };
             _ = ctxLog("create<d> ({*})<r>", .{ self });
     }
 
@@ -1753,12 +1773,11 @@ pub fn doRenderStream(pair: *StreamPair) void {
             }
             const resp = req_ctx.resp.?;
             _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
-            var response_stream = ((req_ctx.allocator.create(ResponseStream.JSSink)) catch unreachable);
-            _ = &response_stream;
-            response_stream.* = ResponseStream.JSSink{ .sink = .{ .res = resp, .allocator = req_ctx.allocator, .buffer = bun.ByteList{  }, .onFirstWrite = (blk_u_4: {
+            var response_stream = bun.new(ResponseStream.JSSink, ResponseStream.JSSink{ .sink = .{ .res = resp, .allocator = req_ctx.allocator, .buffer = bun.ByteList{  }, .onFirstWrite = (blk_u_4: {
             break :blk_u_4 @ptrCast((&handleFirstStreamWrite));
 
-}), .ctx = req_ctx, .globalThis = globalThis } };
+}), .ctx = req_ctx, .globalThis = globalThis } });
+            _ = &response_stream;
             var sink_signal = (&response_stream.sink.signal);
             _ = &sink_signal;
             req_ctx.sink = response_stream;
@@ -1849,7 +1868,7 @@ _ = streamLog("promise still Pending", .{});
                         bodyValue.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis } };
                     }
                     const cell = req_ctx.createPromiseCell(globalThis);
-                    if (effective_result.thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                    if (effective_result.thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_9| { _ = &__ce_9;  }
 },
 .fulfilled => {
 _ = streamLog("promise Fulfilled", .{});
@@ -1868,7 +1887,7 @@ _ = streamLog("promise Fulfilled", .{});
                                 bodyValue.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis } };
                             }
                             const cell = req_ctx.createPromiseCell(globalThis);
-                            if (flush.toJS().thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                            if (flush.toJS().thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_10| { _ = &__ce_10;  }
                             return;
                         }
                         wrapper.sink.onEnd = null;
@@ -1989,7 +2008,7 @@ pub fn toAsyncWithoutAbortHandler(ctx: *RequestContext, req: *Req, request_objec
             if (comptime (!http3)) {
                 _ = request_object.request_context.setRequest(req);
             }
-            if (request_object.ensureURL()) |_| {} else |__ce_13| { _ = &__ce_13; request_object.url = bun.String.empty; }
+            if (request_object.ensureURL()) |_| {} else |__ce_12| { _ = &__ce_12; request_object.url = bun.String.empty; }
             if ((!request_object.hasFetchHeaders())) {
                 if (comptime (!http3)) {
                     _ = request_object.setFetchHeaders(.createFromUWS(req));
@@ -2009,14 +2028,14 @@ pub fn toAsync(ctx: *RequestContext, req: *Req, request_object: *Request) void {
 
 pub fn endRequestStreamingAndDrain(self: *@This()) void {
             _ = assert((self.server != null));
-            if ((blk_catch_14: { break :blk_catch_14 ((self.endRequestStreaming()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 true; }); })) {
+            if ((blk_catch_13: { break :blk_catch_13 ((self.endRequestStreaming()) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 true; }); })) {
                 _ = self.server.?.vm.drainMicrotasks();
             }
     }
 
 pub fn endRequestStreaming(self: *@This()) bun.JSTerminated!bool {
             _ = assert((self.server != null));
-            _ = self.request_body_buf.clearAndFree(bun.default_allocator);
+            _ = self.request_body_buf.clearAndFree();
             var any_js_calls = false;
             _ = &any_js_calls;
             const globalThis = self.server.?.globalThis;
@@ -2055,7 +2074,7 @@ pub fn endRequestStreaming(self: *@This()) bun.JSTerminated!bool {
     }
 
 pub fn detachResponse(self: *@This()) void {
-            _ = self.request_body_buf.clearAndFree(bun.default_allocator);
+            _ = self.request_body_buf.clearAndFree();
             if (self.resp) |resp| {
                 _ = &resp;
                 self.resp = null;
@@ -2148,7 +2167,7 @@ else => true,
                     if (headers.fastGet(.ContentLength)) |content_length| {
                         _ = &content_length;
                         const content_length_str = content_length.toSlice(req_ctx.server.?.allocator);
-                        const len = (blk_catch_15: { break :blk_catch_15 ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 0; }); });
+                        const len = (blk_catch_14: { break :blk_catch_14 ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 0; }); });
                         _ = content_length_str.deinit();
                         _ = req_ctx.renderMetadata();
                         _ = App.Response.writeHeaderInt(resp, "content-length", len);
@@ -2295,7 +2314,7 @@ else => {
                 switch (p.unwrap(vm.global.vm(), .mark_handled)) {
 .pending => {
 const cell = ctx.createPromiseCell(req_ctx.globalThis);
-                if (response_value.thenWithValue(req_ctx.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                if (response_value.thenWithValue(req_ctx.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_15| { _ = &__ce_15;  }
                 return;
 },
 .fulfilled => |fulfilled_value| {
@@ -2424,7 +2443,7 @@ pub fn onResolveStream(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                     if (wrapper.sink.pending_flush) |flush| {
                         _ = &flush;
                         const cell = req.createPromiseCell(globalThis);
-                        if (flush.toJS().thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                        if (flush.toJS().thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_16| { _ = &__ce_16;  }
                         return JSValue.js_undefined;
                     }
                 }
@@ -2516,7 +2535,7 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
                             const allocator = req.allocator;
                             const bb = bun.handleOom((DevErrorPage{ .message = "Stream error during server-side rendering", .cwd = server.vm.transpiler.fs.top_level_dir, .exceptions = exception_list.items, .log = null }).render(allocator));
                             defer {
-                            _ = allocator.free(bb);
+                            _ = freeSlice(u8, allocator, bb);
                             }
                             if (req.resp) |resp| {
                                 _ = &resp;
@@ -2584,7 +2603,7 @@ if (self.isAbortedOrEnded()) {
                 break :brk stream;
             }
             if ((lock.onStartStreaming != null)) {
-                if (value.toReadableStream(globalThis)) |_| {} else |__ce_18| { _ = &__ce_18; _ = .zero; }
+                if (value.toReadableStream(globalThis)) |_| {} else |__ce_17| { _ = &__ce_17; _ = .zero; }
                 if ((value.* == .Locked)) {
                     if (value.Locked.readable.get(globalThis)) |stream| {
                         _ = &stream;
@@ -2730,7 +2749,8 @@ if ((self.resp == null)) {
                 self.byte_stream = bs;
                 var response_buf = bs.drain();
                 _ = &response_buf;
-                self.response_buf_owned = response_buf.moveToList();
+                const raw_list = response_buf.moveToList();
+                self.response_buf_owned = std.array_list.Managed(u8){ .items = raw_list.items, .capacity = raw_list.capacity, .allocator = self.allocator };
                 _ = self.blob.detach();
                 if ((self.response_buf_owned.items.len > 0)) {
                     _ = resp.runCorkedWithType((&self.*), drainResponseBufferAndMetadata);
@@ -2852,7 +2872,7 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                                     _ = server.vm.runErrorHandler(js_err, (&exception_list));
                                     const bb = bun.handleOom((DevErrorPage{ .message = "Stream error during server-side rendering", .cwd = server.vm.transpiler.fs.top_level_dir, .exceptions = exception_list.items, .log = null }).render(self.allocator));
                                     defer {
-                                    _ = self.allocator.free(bb);
+                                    _ = freeSlice(u8, self.allocator, bb);
                                     }
                                     _ = resp.write(bb);
                                     if ((js_res[1] == .Strong)) {
@@ -3155,7 +3175,7 @@ pub fn runErrorHandlerWithStatusCodeDontCheckResponded(self: *@This(), value: js
                 _ = &server;
                 if (((server.config.onError != .zero) and (!self.flags.has_called_error_handler))) {
                     self.flags.has_called_error_handler = true;
-                    const result = (blk_catch_20: { break :blk_catch_20 ((server.config.onError.call(server.globalThis, ((server.js_value.tryGet()) orelse (.js_undefined)), (&.{ value }))) catch |err| { _ = &err; break :blk_catch_20 server.globalThis.takeException(err); }); });
+                    const result = (blk_catch_19: { break :blk_catch_19 ((server.config.onError.call(server.globalThis, ((server.js_value.tryGet()) orelse (.js_undefined)), (&.{ value }))) catch |err| { _ = &err; break :blk_catch_19 server.globalThis.takeException(err); }); });
                     var _guard_res = EnsureStillAliveGuard(@TypeOf(result)){ .val = result };
                     _ = &_guard_res;
                     var ___guard_res_moved = false; _ = &___guard_res_moved;
@@ -3231,7 +3251,7 @@ pub fn processOnErrorPromise(ctx: *RequestContext, promise_js: jsc.JSValue, prom
 .pending => {
 ctx.flags.is_error_promise_pending = true;
             const cell = ctx.createPromiseCell(ctx.server.?.globalThis);
-            if (promise_js.thenWithValue(ctx.server.?.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+            if (promise_js.thenWithValue(ctx.server.?.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_20| { _ = &__ce_20;  }
 },
 .fulfilled => |fulfilled_value| {
 if (ctx.didUpgradeWebSocket()) {
@@ -3339,7 +3359,7 @@ pub fn renderMetadata(self: *@This()) void {
                 if (cookies.write(self.server.?.globalThis, resp_kind, (blk_u_9: {
                 break :blk_u_9 @ptrCast(self.resp.?);
 
-}))) |_| {} else |__ce_22| { _ = &__ce_22; return; }
+}))) |_| {} else |__ce_21| { _ = &__ce_21; return; }
             }
             if (((needs_content_type and ((!self.blob.isDetached()) or ((if (@typeInfo(@TypeOf(content_type)) == .@"enum") @intFromEnum(content_type) else content_type.value).ptr != (if (@typeInfo(@TypeOf(MimeType.other)) == .@"enum") @intFromEnum(MimeType.other) else MimeType.other.value).ptr))) and (std.mem.indexOfAny(u8, (if (@typeInfo(@TypeOf(content_type)) == .@"enum") @intFromEnum(content_type) else content_type.value), "\r\n\x00") == null))) {
                 _ = resp.writeHeader("content-type", (if (@typeInfo(@TypeOf(content_type)) == .@"enum") @intFromEnum(content_type) else content_type.value));
@@ -3357,7 +3377,7 @@ pub fn renderMetadata(self: *@This()) void {
                     if ((basename.len > 0)) {
                         var filename_buf: [1024]u8 = undefined;
                         _ = &filename_buf;
-                        _ = resp.writeHeader("content-disposition", (blk_catch_23: { break :blk_catch_23 ((std.fmt.bufPrint((&filename_buf), "filename=\"{s}\"", .{ basename[0..@min(basename.len, (1024 - 32))] })) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 ""; }); }));
+                        _ = resp.writeHeader("content-disposition", (blk_catch_22: { break :blk_catch_22 ((std.fmt.bufPrint((&filename_buf), "filename=\"{s}\"", .{ basename[0..@min(basename.len, (1024 - 32))] })) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 ""; }); }));
                     }
                 }
             }
@@ -3369,7 +3389,7 @@ pub fn renderMetadata(self: *@This()) void {
             if ((needs_content_range and (!has_content_range))) {
                 var content_range_buf: [1024]u8 = undefined;
                 _ = &content_range_buf;
-                _ = resp.writeHeader("content-range", (if ((self.sendfile.total > 0)) (blk_catch_24: { break :blk_catch_24 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/{d}", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)), self.sendfile.total })) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 "bytes */*"; }); }) else (blk_catch_25: { break :blk_catch_25 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/*", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)) })) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 "bytes */*"; }); })));
+                _ = resp.writeHeader("content-range", (if ((self.sendfile.total > 0)) (blk_catch_23: { break :blk_catch_23 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/{d}", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)), self.sendfile.total })) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 "bytes */*"; }); }) else (blk_catch_24: { break :blk_catch_24 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/*", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)) })) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 "bytes */*"; }); })));
                 if ((self.sendfile.total > 0)) {
                     _ = resp.writeHeader("accept-ranges", "bytes");
                 }
@@ -3528,7 +3548,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                         var js_err = err_msg.toErrorInstance(globalThis);
                         _ = &js_err;
                         _ = js_err.protect();
-                        if (bytes.onData(.{ .err = .{ .JSValue = js_err } }, bun.default_allocator)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                        if (bytes.onData(.{ .err = .{ .JSValue = js_err } }, bun.default_allocator)) |_| {} else |__ce_26| { _ = &__ce_26;  }
                     } else {
                         _ = readable.@"error"(globalThis, err_msg.toErrorInstance(globalThis));
                     }
@@ -3547,7 +3567,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                 defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
                 if ((!last)) {
                     const bytes = readable.ptr.Bytes;
-                    if (bytes.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_28| { _ = &__ce_28;  }
+                    if (bytes.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_27| { _ = &__ce_27;  }
                     if ((bytes.buffer_action != null)) {
                         _ = self.resumeRequestBodySocket();
                     } else {
@@ -3573,7 +3593,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     const bytes = readable.ptr.Bytes;
                     bytes.on_drained = null;
                     bytes.on_drained_ctx = null;
-                    if (bytes.onData(.{ .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                    if (bytes.onData(.{ .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_28| { _ = &__ce_28;  }
                 }
                 return;
             }
@@ -3581,7 +3601,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                 var body = self.request_body.?;
                 _ = &body;
                 if ((new_received_len > self.server.?.config.max_request_body_size)) {
-                    _ = self.request_body_buf.clearAndFree(self.allocator);
+                    _ = self.request_body_buf.clearAndFree();
                     _ = resp.clearOnData();
                     self.flags.is_waiting_for_request_body = false;
                     var loop = vm.eventLoop();
@@ -3591,7 +3611,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     _ = &_guard_el;
                     var ___guard_el_moved = false; _ = &___guard_el_moved;
                     defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
-                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .Message = bun.String.static("Request body exceeded maxRequestBodySize") }, globalThis)) |_| {} else |__ce_30| { _ = &__ce_30;  }
+                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .Message = bun.String.static("Request body exceeded maxRequestBodySize") }, globalThis)) |_| {} else |__ce_29| { _ = &__ce_29;  }
                     if (((self.resp != null) and (!resp.hasResponded()))) {
                         self.flags.has_written_status = true;
                         _ = resp.writeStatus("413 Payload Too Large");
@@ -3607,17 +3627,17 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     _ = &old;
                     const total = (bytes.items.len + chunk.len);
                     _ = getter: {
-                    if (bytes.ensureTotalCapacityPrecise(self.allocator, total)) |_| {} else |err| { _ = &err; _ = self.request_body_buf.clearAndFree(self.allocator);
-                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toError(err, globalThis)) |_| {} else |__ce_32| { _ = &__ce_32;  }
+                    if (bytes.ensureTotalCapacityPrecise(total)) |_| {} else |err| { _ = &err; _ = self.request_body_buf.clearAndFree();
+                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toError(err, globalThis)) |_| {} else |__ce_31| { _ = &__ce_31;  }
                     break :getter; }
                     const prev_len = bytes.items.len;
                     bytes.items.len = total;
                     var slice = bytes.items[prev_len..];
                     _ = &slice;
                     _ = @memcpy(slice[0..chunk.len], chunk);
-                    (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) = .{ .InternalBlob = .{ .bytes = bytes.toManaged(self.allocator) } };
+                    (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) = .{ .InternalBlob = .{ .bytes = bytes.* } };
 };
-                    self.request_body_buf = .{};
+                    self.request_body_buf = std.array_list.Managed(u8).init(self.allocator);
                     if ((old == .Locked)) {
                         var loop = vm.eventLoop();
                         _ = &loop;
@@ -3626,15 +3646,15 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                         _ = &_guard_el;
                         var ___guard_el_moved = false; _ = &___guard_el_moved;
                         defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
-                        if (old.resolve((&(if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value)), globalThis, null)) |_| {} else |__ce_33| { _ = &__ce_33;  }
+                        if (old.resolve((&(if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value)), globalThis, null)) |_| {} else |__ce_32| { _ = &__ce_32;  }
                     }
                     return;
                 }
                 if ((self.request_body_buf.capacity == 0)) {
-                    if (self.request_body_buf.ensureTotalCapacityPrecise(self.allocator, @min(self.request_body_content_len, max_request_body_preallocate_length))) |_| {} else |__ce_34| { _ = &__ce_34; @panic("Out of memory while allocating request body buffer"); }
+                    if (self.request_body_buf.ensureTotalCapacityPrecise(@min(self.request_body_content_len, max_request_body_preallocate_length))) |_| {} else |__ce_33| { _ = &__ce_33; @panic("Out of memory while allocating request body buffer"); }
                 }
                 self.request_body_received_len = new_received_len;
-                if (self.request_body_buf.appendSlice(self.allocator, chunk)) |_| {} else |__ce_35| { _ = &__ce_35; @panic("Out of memory while allocating request body"); }
+                if (self.request_body_buf.appendSlice(chunk)) |_| {} else |__ce_34| { _ = &__ce_34; @panic("Out of memory while allocating request body"); }
                 if (((!self.flags.request_body_buffer_all) and (self.request_body_buf.items.len >= request_body_high_water_mark))) {
                     _ = self.pauseRequestBodySocket();
                 }
@@ -3649,8 +3669,8 @@ pub fn onStartStreamingRequestBody(self: *@This()) jsc.WebCore.DrainResult {
             if ((self.request_body_buf.items.len > 0)) {
                 var emptied = self.request_body_buf;
                 _ = &emptied;
-                self.request_body_buf = .{};
-                return .{ .owned = .{ .list = emptied.toManaged(self.allocator), .size_hint = (if ((emptied.capacity < max_request_body_preallocate_length)) emptied.capacity else 0) } };
+                self.request_body_buf = std.array_list.Managed(u8).init(self.allocator);
+                return .{ .owned = .{ .list = emptied, .size_hint = (if ((emptied.capacity < max_request_body_preallocate_length)) emptied.capacity else 0) } };
             }
             return .{ .estimated_size = self.request_body_content_len };
     }
@@ -3736,7 +3756,7 @@ pub fn onStartBuffering(self: *@This()) void {
                         old.Locked.onReceiveValue = null;
                         var new_body: WebCore.Body.Value = .Null;
                         _ = &new_body;
-                        if (old.resolve((&new_body), server.globalThis, null)) |_| {} else |__ce_36| { _ = &__ce_36;  }
+                        if (old.resolve((&new_body), server.globalThis, null)) |_| {} else |__ce_35| { _ = &__ce_35;  }
                         (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) = new_body;
                     }
                 }

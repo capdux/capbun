@@ -1,7 +1,9 @@
+// Source: bun-v1.5.0 src/runtime/server/ServerConfig.rs | Eco: bun-only
+
 import std from "std";
 import bun from "bun";
-import WebSocketServerContext from "./WebSocketServerContext.zig";
-import HTMLBundle from "./HTMLBundle.zig";
+import WebSocketServerContext from "./WebSocketServerContext.cp";
+import HTMLBundle from "./HTMLBundle.cp";
 const _SelfMod = @This();
 const _Ptrs = struct {
     pub const HTMLBundlePtr = *_SelfMod.HTMLBundle;
@@ -34,11 +36,35 @@ pub struct ErrDeinitGuard<T> {
     }
 }
 
+fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) {
+    if (s.len == 0) return;
+    let list = std.array_list.Managed(T).fromOwnedSlice(alloc, unsafe { @constCast(s) });
+    list.deinit();
+}
+
+fn freeSliceZ(alloc: std.mem.Allocator, s: [:0]const u8) {
+    let raw: []u8 = unsafe { @constCast(s.ptr[0 .. s.len + 1]) };
+    let list = std.array_list.Managed(u8).fromOwnedSlice(alloc, raw);
+    list.deinit();
+}
+
+fn dupeBytes(s: []const u8): std.mem.Allocator.Error![]u8 {
+    let list = std.array_list.Managed(u8).init(bun.default_allocator);
+    list.appendSlice(s)?;
+    return list.toOwnedSlice();
+}
+
+fn dupeBytesZ(s: []const u8): std.mem.Allocator.Error![:0]u8 {
+    let list = std.array_list.Managed(u8).init(bun.default_allocator);
+    list.appendSlice(s)?;
+    return list.toOwnedSliceSentinel(0);
+}
+
 pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: []const T,
     ~init() {
-        _.allocator.free(_.slice);
+        freeSlice(T, _.allocator, _.slice);
     }
 }
 
@@ -47,7 +73,7 @@ pub struct ErrFreeGuard<T> {
     slice: []const T,
     armed: bool = true,
     ~init() {
-        if (_.armed) _.allocator.free(_.slice);
+        if (_.armed) freeSlice(T, _.allocator, _.slice);
     }
 }
 
@@ -150,11 +176,11 @@ pub union(enum) Address {
         switch (_.*) {
             .tcp => |tcp| {
                 if (host := tcp.hostname) {
-                    allocator.free(bun.sliceTo(host, 0));
+                    freeSliceZ(allocator, bun.sliceTo(host, 0));
                 }
             },
             .unix => |addr| {
-                allocator.free(addr);
+                freeSliceZ(allocator, addr);
             },
         }
         _.* = .{ .tcp = .{} };
@@ -190,7 +216,7 @@ pub struct _RouteDeclaration {
 
     pub fn release(*_) {
         if (_.path.len > 0) {
-            bun.default_allocator.free(_.path);
+            freeSliceZ(bun.default_allocator, _.path);
         }
     }
 
@@ -212,14 +238,14 @@ pub struct _StaticRouteEntry {
         _.route.ref();
 
         return .{
-            .path = bun.default_allocator.dupe(u8, _.path)?,
+            .path = dupeBytes(_.path)?,
             .route = _.route,
             .method = _.method,
         };
     }
 
     pub fn release(*_) {
-        bun.default_allocator.free(_.path);
+        freeSlice(u8, bun.default_allocator, _.path);
         _.path = "";
         _.route.deref();
         _.* = undefined;
@@ -399,7 +425,7 @@ pub fn cloneForReloadingStaticRoutes(*_): !ServerConfig {
 
 pub fn appendStaticRoute(*_, path: []const u8, route: AnyRoute, method: HTTP.Method.Optional): !void {
     _.static_routes.append(StaticRouteEntry{
-        .path = bun.default_allocator.dupe(u8, path)?,
+        .path = dupeBytes(path)?,
         .route = route,
         .method = method,
     })?;
@@ -451,7 +477,7 @@ pub fn release(*_) {
     _.address.deinit(bun.default_allocator);
 
     for (route of _.negative_routes.items) {
-        bun.default_allocator.free(route);
+        freeSliceZ(bun.default_allocator, route);
     }
     _.negative_routes.clearAndFree();
 
@@ -463,17 +489,17 @@ pub fn release(*_) {
         !(uri_end <= href_start || href_end <= uri_start)
     };
     if (_.base_url.href.len > 0) {
-        bun.default_allocator.free(_.base_url.href);
+        freeSlice(u8, bun.default_allocator, _.base_url.href);
         _.base_url = URL{};
     }
     if (_.base_uri.len > 0) {
         if (!base_uri_overlaps_href) {
-            unsafe { bun.default_allocator.free(@constCast(_.base_uri)); }
+            freeSlice(u8, bun.default_allocator, _.base_uri);
         }
         _.base_uri = "";
     }
     if (_.id.len > 0) {
-        unsafe { bun.default_allocator.free(@constCast(_.id)); }
+        freeSlice(u8, bun.default_allocator, _.id);
         _.id = "";
     }
     if (*ssl_config := _.ssl_config) {
@@ -644,7 +670,7 @@ pub static fn fromJS(
     let port = args.address.tcp.port;
 
     if (origin := arguments.vm.transpiler.options.transform_options.origin) {
-        args.base_uri = bun.default_allocator.dupeZ(u8, origin)?;
+        args.base_uri = dupeBytesZ(origin)?;
     }
 
     const _guard_exc_ssl = ExceptionSslGuard{ global: global, args: args };
@@ -735,7 +761,7 @@ pub static fn fromJS(
                 if (value == .false) {
                     _guard_path.armed = false;
                     const _guard_neg_path = FreeGuard<u8>{ allocator: bun.default_allocator, slice: path };
-                    const duped = bun.handleOom(bun.default_allocator.dupeZ(u8, path));
+                    const duped = bun.handleOom(dupeBytesZ(path));
                     bun.handleOom(args.negative_routes.append(duped));
                     continue;
                 }
@@ -744,13 +770,13 @@ pub static fn fromJS(
                     validateRouteName(global, path)?;
                     args.user_routes_to_build.append(.{
                         .route = .{
-                            .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)),
+                            .path = bun.handleOom(dupeBytesZ(path)),
                             .method = .@"any",
                         },
                         .callback = jsc.Strong.Optional.create(value.withAsyncContextIfNeeded(global), global),
                     }) catch e => bun.handleOom(e);
                     _guard_path.armed = false;
-                    bun.default_allocator.free(path);
+                    freeSlice(u8, bun.default_allocator, path);
                     continue;
                 } else if (value.isObject()) {
                     const methods: [9]HTTP.Method = [
@@ -776,7 +802,7 @@ pub static fn fromJS(
                             if (function.isCallable()) {
                                 args.user_routes_to_build.append(.{
                                     .route = .{
-                                        .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)),
+                                        .path = bun.handleOom(dupeBytesZ(path)),
                                         .method = .{ .specific = method },
                                     },
                                     .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global),
@@ -784,7 +810,7 @@ pub static fn fromJS(
                                 if (method == .GET && !has_explicit_head) {
                                     args.user_routes_to_build.append(.{
                                         .route = .{
-                                            .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)),
+                                            .path = bun.handleOom(dupeBytesZ(path)),
                                             .method = .{ .specific = .HEAD },
                                         },
                                         .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global),
@@ -798,7 +824,7 @@ pub static fn fromJS(
                                 }
 
                                 args.static_routes.append(.{
-                                    .path = bun.handleOom(bun.default_allocator.dupe(u8, path)),
+                                    .path = bun.handleOom(dupeBytes(path)),
                                     .route = html_route,
                                     .method = .{ .method = method_set },
                                 }) catch e => bun.handleOom(e);
@@ -808,7 +834,7 @@ pub static fn fromJS(
 
                     if (found) {
                         _guard_path.armed = false;
-                        bun.default_allocator.free(path);
+                        freeSlice(u8, bun.default_allocator, path);
                         continue;
                     }
                 }
@@ -939,9 +965,9 @@ pub static fn fromJS(
             if (sliced.len > 0) {
                 const _guard_sliced = DeinitGuard<@TypeOf(sliced)>{ ptr: unsafe { &sliced } };
                 if (args.base_uri.len > 0) {
-                    unsafe { bun.default_allocator.free(@constCast(args.base_uri)); }
+                    freeSlice(u8, bun.default_allocator, args.base_uri);
                 }
-                args.base_uri = bun.default_allocator.dupe(u8, sliced.slice()) catch unreachable;
+                args.base_uri = dupeBytes(sliced.slice()) catch unreachable;
             }
         }
         if (global.hasException()) return error.JSError;
@@ -955,7 +981,8 @@ pub static fn fromJS(
             const _guard_host_str = DeinitGuard<@TypeOf(host_str)>{ ptr: unsafe { &host_str } };
 
             if (host_str.len > 0) {
-                args.address.tcp.hostname = bun.default_allocator.dupeZ(u8, host_str.slice()) catch unreachable;
+                const duped_host = dupeBytesZ(host_str.slice()) catch unreachable;
+                args.address.tcp.hostname = duped_host.ptr;
                 has_hostname = true;
             }
         }
@@ -972,7 +999,7 @@ pub static fn fromJS(
                     return global.throwInvalidArguments("Cannot specify both hostname and unix", .{});
                 }
 
-                args.address = .{ .unix = bun.default_allocator.dupeZ(u8, unix_str.slice()) catch unreachable };
+                args.address = .{ .unix = dupeBytesZ(unix_str.slice()) catch unreachable };
             }
         }
         if (global.hasException()) return error.JSError;
@@ -1140,13 +1167,13 @@ pub static fn fromJS(
     if (args.base_uri.len > 0) {
         args.base_url = URL.parse(args.base_uri);
         if (args.base_url.hostname.len == 0) {
-            unsafe { bun.default_allocator.free(@constCast(args.base_uri)); }
+            freeSlice(u8, bun.default_allocator, args.base_uri);
             args.base_uri = "";
             return global.throwInvalidArguments("baseURI must have a hostname", .{});
         }
 
         if (!strings.isAllASCII(args.base_uri)) {
-            unsafe { bun.default_allocator.free(@constCast(args.base_uri)); }
+            freeSlice(u8, bun.default_allocator, args.base_uri);
             args.base_uri = "";
             return global.throwInvalidArguments("Unicode baseURI must already be encoded for now.\nnew URL(baseuRI).toString() should do the trick.", .{});
         }
@@ -1215,7 +1242,7 @@ pub static fn fromJS(
         }
 
         if (!strings.isAllASCII(hostname)) {
-            unsafe { bun.default_allocator.free(@constCast(args.base_uri)); }
+            freeSlice(u8, bun.default_allocator, args.base_uri);
             args.base_uri = "";
             return global.throwInvalidArguments("Unicode hostnames must already be encoded for now.\nnew URL(input).hostname should do the trick.", .{});
         }
@@ -1224,13 +1251,13 @@ pub static fn fromJS(
     }
 
     if (args.base_url.hostname.len == 0) {
-        unsafe { bun.default_allocator.free(@constCast(args.base_uri)); }
+        freeSlice(u8, bun.default_allocator, args.base_uri);
         args.base_uri = "";
         return global.throwInvalidArguments("baseURI must have a hostname", .{});
     }
 
     if (args.base_url.username.len > 0 || args.base_url.password.len > 0) {
-        unsafe { bun.default_allocator.free(@constCast(args.base_uri)); }
+        freeSlice(u8, bun.default_allocator, args.base_uri);
         args.base_uri = "";
         return global.throwInvalidArguments("baseURI can't have a username or password", .{});
     }

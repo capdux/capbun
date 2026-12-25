@@ -1,25 +1,20 @@
-import std from "std";
+// Source: bun-v1.5.0 src/runtime/server/FileRoute.rs | Eco: bun-only
 import bun from "bun";
 const jsc = bun.jsc;
 const Headers = bun.http.Headers;
 const AnyServer = jsc.API.AnyServer;
 const Blob = jsc.WebCore.Blob;
-
 const FileResponseStream = bun.api.server.FileResponseStream;
 const HTTPStatusText = bun.api.server.HTTPStatusText;
 const RangeRequest = bun.api.server.RangeRequest;
 const ETag = bun.http.ETag;
 const writeStatus = bun.api.server.writeStatus;
-
 const uws = bun.uws;
 const AnyResponse = uws.AnyResponse;
 
 pub struct DerefGuard<T> {
     val: T,
-
-    ~init() {
-        _.val.deref();
-    }
+    ~init() { _.val.deref(); }
 }
 
 pub struct FileRouteOnGuard {
@@ -27,7 +22,6 @@ pub struct FileRouteOnGuard {
     fd: bun.FD,
     resp: AnyResponse,
     armed: bool = true,
-
     ~init() {
         if (_.armed) {
             const empty_loop: void = undefined;
@@ -41,6 +35,30 @@ pub struct FileRouteInitOptions {
     server: AnyServer?,
     status_code: u16 = 200,
     headers: (*jsc.WebCore.FetchHeaders)? = null,
+}
+
+/// Advertises the server's HTTP/3 endpoint on its HTTP/1 and HTTP/2 responses (RFC 7838).
+pub fn writeAltSvc(server: AnyServer?, resp: AnyResponse) {
+    if (resp != .H3) {
+        if (srv := server) {
+            if (alt := srv.h3AltSvc()) resp.writeHeader("alt-svc", alt);
+        }
+    }
+}
+
+/// Writes the headers of a route's Response, plus the server's Alt-Svc header.
+pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyResponse) {
+    const entries = headers.entries.slice();
+    const names = entries.items(.name);
+    const values = entries.items(.value);
+    const buf = headers.buf.items;
+    let idx: usize = 0;
+    for (name of names) {
+        const value = values[idx];
+        resp.writeHeader(name.slice(buf), value.slice(buf));
+        idx += 1;
+    }
+    writeAltSvc(server, resp);
 }
 
 @root struct FileRoute {
@@ -66,11 +84,7 @@ pub struct FileRouteInitOptions {
                 }
             }
         }
-
-        if (_.stat_hash.last_modified_u64 > 0) {
-            return _.stat_hash.last_modified_u64;
-        }
-
+        if (_.stat_hash.last_modified_u64 > 0) return _.stat_hash.last_modified_u64;
         return null;
     }
 
@@ -113,9 +127,7 @@ pub struct FileRouteInitOptions {
                 if (bodyValue.Blob.store.?.data.file.pathlike == .fd) {
                     return globalThis.throwTODO("Support serving files from a file descriptor. Please pass a path instead.");
                 }
-
                 let blob = bodyValue.use();
-
                 blob.globalThis = globalThis;
                 bun.assertf(!blob.isHeapAllocated(), "expected blob not to be heap-allocated", .{});
                 bodyValue.* = .{ .Blob = blob.dupe() };
@@ -123,7 +135,6 @@ pub struct FileRouteInitOptions {
                     blob.deinit();
                     return e;
                 };
-
                 return bun.new(FileRoute, FileRoute{
                     ref_count: .init(),
                     server: null,
@@ -157,57 +168,13 @@ pub struct FileRouteInitOptions {
     }
 
     fn writeHeaders(*_, resp: AnyResponse) {
-        const entries = _.headers.entries.slice();
-        const names = entries.items(.name);
-        const values = entries.items(.value);
-        const buf = _.headers.buf.items;
-
-        switch (resp) {
-            .SSL => |s| {
-                let idx: usize = 0;
-                for (name of names) {
-                    const value = values[idx];
-                    s.writeHeader(name.slice(buf), value.slice(buf));
-                    idx += 1;
-                }
-                if (srv := _.server) {
-                    if (alt := srv.h3AltSvc()) {
-                        s.writeHeader("alt-svc", alt);
-                    }
-                }
-            },
-            .TCP => |s| {
-                let idx: usize = 0;
-                for (name of names) {
-                    const value = values[idx];
-                    s.writeHeader(name.slice(buf), value.slice(buf));
-                    idx += 1;
-                }
-                if (srv := _.server) {
-                    if (alt := srv.h3AltSvc()) {
-                        s.writeHeader("alt-svc", alt);
-                    }
-                }
-            },
-            .H3 => |s| {
-                let idx: usize = 0;
-                for (name of names) {
-                    const value = values[idx];
-                    s.writeHeader(name.slice(buf), value.slice(buf));
-                    idx += 1;
-                }
-            },
-        }
-
+        writeRouteHeaders(&_.headers, _.server, resp);
         if (!_.has_last_modified_header) {
             if (last_modified := _.stat_hash.lastModified()) {
                 resp.writeHeader("last-modified", last_modified);
             }
         }
-
-        if (_.has_content_length_header) {
-            resp.markWroteContentLengthHeader();
-        }
+        if (_.has_content_length_header) resp.markWroteContentLengthHeader();
     }
 
     static fn writeStatusCode(status_code: u16, resp: AnyResponse) {
@@ -223,7 +190,6 @@ pub struct FileRouteInitOptions {
 
     fn onHEADRequest(*_, req: uws.AnyRequest, resp: AnyResponse) {
         bun.debugAssert(_.server != null);
-
         _.on(req, resp, .HEAD);
     }
 
@@ -245,51 +211,25 @@ pub struct FileRouteInitOptions {
             return;
         }
         const path = path_opt.?;
-
         const open_flags = bun.O.RDONLY | bun.O.CLOEXEC | bun.O.NONBLOCK;
-
         const fd_result = brk: {
             if (bun.Environment.isWindows) {
                 let path_buffer: bun.PathBuffer = undefined;
                 @memcpy(path_buffer[0..path.len], path);
                 path_buffer[path.len] = 0;
-                break :brk bun.sys.open(
-                    path_buffer[0..path.len :0],
-                    open_flags,
-                    0,
-                );
+                break :brk bun.sys.open(path_buffer[0..path.len :0], open_flags, 0);
             }
-            break :brk bun.sys.openA(
-                path,
-                open_flags,
-                0,
-            );
+            break :brk bun.sys.openA(path, open_flags, 0);
         };
-
         if (fd_result == .err) {
             req.setYield(true);
             _.onResponseComplete(resp);
             return;
         }
-
         const fd = fd_result.result;
+        let fd_guard = FileRouteOnGuard{ route: _, fd: fd, resp: resp };
 
-        // `fd_guard` tracks whether this function is still responsible for
-        // closing the file descriptor and releasing the route ref. Every
-        // non-streaming return — bodiless status codes (304/204/205/307/308),
-        // HEAD, non-streamable files, and the two JS-exception `catch return`
-        // paths below — triggers `~init()`, so neither the fd nor the route ref
-        // (or the server's pending_requests counter) can leak regardless of
-        // which branch runs. The streaming path disarms `fd_guard` right
-        // before handing ownership to `FileResponseStream`.
-        let fd_guard = FileRouteOnGuard{
-            route: _,
-            fd: fd,
-            resp: resp,
-        };
-
-        const input_if_modified_since_date: u64? = req.dateForHeader("if-modified-since") catch return; // TODO: properly propagate exception upwards
-
+        const input_if_modified_since_date: u64? = req.dateForHeader("if-modified-since") catch return;
         let can_serve_file: bool = false;
         let offset: u64 = 0;
         let size: u64 = 0;
@@ -300,7 +240,6 @@ pub struct FileRouteInitOptions {
                 const stat_size: u64 = @intCast(@max(stat.size, 0));
                 const _offset: u64 = @min(@as(u64, _.blob.offset), stat_size);
                 const _size: u64 = @min(@as(u64, _.blob.size), stat_size - _offset);
-
                 if (!bun.S.ISDIR(@intCast(stat.mode))) {
                     _.stat_hash.hash(stat, path);
                     can_serve_file = true;
@@ -320,17 +259,11 @@ pub struct FileRouteInitOptions {
             },
             .err => {},
         }
-
         if (!can_serve_file) {
             req.setYield(true);
             return;
         }
 
-        // Range applies to the slice the route was configured with, not the
-        // underlying file: a Bun.file(p).slice(a,b) route exposes only [a,b).
-        // RFC 9110 §14.2: Range is only defined for GET (HEAD mirrors GET's
-        // headers). Skip if the route has a non-200 status or the user already
-        // set Content-Range — they're managing partial responses themselves.
         const etag_raw = _.headers.get("etag");
         const etag: string? = if (etag_raw != null && etag_raw.?.len > 0) etag_raw else null;
         const range_lmd: u64? = if (req.header("if-range") != null) (_.lastModifiedDate() catch return) else null;
@@ -340,23 +273,14 @@ pub struct FileRouteInitOptions {
             .none;
 
         const status_code: u16 = brk: {
-            // RFC 9110 §13.2.2: conditional preconditions are evaluated before
-            // Range. If-Match / If-Unmodified-Since yield 412; If-None-Match /
-            // If-Modified-Since (for GET/HEAD) yield 304 even when a Range
-            // header is present (without If-Range).
             if (_.status_code == 200) {
                 if (im := req.header("if-match")) {
-                    if (im.len > 0 && !ETag.ifMatch(etag, im)) {
-                        break :brk 412;
-                    }
+                    if (im.len > 0 && !ETag.ifMatch(etag, im)) break :brk 412;
                 } else if (ius := (req.dateForHeader("if-unmodified-since") catch return)) {
                     if (actual_lmd := (_.lastModifiedDate() catch return)) {
-                        if (@divFloor(actual_lmd, 1000) > @divFloor(ius, 1000)) {
-                            break :brk 412;
-                        }
+                        if (@divFloor(actual_lmd, 1000) > @divFloor(ius, 1000)) break :brk 412;
                     }
                 }
-
                 if (method == .HEAD || method == .GET) {
                     if (inm := req.header("if-none-match")) {
                         if (inm.len > 0) {
@@ -364,34 +288,22 @@ pub struct FileRouteInitOptions {
                             if (matched) break :brk 304;
                         }
                     } else if (requested_if_modified_since := input_if_modified_since_date) {
-                        if (actual_last_modified_at := (_.lastModifiedDate() catch return)) { // TODO: properly propagate exception upwards
-                            // Compare at second precision: the Last-Modified header we
-                            // emit is second-granular (HTTP-date), so a sub-second
-                            // mtime would otherwise never satisfy `<=` against the
-                            // client's echoed value.
-                            if (actual_last_modified_at / 1000 <= requested_if_modified_since / 1000) {
-                                break :brk 304;
-                            }
+                        if (actual_last_modified_at := (_.lastModifiedDate() catch return)) {
+                            if (actual_last_modified_at / 1000 <= requested_if_modified_since / 1000) break :brk 304;
                         }
                     }
                 }
             }
-
             if (range == .unsatisfiable) break :brk 416;
             if (range == .satisfiable) break :brk 206;
-
             break :brk _.status_code;
         };
 
         req.setYield(false);
-
         FileRoute.writeStatusCode(status_code, resp);
         _.writeHeaders(resp);
         resp.writeMark();
 
-        // Bodiless statuses end before the range switch so a 304/412 emits no
-        // Content-Range. FileResponseStream ships via sendfile/write(), so a
-        // null-body status must never start it; 307/308 routes skip it too.
         if (status_code == 412) {
             if (!resp.state().hasWrittenContentLengthHeader()) {
                 resp.writeHeaderInt("content-length", 0);
@@ -405,7 +317,6 @@ pub struct FileRouteInitOptions {
             return;
         }
 
-        // `null` (read to EOF) is only for pipes and sockets; a file's body is its Content-Length.
         let body_offset: u64 = 0;
         let body_len: u64? = null;
         switch (range) {
@@ -440,19 +351,15 @@ pub struct FileRouteInitOptions {
                 resp.markWroteContentLengthHeader();
             }
         }
-
         if (method == .HEAD) {
             resp.endWithoutBody(resp.shouldCloseConnection());
             return;
         }
-
         if (body_len != null && body_len.? == 0) {
             resp.end("", resp.shouldCloseConnection());
             return;
         }
 
-        // Hand ownership of the fd to FileResponseStream; disarm the RAII guard.
-        // The route ref taken at the top of on() is released in onStreamComplete.
         fd_guard.armed = false;
         FileResponseStream.start(.{
             .fd = fd,
@@ -484,9 +391,7 @@ pub struct FileRouteInitOptions {
         resp.clearAborted();
         resp.clearOnWritable();
         resp.clearTimeout();
-        if (server := _.server) {
-            server.onStaticRequestComplete();
-        }
+        if (server := _.server) server.onStaticRequestComplete();
         _.deref();
     }
 

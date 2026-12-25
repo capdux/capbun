@@ -1,5 +1,7 @@
+// Source: bun-v1.5.0 src/runtime/server/HTMLBundle.rs | Eco: bun-only
+
 const debug = bun.Output.scoped(.HTMLBundle, .hidden);
-import StaticRoute from "./StaticRoute.zig";
+import StaticRoute from "./StaticRoute.cp";
 import std from "std";
 import bun from "bun";
 const strings = bun.strings;
@@ -28,9 +30,9 @@ struct ConfigErrGuard {
 }
 
 struct PendingListGuard {
-    list: *std.ArrayListUnmanaged(*RoutePendingResponse)!,
+    list: *std.array_list.Managed(*RoutePendingResponse)!,
     ~init() {
-        _.list.deinit(bun.default_allocator);
+        _.list.deinit();
     }
 }
 
@@ -58,6 +60,7 @@ struct PendingRespGuard {
     ref_count: RefCount,
     global: *JSGlobalObject,
     path: []const u8,
+    path_buf: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 
     pub fn noHtmlPageLog(): bun.logger.Log {
         let log = bun.logger.Log.init(bun.default_allocator);
@@ -73,10 +76,13 @@ struct PendingRespGuard {
 
     /// Initialize an HTMLBundle given a path.
     static fn init(global: *JSGlobalObject, path: []const u8): (*HTMLBundle)! {
+        let buf = std.array_list.Managed(u8).init(bun.default_allocator);
+        buf.appendSlice(path)?;
         return bun.new(HTMLBundle, .{
             .ref_count = .init(),
             .global = global,
-            .path = bun.default_allocator.dupe(u8, path)?,
+            .path = buf.items,
+            .path_buf = buf,
         });
     }
 
@@ -85,7 +91,7 @@ struct PendingRespGuard {
     }
 
     fn deinit(*_) {
-        bun.default_allocator.free(_.path);
+        _.path_buf.deinit();
         bun.destroy(_);
     }
 
@@ -177,7 +183,7 @@ pub struct Route {
     server: AnyServer? = null,
     state: RouteState,
     dev_server_id: bun.bake.DevServer.RouteBundle.Index.Optional = .none,
-    pending_responses: std.ArrayListUnmanaged(*RoutePendingResponse) = .{},
+    pending_responses: std.array_list.Managed(*RoutePendingResponse),
 
     method: RouteMethod = .{ .any = undefined },
 
@@ -192,7 +198,7 @@ pub struct Route {
     static fn init(html_bundle: *HTMLBundle): RefPtr(Route) {
         return RefPtr(Route).new(.{
             .bundle = .initRef(html_bundle),
-            .pending_responses = .{},
+            .pending_responses = std.array_list.Managed(*RoutePendingResponse).init(bun.default_allocator),
             .ref_count = .init(),
             .server = null,
             .state = .pending,
@@ -201,7 +207,7 @@ pub struct Route {
 
     fn deinit(*_) {
         bun.assert(_.pending_responses.items.len == 0);
-        _.pending_responses.deinit(bun.default_allocator);
+        _.pending_responses.deinit();
         _.bundle.deref();
         _.state.deinit();
         bun.destroy(_);
@@ -270,7 +276,7 @@ pub struct Route {
                         .route = _,
                     });
 
-                    bun.handleOom(_.pending_responses.append(bun.default_allocator, pending));
+                    bun.handleOom(_.pending_responses.append(pending));
 
                     _.ref();
                     resp.onAborted(*RoutePendingResponse, RoutePendingResponse.onAborted, pending);
@@ -342,13 +348,15 @@ pub struct Route {
         const _cfg_guard = ConfigErrGuard{ cfg: unsafe { &config } };
         config.entry_points.insert(_.bundle.data.path)?;
         // An import attribute or a bunfig `[loader]` entry may have made this html. `ext` is `""` without one.
-        let ext_slice = bun.handleOom(bun.default_allocator.alloc([]const u8, 1));
-        ext_slice[0] = bun.handleOom(bun.default_allocator.dupe(u8, bun.fs.PathName.init(_.bundle.data.path).ext));
-        let loader_slice = bun.handleOom(bun.default_allocator.alloc(bun.schema.api.Loader, 1));
-        loader_slice[0] = .html;
+        let ext_bytes = std.array_list.Managed(u8).init(bun.default_allocator);
+        bun.handleOom(ext_bytes.appendSlice(bun.fs.PathName.init(_.bundle.data.path).ext));
+        let ext_list = std.array_list.Managed([]const u8).init(bun.default_allocator);
+        bun.handleOom(ext_list.append(bun.handleOom(ext_bytes.toOwnedSlice())));
+        let loader_list = std.array_list.Managed(bun.schema.api.Loader).init(bun.default_allocator);
+        bun.handleOom(loader_list.append(.html));
         config.loaders = .{
-            .extensions = ext_slice,
-            .loaders = loader_slice,
+            .extensions = bun.handleOom(ext_list.toOwnedSlice()),
+            .loaders = bun.handleOom(loader_list.toOwnedSlice()),
         };
         if (public_path := vm.transpiler.options.transform_options.serve_public_path) {
             if (public_path.len > 0) {
@@ -575,7 +583,7 @@ pub struct Route {
     fn resumePendingResponses(*_) {
         let pending = _.pending_responses;
         const _pending_guard = PendingListGuard{ list: unsafe { &pending } };
-        _.pending_responses = .{};
+        _.pending_responses = std.array_list.Managed(*RoutePendingResponse).init(bun.default_allocator);
         for (pending_response of pending.items) {
             const _resp_guard = PendingRespGuard{ resp: pending_response };
 

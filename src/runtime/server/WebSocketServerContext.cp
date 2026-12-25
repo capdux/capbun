@@ -1,3 +1,5 @@
+// Source: bun-v1.5.0 src/runtime/server/WebSocketServerContext.rs | Eco: bun-only
+
 import bun from "bun";
 const jsc = bun.jsc;
 const uws = bun.uws;
@@ -31,6 +33,16 @@ pub @value class Handler {
     active_connections: usize = 0;
 
     flags: HandlerFlags = .{};
+
+    pub fn attach(*_, app: *!, server_ptr: *!) {
+        _.app = app;
+        _.server_ptr = server_ptr;
+    }
+
+    pub fn detach(*_) {
+        _.app = null;
+        _.server_ptr = null;
+    }
 
     pub fn decrementActiveConnections(*_) {
         _.active_connections = _.active_connections -| 1;
