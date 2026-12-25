@@ -2857,3 +2857,13 @@
 | `src/aot/report/build_rows.cp` | `src/aot/report/build_rows.rs` | 1.5.0-B154 | 新增 | 1.203x | decouple (AOT 报告表格行构造) |
 | `src/aot/report/blocks.cp` | `src/aot/report/blocks.rs` | 1.5.0-B154 | 新增 | 1.083x | standalone (AOT 报告文本块排版) |
 | `src/aot/report/mod.cp` | `src/aot/report/mod.rs` | 1.5.0-B154 | 新增 | 0.811x | decouple (AOT 报告主入口) |
+| `src/aot/report/code_forms.cp` | `src/aot/report/code_forms.rs` | 1.5.0-B155 | 新增 | 0.851x | decouple (AOT 报告代码形态) |
+| `src/aot/report/summary.cp` | `src/aot/report/summary.rs` | 1.5.0-B155 | 新增 | 1.116x | decouple (AOT 报告摘要) |
+| `src/aot/report/positions.cp` | `src/aot/report/positions.rs` | 1.5.0-B155 | 新增 | 0.924x | decouple (AOT 报告源码位置) |
+| `src/aot/report/format.cp` | `src/aot/report/format.rs` | 1.5.0-B155 | 新增 | 0.858x | standalone (AOT 报告格式化) |
+| `src/aot/report/obfuscation_map.cp` | `src/aot/report/obfuscation_map.rs` | 1.5.0-B155 | 新增 | 1.011x | decouple (AOT 混淆映射表) |
+| `src/aot/report/allocations.cp` | `src/aot/report/allocations.rs` | 1.5.0-B155 | 新增 | 0.860x | decouple (AOT 分配分析报告) |
+| `src/aot/report/entry.cp` | `src/aot/report/entry.rs` | 1.5.0-B155 | 新增 | 0.925x | decouple (AOT 报告条目) |
+| `src/aot/report/json.cp` | `src/aot/report/json.rs` | 1.5.0-B155 | 新增 | 0.993x | decouple (AOT 报告 JSON 序列化) |
+| `src/aot/report/levels.cp` | `src/aot/report/levels.rs` | 1.5.0-B155 | 新增 | 1.156x | decouple (AOT 报告级别分类) |
+| `src/aot/report/names.cp` | `src/aot/report/names.rs` | 1.5.0-B155 | 新增 | 1.044x | decouple (AOT 报告符号名展示) |

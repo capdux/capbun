@@ -2244,3 +2244,5 @@
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`（含 2,366L `written_members.cp`、1,564L `resolver.cp`、1,519L `find.cp` 等），总行数 `10,367 RS -> 11,960 CP (1.154x)`；累计 **1,529/1,529 文件**全绿（Phase 3: **100/479 = 20.9%**！）。
 - **[2026-12-26] Phase 3 Batch 154（`known_helpers` 9/9 闭合 = **AOT Layer A1 69/69 100% 闭合！** + `report` 首 8 项，整批 1.029x！）**：
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `3,460 RS -> 3,561 CP (1.029x)`；累计 **1,539/1,539 文件**全绿（Phase 3: **110/479 = 23.0%**！）。
+- **[2026-12-26] Phase 3 Batch 155（10 个 `src/aot/report/` 新增模块 `A`，Phase 3 突破 25%！整批 0.971x，10/10 全部落入 ±16%！）**：
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（0 静态违例）及 `ast-check`，总行数 `2,918 RS -> 2,833 CP (0.971x)`；累计 **1,549/1,549 文件**全绿（Phase 3: **120/479 = 25.1%**！）。
