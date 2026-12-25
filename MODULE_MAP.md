@@ -2827,3 +2827,13 @@
 | `src/aot/ir/types.cp` | `src/aot/ir/types.rs` | 1.5.0-B151 | 新增 | 1.198x | standalone (AOT IR 类型系统) |
 | `src/aot/builtins/resolve.cp` | `src/aot/builtins/resolve.rs` | 1.5.0-B151 | 新增 | 1.154x | decouple (AOT 内置解析主控) |
 | `src/aot/builtins/resolve/aliases.cp` | `src/aot/builtins/resolve/aliases.rs` | 1.5.0-B151 | 新增 | 1.194x | decouple (AOT 内置别名解析) |
+| `src/aot/builtins/resolve/evaluated_text.cp` | `src/aot/builtins/resolve/evaluated_text.rs` | 1.5.0-B152 | 新增 | 1.183x | decouple (AOT 常量文本求值) |
+| `src/aot/builtins/resolve/imports.cp` | `src/aot/builtins/resolve/imports.rs` | 1.5.0-B152 | 新增 | 1.138x | decouple (AOT 内置导入解析) |
+| `src/aot/builtins/resolve/mention_use.cp` | `src/aot/builtins/resolve/mention_use.rs` | 1.5.0-B152 | 新增 | 1.113x | decouple (AOT 符号引用解析) |
+| `src/aot/builtins/resolve/module_cache.cp` | `src/aot/builtins/resolve/module_cache.rs` | 1.5.0-B152 | 新增 | 1.068x | decouple (AOT 模块缓存) |
+| `src/aot/builtins/resolve/module_objects.cp` | `src/aot/builtins/resolve/module_objects.rs` | 1.5.0-B152 | 新增 | 1.172x | decouple (AOT 模块对象解析) |
+| `src/aot/builtins/resolve/module_values.cp` | `src/aot/builtins/resolve/module_values.rs` | 1.5.0-B152 | 新增 | 1.136x | decouple (AOT 模块值解析) |
+| `src/aot/builtins/resolve/paths.cp` | `src/aot/builtins/resolve/paths.rs` | 1.5.0-B152 | 新增 | 1.128x | decouple (AOT 路径解析) |
+| `src/aot/builtins/resolve/runtime_dialect.cp` | `src/aot/builtins/resolve/runtime_dialect.rs` | 1.5.0-B152 | 新增 | 1.153x | decouple (AOT 运行时方言) |
+| `src/aot/known_helpers/canonical.cp` | `src/aot/known_helpers/canonical.rs` | 1.5.0-B152 | 新增 | 0.884x | decouple (AOT 已知辅助规范化) |
+| `src/aot/known_helpers/held_early.cp` | `src/aot/known_helpers/held_early.rs` | 1.5.0-B152 | 新增 | 1.202x | decouple (AOT 早期持有检查) |

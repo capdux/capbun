@@ -2719,3 +2719,5 @@
 - 完成 `builtins/{generated,id,intrinsics,lib,mod,names,prototype_operations,table,type_paths,table/by_name}` 10 项全 `standalone` 模块，10/10 全绿，累计 **1,499/1,499**（Phase 3: **70/479 = 14.6%**）！
 ## [2026-12-26] Phase 3 Batch 151（`src/aot/ir/` 30/30 闭合，总累计突破 **1,509 文件**！）纪要
 - 闭合 `src/aot/ir/`（30/30，含 `builder`/`finish`/`ssa`/`types`）与 `builtins/table/`（5/5）并同步 `builtins/resolve` 前 2 项，整批 `1.152x`（10/10 精准落入 ±20%），总累计突破 **1,509/1,509**（Phase 3: **80/479 = 16.7%**）！
+## [2026-12-26] Phase 3 Batch 152（8 个 `builtins/resolve` + 2 个 `known_helpers`，累计 **1,519 文件**！）纪要
+- 完成 `builtins/resolve` 8 项与 `known_helpers/{canonical,held_early}`，整批 `1.090x`，累计 **1,519/1,519**（Phase 3: **90/479 = 18.8%**），第 3 路已切入 Layer A2 `src/aot/report/`！
