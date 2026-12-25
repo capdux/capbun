@@ -3203,6 +3203,9 @@
 - 新增 `src/uws_sys/{hpack,quic/Driver,iocp,SocketOwner}.{cp,zig}`（4 文件，RS 1,221 → CP 1,407, 1.152x，闭合 `src/uws_sys/` 6/6 新增）。
 - 新增 `src/format/{conformance/settled,js/settled/{tree,parser/{tailwind,jsx},emit/{module,expression}}}.{cp,zig}`（6 文件 `standalone`，RS 1,198 → CP 1,385, 1.156x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 23（10 文件，1.061x，`--strict-raii` 全绿，`format/js/settled/emit` 10 模块，累计 230 文件）
+- 新增 `src/format/js/settled/emit/{class,object,types,member_chain,parentheses,comments,statement,binary,mod,jsx}.{cp,zig}`（10 文件 `standalone`，RS 4,081 → CP 4,329, 1.061x）。
+- 10/10 严格落入 `[0.80x, 1.20x]`（`0.887x~1.194x`）并通过 `cpc brief --strict-raii` 与 `zig ast-check`。
 
 
 

@@ -2452,6 +2452,8 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 22（10 文件，`uws_sys` 6/6 新增闭合 + `format/settled` 起步，累计 220 文件）纪要
 - **`src/uws_sys/` 全部 6 新增闭合**：`hpack.cp` 直连 `src/hpack/mod.cp`、`quic/Driver.cp` 以 `OwnedDriver` 托管 `us_quic_driver_free`、`iocp.cp` 16B 对齐 `@c Poll` + AFD 掩码 + 23 个 C ABI、`SocketOwner.cp` 以 `OwnerRefPtr<O>`/`SocketOwnerRef(O, SSL)` 先 `detach()` 再释放引用。
 - **`src/format/js/settled/` 首批 6 模块（`standalone`）**：`tree.cp` 沉淀共享 RAII `OwnedList<T>`/`ByteBuf` 与 135 项 `K`、`Flag`、`Tree`，供 `parser/{tailwind,jsx}`、`emit/{module,expression}` 与后续 `settled` 模块复用。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 2 Batch 23（10 文件，`format/js/settled/emit` 10 个 `standalone` 模块，累计 230 文件）纪要
+- 全部复用 `tree.cp` 的 `OwnedList<T>`/`Tree`/`Node`/`K`/`Flag`，完成 `class`/`object`/`types`/`member_chain`（`ChainMembers` `~init()` + `move` 转移）/`parentheses`/`comments`/`statement`（`Hole` 列表 RAII）/`binary`/`mod`（`shortcut`/`shortcutInGroup`）/`jsx`（POD `JsxTextSpan` 消除借用冲突），10/10 严格落入 `[0.80x, 1.20x]`。
 
 
 

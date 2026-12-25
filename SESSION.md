@@ -1863,6 +1863,9 @@
 - **[2026-12-25 19:20] Bun 1.5.0 自底向上 Layer 2 Batch 22（10 文件，闭合 `src/uws_sys/` 6/6 新增 + 启动 `src/format/js/settled/`，累计 220 文件）里程碑完成与提交**：
   - 三线并行完成 `src/uws_sys/{hpack,quic/Driver,iocp,SocketOwner}.cp`（4 文件）与 `src/format/{conformance/settled,js/settled/{tree,parser/{tailwind,jsx},emit/{module,expression}}}.cp`（6 文件 `standalone`）共 10 个新增文件。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,419 RS -> 2,792 CP (1.154x)`；9/10 严格落入 `[0.80x, 1.20x]`（`1.043x~1.199x`），`emit/module.cp` (`1.415x`) 因含 `ModuleEmitterVTable` 独立接口（已详述）；累计 **220/220 文件**全绿。
+- **[2026-12-25 19:28] Bun 1.5.0 自底向上 Layer 2 Batch 23（10 文件，`src/format/js/settled/emit/` 10 个纯 `standalone` 发射器，累计 230 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/format/js/settled/emit/{class,object,types,member_chain,parentheses,comments,statement,binary,mod,jsx}.cp` 共 10 个 `Eco: standalone` 新增文件。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `4,081 RS -> 4,329 CP (1.061x)`，**10/10 严格落入 `[0.80x, 1.20x]`**（`0.887x~1.194x`）；累计 **230/230 文件**全绿。
 
 
 
