@@ -3637,3 +3637,5 @@
 - **Phase 3 Batch 165** (`src/aot/link/` 24/24 闭环 + `src/aot/modules/` 6 模块，累计 1,649): 新增 `link/united_layouts`, `link/definitions`, `link/merge_types`, `link/module_records`, `modules/written_descriptor`, `modules/unlinked_files`, `modules/interop`, `modules/deferred_exports`, `modules/side_effects`, `modules/commonjs_exports/inline_star` 的 `.cp`/`.zig`（RS 5,929L -> CP 6,619L，1.116x，10/10 0 违例 + `ast-check` PASS）。
 
 - **Phase 3 Batch 166** (`src/aot/modules/` 10 模块，累计 1,659): 新增 `names_of_mocks`, `failures`, `spelled_files`, `unread_exports`, `classes_passed_to_mixins`, `quiet_files`, `names_of_import_calls`, `bindings`, `link_lookups`, `exports/asked` 的 `.cp`/`.zig`（RS 2,777L -> CP 3,122L，1.124x，10/10 0 违例 + `ast-check` PASS）。
+
+- **Phase 3 Batch 167** (`src/aot/modules/` 10 模块，累计 1,669，AOT 过半): 新增 `reexport_paths`, `instances`, `synthetic_exports`, `referents`, `known_members/stored_enums`, `exports/entries`, `commonjs_exports/helper_calls`, `wrapped/browserify`, `exports/commonjs`, `commonjs_exports/facades` 的 `.cp`/`.zig`（RS 5,598L -> CP 6,124L，1.094x，10/10 0 违例 + `ast-check` PASS）。

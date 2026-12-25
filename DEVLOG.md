@@ -2749,3 +2749,5 @@
 - **Phase 3 Batch 165 (`aot/link` 24/24 闭环 + `aot/modules`)**: 完成 `merge_types`/`module_records`/`united_layouts`/`definitions` 收尾，**`src/aot/link/` 24/24 100% 闭合**；同步落盘 `aot/modules` 前 6 个模块（`side_effects.cp` 标注 `standalone`），10/10 严格在 `[0.873x, 1.194x]`。
 
 - **Phase 3 Batch 166 (`src/aot/modules/`)**: 推进模块解析与绑定图 10 个核心子模块（`bindings`/`link_lookups`/`exports/asked`/`names_of_import_calls`/`quiet_files` 等），10/10 严格在 `[1.004x, 1.195x]`，Phase 3 AOT 达到 **48.0%**（230/479）。
+
+- **Phase 3 Batch 167 (`src/aot/modules/`)**: 完成 `reexport_paths`/`instances`/`synthetic_exports`/`referents`/`exports/*`/`commonjs_exports/*`/`wrapped/browserify` 等 10 个模块 1:1 迁移，10/10 严格在 `[0.852x, 1.194x]`；**Phase 3 AOT 达到 240 / 479（50.1%）正式过半**。

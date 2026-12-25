@@ -3001,3 +3001,17 @@
 | `src/aot/modules/bindings.cp` | `src/aot/modules/bindings.rs` | 新增 | `decouple` | 323 | 363 | 1.124x |
 | `src/aot/modules/link_lookups.cp` | `src/aot/modules/link_lookups.rs` | 新增 | `decouple` | 328 | 392 | 1.195x |
 | `src/aot/modules/exports/asked.cp` | `src/aot/modules/exports/asked.rs` | 新增 | `decouple` | 354 | 393 | 1.110x |
+
+### Phase 3 · Batch 167（`src/aot/modules/` 10 个核心模块，累计 1,669 / 1,669，**AOT 突破半程 240 / 479 = 50.1%**）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/modules/reexport_paths.cp` | `src/aot/modules/reexport_paths.rs` | 新增 | `decouple` | 400 | 475 | 1.188x |
+| `src/aot/modules/instances.cp` | `src/aot/modules/instances.rs` | 新增 | `decouple` | 425 | 506 | 1.191x |
+| `src/aot/modules/synthetic_exports.cp` | `src/aot/modules/synthetic_exports.rs` | 新增 | `decouple` | 494 | 421 | 0.852x |
+| `src/aot/modules/referents.cp` | `src/aot/modules/referents.rs` | 新增 | `decouple` | 501 | 533 | 1.064x |
+| `src/aot/modules/known_members/stored_enums.cp` | `src/aot/modules/known_members/stored_enums.rs` | 新增 | `decouple` | 503 | 595 | 1.183x |
+| `src/aot/modules/exports/entries.cp` | `src/aot/modules/exports/entries.rs` | 新增 | `decouple` | 561 | 571 | 1.018x |
+| `src/aot/modules/commonjs_exports/helper_calls.cp` | `src/aot/modules/commonjs_exports/helper_calls.rs` | 新增 | `decouple` | 602 | 719 | 1.194x |
+| `src/aot/modules/wrapped/browserify.cp` | `src/aot/modules/wrapped/browserify.rs` | 新增 | `decouple` | 687 | 816 | 1.188x |
+| `src/aot/modules/exports/commonjs.cp` | `src/aot/modules/exports/commonjs.rs` | 新增 | `decouple` | 695 | 664 | 0.955x |
+| `src/aot/modules/commonjs_exports/facades.cp` | `src/aot/modules/commonjs_exports/facades.rs` | 新增 | `decouple` | 730 | 824 | 1.129x |
