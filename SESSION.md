@@ -2296,3 +2296,5 @@
 - **[Phase 3 · Batch 179]** 验收并提交 `src/aot/lower/` 10 个中型子模块（RS 3,720L -> CP 4,173L，1.122x，10/10 全部在 `[1.006x, 1.181x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower8 Migrator`；累计 **1,789 / 1,789 PASS**，**Phase 3 AOT 突破 75%（360 / 479 = 75.2%）**！
 
 - **[Phase 3 · Batch 180]** 验收并提交 `src/aot/lower/` 10 个中型子模块（RS 4,826L -> CP 5,337L，1.106x，0 静态违例 + `ast-check` 0 报错；仅 `scope/bindings.cp` 为 1.201x，仅多出 0.4 行）；累计 **1,799 / 1,799 PASS**（Phase 3 AOT **370 / 479 = 77.2%**）。
+
+- **[Phase 3 · Batch 181]** 验收并提交 `src/aot/lower/` 10 个中大型子模块（RS 5,960L -> CP 6,833L，1.146x，10/10 全部在 `[1.063x, 1.190x]` 且 0 静态违例 + `ast-check` 0 报错），同时补派 `Phase3 AotA4_Lower9BigA Migrator`；累计 **1,809 / 1,809 PASS**（Phase 3 AOT **380 / 479 = 79.3%**）。

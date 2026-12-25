@@ -3197,3 +3197,17 @@
 | `src/aot/lower/scope/eval.cp` | `src/aot/lower/scope/eval.rs` | 新增 | `decouple` | 484 | 548 | 1.132x |
 | `src/aot/lower/positions/written.cp` | `src/aot/lower/positions/written.rs` | 新增 | `decouple` | 516 | 467 | 0.905x |
 | `src/aot/lower/scope/analysis.cp` | `src/aot/lower/scope/analysis.rs` | 新增 | `decouple` | 517 | 577 | 1.116x |
+
+### Phase 3 · Batch 181（`src/aot/lower/` 10 个中大型子模块，累计 1,809 / 1,809，AOT 380 / 479 = 79.3%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/lower/positions/bindings.cp` | `src/aot/lower/positions/bindings.rs` | 新增 | `decouple` | 520 | 605 | 1.163x |
+| `src/aot/lower/function/text.cp` | `src/aot/lower/function/text.rs` | 新增 | `decouple` | 522 | 616 | 1.180x |
+| `src/aot/lower/function/text_of_heads.cp` | `src/aot/lower/function/text_of_heads.rs` | 新增 | `decouple` | 527 | 627 | 1.190x |
+| `src/aot/lower/scope/plan/sharing.cp` | `src/aot/lower/scope/plan/sharing.rs` | 新增 | `decouple` | 538 | 612 | 1.138x |
+| `src/aot/lower/convert/int32_flows.cp` | `src/aot/lower/convert/int32_flows.rs` | 新增 | `decouple` | 540 | 642 | 1.189x |
+| `src/aot/lower/statement/declarations.cp` | `src/aot/lower/statement/declarations.rs` | 新增 | `decouple` | 617 | 723 | 1.172x |
+| `src/aot/lower/scope/enter.cp` | `src/aot/lower/scope/enter.rs` | 新增 | `decouple` | 619 | 658 | 1.063x |
+| `src/aot/lower/class/plan.cp` | `src/aot/lower/class/plan.rs` | 新增 | `decouple` | 661 | 750 | 1.135x |
+| `src/aot/lower/scope/eval/bindings.cp` | `src/aot/lower/scope/eval/bindings.rs` | 新增 | `decouple` | 662 | 761 | 1.150x |
+| `src/aot/lower/scope/walk/walker.cp` | `src/aot/lower/scope/walk/walker.rs` | 新增 | `decouple` | 754 | 839 | 1.113x |
