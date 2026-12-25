@@ -1796,6 +1796,9 @@
 - **[2026-12-25 16:25] Bun 1.5.0 自底向上 Layer 0 Batch 3（10 文件）里程碑完成与提交**：
   - 三线并行完成 `src/paths/path_ops.cp`、`src/collections/id.cp`、`src/sys/{beneath,mmap,iovec,memory_limit,private_copy,close_on_fork}.cp` 与 `src/io/{owner,console_signals}.cp` 共 10 文件迁移。
   - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `2,699 RS -> 2,890 CP (1.071x)`，单文件全部严格落入 `[0.80x, 1.20x]`（`0.921x~1.198x`）；累计 30/30 达标。
+- **[2026-12-25 16:30] Bun 1.5.0 自底向上 Layer 0 Batch 4（10 文件）里程碑完成与提交**：
+  - 三线并行完成 `src/http_types/h2/{frame,header_block,settings,stream,flow_control,fields}.cp`、`src/http_types/date.cp` 与 `src/options_types/{trim,output_options,tsconfig}.cp` 共 10 文件迁移。
+  - 独立复核 10/10 通过 `cpc brief --strict-raii`（`raw_alloc=0, zig_unmanaged=0`）及 `ast-check`，总行数 `1,562 RS -> 1,607 CP (1.029x)`；9/10 落入 `[0.80x, 1.20x]`，`stream.cp` (`0.710x`) 系上游含 72 行 `#[cfg(test)]` 单测块（生产代码 82 行已 100% 完整迁移）；累计 40 文件。
 
 
 

@@ -2387,6 +2387,9 @@
 ## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 3（10 文件）所有权与借用迁移纪要
 - **`path_ops` & `collections/id`**：完整迁移 `EditBuf` 路径解析/拼接/相对化（`nulTerminate(move _)` 所有权消耗）与 `IdList`/`IdSet` 强类型索引容器（`~init()` 析构与 `intoOwnedSlice(move _)` 所有权移交）。
 - **`sys/{beneath,mmap,iovec,memory_limit,private_copy,close_on_fork}` & `io/{owner,console_signals}`**：完整迁移 `OwnedDir`/`OwnedPathBuf`/`Mmap`/`PrivateCopy`/`File`（close-on-fork 追踪）确定性 RAII 释放、`IoVec`/`IoVecMut` C-ABI 借用视图、`cgroup v1/v2` 限额解析以及 `PollTag`/`Owner`/`IoEvent` 事件分发契约。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 4（10 文件）所有权与借用迁移纪要
+- **`http_types/h2/*` & `date`**：完整迁移 RFC 9113 HTTP/2 帧/头块/设置/流状态机/流控/字段校验与 RFC 9110 `IMF-fixdate`；`FrameBuffer`/`HeaderBlockAssembler`/`HeaderFields` 实现确定性 `~init()` 与 `move` 所有权回收（`unparsedRest`/`take`/`recycle`），零拷贝迭代器 `Entries`/`HeaderFieldsIter` 严格区分只读与 `*_` 可变借用。
+- **`options_types/{trim,output_options,tsconfig}`**：完整迁移 `TrimRequest` 的 `OwnedBytes`/`FeatureList<T>`/`LocaleList` 嵌套所有权析构与 `OutputOptions`/`AbsPaths`/`TSConfig` 构建选项结构。
 
 
 

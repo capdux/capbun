@@ -3118,6 +3118,10 @@
 - 新增 `src/paths/path_ops.{cp,zig}`（RS 805 → CP 910, 1.130x）、`src/collections/id.{cp,zig}`（RS 619 → CP 570, 0.921x）。
 - 新增 `src/sys/{beneath,mmap,iovec,memory_limit,private_copy,close_on_fork}.{cp,zig}`（6 文件，RS 1,026 → CP 1,139, 1.110x）与 `src/io/{owner,console_signals}.{cp,zig}`（2 文件，RS 249 → CP 271, 1.088x）。
 - 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`，全部严格落入 `[0.80x, 1.20x]`。
+## [2026-12-25] Bun 1.5.0 自底向上 Layer 0 Batch 4（10 文件，1.029x，`--strict-raii` 全绿）
+- 新增 `src/http_types/h2/{frame,header_block,settings,stream,flow_control,fields}.{cp,zig}`、`src/http_types/date.{cp,zig}`（7 文件，RS 1,417 → CP 1,448, 1.022x）。
+- 新增 `src/options_types/{trim,output_options,tsconfig}.{cp,zig}`（3 文件，RS 145 → CP 159, 1.097x）。
+- 10/10 通过 `cpc brief --strict-raii` 与 `zig ast-check`（`stream.cp` `0.710x` 系剥离上游 72 行 `#[cfg(test)]` 单测块）。
 
 
 
