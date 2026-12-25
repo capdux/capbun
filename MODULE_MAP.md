@@ -2973,3 +2973,17 @@
 | `src/aot/link/merged_keys.cp` | `src/aot/link/merged_keys.rs` | 新增 | `decouple` | 541 | 556 | 1.028x |
 | `src/aot/link/move_records.cp` | `src/aot/link/move_records.rs` | 新增 | `decouple` | 698 | 785 | 1.125x |
 | `src/aot/link/numbering.cp` | `src/aot/link/numbering.rs` | 新增 | `decouple` | 733 | 723 | 0.986x |
+
+### Phase 3 · Batch 165（`src/aot/link/` 24/24 全部闭环 + 6 个 `src/aot/modules/` 起步，累计 1,649 / 1,649，AOT 220 / 479 = 45.9%）
+| CP 文件 | 来源 (`bun-v1.5.0`) | 类型 | CP 生态适配 | Rust 行 | CP 行 | 比例 |
+|---|---|---|---|---:|---:|---:|
+| `src/aot/link/united_layouts.cp` | `src/aot/link/united_layouts.rs` | 新增 | `decouple` | 861 | 831 | 0.965x |
+| `src/aot/link/definitions.cp` | `src/aot/link/definitions.rs` | 新增 | `decouple` | 887 | 1,043 | 1.176x |
+| `src/aot/link/merge_types.cp` | `src/aot/link/merge_types.rs` | 新增 | `decouple` | 1,359 | 1,506 | 1.108x |
+| `src/aot/link/module_records.cp` | `src/aot/link/module_records.rs` | 新增 | `decouple` | 2,042 | 2,375 | 1.163x |
+| `src/aot/modules/written_descriptor.cp` | `src/aot/modules/written_descriptor.rs` | 新增 | `decouple` | 90 | 93 | 1.033x |
+| `src/aot/modules/unlinked_files.cp` | `src/aot/modules/unlinked_files.rs` | 新增 | `decouple` | 116 | 133 | 1.147x |
+| `src/aot/modules/interop.cp` | `src/aot/modules/interop.rs` | 新增 | `decouple` | 118 | 103 | 0.873x |
+| `src/aot/modules/deferred_exports.cp` | `src/aot/modules/deferred_exports.rs` | 新增 | `decouple` | 139 | 166 | 1.194x |
+| `src/aot/modules/side_effects.cp` | `src/aot/modules/side_effects.rs` | 新增 | `standalone` | 141 | 162 | 1.149x |
+| `src/aot/modules/commonjs_exports/inline_star.cp` | `src/aot/modules/commonjs_exports/inline_star.rs` | 新增 | `decouple` | 176 | 207 | 1.176x |
