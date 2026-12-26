@@ -436,6 +436,8 @@ struct us_bun_socket_context_options_t {
     const char *sigalgs;
     const char *ecdh_curve;
     unsigned int session_timeout;
+    unsigned short min_version;
+    unsigned short max_version;
 };
 
 enum create_bun_socket_error_t {

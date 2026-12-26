@@ -55,6 +55,8 @@
     macro(httpUNLINK, "UNLINK") \
     macro(httpUNLOCK, "UNLOCK") \
     macro(httpUNSUBSCRIBE, "UNSUBSCRIBE") \
+    macro(alpnH2, "h2") \
+    macro(alpnHttp11, "http/1.1") \
     macro(ascii, "ascii") \
     macro(base64, "base64") \
     macro(base64url, "base64url") \
@@ -64,6 +66,7 @@
     macro(buffer, "buffer") \
     macro(ec, "ec") \
     macro(ed25519, "ed25519") \
+    macro(fetchBasic, "basic") \
     macro(fetchCors, "cors") \
     macro(fetchError, "error") \
     macro(fetchFollow, "follow") \
@@ -110,6 +113,9 @@
     macro(ucs2, "ucs2") \
     macro(utf16le, "utf16le") \
     macro(utf8, "utf8") \
+    macro(utf8WithDash, "utf-8") \
+    macro(unknown, "unknown") \
+    macro(write, "write") \
     macro(x25519, "x25519")
 
 // clang-format on

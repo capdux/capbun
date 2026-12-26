@@ -115,9 +115,10 @@ pub let idle_timeout_seconds: u32 = 300;
 
 pub let overridden_default_user_agent: string = "";
 
-pub const max_request_headers = 256;
+pub const max_request_headers = 1024;
+pub const max_response_headers = 1000;
 pub let shared_request_headers_buf: [max_request_headers]picohttp.Header = undefined;
-pub let shared_response_headers_buf: [256]picohttp.Header = undefined;
+pub let shared_response_headers_buf: [max_response_headers]picohttp.Header = undefined;
 pub let temp_hostname: [8192]u8 = undefined;
 
 pub const end_of_chunked_http1_1_encoding_response_body = "0\r\n\r\n";

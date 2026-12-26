@@ -340,6 +340,9 @@ export struct Response {
         }
 
         if (rc == -1) {
+            if (num_headers == src.len) {
+                return err.ResponseHeadersTooLarge;
+            }
             if (comptime Environment.allow_assert) {
                 Output.debug("Malformed HTTP response:\n{s}", [buf]);
                 return err.Malformed_HTTP_Response;

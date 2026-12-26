@@ -436,3 +436,19 @@
 - `PASS` `test/js/bun/http/bun-serve-fetch-invalid-args.test.ts` (14 pass / 0 fail, RC=0, 30 expect(), 9.61s)
 - `NEAR` `test/js/bun/http/bun-serve-ssl.test.ts` (57 pass / 1 fail, 98.3%, 102 expect(), 38.02s)
 - `PROGRESS` `test/js/web/fetch/response.test.ts` (`Response.json` 全部通过；末尾 `BunCommonStrings.cpp:193` 缺 `"basic"`/`"default"` case)
+
+### 2026-12-26 Wave 19 bun/http (31..65) 扫绿实名全绿清单 (+8 文件, +95 pass)
+- `PASS` `test/js/bun/http/listener-getsockname.test.ts` (4/0)
+- `PASS` `test/js/bun/http/node-http-halfclose-midupload.test.ts` (2/0)
+- `PASS` `test/js/bun/http/proxy.test.js` (22/0, 2 skip)
+- `PASS` `test/js/bun/http/request-url-of-hosts-and-targets.test.ts` (1/0)
+- `PASS` `test/js/bun/http/serve-directory-routes.test.ts` (36/0)
+- `PASS` `test/js/bun/http/serve-file-slice-read-error.test.ts` (1/0)
+- `PASS` `test/js/bun/http/serve-if-none-match.test.ts` (28/0)
+- `PASS` `test/js/bun/http/serve-request-extra-memory.test.ts` (1/0)
+- `FROZEN_DEP` `test/js/bun/http/proxy.test.ts` (missing test dep: axios)
+
+### 2026-12-26 Wave 19 回归验收进展（三料 100% 全绿！+113 pass）
+- `PASS` `test/js/web/fetch/response.test.ts` (45 pass / 0 fail, RC=0, 1 snapshot, 134 expect(), 5.62s)
+- `PASS` `test/js/bun/http/bun-serve-ssl.test.ts` (58 pass / 0 fail, RC=0, 106 expect(), 37.01s)
+- `PASS` `test/js/bun/http/fetch-header-count-limit.test.ts` (10 pass / 0 fail, RC=0, 13 expect(), 7.29s)

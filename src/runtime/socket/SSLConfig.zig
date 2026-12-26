@@ -172,6 +172,8 @@ crl: ?CStringSlice = null,
 sigalgs: ?[*:0]const u8 = null,
 ecdh_curve: ?[*:0]const u8 = null,
 session_timeout: u32 = 0,
+min_version: u16 = 0,
+max_version: u16 = 0,
 secure_options: u32 = 0,
 request_cert: i32 = 0,
 reject_unauthorized: i32 = 0,
@@ -248,6 +250,8 @@ pub fn asUSockets(self: *const SSLConfig) uws.SocketContext.BunSocketContextOpti
             ctx_opts.ecdh_curve = self.ecdh_curve;
         }
         ctx_opts.session_timeout = self.session_timeout;
+        ctx_opts.min_version = self.min_version;
+        ctx_opts.max_version = self.max_version;
         if ((self.ssl_ciphers != null)) {
             ctx_opts.ssl_ciphers = self.ssl_ciphers;
         }
@@ -322,6 +326,12 @@ pub fn isSame(self: *const SSLConfig, other: *const SSLConfig) bool {
         if ((self.session_timeout != other.session_timeout)) {
             return false;
         }
+        if ((self.min_version != other.min_version)) {
+            return false;
+        }
+        if ((self.max_version != other.max_version)) {
+            return false;
+        }
         if ((self.secure_options != other.secure_options)) {
             return false;
         }
@@ -381,7 +391,7 @@ pub fn deinit(self: *SSLConfig) void {
 }
 
 pub fn clone(self: *const SSLConfig) SSLConfig {
-        return .{ .server_name = cloneString(self.server_name), .key_file_name = cloneString(self.key_file_name), .cert_file_name = cloneString(self.cert_file_name), .ca_file_name = cloneString(self.ca_file_name), .dh_params_file_name = cloneString(self.dh_params_file_name), .passphrase = cloneString(self.passphrase), .key = cloneStrings(self.key), .cert = cloneStrings(self.cert), .ca = cloneStrings(self.ca), .crl = cloneStrings(self.crl), .sigalgs = cloneString(self.sigalgs), .ecdh_curve = cloneString(self.ecdh_curve), .session_timeout = self.session_timeout, .secure_options = self.secure_options, .request_cert = self.request_cert, .reject_unauthorized = self.reject_unauthorized, .reject_unauthorized_is_set = self.reject_unauthorized_is_set, .allow_partial_trust_chain = self.allow_partial_trust_chain, .ssl_ciphers = cloneString(self.ssl_ciphers), .protos = cloneString(self.protos), .client_renegotiation_limit = self.client_renegotiation_limit, .client_renegotiation_window = self.client_renegotiation_window, .requires_custom_request_ctx = self.requires_custom_request_ctx, .is_using_default_ciphers = self.is_using_default_ciphers, .low_memory_mode = self.low_memory_mode, .cached_hash = 0 };
+        return .{ .server_name = cloneString(self.server_name), .key_file_name = cloneString(self.key_file_name), .cert_file_name = cloneString(self.cert_file_name), .ca_file_name = cloneString(self.ca_file_name), .dh_params_file_name = cloneString(self.dh_params_file_name), .passphrase = cloneString(self.passphrase), .key = cloneStrings(self.key), .cert = cloneStrings(self.cert), .ca = cloneStrings(self.ca), .crl = cloneStrings(self.crl), .sigalgs = cloneString(self.sigalgs), .ecdh_curve = cloneString(self.ecdh_curve), .session_timeout = self.session_timeout, .min_version = self.min_version, .max_version = self.max_version, .secure_options = self.secure_options, .request_cert = self.request_cert, .reject_unauthorized = self.reject_unauthorized, .reject_unauthorized_is_set = self.reject_unauthorized_is_set, .allow_partial_trust_chain = self.allow_partial_trust_chain, .ssl_ciphers = cloneString(self.ssl_ciphers), .protos = cloneString(self.protos), .client_renegotiation_limit = self.client_renegotiation_limit, .client_renegotiation_window = self.client_renegotiation_window, .requires_custom_request_ctx = self.requires_custom_request_ctx, .is_using_default_ciphers = self.is_using_default_ciphers, .low_memory_mode = self.low_memory_mode, .cached_hash = 0 };
 }
 
 pub fn contentHash(self: *SSLConfig) u64 {
@@ -536,6 +546,7 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
         result.secure_options = generated.secure_options;
         if (try parseTLSVersion(global, generated.min_version, "minimum")) |min_ver| {
             _ = &min_ver;
+            result.min_version = min_ver;
             if ((min_ver > 769)) {
                 result.secure_options = (result.secure_options | 67108864);
             }
@@ -549,6 +560,7 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
         }
         if (try parseTLSVersion(global, generated.max_version, "maximum")) |max_ver| {
             _ = &max_ver;
+            result.max_version = max_ver;
             if ((max_ver < 772)) {
                 result.secure_options = (result.secure_options | 536870912);
             }
@@ -580,7 +592,7 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
             result.session_timeout = session_timeout;
             result.requires_custom_request_ctx = true;
         }
-        result.requires_custom_request_ctx = ((((((result.requires_custom_request_ctx or (result.ca != null)) or (result.cert != null)) or (result.key != null)) or (result.crl != null)) or (result.allow_partial_trust_chain != 0)) or (result.secure_options != 0));
+        result.requires_custom_request_ctx = ((((((((result.requires_custom_request_ctx or (result.ca != null)) or (result.cert != null)) or (result.key != null)) or (result.crl != null)) or (result.allow_partial_trust_chain != 0)) or (result.secure_options != 0)) or (result.min_version != 0)) or (result.max_version != 0));
         if (generated.key_file.get()) |key_file| {
             _ = &key_file;
             const key_path = try handlePath(global, "keyFile", key_file);

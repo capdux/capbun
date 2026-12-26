@@ -157,6 +157,13 @@ enum class CommonStringsForZig : uint8_t {
     binaryTypeArrayBuffer = 10,
     binaryTypeNodeBuffer = 11,
     binaryTypeUint8Array = 12,
+    unknown = 13,
+    alpnH2 = 14,
+    alpnHttp11 = 15,
+    utf8WithDash = 16,
+    base64 = 17,
+    write = 18,
+    fetchBasic = 19,
 };
 
 static JSC::JSValue toJS(Zig::GlobalObject* globalObject, CommonStringsForZig commonString)
@@ -189,6 +196,20 @@ static JSC::JSValue toJS(Zig::GlobalObject* globalObject, CommonStringsForZig co
         return commonStrings.binaryTypeNodeBufferString(globalObject);
     case CommonStringsForZig::binaryTypeUint8Array:
         return commonStrings.binaryTypeUint8ArrayString(globalObject);
+    case CommonStringsForZig::unknown:
+        return commonStrings.unknownString(globalObject);
+    case CommonStringsForZig::alpnH2:
+        return commonStrings.alpnH2String(globalObject);
+    case CommonStringsForZig::alpnHttp11:
+        return commonStrings.alpnHttp11String(globalObject);
+    case CommonStringsForZig::utf8WithDash:
+        return commonStrings.utf8WithDashString(globalObject);
+    case CommonStringsForZig::base64:
+        return commonStrings.base64String(globalObject);
+    case CommonStringsForZig::write:
+        return commonStrings.writeString(globalObject);
+    case CommonStringsForZig::fetchBasic:
+        return commonStrings.fetchBasicString(globalObject);
     default: {
         ASSERT_NOT_REACHED();
         return jsUndefined();

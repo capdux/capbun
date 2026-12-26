@@ -41,6 +41,8 @@ export @extern @value class BunSocketContextOptions {
     sigalgs: cstr? = null,
     ecdh_curve: cstr? = null,
     session_timeout: u32 = 0,
+    min_version: u16 = 0,
+    max_version: u16 = 0,
 
     pub type SSLCtxPtr = *bun.BoringSSL.c.SSL_CTX;
     pub type OptCstr = cstr?;
@@ -124,6 +126,8 @@ export @extern @value class BunSocketContextOptions {
         h.update(std.mem.asBytes(&_.client_renegotiation_limit));
         h.update(std.mem.asBytes(&_.client_renegotiation_window));
         h.update(std.mem.asBytes(&_.session_timeout));
+        h.update(std.mem.asBytes(&_.min_version));
+        h.update(std.mem.asBytes(&_.max_version));
         feedArr(&h, _.crl, _.crl_count);
         h.update(std.mem.asBytes(&_.allow_partial_trust_chain));
         feedZ(&h, _.sigalgs);

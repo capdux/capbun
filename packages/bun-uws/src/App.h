@@ -84,6 +84,8 @@ namespace uWS {
         const char *sigalgs = nullptr;
         const char *ecdh_curve = nullptr;
         unsigned int session_timeout = 0;
+        unsigned short min_version = 0;
+        unsigned short max_version = 0;
 
         /* Conversion operator used internally */
         operator struct us_bun_socket_context_options_t() const {

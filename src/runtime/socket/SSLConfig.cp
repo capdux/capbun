@@ -51,6 +51,8 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
     sigalgs: ([*:0]const u8)? = null,
     ecdh_curve: ([*:0]const u8)? = null,
     session_timeout: u32 = 0,
+    min_version: u16 = 0,
+    max_version: u16 = 0,
 
     secure_options: u32 = 0,
     request_cert: i32 = 0,
@@ -116,6 +118,8 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         if (_.sigalgs != null) ctx_opts.sigalgs = _.sigalgs;
         if (_.ecdh_curve != null) ctx_opts.ecdh_curve = _.ecdh_curve;
         ctx_opts.session_timeout = _.session_timeout;
+        ctx_opts.min_version = _.min_version;
+        ctx_opts.max_version = _.max_version;
 
         if (_.ssl_ciphers != null) {
             ctx_opts.ssl_ciphers = _.ssl_ciphers;
@@ -170,6 +174,8 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         if (!stringsEqualOpt(_.sigalgs, other.sigalgs)) return false;
         if (!stringsEqualOpt(_.ecdh_curve, other.ecdh_curve)) return false;
         if (_.session_timeout != other.session_timeout) return false;
+        if (_.min_version != other.min_version) return false;
+        if (_.max_version != other.max_version) return false;
         if (_.secure_options != other.secure_options) return false;
         if (_.request_cert != other.request_cert) return false;
         if (_.reject_unauthorized != other.reject_unauthorized) return false;
@@ -221,6 +227,8 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
             .sigalgs = cloneString(_.sigalgs),
             .ecdh_curve = cloneString(_.ecdh_curve),
             .session_timeout = _.session_timeout,
+            .min_version = _.min_version,
+            .max_version = _.max_version,
             .secure_options = _.secure_options,
             .request_cert = _.request_cert,
             .reject_unauthorized = _.reject_unauthorized,
@@ -341,12 +349,14 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         result.allow_partial_trust_chain = @intFromBool(generated.allow_partial_trust_chain);
         result.secure_options = generated.secure_options;
         if (min_ver := parseTLSVersion(global, generated.min_version, "minimum")?) {
+            result.min_version = min_ver;
             if (min_ver > 0x0301) result.secure_options |= 0x04000000;
             if (min_ver > 0x0302) result.secure_options |= 0x10000000;
             if (min_ver > 0x0303) result.secure_options |= 0x08000000;
             has_any = true;
         }
         if (max_ver := parseTLSVersion(global, generated.max_version, "maximum")?) {
+            result.max_version = max_ver;
             if (max_ver < 0x0304) result.secure_options |= 0x20000000;
             if (max_ver < 0x0303) result.secure_options |= 0x08000000;
             if (max_ver < 0x0302) result.secure_options |= 0x10000000;
@@ -375,7 +385,9 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
             result.key != null ||
             result.crl != null ||
             result.allow_partial_trust_chain != 0 ||
-            result.secure_options != 0;
+            result.secure_options != 0 ||
+            result.min_version != 0 ||
+            result.max_version != 0;
 
         if (key_file := generated.key_file.get()) {
             const key_path = handlePath(global, "keyFile", key_file)?;

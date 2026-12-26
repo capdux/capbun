@@ -958,6 +958,12 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
   SSL_CTX_set_read_ahead(ssl_context, 1);
   SSL_CTX_set_mode(ssl_context, SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
   SSL_CTX_set_min_proto_version(ssl_context, TLS1_2_VERSION);
+  if (options.min_version) {
+    SSL_CTX_set_min_proto_version(ssl_context, options.min_version);
+  }
+  if (options.max_version) {
+    SSL_CTX_set_max_proto_version(ssl_context, options.max_version);
+  }
 
   if (options.ssl_prefer_low_memory_usage) {
     SSL_CTX_set_mode(ssl_context, SSL_MODE_RELEASE_BUFFERS);

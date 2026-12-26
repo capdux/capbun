@@ -117,6 +117,8 @@ pub const BunSocketContextOptions = extern struct {
     sigalgs: ?[*:0]const u8 = null,
     ecdh_curve: ?[*:0]const u8 = null,
     session_timeout: u32 = 0,
+    min_version: u16 = 0,
+    max_version: u16 = 0,
 
 pub fn createSSLContext(options: BunSocketContextOptions, err: anytype) ?SSLCtxPtr {
             return us_ssl_ctx_from_options(options, err);
@@ -224,6 +226,8 @@ pub fn digest(self: BunSocketContextOptions) [32]u8 {
             _ = h.update(std.mem.asBytes((&self.client_renegotiation_limit)));
             _ = h.update(std.mem.asBytes((&self.client_renegotiation_window)));
             _ = h.update(std.mem.asBytes((&self.session_timeout)));
+            _ = h.update(std.mem.asBytes((&self.min_version)));
+            _ = h.update(std.mem.asBytes((&self.max_version)));
             _ = BunSocketContextOptions.feedArr((&h), self.crl, self.crl_count);
             _ = h.update(std.mem.asBytes((&self.allow_partial_trust_chain)));
             _ = BunSocketContextOptions.feedZ((&h), self.sigalgs);
