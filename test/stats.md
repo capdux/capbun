@@ -371,3 +371,22 @@
 - `PASS` `test/js/node/path/resolve.test.js` (10 pass / 2 skip / 0 fail, RC=0, 10.31s, 16 expect())
 - `PASS` `test/js/bun/util/mmap.test.js` (27 pass / 0 fail, RC=0, 7.99s, 101 expect())
 - `PASS` `test/js/bun/util/fileUrl.test.js` (21 pass / 0 fail, RC=0, 4.59s, 23 expect())
+
+### 2026-12-26 Wave 13 bun/yaml + bun/md + web/fetch (21..45) 扫绿实名全绿清单 (+10 文件, +2,461 pass)
+- `PASS` `test/js/bun/yaml/yaml-block-scalar-matrix.test.ts` (1084/0)
+- `PASS` `test/js/bun/yaml/yaml-test-suite.test.ts` (402/0)
+- `PASS` `test/js/bun/md/gfm-compat.test.ts` (87/0)
+- `PASS` `test/js/bun/md/md-heading-ids.test.ts` (17/0)
+- `PASS` `test/js/bun/md/md-spec.test.ts` (792/0)
+- `PASS` `test/js/web/fetch/fetch-compress.test.ts` (71/0)
+- `PASS` `test/js/web/fetch/fetch-header-str-bounds.test.ts` (1/0)
+- `PASS` `test/js/web/fetch/fetch-proxy-connect-tunnel-split-envelope.test.ts` (5/0)
+- `PASS` `test/js/web/fetch/fetch-proxy-tls-intern-race.test.ts` (1/0)
+- `PASS` `test/js/web/fetch/fetch-retry-chunked.test.ts` (1/0)
+
+### 2026-12-26 Wave 14 回归验收进展（三料 100% 全绿！`inspect.test.js` 141/0 登顶）
+- `PASS` `test/js/bun/util/inspect.test.js` (141 pass / 0 fail, RC=0, 4 snapshots, 537 expect(), 38.14s)
+- `PASS` `test/js/web/fetch/body-mixin-errors.test.ts` (38 pass / 0 fail / 0 errors, RC=0, 152 expect(), 7.21s)
+- `PASS` `test/js/bun/md/md-render-callback.test.ts` (47 pass / 0 fail, RC=0, 61 expect(), 6.02s)
+- `NEAR` `test/js/web/fetch/fetch-http3-adversarial.test.ts` (26 pass / 1 fail, 96.3%, 164 expect(), 10.86s, SIGILL 已消除)
+- `NEAR` `test/js/web/fetch/fetch-chunked-size.test.ts` (26 pass / 2 fail, 92.9%, 6.79s)

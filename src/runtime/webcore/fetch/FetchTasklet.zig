@@ -892,6 +892,14 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
             _ = log("onBodyReceived success={} has_more={}", .{ success, self.result.has_more });
             if ((!success)) {
                 _guard_buf.active = false;
+                if ((self.scheduled_response_buffer.list.items.len > 0)) {
+                    const bs_opt_err: ?*jsc.WebCore.ByteStream = (if (self.getReadableStream(globalThis)) |readable| (if ((readable.ptr == .Bytes)) readable.ptr.Bytes else null) else self.byte_stream_ptr);
+                    if (bs_opt_err) |bs| {
+                        _ = &bs;
+                        const chunk = self.scheduled_response_buffer.list.items;
+                        _ = try bs.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
+                    }
+                }
                 if ((self.scheduled_response_buffer.list.capacity > 0)) {
                     _ = self.scheduled_response_buffer.deinit();
                     self.scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
@@ -2068,10 +2076,6 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                     if ((task.response_buffer.list.capacity > 0)) {
                         _ = task.response_buffer.deinit();
                         task.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
-                    }
-                    if ((task.scheduled_response_buffer.list.capacity > 0)) {
-                        _ = task.scheduled_response_buffer.deinit();
-                        task.scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
                     }
                 }
             }

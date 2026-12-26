@@ -1593,6 +1593,18 @@ pub fn forEach(_: *jsc.VM, globalObject: *JSGlobalObject, ctx: ?*anyopaque, next
 
 pub fn getObjectName(globalThis: *jsc.JSGlobalObject, value: JSValue) bun.JSError!?ZigString {
             if ((value.isCell() and (value.jsType() == .GlobalProxy))) {
+                const proto = value.getPrototype(globalThis);
+                if (proto.eqlValue(JSValue.@"null")) {
+                    return (ZigString.static("[Object: null prototype]")).*;
+                }
+                if (proto.isObject()) {
+                    var proto_name = ZigString.init("");
+                    _ = &proto_name;
+                    _ = try proto.getClassName(globalThis, (&proto_name));
+                    if (((!proto_name.eqlComptime("Object")) and (!proto_name.eqlComptime("JSGlobalProxy")))) {
+                        return proto_name;
+                    }
+                }
                 return null;
             }
             var name_str = ZigString.init("");

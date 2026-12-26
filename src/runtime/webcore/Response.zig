@@ -649,8 +649,9 @@ pub fn getOrCreateHeaders(self: *Response, globalThis: *jsc.JSGlobalObject) bun.
         if ((self.@"#init".headers == null)) {
             self.@"#init".headers = FetchHeaders.createEmpty();
             if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Blob)) {
-                const content_type = (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Blob.content_type;
-                if ((content_type.len > 0)) {
+                const raw_ct = (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Blob.content_type;
+                if ((raw_ct.len > 0)) {
+                    const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
                     _ = try self.@"#init".headers.?.put(.ContentType, content_type, globalThis);
                 }
             }
@@ -715,7 +716,8 @@ pub fn cloneValue(self: *Response, globalThis: *JSGlobalObject) bun.JSError!Resp
                     }
                 } else {
                     if ((readable.ptr == .Blob)) {
-                        content_type = readable.ptr.Blob.content_type;
+                        const raw_ct = readable.ptr.Blob.content_type;
+                        content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
                     }
                 }
                 if ((content_type.len > 0)) {
@@ -1129,7 +1131,9 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, j
         var __resp_guard_moved = false; _ = &__resp_guard_moved;
         defer if (!__resp_guard_moved) { __resp_guard_moved = true; const __T = @TypeOf(resp_guard); if (@typeInfo(__T) == .optional) { if (resp_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { resp_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = resp_guard; _drop_val.__cp_deinit(); } };
         if ((((((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob) and (response.@"#init".headers != null)) and ((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type.len > 0)) and (!response.@"#init".headers.?.fastHas(.ContentType)))) {
-            _ = try response.@"#init".headers.?.put(.ContentType, (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type, globalThis);
+            const raw_ct = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type;
+            const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
+            _ = try response.@"#init".headers.?.put(.ContentType, content_type, globalThis);
         }
         if ((response.@"#init".headers == null)) {
             if (response.getBodyReadableStream(globalThis)) |readable| {

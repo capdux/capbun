@@ -98,20 +98,6 @@ pub fn renderToAnsi(
     let arena_ = bun.ArenaAllocator.init(bun.default_allocator);
     const _g_arena = DeinitGuard<bun.ArenaAllocator>{ ptr: &arena_ };
 
-    const buffer_opt = (jsc.Node.StringOrBuffer.fromJS(globalThis, arena_.allocator(), input_value))?;
-    if (buffer_opt == null) {
-        return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
-    }
-    const buffer = buffer_opt.?;
-
-    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
-    const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
-
-    const input = if (buffer == .buffer)
-        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
-    else
-        buffer.slice();
-
     let theme: md.AnsiTheme = {
         colors: true,
         hyperlinks: false,
@@ -131,6 +117,20 @@ pub fn renderToAnsi(
             }
         }
     }
+
+    const buffer_opt = (jsc.Node.StringOrBuffer.fromJS(globalThis, arena_.allocator(), input_value))?;
+    if (buffer_opt == null) {
+        return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
+    }
+    const buffer = buffer_opt.?;
+
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
+    const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
+
+    const input = if (buffer == .buffer)
+        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
+    else
+        buffer.slice();
 
     const result_opt = md.renderToAnsi(input, arena_.allocator(), .terminal, theme) catch e => {
         if (e == error.OutOfMemory) return globalThis.throwOutOfMemory();
@@ -159,6 +159,8 @@ pub fn renderToHTML(
     let arena_ = bun.ArenaAllocator.init(bun.default_allocator);
     const _g_arena = DeinitGuard<bun.ArenaAllocator>{ ptr: &arena_ };
 
+    const options = parseOptions(globalThis, opts_value)?;
+
     const buffer_opt = (jsc.Node.StringOrBuffer.fromJS(globalThis, arena_.allocator(), input_value))?;
     if (buffer_opt == null) {
         return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
@@ -172,8 +174,6 @@ pub fn renderToHTML(
         unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
     else
         buffer.slice();
-
-    const options = parseOptions(globalThis, opts_value)?;
 
     const result = md.renderToHtmlWithOptions(input, arena_.allocator(), options) catch {
         return globalThis.throwOutOfMemory();
@@ -364,6 +364,10 @@ fn renderAST(
     let arena_ = bun.ArenaAllocator.init(bun.default_allocator);
     const _g_arena = DeinitGuard<bun.ArenaAllocator>{ ptr: &arena_ };
 
+    // Parse parser options from 3rd argument before reading input bytes,
+    // so option getters that shrink a resizable ArrayBuffer take effect.
+    const options = parseOptions(globalThis, opts_value)?;
+
     const buffer_opt = (jsc.Node.StringOrBuffer.fromJS(globalThis, arena_.allocator(), input_value))?;
     if (buffer_opt == null) {
         return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
@@ -377,9 +381,6 @@ fn renderAST(
         unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
     else
         buffer.slice();
-
-    // Parse parser options from 3rd argument
-    const options = parseOptions(globalThis, opts_value)?;
 
     let renderer = ParseRenderer.init(globalThis, input, marked_args, options.heading_ids, react_version) catch {
         return globalThis.throwOutOfMemory();

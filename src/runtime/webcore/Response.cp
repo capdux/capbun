@@ -590,8 +590,9 @@ pub struct BodyAbortListener {
             _.#init.headers = FetchHeaders.createEmpty();
 
             if (_.#body.value == .Blob) {
-                const content_type = _.#body.value.Blob.content_type;
-                if (content_type.len > 0) {
+                const raw_ct = _.#body.value.Blob.content_type;
+                if (raw_ct.len > 0) {
+                    const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
                     _.#init.headers.?.put(.ContentType, content_type, globalThis)?;
                 }
             }
@@ -654,7 +655,8 @@ pub struct BodyAbortListener {
                         }
                     }
                 } else if (readable.ptr == .Blob) {
-                    content_type = readable.ptr.Blob.content_type;
+                    const raw_ct = readable.ptr.Blob.content_type;
+                    content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
                 }
                 if (content_type.len > 0) {
                     _.#init.headers = FetchHeaders.createEmpty();
@@ -1010,7 +1012,9 @@ pub struct BodyAbortListener {
             response.#body.value.Blob.content_type.len > 0 &&
             !response.#init.headers.?.fastHas(.ContentType))
         {
-            response.#init.headers.?.put(.ContentType, response.#body.value.Blob.content_type, globalThis)?;
+            const raw_ct = response.#body.value.Blob.content_type;
+            const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
+            response.#init.headers.?.put(.ContentType, content_type, globalThis)?;
         }
 
         if (response.#init.headers == null) {

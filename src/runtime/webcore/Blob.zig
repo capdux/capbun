@@ -725,7 +725,7 @@ pub fn toOwnedSlice(self: *BlobInternal) []u8 {
             _ = &empty;
             if (((bytes.len == 0) and (capacity > 0))) {
                 _ = self.bytes.clearAndFree();
-                return empty[0..0];
+                return self.bytes.items;
             }
             self.bytes.items = empty[0..0];
             self.bytes.capacity = 0;
@@ -1694,16 +1694,15 @@ pub fn constructBunFile(globalObject: *JSGlobalObject, callframe: *CallFrame) JS
                                 blob.content_type_allocated = false;
                             }
                             blob.content_type_was_set = true;
-                            if (vm.mimeType(slice)) |entry| {
-                                _ = &entry;
-                                blob.content_type = (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value);
-                            } else {
+                            if ((slice.len > 0)) {
                                 const buf = bun.handleOom((blk_u_12: {
                                 break :blk_u_12 default_allocator.alloc(u8, slice.len);
 
 }));
                                 blob.content_type = strings.copyLowercase(slice, buf);
                                 blob.content_type_allocated = true;
+                            } else {
+                                blob.content_type = "";
                             }
                         }
                     }
@@ -1888,17 +1887,16 @@ blob = try Blob.get(globalThis, args[0], false, true);
                             blob.content_type_allocated = false;
                         }
                         blob.content_type_was_set = true;
-                        if (globalThis.bunVM().mimeType(slice)) |mime| {
-                            _ = &mime;
-                            blob.content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                            break :inner;
-                        }
-                        const content_type_buf = bun.handleOom((blk_u_14: {
-                        break :blk_u_14 allocator.alloc(u8, slice.len);
+                        if ((slice.len > 0)) {
+                            const content_type_buf = bun.handleOom((blk_u_14: {
+                            break :blk_u_14 allocator.alloc(u8, slice.len);
 
 }));
-                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
-                        blob.content_type_allocated = true;
+                            blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                            blob.content_type_allocated = true;
+                        } else {
+                            blob.content_type = "";
+                        }
                     }
 };
                 }
@@ -2615,11 +2613,8 @@ pub fn getSlice(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame)
                 defer if (!___guard_slicer_moved) { ___guard_slicer_moved = true; const __T = @TypeOf(_guard_slicer); if (@typeInfo(__T) == .optional) { if (_guard_slicer) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_slicer.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_slicer; _drop_val.__cp_deinit(); } };
                 const s = slicer.slice();
                 if (isValidBlobType(s)) {
-                    if (globalThis.bunVM().mimeType(s)) |mime| {
-                        _ = &mime;
-                        content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                    } else {
-                        content_type_was_allocated = (s.len > 0);
+                    if ((s.len > 0)) {
+                        content_type_was_allocated = true;
                         const content_type_buf = bun.handleOom((blk_u_21: {
                         break :blk_u_21 allocator.alloc(u8, s.len);
 
@@ -5048,17 +5043,16 @@ blob.name = name_value_str.dupeRef();
                             blob.content_type_allocated = false;
                         }
                         blob.content_type_was_set = true;
-                        if (globalThis.bunVM().mimeType(slice)) |mime| {
-                            _ = &mime;
-                            blob.content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                            break :inner;
-                        }
-                        const content_type_buf = bun.handleOom((blk_u_43: {
-                        break :blk_u_43 allocator.alloc(u8, slice.len);
+                        if ((slice.len > 0)) {
+                            const content_type_buf = bun.handleOom((blk_u_43: {
+                            break :blk_u_43 allocator.alloc(u8, slice.len);
 
 }));
-                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
-                        blob.content_type_allocated = true;
+                            blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                            blob.content_type_allocated = true;
+                        } else {
+                            blob.content_type = "";
+                        }
                     }
 };
                 }

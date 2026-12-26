@@ -2515,6 +2515,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             } else if (_.state.response_stage == .body_chunk) {
                 _.setTimeout(socket);
                 const report_progress = _.handleResponseBodyChunkedEncoding(to_read) catch (e) {
+                    if (e == error.InvalidHTTPResponse && !_.state.encoding.isCompressed()) {
+                        if (out_str := _.state.body_out_str) {
+                            if (out_str.list.items.len > 0) {
+                                _.progressUpdate(is_ssl, ctx, socket);
+                            }
+                        }
+                    }
                     _.closeAndFail(e, is_ssl, socket);
                     return;
                 };
@@ -2573,6 +2580,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     _.setTimeout(socket);
 
                     const report_progress = _.handleResponseBodyChunkedEncoding(incoming_data) catch (e) {
+                        if (e == error.InvalidHTTPResponse && !_.state.encoding.isCompressed()) {
+                            if (out_str := _.state.body_out_str) {
+                                if (out_str.list.items.len > 0) {
+                                    _.progressUpdate(is_ssl, ctx, socket);
+                                }
+                            }
+                        }
                         _.closeAndFail(e, is_ssl, socket);
                         return;
                     };
@@ -3007,7 +3021,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             switch (pret) {
                 // Invalid HTTP response body
-                -1 => return error.InvalidHTTPResponse,
+                -1 => {
+                    if (!_.state.encoding.isCompressed() && (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) && buffer.list.items.len > 0) {
+                        _.state.flags.is_libdeflate_fast_path_disabled = true;
+                        const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                        * = _.state.processBodyBuffer(buffer, false, max_out, _.signals.isUnclaimed()) catch {};
+                    }
+                    return error.InvalidHTTPResponse;
+                },
                 // Needs more data
                 -2 => {
                     if (progress := _.progress_node) {
@@ -3085,6 +3106,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             switch (pret) {
                 // Invalid HTTP response body
                 -1 => {
+                    if (!_.state.encoding.isCompressed() && (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) && buffer.len > 0) {
+                        const body_buffer = _.state.getBodyBuffer();
+                        body_buffer.appendSliceExact(buffer) catch {};
+                        _.state.flags.is_libdeflate_fast_path_disabled = true;
+                        const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                        * = _.state.processBodyBuffer(body_buffer.*, false, max_out, _.signals.isUnclaimed()) catch {};
+                    }
                     return error.InvalidHTTPResponse;
                 },
                 // Needs more data

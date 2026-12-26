@@ -525,6 +525,21 @@ export class FetchTasklet {
         log("onBodyReceived success={} has_more={}", .{ success, _.result.has_more });
         if (!success) {
             _guard_buf.active = false;
+            if (_.scheduled_response_buffer.list.items.len > 0) {
+                const bs_opt_err: (*jsc.WebCore.ByteStream)? = if (readable := _.getReadableStream(globalThis))
+                    (if (readable.ptr == .Bytes) readable.ptr.Bytes else null)
+                else
+                    _.byte_stream_ptr;
+                if (bs := bs_opt_err) {
+                    const chunk = _.scheduled_response_buffer.list.items;
+                    bs.onData(
+                        .{
+                            .temporary = ByteList.fromBorrowedSliceDangerous(chunk),
+                        },
+                        default_allocator,
+                    )?;
+                }
+            }
             if (_.scheduled_response_buffer.list.capacity > 0) {
                 _.scheduled_response_buffer.deinit();
                 _.scheduled_response_buffer = .{
@@ -1739,16 +1754,6 @@ export class FetchTasklet {
                 if (task.response_buffer.list.capacity > 0) {
                     task.response_buffer.deinit();
                     task.response_buffer = .{
-                        .allocator = default_allocator,
-                        .list = .{
-                            .items = &.{},
-                            .capacity = 0,
-                        },
-                    };
-                }
-                if (task.scheduled_response_buffer.list.capacity > 0) {
-                    task.scheduled_response_buffer.deinit();
-                    task.scheduled_response_buffer = .{
                         .allocator = default_allocator,
                         .list = .{
                             .items = &.{},

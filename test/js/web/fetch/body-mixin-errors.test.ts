@@ -36,6 +36,7 @@ describe("body-mixin-errors", () => {
       // Drain the inbound request so 'end' can fire once the client closes;
       // otherwise server.close() below waits on a paused socket with buffered
       // data forever (Node behaves the same way).
+      socket.on("error", () => {});
       socket.resume();
       socket.end(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 100000\r\n\r\n${body}`);
     });
@@ -121,6 +122,7 @@ describe("body-mixin-errors", () => {
   // network error again.
   async function withUndecodableBodyServer<T>(fn: (url: string) => Promise<T>): Promise<T> {
     const server = net.createServer(socket => {
+      socket.on("error", () => {});
       socket.resume();
       socket.end(
         "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 16\r\nConnection: close\r\n\r\nthis is not gzip",

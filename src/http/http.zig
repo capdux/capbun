@@ -1793,7 +1793,15 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
         } else {
             if ((self.state.response_stage == .body_chunk)) {
                 _ = self.setTimeout(socket);
-                const report_progress = (blk_catch_18: { break :blk_catch_18 ((self.handleResponseBodyChunkedEncoding(to_read)) catch |e| { _ = &e; _ = self.closeAndFail(e, is_ssl, socket);
+                const report_progress = (blk_catch_18: { break :blk_catch_18 ((self.handleResponseBodyChunkedEncoding(to_read)) catch |e| { _ = &e; if (((e == error.InvalidHTTPResponse) and (!self.state.encoding.isCompressed()))) {
+                    if (self.state.body_out_str) |out_str| {
+                        _ = &out_str;
+                        if ((out_str.list.items.len > 0)) {
+                            _ = self.progressUpdate(is_ssl, ctx, socket);
+                        }
+                    }
+                }
+                _ = self.closeAndFail(e, is_ssl, socket);
                 return; }); });
                 if (report_progress) {
                     _ = self.progressUpdate(is_ssl, ctx, socket);
@@ -1835,7 +1843,15 @@ _ = self.setTimeout(socket);
 },
 .body_chunk => {
 _ = self.setTimeout(socket);
-        const report_progress = (blk_catch_20: { break :blk_catch_20 ((self.handleResponseBodyChunkedEncoding(incoming_data)) catch |e| { _ = &e; _ = self.closeAndFail(e, is_ssl, socket);
+        const report_progress = (blk_catch_20: { break :blk_catch_20 ((self.handleResponseBodyChunkedEncoding(incoming_data)) catch |e| { _ = &e; if (((e == error.InvalidHTTPResponse) and (!self.state.encoding.isCompressed()))) {
+            if (self.state.body_out_str) |out_str| {
+                _ = &out_str;
+                if ((out_str.list.items.len > 0)) {
+                    _ = self.progressUpdate(is_ssl, ctx, socket);
+                }
+            }
+        }
+        _ = self.closeAndFail(e, is_ssl, socket);
         return; }); });
         if (report_progress) {
             _ = self.progressUpdate(is_ssl, ctx, socket);
@@ -2208,7 +2224,12 @@ pub fn handleResponseBodyChunkedEncodingFromMultiplePackets(self: *HTTPClient, i
         buffer_ptr.* = buffer;
         switch (pret) {
 -1 => {
-return error.InvalidHTTPResponse;
+if ((((!self.state.encoding.isCompressed()) and (self.signals.get(.response_body_streaming) or self.signals.isBoundedDecode())) and (buffer.list.items.len > 0))) {
+            self.state.flags.is_libdeflate_fast_path_disabled = true;
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            if (self.state.processBodyBuffer(buffer, false, max_out, self.signals.isUnclaimed())) |_| {} else |__ce_24| { _ = &__ce_24;  }
+        }
+        return error.InvalidHTTPResponse;
 },
 -2 => {
 if (self.progress_node) |progress| {
@@ -2264,7 +2285,14 @@ pub fn handleResponseBodyChunkedEncodingFromSinglePacket(self: *HTTPClient, inco
         _ = log("handleResponseBodyChunkedEncodingFromSinglePacket {d}", .{ self.state.total_body_received });
         switch (pret) {
 -1 => {
-return error.InvalidHTTPResponse;
+if ((((!self.state.encoding.isCompressed()) and (self.signals.get(.response_body_streaming) or self.signals.isBoundedDecode())) and (buffer.len > 0))) {
+            const body_buffer = self.state.getBodyBuffer();
+            if (body_buffer.appendSliceExact(buffer)) |_| {} else |__ce_25| { _ = &__ce_25;  }
+            self.state.flags.is_libdeflate_fast_path_disabled = true;
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            if (self.state.processBodyBuffer(body_buffer.*, false, max_out, self.signals.isUnclaimed())) |_| {} else |__ce_26| { _ = &__ce_26;  }
+        }
+        return error.InvalidHTTPResponse;
 },
 -2 => {
 if (self.progress_node) |progress| {
@@ -2319,7 +2347,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
         _ = &header_i;
         while ((header_i < response.headers.list.len)) : (header_i = (header_i + 1)) {
             const header = response.headers.list[@as(usize, @intCast(header_i))];
-            const header_hash = hashHeaderName((if (comptime @typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (comptime @typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name));
+            const header_hash = hashHeaderName((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name));
             if ((header_hash == content_length_header_hash)) {
                 if (((self.flags.proxy_tunneling and (self.proxy_tunnel == null)) and (response.status_code == 200))) {
                     continue;
@@ -2333,7 +2361,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                         return error.InvalidContentLength;
                     }
                 }
-                const content_length = (blk_catch_24: { break :blk_catch_24 ((std.fmt.parseInt(usize, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 10)) catch |__ce_24| { _ = &__ce_24; return error.InvalidContentLength; }); });
+                const content_length = (blk_catch_27: { break :blk_catch_27 ((std.fmt.parseInt(usize, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 10)) catch |__ce_27| { _ = &__ce_27; return error.InvalidContentLength; }); });
                 if (self.method.hasBody()) {
                     if (((self.state.content_length != null) and (self.state.content_length.? != content_length))) {
                         return error.InvalidContentLength;
@@ -2638,7 +2666,7 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                             if (new_url_.isEmpty()) {
                                 return error.InvalidRedirectURL;
                             }
-                            const new_url = (blk_catch_25: { break :blk_catch_25 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_25| { _ = &__ce_25; return error.RedirectURLTooLong; }); });
+                            const new_url = (blk_catch_28: { break :blk_catch_28 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_28| { _ = &__ce_28; return error.RedirectURLTooLong; }); });
                             const parsed_url = URL.parse(new_url);
                             if ((!parsed_url.hasHTTPLikeProtocol())) {
                                 _ = bun.default_allocator.free(new_url);
@@ -2902,18 +2930,18 @@ pub fn cleanup(force: bool) void {
 }
 
 pub fn writeRequest(comptime Writer: type, writer: Writer, request: bun.picohttp.Request) !void {
-        if (writer.write(request.method)) |_| {} else |__ce_26| { _ = &__ce_26; _ = 0; }
-        if (writer.write(" ")) |_| {} else |__ce_27| { _ = &__ce_27; _ = 0; }
-        if (writer.write(request.path)) |_| {} else |__ce_28| { _ = &__ce_28; _ = 0; }
-        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_29| { _ = &__ce_29; _ = 0; }
+        if (writer.write(request.method)) |_| {} else |__ce_29| { _ = &__ce_29; _ = 0; }
+        if (writer.write(" ")) |_| {} else |__ce_30| { _ = &__ce_30; _ = 0; }
+        if (writer.write(request.path)) |_| {} else |__ce_31| { _ = &__ce_31; _ = 0; }
+        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_32| { _ = &__ce_32; _ = 0; }
         for (cp_iter_slice(request.headers)) |header| {
             _ = &header;
-            if (writer.write((if (comptime @typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (comptime @typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_30| { _ = &__ce_30; _ = 0; }
-            if (writer.write(": ")) |_| {} else |__ce_31| { _ = &__ce_31; _ = 0; }
-            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_32| { _ = &__ce_32; _ = 0; }
-            if (writer.write("\r\n")) |_| {} else |__ce_33| { _ = &__ce_33; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_33| { _ = &__ce_33; _ = 0; }
+            if (writer.write(": ")) |_| {} else |__ce_34| { _ = &__ce_34; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_35| { _ = &__ce_35; _ = 0; }
+            if (writer.write("\r\n")) |_| {} else |__ce_36| { _ = &__ce_36; _ = 0; }
         }
-        if (writer.write("\r\n")) |_| {} else |__ce_34| { _ = &__ce_34; _ = 0; }
+        if (writer.write("\r\n")) |_| {} else |__ce_37| { _ = &__ce_37; _ = 0; }
 }
 
 pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPClient) !void {
@@ -2923,7 +2951,7 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
         _ = &port;
         if (client.url.getPort()) |p| {
             _ = &p;
-            port = (blk_catch_35: { break :blk_catch_35 ((std.fmt.bufPrint((&port_buf), "{d}", .{ p })) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 ""; }); });
+            port = (blk_catch_38: { break :blk_catch_38 ((std.fmt.bufPrint((&port_buf), "{d}", .{ p })) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 ""; }); });
         } else {
             if (client.url.isHTTPS()) {
                 port = "443";
@@ -2931,16 +2959,16 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
                 port = "80";
             }
         }
-        if (writer.write("CONNECT ")) |_| {} else |__ce_36| { _ = &__ce_36; _ = 0; }
-        if (writer.write(client.url.hostname)) |_| {} else |__ce_37| { _ = &__ce_37; _ = 0; }
-        if (writer.write(":")) |_| {} else |__ce_38| { _ = &__ce_38; _ = 0; }
-        if (writer.write(port)) |_| {} else |__ce_39| { _ = &__ce_39; _ = 0; }
-        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_40| { _ = &__ce_40; _ = 0; }
-        if (writer.write("Host: ")) |_| {} else |__ce_41| { _ = &__ce_41; _ = 0; }
-        if (writer.write(client.url.hostname)) |_| {} else |__ce_42| { _ = &__ce_42; _ = 0; }
-        if (writer.write(":")) |_| {} else |__ce_43| { _ = &__ce_43; _ = 0; }
-        if (writer.write(port)) |_| {} else |__ce_44| { _ = &__ce_44; _ = 0; }
-        if (writer.write("\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_45| { _ = &__ce_45; _ = 0; }
+        if (writer.write("CONNECT ")) |_| {} else |__ce_39| { _ = &__ce_39; _ = 0; }
+        if (writer.write(client.url.hostname)) |_| {} else |__ce_40| { _ = &__ce_40; _ = 0; }
+        if (writer.write(":")) |_| {} else |__ce_41| { _ = &__ce_41; _ = 0; }
+        if (writer.write(port)) |_| {} else |__ce_42| { _ = &__ce_42; _ = 0; }
+        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_43| { _ = &__ce_43; _ = 0; }
+        if (writer.write("Host: ")) |_| {} else |__ce_44| { _ = &__ce_44; _ = 0; }
+        if (writer.write(client.url.hostname)) |_| {} else |__ce_45| { _ = &__ce_45; _ = 0; }
+        if (writer.write(":")) |_| {} else |__ce_46| { _ = &__ce_46; _ = 0; }
+        if (writer.write(port)) |_| {} else |__ce_47| { _ = &__ce_47; _ = 0; }
+        if (writer.write("\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_48| { _ = &__ce_48; _ = 0; }
         var user_provided_proxy_auth = false;
         _ = &user_provided_proxy_auth;
         if (client.proxy_headers) |hdrs| {
@@ -2950,9 +2978,9 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
         if (client.proxy_authorization) |auth| {
             _ = &auth;
             if ((!user_provided_proxy_auth)) {
-                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_46| { _ = &__ce_46; _ = 0; }
-                if (writer.write(auth)) |_| {} else |__ce_47| { _ = &__ce_47; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_48| { _ = &__ce_48; _ = 0; }
+                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_49| { _ = &__ce_49; _ = 0; }
+                if (writer.write(auth)) |_| {} else |__ce_50| { _ = &__ce_50; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_51| { _ = &__ce_51; _ = 0; }
             }
         }
         if (client.proxy_headers) |hdrs| {
@@ -2966,26 +2994,26 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
             var idx: usize = 0;
             _ = &idx;
             while ((idx < names.len)) {
-                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_49| { _ = &__ce_49; _ = 0; }
-                if (writer.write(": ")) |_| {} else |__ce_50| { _ = &__ce_50; _ = 0; }
-                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_51| { _ = &__ce_51; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_52| { _ = &__ce_52; _ = 0; }
+                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_52| { _ = &__ce_52; _ = 0; }
+                if (writer.write(": ")) |_| {} else |__ce_53| { _ = &__ce_53; _ = 0; }
+                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_54| { _ = &__ce_54; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_55| { _ = &__ce_55; _ = 0; }
                 idx = (idx + 1);
             }
         }
-        if (writer.write("\r\n")) |_| {} else |__ce_53| { _ = &__ce_53; _ = 0; }
+        if (writer.write("\r\n")) |_| {} else |__ce_56| { _ = &__ce_56; _ = 0; }
 }
 
 pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.picohttp.Request, client: *HTTPClient) !void {
-        if (writer.write(request.method)) |_| {} else |__ce_54| { _ = &__ce_54; _ = 0; }
-        if (writer.write(" http://")) |_| {} else |__ce_55| { _ = &__ce_55; _ = 0; }
-        if (writer.write(client.url.hostname)) |_| {} else |__ce_56| { _ = &__ce_56; _ = 0; }
+        if (writer.write(request.method)) |_| {} else |__ce_57| { _ = &__ce_57; _ = 0; }
+        if (writer.write(" http://")) |_| {} else |__ce_58| { _ = &__ce_58; _ = 0; }
+        if (writer.write(client.url.hostname)) |_| {} else |__ce_59| { _ = &__ce_59; _ = 0; }
         if ((client.url.getPort() != null)) {
-            if (writer.write(":")) |_| {} else |__ce_57| { _ = &__ce_57; _ = 0; }
-            if (writer.write(client.url.port)) |_| {} else |__ce_58| { _ = &__ce_58; _ = 0; }
+            if (writer.write(":")) |_| {} else |__ce_60| { _ = &__ce_60; _ = 0; }
+            if (writer.write(client.url.port)) |_| {} else |__ce_61| { _ = &__ce_61; _ = 0; }
         }
-        if (writer.write(request.path)) |_| {} else |__ce_59| { _ = &__ce_59; _ = 0; }
-        if (writer.write(" HTTP/1.1\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_60| { _ = &__ce_60; _ = 0; }
+        if (writer.write(request.path)) |_| {} else |__ce_62| { _ = &__ce_62; _ = 0; }
+        if (writer.write(" HTTP/1.1\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_63| { _ = &__ce_63; _ = 0; }
         var user_provided_proxy_auth = false;
         _ = &user_provided_proxy_auth;
         if (client.proxy_headers) |hdrs| {
@@ -2995,9 +3023,9 @@ pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.pic
         if (client.proxy_authorization) |auth| {
             _ = &auth;
             if ((!user_provided_proxy_auth)) {
-                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_61| { _ = &__ce_61; _ = 0; }
-                if (writer.write(auth)) |_| {} else |__ce_62| { _ = &__ce_62; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_63| { _ = &__ce_63; _ = 0; }
+                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_64| { _ = &__ce_64; _ = 0; }
+                if (writer.write(auth)) |_| {} else |__ce_65| { _ = &__ce_65; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_66| { _ = &__ce_66; _ = 0; }
             }
         }
         if (client.proxy_headers) |hdrs| {
@@ -3011,21 +3039,21 @@ pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.pic
             var idx: usize = 0;
             _ = &idx;
             while ((idx < names.len)) {
-                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_64| { _ = &__ce_64; _ = 0; }
-                if (writer.write(": ")) |_| {} else |__ce_65| { _ = &__ce_65; _ = 0; }
-                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_66| { _ = &__ce_66; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_67| { _ = &__ce_67; _ = 0; }
+                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_67| { _ = &__ce_67; _ = 0; }
+                if (writer.write(": ")) |_| {} else |__ce_68| { _ = &__ce_68; _ = 0; }
+                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_69| { _ = &__ce_69; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_70| { _ = &__ce_70; _ = 0; }
                 idx = (idx + 1);
             }
         }
         for (cp_iter_slice(request.headers)) |header| {
             _ = &header;
-            if (writer.write((if (comptime @typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (comptime @typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_68| { _ = &__ce_68; _ = 0; }
-            if (writer.write(": ")) |_| {} else |__ce_69| { _ = &__ce_69; _ = 0; }
-            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_70| { _ = &__ce_70; _ = 0; }
-            if (writer.write("\r\n")) |_| {} else |__ce_71| { _ = &__ce_71; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_71| { _ = &__ce_71; _ = 0; }
+            if (writer.write(": ")) |_| {} else |__ce_72| { _ = &__ce_72; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_73| { _ = &__ce_73; _ = 0; }
+            if (writer.write("\r\n")) |_| {} else |__ce_74| { _ = &__ce_74; _ = 0; }
         }
-        if (writer.write("\r\n")) |_| {} else |__ce_72| { _ = &__ce_72; _ = 0; }
+        if (writer.write("\r\n")) |_| {} else |__ce_75| { _ = &__ce_75; _ = 0; }
 }
 
 pub fn isSensitiveAuthHeader(name: []const u8) bool {
@@ -3079,7 +3107,7 @@ pub fn printRequest(protocol: Protocol, request: bun.picohttp.Request, url: []co
         _ = &has_sensitive;
         for (cp_iter_slice(request_.headers)) |header| {
             _ = &header;
-            if (isSensitiveAuthHeader((if (comptime @typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (comptime @typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) {
+            if (isSensitiveAuthHeader((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) {
                 has_sensitive = true;
                 break;
             }
@@ -3091,8 +3119,8 @@ pub fn printRequest(protocol: Protocol, request: bun.picohttp.Request, url: []co
             _ = &i;
             while ((i < request_.headers.len)) : (i = (i + 1)) {
                 const h = request_.headers[@as(usize, @intCast(i))];
-                if (isSensitiveAuthHeader((if (comptime @typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (comptime @typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name))) {
-                    redacted_headers[cp_cast_int(usize, i)] = picohttp.Header{ .name = (if (comptime @typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (comptime @typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name), .value = redactAuthValue(alloc, (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value)) };
+                if (isSensitiveAuthHeader((if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (@typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name))) {
+                    redacted_headers[cp_cast_int(usize, i)] = picohttp.Header{ .name = (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else if (@typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(h)).pointer.child) == .@"union")) @tagName(h.*) else h.name), .value = redactAuthValue(alloc, (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value)) };
                 } else {
                     redacted_headers[cp_cast_int(usize, i)] = h;
                 }
@@ -3120,10 +3148,10 @@ ver = "HTTP/3";
         if (bun.Output.enable_ansi_colors_stderr) {
             prefix = bun.Output.prettyFmt("<r><d>[fetch]<r> ", true);
         }
-        if (bun.Output.errorWriter().print("{s}> {s} {s} {f}\n", .{ prefix, ver, request_.method, bun.fmt.redactedNpmUrl(url) })) |_| {} else |__ce_73| { _ = &__ce_73;  }
+        if (bun.Output.errorWriter().print("{s}> {s} {s} {f}\n", .{ prefix, ver, request_.method, bun.fmt.redactedNpmUrl(url) })) |_| {} else |__ce_76| { _ = &__ce_76;  }
         for (cp_iter_slice(request_.headers)) |header| {
             _ = &header;
-            if (bun.Output.errorWriter().print("{s}> {f}\n", .{ prefix, header })) |_| {} else |__ce_74| { _ = &__ce_74;  }
+            if (bun.Output.errorWriter().print("{s}> {f}\n", .{ prefix, header })) |_| {} else |__ce_77| { _ = &__ce_77;  }
         }
         _ = bun.Output.flush();
 }
@@ -3167,9 +3195,9 @@ pub fn checkServerIdentity(client: *HTTPClient, comptime is_ssl: bool, socket: N
 pub fn registerAbortTracker(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
         if ((client.signals.aborted != null)) {
             if (is_ssl) {
-                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTLS = socket })) |_| {} else |__ce_75| { _ = &__ce_75; @panic("unreachable"); }
+                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTLS = socket })) |_| {} else |__ce_78| { _ = &__ce_78; @panic("unreachable"); }
             } else {
-                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTCP = socket })) |_| {} else |__ce_76| { _ = &__ce_76; @panic("unreachable"); }
+                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTCP = socket })) |_| {} else |__ce_79| { _ = &__ce_79; @panic("unreachable"); }
             }
         }
 }

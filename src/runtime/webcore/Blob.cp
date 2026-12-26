@@ -1595,7 +1595,7 @@ pub struct BlobInternal {
         let empty: [0]u8 = undefined;
         if (bytes.len == 0 && capacity > 0) {
             _.bytes.clearAndFree();
-            return empty[0..0];
+            return _.bytes.items;
         }
 
         _.bytes.items = empty[0..0];
@@ -2785,12 +2785,12 @@ pub struct BlobExternalSharedDescriptor {
                                 blob.content_type_allocated = false;
                             }
                             blob.content_type_was_set = true;
-                            if (entry := vm.mimeType(slice)) {
-                                blob.content_type = entry.value;
-                            } else {
+                            if (slice.len > 0) {
                                 const buf = bun.handleOom(unsafe { default_allocator.alloc(u8, slice.len) });
                                 blob.content_type = strings.copyLowercase(slice, buf);
                                 blob.content_type_allocated = true;
+                            } else {
+                                blob.content_type = "";
                             }
                         }
                     }
@@ -2974,13 +2974,13 @@ pub struct BlobExternalSharedDescriptor {
                                     }
                                     blob.content_type_was_set = true;
 
-                                    if (mime := globalThis.bunVM().mimeType(slice)) {
-                                        blob.content_type = mime.value;
-                                        break :inner;
+                                    if (slice.len > 0) {
+                                        const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
+                                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                                        blob.content_type_allocated = true;
+                                    } else {
+                                        blob.content_type = "";
                                     }
-                                    const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
-                                    blob.content_type = strings.copyLowercase(slice, content_type_buf);
-                                    blob.content_type_allocated = true;
                                 }
                             }
                         }
@@ -3611,10 +3611,8 @@ pub struct BlobExternalSharedDescriptor {
                 const _guard_slicer = DeinitGuard<ZigString.Slice>{ ptr: &slicer };
                 const s = slicer.slice();
                 if (isValidBlobType(s)) {
-                    if (mime := globalThis.bunVM().mimeType(s)) {
-                        content_type = mime.value;
-                    } else {
-                        content_type_was_allocated = s.len > 0;
+                    if (s.len > 0) {
+                        content_type_was_allocated = true;
                         const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, s.len) });
                         content_type = strings.copyLowercase(s, content_type_buf);
                     }
@@ -4830,13 +4828,13 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         }
                         blob.content_type_was_set = true;
 
-                        if (mime := globalThis.bunVM().mimeType(slice)) {
-                            blob.content_type = mime.value;
-                            break :inner;
+                        if (slice.len > 0) {
+                            const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
+                            blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                            blob.content_type_allocated = true;
+                        } else {
+                            blob.content_type = "";
                         }
-                        const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
-                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
-                        blob.content_type_allocated = true;
                     }
                 }
             }

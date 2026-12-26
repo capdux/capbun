@@ -1097,7 +1097,9 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
         req.#body.value.Blob.content_type.len > 0 &&
         !req.#headers.?.fastHas(.ContentType))
     {
-        req.#headers.?.put(.ContentType, req.#body.value.Blob.content_type, globalThis)?;
+        const raw_ct = req.#body.value.Blob.content_type;
+        const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
+        req.#headers.?.put(.ContentType, content_type, globalThis)?;
     }
 
     req.calculateEstimatedByteSize();
@@ -1295,7 +1297,8 @@ fn preserveStreamContentType(*_, globalThis: *JSGlobalObject, readable: jsc.WebC
             }
         }
     } else if (readable.ptr == .Blob) {
-        content_type = readable.ptr.Blob.content_type;
+        const raw_ct = readable.ptr.Blob.content_type;
+        content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
     }
     if (content_type.len > 0) {
         _.#headers = FetchHeaders.createEmpty();

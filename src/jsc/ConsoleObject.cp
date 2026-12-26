@@ -2515,6 +2515,17 @@ pub struct Formatter {
 
     static fn getObjectName(globalThis: *jsc.JSGlobalObject, value: JSValue): bun.JSError!ZigString? {
         if (value.isCell() && value.jsType() == .GlobalProxy) {
+            const proto = value.getPrototype(globalThis);
+            if (proto.eqlValue(JSValue.null)) {
+                return ZigString.static("[Object: null prototype]").*;
+            }
+            if (proto.isObject()) {
+                let proto_name = ZigString.init("");
+                proto.getClassName(globalThis, &proto_name)?;
+                if (!proto_name.eqlComptime("Object") && !proto_name.eqlComptime("JSGlobalProxy")) {
+                    return proto_name;
+                }
+            }
             return null;
         }
         let name_str = ZigString.init("");

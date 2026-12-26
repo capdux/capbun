@@ -1089,7 +1089,9 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
         _ = req.url.deref();
         req.url = href;
         if ((((((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Blob) and (req.@"#headers" != null)) and ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type.len > 0)) and (!req.@"#headers".?.fastHas(.ContentType)))) {
-            _ = try req.@"#headers".?.put(.ContentType, (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type, globalThis);
+            const raw_ct = (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type;
+            const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
+            _ = try req.@"#headers".?.put(.ContentType, content_type, globalThis);
         }
         _ = req.calculateEstimatedByteSize();
         _ = req.checkBodyStreamRef(globalThis);
@@ -1258,7 +1260,8 @@ pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, re
             }
         } else {
             if ((readable.ptr == .Blob)) {
-                content_type = readable.ptr.Blob.content_type;
+                const raw_ct = readable.ptr.Blob.content_type;
+                content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
             }
         }
         if ((content_type.len > 0)) {

@@ -18,9 +18,9 @@ type OptPending = (*PendingConnect)?;
         port: i32,
         sni: cstr,
         reject_unauthorized: i32,
-        ssl_ctx: (*bun.uws.SslCtx)?,
         out_qs: *OptSocket,
         out_pending: *OptPending,
+        user: *!?,
     ): i32;
     fn us_quic_prepare_client_ssl_ctx(ssl_ctx: *bun.uws.SslCtx);
     fn us_quic_socket_context_on_hsk_done(ctx: *Context, cb: @c fn(*Socket, i32));
@@ -76,12 +76,14 @@ export @opaque class Context {
         let qs: OptSocket = null;
         let pc: OptPending = null;
         let reject_int: i32 = if (reject_unauthorized) 1 else 0;
-        let res = unsafe { us_quic_socket_context_connect(_, host, port as i32, sni, reject_int, ssl_ctx, &qs, &pc) };
+        let res = unsafe { us_quic_socket_context_connect(_, host, port as i32, sni, reject_int, &qs, &pc, ssl_ctx) };
         if (p := pc) {
             return QuicConnectResult{ pending: p };
         }
         if (res == 1) {
-            return QuicConnectResult{ socket: qs.? };
+            if (s := qs) {
+                return QuicConnectResult{ socket: s };
+            }
         }
         return .@"err";
     }
@@ -97,12 +99,14 @@ export @opaque class Context {
         let qs: OptSocket = null;
         let pc: OptPending = null;
         let reject_int: i32 = if (reject_unauthorized) 1 else 0;
-        let res = unsafe { us_quic_socket_context_connect(_, host, port as i32, sni, reject_int, ssl_ctx, &qs, &pc) };
+        let res = unsafe { us_quic_socket_context_connect(_, host, port as i32, sni, reject_int, &qs, &pc, ssl_ctx) };
         if (p := pc) {
             return QuicOwnedConnectResult{ pending: OwnedPendingConnect.fromRaw(p) };
         }
         if (res == 1) {
-            return QuicOwnedConnectResult{ socket: qs.? };
+            if (s := qs) {
+                return QuicOwnedConnectResult{ socket: s };
+            }
         }
         return .@"err";
     }

@@ -80,7 +80,7 @@ pub fn connectWithSslCtx(self: *Context, host: [*:0]const u8, port: u16, sni: [*
             var reject_int: i32 = (if (reject_unauthorized) @as(i32, 1) else 0);
             _ = &reject_int;
             var res = (blk_u_0: {
-            break :blk_u_0 us_quic_socket_context_connect(self, host, (if (comptime @typeInfo(@TypeOf(port)) == .@"enum") cp_cast_int(i32, @intFromEnum(port)) else if (comptime @typeInfo(@TypeOf(port)) == .pointer and @typeInfo(@TypeOf(port)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(port)) else cp_cast_int(i32, port)), sni, reject_int, ssl_ctx, (&qs), (&pc));
+            break :blk_u_0 us_quic_socket_context_connect(self, host, (if (comptime @typeInfo(@TypeOf(port)) == .@"enum") cp_cast_int(i32, @intFromEnum(port)) else if (comptime @typeInfo(@TypeOf(port)) == .pointer and @typeInfo(@TypeOf(port)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(port)) else cp_cast_int(i32, port)), sni, reject_int, (&qs), (&pc), ssl_ctx);
 
 });
             _ = &res;
@@ -89,7 +89,10 @@ pub fn connectWithSslCtx(self: *Context, host: [*:0]const u8, port: u16, sni: [*
                 return QuicConnectResult{ .pending = p };
             }
             if ((res == 1)) {
-                return QuicConnectResult{ .socket = qs.? };
+                if (qs) |s| {
+                    _ = &s;
+                    return QuicConnectResult{ .socket = s };
+                }
             }
             return .@"err";
     }
@@ -102,7 +105,7 @@ pub fn connectOwned(self: *Context, host: [*:0]const u8, port: u16, sni: [*:0]co
             var reject_int: i32 = (if (reject_unauthorized) @as(i32, 1) else 0);
             _ = &reject_int;
             var res = (blk_u_1: {
-            break :blk_u_1 us_quic_socket_context_connect(self, host, (if (comptime @typeInfo(@TypeOf(port)) == .@"enum") cp_cast_int(i32, @intFromEnum(port)) else if (comptime @typeInfo(@TypeOf(port)) == .pointer and @typeInfo(@TypeOf(port)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(port)) else cp_cast_int(i32, port)), sni, reject_int, ssl_ctx, (&qs), (&pc));
+            break :blk_u_1 us_quic_socket_context_connect(self, host, (if (comptime @typeInfo(@TypeOf(port)) == .@"enum") cp_cast_int(i32, @intFromEnum(port)) else if (comptime @typeInfo(@TypeOf(port)) == .pointer and @typeInfo(@TypeOf(port)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(port)) else cp_cast_int(i32, port)), sni, reject_int, (&qs), (&pc), ssl_ctx);
 
 });
             _ = &res;
@@ -111,7 +114,10 @@ pub fn connectOwned(self: *Context, host: [*:0]const u8, port: u16, sni: [*:0]co
                 return QuicOwnedConnectResult{ .pending = OwnedPendingConnect.fromRaw(p) };
             }
             if ((res == 1)) {
-                return QuicOwnedConnectResult{ .socket = qs.? };
+                if (qs) |s| {
+                    _ = &s;
+                    return QuicOwnedConnectResult{ .socket = s };
+                }
             }
             return .@"err";
     }
@@ -135,7 +141,7 @@ extern "c" fn us_create_quic_client_context(loop: *Loop, ext_size: u32, conn_ext
 
 extern "c" fn us_quic_socket_context_loop(ctx: *Context) callconv(.c) *Loop;
 
-extern "c" fn us_quic_socket_context_connect(ctx: *Context, host: [*:0]const u8, port: i32, sni: [*:0]const u8, reject_unauthorized: i32, ssl_ctx: ?*bun.uws.SslCtx, out_qs: *OptSocket, out_pending: *OptPending) callconv(.c) i32;
+extern "c" fn us_quic_socket_context_connect(ctx: *Context, host: [*:0]const u8, port: i32, sni: [*:0]const u8, reject_unauthorized: i32, out_qs: *OptSocket, out_pending: *OptPending, user: ?*anyopaque) callconv(.c) i32;
 
 extern "c" fn us_quic_prepare_client_ssl_ctx(ssl_ctx: *bun.uws.SslCtx) callconv(.c) void;
 
