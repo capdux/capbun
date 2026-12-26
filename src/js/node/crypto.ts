@@ -5,6 +5,8 @@ const { defineCustomPromisifyArgs } = require("internal/promisify");
 const Writable = require("internal/streams/writable");
 const { CryptoHasher } = Bun;
 const StringPrototypeToLowerCase = String.prototype.toLowerCase;
+const StringPrototypeValueOf = String.prototype.valueOf;
+const BlobClass = globalThis.Blob;
 let shakeOutputLengthWarned = false;
 
 function maybeWarnShakeOutputLength(algorithm, hasOutputLength) {
@@ -180,17 +182,24 @@ var webcrypto = crypto;
 var _subtle = webcrypto.subtle;
 
 crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
+  let normalizedInput = input;
+  if (typeof input !== "string" && !isArrayBufferView(input) && !isAnyArrayBuffer(input)) {
+    if (input instanceof String) {
+      normalizedInput = StringPrototypeValueOf.$call(input);
+    } else if (!(BlobClass && input instanceof BlobClass)) {
+      throw $ERR_INVALID_ARG_TYPE("input", "string or an instance of Buffer, TypedArray, or DataView", input);
+    }
+  }
   if (outputEncoding === undefined) {
     maybeWarnShakeOutputLength(algorithm, false);
-    return callCryptoHasherHash(algorithm, input, "hex");
+    return callCryptoHasherHash(algorithm, normalizedInput, "hex");
   }
   if (
     typeof outputEncoding === "object" &&
     outputEncoding !== null &&
     !(outputEncoding instanceof String) &&
-    !ArrayBuffer.isView(outputEncoding) &&
-    !(outputEncoding instanceof ArrayBuffer) &&
-    !(outputEncoding instanceof SharedArrayBuffer)
+    !isArrayBufferView(outputEncoding) &&
+    !isAnyArrayBuffer(outputEncoding)
   ) {
     if (outputEncoding.customization !== undefined || outputEncoding.functionName !== undefined) {
       throw new Error("Digest options are not supported");
@@ -202,11 +211,10 @@ crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
     const outputLength = outputEncoding.outputLength;
     if (outputLength !== undefined) {
       validateInteger(outputLength, "options.outputLength", 0);
-      const data =
-        input instanceof ArrayBuffer || input instanceof SharedArrayBuffer ? new Uint8Array(input) : input;
+      const data = isAnyArrayBuffer(normalizedInput) ? new Uint8Array(normalizedInput) : normalizedInput;
       try {
         const h = new Hash(algorithm, { outputLength });
-        h.update(data);
+        h[kHandle].update(h, data, undefined, true);
         return h.digest(encoding);
       } catch (err) {
         if (err?.code === "ERR_OSSL_EVP_NOT_XOF_OR_INVALID_LENGTH") {
@@ -217,12 +225,12 @@ crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
     }
     maybeWarnShakeOutputLength(algorithm, false);
     if (encoding === "buffer") {
-      return Buffer.from(callCryptoHasherHash(algorithm, input, undefined));
+      return Buffer.from(callCryptoHasherHash(algorithm, normalizedInput, undefined));
     }
-    return callCryptoHasherHash(algorithm, input, encoding);
+    return callCryptoHasherHash(algorithm, normalizedInput, encoding);
   }
   maybeWarnShakeOutputLength(algorithm, false);
-  return callCryptoHasherHash(algorithm, input, outputEncoding);
+  return callCryptoHasherHash(algorithm, normalizedInput, outputEncoding);
 };
 
 // TODO: move this to zig

@@ -111,7 +111,12 @@ static JSValue constructDataProperties(VM& vm, JSGlobalObject* exec, JSArray* ar
 
     for (auto& propertyName : propertyNames) {
         PropertySlot slot(object, PropertySlot::InternalMethodType::GetOwnProperty);
-        if (!object->getOwnPropertySlot(object, exec, propertyName, slot) || !slot.isValue())
+        bool hasSlot;
+        if (auto index = parseIndex(propertyName))
+            hasSlot = object->getOwnPropertySlotByIndex(object, exec, *index, slot);
+        else
+            hasSlot = object->getOwnPropertySlot(object, exec, propertyName, slot);
+        if (!hasSlot || !slot.isValue())
             continue;
         auto propertyValue = slot.getValue(exec, propertyName);
         RETURN_IF_EXCEPTION(scope, {});

@@ -407,6 +407,8 @@ void MessagePort::onDidChangeListenerImpl(EventTarget& self, const AtomString& e
 
 bool MessagePort::addEventListener(const AtomString& eventType, Ref<EventListener>&& listener, const AddEventListenerOptions& options)
 {
+    if (!EventTarget::addEventListener(eventType, WTF::move(listener), options))
+        return false;
     if (eventType == eventNames().messageEvent) {
         start();
         m_hasMessageEventListener = true;
@@ -417,7 +419,7 @@ bool MessagePort::addEventListener(const AtomString& eventType, Ref<EventListene
                 m_pipe->registerCloseContext(m_side, context->identifier(), ThreadSafeWeakPtr<MessagePort> { *this });
         }
     }
-    return EventTarget::addEventListener(eventType, WTF::move(listener), options);
+    return true;
 }
 
 bool MessagePort::removeEventListener(const AtomString& eventType, EventListener& listener, const EventListenerOptions& options)

@@ -681,3 +681,14 @@
 - `NEAR` `test/js/bun/s3/s3-argument-validation.test.ts` (13 pass / 2 fail, 86.7%)
 - `NEAR` `test/js/bun/cookie/cookie-expires-validation.test.ts` (24 pass / 6 fail, 80.0%)
 - `NEAR` `test/js/bun/util/utf8-conversion-limit.test.ts` (2 pass / 1 fail, 断言崩溃已消除)
+
+### 2026-12-26 Wave 35 回归验收进展（八料 100% 全绿！`FAIL` 198→171）
+- `PASS` `test/bundler/plugin-requests-run-ahead.test.ts` (2 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/s3/s3-argument-validation.test.ts` (15 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/cookie/cookie-expires-validation.test.ts` (30 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/console/console-table-object-cells.test.ts` (1 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/process/process-open-stdin-callable-resume.test.ts` (1 pass / 0 fail, RC=0)
+- `PASS` `test/js/web/workers/message-channel.test.ts` (19 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/crypto/sign-jwk-ieee-p1363.test.ts` (3 pass / 0 fail, RC=0)
+- `PASS` `test/js/web/websocket/websocket-blob.test.ts` (14 pass / 0 fail, RC=0)
+- `NEAR` `test/js/node/crypto/crypto-oneshot.test.ts` (47 pass / 3 fail, 94.0%)

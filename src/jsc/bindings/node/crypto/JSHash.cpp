@@ -13,6 +13,11 @@
 #include "NodeValidator.h"
 #include <JavaScriptCore/FunctionPrototype.h>
 
+extern "C" bool Blob__isBlob(JSC::EncodedJSValue value);
+extern "C" bool Blob__isFileOrS3(JSC::EncodedJSValue value);
+extern "C" void* Blob__getDataPtr(JSC::EncodedJSValue value);
+extern "C" size_t Blob__getSize(JSC::EncodedJSValue value);
+
 namespace Bun {
 
 static const HashTableValue JSHashPrototypeTableValues[] = {
@@ -121,8 +126,9 @@ bool JSHash::initZig(JSGlobalObject* globalObject, ThrowScope& scope, ExternZigH
         return false;
     }
 
-    if (xofLen.has_value()) {
-        m_mdLen = xofLen.value();
+    if (xofLen.has_value() && xofLen.value() != m_mdLen) {
+        EVPerr(EVP_F_EVP_DIGESTFINALXOF, EVP_R_NOT_XOF_OR_INVALID_LENGTH);
+        return false;
     }
 
     m_sizeForGC = 256 + (xofLen.has_value() ? xofLen.value() : 0);
@@ -219,6 +225,18 @@ JSC_DEFINE_HOST_FUNCTION(jsHashProtoFuncUpdate, (JSC::JSGlobalObject * globalObj
             return Bun::ERR::CRYPTO_HASH_UPDATE_FAILED(scope, globalObject);
         }
 
+        return JSValue::encode(hashWrapper);
+    } else if (callFrame->argumentCount() >= 4 && callFrame->argument(3).isTrue() && Blob__isBlob(JSValue::encode(inputValue))) {
+        JSC::EncodedJSValue encoded = JSValue::encode(inputValue);
+        if (Blob__isFileOrS3(encoded)) {
+            throwException(globalObject, scope, createTypeError(globalObject, "File blob cannot be used here"_s));
+            return {};
+        }
+        size_t size = Blob__getSize(encoded);
+        const uint8_t* ptr = static_cast<const uint8_t*>(Blob__getDataPtr(encoded));
+        if (!hash->update(size > 0 && ptr ? std::span<const uint8_t> { ptr, size } : std::span<const uint8_t> {})) {
+            return Bun::ERR::CRYPTO_HASH_UPDATE_FAILED(scope, globalObject);
+        }
         return JSValue::encode(hashWrapper);
     }
 
@@ -401,7 +419,7 @@ JSC_DEFINE_HOST_FUNCTION(constructHash, (JSC::JSGlobalObject * globalObject, JSC
 
     if (zigHasher) {
         if (!hash->initZig(globalObject, scope, zigHasher, xofLen)) {
-            throwCryptoError(globalObject, scope, 0, "Digest method not supported"_s);
+            throwCryptoError(globalObject, scope, ERR_get_error(), "Digest method not supported"_s);
             return {};
         }
         return JSValue::encode(hash);

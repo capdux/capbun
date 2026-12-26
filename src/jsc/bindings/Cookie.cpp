@@ -132,18 +132,10 @@ ExceptionOr<Ref<Cookie>> Cookie::parse(StringView cookieString)
                 if (!attributeValue.isEmpty() && attributeValue.startsWith('/'))
                     path = attributeValue;
             } else if (attributeName == "expires"_s && !attributeValue.isEmpty()) {
-                if (!attributeValue.is8Bit()) [[unlikely]] {
-                    auto asLatin1 = attributeValue.latin1();
-                    double parsed = WTF::parseDate({ reinterpret_cast<const Latin1Character*>(asLatin1.data()), asLatin1.length() });
-                    if (std::isfinite(parsed)) {
-                        expires = static_cast<int64_t>(parsed);
-                    }
-                } else {
-                    auto nullTerminated = attributeValue.utf8();
-                    double parsed = WTF::parseDate(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(nullTerminated.data()), nullTerminated.length()));
-                    if (std::isfinite(parsed)) {
-                        expires = static_cast<int64_t>(parsed);
-                    }
+                auto nullTerminated = attributeValue.utf8();
+                double parsed = WTF::parseDate(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(nullTerminated.data()), nullTerminated.length()));
+                if (std::isfinite(parsed)) {
+                    expires = static_cast<int64_t>(parsed);
                 }
             } else if (attributeName == "max-age"_s) {
                 if (auto parsed = WTF::parseIntegerAllowingTrailingJunk<int64_t>(attributeValue); parsed.has_value()) {
@@ -301,8 +293,8 @@ void Cookie::appendTo(JSC::VM& vm, StringBuilder& builder) const
         builder.append(m_path);
     }
 
-    // Add expires if present
-    if (hasExpiry()) {
+    // Add expires if present and within ECMAScript Date range (+/- 8.64e15 ms)
+    if (hasExpiry() && m_expires >= -8640000000000000LL && m_expires <= 8640000000000000LL) {
         builder.append("; Expires="_s);
         // RFC 6265 wants an IMF-fixdate ("Thu, 01 Jan 1970 00:00:00 GMT"). Reuse the
         // Date.prototype.toUTCString() formatter, which emits exactly that.

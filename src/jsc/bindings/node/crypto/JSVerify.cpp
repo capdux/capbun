@@ -423,7 +423,8 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
         // 2 * bytesOfRS), fail verification instead of reinterpreting the raw
         // bytes as a DER signature, matching Node.js.
         if (!convertP1363ToDER(sigBuf, keyPtr, derBuffer)) {
-            return JSValue::encode(jsBoolean(false));
+            throwError(globalObject, scope, ErrorCode::ERR_CRYPTO_OPERATION_FAILED, "Malformed signature"_s);
+            return {};
         }
 
         ncrypto::Buffer<const uint8_t> derSigBuf {

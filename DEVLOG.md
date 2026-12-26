@@ -2917,3 +2917,5 @@
 - **Full-Repo Sweep Milestone (`v1.5.0`, `PENDING=0`)**: 全仓 4,838 个测试文件 100% 分类入库 `test/stats.db`：`PASS=1,705`、`FROZEN_WEBKIT=1,834`、`FROZEN_DEP=127`、`TIMEOUT=647`、`FAIL=515`、`CRASH=10`（仅 ~9 个真实崩溃！）。下一阶段按类别集中批量修复与单次 Debug 编译回归。
 
 - **Test Wave 34 (`1.5.0-debug`, `stats.db` 大幅收敛)**: `FAIL` **`515 → 198 (-61.6%)`**、`CRASH` **`10 → 4 (-60%)`**、`PASS=1,700`（剔除 12 个 `bun check` 假 PASS 后净增 7 个高含金量全绿套件）、`FROZEN_UNIMPLEMENTED=373`、`FROZEN_WEBKIT=1,837`、`FROZEN_DEP=128`、`TIMEOUT=598`。
+
+- **Test Wave 35 (`1.5.0-debug`, `stats.db` 持续收敛)**: `PASS=1,708`（+8 全绿套件，+85 pass）、`FAIL` **`198 → 171 (-13.6%)`**、`CRASH=4`、`FROZEN_UNIMPLEMENTED=391`、`FROZEN_WEBKIT=1,837`、`FROZEN_DEP=128`、`FROZEN_ENV=1`、`TIMEOUT=598`。

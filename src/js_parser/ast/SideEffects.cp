@@ -291,6 +291,8 @@ pub enum SideEffects: u1 {
                                 } else if (!prop.flags.contains(.is_computed)) {
                                     continue;
                                 } else {
+                                    prop.kind = .normal;
+                                    prop.flags.remove(.is_method);
                                     prop.value = p.newExpr(E.Number{ value: 0.0 }, prop.value.?.loc);
                                 }
                             }
