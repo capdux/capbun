@@ -1769,6 +1769,7 @@ enum HttpParserError {
   HTTP_PARSER_ERROR_INVALID_METHOD = 9,
   HTTP_PARSER_ERROR_INVALID_HEADER_TOKEN = 10,
   HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH = 11,
+  HTTP_PARSER_ERROR_INVALID_URL = 12,
 }
 function checkServerBlockList(server: Server, socketHandle): boolean {
   if (!server.blockList) return false;
@@ -1827,6 +1828,9 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
     case HttpParserError.HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE:
       err = $HPE_HEADER_OVERFLOW("Parse Error: Header overflow");
       err.bytesParsed = rawPacket.byteLength;
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_INVALID_URL:
+      err = $HPE_INVALID_URL("Parse Error: Invalid URL");
       break;
     default:
       err = $HPE_INTERNAL("Parse Error");

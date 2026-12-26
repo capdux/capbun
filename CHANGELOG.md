@@ -3863,3 +3863,5 @@
 - **Test Wave 61 (`1.5.0` Release, 5/6 全绿 + `PASS` 1,875)**: 合入 `expect.cp`、`js_valkey.cp`、`PackageInstall.cp`、`ModuleLoader.cpp`、`Chunk.cp`、`ModuleLoader.cp`；**`valkey-gc` 20/0**、**`bun-install-hardlink-fallback` 12/0**、**`bundler_project_paths` 8/0**、**`29585` 2/0**、**`huge-failure-message` 1/0** 全绿；重分类 3 项。
 
 - **Test Wave 62 (`1.5.0` Release, 五大巨无霸全绿 +1,236 pass)**: 合入 `JSBuffer.cpp`、`NodeValidator.cpp`、`node_crypto_binding.cp`、`ArrayBufferSink.cp`、`Arguments.cp`、`postgres.ts`、`mysql.ts`、`pm_version_command.cp`、`RequestContext.cp`；**`node/buffer` 724/0**、**`bun-run` 321/0**、**`bun-pm-version` 114/0**、**`s3-server/versioning` 50/0**、**`crypto-random` 27/0** 全绿。
+
+- **Test Wave 63 (`1.5.0` Release, 六料全绿 +382 pass + `PASS` 1,886)**: 合入 `postgres.ts`/`mysql.ts`、`openssl.c`、`HttpParser.h`/`_http_server.ts`、`Order.cp`、`MessagePort.{h,cpp}`/`MessagePortPipe.cpp`/`worker_threads.ts`、`NativeZlib.cp`、`bun_test.cp`/`Execution.cp`；**`adapter-env-var-precedence` 263/0**、**`tls-fatal-error-closes` 40/0**、**`node-http-maxHeaderSize` 28/0**、**`test-test` 26/0**、**`message-port-pipe` 15/0**、**`zlib/leak` 10/0** 全绿；重分类 `atomics.test.ts`。

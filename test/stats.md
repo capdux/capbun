@@ -896,3 +896,13 @@
 - `PASS` `test/packages/s3-server/test/versioning.test.ts` (**50 pass / 0 fail**, 0.53s)
 - `PASS` `test/js/node/crypto/crypto-random.test.ts` (**27 pass / 0 fail / 1 skip**, 0.73s)
 - `REVERT` `src/codegen/generate-jssink.ts` (`arraybuffersink` 触发 `rc=-6`，已撤回避免回归)
+
+### Wave 63 (`1.5.0` Release，**6 料 100% 全绿（17 秒，+382 pass）！** `PASS` 达 **1,886**，`CRASH=0`)
+- `PASS` `test/js/sql/adapter-env-var-precedence.test.ts` (**263 pass / 0 fail**, 0.69s)
+- `PASS` `test/js/bun/net/tls-fatal-error-closes.test.ts` (**40 pass / 0 fail**, 0.56s)
+- `PASS` `test/js/node/http/node-http-maxHeaderSize.test.ts` (**28 pass / 0 fail**, 0.51s)
+- `PASS` `test/js/bun/test/test-test.test.ts` (**26 pass / 0 fail / 14 skip**, 1.97s)
+- `PASS` `test/js/web/workers/message-port-pipe.test.ts` (**15 pass / 0 fail / 3 skip**, 1.80s)
+- `PASS` `test/js/node/zlib/leak.test.ts` (**10 pass / 0 fail**, 8.48s)
+- `PROGRESS` `test/cli/test/retry-flag.test.ts` (9p/2f → **10p/1f**)
+- `FROZEN_WEBKIT` (1): `test/js/web/atomics.test.ts`

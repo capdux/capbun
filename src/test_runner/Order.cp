@@ -100,7 +100,12 @@ struct OrderFrame {
 
     fn pushDescribeFrame(*_, stack: *std.array_list.Managed(OrderFrame), scope: *DescribeScope): bun.JSError!void {
         if (scope.failed) return;
-        const use_hooks = _.cfg.always_use_hooks || scope.base.has_callback;
+        let run_todo = false;
+        if (runner := bun.jsc.Jest.Jest.runner) {
+            run_todo = runner.run_todo;
+        }
+        const scope_skipped = scope.base.mode == .skip || scope.base.mode == .filtered_out || (scope.base.mode == .todo && !run_todo);
+        const use_hooks = !scope_skipped && (_.cfg.always_use_hooks || scope.base.has_callback);
 
         // gather beforeAll
         let beforeall_order = AllOrderResult.empty;

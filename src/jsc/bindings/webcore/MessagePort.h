@@ -80,6 +80,8 @@ public:
 
     bool started() const { return m_started; }
     bool isDetached() const { return m_isDetached; }
+    bool isListening() const;
+    bool isClosePending() const { return m_closePending; }
 
     // Called by the pipe on this port's context thread with one dequeued message.
     void dispatchOneMessage(ScriptExecutionContext&, MessageWithMessagePorts&&);

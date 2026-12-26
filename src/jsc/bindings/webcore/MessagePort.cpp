@@ -34,6 +34,7 @@
 #include "MessageWithMessagePorts.h"
 #include "StructuredSerializeOptions.h"
 #include "WebCoreOpaqueRoot.h"
+#include <JavaScriptCore/ObjectConstructor.h>
 #include <wtf/TZoneMallocInlines.h>
 
 extern "C" void Bun__eventLoop__incrementRefConcurrently(void* bunVM, int delta);
@@ -169,7 +170,7 @@ void MessagePort::flushQueuedMessagesBeforeClose()
     auto* globalObject = defaultGlobalObject(context->globalObject());
     auto expectedCtx = context->identifier();
 
-    while (!m_isDetached && !m_closePending) {
+    while (!m_isDetached && !m_closePending && isListening()) {
         auto message = m_pipe->takeOneIfAttached(m_side, expectedCtx, this);
         if (!message)
             break;
@@ -193,7 +194,17 @@ void MessagePort::peerClosed()
     if (m_isDetached || m_closePending)
         return;
 
-    closeInternal(true);
+    if (!m_closeEventDispatched && m_hasCloseEventListener && scriptExecutionContext() && scriptExecutionContext()->globalObject()) {
+        m_closeEventPending = true;
+        dispatchCloseEvent();
+    }
+
+    if (m_hasRef) {
+        m_hasRef = false;
+        if (auto* context = scriptExecutionContext())
+            context->unrefEventLoop();
+        deref();
+    }
 }
 
 void MessagePort::dispatchCloseEvent()
@@ -210,9 +221,11 @@ void MessagePort::dispatchCloseEvent()
         EventTarget::dispatchEvent(event);
     }
 
-    removeAllEventListeners();
-    m_hasMessageEventListener = false;
     m_hasCloseEventListener = false;
+    if (m_isDetached) {
+        removeAllEventListeners();
+        m_hasMessageEventListener = false;
+    }
 }
 
 void MessagePort::endDispatch()
@@ -307,8 +320,17 @@ JSValue MessagePort::tryTakeMessage(JSGlobalObject* lexicalGlobalObject)
     if (!message)
         return jsUndefined();
 
+    auto& vm = JSC::getVM(lexicalGlobalObject);
     auto ports = MessagePort::entanglePorts(*context, WTF::move(message->transferredPorts));
-    return message->message.releaseNonNull()->deserialize(*lexicalGlobalObject, lexicalGlobalObject, WTF::move(ports), SerializationErrorMode::NonThrowing);
+    auto value = message->message.releaseNonNull()->deserialize(*lexicalGlobalObject, lexicalGlobalObject, WTF::move(ports), SerializationErrorMode::NonThrowing);
+    auto* result = JSC::constructEmptyObject(lexicalGlobalObject);
+    result->putDirect(vm, JSC::Identifier::fromString(vm, "message"_s), value);
+    return result;
+}
+
+bool MessagePort::isListening() const
+{
+    return hasEventListeners(eventNames().messageEvent);
 }
 
 void MessagePort::dispatchEvent(Event& event)
@@ -410,8 +432,13 @@ bool MessagePort::addEventListener(const AtomString& eventType, Ref<EventListene
     if (!EventTarget::addEventListener(eventType, WTF::move(listener), options))
         return false;
     if (eventType == eventNames().messageEvent) {
-        start();
         m_hasMessageEventListener = true;
+        if (!m_started) {
+            start();
+        } else if (isEntangled()) {
+            if (auto* context = scriptExecutionContext())
+                m_pipe->attach(m_side, context->identifier(), ThreadSafeWeakPtr<MessagePort> { *this });
+        }
     } else if (eventType == eventNames().closeEvent) {
         m_hasCloseEventListener = true;
         if (isEntangled()) {

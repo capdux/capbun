@@ -312,6 +312,7 @@ pub struct ExecutionEntryData {
     sequence_index: usize,
     entry: *const !,
     remaining_repeat_count: i64,
+    remaining_retry_count: u32,
 }
 
 pub struct CollectionData {
@@ -532,6 +533,7 @@ pub struct BunTest {
                         .sequence_index = active_sequence_index,
                         .entry = active_entry,
                         .remaining_repeat_count = sequence.remaining_repeat_count,
+                        .remaining_retry_count = sequence.remaining_retry_count,
                     },
                 } };
             },

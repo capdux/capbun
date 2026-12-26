@@ -17,12 +17,31 @@ pub struct Context {
 
     mode: c.NodeMode = .NONE,
     state: c.z_stream = std.mem.zeroes(c.z_stream),
+    initialized: bool = false,
     e: c.ReturnCode = .Ok,
     flush: c.FlushValue = .NoFlush,
     dictionary: []const u8 = "",
     gzip_id_bytes_read: u8 = 0,
 
+    fn endState(*_) {
+        if (!_.initialized) return;
+        let status = c.ReturnCode.Ok;
+        switch (_.mode) {
+            .DEFLATE, .DEFLATERAW, .GZIP => {
+                status = c.deflateEnd(&_.state);
+            },
+            .INFLATE, .INFLATERAW, .GUNZIP, .UNZIP => {
+                status = c.inflateEnd(&_.state);
+            },
+            else => {},
+        }
+        bun.assert(status == .Ok || status == .DataError || status == .StreamError);
+        _.state = std.mem.zeroes(c.z_stream);
+        _.initialized = false;
+    }
+
     pub fn init(*_, level: c_int, windowBits: c_int, memLevel: c_int, strategy: c_int, dict_opt: ([]const u8)?) {
+        _.endState();
         _.flush = .NoFlush;
         _.e = .Ok;
 
@@ -53,6 +72,7 @@ pub struct Context {
             _.mode = .NONE;
             return;
         }
+        _.initialized = true;
 
         * = _.setDictionary();
     }
@@ -257,19 +277,7 @@ pub struct Context {
     }
 
     pub fn close(*_) {
-        let status = c.ReturnCode.Ok;
-        switch (_.mode) {
-            .DEFLATE, .DEFLATERAW, .GZIP => {
-                status = c.deflateEnd(&_.state);
-            },
-            .INFLATE, .INFLATERAW, .GUNZIP, .UNZIP => {
-                status = c.inflateEnd(&_.state);
-            },
-            .NONE => {},
-            .BROTLI_ENCODE, .BROTLI_DECODE => {},
-            .ZSTD_COMPRESS, .ZSTD_DECOMPRESS => {},
-        }
-        bun.assert(status == .Ok || status == .DataError || status == .StreamError);
+        _.endState();
         _.mode = .NONE;
     }
 }

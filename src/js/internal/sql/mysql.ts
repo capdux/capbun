@@ -305,7 +305,7 @@ class PooledMySQLConnection {
       let connected = false;
       const nativeOnConnected = (err: Error | null, conn: $ZigGeneratedClasses.MySQLConnection) => {
         if (err) {
-          if (err instanceof MySQLError && (err as any).code === "ERR_MYSQL_CONNECTION_REFUSED") {
+          if ((err as any).code === "ERR_MYSQL_CONNECTION_REFUSED") {
             err.message = `Failed to connect to ${describeAddress(options)}`;
           }
         } else {
@@ -314,7 +314,7 @@ class PooledMySQLConnection {
         onConnected(err, conn);
       };
       const nativeOnClose = (err: Error | null) => {
-        if (!connected && err instanceof MySQLError && (err as any).code === "ERR_MYSQL_CONNECTION_REFUSED") {
+        if (!connected && err && (err as any).code === "ERR_MYSQL_CONNECTION_REFUSED") {
           err.message = `Failed to connect to ${describeAddress(options)}`;
         }
         onClose(err);

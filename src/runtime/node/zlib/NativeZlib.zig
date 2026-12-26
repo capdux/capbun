@@ -86,12 +86,36 @@ pub const bun = @import("bun");
 pub const Context = struct {
     mode: c.NodeMode = .NONE,
     state: c.z_stream = std.mem.zeroes(c.z_stream),
+    initialized: bool = false,
     e: c.ReturnCode = .Ok,
     flush: c.FlushValue = .NoFlush,
     dictionary: []const u8 = "",
     gzip_id_bytes_read: u8 = 0,
 
+pub fn endState(self: *Context) void {
+            if ((!self.initialized)) {
+                return;
+            }
+            var status = c.ReturnCode.Ok;
+            _ = &status;
+            switch (self.mode) {
+.DEFLATE, .DEFLATERAW, .GZIP => {
+status = c.deflateEnd((&self.state));
+},
+.INFLATE, .INFLATERAW, .GUNZIP, .UNZIP => {
+status = c.inflateEnd((&self.state));
+},
+else => {
+
+},
+}
+            _ = bun.assert((((status == .Ok) or (status == .DataError)) or (status == .StreamError)));
+            self.state = std.mem.zeroes(c.z_stream);
+            self.initialized = false;
+    }
+
 pub fn init(self: *Context, level: c_int, windowBits: c_int, memLevel: c_int, strategy: c_int, dict_opt: ?[]const u8) void {
+            _ = self.endState();
             self.flush = .NoFlush;
             self.e = .Ok;
             const windowBitsActual = (switch (self.mode) {
@@ -130,6 +154,7 @@ _ = unreachable;
                 self.mode = .NONE;
                 return;
             }
+            self.initialized = true;
             _ = self.setDictionary();
     }
 
@@ -368,26 +393,7 @@ return self.error_for_message("Zlib error");
     }
 
 pub fn close(self: *Context) void {
-            var status = c.ReturnCode.Ok;
-            _ = &status;
-            switch (self.mode) {
-.DEFLATE, .DEFLATERAW, .GZIP => {
-status = c.deflateEnd((&self.state));
-},
-.INFLATE, .INFLATERAW, .GUNZIP, .UNZIP => {
-status = c.inflateEnd((&self.state));
-},
-.NONE => {
-
-},
-.BROTLI_ENCODE, .BROTLI_DECODE => {
-
-},
-.ZSTD_COMPRESS, .ZSTD_DECOMPRESS => {
-
-},
-}
-            _ = bun.assert((((status == .Ok) or (status == .DataError)) or (status == .StreamError)));
+            _ = self.endState();
             self.mode = .NONE;
     }
     const c = bun.zlib;

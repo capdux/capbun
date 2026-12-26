@@ -1835,6 +1835,13 @@ static void ssl_update_handshake(struct us_socket_t *s) {
           return;
         }
       }
+      if (err == SSL_ERROR_SYSCALL && ssl_err == 0) {
+        ssl_trigger_handshake_econnreset(s);
+        if (!ssl_gone(s)) {
+          us_internal_socket_close_raw(s, LIBUS_ECONNRESET, NULL);
+        }
+        return;
+      }
       ssl_trigger_handshake(s, 0);
       return;
     }
@@ -2246,8 +2253,15 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
     if (err == SSL_ERROR_WANT_READ) {
       s->ssl_write_wants_read = 1;
     } else if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
+      unsigned long ssl_err = ssl_peek_protocol_error();
       ERR_clear_error();
       s->ssl_fatal_error = 1;
+      if (err == SSL_ERROR_SYSCALL && ssl_err == 0 && s->ssl_handshake_state == HANDSHAKE_PENDING) {
+        ssl_trigger_handshake_econnreset(s);
+        if (!ssl_gone(s)) {
+          us_internal_socket_close_raw(s, LIBUS_ECONNRESET, NULL);
+        }
+      }
     }
   }
   return total;

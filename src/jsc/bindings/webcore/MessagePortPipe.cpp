@@ -128,6 +128,12 @@ void MessagePortPipe::drainAndDispatch(uint8_t side, ScriptExecutionContextIdent
     ScriptExecutionContextIdentifier rescheduleCtx = 0;
     port->beginDispatch();
     while (true) {
+        if (!port->isListening() && !port->isClosePending()) {
+            Locker locker { s.lock };
+            if (s.ctxId == expectedCtx && s.port.get() == port)
+                s.state.fetch_and(~uint64_t(DrainScheduled), std::memory_order_acq_rel);
+            break;
+        }
         std::optional<MessageWithMessagePorts> message;
         {
             Locker locker { s.lock };

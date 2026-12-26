@@ -554,7 +554,7 @@ class PooledPostgresConnection {
       let connected = false;
       const nativeOnConnected = (err: Error | null, conn: $ZigGeneratedClasses.PostgresSQLConnection) => {
         if (err) {
-          if (err instanceof PostgresError && (err as any).code === "ERR_POSTGRES_CONNECTION_REFUSED") {
+          if ((err as any).code === "ERR_POSTGRES_CONNECTION_REFUSED") {
             err.message = `Failed to connect to ${describeAddress(addressInfo)}`;
           }
         } else {
@@ -563,7 +563,7 @@ class PooledPostgresConnection {
         onConnected(err, conn);
       };
       const nativeOnClose = (err: Error | null) => {
-        if (!connected && err instanceof PostgresError && (err as any).code === "ERR_POSTGRES_CONNECTION_REFUSED") {
+        if (!connected && err && (err as any).code === "ERR_POSTGRES_CONNECTION_REFUSED") {
           err.message = `Failed to connect to ${describeAddress(addressInfo)}`;
         }
         onClose(err);

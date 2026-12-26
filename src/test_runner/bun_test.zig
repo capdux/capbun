@@ -520,6 +520,7 @@ pub const ExecutionEntryData = struct {
     sequence_index: usize,
     entry: *const anyopaque,
     remaining_repeat_count: i64,
+    remaining_retry_count: u32,
 };
 
 pub const CollectionData = struct {
@@ -747,7 +748,7 @@ pub fn getCurrentStateData(self: *BunTest) BunTestRefDataValue {
                 break :blk .{ .execution = .{ .group_index = self.execution.group_index, .entry_data = null } };
             }
             const active_entry = sequence.active_entry.?;
-            break :blk .{ .execution = .{ .group_index = self.execution.group_index, .entry_data = .{ .sequence_index = active_sequence_index, .entry = active_entry, .remaining_repeat_count = sequence.remaining_repeat_count } } };
+            break :blk .{ .execution = .{ .group_index = self.execution.group_index, .entry_data = .{ .sequence_index = active_sequence_index, .entry = active_entry, .remaining_repeat_count = sequence.remaining_repeat_count, .remaining_retry_count = sequence.remaining_retry_count } } };
 },
 .done => .{ .done = .{} },
 });

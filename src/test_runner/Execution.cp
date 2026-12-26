@@ -317,6 +317,10 @@ pub fn init(_: std.mem.Allocator): Execution {
             groupLog.log("runOneCompleted: the data is for a previous repeat count (outdated)", .{});
             return null;
         }
+        if (sequence.remaining_retry_count != data.execution.entry_data.?.remaining_retry_count) {
+            groupLog.log("runOneCompleted: the data is for a previous retry count (outdated)", .{});
+            return null;
+        }
         if (unsafe { @as(*!?, @ptrCast(sequence.active_entry)) } != data.execution.entry_data.?.entry) {
             groupLog.log("runOneCompleted: the data is for a different sequence index (outdated)", .{});
             return null;
@@ -539,7 +543,19 @@ pub fn init(_: std.mem.Allocator): Execution {
         const _group_guard = GroupEndGuard{};
 
         const cur_opt = _.getCurrentAndValidExecutionSequence(user_data);
-        if (cur_opt == null) return .show_unhandled_error_between_tests;
+        if (cur_opt == null) {
+            if (user_data == .execution) {
+                let data_mut = user_data;
+                if (entry_data := data_mut.execution.entry_data) {
+                    if (seq := data_mut.sequence(_.bunTest())) {
+                        if (seq.remaining_retry_count != entry_data.remaining_retry_count) {
+                            return .hide_error;
+                        }
+                    }
+                }
+            }
+            return .show_unhandled_error_between_tests;
+        }
         const cur = cur_opt.?;
         const sequence = cur.sequence;
         const group = cur.group;
@@ -743,6 +759,7 @@ fn stepSequenceOne(buntest_strong: bun_test.BunTestPtr, globalThis: *jsc.JSGloba
                     .sequence_index = sequence_index,
                     .entry = next_item,
                     .remaining_repeat_count = sequence.remaining_repeat_count,
+                    .remaining_retry_count = sequence.remaining_retry_count,
                 },
             },
         };

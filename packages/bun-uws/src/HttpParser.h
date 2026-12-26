@@ -67,6 +67,7 @@ namespace uWS
         HTTP_PARSER_ERROR_INVALID_METHOD = 9,
         HTTP_PARSER_ERROR_INVALID_HEADER_TOKEN = 10,
         HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH = 11,
+        HTTP_PARSER_ERROR_INVALID_URL = 12,
     };
 
 
@@ -76,6 +77,7 @@ namespace uWS
         HTTP_HEADER_PARSER_ERROR_INVALID_REQUEST = 2,
         HTTP_HEADER_PARSER_ERROR_INVALID_METHOD = 3,
         HTTP_HEADER_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE = 4,
+        HTTP_HEADER_PARSER_ERROR_INVALID_URL = 5,
     };
 
     struct HttpParserResult {
@@ -717,16 +719,17 @@ namespace uWS
                 if(!isValidMethod(header.key, useStrictMethodValidation)) {
                     return ConsumeRequestLineResult::error(HTTP_HEADER_PARSER_ERROR_INVALID_METHOD);
                 }
-                /* Scan for less than 33 (catches post padded CR and fails) */
+                /* Scan for less than 33 or >= 127 (catches post padded CR and invalid URL bytes) */
                 start = data;
                 for (; true; data += 8) {
                     uint64_t word;
                     memcpy(&word, data, sizeof(uint64_t));
-                    if(maxHeaderSize && (uintptr_t)(data - start) > maxHeaderSize) {
-                        return ConsumeRequestLineResult::error(HTTP_HEADER_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
-                    }
-                    if (hasLess(word, 33)) {
-                        while (*(unsigned char *)data > 32) data++;
+                    if (hasLess(word, 33) || ((word | (word + 0x0101010101010101ULL)) & 0x8080808080808080ULL)) {
+                        while (*(unsigned char *)data > 32 && *(unsigned char *)data < 127) data++;
+                        unsigned char stopByte = *(unsigned char *)data;
+                        if (data < end && stopByte != ' ' && stopByte != '\r') {
+                            return ConsumeRequestLineResult::error(HTTP_HEADER_PARSER_ERROR_INVALID_URL);
+                        }
                         if(maxHeaderSize && (uintptr_t)(data - start) > maxHeaderSize) {
                             return ConsumeRequestLineResult::error(HTTP_HEADER_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
                         }
@@ -838,6 +841,8 @@ namespace uWS
                         return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_METHOD);
                     case HTTP_HEADER_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE:
                         return HttpParserResult::error(HTTP_ERROR_431_REQUEST_HEADER_FIELDS_TOO_LARGE, HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
+                    case HTTP_HEADER_PARSER_ERROR_INVALID_URL:
+                        return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_URL);
                     default: {
                         /* Short read */
                     }
