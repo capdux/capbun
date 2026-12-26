@@ -63,7 +63,7 @@ describe.skipIf(isWindows || !compiler)("a native addon's allocations", () => {
         "-fPIC",
         "-pthread",
         ...(isMacOS ? ["-undefined", "dynamic_lookup"] : []),
-        "-I" + resolve(import.meta.dir, "../../src/runtime/napi"),
+        "-I" + resolve(import.meta.dir, "../../src/napi"),
         join(sources, source),
         "-o",
         output,

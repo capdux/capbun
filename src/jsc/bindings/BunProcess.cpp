@@ -2,6 +2,7 @@
 #include "napi.h"
 
 #include "BunProcess.h"
+#include "BunCPUProfiler.h"
 #include "DLHandleMap.h"
 #include "WebCoreJSBuiltins.h"
 #include "v8/node.h"
@@ -2070,6 +2071,12 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExecve, (JSGlobalObject * lexicalGlobal
     }
 
     int savedErrno;
+
+    // Stop the CPU profiler before replacing the process image so the
+    // sampling thread does not send SIGPWR while execve tears down the VM.
+    if (Bun::isCPUProfilerRunning()) {
+        Bun::stopCPUProfiler(vm, nullptr, nullptr);
+    }
 
 #if OS(DARWIN)
     // macOS lacks SOCK_CLOEXEC/close_range, so use posix_spawn with the Apple

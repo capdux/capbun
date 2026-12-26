@@ -763,3 +763,11 @@
 - `FROZEN_WEBKIT` (4): `v8-date-parser`, `wasm/{conversions,relaxed-simd,trapping-loads}`
 - `FROZEN_ENV` (1): `dlopen-duplicate-load` (`ip-address` tarball integrity)
 - `FROZEN_UNIMPLEMENTED` (1): `worker-stdout-own-functions` (`Worker.stdout/stderr` TODO stub)
+
+### Wave 45 (`1.5.0-debug`, 3 料全绿 + `FAIL` **117→110** (-78.6% vs 峰值 515))
+- `PASS` `test/js/node/util/node-inspect-tests/parallel/util-inspect.test.js` (**6 pass / 0 fail**, RC=0)
+- `PASS` `test/js/node/process/process-binding-constants-shapes.test.ts` (**1 pass / 0 fail**, RC=0)
+- `PASS` `test/js/node/process/process-execve-under-the-profiler.test.ts` (**1 pass / 0 fail**, RC=0)
+- `PROGRESS` `test/js/node/v8/v8-module.test.ts` (8p/3f → **9p/2f**)
+- `PROGRESS` `test/napi/napi-value-ffi.test.ts` (0p/2f → **1p/1f/5td**)
+- `FROZEN_ENV` (3): `create-jsx`, `napi/uv`, `napi/uv_stub` (tarball integrity check failure)

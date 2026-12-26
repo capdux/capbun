@@ -7,7 +7,7 @@ import goodSource from "./uv-stub-stuff/good_plugin.c";
 import source from "./uv-stub-stuff/plugin.c";
 
 const symbols = Array.from(
-  readFileSync(path.join(import.meta.dir, "../../src/runtime/napi/uv_stubs.rs"), "utf8").matchAll(/^ +(uv_\w+),/gm),
+  readFileSync(path.join(import.meta.dir, "../../src/runtime/napi/uv_stubs.cp"), "utf8").matchAll(/^ +"(uv_\w+)",/gm),
   match => match[1],
 );
 const test_skipped = [

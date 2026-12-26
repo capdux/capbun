@@ -41,14 +41,21 @@
 namespace Bun {
 using namespace JSC;
 
+static inline JSObject* constructDictionaryObject(VM& vm, JSGlobalObject* globalObject)
+{
+    auto* obj = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+    obj->convertToDictionary(vm);
+    return obj;
+}
+
 static JSValue processBindingConstantsGetOs(VM& vm, JSObject* bindingObject)
 {
     auto globalObject = bindingObject->globalObject();
     auto osObj = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
-    auto dlopenObj = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
-    auto errnoObj = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
-    auto signalsObj = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
-    auto priorityObj = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+    auto dlopenObj = constructDictionaryObject(vm, globalObject);
+    auto errnoObj = constructDictionaryObject(vm, globalObject);
+    auto signalsObj = constructDictionaryObject(vm, globalObject);
+    auto priorityObj = constructDictionaryObject(vm, globalObject);
     osObj->putDirect(vm, Identifier::fromString(vm, "UV_UDP_REUSEADDR"_s), jsNumber(4));
     osObj->putDirect(vm, Identifier::fromString(vm, "dlopen"_s), dlopenObj);
     osObj->putDirect(vm, Identifier::fromString(vm, "errno"_s), errnoObj);
@@ -603,7 +610,7 @@ static JSValue processBindingConstantsGetOs(VM& vm, JSObject* bindingObject)
 static JSValue processBindingConstantsGetTrace(VM& vm, JSObject* bindingObject)
 {
     auto globalObject = bindingObject->globalObject();
-    auto object = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+    auto object = constructDictionaryObject(vm, globalObject);
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "TRACE_EVENT_PHASE_BEGIN"_s)), jsNumber(66));
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "TRACE_EVENT_PHASE_END"_s)), jsNumber(69));
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "TRACE_EVENT_PHASE_COMPLETE"_s)), jsNumber(88));
@@ -636,7 +643,7 @@ static JSValue processBindingConstantsGetTrace(VM& vm, JSObject* bindingObject)
 static JSValue processBindingConstantsGetFs(VM& vm, JSObject* bindingObject)
 {
     auto globalObject = bindingObject->globalObject();
-    auto object = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+    auto object = constructDictionaryObject(vm, globalObject);
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "UV_FS_SYMLINK_DIR"_s)), jsNumber(1));
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "UV_FS_SYMLINK_JUNCTION"_s)), jsNumber(2));
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "O_RDONLY"_s)), jsNumber(O_RDONLY));
@@ -776,7 +783,7 @@ static JSValue processBindingConstantsGetFs(VM& vm, JSObject* bindingObject)
 static JSValue processBindingConstantsGetCrypto(VM& vm, JSObject* bindingObject)
 {
     auto globalObject = bindingObject->globalObject();
-    auto object = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+    auto object = constructDictionaryObject(vm, globalObject);
 #ifdef OPENSSL_VERSION_NUMBER
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "OPENSSL_VERSION_NUMBER"_s)), jsNumber(OPENSSL_VERSION_NUMBER));
 #endif
@@ -979,7 +986,7 @@ static JSValue processBindingConstantsGetCrypto(VM& vm, JSObject* bindingObject)
 static JSValue processBindingConstantsGetZlib(VM& vm, JSObject* bindingObject)
 {
     auto globalObject = bindingObject->globalObject();
-    auto object = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+    auto object = constructDictionaryObject(vm, globalObject);
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "Z_NO_FLUSH"_s)), jsNumber(Z_NO_FLUSH));
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "Z_PARTIAL_FLUSH"_s)), jsNumber(Z_PARTIAL_FLUSH));
     object->putDirect(vm, PropertyName(Identifier::fromString(vm, "Z_SYNC_FLUSH"_s)), jsNumber(Z_SYNC_FLUSH));

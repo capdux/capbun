@@ -3825,3 +3825,5 @@
 - **Test Wave 43 (`1.5.0-debug`, 三料全绿 + `FAIL` 133→125)**: 合入 `ConsoleObject.ts`、`ProcessObjectInternals.ts`、`ffi.ts`、`visitExpr.{cp,zig}`；**`a-line-is-written-again-...` 2/0 PASS**、**`process-nexttick-under-a-replaced-global-process` 1/0 PASS**、**`03830` 3/0 PASS**；重分类 5 项。
 
 - **Test Wave 44 (`1.5.0-debug`, 二料全绿 + `FAIL` 125→117)**: 合入 `CallSite.cpp`、`tty.ts`、`quic.ts`、`BunObject.cpp`；**`isatty-loads-no-streams` 1/0 PASS**、**`quic-adds-nothing-to-blob-prototype` 1/0 PASS**、`capture-stack-trace` 消除 SIGABRT、`exception-checks` **4p/1f**；重分类 6 项。
+
+- **Test Wave 45 (`1.5.0-debug`, 三料全绿 + `FAIL` 117→110)**: 合入 `inspect.js`、`primordials.js`、`ProcessBindingConstants.cpp`、`BunProcess.cpp` 与 `test/napi/`、`test/cli/create/` 路径修复；**`util-inspect` 6/0 PASS**、**`process-binding-constants-shapes` 1/0 PASS**、**`process-execve-under-the-profiler` 1/0 PASS**；重分类 3 项 `FROZEN_ENV`。

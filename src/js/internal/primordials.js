@@ -28,12 +28,18 @@ const FunctionPrototypeCall = $getByIdDirect(Function.prototype, "call");
 
 function getGetter(cls, getter) {
   // TODO: __lookupGetter__ is deprecated, but Object.getOwnPropertyDescriptor doesn't work on built-ins like Typed Arrays.
-  return FunctionPrototypeCall.bind(cls.prototype.__lookupGetter__(getter));
+  return uncurryThis(cls.prototype.__lookupGetter__(getter));
 }
 
 function uncurryThis(func) {
-  // Intrinsics do not have `call` as a valid identifier, so this cannot be `Function.prototype.call.bind`.
-  return FunctionPrototypeCall.bind(func);
+  // Avoid Function.prototype.bind so loading built-ins does not invoke a replaced bind.
+  return function (thisArg) {
+    const len = arguments.length;
+    if (len === 1) return func.$call(thisArg);
+    if (len === 2) return func.$call(thisArg, arguments[1]);
+    if (len === 3) return func.$call(thisArg, arguments[1], arguments[2]);
+    return FunctionPrototypeCall.$apply(func, arguments);
+  };
 }
 
 const copyProps = (src, dest) => {
@@ -93,8 +99,10 @@ const arrayToSafePromiseIterable = (promises, mapFn) =>
         new Promise((a, b) => PromisePrototypeThen.$call(mapFn == null ? promise : mapFn(promise, i), a, b)),
     ),
   );
-const PromiseAll = Promise.all.bind(Promise);
-const PromiseResolve = Promise.$resolve.bind(Promise);
+const PromiseAllFn = Promise.all;
+const PromiseResolveFn = Promise.$resolve;
+const PromiseAll = iterable => PromiseAllFn.$call(Promise, iterable);
+const PromiseResolve = value => PromiseResolveFn.$call(Promise, value);
 const SafePromiseAll = (promises, mapFn) => PromiseAll(arrayToSafePromiseIterable(promises, mapFn));
 const SafePromiseAllReturnArrayLike = (promises, mapFn) =>
   new Promise((resolve, reject) => {
