@@ -754,3 +754,12 @@
 - `FROZEN_WEBKIT` (3): `vm-context-variables`, `holes-before-spreads`, `regexp-legacy-static-properties`
 - `FROZEN_ENV` (1): `fs.watch.close-exit` (host `fs.inotify.max_user_instances=128`)
 - `FROZEN_UNIMPLEMENTED` (1): `process-warnings-to-a-file-under-a-replaced-append-file-sync` (`NODE_REDIRECT_WARNINGS`)
+
+### Wave 44 (`1.5.0-debug`, 2 料全绿 + `capture-stack-trace` 消除 SIGABRT + `FAIL` **125→117**)
+- `PASS` `test/js/node/tty/isatty-loads-no-streams.test.ts` (**1 pass / 0 fail**, RC=0)
+- `PASS` `test/js/node/quic/quic-adds-nothing-to-blob-prototype.test.ts` (**1 pass / 0 fail**, RC=0)
+- `PROGRESS` `test/js/node/v8/capture-stack-trace.test.js` (`rc=-6` SIGABRT 彻底消除)
+- `PROGRESS` `test/js/bun/jsc/exception-checks.test.ts` (3p/2f → **4p/1f**, 仅余 WebKit `ModuleProgramExecutable.cpp:54`)
+- `FROZEN_WEBKIT` (4): `v8-date-parser`, `wasm/{conversions,relaxed-simd,trapping-loads}`
+- `FROZEN_ENV` (1): `dlopen-duplicate-load` (`ip-address` tarball integrity)
+- `FROZEN_UNIMPLEMENTED` (1): `worker-stdout-own-functions` (`Worker.stdout/stderr` TODO stub)

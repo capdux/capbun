@@ -143,8 +143,14 @@ void CallSite::visitChildrenImpl(JSCell* cell, Visitor& visitor)
 }
 JSC_DEFINE_HOST_FUNCTION(nativeFrameForTesting, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
-    JSC::JSFunction* function = uncheckedDowncast<JSC::JSFunction>(callFrame->argument(0));
-    return JSValue::encode(JSC::call(globalObject, function, JSC::ArgList(), "nativeFrameForTesting"_s));
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSValue function = callFrame->argument(0);
+    if (!function.isCallable()) {
+        throwTypeError(globalObject, scope, "nativeFrameForTesting needs a function to call"_s);
+        return {};
+    }
+    RELEASE_AND_RETURN(scope, JSValue::encode(JSC::call(globalObject, function, JSC::ArgList(), "nativeFrameForTesting"_s)));
 }
 
 JSValue createNativeFrameForTesting(Zig::GlobalObject* globalObject)

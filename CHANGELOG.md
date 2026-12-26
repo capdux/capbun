@@ -3823,3 +3823,5 @@
 - **Test Wave 42 (`1.5.0-debug`, 3/3 全绿 + `FAIL` 137→133)**: 合入 `shell.cp`（`shellAstExceedsDepth`）与 `DecompressionStream.ts`（brotli 错误包装）；**`shell/parse` 20/0 PASS**、**`fetch.brotli` 8/0 PASS**、**`int_from_float` 4/0 PASS**；重分类 `inspect-strings-parsed-from-json`（`FROZEN_WEBKIT`）。
 
 - **Test Wave 43 (`1.5.0-debug`, 三料全绿 + `FAIL` 133→125)**: 合入 `ConsoleObject.ts`、`ProcessObjectInternals.ts`、`ffi.ts`、`visitExpr.{cp,zig}`；**`a-line-is-written-again-...` 2/0 PASS**、**`process-nexttick-under-a-replaced-global-process` 1/0 PASS**、**`03830` 3/0 PASS**；重分类 5 项。
+
+- **Test Wave 44 (`1.5.0-debug`, 二料全绿 + `FAIL` 125→117)**: 合入 `CallSite.cpp`、`tty.ts`、`quic.ts`、`BunObject.cpp`；**`isatty-loads-no-streams` 1/0 PASS**、**`quic-adds-nothing-to-blob-prototype` 1/0 PASS**、`capture-stack-trace` 消除 SIGABRT、`exception-checks` **4p/1f**；重分类 6 项。

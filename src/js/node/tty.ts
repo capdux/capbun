@@ -9,8 +9,14 @@ const {
   getWindowSize: _getWindowSize,
 } = $cpp("ProcessBindingTTYWrap.cpp", "createBunTTYFunctions");
 
-const { validateInteger } = require("internal/validators");
-const fs = require("internal/fs/streams");
+let _validateInteger;
+let _fs;
+function getFS() {
+  return (_fs ??= require("internal/fs/streams"));
+}
+function getValidateInteger() {
+  return (_validateInteger ??= require("internal/validators").validateInteger);
+}
 
 const kRawModeHandle = Symbol("kRawModeHandle");
 
@@ -18,15 +24,17 @@ function ReadStream(fd): void {
   if (!(this instanceof ReadStream)) {
     return new ReadStream(fd);
   }
+  const fs = getFS();
   fs.ReadStream.$apply(this, ["", { fd }]);
   this.isRaw = false;
   // Only set isTTY to true if the fd is actually a TTY
   this.isTTY = isatty(fd);
 }
-$toClass(ReadStream, "ReadStream", fs.ReadStream);
 
 Object.defineProperty(ReadStream, "prototype", {
   get() {
+    const fs = getFS();
+    Object.setPrototypeOf(ReadStream, fs.ReadStream);
     const Prototype = Object.create(fs.ReadStream.prototype);
 
     // Add ref/unref methods to make tty.ReadStream behave like Node.js
@@ -109,7 +117,11 @@ Object.defineProperty(ReadStream, "prototype", {
 function WriteStream(fd): void {
   if (!(this instanceof WriteStream)) return new WriteStream(fd);
 
+  const fs = getFS();
   const stream = fs.WriteStream.$call(this, null, { fd, $fastPath: true, autoClose: false });
+  if (Object.getPrototypeOf(stream) !== WriteStream.prototype) {
+    Object.setPrototypeOf(stream, WriteStream.prototype);
+  }
   stream.columns = undefined;
   stream.rows = undefined;
   stream.isTTY = isatty(stream.fd);
@@ -127,7 +139,8 @@ function WriteStream(fd): void {
 
 Object.defineProperty(WriteStream, "prototype", {
   get() {
-    const Real = fs.WriteStream.prototype;
+    const fs = getFS();
+    const Real = Object.create(fs.WriteStream.prototype);
     Object.defineProperty(WriteStream, "prototype", { value: Real });
 
     WriteStream.prototype._refreshSize = function () {
@@ -171,7 +184,7 @@ Object.defineProperty(WriteStream, "prototype", {
         env = count;
         count = 16;
       } else {
-        validateInteger(count, "count", 2);
+        getValidateInteger()(count, "count", 2);
       }
 
       return count <= 2 ** this.getColorDepth(env);
