@@ -314,7 +314,7 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, val: jsc.JSValue) bun.JSError!?FileSyste
                 return @enumFromInt(flags);
             }
             if ((!val.isUndefinedOrNull())) {
-                var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
+                var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx, .single_line = true };
                 _ = &formatter;
                 var _guard_fmt = DeinitGuard(bun.jsc.ConsoleObject.Formatter){ .ptr = (&formatter) };
                 _ = &_guard_fmt;

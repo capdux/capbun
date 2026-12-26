@@ -3523,7 +3523,7 @@ pub struct Resolver {
             return c_ares.AF.INET6;
         }
 
-        return jsc.Error.INVALID_IP_ADDRESS.throw(globalThis, "Invalid IP address: \"{s}\"", .{slice});
+        return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid IP address.", .{}).throw();
     }
 
     static fn setChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {

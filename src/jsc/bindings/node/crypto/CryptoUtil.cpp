@@ -26,6 +26,9 @@ struct Hasher;
 extern "C" Hasher* Bun__CryptoHasherExtern__getByName(Zig::GlobalObject* globalObject, const char* name, size_t nameLen);
 Hasher* getByName(Zig::GlobalObject* globalObject, const StringView& name)
 {
+    if (name.isEmpty() || name.length() > 256) [[unlikely]] {
+        return nullptr;
+    }
     auto utf8 = name.tryGetUTF8();
     if (!utf8) return nullptr;
     return Bun__CryptoHasherExtern__getByName(globalObject, utf8->data(), utf8->length());

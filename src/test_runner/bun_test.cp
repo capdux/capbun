@@ -614,7 +614,17 @@ pub struct BunTest {
         } else {
             // error is only reported for the first done() call
             if (was_error) {
-                * = globalThis.bunVM().uncaughtException(globalThis, value, false);
+                if (ref_in := dcb.ref) {
+                    if (strong_opt := ref_in.buntest_weak.upgrade()) {
+                        let strong = strong_opt;
+                        const _strong_guard = DeinitGuard<BunTestPtr>{ ptr: &strong };
+                        strong.get().onUncaughtException(globalThis, value, false, ref_in.phase);
+                    } else {
+                        * = globalThis.bunVM().uncaughtException(globalThis, value, false);
+                    }
+                } else {
+                    * = globalThis.bunVM().uncaughtException(globalThis, value, false);
+                }
             }
         }
         dcb.called = true;

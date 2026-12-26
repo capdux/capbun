@@ -1063,7 +1063,7 @@ TLSSocket.prototype[buntls] = function (port, host) {
   // when host is not an IP. For IP hosts, pass "" so the native layer skips SNI instead of
   // falling back to the connection host.
   let servername = this[kOrigServername] ?? (this.servername || ctx?.servername);
-  if (servername === undefined) {
+  if (servername == null) {
     servername = host && !net.isIP(host) ? host : "";
   }
   const sniNulIdx = typeof servername === "string" ? StringPrototypeIndexOf.$call(servername, "\0") : -1;
@@ -1408,6 +1408,7 @@ function normalizeConnectArgs(listArgs) {
 function connect(...args) {
   let normal = normalizeConnectArgs(args);
   const options = (normal[0] = ObjectAssign({}, normal[0]));
+  delete options.isServer;
   const { ALPNProtocols, servername } = options as { ALPNProtocols?: unknown; servername?: unknown };
 
   if (servername && net.isIP(servername)) {

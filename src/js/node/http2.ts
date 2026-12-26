@@ -5429,6 +5429,14 @@ class ClientHttp2Session extends Http2Session {
       // reorder header blocks on the wire (Node does the same).
       if ($isObject(options)) {
         options = { ...options };
+        if (options.parent !== undefined) {
+          if (typeof options.parent !== "number") {
+            throw $ERR_INVALID_ARG_TYPE("options.parent", "number", options.parent);
+          }
+          if (options.parent < 0 || options.parent > 0x7fffffff || Number.isNaN(options.parent)) {
+            throw $ERR_OUT_OF_RANGE("options.parent", `>= 0 && <= ${0x7fffffff}`, options.parent);
+          }
+        }
       }
 
       const sensitives = headers[sensitiveHeaders];

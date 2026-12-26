@@ -4405,7 +4405,6 @@ else => .none,
                         if (exclusive_js.asBoolean()) {
                             exclusive = true;
                             stream.exclusive = true;
-                            has_priority = true;
                         }
                     } else {
                         return globalObject.throwInvalidArgumentTypeValue("options.exclusive", "boolean", exclusive_js);
@@ -4414,9 +4413,8 @@ else => .none,
                 if (try options.get(globalObject, "parent")) |parent_js| {
                     _ = &parent_js;
                     if ((parent_js.isNumber() or parent_js.isInt32())) {
-                        has_priority = true;
                         parent = parent_js.toInt32();
-                        if (((parent <= 0) or (parent > MAX_STREAM_ID))) {
+                        if (((parent < 0) or (parent > MAX_STREAM_ID))) {
                             stream.state = .CLOSED;
                             stream.rstCode = @intFromEnum(ErrorCode.INTERNAL_ERROR);
                             _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
@@ -4430,7 +4428,6 @@ else => .none,
                 if (try options.get(globalObject, "weight")) |weight_js| {
                     _ = &weight_js;
                     if ((weight_js.isNumber() or weight_js.isInt32())) {
-                        has_priority = true;
                         weight = weight_js.toInt32();
                         if (((weight < 1) or (weight > std.math.maxInt(u8)))) {
                             stream.state = .CLOSED;

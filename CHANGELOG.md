@@ -3829,3 +3829,5 @@
 - **Test Wave 45 (`1.5.0-debug`, 三料全绿 + `FAIL` 117→110)**: 合入 `inspect.js`、`primordials.js`、`ProcessBindingConstants.cpp`、`BunProcess.cpp` 与 `test/napi/`、`test/cli/create/` 路径修复；**`util-inspect` 6/0 PASS**、**`process-binding-constants-shapes` 1/0 PASS**、**`process-execve-under-the-profiler` 1/0 PASS**；重分类 3 项 `FROZEN_ENV`。
 
 - **Test Wave 46 (`1.5.0-debug`, 单波 +54 pass + `FAIL` 110→108)**: 合入 `JSBuffer.cpp`、`JSCipher.cpp`、`JSX509Certificate.cpp`、`StaticRoute.cp`、`FileRoute.cp`、`FileResponseStream.cp`；`invalid-arg-type-received` **27p/1f**、`bun-serve-static` **62p/4f**、`crypto-rsa` **29p/16f**、`x509` **37p/25f**；重分类 2 项。
+
+- **Test Wave 47 (`1.5.0-debug`, 三大套件 100% 全绿 + `FAIL` 108→105)**: 合入 `types.cp`、`libuwsockets.cpp`、`ncrypto.cpp`、`CryptoUtil.cpp`、`bun_test.cp`、`h2_frame_parser.cp`、`http2.ts`、`tls.ts`、`dns.cp`；**`invalid-arg-type-received` 28/0 PASS**、**`bun-serve-static` 66/0 PASS**、**`node-http2-invalid-padding` 22/0 PASS**；`dns-resolver-class` **10p/6f**、`test-error-code-done-callback` **2p/1f**。

@@ -1326,7 +1326,7 @@ pub enum FileSystemFlags: c_int {
         }
 
         if (!val.isUndefinedOrNull()) {
-            let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx };
+            let formatter: bun.jsc.ConsoleObject.Formatter = .{ globalThis: ctx, single_line: true };
             const _guard_fmt = DeinitGuard<bun.jsc.ConsoleObject.Formatter>{ ptr: &formatter };
             return ctx.throwValue(ctx.ERR(.INVALID_ARG_VALUE, "The argument 'flags' is invalid. Received {f}", .{ val.toFmt(&formatter) }).toJS());
         }

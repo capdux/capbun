@@ -4761,7 +4761,6 @@ pub struct H2FrameParser {
                     if (exclusive_js.asBoolean()) {
                         exclusive = true;
                         stream.exclusive = true;
-                        has_priority = true;
                     }
                 } else {
                     return globalObject.throwInvalidArgumentTypeValue("options.exclusive", "boolean", exclusive_js);
@@ -4770,9 +4769,8 @@ pub struct H2FrameParser {
 
             if (parent_js := options.get(globalObject, "parent")?) {
                 if (parent_js.isNumber() || parent_js.isInt32()) {
-                    has_priority = true;
                     parent = parent_js.toInt32();
-                    if (parent <= 0 || parent > MAX_STREAM_ID) {
+                    if (parent < 0 || parent > MAX_STREAM_ID) {
                         stream.state = .CLOSED;
                         stream.rstCode = @intFromEnum(ErrorCode.INTERNAL_ERROR);
                         _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
@@ -4786,7 +4784,6 @@ pub struct H2FrameParser {
 
             if (weight_js := options.get(globalObject, "weight")?) {
                 if (weight_js.isNumber() || weight_js.isInt32()) {
-                    has_priority = true;
                     weight = weight_js.toInt32();
                     if (weight < 1 || weight > std.math.maxInt(u8)) {
                         stream.state = .CLOSED;

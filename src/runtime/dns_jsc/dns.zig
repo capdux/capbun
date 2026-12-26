@@ -3354,7 +3354,7 @@ pub fn setChannelLocalAddress(channel: *c_ares.Channel, globalThis: *jsc.JSGloba
                 _ = c_ares.ares_set_local_ip6(channel, (&addr));
                 return c_ares.AF.INET6;
             }
-            return jsc.Error.INVALID_IP_ADDRESS.throw(globalThis, "Invalid IP address: \"{s}\"", .{ slice });
+            return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid IP address.", .{}).throw();
     }
 
 pub fn setChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {

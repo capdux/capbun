@@ -779,3 +779,10 @@
 - `PROGRESS` `test/js/node/crypto/x509.test.ts` (32p/30f → **37p/25f**, +5 pass)
 - `FROZEN_WEBKIT` (1): `vm-proxy-in-global-prototype`
 - `FROZEN_UNIMPLEMENTED` (1): `bun-serve-date` (服务端 HTTP/2 ALPN 未实现)
+
+### Wave 47 (`1.5.0-debug`, 大满贯帽子戏法！**`invalid-arg-type-received` 28/0**、**`bun-serve-static` 66/0**、**`node-http2-invalid-padding` 22/0** 全部 100% 全绿！`FAIL` **108→105**)
+- `PASS` `test/js/node/errors/invalid-arg-type-received.test.ts` (**28 pass / 0 fail**, RC=0; 从 `0/28` 打穿!)
+- `PASS` `test/js/bun/http/bun-serve-static.test.ts` (**66 pass / 0 fail**, RC=0; 从 `47/19` 打穿!)
+- `PASS` `test/js/node/http2/node-http2-invalid-padding.test.ts` (**22 pass / 0 fail**, RC=0; 从 `7/15` 打穿!)
+- `PROGRESS` `test/js/node/dns/dns-resolver-class.test.ts` (8p/8f → **10p/6f**)
+- `PROGRESS` `test/js/bun/test/test-error-code-done-callback.test.ts` (1p/2f → **2p/1f**)

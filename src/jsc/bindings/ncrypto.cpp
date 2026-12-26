@@ -2139,6 +2139,10 @@ DataPointer DHPointer::stateless(const EVPKeyPointer& ourKey,
 
 const EVP_MD* getDigestByName(const WTF::StringView name)
 {
+    if (name.isEmpty() || name.length() > 256) [[unlikely]] {
+        return nullptr;
+    }
+
     // Historically, "dss1" and "DSS1" were DSA aliases for SHA-1
     // exposed through the public API.
     if (name == "dss1"_s || name == "DSS1"_s) [[unlikely]] {
@@ -2223,6 +2227,9 @@ const EVP_MD* getDigestByName(const WTF::StringView name)
 
 const EVP_CIPHER* getCipherByName(const WTF::StringView name)
 {
+    if (name.isEmpty() || name.length() > 256) [[unlikely]] {
+        return nullptr;
+    }
     auto nameUtf8 = name.tryGetUTF8();
     if (!nameUtf8) return nullptr;
     return EVP_get_cipherbyname(nameUtf8->data());
