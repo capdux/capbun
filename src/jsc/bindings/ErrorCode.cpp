@@ -287,34 +287,28 @@ void JSValueToStringSafe(JSC::JSGlobalObject* globalObject, WTF::StringBuilder& 
         auto str = jsString->view(globalObject);
         RETURN_IF_EXCEPTION(scope, );
         if (quotesLikeInspect) {
-            if (str->contains('\'')) {
-                builder.append('"');
-                if (str->is8Bit()) {
-                    const auto span = str->span<Latin1Character>();
-                    for (const auto c : span) {
-                        if (c == '"') {
-                            builder.append("\\\""_s);
-                        } else {
-                            builder.append(c);
-                        }
-                    }
-                } else {
-                    const auto span = str->span<char16_t>();
-                    for (const auto c : span) {
-                        if (c == '"') {
-                            builder.append("\\\""_s);
-                        } else {
-                            builder.append(c);
-                        }
+            auto appendEscaped = [&](auto span, char quote) {
+                for (const auto c : span) {
+                    if (c == quote) {
+                        builder.append('\\');
+                        builder.append(quote);
+                    } else if (c == '\r') {
+                        builder.append("\\r"_s);
+                    } else if (c == '\n') {
+                        builder.append("\\n"_s);
+                    } else {
+                        builder.append(c);
                     }
                 }
-                builder.append('"');
-                return;
+            };
+            const char quote = str->contains('\'') ? '"' : '\'';
+            builder.append(quote);
+            if (str->is8Bit()) {
+                appendEscaped(str->span<Latin1Character>(), quote);
+            } else {
+                appendEscaped(str->span<char16_t>(), quote);
             }
-
-            builder.append('\'');
-            builder.append(str);
-            builder.append('\'');
+            builder.append(quote);
             return;
         }
         builder.append(str);

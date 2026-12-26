@@ -806,3 +806,11 @@
 - `FROZEN_UNIMPLEMENTED` (2): `valkey`, `jest-extended` (`ExpectStatic.toSatisfy`)
 - `FROZEN_DEP` (3): `zstd-golden-workers`, `zlib-golden-rare`, `42989` (`sweepSocketTimers`)
 - `FROZEN_ENV` (1): `run-autoinstall-abs-path` (`TMPDIR` 位于仓内含 `node_modules`)
+
+### Wave 51 (`1.5.0-debug`, **4/4 全部生效！** `napi-value-ffi` 全绿 + `FAIL` **75→71** (-86.2% vs 峰值 515))
+- `PASS` `test/napi/napi-value-ffi.test.ts` (**2 pass / 0 fail / 5 todo**, RC=0)
+- `PROGRESS` `test/bundler/transpiler/names-from-variables.test.ts` (0p/3f → **1p/2f**)
+- `PROGRESS` `test/js/node/http/early-hints-crlf-injection.test.ts` (3p/2f → **4p/1f**)
+- `PROGRESS` `test/js/node/http/node-http-header-text-and-parse-errors.test.ts` (1p/3f → **2p/2f**)
+- `FROZEN_ENV` (1): `napi/napi.test.ts` (系统 Node v24.3.0 头文件缺 `node_api_create_object_with_properties`)
+- `TIMEOUT` (2): `node-http-parser.test.ts`, `node-net.test.ts`

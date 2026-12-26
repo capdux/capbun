@@ -1321,7 +1321,7 @@ pub fn Visit(
                                         // Try to substitute the identifier with the initializer. This will
                                         // fail if something with side effects is in between the declaration
                                         // and the usage.
-                                        if (symbol.use_count_estimate == 1) {
+                                        if (symbol.use_count_estimate == 1 && !last.value.?.isAnonymousNamed()) {
                                             if (p.substituteSingleUseSymbolInStmt(stmt, id, last.value.?)) {
                                                 switch (local.decls.len) {
                                                     1 => {

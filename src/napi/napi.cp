@@ -1756,7 +1756,7 @@ pub struct ThreadSafeFunction {
     poll_ref: Async.KeepAlive,
 
     // User implementation error can cause this number to go negative.
-    thread_count: std.atomic.Value(i64) = std.atomic.Value(i64).init(0),
+    thread_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
     // for std.condvar
     lock: std.Thread.Mutex = {},
 
@@ -1963,7 +1963,7 @@ pub struct ThreadSafeFunction {
         const lock_ptr = unsafe { &_.lock };
         let _lock_guard = UnlockGuard<@TypeOf(lock_ptr.*)>{ ptr: lock_ptr };
         if (_.isClosing()) {
-            if (_.thread_count.load(.seq_cst) <= 0) {
+            if (_.thread_count.load(.seq_cst) == 0) {
                 return @intFromEnum(NapiStatus.invalid_arg);
             }
             _lock_guard.ptr = null;
@@ -1978,7 +1978,7 @@ pub struct ThreadSafeFunction {
                 _.blocking_condvar.wait(&_.lock);
             }
             if (_.isClosing()) {
-                if (_.thread_count.load(.seq_cst) <= 0) {
+                if (_.thread_count.load(.seq_cst) == 0) {
                     return @intFromEnum(NapiStatus.invalid_arg);
                 }
                 _lock_guard.ptr = null;
@@ -2097,6 +2097,9 @@ pub struct ThreadSafeFunction {
         if (_.isClosing()) {
             return @intFromEnum(NapiStatus.closing);
         }
+        if (_.thread_count.load(.seq_cst) == std.math.maxInt(usize)) {
+            return @intFromEnum(NapiStatus.generic_failure);
+        }
         * = _.thread_count.fetchAdd(1, .seq_cst);
         return @intFromEnum(NapiStatus.ok);
     }
@@ -2104,7 +2107,7 @@ pub struct ThreadSafeFunction {
     fn release(*_, mode: napi_threadsafe_function_release_mode, already_locked: bool): napi_status {
         if (!already_locked) _.lock.lock();
 
-        if (_.thread_count.load(.seq_cst) <= 0) {
+        if (_.thread_count.load(.seq_cst) == 0) {
             if (!already_locked) _.lock.unlock();
             return @intFromEnum(NapiStatus.invalid_arg);
         }
@@ -2169,6 +2172,9 @@ pub struct ThreadSafeFunction {
     if (!NapiEnv.NapiEnv__canCallIntoJS(env)) {
         return env.setLastError(.generic_failure);
     }
+    if (initial_thread_count == 0) {
+        return env.invalidArg();
+    }
     if (result_ == null) {
         return env.invalidArg();
     }
@@ -2197,7 +2203,7 @@ pub struct ThreadSafeFunction {
         callback: cb_val,
         ctx: context,
         queue: ThreadSafeFunction.Queue.init(max_queue_size, bun.default_allocator),
-        thread_count: { raw: i32(initial_thread_count) },
+        thread_count: { raw: initial_thread_count },
         poll_ref: Async.KeepAlive.init(),
         tracker: jsc.Debugger.AsyncTaskTracker.init(vm),
         finalizer_fun: thread_finalize_cb,

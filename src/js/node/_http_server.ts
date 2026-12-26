@@ -1018,6 +1018,8 @@ function attachExternalSocketParser(
     }
   };
 
+  let handledClientError: any = undefined;
+
   function onData(chunk) {
     if (closed) return;
     const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
@@ -1033,6 +1035,7 @@ function attachExternalSocketParser(
       if (typeof (ret as any).reason === "string") {
         ret.message = `Parse Error: ${(ret as any).reason}`;
       }
+      handledClientError = ret;
       if (!server.emit("clientError", ret, socket)) {
         if ((ret as any).code === "HPE_HEADER_OVERFLOW") {
           socket.end("HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n");
@@ -1123,6 +1126,13 @@ function attachExternalSocketParser(
   }
 
   function onSocketError(err) {
+    if (err === handledClientError) {
+      handledClientError = undefined;
+      if (!socket.destroyed) {
+        socket.destroy();
+      }
+      return;
+    }
     if (socket.listenerCount("error") <= 1) {
       if (!server.emit("clientError", err, socket)) {
         socket.destroy(err);
