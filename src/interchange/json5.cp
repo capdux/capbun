@@ -781,10 +781,45 @@ pub struct JSON5Parser {
         }
 
         const hex_str = _.source[hex_start.._.pos];
-        const value = std.fmt.parseInt(u64, hex_str, 16) catch {
+        let first_nonzero: usize = 0;
+        while (first_nonzero < hex_str.len && hex_str[first_nonzero] == '0') {
+            first_nonzero += 1;
+        }
+        if (first_nonzero == hex_str.len) {
+            return 0.0;
+        }
+
+        const digits = hex_str[first_nonzero..];
+        if (digits.len <= 16) {
+            const value = std.fmt.parseInt(u64, digits, 16) catch {
+                return error.InvalidHexNumber;
+            };
+            return @floatFromInt(value);
+        }
+
+        const extra_digits = digits.len - 16;
+        // Smallest possible value with > 256 trailing hex digits is 2^(4*272) >> f64 max.
+        if (extra_digits > 256) {
+            return std.math.inf(f64);
+        }
+
+        let value = std.fmt.parseInt(u64, digits[0..16], 16) catch {
             return error.InvalidHexNumber;
         };
-        return @floatFromInt(value);
+        let sticky = false;
+        let i: usize = 16;
+        while (i < digits.len) {
+            if (digits[i] != '0') {
+                sticky = true;
+                break;
+            }
+            i += 1;
+        }
+        if (sticky) {
+            value |= 1;
+        }
+        const rounded: f64 = @floatFromInt(value);
+        return std.math.ldexp(rounded, @intCast(extra_digits * 4));
     }
 
     fn scanIdentifier(*_): ParseError![]u8 {

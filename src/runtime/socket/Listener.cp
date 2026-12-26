@@ -559,8 +559,18 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             const libuv_errno: c_int = if (errno > 0) -errno else errno;
             err.put(globalObject, ZigString.static("syscall"), bun.String.createUTF8ForJS(globalObject, "listen")?);
             err.put(globalObject, ZigString.static("errno"), JSValue.jsNumber(libuv_errno));
-            err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(hostname).toJS(globalObject));
-            if (p := port) err.put(globalObject, ZigString.static("port"), .jsNumber(p));
+            switch (connection) {
+                .host => |h| {
+                    err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(h.host).toJS(globalObject));
+                    if (p := port) err.put(globalObject, ZigString.static("port"), .jsNumber(p));
+                },
+                .unix => |u| {
+                    const addr = ZigString.initUTF8(u).toJS(globalObject);
+                    err.put(globalObject, ZigString.static("address"), addr);
+                    err.put(globalObject, ZigString.static("path"), addr);
+                },
+                .fd => {},
+            }
             if (str := bun.sys.SystemErrno.init(errno)) {
                 const code_enum: bun.sys.SystemErrno = str;
                 err.put(globalObject, ZigString.static("code"), ZigString.init(@tagName(code_enum)).toJS(globalObject));
@@ -1053,9 +1063,11 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
             socket.flags.allow_half_open = socket_config.allowHalfOpen;
             // Held for the connect attempt regardless of `ref_pollref_on_connect`; `onOpen` applies that.
             socket.poll_ref.ref(handlers.vm);
-            socket.doConnect(connection) catch {
+            socket.doConnect(connection) catch |e| {
                 let connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
-                if (Environment.isWindows) {
+                if (e == error.InvalidArgument) {
+                    connect_err = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+                } else if (Environment.isWindows) {
                     let os_err: c_int = if (wsa := bun.windows.WSAGetLastError()) @intFromEnum(wsa) else 0;
                     if (port == null && os_err == @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED)) {
                         if (connection == .unix && !bun.sys.exists(connection.unix)) {

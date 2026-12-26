@@ -464,3 +464,19 @@
 - `PASS` `test/js/bun/http/http-server-chunking.test.ts` (25 pass / 0 fail, RC=0, 25 expect(), 7.83s)
 - `NEAR` `test/js/bun/http/serve-listen.test.ts` (44 pass / 3 fail, 93.6%, 86 expect(), 8.39s)
 - `PROGRESS` `test/js/bun/http/serve-http3.test.ts` (`us_socket_group_deinit` C 断言彻底消除，推进至 L3251+)
+
+### 2026-12-26 Wave 21 proxy-stress-* (60s) + node/net 扫绿实名全绿清单 (+9 文件, +767 pass)
+- `PASS` `test/js/bun/http/proxy-stress-adversarial.test.ts` (151/0)
+- `PASS` `test/js/bun/http/proxy-stress-lifecycle.test.ts` (93/0)
+- `PASS` `test/js/bun/http/proxy-stress-matrix.test.ts` (335/0)
+- `PASS` `test/js/bun/http/proxy-stress-protocol.test.ts` (102/0)
+- `PASS` `test/js/bun/http/proxy-stress-headers.test.ts` (76/0)
+- `PASS` `test/js/node/net/blocklist-gc.test.ts` (1/0)
+- `PASS` `test/js/node/net/connect-autoselectfamily-stale-timer.test.ts` (1/0, 1 skip)
+- `PASS` `test/js/node/net/double-connect.test.ts` (1/0)
+- `PASS` `test/js/node/net/node-net-allowHalfOpen.test.js` (7/0)
+
+### 2026-12-26 Wave 21 回归验收进展（`json5.test.ts` 326/0 全绿！`serve-listen` 46/1）
+- `PASS` `test/js/bun/json5/json5.test.ts` (326 pass / 0 fail, RC=0, 586 expect(), 14.31s)
+- `NEAR` `test/js/bun/http/serve-listen.test.ts` (46 pass / 1 fail, 97.9%, 88 expect(), 8.80s)
+- `PROGRESS` `test/js/bun/toml/toml-test-suite.test.ts` (194 pass / 514 fail, +5 pass)

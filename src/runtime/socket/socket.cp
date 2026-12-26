@@ -449,6 +449,9 @@ pub fn NewSocket(comptime ssl: bool): type {
                     }
                 },
                 .unix u => {
+                    if (std.mem.indexOfScalar(u8, u, 0) != null) {
+                        return error.InvalidArgument;
+                    }
                     const ThisPtr = @FieldType(struct { p: *This }, "p");
                     let sf = std.heap.stackFallback(1024, bun.default_allocator);
                     const alloc = sf.get();

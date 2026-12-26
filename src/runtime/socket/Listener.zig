@@ -1032,11 +1032,23 @@ if ((!std.posix.S.ISSOCK(@intCast(st.mode)))) {
                 const libuv_errno: c_int = (if ((errno > 0)) (-errno) else errno);
                 _ = err.put(globalObject, ZigString.static("syscall"), try bun.String.createUTF8ForJS(globalObject, "listen"));
                 _ = err.put(globalObject, ZigString.static("errno"), JSValue.jsNumber(libuv_errno));
-                _ = err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(hostname).toJS(globalObject));
+                switch (connection) {
+.host => |h| {
+_ = err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(h.host).toJS(globalObject));
                 if (port) |p| {
                     _ = &p;
                     _ = err.put(globalObject, ZigString.static("port"), .jsNumber(p));
                 }
+},
+.unix => |u| {
+const addr = ZigString.initUTF8(u).toJS(globalObject);
+                _ = err.put(globalObject, ZigString.static("address"), addr);
+                _ = err.put(globalObject, ZigString.static("path"), addr);
+},
+.fd => {
+
+},
+}
                 if (bun.sys.SystemErrno.init(errno)) |str| {
                     _ = &str;
                     const code_enum: bun.sys.SystemErrno = str;
@@ -1527,23 +1539,27 @@ else => unreachable,
                 _ = SocketType.js.dataSetCached(this_value, globalObject, default_data);
                 socket.flags.allow_half_open = socket_config.allowHalfOpen;
                 _ = socket.poll_ref.ref(handlers.vm);
-                if (socket.doConnect(connection)) |_| {} else |__ce_20| { _ = &__ce_20; var connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
+                if (socket.doConnect(connection)) |_| {} else |e| { _ = &e; var connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
                 _ = &connect_err;
-                if (Environment.isWindows) {
-                    var os_err: c_int = (if (bun.windows.WSAGetLastError()) |wsa| @intFromEnum(wsa) else 0);
-                    _ = &os_err;
-                    if (((port == null) and (os_err == @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED)))) {
-                        if (((connection == .unix) and (!bun.sys.exists(connection.unix)))) {
-                            os_err = @intFromEnum(bun.sys.SystemErrno.ENOENT);
-                        }
-                    }
-                    if ((os_err != 0)) {
-                        connect_err = os_err;
-                    }
+                if ((e == error.InvalidArgument)) {
+                    connect_err = @intFromEnum(bun.sys.SystemErrno.EINVAL);
                 } else {
-                    const os_err = @intFromEnum(bun.sys.getErrno(-1));
-                    if ((os_err != 0)) {
-                        connect_err = os_err;
+                    if (Environment.isWindows) {
+                        var os_err: c_int = (if (bun.windows.WSAGetLastError()) |wsa| @intFromEnum(wsa) else 0);
+                        _ = &os_err;
+                        if (((port == null) and (os_err == @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED)))) {
+                            if (((connection == .unix) and (!bun.sys.exists(connection.unix)))) {
+                                os_err = @intFromEnum(bun.sys.SystemErrno.ENOENT);
+                            }
+                        }
+                        if ((os_err != 0)) {
+                            connect_err = os_err;
+                        }
+                    } else {
+                        const os_err = @intFromEnum(bun.sys.getErrno(-1));
+                        if ((os_err != 0)) {
+                            connect_err = os_err;
+                        }
                     }
                 }
                 if (socket.handleConnectError(connect_err)) |_| {} else |__ce_21| { _ = &__ce_21;  }

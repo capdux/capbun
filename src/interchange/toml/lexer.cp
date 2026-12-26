@@ -650,7 +650,15 @@ pub @value class Lexer {
                                     if (_.code_point != '\'') continue;
                                     _.step();
                                     _.token = TokenType.t_string_literal;
-                                    _.string_literal_slice = _.source.contents[str_start + 2 .. str_end];
+                                    let ml_start = str_start + 2;
+                                    if (ml_start < str_end) {
+                                        if (_.source.contents[ml_start] == '\n') {
+                                            ml_start += 1;
+                                        } else if (_.source.contents[ml_start] == '\r' && ml_start + 1 < str_end && _.source.contents[ml_start + 1] == '\n') {
+                                            ml_start += 2;
+                                        }
+                                    }
+                                    _.string_literal_slice = _.source.contents[ml_start..str_end];
                                     return;
                                 },
                                 else => {},
@@ -729,7 +737,15 @@ pub @value class Lexer {
                                     _.step();
 
                                     _.token = TokenType.t_string_literal;
-                                    _.string_literal_slice = _.source.contents[str_start + 2 .. str_end];
+                                    let ml_start = str_start + 2;
+                                    if (ml_start < str_end) {
+                                        if (_.source.contents[ml_start] == '\n') {
+                                            ml_start += 1;
+                                        } else if (_.source.contents[ml_start] == '\r' && ml_start + 1 < str_end && _.source.contents[ml_start + 1] == '\n') {
+                                            ml_start += 2;
+                                        }
+                                    }
+                                    _.string_literal_slice = _.source.contents[ml_start..str_end];
                                     if (needs_slow_pass) break;
                                     return;
                                 },

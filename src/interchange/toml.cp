@@ -293,7 +293,16 @@ pub struct TOML {
                 return result;
             },
             .t_identifier => {
-                const str = E.String{ data: _.lexer.identifier };
+                const ident = _.lexer.identifier;
+                if (bun.strings.eqlComptime(ident, "inf")) {
+                    _.lexer.next()?;
+                    return _.e(E.Number{ value: std.math.inf(f64) }, loc);
+                }
+                if (bun.strings.eqlComptime(ident, "nan")) {
+                    _.lexer.next()?;
+                    return _.e(E.Number{ value: std.math.nan(f64) }, loc);
+                }
+                const str = E.String{ data: ident };
 
                 _.lexer.next()?;
                 return _.e(str, loc);
@@ -305,6 +314,17 @@ pub struct TOML {
             },
             .t_minus => {
                 _.lexer.next()?;
+                if (_.lexer.token == .t_identifier) {
+                    const ident = _.lexer.identifier;
+                    if (bun.strings.eqlComptime(ident, "inf")) {
+                        _.lexer.next()?;
+                        return _.e(E.Number{ value: -std.math.inf(f64) }, loc);
+                    }
+                    if (bun.strings.eqlComptime(ident, "nan")) {
+                        _.lexer.next()?;
+                        return _.e(E.Number{ value: std.math.nan(f64) }, loc);
+                    }
+                }
                 const value = _.lexer.number;
 
                 _.lexer.expect(.t_numeric_literal)?;
@@ -312,6 +332,17 @@ pub struct TOML {
             },
             .t_plus => {
                 _.lexer.next()?;
+                if (_.lexer.token == .t_identifier) {
+                    const ident = _.lexer.identifier;
+                    if (bun.strings.eqlComptime(ident, "inf")) {
+                        _.lexer.next()?;
+                        return _.e(E.Number{ value: std.math.inf(f64) }, loc);
+                    }
+                    if (bun.strings.eqlComptime(ident, "nan")) {
+                        _.lexer.next()?;
+                        return _.e(E.Number{ value: std.math.nan(f64) }, loc);
+                    }
+                }
                 const value = _.lexer.number;
 
                 _.lexer.expect(.t_numeric_literal)?;
