@@ -786,3 +786,9 @@
 - `PASS` `test/js/node/http2/node-http2-invalid-padding.test.ts` (**22 pass / 0 fail**, RC=0; 从 `7/15` 打穿!)
 - `PROGRESS` `test/js/node/dns/dns-resolver-class.test.ts` (8p/8f → **10p/6f**)
 - `PROGRESS` `test/js/bun/test/test-error-code-done-callback.test.ts` (1p/2f → **2p/1f**)
+
+### Wave 48 (`1.5.0-debug`, **历史性突破两位数：`FAIL` 101→93 (-81.9% vs 峰值 515)！**)
+- `PASS` `test/js/bun/util/utf8-conversion-limit.test.ts` (**3 pass / 0 fail**, RC=0)
+- `PASS` `test/cli/install/GHSA-pfwx-36v6-832x.test.ts` (**10 pass / 0 fail**, RC=0; 修复多块缓存 tarball 首块清空 `ZlibError`!)
+- `FROZEN_WEBKIT` (2): `stack-bounds-large-environment`, `import-cycle-closure-var-watchpoint`
+- `FROZEN_UNIMPLEMENTED` (4): `fake-timers` (`bun:test/vitest`), `compiler-docs-links`, `compile-library-javascript` (`--library`), `compile-asset-streams` (`--asset`)

@@ -10,7 +10,7 @@ const BlobClass = globalThis.Blob;
 let shakeOutputLengthWarned = false;
 
 function maybeWarnShakeOutputLength(algorithm, hasOutputLength) {
-  if (hasOutputLength || shakeOutputLengthWarned || typeof algorithm !== "string") return;
+  if (hasOutputLength || shakeOutputLengthWarned || typeof algorithm !== "string" || algorithm.length > 16) return;
   const lower = StringPrototypeToLowerCase.$call(algorithm);
   if (lower === "shake128" || lower === "shake256" || lower === "shake-128" || lower === "shake-256") {
     shakeOutputLengthWarned = true;

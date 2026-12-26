@@ -3545,8 +3545,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functioninitgroups, (JSGlobalObject * globalObj
         RETURN_IF_EXCEPTION(scope, {});
         auto utf8 = str.tryGetUTF8();
         if (!utf8) {
-            auto message = makeString("User identifier does not exist: "_s, str);
-            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_UNKNOWN_CREDENTIAL, message));
+            JSC::throwOutOfMemoryError(globalObject, scope);
             return {};
         }
         userUtf8 = WTF::move(*utf8);

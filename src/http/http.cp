@@ -1281,7 +1281,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         result.body.?.* = body;
         callback.run(@fieldParentPtr("client", _), result);
         if (!is_done) {
-            out_str.list.clearRetainingCapacity();
+            if (!_.signals.get(.response_body_streaming)) {
+                out_str.list.clearRetainingCapacity();
+            }
         }
     }
 
@@ -2793,7 +2795,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             result.body.?.* = body;
             callback.run(@fieldParentPtr("client", _), result);
             if (!is_done) {
-                out_str.list.clearRetainingCapacity();
+                if (!_.signals.get(.response_body_streaming)) {
+                    out_str.list.clearRetainingCapacity();
+                }
                 _.maybePauseReceive(is_ssl, socket);
             }
 

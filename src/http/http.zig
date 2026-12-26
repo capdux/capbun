@@ -686,7 +686,9 @@ pub fn sendProgressUpdateMultiplexed(self: *HTTPClient) void {
         (result.body.?).* = body;
         _ = callback.run(@fieldParentPtr("client", self), result);
         if ((!is_done)) {
-            _ = out_str.list.clearRetainingCapacity();
+            if ((!self.signals.get(.response_body_streaming))) {
+                _ = out_str.list.clearRetainingCapacity();
+            }
         }
 }
 
@@ -2046,7 +2048,9 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
         (result.body.?).* = body;
         _ = callback.run(@fieldParentPtr("client", self), result);
         if ((!is_done)) {
-            _ = out_str.list.clearRetainingCapacity();
+            if ((!self.signals.get(.response_body_streaming))) {
+                _ = out_str.list.clearRetainingCapacity();
+            }
             _ = self.maybePauseReceive(is_ssl, socket);
         }
         if (comptime (print_every > 0)) {
