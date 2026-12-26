@@ -814,3 +814,8 @@
 - `PROGRESS` `test/js/node/http/node-http-header-text-and-parse-errors.test.ts` (1p/3f → **2p/2f**)
 - `FROZEN_ENV` (1): `napi/napi.test.ts` (系统 Node v24.3.0 头文件缺 `node_api_create_object_with_properties`)
 - `TIMEOUT` (2): `node-http-parser.test.ts`, `node-net.test.ts`
+
+### Wave 52 (`1.5.0-debug`, `sql-connect-error-reporting` **20/0 全绿** + `FAIL` **71→61** (-88.2% vs 峰值 515)，激活集通过率 **96.6%**)
+- `PASS` `test/js/sql/sql-connect-error-reporting.test.ts` (**20 pass / 0 fail**, RC=0)
+- `TIMEOUT` (3): `shelloutput`, `timer-gc-roots` (16/17p), `fetch-http3-client` (64+p, `:status 101` 已修复)
+- `FROZEN_UNIMPLEMENTED` (6): `early-hints-crlf-injection` (4/5p), `expect-assertions`, `expect-type`, `sinonjs/issue-347`, `pprof`, `datadog-pprof` (V8 C++ ABI)

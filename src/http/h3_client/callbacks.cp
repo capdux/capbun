@@ -113,7 +113,7 @@ export fn register(qctx: *quic.Context) {
                     }
                     seen_status = true;
                     status = std.fmt.parseInt(u16, value, 10) catch 0;
-                    if (status < 100 || status > 999) {
+                    if (status < 100 || status > 999 || status == 101) {
                         stream.session.fail(stream, error.HTTP3ProtocolError);
                         return;
                     }

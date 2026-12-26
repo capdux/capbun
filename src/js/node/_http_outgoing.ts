@@ -561,7 +561,7 @@ ObjectDefineProperty(OutgoingMessage.prototype, "_headerNames", {
         // Refs: https://github.com/nodejs/node/pull/30958
         for (let i = 0; i < keys.length; ++i) {
           const header = headers[keys[i]];
-          if (header) header[keys[i]] = val[keys[i]];
+          if (header && typeof header === "object") header[keys[i]] = val[keys[i]];
         }
       }
     },

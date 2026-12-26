@@ -244,6 +244,8 @@ __ref_count: RefCount = RefCount.init(),
 @"#vm": *jsc.VirtualMachine,
 @"#poll_ref": bun.Async.KeepAlive = .{},
 @"#connection": MySQLConnection,
+hostname: []const u8 = "",
+port: i32 = 0,
 auto_flusher: AutoFlusher = .{},
 check_server_identity: jsc.Strong.Optional = .empty,
 pending_raw_error: jsc.Strong.Optional = .empty,
@@ -607,7 +609,15 @@ pub fn onConnectError(conn: *JSMySQLConnection, s: SocketType, code: i32) void {
             _ = &s;
             _ = &code;
             _ = conn.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
-            _ = conn.fail("Failed to connect", error.ConnectionRefused);
+            if (((conn.hostname.len > 0) and (conn.port > 0))) {
+                const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ conn.hostname, conn.port }));
+                defer {
+                _ = bun.default_allocator.free(msg);
+                }
+                _ = conn.fail(msg, error.ConnectionRefused);
+            } else {
+                _ = conn.fail("Failed to connect", error.ConnectionRefused);
+            }
     }
 
 pub fn onTimeout(conn: *JSMySQLConnection, s: SocketType) void {
@@ -785,10 +795,12 @@ else => .disable,
         var ___guard_path_str_moved = false; _ = &___guard_path_str_moved;
         defer if (!___guard_path_str_moved) { ___guard_path_str_moved = true; const __T = @TypeOf(_guard_path_str); if (@typeInfo(__T) == .optional) { if (_guard_path_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path_str; _drop_val.__cp_deinit(); } };
         _ = (&_guard_path_str);
+        var saved_hostname: []const u8 = "";
+        _ = &saved_hostname;
         const options_buf: []u8 = brk: {
         var b = bun.StringBuilder{  };
         _ = &b;
-        b.cap = (b.cap + (((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
+        b.cap = (b.cap + (((((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1) + hostname_str.utf8ByteLength()) + 1));
         if (b.allocate(bun.default_allocator)) |_| {} else |__ce_7| { _ = &__ce_7;  }
         var u = username_str.toUTF8WithoutRef(bun.default_allocator);
         _ = &u;
@@ -840,6 +852,16 @@ else => .disable,
         var ___guard_path_moved = false; _ = &___guard_path_moved;
         defer if (!___guard_path_moved) { ___guard_path_moved = true; const __T = @TypeOf(_guard_path); if (@typeInfo(__T) == .optional) { if (_guard_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path; _drop_val.__cp_deinit(); } };
         path = b.append(_path.slice());
+        var _host = hostname_str.toUTF8WithoutRef(bun.default_allocator);
+        _ = &_host;
+        var _guard_host = DeinitGuard(@TypeOf(_host)){ .ptr = (blk_u_7: {
+        break :blk_u_7 (&_host);
+
+}) };
+        _ = &_guard_host;
+        var ___guard_host_moved = false; _ = &___guard_host_moved;
+        defer if (!___guard_host_moved) { ___guard_host_moved = true; const __T = @TypeOf(_guard_host); if (@typeInfo(__T) == .optional) { if (_guard_host) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_host.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_host; _drop_val.__cp_deinit(); } };
+        saved_hostname = b.append(_host.slice());
         break :brk b.allocatedSlice();
 };
         if (hasNullByte(username)) {
@@ -872,7 +894,7 @@ else => .disable,
         const connection_timeout = arguments[12].toInt32();
         const max_lifetime = arguments[13].toInt32();
         _ = arguments[14].asBoolean();
-        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = timeoutMs(idle_timeout), .connection_timeout_ms = timeoutMs(connection_timeout), .max_lifetime_interval_ms = timeoutMs(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode) });
+        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = timeoutMs(idle_timeout), .connection_timeout_ms = timeoutMs(connection_timeout), .max_lifetime_interval_ms = timeoutMs(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode), .hostname = saved_hostname, .port = port });
         _ = &ptr;
         check_server_identity = .empty;
         _guard_tls.committed = true;
@@ -881,8 +903,8 @@ else => .disable,
         {
             var hostname = hostname_str.toUTF8(bun.default_allocator);
             _ = &hostname;
-            var _guard_hostname = DeinitGuard(@TypeOf(hostname)){ .ptr = (blk_u_7: {
-            break :blk_u_7 (&hostname);
+            var _guard_hostname = DeinitGuard(@TypeOf(hostname)){ .ptr = (blk_u_8: {
+            break :blk_u_8 (&hostname);
 
 }) };
             _ = &_guard_hostname;
@@ -1162,8 +1184,8 @@ const owner = ((self.@"#js_value".tryGet()) orelse (JSValue.zero));
 
 },
 }
-        var _guard_row = DeinitWithAllocGuard(ResultSet.Row){ .ptr = (blk_u_8: {
-        break :blk_u_8 (&row);
+        var _guard_row = DeinitWithAllocGuard(ResultSet.Row){ .ptr = (blk_u_9: {
+        break :blk_u_9 (&row);
 
 }), .alloc = allocator };
         _ = &_guard_row;

@@ -952,7 +952,13 @@ pub enum ChannelBinding: u8 {
     }
 
     pub fn onConnectError(*_)  {
-        _.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+        if (_.hostname.len > 0 && _.port > 0) {
+            const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ _.hostname, _.port }));
+            defer bun.default_allocator.free(msg);
+            _.handleSocketFailure(msg, error.ConnectionRefused);
+        } else {
+            _.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+        }
     }
 
     fn sendStartupMessage(*_)  {

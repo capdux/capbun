@@ -66,6 +66,9 @@ struct TlsSetupGuard {
 
     #connection: MySQLConnection,
 
+    hostname: []const u8 = "",
+    port: i32 = 0,
+
     auto_flusher: AutoFlusher = .{},
     check_server_identity: jsc.Strong.Optional = .empty,
     pending_raw_error: jsc.Strong.Optional = .empty,
@@ -431,7 +434,13 @@ struct TlsSetupGuard {
                 // The dispatch trampoline already closed the connecting socket; it is
                 // freed at end-of-tick, so detach before any user-visible callback.
                 conn.#connection.setSocket(uws.AnySocket{ SocketTCP: { socket: .detached } });
-                conn.fail("Failed to connect", err.ConnectionRefused);
+                if (conn.hostname.len > 0 && conn.port > 0) {
+                    const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ conn.hostname, conn.port }));
+                    defer bun.default_allocator.free(msg);
+                    conn.fail(msg, err.ConnectionRefused);
+                } else {
+                    conn.fail("Failed to connect", err.ConnectionRefused);
+                }
             }
 
             pub static fn onTimeout(conn: *JSMySQLConnection, s: SocketType) {
@@ -577,9 +586,10 @@ struct TlsSetupGuard {
         const _guard_path_str = ValDerefGuard<bun.String>{ val: path_str };
         * = &_guard_path_str;
 
+        let saved_hostname: []const u8 = "";
         const options_buf: []u8 = brk: {
             let b = bun.StringBuilder{};
-            b.cap += username_str.utf8ByteLength() + 1 + password_str.utf8ByteLength() + 1 + database_str.utf8ByteLength() + 1 + options_str.utf8ByteLength() + 1 + path_str.utf8ByteLength() + 1;
+            b.cap += username_str.utf8ByteLength() + 1 + password_str.utf8ByteLength() + 1 + database_str.utf8ByteLength() + 1 + options_str.utf8ByteLength() + 1 + path_str.utf8ByteLength() + 1 + hostname_str.utf8ByteLength() + 1;
             b.allocate(bun.default_allocator) catch {};
             let u = username_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_u = DeinitGuard<@TypeOf(u)>{ ptr: unsafe { &u } };
@@ -596,6 +606,9 @@ struct TlsSetupGuard {
             let _path = path_str.toUTF8WithoutRef(bun.default_allocator);
             const _guard_path = DeinitGuard<@TypeOf(_path)>{ ptr: unsafe { &_path } };
             path = b.append(_path.slice());
+            let _host = hostname_str.toUTF8WithoutRef(bun.default_allocator);
+            const _guard_host = DeinitGuard<@TypeOf(_host)>{ ptr: unsafe { &_host } };
+            saved_hostname = b.append(_host.slice());
             break :brk b.allocatedSlice();
         };
 
@@ -619,6 +632,8 @@ struct TlsSetupGuard {
             connection_timeout_ms: timeoutMs(connection_timeout),
             max_lifetime_interval_ms: timeoutMs(max_lifetime),
             #connection: MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode),
+            hostname: saved_hostname,
+            port: port,
         });
         check_server_identity = .empty;
         _guard_tls.committed = true;

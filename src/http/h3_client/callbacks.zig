@@ -179,7 +179,7 @@ pub fn onStreamHeaders(s: *quic.Stream) callconv(.c) void {
                         }
                         seen_status = true;
                         status = (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(u16, value, 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
-                        if (((status < 100) or (status > 999))) {
+                        if ((((status < 100) or (status > 999)) or (status == 101))) {
                             _ = stream.session.fail(stream, error.HTTP3ProtocolError);
                             return;
                         }

@@ -3839,3 +3839,5 @@
 - **Test Wave 50 (`1.5.0-debug`, `FAIL` 82→75)**: 合入 `rules.cp`、`hot_reloader.cp`、`_http_outgoing.ts`、`validators.ts`；`nested-selector-list-expansion` **25p/2f**、`headers` **149p/19f**；清理 5 条陈旧目录汇总行并重分类 7 项。
 
 - **Test Wave 51 (`1.5.0-debug`, 4/4 命中 + `FAIL` 75→71)**: 合入 `napi.cp`、`visit.cp`、`ErrorCode.cpp`、`_http_server.ts`；**`napi-value-ffi` 2/0/5td PASS**、`names-from-variables` **1p/2f**、`early-hints-crlf-injection` **4p/1f**、`node-http-header-text-and-parse-errors` **2p/2f**；重分类 3 项。
+
+- **Test Wave 52 (`1.5.0-debug`, `sql-connect-error-reporting` 20/0 全绿 + `FAIL` 71→61)**: 合入 `PostgresSQLConnection.cp`、`JSMySQLConnection.cp`、`_http_outgoing.ts`、`h3_client/callbacks.cp`；**`sql-connect-error-reporting` 20/0 PASS**；重分类 9 项。

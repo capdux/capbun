@@ -1106,7 +1106,15 @@ pub fn onClose(self: *PostgresSQLConnection) void {
 }
 
 pub fn onConnectError(self: *PostgresSQLConnection) void {
-        _ = self.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+        if (((self.hostname.len > 0) and (self.port > 0))) {
+            const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ self.hostname, self.port }));
+            defer {
+            _ = bun.default_allocator.free(msg);
+            }
+            _ = self.handleSocketFailure(msg, error.ConnectionRefused);
+        } else {
+            _ = self.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+        }
 }
 
 pub fn sendStartupMessage(self: *PostgresSQLConnection) void {
