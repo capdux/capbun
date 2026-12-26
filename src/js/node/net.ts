@@ -1005,13 +1005,14 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self._hadError = true;
     self[kPendingError] = error;
 
+    const prevConnectReq = self[kConnectReq];
     const callback = self[kwriteCallback];
     if (callback) {
       self[kwriteCallback] = null;
       callback(error);
     }
 
-    if (!self.destroyed) process.nextTick(destroyNT, self, error);
+    if (!self.destroyed && self[kConnectReq] === prevConnectReq) process.nextTick(destroyNT, self, error);
   },
   timeout(socket) {
     $debug("Bun.Socket timeout");
@@ -1650,6 +1651,12 @@ Socket.prototype.connect = function connect(...args) {
     this._handle = null;
     this._peername = null;
     this._sockname = null;
+  } else if (!this.connecting && this._handle && this[kwriteCallback]) {
+    const prevWriteCallback = this[kwriteCallback];
+    this[kwriteCallback] = null;
+    this._pendingData = null;
+    this._pendingEncoding = "";
+    prevWriteCallback(new ErrnoException(UV_ECANCELED, "write"));
   }
 
   this.connecting = true;

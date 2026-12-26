@@ -253,6 +253,10 @@ function getSystemErrorName(err: any) {
   return internalErrorName(err);
 }
 
+function getSystemErrorMap() {
+  return process.binding("uv").getErrorMap();
+}
+
 let lazyAbortedRegistry: FinalizationRegistry<{
   ref: WeakRef<AbortSignal>;
   unregisterToken: (...args: any[]) => void;
@@ -374,7 +378,7 @@ cjs_exports = {
   formatWithOptions,
   // getCallSite,
   getCallSites,
-  // getSystemErrorMap,
+  getSystemErrorMap,
   getSystemErrorName,
   // getSystemErrorMessage,
   inherits,

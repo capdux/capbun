@@ -480,3 +480,20 @@
 - `PASS` `test/js/bun/json5/json5.test.ts` (326 pass / 0 fail, RC=0, 586 expect(), 14.31s)
 - `NEAR` `test/js/bun/http/serve-listen.test.ts` (46 pass / 1 fail, 97.9%, 88 expect(), 8.80s)
 - `PROGRESS` `test/js/bun/toml/toml-test-suite.test.ts` (194 pass / 514 fail, +5 pass)
+
+### 2026-12-26 Wave 22 node/{os,dns,string_decoder} 扫绿实名全绿清单 (+2 文件, +2 pass)
+- `PASS` `test/js/node/dns/dns-resolver-concurrent-timeout.test.ts` (1/0)
+- `PASS` `test/js/node/dns/dns-tcp-bidirectional-poll.test.ts` (1/0)
+- `FROZEN_DEP` `test/js/node/dns/node-dns.test.js` (missing internal test module: internal/test/binding)
+
+### 2026-12-26 Wave 22 补充扫绿实名全绿清单 (+6 文件, +205 pass)
+- `PASS` `test/js/node/string_decoder/string-decoder.test.js` (143/0)
+- `PASS` `test/js/node/http/node-http-headers-through-an-heir-and-a-proxy.test.ts` (45/0)
+- `PASS` `test/js/node/http/node-http-incoming-socket.test.ts` (4/0)
+- `PASS` `test/js/node/http/node-http-nested-cork.test.ts` (10/0)
+- `PASS` `test/js/node/http/node-http-ondata-reregister-leak.test.ts` (2/0)
+- `PASS` `test/js/node/http/node-http-replaced-call-pending-callbacks.test.ts` (1/0)
+
+### 2026-12-26 Wave 22 回归验收进展
+- `PASS` `test/js/bun/http/serve-listen.test.ts` (47 pass / 0 fail, RC=0, 89 expect(), 8.55s)
+- `PROGRESS` `test/js/node/net/node-net.test.ts` (`getSystemErrorMap` 已解封，推进至 L1016+)

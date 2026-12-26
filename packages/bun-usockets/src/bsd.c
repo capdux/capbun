@@ -1279,6 +1279,7 @@ static LIBUS_SOCKET_DESCRIPTOR internal_bsd_create_listen_socket_unix(const char
     listenFd = bsd_create_socket(AF_UNIX, SOCK_STREAM, 0, NULL);
 
     if (listenFd == LIBUS_SOCKET_ERROR) {
+        if (error) *error = errno;
         return LIBUS_SOCKET_ERROR;
     }
 
@@ -1303,6 +1304,7 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_listen_socket_unix(const char *path, size_t l
     struct sockaddr_un server_address;
     size_t addrlen = 0;
     if (bsd_create_unix_socket_address(path, len, &dirfd_workaround_for_unix_path_len, &server_address, &addrlen)) {
+        if (error) *error = errno;
         return LIBUS_SOCKET_ERROR;
     }
 
@@ -1311,6 +1313,7 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_listen_socket_unix(const char *path, size_t l
         if (__pthread_fchdir(dirfd_workaround_for_unix_path_len) != 0) {
             close(dirfd_workaround_for_unix_path_len);
             errno = ENAMETOOLONG;
+            if (error) *error = errno;
             return LIBUS_SOCKET_ERROR;
         }
     }

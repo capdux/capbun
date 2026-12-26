@@ -1851,6 +1851,9 @@ pub fn NewSocket(comptime ssl: bool): type {
                 if (_.flags.rejected) return;
             }
             if (_.buffered_data_for_node_net.len > 0) {
+                if (comptime Environment.isPosix) {
+                    std.c._errno().* = 0;
+                }
                 const written: usize = @intCast(@max(_.doSocketWrite(_.buffered_data_for_node_net.slice()), 0));
                 _.bytes_written += written;
                 if (written > 0) {
@@ -1860,6 +1863,29 @@ pub fn NewSocket(comptime ssl: bool): type {
                         _.buffered_data_for_node_net.len = @truncate(remaining.len);
                     } else {
                         _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                    }
+                } else if (comptime Environment.isPosix) {
+                    const err_no = std.c._errno().*;
+                    const wouldblock = if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN);
+                    if (err_no != 0 && err_no != @intFromEnum(std.posix.E.AGAIN) && err_no != wouldblock) {
+                        _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                        if (h := _.handlers) {
+                            if (h.vm.scriptExecutionStatus() == .running && h.onError != .zero) {
+                                _.ref();
+                                const _deref_guard = DerefGuard<This>{ ptr: _ };
+                                const globalObject = h.globalObject;
+                                const err_value = bun.sys.Error.fromCode(@enumFromInt(err_no), .write).toJS(globalObject) catch null;
+                                _.closeAndDetach(.failure);
+                                if (ev := err_value) {
+                                    const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
+                                    const this_value = _.getThisValue(globalObject);
+                                    * = h.callErrorHandler(this_value, &.{ this_value, ev });
+                                }
+                                return;
+                            }
+                        }
+                        _.closeAndDetach(.failure);
+                        return;
                     }
                 }
             }

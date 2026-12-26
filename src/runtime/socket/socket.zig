@@ -2662,6 +2662,9 @@ pub fn internalFlush(self: *@This()) void {
                 }
             }
             if ((self.buffered_data_for_node_net.len > 0)) {
+                if (comptime Environment.isPosix) {
+                    (std.c._errno()).* = 0;
+                }
                 const written: usize = @intCast(@max(self.doSocketWrite(self.buffered_data_for_node_net.slice()), 0));
                 self.bytes_written = (self.bytes_written + written);
                 if ((written > 0)) {
@@ -2671,6 +2674,39 @@ pub fn internalFlush(self: *@This()) void {
                         self.buffered_data_for_node_net.len = @truncate(remaining.len);
                     } else {
                         _ = self.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                    }
+                } else {
+                    if (comptime Environment.isPosix) {
+                        const err_no = (std.c._errno()).*;
+                        const wouldblock = (if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN));
+                        if ((((err_no != 0) and (err_no != @intFromEnum(std.posix.E.AGAIN))) and (err_no != wouldblock))) {
+                            _ = self.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                            if (self.handlers) |h| {
+                                _ = &h;
+                                if (((h.vm.scriptExecutionStatus() == .running) and (h.onError != .zero))) {
+                                    _ = self.ref();
+                                    var _deref_guard = DerefGuard(This){ .ptr = self };
+                                    _ = &_deref_guard;
+                                    var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+                                    defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+                                    const globalObject = h.globalObject;
+                                    const err_value = ((bun.sys.Error.fromCode(@enumFromInt(err_no), .write).toJS(globalObject)) catch null);
+                                    _ = self.closeAndDetach(.failure);
+                                    if (err_value) |ev| {
+                                        _ = &ev;
+                                        var _scope_guard = HandlersScopeGuard(This, @TypeOf(h.enter())){ .socket = self, .scope = h.enter() };
+                                        _ = &_scope_guard;
+                                        var ___scope_guard_moved = false; _ = &___scope_guard_moved;
+                                        defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
+                                        const this_value = self.getThisValue(globalObject);
+                                        _ = h.callErrorHandler(this_value, (&.{ this_value, ev }));
+                                    }
+                                    return;
+                                }
+                            }
+                            _ = self.closeAndDetach(.failure);
+                            return;
+                        }
                     }
                 }
             }
