@@ -505,32 +505,367 @@ pub fn decodeDataURLBase64(allocator: std.mem.Allocator, raw_data: []const u8) !
         return out;
 }
 
+pub fn isHttpWhitespace(c: u8) bool {
+        return ((((c == 9) or (c == 10)) or (c == 13)) or (c == 32));
+}
+
+pub fn isHttpTokenChar(c: u8) bool {
+        if (((((c >= 97) and (c <= 122)) or ((c >= 65) and (c <= 90))) or ((c >= 48) and (c <= 57)))) {
+            return true;
+        }
+        return (switch (c) {
+'!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~' => true,
+else => false,
+});
+}
+
+pub fn isHttpQuotedStringTokenChar(c: u8) bool {
+        return (((c == 9) or ((c >= 32) and (c <= 126))) or (c >= 128));
+}
+
+pub fn toAsciiLower(c: u8) u8 {
+        return (if (((c >= 65) and (c <= 90))) (c + 32) else c);
+}
+
+pub fn trimHttpWhitespace(s: []const u8) []const u8 {
+        var start: usize = 0;
+        _ = &start;
+        while (((start < s.len) and isHttpWhitespace(s[@as(usize, @intCast(start))]))) : (start = (start + 1)) {
+        }
+        var end: usize = s.len;
+        _ = &end;
+        while (((end > start) and isHttpWhitespace(s[@as(usize, @intCast((end - 1)))]))) : (end = (end - 1)) {
+        }
+        return s[start..end];
+}
+
+pub fn stripDataURLBase64(mime_type: []const u8) ?[]const u8 {
+        const marker: []const u8 = "base64";
+        if ((mime_type.len < marker.len)) {
+            return null;
+        }
+        const split_at = (mime_type.len - marker.len);
+        const rest = mime_type[0..split_at];
+        const tail = mime_type[split_at..];
+        if ((!bun.strings.eqlCaseInsensitiveASCII(tail, marker, false))) {
+            return null;
+        }
+        var end = rest.len;
+        _ = &end;
+        while (((end > 0) and (rest[@as(usize, @intCast((end - 1)))] == 32))) : (end = (end - 1)) {
+        }
+        if (((end == 0) or (rest[@as(usize, @intCast((end - 1)))] != 59))) {
+            return null;
+        }
+        return rest[0..(end - 1)];
+}
+
+pub fn stripDataURLAuthority(after_scheme: []const u8) ?[]const u8 {
+        if ((!bun.strings.startsWith(after_scheme, "//"))) {
+            return after_scheme;
+        }
+        const rest = after_scheme[2..];
+        var auth_end: usize = rest.len;
+        _ = &auth_end;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < rest.len)) : (i = (i + 1)) {
+            if ((((rest[@as(usize, @intCast(i))] == 47) or (rest[@as(usize, @intCast(i))] == 63)) or (rest[@as(usize, @intCast(i))] == 35))) {
+                auth_end = i;
+                break;
+            }
+        }
+        const authority = rest[0..auth_end];
+        if (std.mem.lastIndexOfScalar(u8, authority, 58)) |colon| {
+            _ = &colon;
+            const port_slice = authority[(colon + 1)..];
+            if ((port_slice.len > 0)) {
+                var port_val: u32 = 0;
+                _ = &port_val;
+                var p: usize = 0;
+                _ = &p;
+                while ((p < port_slice.len)) : (p = (p + 1)) {
+                    const ch = port_slice[@as(usize, @intCast(p))];
+                    if (((ch < 48) or (ch > 57))) {
+                        return null;
+                    }
+                    port_val = ((port_val * 10) + (ch - 48));
+                    if ((port_val > 65535)) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return rest[auth_end..];
+}
+
+pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8) ?[]u8 {
+        var trimmed = trimHttpWhitespace(raw_mime);
+        _ = &trimmed;
+        if ((trimmed.len == 0)) {
+            return null;
+        }
+        var pre = std.ArrayListUnmanaged(u8){  };
+        _ = &pre;
+        defer {
+        _ = pre.deinit(allocator);
+        }
+        if ((trimmed[0] == 59)) {
+            if (pre.appendSlice(allocator, "text/plain")) |_| {} else |__ce_0| { _ = &__ce_0; return null; }
+        }
+        const hex_lower: []const u8 = "0123456789abcdef";
+        var pi: usize = 0;
+        _ = &pi;
+        while ((pi < trimmed.len)) : (pi = (pi + 1)) {
+            const ch = trimmed[@as(usize, @intCast(pi))];
+            if (((ch < 32) and (!isHttpWhitespace(ch)))) {
+                if (pre.append(allocator, 37)) |_| {} else |__ce_1| { _ = &__ce_1; return null; }
+                if (pre.append(allocator, hex_lower[@as(usize, @intCast(cp_shr(ch, 4)))])) |_| {} else |__ce_2| { _ = &__ce_2; return null; }
+                if (pre.append(allocator, hex_lower[@as(usize, @intCast((ch & 15)))])) |_| {} else |__ce_3| { _ = &__ce_3; return null; }
+            } else {
+                if (pre.append(allocator, ch)) |_| {} else |__ce_4| { _ = &__ce_4; return null; }
+            }
+        }
+        const input = trimHttpWhitespace(pre.items);
+        if ((input.len == 0)) {
+            return null;
+        }
+        var pos: usize = 0;
+        _ = &pos;
+        while (((pos < input.len) and (input[@as(usize, @intCast(pos))] != 47))) : (pos = (pos + 1)) {
+        }
+        if (((pos == 0) or (pos >= input.len))) {
+            return null;
+        }
+        const type_slice = input[0..pos];
+        var ti: usize = 0;
+        _ = &ti;
+        while ((ti < type_slice.len)) : (ti = (ti + 1)) {
+            if ((!isHttpTokenChar(type_slice[@as(usize, @intCast(ti))]))) {
+                return null;
+            }
+        }
+        pos = (pos + 1);
+        const sub_start = pos;
+        while (((pos < input.len) and (input[@as(usize, @intCast(pos))] != 59))) : (pos = (pos + 1)) {
+        }
+        var sub_end = pos;
+        _ = &sub_end;
+        while (((sub_end > sub_start) and isHttpWhitespace(input[@as(usize, @intCast((sub_end - 1)))]))) : (sub_end = (sub_end - 1)) {
+        }
+        const subtype_slice = input[sub_start..sub_end];
+        if ((subtype_slice.len == 0)) {
+            return null;
+        }
+        var si: usize = 0;
+        _ = &si;
+        while ((si < subtype_slice.len)) : (si = (si + 1)) {
+            if ((!isHttpTokenChar(subtype_slice[@as(usize, @intCast(si))]))) {
+                return null;
+            }
+        }
+        var out = std.ArrayListUnmanaged(u8){  };
+        _ = &out;
+        var ok = false;
+        _ = &ok;
+        defer {
+        {
+            if ((!ok)) {
+                _ = out.deinit(allocator);
+            }
+        }
+        }
+        ti = 0;
+        while ((ti < type_slice.len)) : (ti = (ti + 1)) {
+            if (out.append(allocator, toAsciiLower(type_slice[@as(usize, @intCast(ti))]))) |_| {} else |__ce_5| { _ = &__ce_5; return null; }
+        }
+        if (out.append(allocator, 47)) |_| {} else |__ce_6| { _ = &__ce_6; return null; }
+        si = 0;
+        while ((si < subtype_slice.len)) : (si = (si + 1)) {
+            if (out.append(allocator, toAsciiLower(subtype_slice[@as(usize, @intCast(si))]))) |_| {} else |__ce_7| { _ = &__ce_7; return null; }
+        }
+        var seen_names = std.ArrayListUnmanaged([]u8){  };
+        _ = &seen_names;
+        defer {
+        {
+            for (seen_names.items) |seen| {
+                _ = &seen;
+                {
+                    _ = allocator.free(seen);
+                }
+            }
+            _ = seen_names.deinit(allocator);
+        }
+        }
+        var val_buf = std.ArrayListUnmanaged(u8){  };
+        _ = &val_buf;
+        defer {
+        _ = val_buf.deinit(allocator);
+        }
+        while ((pos < input.len)) {
+            if ((input[@as(usize, @intCast(pos))] != 59)) {
+                break;
+            }
+            pos = (pos + 1);
+            while (((pos < input.len) and isHttpWhitespace(input[@as(usize, @intCast(pos))]))) : (pos = (pos + 1)) {
+            }
+            const name_start = pos;
+            while ((((pos < input.len) and (input[@as(usize, @intCast(pos))] != 59)) and (input[@as(usize, @intCast(pos))] != 61))) : (pos = (pos + 1)) {
+            }
+            const name_slice = input[name_start..pos];
+            if (((pos < input.len) and (input[@as(usize, @intCast(pos))] == 59))) {
+                continue;
+            }
+            if ((pos >= input.len)) {
+                break;
+            }
+            pos = (pos + 1);
+            _ = val_buf.clearRetainingCapacity();
+            if (((pos < input.len) and (input[@as(usize, @intCast(pos))] == 34))) {
+                pos = (pos + 1);
+                while ((pos < input.len)) {
+                    const c = input[@as(usize, @intCast(pos))];
+                    if ((c == 92)) {
+                        pos = (pos + 1);
+                        if ((pos >= input.len)) {
+                            if (val_buf.append(allocator, 92)) |_| {} else |__ce_8| { _ = &__ce_8; return null; }
+                            break;
+                        }
+                        if (val_buf.append(allocator, input[@as(usize, @intCast(pos))])) |_| {} else |__ce_9| { _ = &__ce_9; return null; }
+                        pos = (pos + 1);
+                    } else {
+                        if ((c == 34)) {
+                            pos = (pos + 1);
+                            break;
+                        } else {
+                            if (val_buf.append(allocator, c)) |_| {} else |__ce_10| { _ = &__ce_10; return null; }
+                            pos = (pos + 1);
+                        }
+                    }
+                }
+                while (((pos < input.len) and (input[@as(usize, @intCast(pos))] != 59))) : (pos = (pos + 1)) {
+                }
+            } else {
+                const val_start = pos;
+                while (((pos < input.len) and (input[@as(usize, @intCast(pos))] != 59))) : (pos = (pos + 1)) {
+                }
+                var val_end = pos;
+                _ = &val_end;
+                while (((val_end > val_start) and isHttpWhitespace(input[@as(usize, @intCast((val_end - 1)))]))) : (val_end = (val_end - 1)) {
+                }
+                if (val_buf.appendSlice(allocator, input[val_start..val_end])) |_| {} else |__ce_11| { _ = &__ce_11; return null; }
+            }
+            if (((name_slice.len == 0) or (val_buf.items.len == 0))) {
+                continue;
+            }
+            var valid_name = true;
+            _ = &valid_name;
+            var ni: usize = 0;
+            _ = &ni;
+            while ((ni < name_slice.len)) : (ni = (ni + 1)) {
+                if ((!isHttpTokenChar(name_slice[@as(usize, @intCast(ni))]))) {
+                    valid_name = false;
+                    break;
+                }
+            }
+            if ((!valid_name)) {
+                continue;
+            }
+            var valid_val = true;
+            _ = &valid_val;
+            var vi: usize = 0;
+            _ = &vi;
+            while ((vi < val_buf.items.len)) : (vi = (vi + 1)) {
+                if ((!isHttpQuotedStringTokenChar(val_buf.items[@as(usize, @intCast(vi))]))) {
+                    valid_val = false;
+                    break;
+                }
+            }
+            if ((!valid_val)) {
+                continue;
+            }
+            var lower_name = (blk_catch_12: { break :blk_catch_12 (((blk_u_4: {
+            break :blk_u_4 allocator.alloc(u8, name_slice.len);
+
+})) catch |__ce_12| { _ = &__ce_12; return null; }); });
+            _ = &lower_name;
+            ni = 0;
+            while ((ni < name_slice.len)) : (ni = (ni + 1)) {
+                lower_name[cp_cast_int(usize, ni)] = toAsciiLower(name_slice[@as(usize, @intCast(ni))]);
+            }
+            var dup = false;
+            _ = &dup;
+            for (seen_names.items) |seen| {
+                _ = &seen;
+                if (bun.strings.eqlLong(seen, lower_name, true)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                {
+                    _ = allocator.free(lower_name);
+                }
+                continue;
+            }
+            if (seen_names.append(allocator, lower_name)) |_| {} else |__ce_13| { _ = &__ce_13; {
+                _ = allocator.free(lower_name);
+            }
+            return null; }
+            if (out.append(allocator, 59)) |_| {} else |__ce_14| { _ = &__ce_14; return null; }
+            if (out.appendSlice(allocator, lower_name)) |_| {} else |__ce_15| { _ = &__ce_15; return null; }
+            if (out.append(allocator, 61)) |_| {} else |__ce_16| { _ = &__ce_16; return null; }
+            var all_token = (val_buf.items.len > 0);
+            _ = &all_token;
+            vi = 0;
+            while ((vi < val_buf.items.len)) : (vi = (vi + 1)) {
+                if ((!isHttpTokenChar(val_buf.items[@as(usize, @intCast(vi))]))) {
+                    all_token = false;
+                    break;
+                }
+            }
+            if (all_token) {
+                if (out.appendSlice(allocator, val_buf.items)) |_| {} else |__ce_17| { _ = &__ce_17; return null; }
+            } else {
+                if (out.append(allocator, 34)) |_| {} else |__ce_18| { _ = &__ce_18; return null; }
+                vi = 0;
+                while ((vi < val_buf.items.len)) : (vi = (vi + 1)) {
+                    const vc = val_buf.items[@as(usize, @intCast(vi))];
+                    if (((vc == 34) or (vc == 92))) {
+                        if (out.append(allocator, 92)) |_| {} else |__ce_19| { _ = &__ce_19; return null; }
+                    }
+                    if (out.append(allocator, vc)) |_| {} else |__ce_20| { _ = &__ce_20; return null; }
+                }
+                if (out.append(allocator, 34)) |_| {} else |__ce_21| { _ = &__ce_21; return null; }
+            }
+        }
+        const result = (blk_catch_22: { break :blk_catch_22 ((out.toOwnedSlice(allocator)) catch |__ce_22| { _ = &__ce_22; return null; }); });
+        ok = true;
+        return result;
+}
+
 pub fn dataURLResponse(_data_url: DataURL, globalThis: *JSGlobalObject, allocator: std.mem.Allocator) JSValue {
         var data_url = _data_url;
         _ = &data_url;
-        var data = (if (data_url.is_base64) (blk_catch_0: { break :blk_catch_0 ((decodeDataURLBase64(allocator, data_url.data)) catch |__ce_0| { _ = &__ce_0; var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+        var data = (if (data_url.is_base64) (blk_catch_23: { break :blk_catch_23 ((decodeDataURLBase64(allocator, data_url.data)) catch |__ce_23| { _ = &__ce_23; var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
         _ = &err;
-        return JSPromise.rejectedPromise(globalThis, err).toJS(); }); }) else (blk_catch_1: { break :blk_catch_1 ((data_url.decodeData(allocator)) catch |__ce_1| { _ = &__ce_1; var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+        return JSPromise.rejectedPromise(globalThis, err).toJS(); }); }) else (blk_catch_24: { break :blk_catch_24 ((data_url.decodeData(allocator)) catch |__ce_24| { _ = &__ce_24; var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
         _ = &err;
         return JSPromise.rejectedPromise(globalThis, err).toJS(); }); }));
         _ = &data;
         var blob = Blob.init(data, allocator, globalThis);
         _ = &blob;
-        var raw_mime = data_url.mime_type;
-        _ = &raw_mime;
-        var ct_value: []const u8 = (if ((raw_mime.len == 0)) "text/plain;charset=US-ASCII" else raw_mime);
+        var norm_owned = normalizeDataURLMimeType(allocator, data_url.mime_type);
+        _ = &norm_owned;
+        var ct_value: []const u8 = ((norm_owned) orelse (@as([]const u8, "text/plain;charset=US-ASCII")));
         _ = &ct_value;
-        var allocated = false;
-        _ = &allocated;
-        var mime_type = http.MimeType.init(ct_value, allocator, (&allocated));
-        _ = &mime_type;
-        blob.content_type = (if (@typeInfo(@TypeOf(mime_type)) == .@"enum") @intFromEnum(mime_type) else mime_type.value);
-        if (allocated) {
+        blob.content_type = ct_value;
+        if ((norm_owned != null)) {
             blob.content_type_allocated = true;
         }
         var response_headers = FetchHeaders.createEmpty();
         _ = &response_headers;
-        if (response_headers.put(.ContentType, ct_value, globalThis)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+        if (response_headers.put(.ContentType, ct_value, globalThis)) |_| {} else |__ce_25| { _ = &__ce_25;  }
         var response = bun.new(Response, Response.init(Response.Init{ .headers = response_headers, .status_code = 200, .status_text = String.createAtomASCII("OK") }, Body{ .value = .{ .Blob = blob } }, data_url.url.dupeRef(), false));
         _ = &response;
         _ = response.setResponseType(.basic);
@@ -600,7 +935,7 @@ pub fn nodeHttpClient(globalThis: *JSGlobalObject, callframe: *CallFrame) JSErro
 }
 
 pub fn rejectOnException(globalThis: *JSGlobalObject, result: JSError!JSValue) JSError!JSValue {
-        const val = (blk_catch_3: { break :blk_catch_3 ((result) catch |e| { _ = &e; if ((e == error.JSTerminated)) {
+        const val = (blk_catch_26: { break :blk_catch_26 ((result) catch |e| { _ = &e; if ((e == error.JSTerminated)) {
             return error.JSTerminated;
         }
         const exc = globalThis.takeException(e);
@@ -696,29 +1031,29 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &reject_unauthorized;
         var check_server_identity: JSValue = JSValue.zero;
         _ = &check_server_identity;
-        var _cleanup = FetchCleanupGuard{ .allocator = allocator, .signal = (blk_u_3: {
-        break :blk_u_3 (&signal);
+        var _cleanup = FetchCleanupGuard{ .allocator = allocator, .signal = (blk_u_6: {
+        break :blk_u_6 (&signal);
 
-}), .unix_socket_path = (blk_u_4: {
-        break :blk_u_4 (&unix_socket_path);
+}), .unix_socket_path = (blk_u_7: {
+        break :blk_u_7 (&unix_socket_path);
 
-}), .url_proxy_buffer = (blk_u_5: {
-        break :blk_u_5 (&url_proxy_buffer);
+}), .url_proxy_buffer = (blk_u_8: {
+        break :blk_u_8 (&url_proxy_buffer);
 
-}), .headers = (blk_u_6: {
-        break :blk_u_6 (&headers);
+}), .headers = (blk_u_9: {
+        break :blk_u_9 (&headers);
 
-}), .body = (blk_u_7: {
-        break :blk_u_7 (&body);
+}), .body = (blk_u_10: {
+        break :blk_u_10 (&body);
 
-}), .hostname = (blk_u_8: {
-        break :blk_u_8 (&hostname);
+}), .hostname = (blk_u_11: {
+        break :blk_u_11 (&hostname);
 
-}), .range = (blk_u_9: {
-        break :blk_u_9 (&range);
+}), .range = (blk_u_12: {
+        break :blk_u_12 (&range);
 
-}), .ssl_config = (blk_u_10: {
-        break :blk_u_10 (&ssl_config);
+}), .ssl_config = (blk_u_13: {
+        break :blk_u_13 (&ssl_config);
 
 }) };
         _ = &_cleanup;
@@ -814,9 +1149,26 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 raw_slice = raw_slice[0..hash];
                 had_fragment = true;
             }
-            var data_url = (blk_catch_4: { break :blk_catch_4 ((DataURL.parseWithoutCheck(raw_slice)) catch |__ce_4| { _ = &__ce_4; var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+            const after_scheme = ((stripDataURLAuthority(raw_slice["data:".len..])) orelse {
+            var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
             _ = &err;
-            return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
+});
+            const comma = ((std.mem.indexOfScalar(u8, after_scheme, 44)) orelse {
+            var err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+            _ = &err;
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
+});
+            var raw_mime = after_scheme[0..comma];
+            _ = &raw_mime;
+            var is_base64 = false;
+            _ = &is_base64;
+            if (stripDataURLBase64(trimHttpWhitespace(raw_mime))) |stripped| {
+                _ = &stripped;
+                raw_mime = stripped;
+                is_base64 = true;
+            }
+            var data_url = DataURL{ .mime_type = raw_mime, .data = after_scheme[(comma + 1)..], .is_base64 = is_base64 };
             _ = &data_url;
             var stripped_url = DerefGuard(bun.String){ .val = bun.String.empty };
             _ = &stripped_url;
@@ -830,7 +1182,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             }
             return dataURLResponse(data_url, globalThis, allocator);
         }
-        url = (blk_catch_5: { break :blk_catch_5 ((ZigURL.fromString(allocator, url_str.val)) catch |__ce_5| { _ = &__ce_5; var err = globalThis.toTypeError(.INVALID_URL, "fetch() URL is invalid", .{});
+        url = (blk_catch_27: { break :blk_catch_27 ((ZigURL.fromString(allocator, url_str.val)) catch |__ce_27| { _ = &__ce_27; var err = globalThis.toTypeError(.INVALID_URL, "fetch() URL is invalid", .{});
         _ = &err;
         return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
         if (url.isFile()) {
@@ -958,7 +1310,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                     if (globalThis.hasException()) {
                         return JSValue.zero;
                     }
-                    var maybe_ssl = (blk_catch_6: { break :blk_catch_6 ((ServerConfig.SSLConfig.fromJS(vm, globalThis, tls)) catch |__ce_6| { _ = &__ce_6; return JSValue.zero; }); });
+                    var maybe_ssl = (blk_catch_28: { break :blk_catch_28 ((ServerConfig.SSLConfig.fromJS(vm, globalThis, tls)) catch |__ce_28| { _ = &__ce_28; return JSValue.zero; }); });
                     _ = &maybe_ssl;
                     if (maybe_ssl) |config| {
                         _ = &config;
@@ -992,8 +1344,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if ((ssl_config == null)) {
             if (vm.rareData().tlsDefaultCiphers()) |default_ciphers| {
                 _ = &default_ciphers;
-                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom((blk_u_14: {
-                break :blk_u_14 bun.default_allocator.dupeZ(u8, default_ciphers);
+                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom((blk_u_17: {
+                break :blk_u_17 bun.default_allocator.dupeZ(u8, default_ciphers);
 
 })).ptr, .is_using_default_ciphers = false, .requires_custom_request_ctx = true, .reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized()) });
             }
@@ -1015,14 +1367,14 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                         }
                         var cwd_buf: bun.PathBuffer = undefined;
                         _ = &cwd_buf;
-                        const cwd = (blk_catch_7: { break :blk_catch_7 ((bun.getcwd((&cwd_buf))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve unix socket path"); }); });
+                        const cwd = (blk_catch_29: { break :blk_catch_29 ((bun.getcwd((&cwd_buf))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve unix socket path"); }); });
                         var path_buf: bun.PathBuffer = undefined;
                         _ = &path_buf;
                         var parts: [1][]const u8 = [1][]const u8{ raw };
                         _ = &parts;
                         const resolved = bun.path.joinAbsStringBuf(cwd, (&path_buf), (&parts), .auto);
-                        unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_16: {
-                        break :blk_u_16 allocator.dupe(u8, resolved);
+                        unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_19: {
+                        break :blk_u_19 allocator.dupe(u8, resolved);
 
 })));
                     } else {
@@ -1109,7 +1461,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             if ((obj == JSValue.zero)) {
                 continue;
             }
-            var maybe_red = (blk_catch_8: { break :blk_catch_8 ((obj.getOptionalEnum(globalThis, "redirect", FetchRedirect)) catch |__ce_8| { _ = &__ce_8; return JSValue.zero; }); });
+            var maybe_red = (blk_catch_30: { break :blk_catch_30 ((obj.getOptionalEnum(globalThis, "redirect", FetchRedirect)) catch |__ce_30| { _ = &__ce_30; return JSValue.zero; }); });
             _ = &maybe_red;
             if (maybe_red) |red| {
                 _ = &red;
@@ -1331,8 +1683,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 _ = &hold;
                 const s_unix = hold.unix();
                 if ((s_unix.len > 0)) {
-                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_24: {
-                    break :blk_u_24 allocator.dupe(u8, s_unix);
+                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_27: {
+                    break :blk_u_27 allocator.dupe(u8, s_unix);
 
 })));
                 }
@@ -1623,7 +1975,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             _ = &path_buf2;
             var stream = std.io.fixedBufferStream((&path_buf2));
             _ = &stream;
-            var url_path_decoded: []const u8 = path_buf2[0..(blk_catch_9: { break :blk_catch_9 ((PercentEncoding.decode(@TypeOf((&stream.writer())), (&stream.writer()), (switch (url_type) {
+            var url_path_decoded: []const u8 = path_buf2[0..(blk_catch_31: { break :blk_catch_31 ((PercentEncoding.decode(@TypeOf((&stream.writer())), (&stream.writer()), (switch (url_type) {
 .file => url.path,
 .blob => blk: {
             const rest = url.href["blob:".len..];
@@ -1663,7 +2015,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             if ((url_type == URLType.blob)) {
                 if (jsc.WebCore.ObjectURLRegistry.singleton().resolveAndDupe(url_path_decoded)) |resolved| {
                     _ = &resolved;
-                    url_string.val = (blk_catch_10: { break :blk_catch_10 ((bun.String.createFormat("blob:{s}", .{ url_path_decoded })) catch |e| { _ = &e; break :blk_catch_10 bun.handleOom(e); }); });
+                    url_string.val = (blk_catch_32: { break :blk_catch_32 ((bun.String.createFormat("blob:{s}", .{ url_path_decoded })) catch |e| { _ = &e; break :blk_catch_32 bun.handleOom(e); }); });
                     break :blob resolved;
                 } else {
                     const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "Failed to resolve blob:{s}", .{ url_path_decoded });
@@ -1676,13 +2028,13 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                     if ((url_path_decoded[0] == 47)) {
                         url_path_decoded = url_path_decoded[1..];
                     }
-                    break :brk (blk_catch_11: { break :blk_catch_11 ((PosixToWinNormalizer.resolveCWDWithExternalBufZ((&path_buf), url_path_decoded)) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve file url"); }); });
+                    break :brk (blk_catch_33: { break :blk_catch_33 ((PosixToWinNormalizer.resolveCWDWithExternalBufZ((&path_buf), url_path_decoded)) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve file url"); }); });
                 }
                 break :brk url_path_decoded;
             }
             var cwd_buf: bun.PathBuffer = undefined;
             _ = &cwd_buf;
-            const cwd = (if (Environment.isWindows) (blk_catch_12: { break :blk_catch_12 ((bun.getcwd((&cwd_buf))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve file url"); }); }) else globalThis.bunVM().transpiler.fs.top_level_dir);
+            const cwd = (if (Environment.isWindows) (blk_catch_34: { break :blk_catch_34 ((bun.getcwd((&cwd_buf))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve file url"); }); }) else globalThis.bunVM().transpiler.fs.top_level_dir);
             var parts: [3][]const u8 = undefined;
             _ = &parts;
             parts[cp_cast_int(usize, 0)] = globalThis.bunVM().main;
@@ -1690,13 +2042,13 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             parts[cp_cast_int(usize, 2)] = url_path_decoded;
             const fullpath = bun.path.joinAbsStringBuf(cwd, (&path_buf), (&parts), .auto);
             if (Environment.isWindows) {
-                break :brk (blk_catch_13: { break :blk_catch_13 ((PosixToWinNormalizer.resolveCWDWithExternalBufZ((&path_buf2), fullpath)) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve file url"); }); });
+                break :brk (blk_catch_35: { break :blk_catch_35 ((PosixToWinNormalizer.resolveCWDWithExternalBufZ((&path_buf2), fullpath)) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve file url"); }); });
             }
             break :brk fullpath;
 };
             url_string.val = jsc.URL.fileURLFromString(bun.String.borrowUTF8(temp_file_path));
-            var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_25: {
-            break :blk_u_25 bun.default_allocator.dupe(u8, temp_file_path);
+            var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_28: {
+            break :blk_u_28 bun.default_allocator.dupe(u8, temp_file_path);
 
 })) } };
             _ = &pathlike;
@@ -1773,8 +2125,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 }
                 const cred = cred_buf.items;
                 const b64_len = bun.base64.encodeLen(cred);
-                var auth_val = bun.handleOom((blk_u_26: {
-                break :blk_u_26 allocator.alloc(u8, ("Basic ".len + b64_len));
+                var auth_val = bun.handleOom((blk_u_29: {
+                break :blk_u_29 allocator.alloc(u8, ("Basic ".len + b64_len));
 
 }));
                 _ = &auth_val;
@@ -1792,8 +2144,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         _ = &http_body;
         if (body.isS3()) {
             _ = prepare_body: {
-            const s3_stream_js = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (blk_u_27: {
-            break :blk_u_27 (&body.AnyBlob.Blob);
+            const s3_stream_js = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (blk_u_30: {
+            break :blk_u_30 (&body.AnyBlob.Blob);
 
 }), s3.MultiPartUploadOptions.DefaultPartSize);
             const s3_stream_opt = try jsc.WebCore.ReadableStream.fromJS(s3_stream_js, globalThis);
@@ -1821,7 +2173,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
 });
             const opened_fd = (switch (opened_fd_res) {
 .@"err" => |e| {
-const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_17: { break :blk_catch_17 ((e.toJS(globalThis)) catch |__ce_17| { _ = &__ce_17; return JSValue.zero; }); })).toJS();
+const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_39: { break :blk_catch_39 ((e.toJS(globalThis)) catch |__ce_39| { _ = &__ce_39; return JSValue.zero; }); })).toJS();
             _ = body.detach();
             return rejected_value;
 },
@@ -1858,14 +2210,14 @@ const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_17: { br
             _ = opened_fd.close();
             break :prepare_body (switch (res) {
 .@"err" => |e| {
-const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_19: { break :blk_catch_19 ((e.toJS(globalThis)) catch |__ce_19| { _ = &__ce_19; return JSValue.zero; }); })).toJS();
+const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_41: { break :blk_catch_41 ((e.toJS(globalThis)) catch |__ce_41| { _ = &__ce_41; return JSValue.zero; }); })).toJS();
             _ = body.detach();
             return rejected_value;
 },
 .result => |result| {
 _ = body.detach();
-            body = .{ .AnyBlob = .fromOwnedSlice(allocator, (blk_u_28: {
-            break :blk_u_28 @constCast(result.slice());
+            body = .{ .AnyBlob = .fromOwnedSlice(allocator, (blk_u_31: {
+            break :blk_u_31 @constCast(result.slice());
 
 })) };
             http_body = .{ .AnyBlob = body.AnyBlob };
@@ -1918,8 +2270,8 @@ _ = body.detach();
                 const s3_stream = S3StreamWrapper.new(.{ .url = url, .url_proxy_buffer = url_proxy_buffer, .promise = promise, .global = globalThis });
                 const promise_value = promise.value();
                 const proxy_url = (if (proxy) |p| p.href else "");
-                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_29: {
-                break :blk_u_29 @ptrCast((&S3StreamWrapper.resolve));
+                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_32: {
+                break :blk_u_32 @ptrCast((&S3StreamWrapper.resolve));
 
 }), s3_stream);
                 url = .{};
@@ -1929,7 +2281,7 @@ _ = body.detach();
             if ((method == .POST)) {
                 method = .PUT;
             }
-            var result = (blk_catch_22: { break :blk_catch_22 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
+            var result = (blk_catch_44: { break :blk_catch_44 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
             _ = &result;
             defer {
             _ = result.deinit();
@@ -1942,8 +2294,8 @@ _ = body.detach();
                     _ = allocator.free(old_buffer);
                 }
                 }
-                var buffer = bun.handleOom((blk_u_30: {
-                break :blk_u_30 allocator.alloc(u8, (result.url.len + proxy_.href.len));
+                var buffer = bun.handleOom((blk_u_33: {
+                break :blk_u_33 allocator.alloc(u8, (result.url.len + proxy_.href.len));
 
 }));
                 _ = &buffer;
@@ -2048,7 +2400,7 @@ pub fn isValidStreamContentLength(val: []const u8) bool {
                 return false;
             }
         }
-        if (std.fmt.parseInt(u64, val, 10)) |_| {} else |__ce_24| { _ = &__ce_24; return false; }
+        if (std.fmt.parseInt(u64, val, 10)) |_| {} else |__ce_46| { _ = &__ce_46; return false; }
         return true;
 }
 
@@ -2084,8 +2436,8 @@ pub fn isValidStreamTransferEncoding(val: []const u8) bool {
 pub fn setHeaders(headers: *OptHeaders, new_headers: []const picohttp.Header, allocator: std.mem.Allocator) void {
         var old = headers.*;
         _ = &old;
-        headers.* = bun.handleOom(Headers.fromPicoHttpHeaders((blk_u_32: {
-        break :blk_u_32 @constCast(new_headers);
+        headers.* = bun.handleOom(Headers.fromPicoHttpHeaders((blk_u_35: {
+        break :blk_u_35 @constCast(new_headers);
 
 }), allocator));
         if (old) |*h| {

@@ -722,3 +722,10 @@
 - `PROGRESS` `test/js/web/fetch/wpt/data-urls/data-urls-wpt.test.ts` (补齐 `Content-Type` header，剩余差异均为 MIME 规范化解析)
 - `FROZEN_WEBKIT` (6): `domjit`, `webkit-upgrade-{23b0720b40,33ce3bf11a,982277c9dd,cf1b36ec8703,f59345e04a}`
 - `FROZEN_DEP` (2): `perf/linker-order`, `util/system-library-calls` (缺失 `scripts/orderfile/generate.ts`、`scripts/build/ci-images/spec.ts`)
+
+### Wave 39 (`1.5.0-debug`, `cookie`/`addr32` 全绿 + `data-urls-wpt` **151p/2f** + `cookie-map` **63p/1f** + `resolve-dns` **71p/22f**)
+- `PASS` `test/js/bun/cookie/cookie.test.ts` (57 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/ffi/addr32.test.ts` (1 pass / 0 fail, RC=0)
+- `PROGRESS` `test/js/web/fetch/wpt/data-urls/data-urls-wpt.test.ts` (84p/69f → **151p/2f**, **98.7%**, +67 pass)
+- `PROGRESS` `test/js/bun/dns/resolve-dns.test.ts` (64p/29f → **71p/22f**, +7 pass)
+- `PROGRESS` `test/js/bun/cookie/cookie-map.test.ts` (61p/3f → **63p/1f**, +2 pass)

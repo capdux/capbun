@@ -44,17 +44,19 @@ pub fn optionsFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !Op
         }
 
         if (flags := (value.get(globalObject, "flags") catch e => return e)) {
-            if (!flags.isNumber()) {
-                return error.InvalidFlags;
-            }
+            if (!flags.isEmptyOrUndefinedOrNull()) {
+                if (!flags.isNumber()) {
+                    return globalObject.throwInvalidArgumentType("lookup", "flags", "number");
+                }
 
-            options.flags = flags.coerce(std.c.AI, globalObject) catch e => return e;
+                options.flags = flags.coerce(std.c.AI, globalObject) catch e => return e;
 
-            // hints & ~(AI_ADDRCONFIG | AI_ALL | AI_V4MAPPED)) !== 0
-            const filter = ~@as(u32, @bitCast(std.c.AI{ .ALL = true, .ADDRCONFIG = true, .V4MAPPED = true }));
-            const int = @as(u32, @bitCast(options.flags));
-            if ((int & filter) != 0) {
-                return error.InvalidFlags;
+                // hints & ~(AI_ADDRCONFIG | AI_ALL | AI_V4MAPPED)) !== 0
+                const filter = ~@as(u32, @bitCast(std.c.AI{ .ALL = true, .ADDRCONFIG = true, .V4MAPPED = true }));
+                const int = @as(u32, @bitCast(options.flags));
+                if ((int & filter) != 0) {
+                    return error.InvalidFlags;
+                }
             }
         }
 
@@ -87,7 +89,7 @@ pub fn familyFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !Fam
         return error.InvalidFamily;
     }
 
-    return error.InvalidFamily;
+    return globalObject.throwInvalidArgumentType("lookup", "family", "number or string");
 }
 
 pub fn socketTypeFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !SocketType {
@@ -113,7 +115,7 @@ pub fn socketTypeFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): 
         return error.InvalidSocketType;
     }
 
-    return error.InvalidSocketType;
+    return globalObject.throwInvalidArgumentType("lookup", "socketType", "number or string");
 }
 
 pub fn protocolFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !Protocol {
@@ -140,7 +142,7 @@ pub fn protocolFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !P
         return error.InvalidProtocol;
     }
 
-    return error.InvalidProtocol;
+    return globalObject.throwInvalidArgumentType("lookup", "protocol", "number or string");
 }
 
 pub fn backendFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !Backend {
@@ -158,7 +160,7 @@ pub fn backendFromJS(value: jsc.JSValue, globalObject: *jsc.JSGlobalObject): !Ba
         return error.InvalidBackend;
     }
 
-    return error.InvalidBackend;
+    return globalObject.throwInvalidArgumentType("lookup", "backend", "string");
 }
 
 pub fn resultsToJS(list: []const Result, globalThis: *jsc.JSGlobalObject): !JSValue {

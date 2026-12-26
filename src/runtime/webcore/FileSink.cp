@@ -787,7 +787,7 @@ pub struct TestingAPIs {
                 _.ref();
             }
             _.pending.consumed += @as(Blob.SizeType, @truncate(pending_written));
-            _.pending.result = .{ .owned = _.pending.consumed };
+            _.pending.result = .{ .owned = @as(Blob.SizeType, @truncate(pending_written)) };
             return .{ .pending = &_.pending };
         }
     }

@@ -8,7 +8,7 @@ import { isLinux, tempDir } from "../../../harness";
 test.skipIf(!isLinux)("can use addresses encoded as int32s", async () => {
   using dir = tempDir("addr32", {});
   const library = join(dir, "libaddr32.so");
-  const compiler = Bun.spawn(["cc", "-shared", "-o", library, "addr32.c"], {
+  const compiler = Bun.spawn(["cc", "-shared", "-fPIC", "-o", library, "addr32.c"], {
     cwd: __dirname,
   });
   await compiler.exited;

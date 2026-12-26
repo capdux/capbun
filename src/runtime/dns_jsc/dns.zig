@@ -2853,6 +2853,9 @@ pub fn globalLookup(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                 const optionsObject = arguments.ptr[1];
                 if (try optionsObject.getTruthy(globalThis, "port")) |port_value| {
                     _ = &port_value;
+                    if (((!port_value.isEmptyOrUndefinedOrNull()) and (!port_value.isNumber()))) {
+                        return globalThis.throwInvalidArgumentType("lookup", "port", "number");
+                    }
                     port = try port_value.toPortNumber(globalThis);
                 }
                 lookup_options = (blk_catch_27: { break :blk_catch_27 ((GetAddrInfo.Options.fromJS(optionsObject, globalThis)) catch |e| { _ = &e; if ((e == error.InvalidFlags)) {

@@ -23,6 +23,7 @@
 #include "JSDOMOperation.h"
 #include "JSDOMWrapperCache.h"
 #include <JavaScriptCore/DateInstance.h>
+#include <JavaScriptCore/FunctionPrototype.h>
 #include <JavaScriptCore/HeapAnalyzer.h>
 #include <JavaScriptCore/JSCInlines.h>
 #include <JavaScriptCore/SlotVisitorMacros.h>
@@ -158,12 +159,22 @@ template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSCookieMapDOMConstructo
             Vector<Vector<String>> seqSeq;
 
             PropertyNameArrayBuilder propertyNames(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
-            JSObject::getOwnPropertyNames(object, lexicalGlobalObject, propertyNames, DontEnumPropertiesMode::Include);
+            object->methodTable()->getOwnPropertyNames(object, lexicalGlobalObject, propertyNames, DontEnumPropertiesMode::Include);
             RETURN_IF_EXCEPTION(throwScope, {});
 
             seqSeq.reserveInitialCapacity(propertyNames.size());
             for (const auto& propertyName : propertyNames) {
-                JSValue value = object->get(lexicalGlobalObject, propertyName);
+                JSC::PropertySlot slot(object, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+                bool hasProperty = object->methodTable()->getOwnPropertySlot(object, lexicalGlobalObject, propertyName, slot);
+                RETURN_IF_EXCEPTION(throwScope, {});
+                if (!hasProperty || (slot.attributes() & JSC::PropertyAttribute::DontEnum))
+                    continue;
+
+                JSValue value;
+                if (!slot.isTaintedByOpaqueObject()) [[likely]]
+                    value = slot.getValue(lexicalGlobalObject, propertyName);
+                else
+                    value = object->get(lexicalGlobalObject, propertyName);
                 RETURN_IF_EXCEPTION(throwScope, {});
 
                 auto valueStr = value.toString(lexicalGlobalObject)->value(lexicalGlobalObject);
@@ -200,7 +211,8 @@ template<> const ClassInfo JSCookieMapDOMConstructor::s_info = { "CookieMap"_s, 
 
 template<> JSValue JSCookieMapDOMConstructor::prototypeForStructure(JSC::VM& vm, const JSDOMGlobalObject& globalObject)
 {
-    return globalObject.objectPrototype();
+    UNUSED_PARAM(vm);
+    return globalObject.functionPrototype();
 }
 
 template<> void JSCookieMapDOMConstructor::initializeProperties(VM& vm, JSDOMGlobalObject& globalObject)

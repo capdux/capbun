@@ -72,6 +72,31 @@ String Cookie::serialize(JSC::VM& vm, const std::span<const Ref<Cookie>> cookies
     return builder.toString();
 }
 
+static inline bool isRFC6265CookieOctet(unsigned char c)
+{
+    return c == 0x21
+        || (c >= 0x23 && c <= 0x2B)
+        || (c >= 0x2D && c <= 0x3A)
+        || (c >= 0x3C && c <= 0x5B)
+        || (c >= 0x5D && c <= 0x7E);
+}
+
+static bool isRFC6265CookieValue(StringView value)
+{
+    size_t start = 0;
+    size_t end = value.length();
+    if (end >= 2 && value[0] == '"' && value[end - 1] == '"') {
+        start = 1;
+        end -= 1;
+    }
+    for (size_t i = start; i < end; ++i) {
+        char16_t c = value[i];
+        if (c > 0x7E || !isRFC6265CookieOctet(static_cast<unsigned char>(c)))
+            return false;
+    }
+    return true;
+}
+
 ExceptionOr<Ref<Cookie>> Cookie::parse(StringView cookieString)
 {
     // RFC 6265 sec 4.1.1, RFC 2616 2.2 defines a cookie name consists of one char minimum, plus '='.
@@ -160,7 +185,7 @@ ExceptionOr<Ref<Cookie>> Cookie::parse(StringView cookieString)
 
     auto cookie = Cookie::create(name, value, domain, path, expires, secure, sameSite, httpOnly, maxAge, partitioned);
     if (!cookie.hasException())
-        cookie.returnValue()->m_valueIsEncoded = true;
+        cookie.returnValue()->m_valueIsEncoded = isRFC6265CookieValue(value);
     return cookie;
 }
 
@@ -243,37 +268,13 @@ bool Cookie::isValidCookieDomain(const String& domain)
     return true;
 }
 
-static inline bool isRFC6265CookieOctet(unsigned char c)
-{
-    return c == 0x21
-        || (c >= 0x23 && c <= 0x2B)
-        || (c >= 0x2D && c <= 0x3A)
-        || (c >= 0x3C && c <= 0x5B)
-        || (c >= 0x5D && c <= 0x7E);
-}
-
-static void appendEncodedCookieOctets(const String& value, StringBuilder& builder)
-{
-    static constexpr char hexDigits[] = "0123456789ABCDEF";
-    auto utf8 = value.utf8();
-    for (unsigned char c : std::span<const unsigned char>(reinterpret_cast<const unsigned char*>(utf8.data()), utf8.length())) {
-        if (isRFC6265CookieOctet(c)) {
-            builder.append(static_cast<Latin1Character>(c));
-        } else {
-            builder.append('%');
-            builder.append(hexDigits[c >> 4]);
-            builder.append(hexDigits[c & 0x0F]);
-        }
-    }
-}
-
 void Cookie::appendTo(JSC::VM& vm, StringBuilder& builder) const
 {
     // Name=Value is the basic format
     builder.append(m_name);
     builder.append('=');
     if (m_valueIsEncoded) {
-        appendEncodedCookieOctets(m_value, builder);
+        builder.append(m_value);
     } else {
         auto result = encodeURIComponent(vm, m_value, builder);
         if (result.hasException()) {

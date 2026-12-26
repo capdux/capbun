@@ -2985,6 +2985,9 @@ pub struct Resolver {
             const optionsObject = arguments.ptr[1];
 
             if (port_value := optionsObject.getTruthy(globalThis, "port")?) {
+                if (!port_value.isEmptyOrUndefinedOrNull() && !port_value.isNumber()) {
+                    return globalThis.throwInvalidArgumentType("lookup", "port", "number");
+                }
                 port = port_value.toPortNumber(globalThis)?;
             }
 

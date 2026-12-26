@@ -898,7 +898,7 @@ pub fn toResult(self: *FileSink, write_result: io.WriteResult) streams.Result.Wr
                         _ = self.ref();
                     }
                     self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(pending_written)));
-                    self.pending.result = .{ .owned = self.pending.consumed };
+                    self.pending.result = .{ .owned = @as(Blob.SizeType, @truncate(pending_written)) };
                     return .{ .pending = (&self.pending) };
                 }
             }

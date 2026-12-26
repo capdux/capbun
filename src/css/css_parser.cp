@@ -7961,8 +7961,15 @@ fn restrict_prec(buf: []u8, comptime prec: u8): [[]u8, Notation] {
     // Move exponent part if necessary.
     let real_end: usize = new_coeff_end;
     if (posexp := pos_exp) {
-        const exp_len = len - posexp;
-        if (new_coeff_end != posexp) {
+        let exp_len = len - posexp;
+        if (exp_len >= 2 && buf[posexp + 1] == '+') {
+            buf[new_coeff_end] = 'e';
+            const rest_len = exp_len - 2;
+            for (i of 0..rest_len) {
+                buf[new_coeff_end + 1 + i] = buf[posexp + 2 + i];
+            }
+            exp_len -= 1;
+        } else if (new_coeff_end != posexp) {
             for (i of 0..exp_len) {
                 buf[new_coeff_end + i] = buf[posexp + i];
             }

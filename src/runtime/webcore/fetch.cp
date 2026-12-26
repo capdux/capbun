@@ -278,6 +278,286 @@ fn decodeDataURLBase64(allocator: std.mem.Allocator, raw_data: []const u8): []u8
     return out;
 }
 
+fn isHttpWhitespace(c: u8): bool {
+    return c == '\t' || c == '\n' || c == '\r' || c == ' ';
+}
+
+fn isHttpTokenChar(c: u8): bool {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
+    return switch (c) {
+        '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~' => true,
+        else => false,
+    };
+}
+
+fn isHttpQuotedStringTokenChar(c: u8): bool {
+    return c == '\t' || (c >= 0x20 && c <= 0x7E) || c >= 0x80;
+}
+
+fn toAsciiLower(c: u8): u8 {
+    return if (c >= 'A' && c <= 'Z') c + 32 else c;
+}
+
+fn trimHttpWhitespace(s: []const u8): []const u8 {
+    let start: usize = 0;
+    while (start < s.len && isHttpWhitespace(s[start])) : (start += 1) {}
+    let end: usize = s.len;
+    while (end > start && isHttpWhitespace(s[end - 1])) : (end -= 1) {}
+    return s[start..end];
+}
+
+fn stripDataURLBase64(mime_type: []const u8): ([]const u8)? {
+    const marker = "base64";
+    if (mime_type.len < marker.len) return null;
+    const split_at = mime_type.len - marker.len;
+    const rest = mime_type[0..split_at];
+    const tail = mime_type[split_at..];
+    if (!bun.strings.eqlCaseInsensitiveASCII(tail, marker, false)) return null;
+    let end = rest.len;
+    while (end > 0 && rest[end - 1] == ' ') : (end -= 1) {}
+    if (end == 0 || rest[end - 1] != ';') return null;
+    return rest[0 .. end - 1];
+}
+
+/// Validates and skips a `//authority` prefix for `data://...` URLs.
+/// Returns `null` if the authority contains an invalid port (e.g. `data://test:test/,X`).
+fn stripDataURLAuthority(after_scheme: []const u8): ([]const u8)? {
+    if (!bun.strings.startsWith(after_scheme, "//")) return after_scheme;
+    const rest = after_scheme[2..];
+    let auth_end: usize = rest.len;
+    let i: usize = 0;
+    while (i < rest.len) : (i += 1) {
+        if (rest[i] == '/' || rest[i] == '?' || rest[i] == '#') {
+            auth_end = i;
+            break;
+        }
+    }
+    const authority = rest[0..auth_end];
+    if (colon := std.mem.lastIndexOfScalar(u8, authority, ':')) {
+        const port_slice = authority[colon + 1 ..];
+        if (port_slice.len > 0) {
+            let port_val: u32 = 0;
+            let p: usize = 0;
+            while (p < port_slice.len) : (p += 1) {
+                const ch = port_slice[p];
+                if (ch < '0' || ch > '9') return null;
+                port_val = port_val * 10 + (ch - '0');
+                if (port_val > 65535) return null;
+            }
+        }
+    }
+    return rest[auth_end..];
+}
+
+/// WHATWG Fetch `data:` URL MIME type normalization + MIME Sniffing parse & serialize.
+/// Returns an allocator-owned slice on success, or `null` when the MIME type is invalid
+/// (caller should fall back to `"text/plain;charset=US-ASCII"`).
+fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8): ([]u8)? {
+    let trimmed = trimHttpWhitespace(raw_mime);
+    if (trimmed.len == 0) return null;
+
+    // Pre-pass: percent-encode C0 control bytes (e.g. \f -> %0c) and prepend "text/plain" if leading `;`.
+    let pre = std.ArrayListUnmanaged(u8){};
+    defer pre.deinit(allocator);
+
+    if (trimmed[0] == ';') {
+        pre.appendSlice(allocator, "text/plain") catch return null;
+    }
+
+    const hex_lower: []const u8 = "0123456789abcdef";
+    let pi: usize = 0;
+    while (pi < trimmed.len) : (pi += 1) {
+        const ch = trimmed[pi];
+        if (ch < 0x20 && !isHttpWhitespace(ch)) {
+            pre.append(allocator, '%') catch return null;
+            pre.append(allocator, hex_lower[ch >> 4]) catch return null;
+            pre.append(allocator, hex_lower[ch & 0x0F]) catch return null;
+        } else {
+            pre.append(allocator, ch) catch return null;
+        }
+    }
+
+    const input = trimHttpWhitespace(pre.items);
+    if (input.len == 0) return null;
+
+    // 1. Parse type
+    let pos: usize = 0;
+    while (pos < input.len && input[pos] != '/') : (pos += 1) {}
+    if (pos == 0 || pos >= input.len) return null;
+    const type_slice = input[0..pos];
+    let ti: usize = 0;
+    while (ti < type_slice.len) : (ti += 1) {
+        if (!isHttpTokenChar(type_slice[ti])) return null;
+    }
+
+    // Skip '/'
+    pos += 1;
+
+    // 2. Parse subtype
+    const sub_start = pos;
+    while (pos < input.len && input[pos] != ';') : (pos += 1) {}
+    let sub_end = pos;
+    while (sub_end > sub_start && isHttpWhitespace(input[sub_end - 1])) : (sub_end -= 1) {}
+    const subtype_slice = input[sub_start..sub_end];
+    if (subtype_slice.len == 0) return null;
+    let si: usize = 0;
+    while (si < subtype_slice.len) : (si += 1) {
+        if (!isHttpTokenChar(subtype_slice[si])) return null;
+    }
+
+    let out = std.ArrayListUnmanaged(u8){};
+    let ok = false;
+    defer {
+        if (!ok) out.deinit(allocator);
+    }
+
+    ti = 0;
+    while (ti < type_slice.len) : (ti += 1) {
+        out.append(allocator, toAsciiLower(type_slice[ti])) catch return null;
+    }
+    out.append(allocator, '/') catch return null;
+    si = 0;
+    while (si < subtype_slice.len) : (si += 1) {
+        out.append(allocator, toAsciiLower(subtype_slice[si])) catch return null;
+    }
+
+    // 3. Parse and serialize parameters (track seen names to keep first value)
+    let seen_names = std.ArrayListUnmanaged([]u8){};
+    defer {
+        for (seen of seen_names.items) unsafe { allocator.free(seen); }
+        seen_names.deinit(allocator);
+    }
+
+    let val_buf = std.ArrayListUnmanaged(u8){};
+    defer val_buf.deinit(allocator);
+
+    while (pos < input.len) {
+        if (input[pos] != ';') break;
+        pos += 1;
+
+        while (pos < input.len && isHttpWhitespace(input[pos])) : (pos += 1) {}
+
+        const name_start = pos;
+        while (pos < input.len && input[pos] != ';' && input[pos] != '=') : (pos += 1) {}
+        const name_slice = input[name_start..pos];
+
+        if (pos < input.len && input[pos] == ';') {
+            continue;
+        }
+        if (pos >= input.len) {
+            break;
+        }
+
+        // Skip '='
+        pos += 1;
+        val_buf.clearRetainingCapacity();
+
+        if (pos < input.len && input[pos] == '"') {
+            pos += 1;
+            while (pos < input.len) {
+                const c = input[pos];
+                if (c == '\\') {
+                    pos += 1;
+                    if (pos >= input.len) {
+                        val_buf.append(allocator, '\\') catch return null;
+                        break;
+                    }
+                    val_buf.append(allocator, input[pos]) catch return null;
+                    pos += 1;
+                } else if (c == '"') {
+                    pos += 1;
+                    break;
+                } else {
+                    val_buf.append(allocator, c) catch return null;
+                    pos += 1;
+                }
+            }
+            while (pos < input.len && input[pos] != ';') : (pos += 1) {}
+        } else {
+            const val_start = pos;
+            while (pos < input.len && input[pos] != ';') : (pos += 1) {}
+            let val_end = pos;
+            while (val_end > val_start && isHttpWhitespace(input[val_end - 1])) : (val_end -= 1) {}
+            val_buf.appendSlice(allocator, input[val_start..val_end]) catch return null;
+        }
+
+        if (name_slice.len == 0 || val_buf.items.len == 0) continue;
+
+        let valid_name = true;
+        let ni: usize = 0;
+        while (ni < name_slice.len) : (ni += 1) {
+            if (!isHttpTokenChar(name_slice[ni])) {
+                valid_name = false;
+                break;
+            }
+        }
+        if (!valid_name) continue;
+
+        let valid_val = true;
+        let vi: usize = 0;
+        while (vi < val_buf.items.len) : (vi += 1) {
+            if (!isHttpQuotedStringTokenChar(val_buf.items[vi])) {
+                valid_val = false;
+                break;
+            }
+        }
+        if (!valid_val) continue;
+
+        let lower_name = unsafe { allocator.alloc(u8, name_slice.len) } catch return null;
+        ni = 0;
+        while (ni < name_slice.len) : (ni += 1) {
+            lower_name[ni] = toAsciiLower(name_slice[ni]);
+        }
+
+        let dup = false;
+        for (seen of seen_names.items) {
+            if (bun.strings.eqlLong(seen, lower_name, true)) {
+                dup = true;
+                break;
+            }
+        }
+        if (dup) {
+            unsafe { allocator.free(lower_name); }
+            continue;
+        }
+        seen_names.append(allocator, lower_name) catch {
+            unsafe { allocator.free(lower_name); }
+            return null;
+        };
+
+        out.append(allocator, ';') catch return null;
+        out.appendSlice(allocator, lower_name) catch return null;
+        out.append(allocator, '=') catch return null;
+
+        let all_token = val_buf.items.len > 0;
+        vi = 0;
+        while (vi < val_buf.items.len) : (vi += 1) {
+            if (!isHttpTokenChar(val_buf.items[vi])) {
+                all_token = false;
+                break;
+            }
+        }
+        if (all_token) {
+            out.appendSlice(allocator, val_buf.items) catch return null;
+        } else {
+            out.append(allocator, '"') catch return null;
+            vi = 0;
+            while (vi < val_buf.items.len) : (vi += 1) {
+                const vc = val_buf.items[vi];
+                if (vc == '"' || vc == '\\') {
+                    out.append(allocator, '\\') catch return null;
+                }
+                out.append(allocator, vc) catch return null;
+            }
+            out.append(allocator, '"') catch return null;
+        }
+    }
+
+    const result = out.toOwnedSlice(allocator) catch return null;
+    ok = true;
+    return result;
+}
+
 fn dataURLResponse(
     _data_url: DataURL,
     globalThis: *JSGlobalObject,
@@ -297,13 +577,11 @@ fn dataURLResponse(
         };
     let blob = Blob.init(data, allocator, globalThis);
 
-    let raw_mime = data_url.mime_type;
-    let ct_value: []const u8 = if (raw_mime.len == 0) "text/plain;charset=US-ASCII" else raw_mime;
+    let norm_owned = normalizeDataURLMimeType(allocator, data_url.mime_type);
+    let ct_value: []const u8 = norm_owned ?? "text/plain;charset=US-ASCII";
 
-    let allocated = false;
-    let mime_type = http.MimeType.init(ct_value, allocator, &allocated);
-    blob.content_type = mime_type.value;
-    if (allocated) {
+    blob.content_type = ct_value;
+    if (norm_owned != null) {
         blob.content_type_allocated = true;
     }
 
@@ -571,9 +849,27 @@ fn fetchImpl(
             had_fragment = true;
         }
 
-        let data_url = DataURL.parseWithoutCheck(raw_slice) catch {
+        const after_scheme = stripDataURLAuthority(raw_slice["data:".len..]) ?? {
             let err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
             return JSPromise.rejectedPromise(globalThis, err).toJS();
+        };
+
+        const comma = std.mem.indexOfScalar(u8, after_scheme, ',') ?? {
+            let err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
+        };
+
+        let raw_mime = after_scheme[0..comma];
+        let is_base64 = false;
+        if (stripped := stripDataURLBase64(trimHttpWhitespace(raw_mime))) {
+            raw_mime = stripped;
+            is_base64 = true;
+        }
+
+        let data_url = DataURL{
+            .mime_type = raw_mime,
+            .data = after_scheme[comma + 1 ..],
+            .is_base64 = is_base64,
         };
         let stripped_url = DerefGuard<bun.String>{ val: bun.String.empty };
         if (had_fragment) {

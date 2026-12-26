@@ -6746,14 +6746,29 @@ else => null,
         _ = &real_end;
         if (pos_exp) |posexp| {
             _ = &posexp;
-            const exp_len = (len - posexp);
-            if ((new_coeff_end != posexp)) {
+            var exp_len = (len - posexp);
+            _ = &exp_len;
+            if (((exp_len >= 2) and (buf[@as(usize, @intCast((posexp + 1)))] == 43))) {
+                buf[cp_cast_int(usize, new_coeff_end)] = 101;
+                const rest_len = (exp_len - 2);
                 {
                     var i: u8 = 0;
                     _ = &i;
-                    const __end_32 = exp_len;
+                    const __end_32 = rest_len;
                     while (i < __end_32) : (i += 1) {
-                        buf[cp_cast_int(usize, (new_coeff_end + i))] = buf[@as(usize, @intCast((posexp + i)))];
+                        buf[cp_cast_int(usize, ((new_coeff_end + 1) + i))] = buf[@as(usize, @intCast(((posexp + 2) + i)))];
+                    }
+                }
+                exp_len = (exp_len - 1);
+            } else {
+                if ((new_coeff_end != posexp)) {
+                    {
+                        var i: u8 = 0;
+                        _ = &i;
+                        const __end_33 = exp_len;
+                        while (i < __end_33) : (i += 1) {
+                            buf[cp_cast_int(usize, (new_coeff_end + i))] = buf[@as(usize, @intCast((posexp + i)))];
+                        }
                     }
                 }
             }
