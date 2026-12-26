@@ -530,7 +530,7 @@ pub fn basenameJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindo
         return (if (isWindows) basenameWindowsJS_T(T, globalObject, path, suffix) else basenamePosixJS_T(T, globalObject, path, suffix));
 }
 
-pub fn basename(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn basename(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         const suffix_ptr: ?jsc.JSValue = (if (((args_len > 1) and (blk_u_1: {
         break :blk_u_1 (!args_ptr[1].isUndefined());
 
@@ -698,7 +698,7 @@ pub fn dirnameJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindow
         return (if (isWindows) dirnameWindowsJS_T(T, globalObject, path) else dirnamePosixJS_T(T, globalObject, path));
 }
 
-pub fn dirname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn dirname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_4: {
         break :blk_u_4 args_ptr[0];
 
@@ -851,7 +851,7 @@ pub fn extnameJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindow
         return (if (isWindows) extnameWindowsJS_T(T, globalObject, path) else extnamePosixJS_T(T, globalObject, path));
 }
 
-pub fn extname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn extname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_5: {
         break :blk_u_5 args_ptr[0];
 
@@ -948,7 +948,7 @@ pub fn formatJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator
         return (if (isWindows) formatWindowsJS_T(T, globalObject, pathObject, buf) else formatPosixJS_T(T, globalObject, pathObject, buf));
 }
 
-pub fn format(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn format(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         const pathObject_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_6: {
         break :blk_u_6 args_ptr[0];
 
@@ -1050,7 +1050,7 @@ pub fn isAbsoluteWindowsZigString(pathZStr: jsc.ZigString) bool {
 })) else isAbsoluteWindowsT(u8, pathZStr.slice()));
 }
 
-pub fn isAbsolute(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn isAbsolute(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_8: {
         break :blk_u_8 args_ptr[0];
 
@@ -1134,8 +1134,7 @@ pub export fn Bun__Node__Path_joinWTF(lhs: *bun.String, rhs_ptr: [*]const u8, rh
 }
 
 pub fn emptySlice(comptime T: type) []const T {
-        const e: [0]T = undefined;
-        return e[0..0];
+        return &.{};
 }
 
 pub fn joinWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf2: []T) []const T {
@@ -1236,7 +1235,7 @@ pub fn joinJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator: 
         return (if (isWindows) joinWindowsJS_T(T, globalObject, paths, buf, buf2) else joinPosixJS_T(T, globalObject, paths, buf, buf2));
 }
 
-pub fn joinImpl(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn joinImpl(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         if ((args_len == 0)) {
             return bun.String.createUTF8ForJS(globalObject, CHAR_STR_DOT);
         }
@@ -1261,7 +1260,7 @@ pub fn joinImpl(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*
 
 });
         {
-            var i: u16 = 0;
+            var i: usize = 0;
             _ = &i;
             const __end_14 = args_len;
             while (i < __end_14) : (i += 1) {
@@ -1522,6 +1521,30 @@ pub fn normalizeWindowsT(comptime T: type, path: []const T, buf: []T) []const T 
             buf[cp_cast_int(usize, (bufOffset + tailLen))] = asT(T, CHAR_BACKWARD_SLASH);
             tailLen = (tailLen + 1);
         }
+        if ((((device == null) and (!_isAbsolute)) and (tailLen >= 2))) {
+            var needsDotPrefix = (isWindowsDeviceRootT(T, buf[@as(usize, @intCast(bufOffset))]) and (buf[@as(usize, @intCast((bufOffset + 1)))] == CHAR_COLON));
+            _ = &needsDotPrefix;
+            if ((!needsDotPrefix)) {
+                const tailEnd = (bufOffset + tailLen);
+                {
+                    var k: usize = bufOffset;
+                    _ = &k;
+                    const __end_15 = tailEnd;
+                    while (k < __end_15) : (k += 1) {
+                        if (((buf[@as(usize, @intCast(k))] == CHAR_COLON) and (((k + 1) == tailEnd) or (buf[@as(usize, @intCast((k + 1)))] == CHAR_BACKWARD_SLASH)))) {
+                            needsDotPrefix = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (needsDotPrefix) {
+                _ = bun.copy(T, buf[(bufOffset + 2)..((bufOffset + tailLen) + 2)], buf[bufOffset..(bufOffset + tailLen)]);
+                buf[cp_cast_int(usize, bufOffset)] = asT(T, CHAR_DOT);
+                buf[cp_cast_int(usize, (bufOffset + 1))] = asT(T, CHAR_BACKWARD_SLASH);
+                tailLen = (tailLen + 2);
+            }
+        }
         bufSize = (bufOffset + tailLen);
         if (_isAbsolute) {
             bufOffset = (bufOffset - 1);
@@ -1547,7 +1570,7 @@ pub fn normalizeWindowsJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject,
 
 pub fn normalizeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator: std.mem.Allocator, isWindows: bool, path: []const T) bun.JSError!jsc.JSValue {
         const bufLen = @max(path.len, PATH_SIZE(T));
-        var buf_list = bun.handleOom(allocScratch(T, allocator, (bufLen + 1)));
+        var buf_list = bun.handleOom(allocScratch(T, allocator, (bufLen + 3)));
         _ = &buf_list;
         defer {
         _ = buf_list.deinit();
@@ -1556,9 +1579,9 @@ pub fn normalizeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, alloca
         return (if (isWindows) normalizeWindowsJS_T(T, globalObject, path, buf) else normalizePosixJS_T(T, globalObject, path, buf));
 }
 
-pub fn normalize(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
-        const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_15: {
-        break :blk_u_15 args_ptr[0];
+pub fn normalize(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
+        const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_16: {
+        break :blk_u_16 args_ptr[0];
 
 }) else .js_undefined);
         _ = try validateString(globalObject, path_ptr, "path", .{});
@@ -1827,9 +1850,9 @@ pub fn parseJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindows:
         return (if (isWindows) parseWindowsJS_T(T, globalObject, path) else parsePosixJS_T(T, globalObject, path));
 }
 
-pub fn parse(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
-        const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_16: {
-        break :blk_u_16 args_ptr[0];
+pub fn parse(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
+        const path_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_17: {
+        break :blk_u_17 args_ptr[0];
 
 }) else .js_undefined);
         _ = try validateString(globalObject, path_ptr, "path", .{});
@@ -2143,14 +2166,14 @@ pub fn relativeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocat
         return (if (isWindows) relativeWindowsJS_T(T, globalObject, from_path, to, buf, buf2, buf3) else relativePosixJS_T(T, globalObject, from_path, to, buf, buf2, buf3));
 }
 
-pub fn relative(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
-        const from_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_17: {
-        break :blk_u_17 args_ptr[0];
+pub fn relative(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
+        const from_ptr: jsc.JSValue = (if ((args_len > 0)) (blk_u_18: {
+        break :blk_u_18 args_ptr[0];
 
 }) else .js_undefined);
         _ = try validateString(globalObject, from_ptr, "from", .{});
-        const to_ptr: jsc.JSValue = (if ((args_len > 1)) (blk_u_18: {
-        break :blk_u_18 args_ptr[1];
+        const to_ptr: jsc.JSValue = (if ((args_len > 1)) (blk_u_19: {
+        break :blk_u_19 args_ptr[1];
 
 }) else .js_undefined);
         _ = try validateString(globalObject, to_ptr, "to", .{});
@@ -2249,6 +2272,16 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
         _ = &max_path_sz;
         var tmpBuf: [max_path_sz]T = undefined;
         _ = &tmpBuf;
+        var device_alloc_buf: ?[]T = null;
+        _ = &device_alloc_buf;
+        defer {
+        {
+            if (device_alloc_buf) |b| {
+                _ = &b;
+                _ = bun.default_allocator.free(b);
+            }
+        }
+        }
         var resolvedDevice: []const T = emptySlice(T);
         _ = &resolvedDevice;
         var resolvedDeviceLen: usize = 0;
@@ -2304,8 +2337,8 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
                         if ((T == u16)) {
                             buf[cp_cast_int(usize, bufSize)] = asT(T, 0);
                             const slice: [:0]const T = buf[0..bufSize :0];
-                            break :brk (blk_u_19: {
-                            break :blk_u_19 @as([*:0]const u16, @alignCast(@ptrCast(slice.ptr)));
+                            break :brk (blk_u_20: {
+                            break :blk_u_20 @as([*:0]const u16, @alignCast(@ptrCast(slice.ptr)));
 
 });
                         } else {
@@ -2385,26 +2418,28 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
                                     if ((resolvedDeviceLen > 0)) {
                                         continue;
                                     }
+                                    const slice = path[last..j];
+                                    const needed = (((2 + firstPart.len) + 1) + slice.len);
+                                    var dst: []T = tmpBuf[0..];
+                                    _ = &dst;
+                                    if ((needed > dst.len)) {
+                                        const allocated = bun.handleOom(bun.default_allocator.alloc(T, needed));
+                                        device_alloc_buf = allocated;
+                                        dst = allocated;
+                                    }
                                     bufSize = 2;
-                                    tmpBuf[cp_cast_int(usize, 0)] = asT(T, CHAR_BACKWARD_SLASH);
-                                    tmpBuf[cp_cast_int(usize, 1)] = asT(T, CHAR_BACKWARD_SLASH);
+                                    dst[cp_cast_int(usize, 0)] = asT(T, CHAR_BACKWARD_SLASH);
+                                    dst[cp_cast_int(usize, 1)] = asT(T, CHAR_BACKWARD_SLASH);
                                     bufOffset = bufSize;
                                     bufSize = (bufSize + firstPart.len);
-                                    if (((bufSize + 1) > tmpBuf.len)) {
-                                        return .{ .err = bun.sys.Error.fromCode(.NAMETOOLONG, .TODO) };
-                                    }
-                                    _ = bun.memmove(tmpBuf[bufOffset..bufSize], firstPart);
+                                    _ = bun.memmove(dst[bufOffset..bufSize], firstPart);
                                     bufOffset = bufSize;
                                     bufSize = (bufSize + 1);
-                                    tmpBuf[cp_cast_int(usize, bufOffset)] = asT(T, CHAR_BACKWARD_SLASH);
-                                    const slice = path[last..j];
+                                    dst[cp_cast_int(usize, bufOffset)] = asT(T, CHAR_BACKWARD_SLASH);
                                     bufOffset = bufSize;
                                     bufSize = (bufSize + slice.len);
-                                    if ((bufSize > tmpBuf.len)) {
-                                        return .{ .err = bun.sys.Error.fromCode(.NAMETOOLONG, .TODO) };
-                                    }
-                                    _ = bun.memmove(tmpBuf[bufOffset..bufSize], slice);
-                                    device = tmpBuf[0..bufSize];
+                                    _ = bun.memmove(dst[bufOffset..bufSize], slice);
+                                    device = dst[0..bufSize];
                                     rootEnd = j;
                                 }
                             }
@@ -2431,10 +2466,12 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
                     }
                 } else {
                     bufSize = device.len;
-                    if ((device.ptr != tmpBuf[0..].ptr)) {
+                    if (((device.ptr != tmpBuf[0..].ptr) and ((device_alloc_buf == null) or (device.ptr != device_alloc_buf.?.ptr)))) {
                         _ = bun.memmove(tmpBuf[0..bufSize], device);
+                        resolvedDevice = tmpBuf[0..bufSize];
+                    } else {
+                        resolvedDevice = device;
                     }
-                    resolvedDevice = tmpBuf[0..bufSize];
                     resolvedDeviceLen = bufSize;
                 }
             }
@@ -2528,7 +2565,7 @@ pub fn resolveJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocato
         return (if (isWindows) resolveWindowsJS_T(T, globalObject, paths, buf, buf2) else resolvePosixJS_T(T, globalObject, paths, buf, buf2));
 }
 
-pub fn resolve(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn resolve(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         var arena_ = bun.ArenaAllocator.init(bun.default_allocator);
         _ = &arena_;
         var _guard_arena = DeinitGuard(@TypeOf(arena_)){ .ptr = (&arena_) };
@@ -2556,8 +2593,8 @@ pub fn resolve(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]
             if (resolved_root) {
                 break;
             }
-            const path = (blk_u_21: {
-            break :blk_u_21 args_ptr[@as(usize, @intCast(i))];
+            const path = (blk_u_22: {
+            break :blk_u_22 args_ptr[@as(usize, @intCast(i))];
 
 });
             _ = try validateString(globalObject, path, "paths[{d}]", .{ i });
@@ -2673,12 +2710,12 @@ pub fn toNamespacedPathJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject,
         return toNamespacedPathWindowsJS_T(T, globalObject, path, buf, buf2);
 }
 
-pub fn toNamespacedPath(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16) bun.JSError!jsc.JSValue {
+pub fn toNamespacedPath(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize) bun.JSError!jsc.JSValue {
         if ((args_len == 0)) {
             return jsc.JSValue.js_undefined;
         }
-        var path_ptr = (blk_u_22: {
-        break :blk_u_22 args_ptr[0];
+        var path_ptr = (blk_u_23: {
+        break :blk_u_23 args_ptr[0];
 
 });
         _ = &path_ptr;

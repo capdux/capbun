@@ -364,3 +364,10 @@
 - `NEAR` `test/js/bun/util/inspect.test.js` (139 pass / 2 fail, 98.6%, 532 expect(), 37.23s)
 - `NEAR` `test/js/web/fetch/body-mixin-errors.test.ts` (38 pass / 0 fail / 9 unhandled errors, 7.20s)
 - `NEAR` `test/js/node/http/early-hints-crlf-injection.test.ts` (3 pass / 2 fail, 6.57s)
+
+### 2026-12-26 Wave 13 回归验收进展（五料 100% 全绿！含 `cp_agy` 工单解封）
+- `PASS` `test/js/node/path/normalize.test.js` (5 pass / 0 fail, RC=0, 5.05s)
+- `PASS` `test/js/node/path/path-takes-more-operands-than-sixteen-bits-count.test.ts` (4 pass / 0 fail, RC=0, 29.06s, 24 expect())
+- `PASS` `test/js/node/path/resolve.test.js` (10 pass / 2 skip / 0 fail, RC=0, 10.31s, 16 expect())
+- `PASS` `test/js/bun/util/mmap.test.js` (27 pass / 0 fail, RC=0, 7.99s, 101 expect())
+- `PASS` `test/js/bun/util/fileUrl.test.js` (21 pass / 0 fail, RC=0, 4.59s, 23 expect())

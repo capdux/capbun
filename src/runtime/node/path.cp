@@ -479,7 +479,7 @@ pub fn basenameJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindo
         basenamePosixJS_T(T, globalObject, path, suffix);
 }
 
-pub fn basename(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn basename(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const suffix_ptr: jsc.JSValue? = if (args_len > 1 && unsafe { !args_ptr[1].isUndefined() }) unsafe { args_ptr[1] } else null;
 
     if (_suffix_ptr := suffix_ptr) {
@@ -675,7 +675,7 @@ pub fn dirnameJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindow
         dirnamePosixJS_T(T, globalObject, path);
 }
 
-pub fn dirname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn dirname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const path_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     // Supress exeption in zig. It does globalThis.vm().throwError() in JS land.
     validateString(globalObject, path_ptr, "path", .{})?;
@@ -871,7 +871,7 @@ pub fn extnameJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindow
         extnamePosixJS_T(T, globalObject, path);
 }
 
-pub fn extname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn extname(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const path_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     // Supress exeption in zig. It does globalThis.vm().throwError() in JS land.
     validateString(globalObject, path_ptr, "path", .{})?;
@@ -983,7 +983,7 @@ pub fn formatJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator
     return if (isWindows) formatWindowsJS_T(T, globalObject, pathObject, buf) else formatPosixJS_T(T, globalObject, pathObject, buf);
 }
 
-pub fn format(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn format(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const pathObject_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     // Supress exeption in zig. It does globalThis.vm().throwError() in JS land.
     validateObject(globalObject, pathObject_ptr, "pathObject", {}, {})?;
@@ -1073,7 +1073,7 @@ pub fn isAbsoluteWindowsZigString(pathZStr: jsc.ZigString): bool {
         isAbsoluteWindowsT(u8, pathZStr.slice());
 }
 
-pub fn isAbsolute(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn isAbsolute(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const path_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     // Supress exeption in zig. It does globalThis.vm().throwError() in JS land.
     validateString(globalObject, path_ptr, "path", .{})?;
@@ -1159,8 +1159,7 @@ pub fn joinPosixT(comptime T: type, paths: []const []const T, buf: []T, buf2: []
 /// Based on Node v21.6.1 path.win32.join:
 /// https://github.com/nodejs/node/blob/6ae20aa63de78294b18d5015481485b7cd8fbb60/lib/path.js#L425
 fn emptySlice(comptime T: type): []const T {
-    const e: [0]T = undefined;
-    return e[0..0];
+    return [];
 }
 
 pub fn joinWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf2: []T): []const T {
@@ -1286,7 +1285,7 @@ pub fn joinJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator: 
     return if (isWindows) joinWindowsJS_T(T, globalObject, paths, buf, buf2) else joinPosixJS_T(T, globalObject, paths, buf, buf2);
 }
 
-fn joinImpl(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+fn joinImpl(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     if (args_len == 0) return bun.String.createUTF8ForJS(globalObject, CHAR_STR_DOT);
 
     let arena_ = bun.ArenaAllocator.init(bun.default_allocator);
@@ -1662,6 +1661,25 @@ pub fn normalizeWindowsT(comptime T: type, path: []const T, buf: []T): []const T
         tailLen += 1;
     }
 
+    if (device == null && !_isAbsolute && tailLen >= 2) {
+        let needsDotPrefix = isWindowsDeviceRootT(T, buf[bufOffset]) && buf[bufOffset + 1] == CHAR_COLON;
+        if (!needsDotPrefix) {
+            const tailEnd = bufOffset + tailLen;
+            for (k of bufOffset..tailEnd) {
+                if (buf[k] == CHAR_COLON && (k + 1 == tailEnd || buf[k + 1] == CHAR_BACKWARD_SLASH)) {
+                    needsDotPrefix = true;
+                    break;
+                }
+            }
+        }
+        if (needsDotPrefix) {
+            bun.copy(T, buf[bufOffset + 2 .. bufOffset + tailLen + 2], buf[bufOffset .. bufOffset + tailLen]);
+            buf[bufOffset] = asT(T, CHAR_DOT);
+            buf[bufOffset + 1] = asT(T, CHAR_BACKWARD_SLASH);
+            tailLen += 2;
+        }
+    }
+
     bufSize = bufOffset + tailLen;
     // Translated from the following JS code:
     //   if (device === undefined) {
@@ -1693,14 +1711,14 @@ pub fn normalizeWindowsJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject,
 
 pub fn normalizeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocator: std.mem.Allocator, isWindows: bool, path: []const T): bun.JSError!jsc.JSValue {
     const bufLen = @max(path.len, PATH_SIZE(T));
-    // +1 for null terminator
-    let buf_list = bun.handleOom(allocScratch(T, allocator, bufLen + 1));
+    // +2 for possible ".\" prefix on win32 relative drive-like output, +1 for null terminator
+    let buf_list = bun.handleOom(allocScratch(T, allocator, bufLen + 3));
     defer buf_list.deinit();
     const buf = buf_list.items;
     return if (isWindows) normalizeWindowsJS_T(T, globalObject, path, buf) else normalizePosixJS_T(T, globalObject, path, buf);
 }
 
-pub fn normalize(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn normalize(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const path_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     // Supress exeption in zig. It does globalThis.vm().throwError() in JS land.
     validateString(globalObject, path_ptr, "path", .{})?;
@@ -2020,7 +2038,7 @@ pub fn parseJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, isWindows:
     return if (isWindows) parseWindowsJS_T(T, globalObject, path) else parsePosixJS_T(T, globalObject, path);
 }
 
-pub fn parse(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn parse(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const path_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     // Supress exeption in zig. It does globalThis.vm().throwError() in JS land.
     validateString(globalObject, path_ptr, "path", .{})?;
@@ -2394,7 +2412,7 @@ pub fn relativeJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocat
     return if (isWindows) relativeWindowsJS_T(T, globalObject, from_path, to, buf, buf2, buf3) else relativePosixJS_T(T, globalObject, from_path, to, buf, buf2, buf3);
 }
 
-pub fn relative(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn relative(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     const from_ptr: jsc.JSValue = if (args_len > 0) unsafe { args_ptr[0] } else .js_undefined;
     validateString(globalObject, from_ptr, "from", .{})?;
     const to_ptr: jsc.JSValue = if (args_len > 1) unsafe { args_ptr[1] } else .js_undefined;
@@ -2513,6 +2531,12 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
     const isSepT = isSepWindowsT;
     const max_path_sz = comptime MAX_PATH_SIZE(T);
     let tmpBuf: [max_path_sz]T = undefined;
+    let device_alloc_buf: ([]T)? = null;
+    defer {
+        if (b := device_alloc_buf) {
+            bun.default_allocator.free(b);
+        }
+    }
 
     // Backed by tmpBuf.
     let resolvedDevice: []const T = emptySlice(T);
@@ -2702,23 +2726,28 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
                             //   device =
                             //     `\\\\${firstPart}\\${StringPrototypeSlice(path, last, j)}`;
                             //   rootEnd = j;
+                            const slice = path[last..j];
+                            const needed = 2 + firstPart.len + 1 + slice.len;
+                            let dst: []T = tmpBuf[0..];
+                            if (needed > dst.len) {
+                                const allocated = bun.handleOom(bun.default_allocator.alloc(T, needed));
+                                device_alloc_buf = allocated;
+                                dst = allocated;
+                            }
                             bufSize = 2;
-                            tmpBuf[0] = asT(T, CHAR_BACKWARD_SLASH);
-                            tmpBuf[1] = asT(T, CHAR_BACKWARD_SLASH);
+                            dst[0] = asT(T, CHAR_BACKWARD_SLASH);
+                            dst[1] = asT(T, CHAR_BACKWARD_SLASH);
                             bufOffset = bufSize;
                             bufSize += firstPart.len;
-                            if (bufSize + 1 > tmpBuf.len) return .{ err: bun.sys.Error.fromCode(.NAMETOOLONG, .TODO) };
-                            bun.memmove(tmpBuf[bufOffset..bufSize], firstPart);
+                            bun.memmove(dst[bufOffset..bufSize], firstPart);
                             bufOffset = bufSize;
                             bufSize += 1;
-                            tmpBuf[bufOffset] = asT(T, CHAR_BACKWARD_SLASH);
-                            const slice = path[last..j];
+                            dst[bufOffset] = asT(T, CHAR_BACKWARD_SLASH);
                             bufOffset = bufSize;
                             bufSize += slice.len;
-                            if (bufSize > tmpBuf.len) return .{ err: bun.sys.Error.fromCode(.NAMETOOLONG, .TODO) };
-                            bun.memmove(tmpBuf[bufOffset..bufSize], slice);
+                            bun.memmove(dst[bufOffset..bufSize], slice);
 
-                            device = tmpBuf[0..bufSize];
+                            device = dst[0..bufSize];
                             rootEnd = j;
                         }
                     }
@@ -2755,10 +2784,12 @@ pub fn resolveWindowsT(comptime T: type, paths: []const []const T, buf: []T, buf
                 //   resolvedDevice = device;
                 bufSize = device.len;
                 // Copy device over if it's backed by an anonymous buffer.
-                if (device.ptr != tmpBuf[0..].ptr) {
+                if (device.ptr != tmpBuf[0..].ptr && (device_alloc_buf == null || device.ptr != device_alloc_buf.?.ptr)) {
                     bun.memmove(tmpBuf[0..bufSize], device);
+                    resolvedDevice = tmpBuf[0..bufSize];
+                } else {
+                    resolvedDevice = device;
                 }
-                resolvedDevice = tmpBuf[0..bufSize];
                 resolvedDeviceLen = bufSize;
             }
         }
@@ -2869,7 +2900,7 @@ pub fn resolveJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject, allocato
     return if (isWindows) resolveWindowsJS_T(T, globalObject, paths, buf, buf2) else resolvePosixJS_T(T, globalObject, paths, buf, buf2);
 }
 
-pub fn resolve(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn resolve(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     // Lazily-allocated RareData buffer replaces the old stack_fallback_size_large on the stack.
     // The arena handles overflow for very long paths.
     let arena_ = bun.ArenaAllocator.init(bun.default_allocator);
@@ -3027,7 +3058,7 @@ pub fn toNamespacedPathJS_T(comptime T: type, globalObject: *jsc.JSGlobalObject,
     return toNamespacedPathWindowsJS_T(T, globalObject, path, buf, buf2);
 }
 
-pub fn toNamespacedPath(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: u16): bun.JSError!jsc.JSValue {
+pub fn toNamespacedPath(globalObject: *jsc.JSGlobalObject, isWindows: bool, args_ptr: [*]jsc.JSValue, args_len: usize): bun.JSError!jsc.JSValue {
     if (args_len == 0) return jsc.JSValue.js_undefined;
     let path_ptr = unsafe { args_ptr[0] };
 
