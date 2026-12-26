@@ -201,7 +201,7 @@ export @root @value struct HTTPThread {
         return _.timer.read();
     }
 
-    fn hasUnstartedTasks(): bool {
+    fn hasUnstartedTasks(*_): bool {
         return !_.queued_tasks.isEmpty() || _.deferred_tasks.items().len > 0;
     }
 

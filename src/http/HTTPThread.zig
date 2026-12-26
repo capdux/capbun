@@ -296,7 +296,7 @@ pub fn timerRead(self: *HTTPThread) u64 {
         return self.timer.read();
 }
 
-pub fn hasUnstartedTasks(self: HTTPThread) bool {
+pub fn hasUnstartedTasks(self: *HTTPThread) bool {
         return ((!self.queued_tasks.isEmpty()) or (self.deferred_tasks.items().len > 0));
 }
 

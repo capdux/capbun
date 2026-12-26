@@ -42,7 +42,9 @@ static size_t getRSAModulusLength(RSA* rsa)
 {
     if (!rsa)
         return 0;
-    return RSA_size(rsa) * 8;
+    const BIGNUM* n = nullptr;
+    RSA_get0_key(rsa, &n, nullptr, nullptr);
+    return n ? static_cast<size_t>(BN_num_bits(n)) : 0;
 }
 
 RefPtr<CryptoKeyRSA> CryptoKeyRSA::create(CryptoAlgorithmIdentifier identifier, CryptoAlgorithmIdentifier hash, bool hasHash, const CryptoKeyRSAComponents& keyData, bool extractable, CryptoKeyUsageBitmap usages)

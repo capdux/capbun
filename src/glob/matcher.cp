@@ -743,6 +743,13 @@ fn matchClassInner(inner: []const u8, path: []const u8, p: u32): u32? {
     return null;
 }
 
+struct RunFrame {
+    node_idx: u32,
+    p: u32,
+}
+
+const MAX_DENSE_MEMO: usize = 4 * 1024 * 1024;
+
 struct ExtRunner {
     glob: []const u8,
     nodes: []const ExtNode,
@@ -751,135 +758,146 @@ struct ExtRunner {
     style: PathStyle,
     memo: []u8,
     stride: usize,
+    alloc: std.mem.Allocator,
 
-    fn run(*_, node_idx: u32, p: u32, target_end: u32, use_memo: bool): bool {
-        if (use_memo) {
+    fn markVisited(*_, sparse: *std.AutoHashMap(u64, u8), node_idx: u32, p: u32, use_dense: bool): bool {
+        if (use_dense) {
             const m_idx = @as(usize, node_idx) * _.stride + p;
-            if (_.memo[m_idx] == 2) return false;
-            if (_.memo[m_idx] == 1) return false;
+            if (_.memo[m_idx] != 0) return false;
             _.memo[m_idx] = 1;
-            const ok = _.step(node_idx, p, target_end, true);
-            if (!ok) _.memo[m_idx] = 2;
-            return ok;
+            return true;
         }
-        return _.step(node_idx, p, target_end, false);
+        const key = (@as(u64, node_idx) << 32) | @as(u64, p);
+        const gop = sparse.getOrPut(key) catch return false;
+        if (gop.found_existing) return false;
+        gop.value_ptr.* = 1;
+        return true;
     }
 
-    fn step(*_, node_idx: u32, p: u32, target_end: u32, use_memo: bool): bool {
-        const node = _.nodes[node_idx];
-        switch (node.op) {
-            .end => return p == target_end,
-            .jump => return _.run(node.a, p, target_end, use_memo),
-            .lit => {
-                if (p >= target_end) return false;
-                const b: u8 = @truncate(node.a);
-                const ok = if (b == '/') isSeparator(_.path[p], _.style) else _.path[p] == b;
-                return ok && _.run(node.next, p + 1, target_end, use_memo);
-            },
-            .any_char => {
-                if (p >= target_end || isSeparator(_.path[p], _.style)) return false;
-                const len = runeLenAt(_.path, p);
-                if (p + len > target_end) return false;
-                return _.run(node.next, p + len, target_end, use_memo);
-            },
-            .star => {
-                let q = p;
-                while (true) {
-                    if (_.run(node.next, q, target_end, use_memo)) return true;
-                    if (q >= target_end || isSeparator(_.path[q], _.style)) break;
-                    q += runeLenAt(_.path, q);
-                }
-                return false;
-            },
-            .globstar => {
-                if (node.b == 1) {
-                    if (_.run(node.next, p, target_end, use_memo)) return true;
+    fn run(*_, start_node: u32, start_p: u32, target_end: u32, use_memo: bool): bool {
+        const use_dense = use_memo && _.memo.len > 0;
+        let sparse = std.AutoHashMap(u64, u8).init(_.alloc);
+        defer sparse.deinit();
+        let stack = std.array_list.Managed(RunFrame).init(_.alloc);
+        defer stack.deinit();
+
+        stack.append(RunFrame{ node_idx: start_node, p: start_p }) catch return false;
+
+        while (frame := stack.pop()) {
+            const node_idx = frame.node_idx;
+            const p = frame.p;
+            if (use_memo && !_.markVisited(&sparse, node_idx, p, use_dense)) continue;
+            const node = _.nodes[node_idx];
+            switch (node.op) {
+                .end => {
+                    if (p == target_end) return true;
+                },
+                .jump => {
+                    stack.append(RunFrame{ node_idx: node.a, p: p }) catch return false;
+                },
+                .lit => {
+                    if (p < target_end) {
+                        const b: u8 = @truncate(node.a);
+                        const ok = if (b == '/') isSeparator(_.path[p], _.style) else _.path[p] == b;
+                        if (ok) stack.append(RunFrame{ node_idx: node.next, p: p + 1 }) catch return false;
+                    }
+                },
+                .any_char => {
+                    if (p < target_end && !isSeparator(_.path[p], _.style)) {
+                        const len = runeLenAt(_.path, p);
+                        if (p + len <= target_end) stack.append(RunFrame{ node_idx: node.next, p: p + len }) catch return false;
+                    }
+                },
+                .star => {
                     let q = p;
-                    while (q < target_end) {
-                        if (isSeparator(_.path[q], _.style)) {
-                            if (_.run(node.next, q + 1, target_end, use_memo)) return true;
-                        }
+                    while (true) {
+                        stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
+                        if (q >= target_end || isSeparator(_.path[q], _.style)) break;
                         q += runeLenAt(_.path, q);
                     }
-                    return false;
-                }
-                let q = p;
-                while (true) {
-                    if (_.run(node.next, q, target_end, use_memo)) return true;
-                    if (q >= target_end) break;
-                    q += runeLenAt(_.path, q);
-                }
-                return false;
-            },
-            .char_class => {
-                if (q := matchClassInner(_.glob[node.a..node.b], _.path, p)) {
-                    if (q <= target_end) return _.run(node.next, q, target_end, use_memo);
-                }
-                return false;
-            },
-            .brace_seq => {
-                if (spec := parseBraceSeq(_.glob[node.a..node.b])) {
-                    if (spec.is_alpha) {
-                        if (p < target_end && matchBraceSeqToken(spec, _.path, p, p + 1)) {
-                            return _.run(node.next, p + 1, target_end, use_memo);
+                },
+                .globstar => {
+                    if (node.b == 1) {
+                        stack.append(RunFrame{ node_idx: node.next, p: p }) catch return false;
+                        let q = p;
+                        while (q < target_end) {
+                            if (isSeparator(_.path[q], _.style)) {
+                                stack.append(RunFrame{ node_idx: node.next, p: q + 1 }) catch return false;
+                            }
+                            q += runeLenAt(_.path, q);
                         }
                     } else {
-                        const max_q = @min(target_end, p + 24);
-                        let q = p + 1;
-                        while (q <= max_q) {
-                            if (matchBraceSeqToken(spec, _.path, p, q) && _.run(node.next, q, target_end, use_memo)) return true;
-                            q += 1;
+                        let q = p;
+                        while (true) {
+                            stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
+                            if (q >= target_end) break;
+                            q += runeLenAt(_.path, q);
                         }
                     }
-                }
-                return false;
-            },
-            .group_or => {
-                for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
-                    if (_.run(a, p, target_end, use_memo)) return true;
-                }
-                return false;
-            },
-            .group_opt => {
-                if (_.run(node.next, p, target_end, use_memo)) return true;
-                for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
-                    if (_.run(a, p, target_end, use_memo)) return true;
-                }
-                return false;
-            },
-            .group_star => {
-                if (_.run(node.next, p, target_end, use_memo)) return true;
-                for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
-                    if (_.run(a, p, target_end, use_memo)) return true;
-                }
-                return false;
-            },
-            .group_plus => {
-                for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
-                    if (_.run(a, p, target_end, use_memo)) return true;
-                }
-                return false;
-            },
-            .group_neg => {
-                let q = p;
-                while (true) {
-                    let any_matched = false;
-                    for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
-                        if (_.run(a, p, q, false)) {
-                            any_matched = true;
-                            break;
+                },
+                .char_class => {
+                    if (q := matchClassInner(_.glob[node.a..node.b], _.path, p)) {
+                        if (q <= target_end) stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
+                    }
+                },
+                .brace_seq => {
+                    if (spec := parseBraceSeq(_.glob[node.a..node.b])) {
+                        if (spec.is_alpha) {
+                            if (p < target_end && matchBraceSeqToken(spec, _.path, p, p + 1)) {
+                                stack.append(RunFrame{ node_idx: node.next, p: p + 1 }) catch return false;
+                            }
+                        } else {
+                            const max_q = @min(target_end, p + 24);
+                            let q = p + 1;
+                            while (q <= max_q) {
+                                if (matchBraceSeqToken(spec, _.path, p, q)) {
+                                    stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
+                                }
+                                q += 1;
+                            }
                         }
                     }
-                    if (!any_matched && _.run(node.next, q, target_end, use_memo)) return true;
-                    if (q >= target_end) break;
-                    if (node.b == 0 && isSeparator(_.path[q], _.style)) break;
-                    q += runeLenAt(_.path, q);
-                }
-                return false;
-            },
+                },
+                .group_or, .group_plus => {
+                    const alts = _.alts[node.alt_start .. node.alt_start + node.alt_len];
+                    let k = alts.len;
+                    while (k > 0) {
+                        k -= 1;
+                        stack.append(RunFrame{ node_idx: alts[k], p: p }) catch return false;
+                    }
+                },
+                .group_opt, .group_star => {
+                    const alts = _.alts[node.alt_start .. node.alt_start + node.alt_len];
+                    let k = alts.len;
+                    while (k > 0) {
+                        k -= 1;
+                        stack.append(RunFrame{ node_idx: alts[k], p: p }) catch return false;
+                    }
+                    stack.append(RunFrame{ node_idx: node.next, p: p }) catch return false;
+                },
+                .group_neg => {
+                    let q = p;
+                    while (true) {
+                        let any_matched = false;
+                        for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
+                            if (_.run(a, p, q, false)) {
+                                any_matched = true;
+                                break;
+                            }
+                        }
+                        if (!any_matched) stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
+                        if (q >= target_end) break;
+                        if (node.b == 0 && isSeparator(_.path[q], _.style)) break;
+                        q += runeLenAt(_.path, q);
+                    }
+                },
+            }
         }
+        return false;
     }
 }
+
+let empty_ext_memo: [0]u8 = undefined;
 
 fn extMatch(glob: []const u8, path: []const u8, style: PathStyle): bool {
     const alloc = bun.default_allocator;
@@ -894,10 +912,13 @@ fn extMatch(glob: []const u8, path: []const u8, style: PathStyle): bool {
     const start_idx = c.compileSlice(glob, 0, end_idx) catch return false;
     c.patchGroupContinuations();
     const stride = path.len + 1;
-    const memo_len = c.nodes.items.len * stride;
-    const memo = alloc.alloc(u8, memo_len) catch return false;
-    defer alloc.free(memo);
-    @memset(memo, 0);
+    const memo_len = c.nodes.items.len *| stride;
+    const memo = if (memo_len <= MAX_DENSE_MEMO)
+        alloc.alloc(u8, memo_len) catch empty_ext_memo[0..0]
+    else
+        empty_ext_memo[0..0];
+    defer if (memo.len > 0) alloc.free(memo);
+    if (memo.len > 0) @memset(memo, 0);
     let runner = ExtRunner{
         glob: glob,
         nodes: c.nodes.items,
@@ -906,6 +927,7 @@ fn extMatch(glob: []const u8, path: []const u8, style: PathStyle): bool {
         style: style,
         memo: memo,
         stride: stride,
+        alloc: alloc,
     };
     return runner.run(start_idx, 0, @intCast(path.len), true);
 }

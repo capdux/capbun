@@ -247,7 +247,7 @@ EventEmitterPrototype.addListener = function addListener(type, fn) {
   if (!events) {
     events = this._events = Object.create(null);
     this._eventsCount = 0;
-  } else if (events.newListener) {
+  } else if (events.newListener !== undefined) {
     this.emit("newListener", type, fn.listener ?? fn);
   }
   var handlers = events[type];
@@ -272,7 +272,7 @@ EventEmitterPrototype.prependListener = function prependListener(type, fn) {
   if (!events) {
     events = this._events = Object.create(null);
     this._eventsCount = 0;
-  } else if (events.newListener) {
+  } else if (events.newListener !== undefined) {
     this.emit("newListener", type, fn.listener ?? fn);
   }
   var handlers = events[type];

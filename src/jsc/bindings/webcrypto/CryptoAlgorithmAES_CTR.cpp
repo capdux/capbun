@@ -237,14 +237,13 @@ size_t CryptoAlgorithmAES_CTR::CounterBlockHelper::countToOverflowSaturating() c
     }
 
     countMinusOne &= ~sizeTypeMask;
-    if (countMinusOne.all()) {
-        // As all bits are set, adding one would result in an overflow.
-        // Return size_t max instead.
+    static_assert(sizeof(size_t) <= sizeof(uint64_t));
+    if (countMinusOne.m_lo >= std::numeric_limits<size_t>::max()) {
+        // Adding one would overflow size_t; saturate instead.
         return std::numeric_limits<size_t>::max();
     }
 
-    static_assert(sizeof(size_t) <= sizeof(uint64_t));
-    return countMinusOne.m_lo + 1;
+    return static_cast<size_t>(countMinusOne.m_lo) + 1;
 }
 
 Vector<uint8_t> CryptoAlgorithmAES_CTR::CounterBlockHelper::counterVectorAfterOverflow() const

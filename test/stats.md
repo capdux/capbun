@@ -150,3 +150,11 @@
 - `NEAR` `test/js/node/url` (210 pass / 2 fail, 99.1%)
 - `NEAR` `test/js/node/events` (112 pass / 4 fail, 96.6%)
 - `NEAR` `test/js/web/crypto` (185 pass / 20 fail, 90.2%)
+
+### 2026-12-26 Wave 2 回归验收进展（zero ASan / zero SEGV）
+- `NEAR` `test/js/node/events` (115 pass / 1 fail, 99.1%, 31.33s)
+- `NEAR` `test/js/web/crypto` (191 pass / 14 fail, 93.2%, 18.64s)
+- `UNBLOCKED` `test/js/web/request` (55 pass / 70 fail across 4 files, zero ASan)
+- `UNBLOCKED` `test/js/web/fetch/fetch.test.ts` (zero ASan, timeout 45s)
+- `UNBLOCKED` `test/js/bun/shell/bunshell.test.ts` (zero ASan, timeout 45s)
+- `UNBLOCKED` `test/js/bun/glob/match.test.ts` (zero SEGV, timeout 45s)

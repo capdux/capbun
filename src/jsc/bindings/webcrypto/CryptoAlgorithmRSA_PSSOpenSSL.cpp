@@ -132,6 +132,8 @@ static ExceptionOr<bool> verifyWithMD(const CryptoAlgorithmRsaPssParams& paramet
         return Exception { OperationError };
 
     if (padding == RSA_PKCS1_PSS_PADDING) {
+        if (parameters.saltLength > static_cast<size_t>(std::numeric_limits<int>::max()))
+            return false;
         if (setSaltLength(ctx.get(), parameters.saltLength) <= 0)
             return Exception { OperationError };
     }

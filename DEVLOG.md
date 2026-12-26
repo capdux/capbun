@@ -2851,3 +2851,5 @@
 - **Milestone `1.5.0-debug` 联调启动**: `zig:check` 0 errors + `bun bd` 链接 0 errors，正式进入基于 `systemd-run` cgroup 隔离的批量扫测、错误聚类、集中修正与单次构建回归阶段。
 
 - **Test Wave 1 (`1.5.0-debug` 收割)**: 发现并修复两个全仓级 P0 根因——(1) `JSType.cp` 相对当前 `vendor/WebKit` 错位 64 项导致 100% `expect.extend` 失败；(2) `fromBorrowedSliceDangerous(...).deinit(alloc)` 触发 `BabyList.assertOwned()` panic 导致 9 个目录 `rc=132`。
+
+- **Test Wave 2 (`1.5.0-debug` 零崩溃里程碑)**: 根治 `HTTPThread.hasUnstartedTasks` 69,504B 按值拷贝引发的跨目录 ASan `use-after-poison`，以及 `matcher.cp` 万级分组栈溢出 SEGV；全仓测试集进入稳定断言级收尾期。
