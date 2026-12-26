@@ -2736,7 +2736,7 @@ pub fn resolve(self: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc
             }
             const rt_opt = RecordType.map.getWithEql(record_type_str.getZigString(globalThis), jsc.ZigString.eqlComptime);
             if ((rt_opt == null)) {
-                return globalThis.throwInvalidArgumentPropertyValue("record", "one of: A, AAAA, ANY, CAA, CNAME, MX, NAPTR, NS, PTR, SOA, SRV, TXT", record_type_value);
+                return globalThis.throwInvalidArgumentPropertyValue("record", "one of: A, AAAA, ANY, CAA, CNAME, MX, NAPTR, NS, PTR, SOA, SRV, TLSA, TXT", record_type_value);
             }
             break :blk rt_opt.?;
 });

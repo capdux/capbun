@@ -384,7 +384,7 @@ export class FormData {
             let filename: Semver.String? = null;
             let header_chunk = header;
             let is_file = false;
-            while (header_chunk.len > 0 && (filename == null || name.len() == 0)) {
+            while (header_chunk.len > 0) {
                 const line_end = strings.indexOf(header_chunk, "\r\n") ?? return error.@"is missing header line end";
                 const line = header_chunk[0..line_end];
                 header_chunk = header_chunk[line_end + 2 ..];

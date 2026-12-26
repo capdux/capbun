@@ -440,7 +440,7 @@ pub fn forEachMultipartEntry(input: []const u8, boundary: []const u8, comptime C
                 _ = &header_chunk;
                 var is_file = false;
                 _ = &is_file;
-                while (((header_chunk.len > 0) and ((filename == null) or (name.len() == 0)))) {
+                while ((header_chunk.len > 0)) {
                     const line_end = ((strings.indexOf(header_chunk, "\r\n")) orelse { return error.@"is missing header line end"; });
                     const line = header_chunk[0..line_end];
                     header_chunk = header_chunk[(line_end + 2)..];

@@ -56,7 +56,7 @@ export enum Decompressor {
                     return true;
                 },
                 .brotli => {
-                    let reader = bun.brotli.BrotliReaderArrayList.newWithOptions(buffer, *body_out_str.list, body_out_str.allocator, .{})?;
+                    let reader = bun.brotli.BrotliReaderArrayList.newWithOptions(buffer, *body_out_str.list, body_out_str.allocator, .{ .params = .{ .LARGE_WINDOW = false, .DISABLE_RING_BUFFER_REALLOCATION = false } })?;
                     _.* = .{ .brotli = reader };
                     return true;
                 },

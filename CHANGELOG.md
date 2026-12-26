@@ -3817,3 +3817,5 @@
 - **Test Wave 39 (`1.5.0-debug`, `cookie`/`addr32` 全绿 + `data-urls-wpt` 98.7%)**: 合入 `fetch.cp`（`stripDataURLAuthority`/`normalizeDataURLMimeType`）、`options_jsc.cp`/`dns.cp`、`JSCookieMap.cpp`/`JSCookie.cpp`/`Cookie.cpp`、`FileSink.cp`、`css_parser.cp`、`addr32.test.ts`；**`cookie` 57/0 PASS**、**`addr32` 1/0 PASS**、`data-urls-wpt` **151p/2f (+141p)**、`cookie-map` **63p/1f**、`resolve-dns` **71p/22f**。
 
 - **Test Wave 40 (`1.5.0-debug`, `data-urls-wpt` 153/0 全绿 + `resolve-dns` 92/1)**: 合入 `fetch.cp`（`ch >= 0x7F` 小写 percent-encode + `was_quoted`）、`dns.cp`（`isMalformedDNSName`）、`FileSink.cp`、`server.cp`、`_http_outgoing.ts`；**`data-urls-wpt` 153/0 PASS**、**`resolve-dns` 92p/1f (+21p)**。
+
+- **Test Wave 41 (`1.5.0-debug`, 三料全绿 + `FAIL` 140→137)**: 合入 `dns.cp`、`ImportMetaObject.cpp`、`FileSink.cp`、`PipeWriter.cp`、`Decompressor.cp`、`FormData.cp`；**`resolve-dns` 93/0 PASS**、**`cookie-map` 64/0 PASS**、**`console-write` 5/0 PASS**！

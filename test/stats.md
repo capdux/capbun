@@ -734,3 +734,9 @@
 - `PASS` `test/js/web/fetch/wpt/data-urls/data-urls-wpt.test.ts` (**153 pass / 0 fail**, RC=0; 从 `10/143` 完整打穿!)
 - `PROGRESS` `test/js/bun/dns/resolve-dns.test.ts` (71p/22f → **92p/1f**, +21 pass, 仅差 UTF-16 invalid record type)
 - `NOTE` `test/js/bun/console/console-write.test.ts` (`FileSink.cp` 4p/1f → 3p/2f，下波回退 L184/L190 并复核)
+
+### Wave 41 (`1.5.0-debug`, 帽子戏法！`resolve-dns`/`cookie-map`/`console-write` 全部 100% 全绿 + `FAIL` 140→137)
+- `PASS` `test/js/bun/dns/resolve-dns.test.ts` (**93 pass / 0 fail / 22 skip**, RC=0)
+- `PASS` `test/js/bun/cookie/cookie-map.test.ts` (**64 pass / 0 fail**, RC=0)
+- `PASS` `test/js/bun/console/console-write.test.ts` (**5 pass / 0 fail / 2 todo**, RC=0)
+- `PROGRESS` `test/js/web/fetch/fetch.brotli.test.ts` (已触发 `FORMAT_WINDOW_BITS (-13)` 拒绝)

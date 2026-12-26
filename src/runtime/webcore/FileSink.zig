@@ -262,12 +262,12 @@ pub fn onWrite(self: *FileSink, amount: usize, status: io.WriteStatus) void {
         }
         if (((status == .pending) and has_pending_data)) {
             if ((self.pending.state == .pending)) {
-                self.pending.consumed = @as(Blob.SizeType, @truncate(amount));
+                self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(amount)));
             }
             return;
         }
         if ((self.pending.state == .pending)) {
-            self.pending.consumed = @as(Blob.SizeType, @truncate(amount));
+            self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(amount)));
             if ((self.done or (status == .end_of_file))) {
                 self.pending.result = .{ .owned_and_done = self.pending.consumed };
             } else {

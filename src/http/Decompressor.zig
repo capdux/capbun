@@ -186,7 +186,7 @@ if ((((encoding == Encoding.deflate) and (buffer.len < 2)) and (!is_done))) {
                 return true;
 },
 .brotli => {
-var reader = try bun.brotli.BrotliReaderArrayList.newWithOptions(buffer, (&body_out_str.list), body_out_str.allocator, .{});
+var reader = try bun.brotli.BrotliReaderArrayList.newWithOptions(buffer, (&body_out_str.list), body_out_str.allocator, .{ .params = .{ .LARGE_WINDOW = false, .DISABLE_RING_BUFFER_REALLOCATION = false } });
                 _ = &reader;
                 self.* = .{ .brotli = reader };
                 return true;

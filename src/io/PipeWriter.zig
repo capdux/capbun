@@ -889,6 +889,7 @@ pub fn tryWriteNewlyBufferedData(self: *@This(), buf: []const u8, buf_len: usize
 if ((amt == self.outgoing.size())) {
                 _ = self.outgoing.reset();
                 _ = onWrite(self.parent, amt, .drained);
+                return .{ .wrote = buf_len };
             } else {
                 _ = self.outgoing.wrote(amt);
                 _ = onWrite(self.parent, amt, .pending);

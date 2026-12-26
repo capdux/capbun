@@ -673,6 +673,7 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
                     if (amt == _.outgoing.size()) {
                         _.outgoing.reset();
                         onWrite(_.parent, amt, .drained);
+                        return .{ .wrote = buf_len };
                     } else {
                         _.outgoing.wrote(amt);
                         onWrite(_.parent, amt, .pending);

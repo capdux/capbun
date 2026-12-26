@@ -3,6 +3,7 @@
 #include "headers.h"
 
 #include "ImportMetaObject.h"
+#include "BunProcess.h"
 #include "ZigGlobalObject.h"
 #include "ActiveDOMObject.h"
 #include "ExtendedDOMClientIsoSubspaces.h"
@@ -592,6 +593,15 @@ JSC_DEFINE_CUSTOM_SETTER(jsImportMetaObjectSetter_require, (JSGlobalObject * jsG
 JSC_DEFINE_CUSTOM_GETTER(jsImportMetaObjectGetter_env, (JSGlobalObject * jsGlobalObject, JSC::EncodedJSValue thisValue, PropertyName propertyName))
 {
     auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
+    if (globalObject->hasProcessObject()) {
+        auto& vm = JSC::getVM(jsGlobalObject);
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        JSObject* processObject = globalObject->processObject();
+        JSValue envValue = processObject->getIfPropertyExists(jsGlobalObject, propertyName);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (envValue)
+            RELEASE_AND_RETURN(scope, JSValue::encode(envValue));
+    }
     return JSValue::encode(globalObject->m_processEnvObject.getInitializedOnMainThread(globalObject));
 }
 

@@ -181,13 +181,13 @@ pub struct TestingAPIs {
 
         if (status == .pending && has_pending_data) {
             if (_.pending.state == .pending) {
-                _.pending.consumed = @as(Blob.SizeType, @truncate(amount));
+                _.pending.consumed += @as(Blob.SizeType, @truncate(amount));
             }
             return;
         }
 
         if (_.pending.state == .pending) {
-            _.pending.consumed = @as(Blob.SizeType, @truncate(amount));
+            _.pending.consumed += @as(Blob.SizeType, @truncate(amount));
             if (_.done || status == .end_of_file) {
                 _.pending.result = .{ .owned_and_done = _.pending.consumed };
             } else {
