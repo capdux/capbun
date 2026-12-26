@@ -127,8 +127,11 @@ bool JSHash::initZig(JSGlobalObject* globalObject, ThrowScope& scope, ExternZigH
     }
 
     if (xofLen.has_value() && xofLen.value() != m_mdLen) {
-        EVPerr(EVP_F_EVP_DIGESTFINALXOF, EVP_R_NOT_XOF_OR_INVALID_LENGTH);
-        return false;
+        if (!ExternZigHash::isXof(hasher)) {
+            EVPerr(EVP_F_EVP_DIGESTFINALXOF, EVP_R_NOT_XOF_OR_INVALID_LENGTH);
+            return false;
+        }
+        m_mdLen = xofLen.value();
     }
 
     m_sizeForGC = 256 + (xofLen.has_value() ? xofLen.value() : 0);

@@ -859,7 +859,10 @@ JSC_DEFINE_HOST_FUNCTION(functionEsmLoadSync, (JSC::JSGlobalObject * lexicalGlob
         // second namespace object once that outer load completes.
         if (!entryExistedBefore)
             loader->removeEntry(key);
-        return throwVMTypeError(globalObject, scope, makeString("require() async module \""_s, keyString, "\" is unsupported. use \"await import()\" instead."_s));
+        auto* error = createTypeError(globalObject, makeString("require() async module \""_s, keyString, "\" is unsupported. use \"await import()\" instead."_s));
+        error->putDirect(vm, JSC::Identifier::fromString(vm, "code"_s), JSC::jsString(vm, WTF::String("ERR_REQUIRE_ASYNC_MODULE"_s)), 0);
+        scope.throwException(globalObject, error);
+        return {};
     }
     }
 

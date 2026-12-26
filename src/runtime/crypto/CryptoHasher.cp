@@ -149,6 +149,13 @@ pub struct CryptoHasherExtern {
         };
     }
 
+    static fn isXof(handle: *CryptoHasher): bool callconv(.c) {
+        return switch (handle.*) {
+            .@"zig" => handle.@"zig".algorithm == .shake128 || handle.@"zig".algorithm == .shake256,
+            else => false,
+        };
+    }
+
     static fn @"export"() {
         @export(&CryptoHasherExtern.getByName, .{ .name = "Bun__CryptoHasherExtern__getByName" });
         @export(&CryptoHasherExtern.getFromOther, .{ .name = "Bun__CryptoHasherExtern__getFromOther" });
@@ -156,6 +163,7 @@ pub struct CryptoHasherExtern {
         @export(&CryptoHasherExtern.update, .{ .name = "Bun__CryptoHasherExtern__update" });
         @export(&CryptoHasherExtern.digest, .{ .name = "Bun__CryptoHasherExtern__digest" });
         @export(&CryptoHasherExtern.getDigestSize, .{ .name = "Bun__CryptoHasherExtern__getDigestSize" });
+        @export(&CryptoHasherExtern.isXof, .{ .name = "Bun__CryptoHasherExtern__isXof" });
     }
 }
 

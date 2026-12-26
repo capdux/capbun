@@ -40,6 +40,14 @@ function callCryptoHasherHash(algorithm, input, encoding) {
         throw hashErr;
       }
     }
+    if (
+      typeof encoding === "string" &&
+      err?.code === "ERR_INVALID_ARG_VALUE" &&
+      typeof err?.message === "string" &&
+      err.message.startsWith("Unknown encoding:")
+    ) {
+      throw $ERR_INVALID_ARG_VALUE("outputEncoding", encoding);
+    }
     throw err;
   }
 }

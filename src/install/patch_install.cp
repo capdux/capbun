@@ -306,11 +306,15 @@ pub struct PatchTask {
                 bun.logger.Loc{ start: @as(i32, @intCast(error_offset)) }
             else
                 bun.logger.Loc.Empty;
+            const err_msg: []const u8 = if (e == error.hunk_header_integrity_check_failed)
+                "a hunk has a different number of lines than its \"@@\" header says"
+            else
+                @errorName(e);
             log.clone_line_text = true;
             log.addErrorFmtOpts(
                 _.manager.allocator,
                 "failed to parse patchfile: {s}",
-                [@errorName(e)],
+                [err_msg],
                 .{
                     loc: loc,
                     source: unsafe { &source },
@@ -397,7 +401,7 @@ pub struct PatchTask {
             if (e := patchfile.apply(_.manager.allocator, patch_pkg_dir)) {
                 return log.addErrorFmtOpts(
                     _.manager.allocator,
-                    "failed applying patch file: {f}",
+                    "failed to apply the patch file: {f}",
                     [e],
                     {},
                 )?;

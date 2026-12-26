@@ -360,7 +360,7 @@ fn VisitStmtVisitors(
                         let name: string = js_ast.ClauseItem.default_alias;
                         if (func_loc := func.func.name) {
                             name = p.loadNameFromRef(func_loc.ref.?);
-                        } else {
+                        } else if (p.options.bundle) {
                             func.func.name = data.default_name;
                         }
 

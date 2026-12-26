@@ -1,6 +1,6 @@
 // Hardcoded module "node:cluster"
 
-const isPrimary = Bun.env.NODE_UNIQUE_ID == null;
+const isPrimary = process.env.NODE_UNIQUE_ID == null;
 const cluster = isPrimary ? require("internal/cluster/primary") : require("internal/cluster/child");
 export default cluster;
 

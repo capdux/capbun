@@ -692,3 +692,12 @@
 - `PASS` `test/js/node/crypto/sign-jwk-ieee-p1363.test.ts` (3 pass / 0 fail, RC=0)
 - `PASS` `test/js/web/websocket/websocket-blob.test.ts` (14 pass / 0 fail, RC=0)
 - `NEAR` `test/js/node/crypto/crypto-oneshot.test.ts` (47 pass / 3 fail, 94.0%)
+
+### 2026-12-26 Wave 36 回归验收进展（六料 100% 全绿！`CRASH` 4→3、`FAIL` 171→164）
+- `PASS` `test/js/node/crypto/crypto-oneshot.test.ts` (50 pass / 0 fail, RC=0)
+- `PASS` `test/regression/issue/htmlrewriter-additional-bugs.test.ts` (7 pass / 0 fail, RC=0)
+- `PASS` `test/regression/issue/patch-bounds-check.test.ts` (3 pass / 0 fail, RC=0)
+- `PASS` `test/regression/issue/31401.test.ts` (3 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/util/socket-fault-injection.test.ts` (2 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/resolve/require-esm-transitive-tla.test.ts` (3 pass / 0 fail, RC=0)
+- `PROGRESS` `test/cli/inspect/bun-inspector-protocol.test.ts` (`!parseIndex(propertyName)` 崩溃彻底消除 -> 0/1 仅 snapshot 差异)

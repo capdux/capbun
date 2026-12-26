@@ -24,6 +24,7 @@ const {
   7: WebWorker,
   8: markAsUntransferable,
   9: isMarkedAsUntransferable,
+  10: markAsUncloneable,
 } = $cpp("Worker.cpp", "createNodeWorkerThreadsBinding") as [
   unknown,
   number,
@@ -35,6 +36,7 @@ const {
   WebWorkerConstructor,
   (object: object) => void,
   (object: unknown) => boolean,
+  (object: object) => void,
 ];
 
 type NodeWorkerOptions = import("node:worker_threads").WorkerOptions;
@@ -438,6 +440,7 @@ export default {
   },
   markAsUntransferable,
   isMarkedAsUntransferable,
+  markAsUncloneable,
   moveMessagePortToContext,
   receiveMessageOnPort,
   SHARE_ENV,

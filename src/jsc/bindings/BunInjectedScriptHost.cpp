@@ -89,7 +89,7 @@ static JSObject* objectForEventTargetListeners(VM& vm, JSGlobalObject* exec, Eve
                 listeners = constructEmptyObject(exec);
                 RETURN_IF_EXCEPTION(scope, {});
             }
-            listeners->putDirect(vm, Identifier::fromString(vm, eventType), listenersForEvent);
+            listeners->putDirectMayBeIndex(exec, Identifier::fromString(vm, eventType), listenersForEvent);
         }
     }
 

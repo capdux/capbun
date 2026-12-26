@@ -679,7 +679,23 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionMarkAsUntransferable,
     if (!value.isObject())
         return JSValue::encode(jsUndefined());
     JSObject* obj = asObject(value);
+    if (obj->type() == JSC::WebAssemblyGCObjectType)
+        return JSValue::encode(jsUndefined());
     obj->putDirect(vm, Bun::builtinNames(vm).untransferablePrivateName(), jsBoolean(true), PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly);
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionMarkAsUncloneable,
+    (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::VM& vm = lexicalGlobalObject->vm();
+    JSValue value = callFrame->argument(0);
+    if (!value.isObject())
+        return JSValue::encode(jsUndefined());
+    JSObject* obj = asObject(value);
+    if (obj->type() == JSC::WebAssemblyGCObjectType)
+        return JSValue::encode(jsUndefined());
+    obj->putDirect(vm, Bun::builtinNames(vm).uncloneablePrivateName(), jsBoolean(true), PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly);
     return JSValue::encode(jsUndefined());
 }
 
@@ -738,7 +754,7 @@ JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
     ASSERT(environmentData);
     globalObject->setNodeWorkerEnvironmentData(environmentData);
 
-    JSObject* array = constructEmptyArray(globalObject, nullptr, 10);
+    JSObject* array = constructEmptyArray(globalObject, nullptr, 11);
     RETURN_IF_EXCEPTION(scope, {});
     array->putDirectIndex(globalObject, 0, workerData);
     array->putDirectIndex(globalObject, 1, threadId);
@@ -750,6 +766,7 @@ JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
     array->putDirectIndex(globalObject, 7, JSWorker::getConstructor(vm, globalObject));
     array->putDirectIndex(globalObject, 8, JSFunction::create(vm, globalObject, 1, "markAsUntransferable"_s, jsFunctionMarkAsUntransferable, ImplementationVisibility::Public, NoIntrinsic));
     array->putDirectIndex(globalObject, 9, JSFunction::create(vm, globalObject, 1, "isMarkedAsUntransferable"_s, jsFunctionIsMarkedAsUntransferable, ImplementationVisibility::Public, NoIntrinsic));
+    array->putDirectIndex(globalObject, 10, JSFunction::create(vm, globalObject, 1, "markAsUncloneable"_s, jsFunctionMarkAsUncloneable, ImplementationVisibility::Public, NoIntrinsic));
     return array;
 }
 

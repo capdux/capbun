@@ -399,8 +399,12 @@ export const exposedInternals = {
 
 export const socketFaultInjection = {
   available: () => false,
-  set: () => {},
-  clear: () => {},
+  set: () => {
+    throw new Error("socketFaultInjection is not compiled into this build");
+  },
+  clear: () => {
+    throw new Error("socketFaultInjection is not compiled into this build");
+  },
 };
 
 /**

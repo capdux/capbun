@@ -385,8 +385,9 @@ _ = try log.addSysError(self.manager.allocator, e, "failed to read patchfile", .
 
 }))) catch |e| { _ = &e; const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
             const loc: bun.logger.Loc = (if ((e == error.hunk_header_integrity_check_failed)) bun.logger.Loc{ .start = @as(i32, @intCast(error_offset)) } else bun.logger.Loc.Empty);
+            const err_msg: []const u8 = (if ((e == error.hunk_header_integrity_check_failed)) "a hunk has a different number of lines than its \"@@\" header says" else @errorName(e));
             log.clone_line_text = true;
-            _ = try log.addErrorFmtOpts(self.manager.allocator, "failed to parse patchfile: {s}", .{ @errorName(e) }, .{ .loc = loc, .source = (blk_u_1: {
+            _ = try log.addErrorFmtOpts(self.manager.allocator, "failed to parse patchfile: {s}", .{ err_msg }, .{ .loc = loc, .source = (blk_u_1: {
             break :blk_u_1 (&source);
 
 }) });
@@ -444,7 +445,7 @@ return try log.addSysError(self.manager.allocator, e, "failed trying to open tem
                 defer if (!___patch_dir_guard_moved) { ___patch_dir_guard_moved = true; const __T = @TypeOf(_patch_dir_guard); if (@typeInfo(__T) == .optional) { if (_patch_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _patch_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _patch_dir_guard; _drop_val.__cp_deinit(); } };
                 if (patchfile.apply(self.manager.allocator, patch_pkg_dir)) |e| {
                     _ = &e;
-                    return try log.addErrorFmtOpts(self.manager.allocator, "failed applying patch file: {f}", .{ e }, .{});
+                    return try log.addErrorFmtOpts(self.manager.allocator, "failed to apply the patch file: {f}", .{ e }, .{});
                 }
                 const bun_tag_prefix = bun_hash_tag;
                 var buntagbuf: BuntagHashBuf = undefined;

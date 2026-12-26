@@ -225,6 +225,13 @@ else => 0,
 });
     }
 
+pub fn isXof(handle: *CryptoHasher) callconv(.c) bool {
+            return (switch (handle.*) {
+.@"zig" => ((handle.@"zig".algorithm == .shake128) or (handle.@"zig".algorithm == .shake256)),
+else => false,
+});
+    }
+
 pub fn @"export"() void {
             _ = @export((&CryptoHasherExtern.getByName), .{ .name = "Bun__CryptoHasherExtern__getByName" });
             _ = @export((&CryptoHasherExtern.getFromOther), .{ .name = "Bun__CryptoHasherExtern__getFromOther" });
@@ -232,6 +239,7 @@ pub fn @"export"() void {
             _ = @export((&CryptoHasherExtern.update), .{ .name = "Bun__CryptoHasherExtern__update" });
             _ = @export((&CryptoHasherExtern.digest), .{ .name = "Bun__CryptoHasherExtern__digest" });
             _ = @export((&CryptoHasherExtern.getDigestSize), .{ .name = "Bun__CryptoHasherExtern__getDigestSize" });
+            _ = @export((&CryptoHasherExtern.isXof), .{ .name = "Bun__CryptoHasherExtern__isXof" });
     }
 };
 

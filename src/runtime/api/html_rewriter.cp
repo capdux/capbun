@@ -1507,7 +1507,7 @@ struct ElementHandler {
         };
         const _guard_callbacks = ErrCallbacksGuard<ElementHandler>{ ptr: &handler };
         if (!thisObject.isObject()) {
-            return global.throwInvalidArguments("Expected object", {});
+            return global.throwInvalidArguments("HTMLRewriter.on() expects an object of handlers as its second argument", {});
         }
         if (val := thisObject.get(global, "element")?) {
             if (val.isUndefinedOrNull() || !val.isCell() || !val.isCallable()) {

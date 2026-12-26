@@ -1637,6 +1637,16 @@ private:
         VM& vm = m_lexicalGlobalObject->vm();
         auto scope = DECLARE_THROW_SCOPE(vm);
 
+        if (value.isObject()) {
+            auto* obj = asObject(value);
+            if (obj->getDirect(vm, Bun::builtinNames(vm).uncloneablePrivateName())) {
+                if (!m_transferredMessagePorts.contains(obj) && !m_transferredArrayBuffers.contains(obj)) {
+                    code = SerializationReturnCode::DataCloneError;
+                    return true;
+                }
+            }
+        }
+
         if (isArray(value))
             return false;
 
