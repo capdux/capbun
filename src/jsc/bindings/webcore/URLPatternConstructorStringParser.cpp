@@ -303,7 +303,10 @@ void URLPatternConstructorStringParser::updateState(ScriptExecutionContext& cont
 
 void URLPatternConstructorStringParser::performParse(ScriptExecutionContext& context)
 {
+    auto& vm = context.vm();
     while (m_tokenIndex < m_tokenList.size()) {
+        if (vm.hasTerminationRequest() || vm.hasPendingTerminationException() || vm.traps().needHandling(JSC::VMTraps::NeedTermination)) [[unlikely]]
+            return;
         m_tokenIncrement = 1;
 
         if (m_tokenList[m_tokenIndex].type == URLPatternUtilities::TokenType::End) {

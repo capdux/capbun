@@ -222,22 +222,22 @@ pub enum JSType: u8 {
     /// JSModuleLoader cell type (new C++ module loader).
     JSModuleLoader = 32,
 
-    CompiledEnvironment = 33,
+    CompiledEnvironment = 249,
 
     /// Base JavaScript object type.
     /// ```js
     /// {}
     /// new Object()
     /// ```
-    Object = 34,
+    Object = 33,
 
     /// Optimized object type for object literals with fixed properties.
     /// ```js
     /// { a: 1, b: 2 }
     /// ```
-    FinalObject = 35,
+    FinalObject = 34,
 
-    JSCallee = 36,
+    JSCallee = 35,
 
     /// JavaScript function object created from JavaScript source code.
     /// ```js
@@ -247,9 +247,9 @@ pub enum JSType: u8 {
     ///   method() {}
     /// }
     /// ```
-    JSFunction = 37,
+    JSFunction = 36,
 
-    CompiledClosure = 38,
+    CompiledClosure = 250,
 
     /// Built-in function implemented in native code.
     /// ```js
@@ -258,23 +258,23 @@ pub enum JSType: u8 {
     /// parseInt
     /// console.log
     /// ```
-    InternalFunction = 39,
+    InternalFunction = 37,
 
-    NullSetterFunction = 40,
+    NullSetterFunction = 38,
 
     /// Boxed Boolean object.
     /// ```js
     /// new Boolean(true)
     /// new Boolean(false)
     /// ```
-    BooleanObject = 41,
+    BooleanObject = 39,
 
     /// Boxed Number object.
     /// ```js
     /// new Number(42)
     /// new Number(3.14)
     /// ```
-    NumberObject = 42,
+    NumberObject = 40,
 
     /// JavaScript Error object and its subclasses.
     /// ```js
@@ -282,9 +282,9 @@ pub enum JSType: u8 {
     /// new TypeError()
     /// throw new RangeError()
     /// ```
-    ErrorInstance = 43,
+    ErrorInstance = 41,
 
-    GlobalProxy = 44,
+    GlobalProxy = 42,
 
     /// Arguments object for function parameters.
     /// ```js
@@ -293,10 +293,10 @@ pub enum JSType: u8 {
     ///   console.log(arguments.length);
     /// }
     /// ```
-    DirectArguments = 45,
+    DirectArguments = 43,
 
-    ScopedArguments = 46,
-    ClonedArguments = 47,
+    ScopedArguments = 44,
+    ClonedArguments = 45,
 
     /// JavaScript Array object.
     /// ```js
@@ -305,94 +305,94 @@ pub enum JSType: u8 {
     /// new Array(10)
     /// Array.from(iterable)
     /// ```
-    Array = 48,
+    Array = 46,
 
     /// Array subclass created through class extension.
     /// ```js
     /// class MyArray extends Array {}
     /// const arr = new MyArray();
     /// ```
-    DerivedArray = 49,
+    DerivedArray = 47,
 
     /// ArrayBuffer for binary data storage.
     /// ```js
     /// new ArrayBuffer(1024)
     /// ```
-    ArrayBuffer = 50,
+    ArrayBuffer = 48,
 
     /// Typed array for 8-bit signed integers.
     /// ```js
     /// new Int8Array(buffer)
     /// new Int8Array([1, -1, 127])
     /// ```
-    Int8Array = 51,
+    Int8Array = 49,
 
     /// Typed array for 8-bit unsigned integers.
     /// ```js
     /// new Uint8Array(buffer)
     /// new Uint8Array([0, 255])
     /// ```
-    Uint8Array = 52,
+    Uint8Array = 50,
 
     /// Typed array for 8-bit unsigned integers with clamping.
     /// ```js
     /// new Uint8ClampedArray([0, 300]) // 300 becomes 255
     /// ```
-    Uint8ClampedArray = 53,
+    Uint8ClampedArray = 51,
 
     /// Typed array for 16-bit signed integers.
     /// ```js
     /// new Int16Array(buffer)
     /// ```
-    Int16Array = 54,
+    Int16Array = 52,
 
     /// Typed array for 16-bit unsigned integers.
     /// ```js
     /// new Uint16Array(buffer)
     /// ```
-    Uint16Array = 55,
+    Uint16Array = 53,
 
     /// Typed array for 32-bit signed integers.
     /// ```js
     /// new Int32Array(buffer)
     /// ```
-    Int32Array = 56,
+    Int32Array = 54,
 
     /// Typed array for 32-bit unsigned integers.
     /// ```js
     /// new Uint32Array(buffer)
     /// ```
-    Uint32Array = 57,
+    Uint32Array = 55,
 
     /// Typed array for 16-bit floating point numbers.
     /// ```js
     /// new Float16Array(buffer)
     /// ```
-    Float16Array = 58,
+    Float16Array = 56,
 
     /// Typed array for 32-bit floating point numbers.
     /// ```js
     /// new Float32Array(buffer)
     /// ```
-    Float32Array = 59,
+    Float32Array = 57,
 
     /// Typed array for 64-bit floating point numbers.
     /// ```js
     /// new Float64Array(buffer)
     /// ```
-    Float64Array = 60,
+    Float64Array = 58,
 
     /// Typed array for 64-bit signed BigInt values.
     /// ```js
     /// new BigInt64Array([123n, -456n])
     /// ```
-    BigInt64Array = 61,
+    BigInt64Array = 59,
 
     /// Typed array for 64-bit unsigned BigInt values.
     /// ```js
     /// new BigUint64Array([123n, 456n])
     /// ```
-    BigUint64Array = 62,
+    BigUint64Array = 60,
 
     /// DataView for flexible binary data access.
     /// ```js
@@ -400,7 +400,7 @@ pub enum JSType: u8 {
     /// view.getInt32(0)
     /// view.setFloat64(8, 3.14)
     /// ```
-    DataView = 63,
+    DataView = 61,
 
     /// Global object containing all global variables and functions.
     /// ```js
@@ -408,12 +408,12 @@ pub enum JSType: u8 {
     /// window // in browsers
     /// global // in Node.js
     /// ```
-    GlobalObject = 64,
+    GlobalObject = 62,
 
-    GlobalLexicalEnvironment = 65,
-    LexicalEnvironment = 66,
-    ModuleEnvironment = 67,
-    StrictEvalActivation = 68,
+    GlobalLexicalEnvironment = 63,
+    LexicalEnvironment = 64,
+    ModuleEnvironment = 65,
+    StrictEvalActivation = 66,
 
     /// Scope object for with statements.
     /// ```js
@@ -421,19 +421,19 @@ pub enum JSType: u8 {
     ///   prop; // looks up prop in obj first
     /// }
     /// ```
-    WithScope = 69,
+    WithScope = 67,
 
-    AsyncDisposableStack = 70,
-    DisposableStack = 71,
+    AsyncDisposableStack = 68,
+    DisposableStack = 69,
 
     /// Namespace object for ES6 modules.
     /// ```js
     /// import * as ns from 'module';
     /// ns.exportedFunction()
     /// ```
-    ModuleNamespaceObject = 72,
+    ModuleNamespaceObject = 70,
 
-    ShadowRealm = 73,
+    ShadowRealm = 71,
 
     /// Regular expression object.
     /// ```js
@@ -441,7 +441,7 @@ pub enum JSType: u8 {
     /// new RegExp('pattern', 'flags')
     /// /abc/gi
     /// ```
-    RegExpObject = 74,
+    RegExpObject = 72,
 
     /// JavaScript Date object for date/time operations.
     /// ```js
@@ -449,7 +449,7 @@ pub enum JSType: u8 {
     /// new Date('2023-01-01')
     /// Date.now()
     /// ```
-    JSDate = 75,
+    JSDate = 73,
 
     /// Proxy object that intercepts operations on another object.
     /// ```js
@@ -457,7 +457,7 @@ pub enum JSType: u8 {
     ///   get(obj, prop) { return obj[prop]; }
     /// })
     /// ```
-    ProxyObject = 76,
+    ProxyObject = 74,
 
     /// Generator object created by generator functions.
     /// ```js
@@ -465,7 +465,7 @@ pub enum JSType: u8 {
     /// const g = gen();
     /// g.next()
     /// ```
-    Generator = 77,
+    Generator = 75,
 
     /// Async generator object for asynchronous iteration.
     /// ```js
@@ -473,17 +473,17 @@ pub enum JSType: u8 {
     ///   yield await promise;
     /// }
     /// ```
-    AsyncGenerator = 79,
+    AsyncGenerator = 76,
 
     /// Iterator for Array objects.
     /// ```js
     /// [1,2,3][Symbol.iterator]()
     /// for (const x of array) {}
     /// ```
-    JSArrayIterator = 80,
+    JSArrayIterator = 77,
 
-    Iterator = 81,
-    IteratorHelper = 82,
+    Iterator = 78,
+    IteratorHelper = 79,
 
     /// Iterator for Map objects.
     /// ```js
@@ -492,32 +492,32 @@ pub enum JSType: u8 {
     /// map.entries()
     /// for (const [k,v] of map) {}
     /// ```
-    MapIterator = 83,
+    MapIterator = 80,
 
     /// Iterator for Set objects.
     /// ```js
     /// set.values()
     /// for (const value of set) {}
     /// ```
-    SetIterator = 84,
+    SetIterator = 81,
 
     /// Iterator for String objects.
     /// ```js
     /// 'hello'[Symbol.iterator]()
     /// for (const char of string) {}
     /// ```
-    StringIterator = 85,
+    StringIterator = 82,
 
-    WrapForValidIterator = 86,
+    WrapForValidIterator = 83,
 
     /// Iterator for RegExp string matching.
     /// ```js
     /// 'abc'.matchAll(/./g)
     /// for (const match of string.matchAll(regex)) {}
     /// ```
-    RegExpStringIterator = 87,
+    RegExpStringIterator = 84,
 
-    AsyncFromSyncIterator = 88,
+    AsyncFromSyncIterator = 85,
 
     /// JavaScript Promise object for asynchronous operations.
     /// ```js
@@ -525,7 +525,7 @@ pub enum JSType: u8 {
     /// Promise.resolve(42)
     /// async function foo() { await promise; }
     /// ```
-    JSPromise = 89,
+    JSPromise = 86,
 
     /// JavaScript Map object for key-value storage.
     /// ```js
@@ -533,7 +533,7 @@ pub enum JSType: u8 {
     /// map.set(key, value)
     /// map.get(key)
     /// ```
-    Map = 90,
+    Map = 87,
 
     /// JavaScript Set object for unique value storage.
     /// ```js
@@ -541,38 +541,38 @@ pub enum JSType: u8 {
     /// set.add(value)
     /// set.has(value)
     /// ```
-    Set = 91,
+    Set = 88,
 
     /// WeakMap for weak key-value references.
     /// ```js
     /// new WeakMap()
     /// weakMap.set(object, value)
     /// ```
-    WeakMap = 92,
+    WeakMap = 89,
 
     /// WeakSet for weak value references.
     /// ```js
     /// new WeakSet()
     /// weakSet.add(object)
     /// ```
-    WeakSet = 93,
+    WeakSet = 90,
 
-    WebAssemblyModule = 94,
-    WebAssemblyInstance = 95,
-    WebAssemblyGCObject = 96,
+    WebAssemblyModule = 91,
+    WebAssemblyInstance = 92,
+    WebAssemblyGCObject = 93,
 
-    CompiledObject = 97,
-    SlimClosure = 98,
-    SlimClosureWithProperties = 99,
+    CompiledObject = 251,
+    SlimClosure = 252,
+    SlimClosureWithProperties = 253,
 
     /// Boxed String object.
     /// ```js
     /// new String("hello")
     /// ```
-    StringObject = 100,
+    StringObject = 94,
 
-    DerivedStringObject = 101,
-    InternalFieldTuple = 102,
+    DerivedStringObject = 95,
+    InternalFieldTuple = 96,
 
     MaxJS = 0b11111111,
     Event = 0b11101111,

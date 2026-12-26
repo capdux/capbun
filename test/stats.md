@@ -142,3 +142,11 @@
 | `FROZEN_WEBKIT` | `test/internal/trim/` | 1 | Bun 1.5 --trim / AOT runtime |
 | `FROZEN_WEBKIT` | `test/js/bun/` | 1 | Bun 1.5 --hardened-malloc / WebKit |
 | `FROZEN_WEBKIT` | `test/js/bun/` | 1 | Bun 1.5 Promise.allKeyed / WebKit useAwaitDictionary |
+
+### 2026-12-26 Bun 1.5.0-debug 回归验收全绿清单（实名制）
+- `PASS` `test/js/sql/sqlite-sql.test.ts` (357 pass / 0 fail, 19.45s)
+- `PASS` `test/js/sql/sqlite-url-parsing.test.ts` (349 pass / 0 fail, 9.41s)
+- `NEAR` `test/js/web/url` (578 pass / 2 fail, 99.7%)
+- `NEAR` `test/js/node/url` (210 pass / 2 fail, 99.1%)
+- `NEAR` `test/js/node/events` (112 pass / 4 fail, 96.6%)
+- `NEAR` `test/js/web/crypto` (185 pass / 20 fail, 90.2%)

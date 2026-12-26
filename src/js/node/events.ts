@@ -238,6 +238,8 @@ const emitWithRejectionCapture = function emit(type, ...args) {
 };
 
 EventEmitterPrototype.emit = emitWithoutRejectionCapture;
+Object.defineProperty(emitWithoutRejectionCapture, "name", { value: "emit", configurable: true });
+Object.defineProperty(emitWithRejectionCapture, "name", { value: "emit", configurable: true });
 
 EventEmitterPrototype.addListener = function addListener(type, fn) {
   checkListener(fn);

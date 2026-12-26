@@ -30,7 +30,7 @@ using namespace JSC;
 
 using PathFunction = JSC::EncodedJSValue (*SYSV_ABI)(JSGlobalObject*, bool, EncodedJSValue*, uint16_t len);
 
-template<bool isWindows, PathFunction Function>
+template<bool isWindows, PathFunction Function, unsigned maxArgs>
 static inline JSC::EncodedJSValue createZigFunction(JSGlobalObject* globalObject, JSC::CallFrame* callFrame)
 {
     auto& vm = JSC::getVM(globalObject);
@@ -41,8 +41,8 @@ static inline JSC::EncodedJSValue createZigFunction(JSGlobalObject* globalObject
         // A String object can run user JS (Symbol.toPrimitive / toString) when
         // stringified; do it here so the resulting JSString is rooted in `args`
         // before the native side borrows characters from any argument.
-        if (Function != Bun__Path__format && Function != Bun__Path__toNamespacedPath) {
-            if (arg.isCell()) {
+        if constexpr (maxArgs > 0) {
+            if (i < maxArgs && arg.isCell()) {
                 const JSC::JSType type = arg.asCell()->type();
                 if (type == JSC::StringObjectType || type == JSC::DerivedStringObjectType) {
                     arg = arg.toString(globalObject);
@@ -57,36 +57,36 @@ static inline JSC::EncodedJSValue createZigFunction(JSGlobalObject* globalObject
     return result;
 }
 
-#define DEFINE_PATH_FUNCTION(jsFunctionName, Function, isWindows)               \
-    JSC_DEFINE_HOST_FUNCTION(jsFunctionName,                                    \
-        (JSC::JSGlobalObject * globalObject, JSC::CallFrame * callFrame))       \
-    {                                                                           \
-        return createZigFunction<isWindows, Function>(globalObject, callFrame); \
+#define DEFINE_PATH_FUNCTION(jsFunctionName, Function, isWindows, maxArgs)               \
+    JSC_DEFINE_HOST_FUNCTION(jsFunctionName,                                             \
+        (JSC::JSGlobalObject * globalObject, JSC::CallFrame * callFrame))                \
+    {                                                                                    \
+        return createZigFunction<isWindows, Function, maxArgs>(globalObject, callFrame); \
     }
 
-DEFINE_PATH_FUNCTION(jsFunctionPath_basenamePosix, Bun__Path__basename, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_dirnamePosix, Bun__Path__dirname, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_extnamePosix, Bun__Path__extname, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_formatPosix, Bun__Path__format, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_isAbsolutePosix, Bun__Path__isAbsolute, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_joinPosix, Bun__Path__join, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_normalizePosix, Bun__Path__normalize, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_parsePosix, Bun__Path__parse, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_relativePosix, Bun__Path__relative, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_resolvePosix, Bun__Path__resolve, false)
-DEFINE_PATH_FUNCTION(jsFunctionPath_toNamespacedPathPosix, Bun__Path__toNamespacedPath, false)
+DEFINE_PATH_FUNCTION(jsFunctionPath_basenamePosix, Bun__Path__basename, false, 2)
+DEFINE_PATH_FUNCTION(jsFunctionPath_dirnamePosix, Bun__Path__dirname, false, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_extnamePosix, Bun__Path__extname, false, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_formatPosix, Bun__Path__format, false, 0)
+DEFINE_PATH_FUNCTION(jsFunctionPath_isAbsolutePosix, Bun__Path__isAbsolute, false, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_joinPosix, Bun__Path__join, false, ~0u)
+DEFINE_PATH_FUNCTION(jsFunctionPath_normalizePosix, Bun__Path__normalize, false, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_parsePosix, Bun__Path__parse, false, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_relativePosix, Bun__Path__relative, false, 2)
+DEFINE_PATH_FUNCTION(jsFunctionPath_resolvePosix, Bun__Path__resolve, false, ~0u)
+DEFINE_PATH_FUNCTION(jsFunctionPath_toNamespacedPathPosix, Bun__Path__toNamespacedPath, false, 0)
 
-DEFINE_PATH_FUNCTION(jsFunctionPath_basenameWindows, Bun__Path__basename, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_dirnameWindows, Bun__Path__dirname, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_extnameWindows, Bun__Path__extname, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_formatWindows, Bun__Path__format, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_isAbsoluteWindows, Bun__Path__isAbsolute, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_joinWindows, Bun__Path__join, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_normalizeWindows, Bun__Path__normalize, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_parseWindows, Bun__Path__parse, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_relativeWindows, Bun__Path__relative, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_resolveWindows, Bun__Path__resolve, true)
-DEFINE_PATH_FUNCTION(jsFunctionPath_toNamespacedPathWindows, Bun__Path__toNamespacedPath, true)
+DEFINE_PATH_FUNCTION(jsFunctionPath_basenameWindows, Bun__Path__basename, true, 2)
+DEFINE_PATH_FUNCTION(jsFunctionPath_dirnameWindows, Bun__Path__dirname, true, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_extnameWindows, Bun__Path__extname, true, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_formatWindows, Bun__Path__format, true, 0)
+DEFINE_PATH_FUNCTION(jsFunctionPath_isAbsoluteWindows, Bun__Path__isAbsolute, true, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_joinWindows, Bun__Path__join, true, ~0u)
+DEFINE_PATH_FUNCTION(jsFunctionPath_normalizeWindows, Bun__Path__normalize, true, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_parseWindows, Bun__Path__parse, true, 1)
+DEFINE_PATH_FUNCTION(jsFunctionPath_relativeWindows, Bun__Path__relative, true, 2)
+DEFINE_PATH_FUNCTION(jsFunctionPath_resolveWindows, Bun__Path__resolve, true, ~0u)
+DEFINE_PATH_FUNCTION(jsFunctionPath_toNamespacedPathWindows, Bun__Path__toNamespacedPath, true, 0)
 
 static JSC::JSObject* createPath(JSGlobalObject* globalThis, bool isWindows)
 {

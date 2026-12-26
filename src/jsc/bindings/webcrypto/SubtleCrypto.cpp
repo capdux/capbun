@@ -651,7 +651,11 @@ static std::optional<KeyData> toKeyData(SubtleCrypto::KeyFormat format, SubtleCr
     case SubtleCrypto::KeyFormat::Jwk:
         return std::visit(
             WTF::makeVisitor(
-                [](JsonWebKey& webKey) -> std::optional<KeyData> {
+                [&promise](JsonWebKey& webKey) -> std::optional<KeyData> {
+                    if (webKey.hasDuplicateKeyOps) {
+                        rejectWithException(promise.copyRef(), DataError, "Invalid key_ops"_s);
+                        return std::nullopt;
+                    }
                     normalizeJsonWebKey(webKey);
                     return KeyData { webKey };
                 },
@@ -1635,6 +1639,11 @@ void SubtleCrypto::unwrapKey(JSC::JSGlobalObject& state, KeyFormat format, Buffe
                     if (scope.exception()) [[unlikely]] {
                         weakThis->m_pendingPromises.remove(index);
                         promise->reject(Exception { ExistingExceptionError });
+                        return;
+                    }
+                    if (jwk.hasDuplicateKeyOps) {
+                        weakThis->m_pendingPromises.remove(index);
+                        rejectWithException(promise.releaseNonNull(), DataError, "Invalid key_ops"_s);
                         return;
                     }
                     normalizeJsonWebKey(jwk);

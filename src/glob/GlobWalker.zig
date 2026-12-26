@@ -1240,10 +1240,16 @@ _ = log("  hint={s} component_str={s}", .{ @tagName(if (comptime @typeInfo(@Type
 
 pub fn initWithCwd(self: *@This(), arena: *Arena, pattern: []const u8, cwd: []const u8, dot: bool, absolute: bool, follow_symlinks: bool, error_on_broken_symlinks: bool, only_files: bool) !Maybe(void) {
             _ = log("initWithCwd(cwd={s})", .{ cwd });
-            const alloc = arena.allocator();
-            self.* = .{ .cwd = cwd, .pattern = pattern, .dot = dot, .absolute = absolute, .follow_symlinks = follow_symlinks, .globstar = .follows_symlinks, .follow_matched_symlinks = false, .error_on_broken_symlinks = error_on_broken_symlinks, .only_files = only_files, .basename_excluding_special_syntax_component_idx = 0, .end_byte_of_basename_excluding_special_syntax = 0, .patternComponents = ArrayList(Component).init(alloc), .matchedPaths = MatchedMap.init(alloc), .visited_dirs = std.AutoHashMap(DirId, void).init(alloc), .workbuf = ArrayList(WorkItem).init(alloc) };
-            _ = try @This().buildPatternComponents(arena, (&self.patternComponents), pattern, (&self.has_relative_components), (&self.end_byte_of_basename_excluding_special_syntax), (&self.basename_excluding_special_syntax_component_idx));
-            self.arena = arena.*;
+            self.* = .{ .arena = arena.*, .cwd = cwd, .pattern = pattern, .dot = dot, .absolute = absolute, .follow_symlinks = follow_symlinks, .globstar = .follows_symlinks, .follow_matched_symlinks = false, .error_on_broken_symlinks = error_on_broken_symlinks, .only_files = only_files, .basename_excluding_special_syntax_component_idx = 0, .end_byte_of_basename_excluding_special_syntax = 0, .patternComponents = undefined, .matchedPaths = undefined, .visited_dirs = undefined, .workbuf = undefined };
+            defer {
+            arena.* = self.arena;
+            }
+            const alloc = self.arena.allocator();
+            self.patternComponents = ArrayList(Component).init(alloc);
+            self.matchedPaths = MatchedMap.init(alloc);
+            self.visited_dirs = std.AutoHashMap(DirId, void).init(alloc);
+            self.workbuf = ArrayList(WorkItem).init(alloc);
+            _ = try @This().buildPatternComponents((&self.arena), (&self.patternComponents), pattern, (&self.has_relative_components), (&self.end_byte_of_basename_excluding_special_syntax), (&self.basename_excluding_special_syntax_component_idx));
             if (bun.Environment.allow_assert) {
                 _ = self.debugPatternComponents();
             }

@@ -118,8 +118,10 @@ export class CopyFile {
             switch (_.source_file_store.pathlike.path) {
                 .string => {
                     if (_.system_error == null) {
-                        let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.source_file_store.pathlike.path.slice()) });
-                        bl.deinit(default_allocator);
+                        const sp = _.source_file_store.pathlike.path.slice();
+                        if (sp.len > 0) {
+                            unsafe { default_allocator.free(sp); }
+                        }
                     }
                 },
                 else => {},

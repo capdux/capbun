@@ -25,6 +25,7 @@
 #include "JSJsonWebKey.h"
 
 #include "JSCryptoKeyUsage.h"
+#include "JSDOMConvertAny.h"
 #include "JSDOMConvertBoolean.h"
 #include "JSDOMConvertEnumeration.h"
 #include "JSDOMConvertSequences.h"
@@ -34,6 +35,8 @@
 #include <JavaScriptCore/JSArray.h>
 #include <JavaScriptCore/JSCInlines.h>
 #include <JavaScriptCore/ObjectConstructor.h>
+#include <wtf/HashSet.h>
+#include <wtf/text/StringHash.h>
 
 namespace WebCore {
 using namespace JSC;
@@ -147,8 +150,23 @@ template<> JsonWebKey convertDictionary<JsonWebKey>(JSGlobalObject& lexicalGloba
         RETURN_IF_EXCEPTION(throwScope, {});
     }
     if (!key_opsValue.isUndefined()) {
-        result.key_ops = convert<IDLSequence<IDLEnumeration<CryptoKeyUsage>>>(lexicalGlobalObject, key_opsValue);
+        auto rawOps = convert<IDLSequence<IDLAny>>(lexicalGlobalObject, key_opsValue);
         RETURN_IF_EXCEPTION(throwScope, {});
+        Vector<CryptoKeyUsage> ops;
+        HashSet<String> seenStrings;
+        for (const auto& entry : rawOps) {
+            JSValue item = entry.get();
+            if (!item.isString())
+                continue;
+            auto stringValue = item.toWTFString(&lexicalGlobalObject);
+            RETURN_IF_EXCEPTION(throwScope, {});
+            if (!seenStrings.add(stringValue).isNewEntry)
+                result.hasDuplicateKeyOps = true;
+            if (auto usage = parseEnumeration<CryptoKeyUsage>(lexicalGlobalObject, item))
+                ops.append(*usage);
+            RETURN_IF_EXCEPTION(throwScope, {});
+        }
+        result.key_ops = WTF::move(ops);
     }
     JSValue ktyValue;
     if (isNullOrUndefined)

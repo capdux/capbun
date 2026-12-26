@@ -204,9 +204,11 @@ pub fn deinit(self: *ByteBlobLoader) void {
 
 pub fn clearData(self: *ByteBlobLoader) void {
         if (self.content_type_allocated) {
-            var ct = ByteList.fromBorrowedSliceDangerous(self.content_type);
-            _ = &ct;
-            _ = ct.deinit(default_allocator);
+            if ((self.content_type.len > 0)) {
+                {
+                    _ = default_allocator.free(self.content_type);
+                }
+            }
             self.content_type = "";
             self.content_type_allocated = false;
         }

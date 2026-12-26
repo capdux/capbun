@@ -2387,3 +2387,5 @@
 - **[Cross-AGY 结单验收]** `task-bun-20261226-export-const-dropped`（`cp_agy` 已修复并原子部署 Release `cpc`，cargo test 56/56 PASS）：AST 新增 `is_pub_export`、Codegen 新增 `is_var_c_export`，精确生成 `pub export const`/`pub export var`。本地复现 `repro_export_const_dropped.cp` PASS，全仓 16 个受影响 `.cp` 文件已完成重编验收（`Bun__version`/`Bun__userAgent`/`isBunTest`/`BUN_SOCKET_KIND_*`/`Bun__lock__size` 等均已恢复 `pub export`）并执行 `ack`。
 
 - **[里程碑 · Bun 1.5.0 Debug 构建与启动通关！]** 补齐最后 13 个链接期符号（`bindings.cpp`/`JSNodeHTTPServerSocket.cpp`/`quic.c`/`output.cp`/`NodeModuleModule.cp`/`Debugger.cp`），`bun bd -p 'Bun.version'` 一次性构建链接成功并输出 **`1.5.0-debug`**！
+
+- **[1.5.0-debug 批量修复与验收 Wave 1]** 对齐 `JSType.cp` 64 处 WebKit 枚举值（解锁全部 535/535 测试 `harness.ts`）；清零 4 文件 6 处 `BabyList.assertOwned()` panic；合入 `Glob`/`Crypto`/`SQL`/`Events`/`URL`/`Path`/`URLPattern` 共 14 文件修复，单次 `bun bd` 构建成功。回归验收：`sqlite-sql.test.ts` **357/0**、`sqlite-url-parsing.test.ts` **349/0**（均 100% 全绿），`web/url` **578/2**（99.7%），`node/url` **210/2**（99.1%），`node/events` **112/4**（96.6%），`web/crypto` **185/20**（90.2%）。

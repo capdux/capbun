@@ -25,8 +25,9 @@ struct OwnedBytesGuard {
     bytes: []u8,
     allocator: Allocator,
     ~init() {
-        let bl = ByteList.fromBorrowedSliceDangerous(_.bytes);
-        bl.deinit(_.allocator);
+        if (_.bytes.len > 0) {
+            unsafe { _.allocator.free(_.bytes); }
+        }
     }
 }
 
@@ -151,8 +152,9 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
         },
         .buffer, .utf8 => {
             const converted = strings.toUTF16Alloc(default_allocator, input, false, false) catch {
-                let bl = ByteList.fromBorrowedSliceDangerous(input);
-                bl.deinit(default_allocator);
+                if (input.len > 0) {
+                    unsafe { default_allocator.free(input); }
+                }
                 return BunString.dead;
             };
 
@@ -167,8 +169,9 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
             const usable_len = if (input.len % 2 != 0) input.len - 1 else input.len;
 
             if (usable_len == 0) {
-                let bl = ByteList.fromBorrowedSliceDangerous(input);
-                bl.deinit(default_allocator);
+                if (input.len > 0) {
+                    unsafe { default_allocator.free(input); }
+                }
                 return BunString.empty;
             }
 

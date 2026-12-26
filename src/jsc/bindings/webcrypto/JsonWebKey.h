@@ -38,6 +38,7 @@ struct JsonWebKey {
     String use;
     // FIXME: Consider merging key_ops and usages.
     std::optional<Vector<CryptoKeyUsage>> key_ops;
+    bool hasDuplicateKeyOps { false };
     CryptoKeyUsageBitmap usages;
     String alg;
 

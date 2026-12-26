@@ -254,10 +254,8 @@ function readInherited(options: AnyOptions, source: AnyOptions, names: string[])
 /** The code below checks `instanceof URL`, so a foreign URL (e.g. jsdom's) is turned into its href string. */
 function textOfForeignURL<T>(value: T): T | string {
   if (typeof value !== "object" || value === null || value instanceof URL) return value;
-  const v = value as { href?: unknown; origin?: unknown; protocol?: unknown; searchParams?: unknown };
-  return typeof v.href === "string" && typeof v.origin === "string" && typeof v.protocol === "string" && "searchParams" in v
-    ? v.href
-    : value;
+  const v = value as { href?: unknown; protocol?: unknown };
+  return typeof v.href === "string" && typeof v.protocol === "string" ? v.href : value;
 }
 
 function resolveTarget(

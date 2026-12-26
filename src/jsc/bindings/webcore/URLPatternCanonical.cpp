@@ -32,6 +32,7 @@
 #include <wtf/URL.h>
 #include <wtf/URLParser.h>
 #include <wtf/text/MakeString.h>
+#include <wtf/text/StringBuilder.h>
 
 namespace WebCore {
 
@@ -221,6 +222,35 @@ ExceptionOr<String> processPathname(StringView pathnameValue, const StringView p
     return canonicalizeOpaquePathname(pathnameValue);
 }
 
+// Canonicalize a search value without stripping a leading '?'.
+// The URL parser's query state with a state override does not terminate at '#'.
+static ExceptionOr<String> canonicalizeSearchValue(StringView value)
+{
+    if (value.isEmpty())
+        return value.toString();
+
+    URL dummyURL(dummyURLCharacters);
+    bool startsWithQuestion = value[0] == '?';
+    bool hasHash = value.find('#') != notFound;
+    if (!startsWithQuestion && !hasHash) {
+        dummyURL.setQuery(value);
+    } else {
+        StringBuilder builder;
+        builder.append('?');
+        for (size_t i = 0; i < value.length(); ++i) {
+            auto c = value[i];
+            if (c == '#')
+                builder.append("%23"_s);
+            else
+                builder.append(c);
+        }
+        dummyURL.setQuery(builder.toString());
+    }
+    ASSERT(dummyURL.isValid());
+
+    return dummyURL.query().toString();
+}
+
 // https://urlpattern.spec.whatwg.org/#canonicalize-a-search, combined with https://urlpattern.spec.whatwg.org/#process-search-for-init
 ExceptionOr<String> canonicalizeSearch(StringView value, BaseURLStringType valueType)
 {
@@ -232,11 +262,20 @@ ExceptionOr<String> canonicalizeSearch(StringView value, BaseURLStringType value
     if (valueType == BaseURLStringType::Pattern)
         return strippedValue.toString();
 
+    return canonicalizeSearchValue(strippedValue);
+}
+
+// Canonicalize a hash value without stripping a leading '#'.
+static ExceptionOr<String> canonicalizeHashValue(StringView value)
+{
+    if (value.isEmpty())
+        return value.toString();
+
     URL dummyURL(dummyURLCharacters);
-    dummyURL.setQuery(strippedValue);
+    dummyURL.setFragmentIdentifier(value);
     ASSERT(dummyURL.isValid());
 
-    return dummyURL.query().toString();
+    return dummyURL.fragmentIdentifier().toString();
 }
 
 // https://urlpattern.spec.whatwg.org/#canonicalize-a-hash, combined with https://urlpattern.spec.whatwg.org/#process-hash-for-init
@@ -250,11 +289,7 @@ ExceptionOr<String> canonicalizeHash(StringView value, BaseURLStringType valueTy
     if (valueType == BaseURLStringType::Pattern)
         return strippedValue.toString();
 
-    URL dummyURL(dummyURLCharacters);
-    dummyURL.setFragmentIdentifier(strippedValue);
-    ASSERT(dummyURL.isValid());
-
-    return dummyURL.fragmentIdentifier().toString();
+    return canonicalizeHashValue(strippedValue);
 }
 
 ExceptionOr<String> callEncodingCallback(EncodingCallbackType type, StringView input)
@@ -277,9 +312,9 @@ ExceptionOr<String> callEncodingCallback(EncodingCallbackType type, StringView i
     case EncodingCallbackType::OpaquePath:
         return canonicalizeOpaquePathname(input);
     case EncodingCallbackType::Search:
-        return canonicalizeSearch(input, BaseURLStringType::URL);
+        return canonicalizeSearchValue(input);
     case EncodingCallbackType::Hash:
-        return canonicalizeHash(input, BaseURLStringType::URL);
+        return canonicalizeHashValue(input);
     default:
         ASSERT_NOT_REACHED();
         return Exception { ExceptionCode::TypeError, "Invalid input type for encoding callback."_s };

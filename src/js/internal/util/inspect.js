@@ -338,6 +338,14 @@ const kURLSchemeTypes = {
   "file:": 6,
 };
 
+function readURLContextField(target, key) {
+  if (target === null || (typeof target !== "object" && typeof target !== "function")) return 4294967295;
+  if ($isProxyObject(target)) return 4294967295;
+  const desc = ObjectGetOwnPropertyDescriptor(target, key);
+  if (!desc || !ObjectPrototypeHasOwnProperty(desc, "value")) return 4294967295;
+  return desc.value;
+}
+
 class URLContext {
   constructor(url) {
     const href = url.href;
@@ -409,31 +417,18 @@ class URLContext {
     this.hash_start = hash_start;
     this.port = port !== "" ? NumberParseInt(port, 10) : 4294967295;
     this.scheme_type = kURLSchemeTypes[protocol] ?? 1;
+  }
 
-    ObjectDefineProperty(this, "hasPort", {
-      __proto__: null,
-      get() {
-        return this.port !== 4294967295;
-      },
-      enumerable: false,
-      configurable: true,
-    });
-    ObjectDefineProperty(this, "hasSearch", {
-      __proto__: null,
-      get() {
-        return this.search_start !== 4294967295;
-      },
-      enumerable: false,
-      configurable: true,
-    });
-    ObjectDefineProperty(this, "hasHash", {
-      __proto__: null,
-      get() {
-        return this.hash_start !== 4294967295;
-      },
-      enumerable: false,
-      configurable: true,
-    });
+  get hasPort() {
+    return readURLContextField(this, "port") !== 4294967295;
+  }
+
+  get hasSearch() {
+    return readURLContextField(this, "search_start") !== 4294967295;
+  }
+
+  get hasHash() {
+    return readURLContextField(this, "hash_start") !== 4294967295;
   }
 }
 

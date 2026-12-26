@@ -438,19 +438,19 @@ pub fn allocatedSlice(self: *const StoreBytes) []u8 {
     }
 
 pub fn deinit(self: *StoreBytes) void {
-            var name_bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_8: {
-            break :blk_u_8 @constCast(self.stored_name.slice());
-
-}));
-            _ = &name_bl;
-            _ = name_bl.deinit(default_allocator);
-            if ((self.ptr != null)) {
-                var data_bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_9: {
-                break :blk_u_9 self.ptr.?[0..self.cap];
-
-}));
-                _ = &data_bl;
-                _ = data_bl.deinit(self.allocator);
+            const sn = self.stored_name.slice();
+            if ((sn.len > 0)) {
+                {
+                    _ = default_allocator.free(sn);
+                }
+            }
+            if (self.ptr) |p| {
+                _ = &p;
+                if ((self.cap > 0)) {
+                    {
+                        _ = self.allocator.free(p[0..self.cap]);
+                    }
+                }
             }
             self.ptr = null;
             self.len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
@@ -462,8 +462,8 @@ pub fn asArrayList(self: StoreBytes) ManagedList(u8) {
     }
 
 pub fn asArrayListLeak(self: StoreBytes) ManagedList(u8) {
-            return .{ .items = (if ((self.ptr != null)) (blk_u_10: {
-            break :blk_u_10 self.ptr.?[0..self.len];
+            return .{ .items = (if ((self.ptr != null)) (blk_u_8: {
+            break :blk_u_8 self.ptr.?[0..self.len];
 
 }) else (&.{})), .capacity = self.cap, .allocator = self.allocator };
     }
@@ -622,8 +622,8 @@ _ = bytes.deinit();
 if ((file.pathlike == .path)) {
                 switch (file.pathlike.path) {
 .string => {
-var bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_11: {
-                break :blk_u_11 @constCast(file.pathlike.path.slice());
+var bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_9: {
+                break :blk_u_9 @constCast(file.pathlike.path.slice());
 
 }));
                 _ = &bl;

@@ -1067,6 +1067,85 @@ function fileURLToPathBuffer(path: string | URL, options?: { windows?: boolean }
   return decodePercentBytes(pathname);
 }
 
+function isURLInstance(value: unknown): value is URL {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Url) &&
+    typeof (value as any).href === "string" &&
+    typeof (value as any).protocol === "string" &&
+    !("auth" in value) &&
+    !("path" in value)
+  );
+}
+
+function fileURLToPath(path: string | URL, options?: { windows?: boolean }): string {
+  if (typeof path === "string" || path instanceof URL) {
+    if (options?.windows === undefined) {
+      return Bun.fileURLToPath(path);
+    }
+  } else if (!isURLInstance(path)) {
+    throw $ERR_INVALID_ARG_TYPE("path", ["string", "URL"], path);
+  }
+
+  const urlObj: any = typeof path === "string" ? new URL(path) : path;
+  if (urlObj.protocol !== "file:") {
+    throw $ERR_INVALID_URL_SCHEME("file");
+  }
+
+  const isWindows = options?.windows ?? process.platform === "win32";
+  const pathname = urlObj.pathname;
+  if (typeof pathname !== "string") {
+    if (isWindows) {
+      throw $ERR_INVALID_FILE_URL_PATH("File URL path must be absolute");
+    }
+    return pathname;
+  }
+
+  const hostname: string = urlObj.hostname;
+  if (isWindows) {
+    if (hostname !== "" && hostname !== "localhost") {
+      return `\\\\${hostname}${decodeURIComponent(pathname.replace(/\//g, "\\"))}`;
+    }
+    if (
+      pathname.length < 3 ||
+      pathname.charCodeAt(0) !== Char.FORWARD_SLASH ||
+      !(
+        (pathname.charCodeAt(1) >= 65 && pathname.charCodeAt(1) <= 90) ||
+        (pathname.charCodeAt(1) >= 97 && pathname.charCodeAt(1) <= 122)
+      ) ||
+      pathname.charCodeAt(2) !== Char.COLON
+    ) {
+      throw $ERR_INVALID_FILE_URL_PATH("File URL path must be absolute");
+    }
+    for (let i = 0; i < pathname.length; i++) {
+      if (pathname.charCodeAt(i) === Char.PERCENT) {
+        const third = pathname.charCodeAt(i + 2) | 0x20;
+        if (pathname.charCodeAt(i + 1) === 50 && third === 102) {
+          throw $ERR_INVALID_FILE_URL_PATH("must not include encoded \\ or / characters");
+        }
+        if (pathname.charCodeAt(i + 1) === 53 && third === 99) {
+          throw $ERR_INVALID_FILE_URL_PATH("must not include encoded \\ or / characters");
+        }
+      }
+    }
+    return decodeURIComponent(pathname.slice(1)).replace(/\//g, "\\");
+  }
+
+  if (hostname !== "" && hostname !== "localhost") {
+    throw $ERR_INVALID_FILE_URL_HOST(`File URL host must be "localhost" or empty on ${process.platform}`);
+  }
+  for (let i = 0; i < pathname.length; i++) {
+    if (pathname.charCodeAt(i) === Char.PERCENT) {
+      const third = pathname.charCodeAt(i + 2) | 0x20;
+      if (pathname.charCodeAt(i + 1) === 50 && third === 102) {
+        throw $ERR_INVALID_FILE_URL_PATH("must not include encoded / characters");
+      }
+    }
+  }
+  return decodeURIComponent(pathname);
+}
+
 export default {
   parse: urlParse,
   resolve: urlResolve,
@@ -1076,7 +1155,7 @@ export default {
   URLSearchParams,
   URL,
   pathToFileURL: Bun.pathToFileURL,
-  fileURLToPath: Bun.fileURLToPath,
+  fileURLToPath,
   fileURLToPathBuffer,
   urlToHttpOptions,
   domainToASCII,

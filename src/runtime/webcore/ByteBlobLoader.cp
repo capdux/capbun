@@ -165,8 +165,9 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
 
     fn clearData(*_) {
         if (_.content_type_allocated) {
-            let ct = ByteList.fromBorrowedSliceDangerous(_.content_type);
-            ct.deinit(default_allocator);
+            if (_.content_type.len > 0) {
+                unsafe { default_allocator.free(_.content_type); }
+            }
             _.content_type = "";
             _.content_type_allocated = false;
         }

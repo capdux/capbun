@@ -2849,3 +2849,5 @@
 - **DNS Batch 215 (`src/dns/` 全目录 30/30 100% 闭环)**: 完成 `machine`/`lookup`/`servers`/`transport` 最后 4 个中大型测试模块（含 `servers` 54 测试与 `transport` 93 测试）1:1 纯安全 CP 迁移；全量审计确认 `src/dns/**/*.rs` **30 / 30（100.0%）** 完整迁移（10,589L RS -> 12,051L CP，1.138x），其中 29 个为可直接回馈 CP 标准生态的 `standalone` 模块。
 
 - **Milestone `1.5.0-debug` 联调启动**: `zig:check` 0 errors + `bun bd` 链接 0 errors，正式进入基于 `systemd-run` cgroup 隔离的批量扫测、错误聚类、集中修正与单次构建回归阶段。
+
+- **Test Wave 1 (`1.5.0-debug` 收割)**: 发现并修复两个全仓级 P0 根因——(1) `JSType.cp` 相对当前 `vendor/WebKit` 错位 64 项导致 100% `expect.extend` 失败；(2) `fromBorrowedSliceDangerous(...).deinit(alloc)` 触发 `BabyList.assertOwned()` panic 导致 9 个目录 `rc=132`。

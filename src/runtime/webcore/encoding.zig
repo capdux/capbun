@@ -101,9 +101,11 @@ pub const OwnedBytesGuard = struct {
 pub fn __cp_deinit(self: *OwnedBytesGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            var bl = ByteList.fromBorrowedSliceDangerous(self.bytes);
-            _ = &bl;
-            _ = bl.deinit(self.allocator);
+            if ((self.bytes.len > 0)) {
+                {
+                    _ = self.allocator.free(self.bytes);
+                }
+            }
     }
 };
 
@@ -254,9 +256,11 @@ if (strings.isAllASCII(input)) {
 return BunString.createExternalGloballyAllocated(.latin1, input);
 },
 .buffer, .utf8 => {
-const converted = (blk_catch_4: { break :blk_catch_4 ((strings.toUTF16Alloc(default_allocator, input, false, false)) catch |__ce_4| { _ = &__ce_4; var bl = ByteList.fromBorrowedSliceDangerous(input);
-        _ = &bl;
-        _ = bl.deinit(default_allocator);
+const converted = (blk_catch_4: { break :blk_catch_4 ((strings.toUTF16Alloc(default_allocator, input, false, false)) catch |__ce_4| { _ = &__ce_4; if ((input.len > 0)) {
+            {
+                _ = default_allocator.free(input);
+            }
+        }
         return BunString.dead; }); });
         if (converted) |utf16| {
             _ = &utf16;
@@ -271,9 +275,11 @@ const converted = (blk_catch_4: { break :blk_catch_4 ((strings.toUTF16Alloc(defa
 .ucs2, .utf16le => {
 const usable_len = (if (((input.len % 2) != 0)) (input.len - 1) else input.len);
         if ((usable_len == 0)) {
-            var bl = ByteList.fromBorrowedSliceDangerous(input);
-            _ = &bl;
-            _ = bl.deinit(default_allocator);
+            if ((input.len > 0)) {
+                {
+                    _ = default_allocator.free(input);
+                }
+            }
             return BunString.empty;
         }
         const as_u16 = mem.bytesAsSlice(u16, input[0..usable_len]);

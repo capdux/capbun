@@ -307,7 +307,7 @@ pub fn resolveObjectURL(globalObject: *jsc.JSGlobalObject, url: *const bun.Strin
 pub fn Bun__createObjectURL_(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.arguments_old(1);
         if ((arguments.len < 1)) {
-            return globalObject.throwNotEnoughArguments("createObjectURL", 1, arguments.len);
+            return globalObject.throwInvalidArgumentTypeValue("blob", "Blob", .js_undefined);
         }
         if (arguments.ptr[0].as(jsc.WebCore.Blob)) |blob| {
             _ = &blob;

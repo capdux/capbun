@@ -377,11 +377,14 @@ pub struct StoreBytes {
     }
 
     fn deinit(*_) {
-        let name_bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.stored_name.slice()) });
-        name_bl.deinit(default_allocator);
-        if (_.ptr != null) {
-            let data_bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { _.ptr.?[0.._.cap] });
-            data_bl.deinit(_.allocator);
+        const sn = _.stored_name.slice();
+        if (sn.len > 0) {
+            unsafe { default_allocator.free(sn); }
+        }
+        if (p := _.ptr) {
+            if (_.cap > 0) {
+                unsafe { _.allocator.free(p[0.._.cap]); }
+            }
         }
         _.ptr = null;
         _.len = @as(SizeType, 0);

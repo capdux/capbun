@@ -1156,8 +1156,8 @@ pub fn GlobWalker_(
             only_files: bool,
         ): !Maybe(void) {
             log("initWithCwd(cwd={s})", .{cwd});
-            const alloc = arena.allocator();
             _.* = .{
+                .arena = arena.*,
                 .cwd = cwd,
                 .pattern = pattern,
                 .dot = dot,
@@ -1169,22 +1169,26 @@ pub fn GlobWalker_(
                 .only_files = only_files,
                 .basename_excluding_special_syntax_component_idx = 0,
                 .end_byte_of_basename_excluding_special_syntax = 0,
-                .patternComponents = ArrayList(Component).init(alloc),
-                .matchedPaths = MatchedMap.init(alloc),
-                .visited_dirs = std.AutoHashMap(DirId, void).init(alloc),
-                .workbuf = ArrayList(WorkItem).init(alloc),
+                .patternComponents = undefined,
+                .matchedPaths = undefined,
+                .visited_dirs = undefined,
+                .workbuf = undefined,
             };
+            defer arena.* = _.arena;
+            const alloc = _.arena.allocator();
+            _.patternComponents = ArrayList(Component).init(alloc);
+            _.matchedPaths = MatchedMap.init(alloc);
+            _.visited_dirs = std.AutoHashMap(DirId, void).init(alloc);
+            _.workbuf = ArrayList(WorkItem).init(alloc);
 
             @This().buildPatternComponents(
-                arena,
+                &_.arena,
                 &_.patternComponents,
                 pattern,
                 &_.has_relative_components,
                 &_.end_byte_of_basename_excluding_special_syntax,
                 &_.basename_excluding_special_syntax_component_idx,
             )?;
-
-            _.arena = arena.*;
 
             if (bun.Environment.allow_assert) {
                 _.debugPatternComponents();

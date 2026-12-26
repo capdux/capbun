@@ -33,6 +33,8 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -77,11 +79,6 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
-fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
-fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
-fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
-fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
-fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
@@ -116,6 +113,26 @@ pub const MatchResult = enum {
 pub fn matches(self: MatchResult) bool {
             return ((self == MatchResult.match) or (self == MatchResult.negate_match));
     }
+};
+
+pub const ExtOp = enum(u8) {
+    lit,
+    any_char,
+    star,
+    globstar,
+    char_class,
+    group_or,
+    group_opt,
+    group_star,
+    group_plus,
+    group_neg,
+    brace_seq,
+    jump,
+    end,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
 pub const Brace = struct {
@@ -162,6 +179,467 @@ pub const Wildcard = struct {
     brace_depth: u32 = 0,
 };
 
+pub const ExtNode = struct {
+    op: ExtOp,
+    a: u32 = 0,
+    b: u32 = 0,
+    next: u32 = 0,
+    alt_start: u32 = 0,
+    alt_len: u32 = 0,
+};
+
+pub const BraceSeqSpec = struct {
+    is_alpha: bool,
+    start: i64,
+    end: i64,
+    step: u64,
+    pad: u8,
+};
+
+pub const ExtCompiler = struct {
+    glob: []const u8,
+    nodes: std.array_list.Managed(ExtNode),
+    alts: std.array_list.Managed(u32),
+
+pub fn pushNode(self: *ExtCompiler, node: ExtNode) !u32 {
+            const idx: u32 = @intCast(self.nodes.items.len);
+            _ = try self.nodes.append(node);
+            return idx;
+    }
+
+pub fn altHasSlash(s: []const u8) bool {
+            var i: usize = 0;
+            _ = &i;
+            while ((i < s.len)) {
+                if ((s[@as(usize, @intCast(i))] == 92)) {
+                    i = (i + 2);
+                    continue;
+                }
+                if ((s[@as(usize, @intCast(i))] == 47)) {
+                    return true;
+                }
+                i = (i + 1);
+            }
+            return false;
+    }
+
+pub fn compileSlice(self: *ExtCompiler, s: []const u8, base_off: u32, tail: u32) std.mem.Allocator.Error!u32 {
+            var head: u32 = tail;
+            _ = &head;
+            var parts = std.array_list.Managed(u32).init(self.nodes.allocator);
+            _ = &parts;
+            defer {
+            _ = parts.deinit();
+            }
+            var i: u32 = 0;
+            _ = &i;
+            while ((i < s.len)) {
+                const c = s[@as(usize, @intCast(i))];
+                if ((c == 92)) {
+                    if (((i + 1) < s.len)) {
+                        var ch = s[@as(usize, @intCast((i + 1)))];
+                        _ = &ch;
+                        ch = (switch (ch) {
+'a' => 97,
+'b' => 8,
+'n' => 10,
+'r' => 13,
+'t' => 9,
+else => ch,
+});
+                        _ = try parts.append(try self.pushNode(ExtNode{ .op = .lit, .a = ch, .b = 1 }));
+                        i = (i + 2);
+                    } else {
+                        _ = try parts.append(try self.pushNode(ExtNode{ .op = .lit, .a = 92, .b = 1 }));
+                        i = (i + 1);
+                    }
+                    continue;
+                }
+                if ((c == 123)) {
+                    if (findGroupClose(s, i, 123, 125)) |close| {
+                        _ = &close;
+                        const inner = s[(i + 1)..close];
+                        if ((parseBraceSeq(inner) != null)) {
+                            _ = try parts.append(try self.pushNode(ExtNode{ .op = .brace_seq, .a = ((base_off + i) + 1), .b = (base_off + close) }));
+                        } else {
+                            const g = try self.compileGroup(.group_or, inner, ((base_off + i) + 1), 44, false);
+                            _ = try parts.append(g);
+                        }
+                        i = (close + 1);
+                        continue;
+                    }
+                    _ = try parts.append(try self.pushNode(ExtNode{ .op = .lit, .a = 123 }));
+                    i = (i + 1);
+                    continue;
+                }
+                if (((isExtPrefix(c) and ((i + 1) < s.len)) and (s[@as(usize, @intCast((i + 1)))] == 40))) {
+                    if (findExtClose(s, (i + 1))) |close| {
+                        _ = &close;
+                        const inner = s[(i + 2)..close];
+                        const op: ExtOp = (switch (c) {
+'@' => .group_or,
+'?' => .group_opt,
+'*' => .group_star,
+'+' => .group_plus,
+'!' => .group_neg,
+else => .group_or,
+});
+                        const g = try self.compileGroup(op, inner, ((base_off + i) + 2), 124, true);
+                        _ = try parts.append(g);
+                        i = (close + 1);
+                        continue;
+                    }
+                }
+                if ((c == 91)) {
+                    if (findClassClose(s, i)) |close| {
+                        _ = &close;
+                        _ = try parts.append(try self.pushNode(ExtNode{ .op = .char_class, .a = ((base_off + i) + 1), .b = (base_off + close) }));
+                        i = (close + 1);
+                        continue;
+                    }
+                    _ = try parts.append(try self.pushNode(ExtNode{ .op = .lit, .a = 91 }));
+                    i = (i + 1);
+                    continue;
+                }
+                if ((c == 42)) {
+                    if ((((i + 1) < s.len) and (s[@as(usize, @intCast((i + 1)))] == 42))) {
+                        var j = (i + 2);
+                        _ = &j;
+                        while ((((j + 4) <= s.len) and std.mem.eql(u8, s[j..][0..4], "/**/"))) {
+                            j = (j + 3);
+                        }
+                        if ((((j + 3) == s.len) and std.mem.eql(u8, s[j..][0..3], "/**"))) {
+                            j = (j + 3);
+                        }
+                        const at_seg_start = ((i == 0) or (s[@as(usize, @intCast((i - 1)))] == 47));
+                        if (((at_seg_start and (j < s.len)) and (s[@as(usize, @intCast(j))] == 47))) {
+                            _ = try parts.append(try self.pushNode(ExtNode{ .op = .globstar, .b = 1 }));
+                            i = (j + 1);
+                        } else {
+                            _ = try parts.append(try self.pushNode(ExtNode{ .op = .globstar, .b = 0 }));
+                            i = j;
+                        }
+                        continue;
+                    }
+                    _ = try parts.append(try self.pushNode(ExtNode{ .op = .star }));
+                    i = (i + 1);
+                    continue;
+                }
+                if ((c == 63)) {
+                    _ = try parts.append(try self.pushNode(ExtNode{ .op = .any_char }));
+                    i = (i + 1);
+                    continue;
+                }
+                _ = try parts.append(try self.pushNode(ExtNode{ .op = .lit, .a = c }));
+                i = (i + 1);
+            }
+            var k = parts.items.len;
+            _ = &k;
+            while ((k > 0)) {
+                k = (k - 1);
+                const idx = parts.items[@as(usize, @intCast(k))];
+                self.nodes.items[@as(usize, @intCast(idx))].next = head;
+                head = idx;
+            }
+            return head;
+    }
+
+pub fn compileGroup(self: *ExtCompiler, op: ExtOp, inner: []const u8, base_off: u32, sep: u8, is_ext: bool) std.mem.Allocator.Error!u32 {
+            const g_idx = try self.pushNode(ExtNode{ .op = op, .b = (if (ExtCompiler.altHasSlash(inner)) 1 else 0) });
+            const end_node = (if ((op == .group_neg)) try self.pushNode(ExtNode{ .op = .end }) else (if ((op == .group_plus)) try self.pushNode(ExtNode{ .op = .group_star }) else g_idx));
+            if ((op == .group_plus)) {
+                self.nodes.items[@as(usize, @intCast(g_idx))].a = end_node;
+            }
+            var alt_heads = std.array_list.Managed(u32).init(self.nodes.allocator);
+            _ = &alt_heads;
+            defer {
+            _ = alt_heads.deinit();
+            }
+            var alt_start: u32 = 0;
+            _ = &alt_start;
+            var i: u32 = 0;
+            _ = &i;
+            var bdepth: u32 = 0;
+            _ = &bdepth;
+            var pdepth: u32 = 0;
+            _ = &pdepth;
+            while ((i <= inner.len)) {
+                var at_sep = (i == inner.len);
+                _ = &at_sep;
+                if ((!at_sep)) {
+                    const c = inner[@as(usize, @intCast(i))];
+                    if ((c == 92)) {
+                        i = (i + 2);
+                        continue;
+                    }
+                    if ((c == 91)) {
+                        if (findClassClose(inner, i)) |cls_end| {
+                            _ = &cls_end;
+                            i = (cls_end + 1);
+                            continue;
+                        }
+                    }
+                    if ((c == 123)) {
+                        bdepth = (bdepth + 1);
+                    } else {
+                        if (((c == 125) and (bdepth > 0))) {
+                            bdepth = (bdepth - 1);
+                        } else {
+                            if (((isExtPrefix(c) and ((i + 1) < inner.len)) and (inner[@as(usize, @intCast((i + 1)))] == 40))) {
+                                pdepth = (pdepth + 1);
+                                i = (i + 2);
+                                continue;
+                            } else {
+                                if (((c == 41) and (pdepth > 0))) {
+                                    pdepth = (pdepth - 1);
+                                } else {
+                                    if ((((c == sep) and (bdepth == 0)) and (pdepth == 0))) {
+                                        at_sep = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (at_sep) {
+                    const branch_tail = (if (((op == .group_neg) or (op == .group_plus))) end_node else (if ((op == .group_star)) g_idx else try self.pushNode(ExtNode{ .op = .jump, .a = g_idx })));
+                    const branch = try self.compileSlice(inner[alt_start..i], (base_off + alt_start), branch_tail);
+                    _ = try alt_heads.append(branch);
+                    alt_start = (i + 1);
+                    if ((i == inner.len)) {
+                        break;
+                    }
+                }
+                i = (i + 1);
+            }
+            _ = &is_ext;
+            const list_start: u32 = @intCast(self.alts.items.len);
+            _ = try self.alts.appendSlice(alt_heads.items);
+            const list_len: u32 = @intCast(alt_heads.items.len);
+            self.nodes.items[@as(usize, @intCast(g_idx))].alt_start = list_start;
+            self.nodes.items[@as(usize, @intCast(g_idx))].alt_len = list_len;
+            if ((op == .group_plus)) {
+                self.nodes.items[@as(usize, @intCast(end_node))].alt_start = list_start;
+                self.nodes.items[@as(usize, @intCast(end_node))].alt_len = list_len;
+            }
+            return g_idx;
+    }
+
+pub fn patchGroupContinuations(self: *ExtCompiler) void {
+            for (self.nodes.items) |*node| {
+                _ = &node;
+                if (((node.*).op == .jump)) {
+                    (node.*).a = self.nodes.items[@as(usize, @intCast((node.*).a))].next;
+                } else {
+                    if (((node.*).op == .group_plus)) {
+                        self.nodes.items[@as(usize, @intCast((node.*).a))].next = (node.*).next;
+                    }
+                }
+            }
+    }
+};
+
+pub const ExtRunner = struct {
+    glob: []const u8,
+    nodes: []const ExtNode,
+    alts: []const u32,
+    path: []const u8,
+    style: PathStyle,
+    memo: []u8,
+    stride: usize,
+
+pub fn run(self: *ExtRunner, node_idx: u32, p: u32, target_end: u32, use_memo: bool) bool {
+            if (use_memo) {
+                const m_idx = (((if (comptime @typeInfo(@TypeOf(node_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(node_idx)) else if (comptime @typeInfo(@TypeOf(node_idx)) == .pointer and @typeInfo(@TypeOf(node_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(node_idx)) else cp_cast_int(usize, node_idx)) * self.stride) + p);
+                if ((self.memo[@as(usize, @intCast(m_idx))] == 2)) {
+                    return false;
+                }
+                if ((self.memo[@as(usize, @intCast(m_idx))] == 1)) {
+                    return false;
+                }
+                self.memo[cp_cast_int(usize, m_idx)] = 1;
+                const ok = self.step(node_idx, p, target_end, true);
+                if ((!ok)) {
+                    self.memo[cp_cast_int(usize, m_idx)] = 2;
+                }
+                return ok;
+            }
+            return self.step(node_idx, p, target_end, false);
+    }
+
+pub fn step(self: *ExtRunner, node_idx: u32, p: u32, target_end: u32, use_memo: bool) bool {
+            const node = self.nodes[@as(usize, @intCast(node_idx))];
+            switch (node.op) {
+.end => {
+return (p == target_end);
+},
+.jump => {
+return self.run(node.a, p, target_end, use_memo);
+},
+.lit => {
+if ((p >= target_end)) {
+                return false;
+            }
+            const b: u8 = @truncate(node.a);
+            const ok = (if ((b == 47)) isSeparator(self.path[@as(usize, @intCast(p))], self.style) else (self.path[@as(usize, @intCast(p))] == b));
+            return (ok and self.run(node.next, (p + 1), target_end, use_memo));
+},
+.any_char => {
+if (((p >= target_end) or isSeparator(self.path[@as(usize, @intCast(p))], self.style))) {
+                return false;
+            }
+            const len = runeLenAt(self.path, p);
+            if (((p + len) > target_end)) {
+                return false;
+            }
+            return self.run(node.next, (p + len), target_end, use_memo);
+},
+.star => {
+var q = p;
+            _ = &q;
+            while (true) {
+                if (self.run(node.next, q, target_end, use_memo)) {
+                    return true;
+                }
+                if (((q >= target_end) or isSeparator(self.path[@as(usize, @intCast(q))], self.style))) {
+                    break;
+                }
+                q = (q + runeLenAt(self.path, q));
+            }
+            return false;
+},
+.globstar => {
+if ((node.b == 1)) {
+                if (self.run(node.next, p, target_end, use_memo)) {
+                    return true;
+                }
+                var q = p;
+                _ = &q;
+                while ((q < target_end)) {
+                    if (isSeparator(self.path[@as(usize, @intCast(q))], self.style)) {
+                        if (self.run(node.next, (q + 1), target_end, use_memo)) {
+                            return true;
+                        }
+                    }
+                    q = (q + runeLenAt(self.path, q));
+                }
+                return false;
+            }
+            var q = p;
+            _ = &q;
+            while (true) {
+                if (self.run(node.next, q, target_end, use_memo)) {
+                    return true;
+                }
+                if ((q >= target_end)) {
+                    break;
+                }
+                q = (q + runeLenAt(self.path, q));
+            }
+            return false;
+},
+.char_class => {
+if (matchClassInner(self.glob[node.a..node.b], self.path, p)) |q| {
+                _ = &q;
+                if ((q <= target_end)) {
+                    return self.run(node.next, q, target_end, use_memo);
+                }
+            }
+            return false;
+},
+.brace_seq => {
+if (parseBraceSeq(self.glob[node.a..node.b])) |spec| {
+                _ = &spec;
+                if (spec.is_alpha) {
+                    if (((p < target_end) and matchBraceSeqToken(spec, self.path, p, (p + 1)))) {
+                        return self.run(node.next, (p + 1), target_end, use_memo);
+                    }
+                } else {
+                    const max_q = @min(target_end, (p + 24));
+                    var q = (p + 1);
+                    _ = &q;
+                    while ((q <= max_q)) {
+                        if ((matchBraceSeqToken(spec, self.path, p, q) and self.run(node.next, q, target_end, use_memo))) {
+                            return true;
+                        }
+                        q = (q + 1);
+                    }
+                }
+            }
+            return false;
+},
+.group_or => {
+for (cp_iter_slice(self.alts[node.alt_start..(node.alt_start + node.alt_len)])) |a| {
+                _ = &a;
+                if (self.run(a, p, target_end, use_memo)) {
+                    return true;
+                }
+            }
+            return false;
+},
+.group_opt => {
+if (self.run(node.next, p, target_end, use_memo)) {
+                return true;
+            }
+            for (cp_iter_slice(self.alts[node.alt_start..(node.alt_start + node.alt_len)])) |a| {
+                _ = &a;
+                if (self.run(a, p, target_end, use_memo)) {
+                    return true;
+                }
+            }
+            return false;
+},
+.group_star => {
+if (self.run(node.next, p, target_end, use_memo)) {
+                return true;
+            }
+            for (cp_iter_slice(self.alts[node.alt_start..(node.alt_start + node.alt_len)])) |a| {
+                _ = &a;
+                if (self.run(a, p, target_end, use_memo)) {
+                    return true;
+                }
+            }
+            return false;
+},
+.group_plus => {
+for (cp_iter_slice(self.alts[node.alt_start..(node.alt_start + node.alt_len)])) |a| {
+                _ = &a;
+                if (self.run(a, p, target_end, use_memo)) {
+                    return true;
+                }
+            }
+            return false;
+},
+.group_neg => {
+var q = p;
+            _ = &q;
+            while (true) {
+                var any_matched = false;
+                _ = &any_matched;
+                for (cp_iter_slice(self.alts[node.alt_start..(node.alt_start + node.alt_len)])) |a| {
+                    _ = &a;
+                    if (self.run(a, p, q, false)) {
+                        any_matched = true;
+                        break;
+                    }
+                }
+                if (((!any_matched) and self.run(node.next, q, target_end, use_memo))) {
+                    return true;
+                }
+                if ((q >= target_end)) {
+                    break;
+                }
+                if (((node.b == 0) and isSeparator(self.path[@as(usize, @intCast(q))], self.style))) {
+                    break;
+                }
+                q = (q + runeLenAt(self.path, q));
+            }
+            return false;
+},
+}
+    }
+};
+
 pub const BraceIndex = struct {
     start: u32 = 0,
     end: u32 = 0,
@@ -179,20 +657,26 @@ pub fn match(glob: []const u8, path: []const u8) MatchResult {
 }
 
 pub fn matchWithStyle(glob: []const u8, path: []const u8, style: PathStyle) MatchResult {
-        var state = State{  };
-        _ = &state;
+        var glob_start: u32 = 0;
+        _ = &glob_start;
         var negated = false;
         _ = &negated;
-        while (((state.glob_index < glob.len) and (glob[@as(usize, @intCast(state.glob_index))] == 33))) {
+        while (((glob_start < glob.len) and (glob[@as(usize, @intCast(glob_start))] == 33))) {
+            if ((((glob_start + 1) < glob.len) and (glob[@as(usize, @intCast((glob_start + 1)))] == 40))) {
+                break;
+            }
             negated = (!negated);
-            state.glob_index = (state.glob_index + 1);
+            glob_start = (glob_start + 1);
         }
+        const matched = (if (needsExtended(glob, glob_start)) extMatch(glob[glob_start..], path, style) else blk: {
+        var state = State{ .glob_index = glob_start };
+        _ = &state;
         var brace_stack = ((BraceStack.init(0)) catch unreachable);
         _ = &brace_stack;
         var brace_budget: u32 = BRACE_BRANCH_BUDGET;
         _ = &brace_budget;
-        const glob_start = state.glob_index;
-        const matched = globMatchImpl((&state), glob, glob_start, path, (&brace_stack), (&brace_budget), style);
+        break :blk globMatchImpl((&state), glob, glob_start, path, (&brace_stack), (&brace_budget), style);
+});
         if (negated) {
             return (if (matched) MatchResult.negate_no_match else MatchResult.negate_match);
         } else {
@@ -201,7 +685,9 @@ pub fn matchWithStyle(glob: []const u8, path: []const u8, style: PathStyle) Matc
 }
 
 pub inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle) bool {
-        main_loop: while (((state.glob_index < glob.len) or (state.path_index < path.len))) {
+        _ = &brace_stack;
+        _ = &brace_budget;
+        while (((state.glob_index < glob.len) or (state.path_index < path.len))) {
             if ((state.glob_index < glob.len)) {
                 _ = fallthrough: {
                 const char = glob[@as(usize, @intCast(state.glob_index))];
@@ -305,33 +791,9 @@ if ((state.path_index < path.len)) {
                     break :to_else;
                 }
 },
-'{' => {
-for (cp_iter_slice(brace_stack.slice())) |brace| {
-                    _ = &brace;
-                    if ((brace.open_brace_idx == state.glob_index)) {
-                        state.glob_index = brace.branch_idx;
-                        state.brace_depth = (state.brace_depth + 1);
-                        continue :main_loop;
-                    }
-                }
-                return matchBrace(state, glob, path, brace_stack, brace_budget, style);
-},
-',' => {
-if ((state.brace_depth > 0)) {
-                    _ = exitBraceBranch(state, glob, brace_stack);
-                    continue;
-                } else {
-                    break :to_else;
-                }
-},
-'}' => {
-if ((state.brace_depth > 0)) {
-                    _ = exitBraceBranch(state, glob, brace_stack);
-                    continue;
-                } else {
-                    break :to_else;
-                }
-},
+'{' => break :to_else,
+',' => break :to_else,
+'}' => break :to_else,
 else => break :to_else,
 });
 
@@ -364,179 +826,347 @@ else => break :to_else,
         return true;
 }
 
-pub fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle) bool {
-        var brace_depth: i32 = 0;
-        _ = &brace_depth;
-        var in_brackets = false;
-        _ = &in_brackets;
-        const open_brace_index = state.glob_index;
-        var close_brace_idx: u32 = 0;
-        _ = &close_brace_idx;
-        {
-            var scan_idx = open_brace_index;
-            _ = &scan_idx;
-            var scan_depth: i32 = 0;
-            _ = &scan_depth;
-            var scan_in_brackets = false;
-            _ = &scan_in_brackets;
-            var found_close = false;
-            _ = &found_close;
-            while ((scan_idx < glob.len)) {
-                switch (glob[@as(usize, @intCast(scan_idx))]) {
-'{' => {
-if ((!scan_in_brackets)) {
-                    scan_depth = (scan_depth + 1);
-                }
-},
-'}' => {
-if ((!scan_in_brackets)) {
-                    scan_depth = (scan_depth - 1);
-                    if ((scan_depth == 0)) {
-                        close_brace_idx = scan_idx;
-                        found_close = true;
-                        break;
-                    }
-                }
-},
-'[' => {
-if ((!scan_in_brackets)) {
-                    scan_in_brackets = true;
-                }
-},
-']' => {
-scan_in_brackets = false;
-},
-'\\' => {
-scan_idx = (scan_idx + 1);
-},
-else => {
-
-},
+pub fn isExtPrefix(c: u8) bool {
+        return (((((c == 64) or (c == 63)) or (c == 43)) or (c == 42)) or (c == 33));
 }
-                scan_idx = (scan_idx + 1);
-            }
-            if ((!found_close)) {
-                return false;
-            }
+
+pub fn findClassClose(s: []const u8, open: u32) ?u32 {
+        var i = (open + 1);
+        _ = &i;
+        if (((i < s.len) and ((s[@as(usize, @intCast(i))] == 33) or (s[@as(usize, @intCast(i))] == 94)))) {
+            i = (i + 1);
         }
-        var branch_index: u32 = 0;
-        _ = &branch_index;
-        while ((state.glob_index < glob.len)) {
-            switch (glob[@as(usize, @intCast(state.glob_index))]) {
-'{' => {
-if ((!in_brackets)) {
-                brace_depth = (brace_depth + 1);
-                if ((brace_depth == 1)) {
-                    branch_index = (state.glob_index + 1);
-                }
+        var first = true;
+        _ = &first;
+        while ((i < s.len)) {
+            const c = s[@as(usize, @intCast(i))];
+            if ((c == 92)) {
+                i = (i + 2);
+                first = false;
+                continue;
             }
-},
-'}' => {
-if ((!in_brackets)) {
-                brace_depth = (brace_depth - 1);
-                if ((brace_depth == 0)) {
-                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_brace_idx, brace_stack, brace_budget, style)) {
-                        return true;
-                    }
-                    break;
-                }
+            if (((c == 93) and (!first))) {
+                return i;
             }
-},
-',' => {
-if (((!in_brackets) and (brace_depth == 1))) {
-                if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_brace_idx, brace_stack, brace_budget, style)) {
-                    return true;
-                }
-                branch_index = (state.glob_index + 1);
-            }
-},
-'[' => {
-if ((!in_brackets)) {
-                in_brackets = true;
-            }
-},
-']' => {
-in_brackets = false;
-},
-'\\' => {
-state.glob_index = (state.glob_index + 1);
-},
-else => {
-
-},
+            first = false;
+            i = (i + 1);
+        }
+        return null;
 }
-            state.glob_index = (state.glob_index + 1);
+
+pub fn needsExtended(glob: []const u8, start: u32) bool {
+        var i = start;
+        _ = &i;
+        while ((i < glob.len)) {
+            const c = glob[@as(usize, @intCast(i))];
+            if ((c == 92)) {
+                i = (i + 2);
+                continue;
+            }
+            if ((c == 123)) {
+                return true;
+            }
+            if ((c == 91)) {
+                if (findClassClose(glob, i)) |close| {
+                    _ = &close;
+                    i = (close + 1);
+                    continue;
+                }
+                return true;
+            }
+            if (((isExtPrefix(c) and ((i + 1) < glob.len)) and (glob[@as(usize, @intCast((i + 1)))] == 40))) {
+                return true;
+            }
+            i = (i + 1);
         }
         return false;
 }
 
-pub fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brace_index: u32, branch_index: u32, close_brace_idx: u32, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle) bool {
-        if ((brace_budget.* == 0)) {
+pub fn parseIntStrict(s: []const u8) ?i64 {
+        if ((s.len == 0)) {
+            return null;
+        }
+        var i: usize = 0;
+        _ = &i;
+        var neg = false;
+        _ = &neg;
+        if ((s[0] == 45)) {
+            neg = true;
+            i = 1;
+            if ((i >= s.len)) {
+                return null;
+            }
+        }
+        if (((neg and (s[@as(usize, @intCast(i))] == 48)) and ((i + 1) == s.len))) {
+            return null;
+        }
+        var val: i64 = 0;
+        _ = &val;
+        while ((i < s.len)) {
+            const d = s[@as(usize, @intCast(i))];
+            if (((d < 48) or (d > 57))) {
+                return null;
+            }
+            if ((val > 9000000000000)) {
+                return null;
+            }
+            val = ((val * 10) + (if (comptime @typeInfo(@TypeOf((d - 48))) == .@"enum") cp_cast_int(i64, @intFromEnum((d - 48))) else if (comptime @typeInfo(@TypeOf((d - 48))) == .pointer and @typeInfo(@TypeOf((d - 48))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((d - 48))) else cp_cast_int(i64, (d - 48))));
+            i = (i + 1);
+        }
+        return (if (neg) (-val) else val);
+}
+
+pub fn parseBraceSeq(inner: []const u8) ?BraceSeqSpec {
+        if ((inner.len < 4)) {
+            return null;
+        }
+        var dot_idx: ?usize = null;
+        _ = &dot_idx;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < inner.len)) {
+            if (((inner[@as(usize, @intCast(i))] == 92) or (inner[@as(usize, @intCast(i))] == 44))) {
+                return null;
+            }
+            if (((((dot_idx == null) and ((i + 1) < inner.len)) and (inner[@as(usize, @intCast(i))] == 46)) and (inner[@as(usize, @intCast((i + 1)))] == 46))) {
+                dot_idx = i;
+            }
+            i = (i + 1);
+        }
+        const d1 = ((dot_idx) orelse { return null; });
+        const s_part = inner[0..d1];
+        const rest = inner[(d1 + 2)..];
+        var e_part = rest;
+        _ = &e_part;
+        var step_part: []const u8 = "";
+        _ = &step_part;
+        if (std.mem.indexOf(u8, rest, "..")) |d2| {
+            _ = &d2;
+            e_part = rest[0..d2];
+            step_part = rest[(d2 + 2)..];
+            if ((step_part.len == 0)) {
+                return null;
+            }
+        }
+        if (((s_part.len == 0) or (e_part.len == 0))) {
+            return null;
+        }
+        var step: u64 = 1;
+        _ = &step;
+        if ((step_part.len > 0)) {
+            const sv = ((parseIntStrict(step_part)) orelse { return null; });
+            if ((sv <= 0)) {
+                return null;
+            }
+            step = @intCast(sv);
+        }
+        if (((((s_part.len == 1) and (e_part.len == 1)) and std.ascii.isAlphabetic(s_part[0])) and std.ascii.isAlphabetic(e_part[0]))) {
+            if ((std.ascii.isUpper(s_part[0]) != std.ascii.isUpper(e_part[0]))) {
+                return null;
+            }
+            return BraceSeqSpec{ .is_alpha = true, .start = s_part[0], .end = e_part[0], .step = step, .pad = 0 };
+        }
+        const start_v = ((parseIntStrict(s_part)) orelse { return null; });
+        const end_v = ((parseIntStrict(e_part)) orelse { return null; });
+        var pad: u8 = 0;
+        _ = &pad;
+        const s_digits = (if ((s_part[0] == 45)) s_part[1..] else s_part);
+        const e_digits = (if ((e_part[0] == 45)) e_part[1..] else e_part);
+        if ((((s_digits.len > 1) and (s_digits[0] == 48)) or ((e_digits.len > 1) and (e_digits[0] == 48)))) {
+            const w = @max(s_part.len, e_part.len);
+            pad = @intCast(@min(w, 255));
+        }
+        return BraceSeqSpec{ .is_alpha = false, .start = start_v, .end = end_v, .step = step, .pad = pad };
+}
+
+pub fn matchBraceSeqToken(spec: BraceSeqSpec, path: []const u8, p: u32, q: u32) bool {
+        const tok = path[p..q];
+        if ((tok.len == 0)) {
             return false;
         }
-        brace_budget.* = (brace_budget.* - 1);
-        if (brace_stack.append(Brace{ .open_brace_idx = open_brace_index, .branch_idx = branch_index, .close_brace_idx = close_brace_idx })) |_| {} else |__ce_1| { _ = &__ce_1; return false; }
-        var branch_state = state.*;
-        _ = &branch_state;
-        branch_state.glob_index = branch_index;
-        branch_state.brace_depth = (state.brace_depth + 1);
-        const matched = globMatchImpl((&branch_state), glob, branch_index, path, brace_stack, brace_budget, style);
-        _ = brace_stack.pop();
-        return matched;
-}
-
-pub inline fn exitBraceBranch(state: *State, glob: []const u8, brace_stack: *BraceStack) void {
-        var idx = brace_stack.len;
-        _ = &idx;
-        while ((idx > 0)) {
-            idx = (idx - 1);
-            const brace = brace_stack.slice()[@as(usize, @intCast(idx))];
-            if (((brace.open_brace_idx < state.glob_index) and (state.glob_index <= brace.close_brace_idx))) {
-                state.glob_index = (brace.close_brace_idx + 1);
-                state.brace_depth = (state.brace_depth - 1);
-                return;
+        if (spec.is_alpha) {
+            if ((tok.len != 1)) {
+                return false;
+            }
+            const c: i64 = (if (comptime @typeInfo(@TypeOf(tok[0])) == .@"enum") cp_cast_int(i64, @intFromEnum(tok[0])) else if (comptime @typeInfo(@TypeOf(tok[0])) == .pointer and @typeInfo(@TypeOf(tok[0])).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(tok[0])) else cp_cast_int(i64, tok[0]));
+            const lo = @min(spec.start, spec.end);
+            const hi = @max(spec.start, spec.end);
+            if (((c < lo) or (c > hi))) {
+                return false;
+            }
+            const diff: u64 = @intCast((if ((c >= spec.start)) (c - spec.start) else (spec.start - c)));
+            return ((diff % spec.step) == 0);
+        }
+        if ((((tok.len == 2) and (tok[0] == 45)) and (tok[1] == 48))) {
+            return false;
+        }
+        const digits = (if ((tok[0] == 45)) tok[1..] else tok);
+        if ((digits.len == 0)) {
+            return false;
+        }
+        if ((spec.pad > 0)) {
+            if ((tok.len < spec.pad)) {
+                return false;
+            }
+            if (((digits[0] == 48) and (tok.len != spec.pad))) {
+                return false;
+            }
+        } else {
+            if (((digits.len > 1) and (digits[0] == 48))) {
+                return false;
             }
         }
-        _ = skipBranch(state, glob);
+        const v = ((parseIntStrict(tok)) orelse { return false; });
+        const lo = @min(spec.start, spec.end);
+        const hi = @max(spec.start, spec.end);
+        if (((v < lo) or (v > hi))) {
+            return false;
+        }
+        const diff: u64 = @intCast((if ((v >= spec.start)) (v - spec.start) else (spec.start - v)));
+        return ((diff % spec.step) == 0);
 }
 
-pub fn skipBranch(state: *State, glob: []const u8) void {
-        var in_brackets = false;
-        _ = &in_brackets;
-        const end_brace_depth = (state.brace_depth - 1);
-        while ((state.glob_index < glob.len)) {
-            switch (glob[@as(usize, @intCast(state.glob_index))]) {
-'{' => {
-if ((!in_brackets)) {
-                state.brace_depth = (state.brace_depth + 1);
+pub fn findGroupClose(s: []const u8, open: u32, open_ch: u8, close_ch: u8) ?u32 {
+        var i = (open + 1);
+        _ = &i;
+        var depth: u32 = 1;
+        _ = &depth;
+        while ((i < s.len)) {
+            const c = s[@as(usize, @intCast(i))];
+            if ((c == 92)) {
+                i = (i + 2);
+                continue;
             }
-},
-'}' => {
-if ((!in_brackets)) {
-                state.brace_depth = (state.brace_depth - 1);
-                if ((state.brace_depth == end_brace_depth)) {
-                    state.glob_index = (state.glob_index + 1);
-                    return;
+            if ((c == 91)) {
+                if (findClassClose(s, i)) |cls_end| {
+                    _ = &cls_end;
+                    i = (cls_end + 1);
+                    continue;
                 }
             }
-},
-'[' => {
-if ((!in_brackets)) {
-                in_brackets = true;
+            if ((c == open_ch)) {
+                depth = (depth + 1);
+            } else {
+                if ((c == close_ch)) {
+                    depth = (depth - 1);
+                    if ((depth == 0)) {
+                        return i;
+                    }
+                }
             }
-},
-']' => {
-in_brackets = false;
-},
-'\\' => {
-state.glob_index = (state.glob_index + 1);
-},
-else => {
-
-},
-}
-            state.glob_index = (state.glob_index + 1);
+            i = (i + 1);
         }
+        return null;
+}
+
+pub fn findExtClose(s: []const u8, open: u32) ?u32 {
+        var i = (open + 1);
+        _ = &i;
+        var depth: u32 = 1;
+        _ = &depth;
+        while ((i < s.len)) {
+            const c = s[@as(usize, @intCast(i))];
+            if ((c == 92)) {
+                i = (i + 2);
+                continue;
+            }
+            if ((c == 91)) {
+                if (findClassClose(s, i)) |cls_end| {
+                    _ = &cls_end;
+                    i = (cls_end + 1);
+                    continue;
+                }
+            }
+            if (((isExtPrefix(c) and ((i + 1) < s.len)) and (s[@as(usize, @intCast((i + 1)))] == 40))) {
+                depth = (depth + 1);
+                i = (i + 2);
+                continue;
+            }
+            if ((c == 41)) {
+                depth = (depth - 1);
+                if ((depth == 0)) {
+                    return i;
+                }
+            }
+            i = (i + 1);
+        }
+        return null;
+}
+
+pub fn matchClassInner(inner: []const u8, path: []const u8, p: u32) ?u32 {
+        if ((p >= path.len)) {
+            return null;
+        }
+        var i: u32 = 0;
+        _ = &i;
+        var negated = false;
+        _ = &negated;
+        if (((i < inner.len) and ((inner[@as(usize, @intCast(i))] == 33) or (inner[@as(usize, @intCast(i))] == 94)))) {
+            negated = true;
+            i = (i + 1);
+        }
+        const decoded = decodeRuneAt(path, p);
+        const rune = decoded.cp;
+        var first = true;
+        _ = &first;
+        var is_match = false;
+        _ = &is_match;
+        while ((i < inner.len)) {
+            var low: u32 = inner[@as(usize, @intCast(i))];
+            _ = &low;
+            var low_len: u8 = 1;
+            _ = &low_len;
+            if ((!getUnicode((&low), (&low_len), inner, (&i)))) {
+                return null;
+            }
+            i = (i + low_len);
+            const high = (if ((((i + 1) < inner.len) and (inner[@as(usize, @intCast(i))] == 45))) blk: {
+            i = (i + 1);
+            var h: u32 = inner[@as(usize, @intCast(i))];
+            _ = &h;
+            var hlen: u8 = 1;
+            _ = &hlen;
+            if ((!getUnicode((&h), (&hlen), inner, (&i)))) {
+                return null;
+            }
+            i = (i + hlen);
+            break :blk h;
+} else low);
+            if (((low <= rune) and (rune <= high))) {
+                is_match = true;
+            }
+            first = false;
+        }
+        _ = &first;
+        if ((is_match != negated)) {
+            return (p + decoded.len);
+        }
+        return null;
+}
+
+pub fn extMatch(glob: []const u8, path: []const u8, style: PathStyle) bool {
+        const alloc = bun.default_allocator;
+        var c = ExtCompiler{ .glob = glob, .nodes = std.array_list.Managed(ExtNode).init(alloc), .alts = std.array_list.Managed(u32).init(alloc) };
+        _ = &c;
+        defer {
+        _ = c.nodes.deinit();
+        }
+        defer {
+        _ = c.alts.deinit();
+        }
+        const end_idx = (blk_catch_1: { break :blk_catch_1 ((c.pushNode(ExtNode{ .op = .end })) catch |__ce_1| { _ = &__ce_1; return false; }); });
+        const start_idx = (blk_catch_2: { break :blk_catch_2 ((c.compileSlice(glob, 0, end_idx)) catch |__ce_2| { _ = &__ce_2; return false; }); });
+        _ = c.patchGroupContinuations();
+        const stride = (path.len + 1);
+        const memo_len = (c.nodes.items.len * stride);
+        const memo = (blk_catch_3: { break :blk_catch_3 ((alloc.alloc(u8, memo_len)) catch |__ce_3| { _ = &__ce_3; return false; }); });
+        defer {
+        _ = alloc.free(memo);
+        }
+        _ = @memset(memo, 0);
+        var runner = ExtRunner{ .glob = glob, .nodes = c.nodes.items, .alts = c.alts.items, .path = path, .style = style, .memo = memo, .stride = stride };
+        _ = &runner;
+        return runner.run(start_idx, 0, @intCast(path.len), true);
 }
 
 pub inline fn isSeparator(c: u8, style: PathStyle) bool {
@@ -603,11 +1233,11 @@ pub inline fn decodeRuneAt(bytes: []const u8, idx: usize) RuneResult {
         if ((lead < 128)) {
             return RuneResult{ .cp = lead, .len = 1 };
         }
-        const seq_len = (blk_catch_2: { break :blk_catch_2 ((std.unicode.utf8ByteSequenceLength(lead)) catch |__ce_2| { _ = &__ce_2; return RuneResult{ .cp = 65533, .len = 1 }; }); });
+        const seq_len = (blk_catch_4: { break :blk_catch_4 ((std.unicode.utf8ByteSequenceLength(lead)) catch |__ce_4| { _ = &__ce_4; return RuneResult{ .cp = 65533, .len = 1 }; }); });
         if (((idx + seq_len) > bytes.len)) {
             return RuneResult{ .cp = 65533, .len = 1 };
         }
-        const cp = (blk_catch_3: { break :blk_catch_3 ((std.unicode.utf8Decode(bytes[idx..][0..seq_len])) catch |__ce_3| { _ = &__ce_3; return RuneResult{ .cp = 65533, .len = 1 }; }); });
+        const cp = (blk_catch_5: { break :blk_catch_5 ((std.unicode.utf8Decode(bytes[idx..][0..seq_len])) catch |__ce_5| { _ = &__ce_5; return RuneResult{ .cp = 65533, .len = 1 }; }); });
         return RuneResult{ .cp = cp, .len = @intCast(seq_len) };
 }
 

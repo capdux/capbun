@@ -84,6 +84,32 @@ std::optional<CryptoKeyPair> CryptoKeyOKP::platformGeneratePair(CryptoAlgorithmI
     return CryptoKeyPair { WTF::move(publicKey), WTF::move(privateKey) };
 }
 
+static bool readDERLength(const Vector<uint8_t>& keyData, size_t& index, size_t& outLength)
+{
+    if (index >= keyData.size())
+        return false;
+    uint8_t first = keyData[index++];
+    if (first < MaxLengthInOneByte) {
+        outLength = first;
+        return outLength <= keyData.size() - index;
+    }
+    size_t numBytes = first & 0x7f;
+    if (numBytes == 0 || numBytes > sizeof(size_t) || numBytes > keyData.size() - index)
+        return false;
+    // DER requires minimal length encoding.
+    if (keyData[index] == 0)
+        return false;
+    size_t length = 0;
+    for (size_t i = 0; i < numBytes; ++i)
+        length = (length << 8) | keyData[index++];
+    if (length < MaxLengthInOneByte)
+        return false;
+    if (length > keyData.size() - index)
+        return false;
+    outLength = length;
+    return true;
+}
+
 // Per https://www.ietf.org/rfc/rfc5280.txt
 // SubjectPublicKeyInfo ::= SEQUENCE { algorithm AlgorithmIdentifier, subjectPublicKey BIT STRING }
 // AlgorithmIdentifier  ::= SEQUENCE { algorithm OBJECT IDENTIFIER, parameters ANY DEFINED BY algorithm OPTIONAL }
@@ -95,31 +121,37 @@ std::optional<CryptoKeyPair> CryptoKeyOKP::platformGeneratePair(CryptoAlgorithmI
 // For all of the OIDs, the parameters MUST be absent.
 RefPtr<CryptoKeyOKP> CryptoKeyOKP::importSpki(CryptoAlgorithmIdentifier identifier, NamedCurve namedCurve, Vector<uint8_t>&& keyData, bool extractable, CryptoKeyUsageBitmap usages, bool* keyTypeMismatch)
 {
-    // FIXME: We should use the underlying crypto library to import PKCS8 OKP keys.
-
-    // Read SEQUENCE
-    size_t index = 1;
-    if (keyData.size() < index + 1)
-        return nullptr;
-
-    // Read length and SEQUENCE
-    // FIXME: Check length is 5 + 1 + 1 + 1 + keyByteSize.
-    index += bytesUsedToEncodedLength(keyData[index]) + 1;
-    if (keyData.size() < index + 1)
-        return nullptr;
-
-    // Read length
-    // FIXME: Check length is 5.
-    index += bytesUsedToEncodedLength(keyData[index]);
-    if (keyData.size() < index + 5)
-        return nullptr;
-
-    // Read OID
-    // FIXME: spec says this is 1 3 101 11X but WPT tests expect 6 3 43 101 11X.
     auto reportKeyTypeMismatch = [&] {
         if (keyTypeMismatch && parsesAsSubjectPublicKeyInfo(keyData))
             *keyTypeMismatch = true;
     };
+
+    const size_t expectedKeySize = (namedCurve == NamedCurve::Ed25519) ? ED25519_PUBLIC_KEY_LEN : X25519_PUBLIC_VALUE_LEN;
+
+    // Read outer SEQUENCE tag and length
+    size_t index = 0;
+    if (keyData.size() < 2 || keyData[index++] != SequenceMark)
+        return nullptr;
+
+    size_t outerLen = 0;
+    if (!readDERLength(keyData, index, outerLen))
+        return nullptr;
+    if (index + outerLen != keyData.size())
+        return nullptr;
+
+    // Read AlgorithmIdentifier SEQUENCE tag and length (must be exactly 5 for OID with absent parameters)
+    if (keyData.size() - index < 2 || keyData[index++] != SequenceMark)
+        return nullptr;
+
+    size_t algLen = 0;
+    if (!readDERLength(keyData, index, algLen))
+        return nullptr;
+    if (algLen != 5) {
+        reportKeyTypeMismatch();
+        return nullptr;
+    }
+
+    // Read OID: 06 03 2b 65 {110|112}
     if (keyData[index++] != 6 || keyData[index++] != 3 || keyData[index++] != 43 || keyData[index++] != 101) {
         reportKeyTypeMismatch();
         return nullptr;
@@ -140,25 +172,21 @@ RefPtr<CryptoKeyOKP> CryptoKeyOKP::importSpki(CryptoAlgorithmIdentifier identifi
         break;
     };
 
-    // Read BIT STRING
-    if (keyData.size() < index + 2)
-        return nullptr;
-    if (keyData[index++] != 3)
+    // Read BIT STRING tag and length
+    if (keyData.size() - index < 2 || keyData[index++] != BitStringMark)
         return nullptr;
 
-    // Read length
-    // FIXME: Check length is keyByteSize + 1.
-    index += bytesUsedToEncodedLength(keyData[index]);
-
-    if (keyData.size() < index + 1)
+    size_t bitStringLen = 0;
+    if (!readDERLength(keyData, index, bitStringLen))
+        return nullptr;
+    if (bitStringLen != expectedKeySize + 1 || index + bitStringLen != keyData.size())
         return nullptr;
 
-    // Initial octet
-    if (!!keyData[index])
+    // Initial octet (unused bits must be 0)
+    if (keyData[index++] != InitialOctet)
         return nullptr;
-    ++index;
 
-    return create(identifier, namedCurve, CryptoKeyType::Public, std::span<const uint8_t> { keyData.begin() + index, keyData.size() - index }, extractable, usages);
+    return create(identifier, namedCurve, CryptoKeyType::Public, std::span<const uint8_t> { keyData.begin() + index, expectedKeySize }, extractable, usages);
 }
 
 constexpr uint8_t OKPOIDFirstByte = 6;
@@ -224,38 +252,42 @@ ExceptionOr<Vector<uint8_t>> CryptoKeyOKP::exportSpki() const
 // For all of the OIDs, the parameters MUST be absent.
 RefPtr<CryptoKeyOKP> CryptoKeyOKP::importPkcs8(CryptoAlgorithmIdentifier identifier, NamedCurve namedCurve, Vector<uint8_t>&& keyData, bool extractable, CryptoKeyUsageBitmap usages, bool* keyTypeMismatch)
 {
-    // FIXME: We should use the underlying crypto library to import PKCS8 OKP keys.
-
-    // Read SEQUENCE
-    size_t index = 1;
-    if (keyData.size() < index + 1)
-        return nullptr;
-
-    // Read length
-    index += bytesUsedToEncodedLength(keyData[index]);
-    if (keyData.size() < index + 5)
-        return nullptr;
-
-    // Read version
-    index += 3;
-    if (keyData.size() < index + 1)
-        return nullptr;
-
-    // Read SEQUENCE
-    index += bytesUsedToEncodedLength(keyData[index]);
-    if (keyData.size() < index + 1)
-        return nullptr;
-
-    // Read length
-    index += bytesUsedToEncodedLength(keyData[index]);
-    if (keyData.size() < index + 5)
-        return nullptr;
-
-    // Read OID
     auto reportKeyTypeMismatch = [&] {
         if (keyTypeMismatch && parsesAsPrivateKeyInfo(keyData))
             *keyTypeMismatch = true;
     };
+
+    const size_t expectedKeySize = (namedCurve == NamedCurve::Ed25519) ? ED25519_PUBLIC_KEY_LEN : X25519_PRIVATE_KEY_LEN;
+
+    // Read outer SEQUENCE tag and length
+    size_t index = 0;
+    if (keyData.size() < 2 || keyData[index++] != SequenceMark)
+        return nullptr;
+
+    size_t outerLen = 0;
+    if (!readDERLength(keyData, index, outerLen))
+        return nullptr;
+    if (index + outerLen != keyData.size())
+        return nullptr;
+
+    // Read version: INTEGER 0 (02 01 00)
+    if (keyData.size() - index < 3 || keyData[index] != IntegerMark || keyData[index + 1] != 1 || keyData[index + 2] != 0)
+        return nullptr;
+    index += 3;
+
+    // Read AlgorithmIdentifier SEQUENCE tag and length (must be exactly 5 for OID with absent parameters)
+    if (keyData.size() - index < 2 || keyData[index++] != SequenceMark)
+        return nullptr;
+
+    size_t algLen = 0;
+    if (!readDERLength(keyData, index, algLen))
+        return nullptr;
+    if (algLen != 5) {
+        reportKeyTypeMismatch();
+        return nullptr;
+    }
+
+    // Read OID: 06 03 2b 65 {110|112}
     if (keyData[index++] != OKPOIDFirstByte || keyData[index++] != OKPOIDSecondByte || keyData[index++] != OKPOIDThirdByte || keyData[index++] != OKPOIDFourthByte) {
         reportKeyTypeMismatch();
         return nullptr;
@@ -276,26 +308,40 @@ RefPtr<CryptoKeyOKP> CryptoKeyOKP::importPkcs8(CryptoAlgorithmIdentifier identif
         break;
     };
 
-    // Read OCTET STRING
-    if (keyData.size() < index + 2)
+    // Read outer OCTET STRING tag and length
+    if (keyData.size() - index < 2 || keyData[index++] != OctetStringMark)
         return nullptr;
 
-    if (keyData[index++] != 4)
+    size_t outerOctetLen = 0;
+    if (!readDERLength(keyData, index, outerOctetLen))
+        return nullptr;
+    size_t outerOctetEnd = index + outerOctetLen;
+
+    // Read inner OCTET STRING tag and length
+    if (outerOctetLen < 2 || keyData[index++] != OctetStringMark)
         return nullptr;
 
-    index += bytesUsedToEncodedLength(keyData[index]);
-    if (keyData.size() < index + 2)
+    size_t innerOctetLen = 0;
+    if (!readDERLength(keyData, index, innerOctetLen))
+        return nullptr;
+    if (innerOctetLen != expectedKeySize || index + innerOctetLen != outerOctetEnd)
         return nullptr;
 
-    // Read OCTET STRING
-    if (keyData[index++] != 4)
-        return nullptr;
+    size_t keyStart = index;
+    index += expectedKeySize;
 
-    index += bytesUsedToEncodedLength(keyData[index]);
-    if (keyData.size() < index + 1)
-        return nullptr;
+    // Optional [0] IMPLICIT Attributes (RFC 5208 / RFC 5958), discarded after validating length.
+    if (index < keyData.size()) {
+        if (keyData[index++] != 0xa0)
+            return nullptr;
+        size_t attrsLen = 0;
+        if (!readDERLength(keyData, index, attrsLen))
+            return nullptr;
+        if (index + attrsLen != keyData.size())
+            return nullptr;
+    }
 
-    return create(identifier, namedCurve, CryptoKeyType::Private, std::span<const uint8_t> { keyData.begin() + index, keyData.size() - index }, extractable, usages);
+    return create(identifier, namedCurve, CryptoKeyType::Private, std::span<const uint8_t> { keyData.begin() + keyStart, expectedKeySize }, extractable, usages);
 }
 
 ExceptionOr<Vector<uint8_t>> CryptoKeyOKP::exportPkcs8() const

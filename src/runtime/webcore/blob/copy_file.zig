@@ -235,12 +235,12 @@ pub fn deinit(self: *CopyFile) void {
                 switch (self.source_file_store.pathlike.path) {
 .string => {
 if ((self.system_error == null)) {
-                    var bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_0: {
-                    break :blk_u_0 @constCast(self.source_file_store.pathlike.path.slice());
-
-}));
-                    _ = &bl;
-                    _ = bl.deinit(default_allocator);
+                    const sp = self.source_file_store.pathlike.path.slice();
+                    if ((sp.len > 0)) {
+                        {
+                            _ = default_allocator.free(sp);
+                        }
+                    }
                 }
 },
 else => {
@@ -421,8 +421,8 @@ pub fn doCopyFileRange(self: *CopyFile, use: TryWith, clear_append_if_invalid: b
             var has_unset_append = false;
             _ = &has_unset_append;
             if ((!canUseCopyFileRangeSyscall())) {
-                switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_1: {
-                break :blk_u_1 (&len_guard.total_written);
+                switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_0: {
+                break :blk_u_0 (&len_guard.total_written);
 
 }))) {
 .err => |err| {
@@ -446,8 +446,8 @@ return;
 
 },
 .NOSYS, .XDEV, .OPNOTSUPP => {
-switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_2: {
-                break :blk_u_2 (&len_guard.total_written);
+switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_1: {
+                break :blk_u_1 (&len_guard.total_written);
 
 }))) {
 .err => |err| {
@@ -472,8 +472,8 @@ if (clear_append_if_invalid) {
                     }
                 }
                 if ((len_guard.total_written == 0)) {
-                    switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_3: {
-                    break :blk_u_3 (&len_guard.total_written);
+                    switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_2: {
+                    break :blk_u_2 (&len_guard.total_written);
 
 }))) {
 .err => |err| {
@@ -747,8 +747,8 @@ self.system_error = err.toSystemError();
 pub fn doReadWriteLoopCapped(self: *CopyFile, cap: SizeType) anyerror!void {
             var total: u64 = 0;
             _ = &total;
-            switch (readWriteLoopCapped(self.source_fd, self.destination_fd, cap, (blk_u_4: {
-            break :blk_u_4 (&total);
+            switch (readWriteLoopCapped(self.source_fd, self.destination_fd, cap, (blk_u_3: {
+            break :blk_u_3 (&total);
 
 }))) {
 .result => {
@@ -809,12 +809,12 @@ pub fn read(self: *CopyFileWindowsReadWriteLoop, parent: **CopyFileWindows) sys.
             self.uv_buf = libuv.uv_buf_t.init(self.read_buf.allocatedSlice());
             var loop = parent.event_loop.virtual_machine.event_loop_handle.?;
             _ = &loop;
-            parent.io_request.data = (blk_u_5: {
-            break :blk_u_5 @ptrCast(parent);
+            parent.io_request.data = (blk_u_4: {
+            break :blk_u_4 @ptrCast(parent);
 
 });
-            var rc = libuv.uv_fs_read(loop, (&parent.io_request), self.source_fd.uv(), (blk_u_6: {
-            break :blk_u_6 @ptrCast((&self.uv_buf));
+            var rc = libuv.uv_fs_read(loop, (&parent.io_request), self.source_fd.uv(), (blk_u_5: {
+            break :blk_u_5 @ptrCast((&self.uv_buf));
 
 }), 1, -1, (&onRead));
             _ = &rc;
@@ -828,8 +828,8 @@ pub fn read(self: *CopyFileWindowsReadWriteLoop, parent: **CopyFileWindows) sys.
 pub fn onRead(req: *libuv.fs_t) callconv(.c) void {
             var parent: *CopyFileWindows = @fieldParentPtr("io_request", req);
             _ = &parent;
-            _ = assert((req.data == (blk_u_7: {
-            break :blk_u_7 @as(?*anyopaque, @ptrCast(parent));
+            _ = assert((req.data == (blk_u_6: {
+            break :blk_u_6 @as(?*anyopaque, @ptrCast(parent));
 
 })));
             var rc = req.result;
@@ -847,13 +847,13 @@ pub fn onRead(req: *libuv.fs_t) callconv(.c) void {
                 return;
             }
             _ = req.deinit();
-            var rc2 = libuv.uv_fs_write(parent.event_loop.virtual_machine.event_loop_handle.?, (&parent.io_request), parent.read_write_loop.destination_fd.uv(), (blk_u_8: {
-            break :blk_u_8 @ptrCast((&parent.read_write_loop.uv_buf));
+            var rc2 = libuv.uv_fs_write(parent.event_loop.virtual_machine.event_loop_handle.?, (&parent.io_request), parent.read_write_loop.destination_fd.uv(), (blk_u_7: {
+            break :blk_u_7 @ptrCast((&parent.read_write_loop.uv_buf));
 
 }), 1, -1, (&onWrite));
             _ = &rc2;
-            req.data = (blk_u_9: {
-            break :blk_u_9 @ptrCast(parent);
+            req.data = (blk_u_8: {
+            break :blk_u_8 @ptrCast(parent);
 
 });
             if (rc2.toError(.write)) |err| {
@@ -867,8 +867,8 @@ pub fn onRead(req: *libuv.fs_t) callconv(.c) void {
 pub fn onWrite(req: *libuv.fs_t) callconv(.c) void {
             var parent: *CopyFileWindows = @fieldParentPtr("io_request", req);
             _ = &parent;
-            _ = assert((req.data == (blk_u_10: {
-            break :blk_u_10 @as(?*anyopaque, @ptrCast(parent));
+            _ = assert((req.data == (blk_u_9: {
+            break :blk_u_9 @as(?*anyopaque, @ptrCast(parent));
 
 })));
             var rc = req.result;
@@ -888,13 +888,13 @@ pub fn onWrite(req: *libuv.fs_t) callconv(.c) void {
                     return;
                 }
                 _ = req.deinit();
-                req.data = (blk_u_11: {
-                break :blk_u_11 @ptrCast(parent);
+                req.data = (blk_u_10: {
+                break :blk_u_10 @ptrCast(parent);
 
 });
                 parent.read_write_loop.uv_buf = libuv.uv_buf_t.init(parent.read_write_loop.uv_buf.slice()[wrote..]);
-                var rc2 = libuv.uv_fs_write(parent.event_loop.virtual_machine.event_loop_handle.?, (&parent.io_request), parent.read_write_loop.destination_fd.uv(), (blk_u_12: {
-                break :blk_u_12 @ptrCast((&parent.read_write_loop.uv_buf));
+                var rc2 = libuv.uv_fs_write(parent.event_loop.virtual_machine.event_loop_handle.?, (&parent.io_request), parent.read_write_loop.destination_fd.uv(), (blk_u_11: {
+                break :blk_u_11 @ptrCast((&parent.read_write_loop.uv_buf));
 
 }), 1, -1, (&onWrite));
                 _ = &rc2;
@@ -968,8 +968,8 @@ pub fn init(destination_file_store: *Store, source_file_store: *Store, event_loo
     }
 
 pub fn preparePathlike(pathlike: *jsc.Node.PathOrFileDescriptor, must_close: *bool, is_reading: bool) sys.Maybe(FD) {
-            if ((blk_u_13: {
-            break :blk_u_13 (pathlike.* == .path);
+            if ((blk_u_12: {
+            break :blk_u_12 (pathlike.* == .path);
 
 })) {
                 const fd = (switch (sys.openatWindowsT(u8, invalid_fd, pathlike.path.slice(), (if (is_reading) O.RDONLY else ((O.WRONLY | O.CREAT) | O.TRUNC)), 0)) {
@@ -1092,8 +1092,8 @@ const out = (blk_catch_18: { break :blk_catch_18 ((bun.getFdPath(fd, (&pathbuf2)
 
 };
             const loop = self.event_loop.virtual_machine.event_loop_handle.?;
-            self.io_request.data = (blk_u_14: {
-            break :blk_u_14 @ptrCast(self);
+            self.io_request.data = (blk_u_13: {
+            break :blk_u_13 @ptrCast(self);
 
 });
             const rc = libuv.uv_fs_copyfile(loop, (&self.io_request), old_path, new_path, 0, (&onCopyFile));
@@ -1108,8 +1108,8 @@ const out = (blk_catch_18: { break :blk_catch_18 ((bun.getFdPath(fd, (&pathbuf2)
 pub fn onCopyFile(req: *libuv.fs_t) callconv(.c) void {
             var parent: *CopyFileWindows = @fieldParentPtr("io_request", req);
             _ = &parent;
-            _ = assert((req.data == (blk_u_15: {
-            break :blk_u_15 @as(?*anyopaque, @ptrCast(parent));
+            _ = assert((req.data == (blk_u_14: {
+            break :blk_u_14 @as(?*anyopaque, @ptrCast(parent));
 
 })));
             var event_loop = parent.event_loop;
@@ -1186,8 +1186,8 @@ pub fn onComplete(self: *CopyFileWindows, written_actual: usize) void {
                     _ = &loop;
                     _ = self.io_request.deinit();
                     self.io_request = std.mem.zeroes(libuv.fs_t);
-                    self.io_request.data = (blk_u_16: {
-                    break :blk_u_16 @ptrCast(self);
+                    self.io_request.data = (blk_u_15: {
+                    break :blk_u_15 @ptrCast(self);
 
 });
                     var rc = libuv.uv_fs_chmod(loop, (&self.io_request), path, @intCast(mode), (&onChmod));
@@ -1212,8 +1212,8 @@ pub fn onComplete(self: *CopyFileWindows, written_actual: usize) void {
 pub fn onChmod(req: *libuv.fs_t) callconv(.c) void {
             var parent: *CopyFileWindows = @fieldParentPtr("io_request", req);
             _ = &parent;
-            _ = assert((req.data == (blk_u_17: {
-            break :blk_u_17 @as(?*anyopaque, @ptrCast(parent));
+            _ = assert((req.data == (blk_u_16: {
+            break :blk_u_16 @as(?*anyopaque, @ptrCast(parent));
 
 })));
             _ = parent.event_loop.unrefConcurrently();
@@ -1270,8 +1270,8 @@ pub fn mkdirp(self: *CopyFileWindows) void {
                 return;
             }
             _ = self.event_loop.refConcurrently();
-            _ = jsc.Node.fs.Async.AsyncMkdirp.new(.{ .completion = (blk_u_18: {
-            break :blk_u_18 @ptrCast((&onMkdirpCompleteConcurrent));
+            _ = jsc.Node.fs.Async.AsyncMkdirp.new(.{ .completion = (blk_u_17: {
+            break :blk_u_17 @ptrCast((&onMkdirpCompleteConcurrent));
 
 }), .completion_ctx = self, .path = ((bun.Dirname.dirname(u8, destination.pathlike.path.slice())) orelse (destination.pathlike.path.slice())) }).schedule();
     }
@@ -1333,8 +1333,8 @@ pub fn readWriteFallback(src_fd: FD, dest_fd: FD, bun_opened_dest: bool, cap: Si
             if ((res == .err)) {
                 return .{ .err = res.err };
             }
-            _ = std.os.linux.ftruncate(dest_fd.cast(), @as(posix.off_t, @intCast((blk_u_20: {
-            break :blk_u_20 total.*;
+            _ = std.os.linux.ftruncate(dest_fd.cast(), @as(posix.off_t, @intCast((blk_u_19: {
+            break :blk_u_19 total.*;
 
 }))));
             return .success;

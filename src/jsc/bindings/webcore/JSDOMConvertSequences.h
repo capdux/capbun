@@ -98,7 +98,7 @@ struct SequenceTraits<
         ASSERT(index == sequence.size());
         if constexpr (std::is_same_v<std::decay_t<T>, JSC::JSValue>) {
             // `JSValue` should not be stored on the heap.
-            sequence.append(JSC::Strong { JSC::getVM(&lexicalGlobalObject), element });
+            sequence.append(JSC::Strong<JSC::Unknown>(JSC::getVM(&lexicalGlobalObject), element));
         } else {
             sequence.append(std::forward<T>(element));
         }
