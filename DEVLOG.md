@@ -2955,3 +2955,5 @@
 - **Test Wave 52 (`1.5.0-debug`, `FAIL` 71→61)**: `PASS=1,748`、`FAIL=61`（较峰值 515 **-88.2%**）、`CRASH=0`、`TIMEOUT=607`、`FROZEN_UNIMPLEMENTED=412`、`FROZEN_WEBKIT=1,861`、`FROZEN_DEP=136`、`FROZEN_ENV=8`（激活集通过率 **96.6%**，已收敛 **4,165/4,833 = 86.2%**）。
 
 - **Test Wave 53 (`1.5.0-debug`, `FAIL` 61→58)**: `PASS=1,751`（+3 全绿套件）、`FAIL=58`（较峰值 515 **-88.7%**）、`CRASH=0`、`TIMEOUT=607`、`FROZEN_UNIMPLEMENTED=412`、`FROZEN_WEBKIT=1,861`、`FROZEN_DEP=136`、`FROZEN_ENV=8`（激活集通过率 **96.8%**，已收敛 **4,168/4,833 = 86.3%**）。
+
+- **Test Wave 54 (`1.5.0-debug`, `FAIL` 58→49)**: `PASS=1,753`（+2 全绿套件）、`FAIL=49`（较峰值 515 **-90.5%**）、`CRASH=0`、`TIMEOUT=609`、`FROZEN_UNIMPLEMENTED=417`、`FROZEN_WEBKIT=1,861`、`FROZEN_DEP=136`、`FROZEN_ENV=8`（激活集通过率 **97.3%**，已收敛 **4,175/4,833 = 86.4%**）。

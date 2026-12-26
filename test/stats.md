@@ -824,3 +824,9 @@
 - `PASS` `test/js/node/v8/v8-module.test.ts` (**11 pass / 0 fail**, RC=0)
 - `PASS` `test/js/node/tls/node-tls-namedpipes.test.ts` (**6 pass / 0 fail / 18 skip**, RC=0)
 - `PASS` `test/js/bun/test/test-error-code-done-callback.test.ts` (**3 pass / 0 fail**, RC=0)
+
+### Wave 54 (`1.5.0-debug`, **里程碑：`FAIL` 正式跌破 50（58→49，较峰值 515 -90.5%！）**)
+- `PASS` `test/js/bun/spawn/spawn-many-teardown.test.ts` (**1 pass / 0 fail**, 3.49s; 此前受验证器 `TasksMax=128` 误杀)
+- `PASS` `test/js/bun/spawn/spawn-streaming-stdin.test.ts` (**1 pass / 0 fail**, 9.01s; 此前受验证器 `TasksMax=128` 误杀)
+- `FROZEN_UNIMPLEMENTED` (5): `png-golden`, `png-rules-chunks` (`libspng`), `boundary-conditions` (`OverrideMap`), `bun-upgrade` (`unzip`/`digest`/CA flags), `import-of-a-file-url` (`file://`/`build.resolve()`)
+- `TIMEOUT` (2): `spawnSync` (14/14p), `test_callback_scope/do` (8s build cap)

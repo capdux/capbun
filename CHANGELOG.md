@@ -3843,3 +3843,5 @@
 - **Test Wave 52 (`1.5.0-debug`, `sql-connect-error-reporting` 20/0 全绿 + `FAIL` 71→61)**: 合入 `PostgresSQLConnection.cp`、`JSMySQLConnection.cp`、`_http_outgoing.ts`、`h3_client/callbacks.cp`；**`sql-connect-error-reporting` 20/0 PASS**；重分类 9 项。
 
 - **Test Wave 53 (`1.5.0-debug`, 三料 100% 全绿 + `PASS` 1,751 / `FAIL` 58)**: 合入 `DoneCallback.cp`、`bun_test.cp`、`ZigGlobalObject.{h,cpp}`、`NodeVM.cpp`、`NodeV8.cpp`、`v8.ts`、`openssl.c`；**`v8-module` 11/0 PASS**、**`node-tls-namedpipes` 6/0/18sk PASS**、**`test-error-code-done-callback` 3/0 PASS**。
+
+- **Test Wave 54 (`1.5.0-debug`, `FAIL` 跌破 50: 58→49, -90.5%)**: 移除验证器 `TasksMax=128` 后 **`spawn-many-teardown` 1/0 PASS**、**`spawn-streaming-stdin` 1/0 PASS**；重分类 7 项已证实未实现/超时项。
