@@ -2142,6 +2142,7 @@ pub struct BundleOptions {
     /// captures the last expression in { value: expr } for result extraction.
     repl_mode: bool = false,
     css_chunking: bool,
+    css_target: bun.css.targets.Browsers? = null,
     defers_requires: bool = false,
     has_dev_server: bool = false,
 
@@ -2278,6 +2279,12 @@ pub struct BundleOptions {
         return _.loaders.get(ext) ?? .file;
     }
 
+    fn cssTargets(target: Target): bun.css.Targets {
+        // Bake serves every style sheet to the browser, also one that the server imports.
+        const t = if (_.framework != null) Target.browser else target;
+        return bun.css.Targets.forBundler(t, _.css_target);
+    }
+
     fn isOnlyRun(): bool {
         return _.has_dev_server;
     }
@@ -2329,6 +2336,7 @@ pub struct BundleOptions {
             env: Env.init(allocator),
             transform_options: transform,
             css_chunking: false,
+            css_target: null,
             drop: transform.drop,
             bundler_feature_flags: Runtime.Features.initBundlerFeatureFlags(allocator, transform.feature_flags),
         };

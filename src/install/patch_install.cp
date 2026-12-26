@@ -552,12 +552,14 @@ pub struct PatchTask {
         // what's a good number for this? page size i guess
         const STACK_SIZE = 16384;
 
-        let file = bun.sys.File{ handle: fd };
         let stack: [STACK_SIZE]u8 = undefined;
         let read: usize = 0;
         while (read < size) {
-            const slice = switch (file.readFillBuf(stack[0..])) {
-                .result => |slice| slice,
+            const slice = switch (if (comptime bun.Environment.isPosix)
+                bun.sys.pread(fd, stack[0..], @intCast(read))
+            else
+                bun.sys.read(fd, stack[0..])) {
+                .result => |bytes_read| stack[0..bytes_read],
                 .err => |e| {
                     bun.handleOom(log.addErrorFmt(
                         null,

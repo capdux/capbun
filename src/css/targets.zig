@@ -331,37 +331,16 @@ pub fn addTarget(self: *Browsers, target: []const u8) bool {
                 }
                 return (self.addTargets(ES_YEARS[@as(usize, @intCast((year - 2015)))]) == null);
             }
-            var slot: ??*u32 = null;
-            _ = &slot;
-            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("chrome", name)) {
-                slot = (&self.chrome);
-            } else {
-                if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("edge", name)) {
-                    slot = (&self.edge);
-                } else {
-                    if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("firefox", name)) {
-                        slot = (&self.firefox);
-                    } else {
-                        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ie", name)) {
-                            slot = (&self.ie);
-                        } else {
-                            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ios", name)) {
-                                slot = (&self.ios_saf);
-                            } else {
-                                if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("opera", name)) {
-                                    slot = (&self.opera);
-                                } else {
-                                    if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("safari", name)) {
-                                        slot = (&self.safari);
-                                    } else {
-                                        return false;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            const BrowserSlot = enum {
+    chrome,
+    edge,
+    firefox,
+    ie,
+    ios_saf,
+    opera,
+    safari,
+};
+            const which: BrowserSlot = (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("chrome", name)) .chrome else (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("edge", name)) .edge else (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("firefox", name)) .firefox else (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ie", name)) .ie else (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ios", name)) .ios_saf else (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("opera", name)) .opera else (if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("safari", name)) .safari else return false)))))));
             var version: u32 = 0;
             _ = &version;
             var shift_idx: usize = 0;
@@ -391,12 +370,29 @@ pub fn addTarget(self: *Browsers, target: []const u8) bool {
             if ((shift_idx == 0)) {
                 return false;
             }
-            if ((slot.?).*) |oldest| {
-                _ = &oldest;
-                (slot.?).* = @min(oldest, version);
-            } else {
-                (slot.?).* = version;
-            }
+            switch (which) {
+.chrome => {
+self.chrome = (if (self.chrome) |oldest| @min(oldest, version) else version);
+},
+.edge => {
+self.edge = (if (self.edge) |oldest| @min(oldest, version) else version);
+},
+.firefox => {
+self.firefox = (if (self.firefox) |oldest| @min(oldest, version) else version);
+},
+.ie => {
+self.ie = (if (self.ie) |oldest| @min(oldest, version) else version);
+},
+.ios_saf => {
+self.ios_saf = (if (self.ios_saf) |oldest| @min(oldest, version) else version);
+},
+.opera => {
+self.opera = (if (self.opera) |oldest| @min(oldest, version) else version);
+},
+.safari => {
+self.safari = (if (self.safari) |oldest| @min(oldest, version) else version);
+},
+}
             return true;
     }
 

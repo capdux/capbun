@@ -39,8 +39,10 @@ export const WEBKIT_VERSION = "98ba5155977261a0fdb17431816ab17b7fff031b";
  *   like the old cmake — avoids debug/release mixing.
  */
 
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { EngineSources } from "../aot.ts";
 import type { Config } from "../config.ts";
 import { computeCpuTargetFlags } from "../flags.ts";
 import { slash } from "../shell.ts";
@@ -107,6 +109,136 @@ function coreLibs(cfg: Config): string[] {
 
 function bmallocLib(cfg: Config): string {
   return wkLib(cfg, "bmalloc");
+}
+
+function programObjects(cfg: Config, program: string): string {
+  return wkLib(cfg, `${program}-objects`);
+}
+
+/** Whether the unpacked tarball has the objects of `jsc` and `testaot`. False until it is fetched. */
+export function prebuiltHasProgramObjects(cfg: Config): boolean {
+  if (cfg.webkit !== "prebuilt") return false;
+  return ["jsc", "testaot"].every(name => existsSync(resolve(prebuiltDestDir(cfg), programObjects(cfg, name))));
+}
+
+export function webkitJSCPath(cfg: Config): string {
+  return cfg.webkit === "prebuilt" && !prebuiltHasProgramObjects(cfg)
+    ? resolve(prebuiltDestDir(cfg), "bin", `jsc${cfg.exeSuffix}`)
+    : resolve(cfg.buildDir, `jsc${cfg.exeSuffix}`);
+}
+
+export function webkitTestAotPath(cfg: Config): string {
+  return cfg.webkit === "prebuilt" && !prebuiltHasProgramObjects(cfg)
+    ? resolve(prebuiltDestDir(cfg), "bin", `testaot${cfg.exeSuffix}`)
+    : resolve(cfg.buildDir, `testaot${cfg.exeSuffix}`);
+}
+
+export type WebKitAotFile = "directory" | "AOTSchema.def" | "schema-generator" | "builtins-generated" | "tests";
+
+/** A file or folder under JavaScriptCore's aot/ that Bun's build or tests read. */
+export function webkitAotFile(cfg: Config, name: WebKitAotFile): string {
+  const aot =
+    cfg.webkit === "prebuilt"
+      ? join(prebuiltDestDir(cfg), "Source", "JavaScriptCore", "aot")
+      : join(webkitSrcDir(cfg), "Source", "JavaScriptCore", "aot");
+  switch (name) {
+    case "directory":
+      return aot;
+    case "AOTSchema.def":
+      return join(aot, "ir", "AOTSchema.def");
+    case "schema-generator":
+      return join(aot, "ir", "generator", "index.ts");
+    case "builtins-generated":
+      return join(aot, "builtins", "generated");
+    case "tests":
+      return join(aot, "tests");
+  }
+}
+
+const engineDeclarations = "AOTBuiltinEngineDeclarations.json";
+
+/** What Bun's code generators read in the engine (../aot.ts). */
+export function webkitEngineSources(cfg: Config): EngineSources | undefined {
+  const schema = webkitAotFile(cfg, "AOTSchema.def");
+  const schemaGenerator = webkitAotFile(cfg, "schema-generator");
+  const builtinsGeneratedDirectory = webkitAotFile(cfg, "builtins-generated");
+  const builtinsGenerator = join(webkitAotFile(cfg, "directory"), "builtins", "generator");
+  if (cfg.webkit === "prebuilt") {
+    if (!existsSync(schema) || !existsSync(join(builtinsGeneratedDirectory, engineDeclarations))) {
+      return undefined;
+    }
+    return {
+      javaScriptCore: undefined,
+      directory: webkitAotFile(cfg, "directory"),
+      schema,
+      schemaGenerator,
+      schemaInputs: [schema, schemaGenerator],
+      schemaGeneratedDirectory: undefined,
+      schemaOutputs: [],
+      builtinsGeneratedDirectory,
+      builtinTableInputs: [join(builtinsGeneratedDirectory, engineDeclarations), join(builtinsGenerator, "engine.ts")],
+      builtinTableOutputs: [],
+      builtinsLeftOut: [],
+    };
+  }
+  return undefined;
+}
+
+export interface JSCProgram {
+  /** The executable's name, and its target. */
+  name: string;
+  sources: string[];
+  /** Generated source files (path -> content) written at configure time. */
+  files: Record<string, string>;
+  cxxflags: string[];
+  ldflags: string[];
+  libs: string[];
+}
+
+function outOfMemoryHook(cfg: Config, program: string): [string, string] {
+  return [
+    join(depBuildDir(cfg, "WebKit"), "programs", program, "OutOfMemory.cpp"),
+    `#include <cstdlib>\nextern "C" [[noreturn]] void Bun__outOfMemory();\nvoid Bun__outOfMemory() { std::abort(); }\n`,
+  ];
+}
+
+function standaloneExeLinkFlags(cfg: Config): string[] {
+  const bunHooks = [
+    "WTFTimer__create",
+    "WTFTimer__update",
+    "WTFTimer__deinit",
+    "WTFTimer__isActive",
+    "WTFTimer__secondsUntilTimer",
+    "WTFTimer__cancel",
+    "Bun__thisThreadHasVM",
+    "Bun__reportUnhandledError",
+  ];
+  return cfg.darwin ? bunHooks.map(sym => `-Wl,-U,_${sym}`) : cfg.windows ? ["/lld-allow-duplicate-weak"] : [];
+}
+
+/**
+ * WebKit's own executables (`jsc` and `testaot`) linked from the prebuilt tarball's
+ * `libjsc-objects.a` / `libtestaot-objects.a` alongside Bun's real `AOTBuiltinTable`.
+ */
+export function jscPrograms(cfg: Config): JSCProgram[] {
+  if (!prebuiltHasProgramObjects(cfg)) return [];
+  const hasCompressedData = cfg.windows || (cfg.linux && cfg.abi !== "android");
+  const icuHook = `${cfg.windows ? "/include:" : "-Wl,--undefined="}bun_icu_maybe_decompress`;
+  return ["jsc", "testaot"].map(name => {
+    const [oomPath, oomText] = outOfMemoryHook(cfg, name);
+    return {
+      name,
+      sources: [oomPath],
+      files: { [oomPath]: oomText },
+      cxxflags: cfg.windows ? ["/std:c++20"] : ["-std=c++20"],
+      ldflags: [
+        ...standaloneExeLinkFlags(cfg),
+        ...(cfg.darwin ? (name === "jsc" ? ["-ledit"] : []) : cfg.windows ? [] : ["-Wl,--strip-debug"]),
+        ...(hasCompressedData ? [icuHook] : []),
+      ],
+      libs: [programObjects(cfg, name), ...prebuiltIcuLibs(cfg)].map(lib => resolve(prebuiltDestDir(cfg), lib)),
+    };
+  });
 }
 
 /**

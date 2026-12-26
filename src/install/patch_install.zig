@@ -545,15 +545,13 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
             _ = &hasher;
             const STACK_SIZE: i32 = 16384;
             _ = &STACK_SIZE;
-            var file = bun.sys.File{ .handle = fd };
-            _ = &file;
             var stack: [STACK_SIZE]u8 = undefined;
             _ = &stack;
             var read: usize = 0;
             _ = &read;
             while ((read < size)) {
-                const slice = (switch (file.readFillBuf(stack[0..])) {
-.result => |slice| slice,
+                const slice = (switch ((if (comptime bun.Environment.isPosix) bun.sys.pread(fd, stack[0..], @intCast(read)) else bun.sys.read(fd, stack[0..]))) {
+.result => |bytes_read| stack[0..bytes_read],
 .err => |e| {
 _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "failed to read from patch file: {f} ({s})", .{ e, absolute_patchfile_path }));
                 return null;

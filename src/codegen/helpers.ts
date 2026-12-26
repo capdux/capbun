@@ -1,6 +1,28 @@
 import { isAscii } from "buffer";
+import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
+
+export const isHidden = (name: string) => name.startsWith(".");
+export const isTypeScriptSource = (name: string) => !isHidden(name) && name.endsWith(".ts") && !name.endsWith(".d.ts");
+
+export function sourceStamp(sources: Iterable<string>): number {
+  const hash = createHash("sha256");
+  for (const source of sources) hash.update(source);
+  return hash.digest().readUInt32BE(0);
+}
+
+export function engineStamp(webkitVersion: string, privateNames: Iterable<string>): number {
+  return sourceStamp([webkitVersion, ...[...privateNames].sort()].map(part => part + "\n")) || 1;
+}
+
+export function errorIn(file: string, thrown: unknown): Error {
+  return new Error(`in ${file}\n${Bun.inspect(thrown).replaceAll(/\binput\.tsx?(?=:)/g, () => file)}`);
+}
+
+export function importPath(file: string): string {
+  return file.replaceAll("\\", "/");
+}
 
 // MSVC has a max of 16k characters per string literal
 // Combining string literals didn't support constexpr apparently

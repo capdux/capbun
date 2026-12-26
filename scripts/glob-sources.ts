@@ -23,6 +23,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 interface SourcePattern {
   paths: string[];
   exclude?: string[];
+  /** Allow matching zero files (for source lists not yet populated in this branch). */
+  optional?: boolean;
 }
 
 /**
@@ -47,6 +49,29 @@ const patterns = {
   /** built-in modules bundled at build time */
   js: {
     paths: ["src/js/**/*.{js,ts}", "src/install/PackageManager/scanner-entry.ts"],
+  },
+  /** Bun's own declarations for the table of built-ins */
+  builtinsTableDeclarations: {
+    paths: ["src/codegen/builtins/host/*.builtins.ts"],
+  },
+  /** built-ins the AoT compiler implements in TypeScript, read by that generator */
+  aotPrelude: {
+    paths: ["src/aot/prelude/*.ts"],
+  },
+  /** native code that can load a runtime module, scanned by the generator of the table of built-ins */
+  nativeModuleLoadSites: {
+    paths: ["src/jsc/bindings/**/*.{cpp,h}", "src/jsc/modules/**/*.{cpp,h}", "src/runtime/**/*.{cpp,h}"],
+    optional: true,
+  },
+  /** Rust that can call a function of the runtime's JavaScript, scanned by that generator beside the C++ above */
+  nativeCallSites: {
+    paths: ["src/jsc/**/*.rs", "src/runtime/**/*.rs", "src/uws/**/*.rs", "src/*_jsc/**/*.rs"],
+    optional: true,
+  },
+  /** declarations of what `--trim` can remove */
+  removableFeatures: {
+    paths: ["src/trim/features/*.def"],
+    optional: true,
   },
   /** the codegen scripts themselves */
   jsCodegen: {
@@ -96,6 +121,10 @@ const patterns = {
       "packages/bun-usockets/src/crypto/*.cpp",
     ],
   },
+  /** the native tests of the AoT compiler that ask bun's table of built-ins: compiled like `cxx`, linked into testaot alone */
+  aotNativeTests: {
+    paths: ["test/aot/native/*.cpp"],
+  },
   /** all `*.c` compiled into bun (usockets, llhttp, uv polyfills) */
   c: {
     paths: [
@@ -117,30 +146,36 @@ const patterns = {
  */
 export type Sources = { [K in keyof typeof patterns]: string[] };
 
+/** Glob one source list. */
+export function globSources(field: keyof Sources): string[] {
+  const spec = patterns[field];
+  const excludes = new Set((spec.exclude ?? []).map(normalize));
+  const files: string[] = [];
+  for (const pattern of spec.paths) {
+    for (const rel of globSync(pattern, { cwd: root })) {
+      const normalized = normalize(rel);
+      if (excludes.has(normalized)) continue;
+      files.push(resolve(root, normalized));
+    }
+  }
+  files.sort((a, b) => a.localeCompare(b));
+  if (!spec.optional) {
+    assert(files.length > 0, `Source list '${field}' matched nothing`, {
+      file: import.meta.url,
+      hint: `Patterns: ${spec.paths.join(", ")}`,
+    });
+  }
+  return files;
+}
+
 /**
  * Glob all source lists. Called once per configure.
  */
 export function globAllSources(): Sources {
   const result = {} as Sources;
 
-  for (const [field, spec] of Object.entries(patterns) as [keyof Sources, SourcePattern][]) {
-    const excludes = new Set((spec.exclude ?? []).map(normalize));
-    const files: string[] = [];
-    for (const pattern of spec.paths) {
-      for (const rel of globSync(pattern, { cwd: root })) {
-        const normalized = normalize(rel);
-        if (excludes.has(normalized)) continue;
-        files.push(resolve(root, normalized));
-      }
-    }
-
-    files.sort((a, b) => a.localeCompare(b));
-    assert(files.length > 0, `Source list '${field}' matched nothing`, {
-      file: import.meta.url,
-      hint: `Patterns: ${spec.paths.join(", ")}`,
-    });
-
-    result[field] = files;
+  for (const field of Object.keys(patterns) as (keyof Sources)[]) {
+    result[field] = globSources(field);
   }
 
   return result;

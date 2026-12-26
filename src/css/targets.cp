@@ -268,24 +268,23 @@ pub struct Browsers {
             return _.addTargets(ES_YEARS[year - 2015]) == null;
         }
 
-        let slot: (*u32?)? = null;
-        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("chrome", name)) {
-            slot = &_.chrome;
-        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("edge", name)) {
-            slot = &_.edge;
-        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("firefox", name)) {
-            slot = &_.firefox;
-        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ie", name)) {
-            slot = &_.ie;
-        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ios", name)) {
-            slot = &_.ios_saf;
-        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("opera", name)) {
-            slot = &_.opera;
-        } else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("safari", name)) {
-            slot = &_.safari;
-        } else {
+        const BrowserSlot = enum { chrome, edge, firefox, ie, ios_saf, opera, safari };
+        const which: BrowserSlot = if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("chrome", name))
+            .chrome
+        else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("edge", name))
+            .edge
+        else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("firefox", name))
+            .firefox
+        else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ie", name))
+            .ie
+        else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("ios", name))
+            .ios_saf
+        else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("opera", name))
+            .opera
+        else if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("safari", name))
+            .safari
+        else
             return false;
-        }
 
         let version: u32 = 0;
         let shift_idx: usize = 0;
@@ -307,10 +306,14 @@ pub struct Browsers {
             }
         }
         if (shift_idx == 0) return false;
-        if (oldest := slot.?.*) {
-            slot.?.* = @min(oldest, version);
-        } else {
-            slot.?.* = version;
+        switch (which) {
+            .chrome => _.chrome = if (oldest := _.chrome) @min(oldest, version) else version,
+            .edge => _.edge = if (oldest := _.edge) @min(oldest, version) else version,
+            .firefox => _.firefox = if (oldest := _.firefox) @min(oldest, version) else version,
+            .ie => _.ie = if (oldest := _.ie) @min(oldest, version) else version,
+            .ios_saf => _.ios_saf = if (oldest := _.ios_saf) @min(oldest, version) else version,
+            .opera => _.opera = if (oldest := _.opera) @min(oldest, version) else version,
+            .safari => _.safari = if (oldest := _.safari) @min(oldest, version) else version,
         }
         return true;
     }

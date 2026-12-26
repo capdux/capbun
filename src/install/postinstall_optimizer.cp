@@ -85,7 +85,6 @@ pub struct PostinstallOptimizerList {
 
         return switch (mode) {
             .native_binlink =>
-                (tree_id == null || tree_id.? == 0) &&
                 PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os) != null,
             .ignore => true,
         };

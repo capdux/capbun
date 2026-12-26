@@ -3000,3 +3000,7 @@
 ### Wave 69 (2026-12-27): WebKit `98ba5155` 适配后首轮高产 +8 PASS（`PASS = 1,958`）
 - **亮点**：`FakeTimers` 适配新 WebKit `NaN` 哨兵值（`test-timers` 14/0）、`NodeVM` 保留原始 `sourceURL`（`webkit-upgrade-23b0720b40` 12/0）、`NodeVMSourceTextModule` 构造期语法校验（`webkit-upgrade-33ce3bf11a` 5/0）、`node:util` 补齐 `util.diff`（`util.test.js` 230/0）、`sql-handles` JS 侧 7 项 reservation 隔离与保活全修（262/4）。
 - **基础设施**：`test/node_modules`（2,430 包）已安装完毕，后台正在持续复扫解冻的 129 个 `FROZEN_DEP` 套件。
+
+### Wave 70 (2026-12-27): `filesink` 102/0 根除 fd 泄漏 + `--css-target` 接线 + AOT Phase 2A 落盘（`PASS = 1,963`）
+- **亮点**：`FileSink.setup` 在 `start({ path })` 切换到 pollable FIFO 时关闭旧 `.fd` 句柄根除泄漏；`targets.cp` 改用 `BrowserSlot` 枚举 `switch` 规避 `cpc` `(*u32?)?` 指针 lowering 缺陷。
+- **AOT 进度**：`collect-declarations.ts` 与 `collect-syntax-uses.ts` 均已跑通（EXIT 0），`AOTBuiltinTable*.cpp` 还需引入 `bun-ref` 174 个 `*.bind.ts` schema；暂以 `BUN_ENABLE_AOT_CODEGEN=1` 隔离门控。

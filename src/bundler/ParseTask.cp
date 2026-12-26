@@ -810,7 +810,7 @@ fn getAST(
                 }
             }
             if (e := css_ast.minify(allocator, bun.css.MinifyOptions{
-                targets: bun.css.Targets.forBundlerTarget(transpiler.options.target),
+                targets: transpiler.options.cssTargets(transpiler.options.target),
                 unused_symbols: {},
             }, &extra).asErr()) {
                 e.addToLogger(&temp_log, source, allocator)?;

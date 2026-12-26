@@ -1182,6 +1182,7 @@ pub fn init(transpiler: *Transpiler, bake_options: ?BundleBakeOptions, alloc: st
             bundle.linker.options.banner = transpiler.options.banner;
             bundle.linker.options.footer = transpiler.options.footer;
             bundle.linker.options.css_chunking = transpiler.options.css_chunking;
+            bundle.linker.options.css_target = transpiler.options.css_target;
             bundle.linker.options.compile_to_standalone_html = transpiler.options.compile_to_standalone_html;
             bundle.linker.options.source_maps = transpiler.options.source_map;
             bundle.linker.options.tree_shaking = transpiler.options.tree_shaking;

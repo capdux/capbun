@@ -261,6 +261,7 @@ pub const build_only_params = [
     clap.parseParam("--minify-identifiers             Minify identifiers") catch unreachable,
     clap.parseParam("--keep-names                     Preserve original function and class names when minifying") catch unreachable,
     clap.parseParam("--css-chunking                   Chunk CSS files together to reduce duplicated CSS loaded in a browser. Only has an effect when multiple entrypoints import CSS") catch unreachable,
+    clap.parseParam("--css-target <STR>...            The oldest browsers to compile CSS for, like \"chrome120,safari17\". \"esnext\" compiles nothing away") catch unreachable,
     clap.parseParam("--no-deprecated-namespace-object-setters  Make bundled module namespace objects getter-only (the default in a future release)") catch unreachable,
     clap.parseParam("--dump-environment-variables") catch unreachable,
     clap.parseParam("--conditions <STR>...            Pass custom conditions to resolve") catch unreachable,
@@ -1344,6 +1345,15 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         ctx.bundler_options.keep_names = args.flag("--keep-names");
 
         ctx.bundler_options.css_chunking = args.flag("--css-chunking");
+        if (args.options("--css-target").len > 0) {
+            const raw = args.options("--css-target");
+            let css_targets = allocator.alloc(string, raw.len)?;
+            let ci: usize = 0;
+            while (ci < raw.len) : (ci += 1) {
+                css_targets[ci] = raw[ci];
+            }
+            ctx.bundler_options.css_target = css_targets;
+        }
         ctx.bundler_options.deprecated_namespace_object_setters = !args.flag("--no-deprecated-namespace-object-setters");
 
         ctx.bundler_options.emit_dce_annotations = args.flag("--emit-dce-annotations") ||

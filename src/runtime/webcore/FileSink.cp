@@ -369,12 +369,23 @@ pub struct TestingAPIs {
             }
         }
 
+        let prev_fd: FD = bun.invalid_fd;
+        if (Environment.isPosix) {
+            if (_.writer.handle == .fd) {
+                prev_fd = _.writer.handle.fd;
+            }
+        }
         const start_res = _.writer.start(fd, _.pollable);
         if (start_res == .err) {
             fd.close();
             _.force_sync = prev_force_sync;
             _.writer.force_sync = prev_force_sync;
             return .{ .err = start_res.err };
+        }
+        if (Environment.isPosix) {
+            if (_.pollable && prev_fd != bun.invalid_fd && prev_fd != fd) {
+                prev_fd.close();
+            }
         }
         _.writer.updateRef(_.eventLoop(), false);
         if (Environment.isPosix) {

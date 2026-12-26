@@ -249,6 +249,7 @@ pub const _LinkerOptions = struct {
     banner: []const u8 = "",
     footer: []const u8 = "",
     css_chunking: bool = false,
+    css_target: ?bun.css.targets.Browsers = null,
     compile_to_standalone_html: bool = false,
     source_maps: options.SourceMapOption = .none,
     omit_css_sourcemaps: bool = false,

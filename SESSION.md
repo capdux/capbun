@@ -2625,3 +2625,7 @@
 ### 2026-12-27 09:46 | Wave 69 Debug 验收完成（`PASS = 1,958`, 40.51% / 可执行 82.86%）
 - **验收**：`bun bd` 一次编译成功，收获 **+6 完整 PASS**（加后台 `FROZEN_DEP` 已收割 +2 共 **+8**），总通过数跃升至 **`PASS = 1,958 / 4,833`（40.51% / 可执行 82.86%）**，距 `2,000` 仅差 42 个。
 - **AOT Phase 2 蓝图确认**：仓内 `src/aot/` 680 个 `.cp` 已 100% 对齐 `bun-ref`，预编译 WebKit `98ba5155` 自带 `libjsc-objects.a` 与 `libtestaot-objects.a`，Wave 70 立即推进 **Phase 2A** 解冻 ~110 个 `test/aot/engine/` 测试。
+
+### 2026-12-27 10:02 | Wave 70 Debug 验收完成（`PASS = 1,963`, 40.62% / 可执行 82.93%）
+- **验收**：`bun bd` 一次编过，`filesink.test.ts` **102p/0f** 全绿，加上解冻 `FROZEN_DEP` 新增 +4，总通过数跃升至 **`PASS = 1,963 / 4,833`（40.62% / 可执行 82.93%）**，`CRASH = 0`，距 **`2,000`** 仅差 37 个。
+- **基础设施**：`--css-target` CLI→Bundler→LinkerContext 全链路已接线；AOT Phase 2A 纯 TS/def codegen 基础设施（`collect-declarations`、`collect-syntax-uses` 均 EXIT 0）已入库（门控 `BUN_ENABLE_AOT_CODEGEN=1`）。

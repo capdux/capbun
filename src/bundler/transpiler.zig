@@ -617,7 +617,8 @@ _ = (transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{
             _ = &sheet;
             var extra = css_res[1];
             _ = &extra;
-            if (sheet.minify(alloc, bun.css.MinifyOptions.default(), (&extra)).asErr()) |e| {
+            const css_targets = transpiler.options.cssTargets(transpiler.options.target);
+            if (sheet.minify(alloc, bun.css.MinifyOptions{ .targets = css_targets, .unused_symbols = .{} }, (&extra)).asErr()) |e| {
                 _ = &e;
                 _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{f} while minifying", .{ e.kind }));
                 return null;
@@ -626,7 +627,7 @@ _ = (transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{
             _ = &sym_list;
             var symbols = bun.ast.Symbol.Map{ .symbols_for_source = bun.ast.Symbol.NestedList.fromBorrowedSliceDangerous((&sym_list)[0..1]) };
             _ = &symbols;
-            const result = (switch (sheet.toCss(alloc, bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundlerTarget(transpiler.options.target), .minify = transpiler.options.minify_whitespace }, null, null, (&symbols))) {
+            const result = (switch (sheet.toCss(alloc, bun.css.PrinterOptions{ .targets = css_targets, .minify = transpiler.options.minify_whitespace }, null, null, (&symbols))) {
 .result => |v| v,
 .err => |e| {
 _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{f} while printing", .{ e }));

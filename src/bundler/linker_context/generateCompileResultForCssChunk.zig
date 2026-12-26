@@ -194,7 +194,7 @@ pub fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *Link
         const symbols = (&c.graph.symbols);
         switch (css_import.kind) {
 .layers => {
-const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundlerTarget(c.options.target) };
+const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundler(c.options.target, c.options.css_target) };
         _ = (switch (css.toCssWithWriter(worker.allocator, (&allocating_writer.writer), printer_options, .{ .import_records = (&css_import.condition_import_records), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), symbols)) {
 .result => {
 
@@ -208,7 +208,7 @@ return CompileResult{ .css = .{ .result = .{ .err = error.PrintError }, .source_
 .external_path => {
 var import_records = BabyList(ImportRecord).fromBorrowedSliceDangerous(css_import.condition_import_records.sliceConst());
         _ = &import_records;
-        const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundlerTarget(c.options.target) };
+        const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundler(c.options.target, c.options.css_target) };
         _ = (switch (css.toCssWithWriter(worker.allocator, (&allocating_writer.writer), printer_options, .{ .import_records = (&import_records), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), symbols)) {
 .result => {
 
@@ -220,7 +220,7 @@ return CompileResult{ .css = .{ .result = .{ .err = error.PrintError }, .source_
         return CompileResult{ .css = .{ .result = .{ .result = allocating_writer.written() }, .source_index = Index.invalid.get() } };
 },
 .source_index => |idx| {
-const printer_options = bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundlerTarget(c.options.target), .minify = ((c.options.minify_whitespace or c.options.minify_syntax) or c.options.minify_identifiers) };
+const printer_options = bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundler(c.options.target, c.options.css_target), .minify = ((c.options.minify_whitespace or c.options.minify_syntax) or c.options.minify_identifiers) };
         _ = (switch (css.toCssWithWriter(worker.allocator, (&allocating_writer.writer), printer_options, .{ .import_records = (&c.graph.ast.items(.import_records)[@as(usize, @intCast(idx.get()))]), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), symbols)) {
 .result => {
 

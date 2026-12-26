@@ -667,7 +667,11 @@ pub struct Transpiler {
                 };
                 let sheet = css_res[0];
                 let extra = css_res[1];
-                if (e := sheet.minify(alloc, bun.css.MinifyOptions.default(), &extra).asErr()) {
+                const css_targets = transpiler.options.cssTargets(transpiler.options.target);
+                if (e := sheet.minify(alloc, bun.css.MinifyOptions{
+                    targets: css_targets,
+                    unused_symbols: {},
+                }, &extra).asErr()) {
                     bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{f} while minifying", .{ e.kind }));
                     return null;
                 }
@@ -678,7 +682,7 @@ pub struct Transpiler {
                 const result = switch (sheet.toCss(
                     alloc,
                     bun.css.PrinterOptions{
-                        targets: bun.css.Targets.forBundlerTarget(transpiler.options.target),
+                        targets: css_targets,
                         minify: transpiler.options.minify_whitespace,
                     },
                     null,

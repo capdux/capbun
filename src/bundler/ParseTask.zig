@@ -959,7 +959,7 @@ _ = try e.addToLogger((&temp_log), source, allocator);
                 }
             }
         }
-        if (css_ast.minify(allocator, bun.css.MinifyOptions{ .targets = bun.css.Targets.forBundlerTarget(transpiler.options.target), .unused_symbols = .{} }, (&extra)).asErr()) |e| {
+        if (css_ast.minify(allocator, bun.css.MinifyOptions{ .targets = transpiler.options.cssTargets(transpiler.options.target), .unused_symbols = .{} }, (&extra)).asErr()) |e| {
             _ = &e;
             _ = try e.addToLogger((&temp_log), source, allocator);
             return error.MinifyError;

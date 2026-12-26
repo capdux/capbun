@@ -14,6 +14,20 @@ export const replacements: ReplacementRule[] = [
   { from: /\bexport\s*default/g, to: "$exports =" },
 ];
 
+/** `$<name>(` is `$makeErrorWithCode(<number>, `. The numbers are `Bun::ErrorCode` (generate-node-errors.ts). */
+export const numberedErrorCodes: readonly { name: string; number: number }[] = NodeErrors.flatMap(
+  ([code, _constructor, _name, ...otherConstructors]) => [
+    code,
+    ...otherConstructors.flatMap(constructor => (constructor == null ? [] : [`${code}_${constructor.name}`])),
+  ],
+).map((name, number) => ({ name, number }));
+
+/** `$inherits<name>(` is `$inherits(<number>, `. */
+export const numberedClasses: readonly { name: string; number: number }[] = jsclasses.map(([name], number) => ({
+  name,
+  number,
+}));
+
 let error_i = 0;
 for (let i = 0; i < NodeErrors.length; i++) {
   const [code, _constructor, _name, ...other_constructors] = NodeErrors[i];
@@ -135,13 +149,20 @@ export const define: Record<string, string> = {
 
 // ------------------------------ //
 
+/** What the enums define, by the name without the `$`. */
+export const enumDefines: Record<string, string> = {};
+
 for (const name in enums) {
   const value = enums[name];
   if (typeof value !== "object") throw new Error("Invalid enum object " + name + " defined in " + import.meta.file);
   if (typeof value === null) throw new Error("Invalid enum object " + name + " defined in " + import.meta.file);
   const keys = Array.isArray(value) ? value : Object.keys(value).filter(k => !k.match(/^[0-9]+$/));
-  define[`$${name}IdToLabel`] = "[" + keys.map(k => `"${k}"`).join(", ") + "]";
-  define[`$${name}LabelToId`] = "{" + keys.map(k => `"${k}": ${keys.indexOf(k) + 1}`).join(", ") + "}";
+  const idToLabel = "[" + keys.map(k => `"${k}"`).join(", ") + "]";
+  const labelToId = "{" + keys.map(k => `"${k}": ${keys.indexOf(k) + 1}`).join(", ") + "}";
+  enumDefines[`${name}IdToLabel`] = idToLabel;
+  enumDefines[`${name}LabelToId`] = labelToId;
+  define[`$${name}IdToLabel`] = idToLabel;
+  define[`$${name}LabelToId`] = labelToId;
 }
 
 for (const name of globalsToPrefix) {

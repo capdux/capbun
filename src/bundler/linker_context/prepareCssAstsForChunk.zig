@@ -174,7 +174,7 @@ const p = (&entry.kind.external_path);
                         if (rules.v.append(allocator, bun.css.BundlerCssRule{ .@"import" = import_rule })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         break :rules rules;
 }, .composes = .{} };
-                        const printer_options = bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundlerTarget(c.options.target), .minify = ((c.options.minify_whitespace or c.options.minify_syntax) or c.options.minify_identifiers) };
+                        const printer_options = bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundler(c.options.target, c.options.css_target), .minify = ((c.options.minify_whitespace or c.options.minify_syntax) or c.options.minify_identifiers) };
                         const print_result = (switch (ast_import.toCss(allocator, printer_options, .{ .import_records = (&entry.condition_import_records), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), (&c.graph.symbols))) {
 .result => |v| v,
 .@"err" => |e| {

@@ -113,6 +113,17 @@ pub struct BuildCommand {
             this_transpiler.options.allow_unresolved = .all;
         }
         this_transpiler.options.css_chunking = ctx.bundler_options.css_chunking;
+        if (raw_css_targets := ctx.bundler_options.css_target) {
+            let browsers: bun.css.targets.Browsers = {};
+            for (value of raw_css_targets) {
+                if (bad := browsers.addTargets(value)) {
+                    Output.prettyErrorln("<r><red>error<r>: Invalid --css-target \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                    Global.exit(1);
+                    return;
+                }
+            }
+            this_transpiler.options.css_target = browsers;
+        }
         this_transpiler.options.metafile = ctx.bundler_options.metafile.len > 0 || ctx.bundler_options.metafile_md.len > 0;
 
         this_transpiler.options.output_dir = ctx.bundler_options.outdir;
@@ -409,14 +420,12 @@ pub struct BuildCommand {
             if (metafile_json := build_result.metafile) {
                 if (ctx.bundler_options.metafile.len > 0) {
                     // Use makeOpen which auto-creates parent directories on failure
-                    const file = switch (bun.sys.File.makeOpen(ctx.bundler_options.metafile, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o664)) {
-                        .result => |f| f,
-                        .err => |e| {
-                            Output.err(e, "could not open metafile {f}", .{bun.fmt.quote(ctx.bundler_options.metafile)});
-                            exitOrWatch(1, ctx.debug.hot_reload == .watch);
-                            unreachable;
-                        },
-                    };
+                    const file_res = bun.sys.File.makeOpen(ctx.bundler_options.metafile, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o664);
+                    if (file_res == .err) {
+                        Output.err(file_res.err, "could not open metafile {f}", .{bun.fmt.quote(ctx.bundler_options.metafile)});
+                        exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                    }
+                    const file = file_res.result;
                     const _file_guard = CloseGuard<@TypeOf(file)>{ val: file };
                     * = _file_guard;
 
@@ -439,14 +448,12 @@ pub struct BuildCommand {
                     if (md_content := metafile_md) {
                         const _md_guard = FreeGuard<@TypeOf(md_content)>{ allocator: allocator, slice: md_content };
                         * = _md_guard;
-                        const file = switch (bun.sys.File.makeOpen(ctx.bundler_options.metafile_md, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o664)) {
-                            .result => |f| f,
-                            .err => |e| {
-                                Output.err(e, "could not open metafile-md {f}", .{bun.fmt.quote(ctx.bundler_options.metafile_md)});
-                                exitOrWatch(1, ctx.debug.hot_reload == .watch);
-                                unreachable;
-                            },
-                        };
+                        const file_res = bun.sys.File.makeOpen(ctx.bundler_options.metafile_md, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o664);
+                        if (file_res == .err) {
+                            Output.err(file_res.err, "could not open metafile-md {f}", .{bun.fmt.quote(ctx.bundler_options.metafile_md)});
+                            exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                        }
+                        const file = file_res.result;
                         const _file_guard = CloseGuard<@TypeOf(file)>{ val: file };
                         * = _file_guard;
 

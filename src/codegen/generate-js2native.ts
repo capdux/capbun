@@ -261,3 +261,52 @@ export function getJS2NativeDTS() {
     "",
   ].join("\n");
 }
+
+const srcDir = path.join(import.meta.dir, "../");
+
+export interface NativeCallRecord {
+  id: number;
+  type: NativeCallType;
+  file: string;
+  symbol: string;
+  isWrapped: boolean;
+}
+
+export function nativeCallList(): NativeCallRecord[] {
+  return nativeCalls.map(call => ({
+    id: call.id,
+    type: call.type,
+    file: (path.isAbsolute(call.filename) ? path.relative(srcDir, call.filename) : call.filename).replaceAll(sep, "/"),
+    symbol: call.symbol,
+    isWrapped: call.is_wrapped,
+  }));
+}
+
+export interface CreatedFunctionRecord {
+  kind: "Cpp" | "NewCppFunction" | "Bindgen" | "Zig" | "NewZigFunction";
+  file: string;
+  symbol: string;
+  hostFunction: string;
+  header: string;
+  length: number;
+}
+
+export function createdFunctionList(): CreatedFunctionRecord[] {
+  return wrapperCalls.map(call => ({
+    kind: call.type === "bind" ? "Bindgen" : call.type === "zig" ? "NewZigFunction" : "NewCppFunction",
+    file: call.filename.replaceAll(sep, "/"),
+    symbol: call.symbol_target,
+    hostFunction: call.symbol_target,
+    header: call.filename.replace(/\.cpp$/, ".h").replaceAll(sep, "/"),
+    length: call.call_length,
+  }));
+}
+
+export function nativeCallListStamp(): string {
+  const lines = nativeCallList()
+    .map(call => `${call.id} ${call.type} ${call.file} ${call.symbol} ${call.isWrapped}\n`)
+    .join("");
+  let hash = 2166136261;
+  for (const byte of Buffer.from(lines)) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}

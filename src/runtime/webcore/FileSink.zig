@@ -440,12 +440,24 @@ pub fn setup(self: *FileSink, options: *const Options) sys.Maybe(void) {
                 return .success;
             }
         }
+        var prev_fd: FD = bun.invalid_fd;
+        _ = &prev_fd;
+        if (Environment.isPosix) {
+            if ((self.writer.handle == .fd)) {
+                prev_fd = self.writer.handle.fd;
+            }
+        }
         const start_res = self.writer.start(fd, self.pollable);
         if ((start_res == .err)) {
             _ = fd.close();
             self.force_sync = prev_force_sync;
             self.writer.force_sync = prev_force_sync;
             return .{ .err = start_res.err };
+        }
+        if (Environment.isPosix) {
+            if (((self.pollable and (prev_fd != bun.invalid_fd)) and (prev_fd != fd))) {
+                _ = prev_fd.close();
+            }
         }
         _ = self.writer.updateRef(self.eventLoop(), false);
         if (Environment.isPosix) {

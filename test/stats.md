@@ -980,3 +980,11 @@
   - 叠加后台解冻 `FROZEN_DEP` 已收割 `bundler_footer.test.ts` (2p/0f) & `bundler_regressions.test.ts` (9p/0f)。
 - **大幅收敛**：`sql-handles.test.ts` (`255p/11f → 262p/4f`)、`vm-proxy-in-global-prototype.test.ts` (`11p/4f → 13p/2f`)。
 - **当前统计**：`PASS=1,958` (40.51% / 可执行 82.86%) | `FAIL=248` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=161` | `FROZEN_ENV=8`。
+
+### Wave 70 (2026-12-27, Debug `bun bd`, `--css-target` 接线 + AOT Phase 2A 基建 + `filesink` 102/0)
+- **PASS +5 跃升至 `1,963`（`1,958 → 1,963`，全仓 `40.62%` / 可执行 `82.93%`）**：
+  - `test/js/bun/util/filesink.test.ts` (102p/0f/9s, 根除常规文件→FIFO 切换时的 fd 泄漏)
+  - 后台解冻 `FROZEN_DEP` 已新增收割 4 个套件：`color-computed-rgb` (95p/0f)、`relative_color_out_of_gamut` (27p/0f)、`esbuild/lower` (19p/0f)、`decorator-metadata` (7p/0f)。
+- **大幅收敛**：`visible-shape-follows-node` (`2p/2f → 3p/1f`)、`bun-install-patch` (`26p/27f → 27p/26f`)。
+- **AOT Phase 2A 基建落盘**：`src/codegen/builtins/` (88 文件)、`src/trim/features/*.def` (8 文件)、`scripts/build/{aot,aot-paths}.ts`、`collect-declarations.ts` 与 `collect-syntax-uses.ts` 均实测 EXIT 0（门控 `BUN_ENABLE_AOT_CODEGEN=1` 保留随时重启）。
+- **当前统计**：`PASS=1,963` (40.62% / 可执行 82.93%) | `FAIL=247` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=157` | `FROZEN_ENV=8`。

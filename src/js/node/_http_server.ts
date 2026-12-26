@@ -2939,12 +2939,6 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   return this;
 };
 
-Object.defineProperty(ServerResponse.prototype, "writable", {
-  get() {
-    return !this._ended || !hasServerResponseFinished(this);
-  },
-});
-
 ServerResponse.prototype.write = function (chunk, encoding, callback) {
   const handle = this[kHandle];
 

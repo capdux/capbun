@@ -194,12 +194,13 @@ pub fn isNativeBinlinkEnabled(self: PostinstallOptimizerList) bool {
     }
 
 pub fn shouldIgnoreLifecycleScripts(self: PostinstallOptimizerList, pkg_info: PkgInfoItem, resolutions: []const PackageID, metas: []const Meta, target_cpu: Npm.Architecture, target_os: Npm.OperatingSystem, tree_id: ?Lockfile.Tree.Id) bool {
+        _ = tree_id;
             if (bun.env_var.feature_flag.BUN_FEATURE_FLAG_DISABLE_IGNORE_SCRIPTS.get()) {
                 return false;
             }
             const mode = ((self.get(pkg_info)) orelse { return false; });
             return (switch (mode) {
-.native_binlink => (((tree_id == null) or (tree_id.? == 0)) and (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os) != null)),
+.native_binlink => (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os) != null),
 .ignore => true,
 });
     }

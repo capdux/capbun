@@ -14,8 +14,8 @@ function createStopRegex(allow_comma: boolean) {
   );
 }
 
-const stop_regex_comma = createStopRegex(true);
-const stop_regex_no_comma = createStopRegex(false);
+let stop_regex_comma: RegExp | undefined;
+let stop_regex_no_comma: RegExp | undefined;
 
 /**
  * Slices a string until it hits a }, but keeping in mind JS comments,
@@ -31,6 +31,8 @@ export function sliceSourceCode(
   replaceRequire?: (specifier: string) => string,
   endOnComma = false,
 ): { result: string; rest: string } {
+  stop_regex_comma ??= createStopRegex(true);
+  stop_regex_no_comma ??= createStopRegex(false);
   let bracketCount = 0;
   let i = 0;
   let result = "";

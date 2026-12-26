@@ -1397,6 +1397,7 @@ pub const BundleOptions = struct {
     dead_code_elimination: bool = true,
     repl_mode: bool = false,
     css_chunking: bool,
+    css_target: ?bun.css.targets.Browsers = null,
     defers_requires: bool = false,
     has_dev_server: bool = false,
     ignore_dce_annotations: bool = false,
@@ -1486,6 +1487,11 @@ pub fn loader(self: BundleOptions, ext: []const u8) Loader {
             return ((self.loaders.get(ext)) orelse (.file));
     }
 
+pub fn cssTargets(self: BundleOptions, target: Target) bun.css.Targets {
+            const t = (if ((self.framework != null)) Target.browser else target);
+            return bun.css.Targets.forBundler(t, self.css_target);
+    }
+
 pub fn isOnlyRun(self: BundleOptions) bool {
             return self.has_dev_server;
     }
@@ -1517,7 +1523,7 @@ else => false,
     }
 
 pub fn fromApi(allocator: std.mem.Allocator, fs: *Fs.FileSystem, log: *logger.Log, transform: api.TransformOptions) !BundleOptions {
-            var opts: BundleOptions = BundleOptions{ .log = log, .define = undefined, .loaders = try loadersFromTransformOptions(allocator, transform.loaders, Target.@"from"(transform.target)), .output_dir = ((transform.output_dir) orelse (@as([]const u8, "out"))), .target = Target.@"from"(transform.target), .write = ((transform.write) orelse (false)), .external = undefined, .entry_points = transform.entry_points, .out_extensions = undefined, .env = Env.init(allocator), .transform_options = transform, .css_chunking = false, .drop = transform.drop, .bundler_feature_flags = Runtime.Features.initBundlerFeatureFlags(allocator, transform.feature_flags) };
+            var opts: BundleOptions = BundleOptions{ .log = log, .define = undefined, .loaders = try loadersFromTransformOptions(allocator, transform.loaders, Target.@"from"(transform.target)), .output_dir = ((transform.output_dir) orelse (@as([]const u8, "out"))), .target = Target.@"from"(transform.target), .write = ((transform.write) orelse (false)), .external = undefined, .entry_points = transform.entry_points, .out_extensions = undefined, .env = Env.init(allocator), .transform_options = transform, .css_chunking = false, .css_target = null, .drop = transform.drop, .bundler_feature_flags = Runtime.Features.initBundlerFeatureFlags(allocator, transform.feature_flags) };
             _ = &opts;
             analytics.Features.define = (analytics.Features.define + (if (comptime @typeInfo(@TypeOf(@intFromBool((transform.define != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((transform.define != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((transform.define != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((transform.define != null)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((transform.define != null)))) else cp_cast_int(usize, @intFromBool((transform.define != null)))));
             analytics.Features.loaders = (analytics.Features.loaders + (if (comptime @typeInfo(@TypeOf(@intFromBool((transform.loaders != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((transform.loaders != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((transform.loaders != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((transform.loaders != null)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((transform.loaders != null)))) else cp_cast_int(usize, @intFromBool((transform.loaders != null)))));

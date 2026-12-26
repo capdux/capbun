@@ -21,17 +21,19 @@
  * parallel on separate machines then meet for linking.
  */
 
-import { readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import type { Sources } from "../glob-sources.ts";
+import { emitAotCodegen } from "./aot.ts";
 import { emitCodegen, zigFilesGeneratedIntoSrc, type CodegenOutputs } from "./codegen.ts";
 import { ar, cc, cxx, link, pch } from "./compile.ts";
 import { bunExeName, shouldStrip, type Config } from "./config.ts";
 import { generateDepVersionsHeader } from "./depVersionsHeader.ts";
 import { allDeps } from "./deps/index.ts";
+import { jscPrograms, webkitEngineSources } from "./deps/webkit.ts";
 import { zstd } from "./deps/zstd.ts";
 import { assert } from "./error.ts";
-import { bunIncludes, computeFlags, extraFlagsFor, linkDepends } from "./flags.ts";
+import { bunIncludes, computeCpuTargetFlags, computeFlags, extraFlagsFor, linkDepends } from "./flags.ts";
 import { writeIfChanged } from "./fs.ts";
 import type { Ninja } from "./ninja.ts";
 import { quote, slash } from "./shell.ts";
@@ -209,6 +211,12 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
 
   // ─── Step 2: codegen ───
   const codegen = emitCodegen(n, cfg, sources);
+  const builtinTableSources: string[] = [];
+  const engine = webkitEngineSources(cfg);
+  if (process.env.BUN_ENABLE_AOT_CODEGEN === "1" && engine !== undefined && sources.removableFeatures.length > 0) {
+    emitAotCodegen({ n, cfg, sources, o: codegen, engine, builtinTableSources });
+    codegen.cppAll = [...new Set([...codegen.cppHeaders, ...codegen.cppSources, ...codegen.bindgenV2Cpp])];
+  }
 
   // ─── Step 3: zig ───
   // zstd source must be FETCHED (not built) before zig runs — build.zig
@@ -366,6 +374,8 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   }
 
   const cxxObjects: string[] = [];
+  const builtinTableObjects: string[] = [];
+  const builtinTableSourceSet = new Set(builtinTableSources);
   for (const src of cxxSources) {
     const relSrc = relative(cfg.cwd, src);
     const extraFlags = extraFlagsFor(cfg, relSrc);
@@ -383,8 +393,16 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
       opts.implicitInputs = depHeaderSignal;
       opts.orderOnlyInputs = codegenOrderOnly;
     }
-    cxxObjects.push(cxx(n, cfg, src, opts));
+    const obj = cxx(n, cfg, src, opts);
+    cxxObjects.push(obj);
+    if (builtinTableSourceSet.has(src)) builtinTableObjects.push(obj);
   }
+  const aotNativeTestObjects =
+    pchOut !== undefined && sources.aotNativeTests.length > 0
+      ? sources.aotNativeTests.map(src =>
+          cxx(n, cfg, src, { flags: cxxFlagsFull, pch: pchOut.pch, pchHeader: pchOut.wrapperHeader }),
+        )
+      : [];
 
   // Compile all .c files. No PCH — dep signal applied directly.
   const cObjects: string[] = [];
@@ -489,6 +507,10 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
     implicitInputs: [...linkImplicitInputs(cfg), ...shims.implicitInputs],
   });
 
+  if (process.env.BUN_ENABLE_AOT_CODEGEN === "1") {
+    emitJscPrograms(n, cfg, depsByName, builtinTableObjects, aotNativeTestObjects, depHeaderSignal);
+  }
+
   // ─── Step 8: post-link (strip + dsymutil) ───
   // Plain release only: produce stripped `bun` alongside `bun-profile`.
   // Debug/asan/etc. keep symbols (you want them for debugging).
@@ -533,6 +555,55 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
     zigObjects,
     objects: allObjects,
   };
+}
+
+/**
+ * Emit WebKit's standalone `jsc` and `testaot` executables alongside bun, linking
+ * the prebuilt tarball's `libjsc-objects.a` / `libtestaot-objects.a`, Bun's real
+ * `AOTBuiltinTable`, and the repo's existing mimalloc allocator (instead of Rust's
+ * `bun_global_allocator` rlib).
+ */
+function emitJscPrograms(
+  n: Ninja,
+  cfg: Config,
+  deps: ReadonlyMap<string, ResolvedDep>,
+  builtinTableObjects: readonly string[],
+  aotNativeTestObjects: readonly string[],
+  depHeaderSignal: readonly string[],
+): void {
+  const webkit = deps.get("WebKit");
+  if (webkit === undefined) return;
+  const mimalloc = deps.get("mimalloc");
+  const allocatorObjects = mimalloc?.objects ?? [];
+  const allocatorLibs = mimalloc?.libs ?? [];
+
+  const testPrograms: string[] = [];
+  for (const program of jscPrograms(cfg)) {
+    for (const [path, content] of Object.entries(program.files)) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeIfChanged(path, content);
+    }
+    const objects = program.sources.map(src =>
+      cxx(n, cfg, src, {
+        flags: program.cxxflags,
+        implicitInputs: [...depHeaderSignal],
+      }),
+    );
+    if (program.name === "testaot") objects.push(...aotNativeTestObjects);
+    const exe = link(
+      n,
+      cfg,
+      program.name,
+      [...objects, ...builtinTableObjects, ...allocatorObjects],
+      {
+        libs: [...program.libs, ...allocatorLibs, ...webkit.libs],
+        flags: [...computeCpuTargetFlags(cfg), ...program.ldflags, ...systemLibs(cfg)],
+      },
+    );
+    if (cfg.windows) n.phony(program.name, [exe]);
+    if (program.name === "jsc" || program.name === "testaot") testPrograms.push(exe);
+  }
+  n.phony("engine-test-programs", testPrograms.length > 0 ? testPrograms : webkit.outputs);
 }
 
 /**

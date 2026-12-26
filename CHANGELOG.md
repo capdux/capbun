@@ -3894,3 +3894,9 @@
 - **WebKit/VM/Timers**：`src/test_runner/timers/FakeTimers.{cp,zig}`、`src/jsc/bindings/{JSMockFunction,NodeVM,NodeVMSourceTextModule,NodeVMScript}.cpp`。
 - **CSS/ModuleLoader/Streams/Cron/Node/SQL**：`src/css/selectors/selector.{cp,zig}`、`src/jsc/ModuleLoader.{cp,zig}`、`src/runtime/webcore/streams.{cp,zig}`、`src/runtime/api/cron.{cp,zig}`、`src/js/node/{child_process,_http_outgoing,_http_server,util}.ts`、`src/js/bun/sql.ts`、`src/js/internal/sql/{query,postgres,mysql}.ts`。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 70 (2026-12-27) — +5 Debug PASS (`PASS = 1,963`, 40.62% / 可执行 82.93%)
+- **WebCore/VM/Node/Install**：`src/runtime/webcore/FileSink.{cp,zig}`、`src/jsc/bindings/NodeVM.cpp`、`src/js/node/_http_server.ts`、`src/install/{patch_install,postinstall_optimizer}.{cp,zig}`。
+- **`--css-target` 全链路接线**：`src/options_types/Context.cp`、`src/cli/{Arguments,build_command}.cp`、`src/bundler/{options,ParseTask,transpiler,bundle_v2,LinkerContext}.cp`、`src/bundler/linker_context/{generateCompileResultForCssChunk,prepareCssAstsForChunk}.cp`、`src/css/targets.cp` (+`.zig`)。
+- **AOT Phase 2A 隔离基础设施**：`src/codegen/builtins/` (88)、`src/aot/prelude/*.ts` (9)、`src/trim/features/*.def` (8)、`scripts/build/{aot,aot-paths,trim/*,bun,deps/webkit}.ts`、`scripts/glob-sources.ts`（门控 `BUN_ENABLE_AOT_CODEGEN=1`）。
+- **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
