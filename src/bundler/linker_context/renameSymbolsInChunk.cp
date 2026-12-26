@@ -287,12 +287,13 @@ pub fn renameSymbolsInChunk(
 
     let file_used_root_names: bun.StringHashMapUnmanaged(void) = .{};
     defer file_used_root_names.deinit(allocator);
-    let prev_source_index: u32 = std.math.maxInt(u32);
 
     for (ns of nested_scopes.items) {
-        if (ns.source_index != prev_source_index) {
-            prev_source_index = ns.source_index;
-            r.updateFileUsedRootNames(allocator, &file_used_root_names, &all_module_scopes[ns.source_index], all_parts[ns.source_index].slice());
+        const mod_scope = &all_module_scopes[ns.source_index];
+        if (ns.scope == mod_scope) {
+            r.updateFileUsedRootNames(allocator, &file_used_root_names, mod_scope, all_parts[ns.source_index].slice());
+        } else {
+            r.updateScopeUsedRootNames(allocator, &file_used_root_names, mod_scope, ns.scope);
         }
         r.assignNamesRecursiveWithNumberScope(&r.root, ns.scope, ns.source_index, sorted);
         r.number_scope_pool.hive.used = @TypeOf(r.number_scope_pool.hive.used).initEmpty();

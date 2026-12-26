@@ -1085,7 +1085,12 @@ pub fn onS3DownloadResolved(result: S3.S3DownloadResult, task: *S3BlobDownloadTa
             }
             switch (result) {
 .success => |response| {
-const bytes = response.body.list.items;
+var body = response.body;
+            _ = &body;
+            defer {
+            _ = body.deinit();
+            }
+            const bytes = body.list.items;
             if ((task.blob.size == Blob.max_size)) {
                 task.blob.size = @truncate(bytes.len);
             }

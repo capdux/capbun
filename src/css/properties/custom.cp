@@ -309,6 +309,7 @@ pub struct TokenList {
                     let av = v;
                     av.toCss(dest)?;
                 },
+                .raw => |r| dest.writeStr(r)?,
                 .token => |token| switch (token) {
                     .whitespace => {
                         if (!(dest.minify && _.canOmitWhitespace(i))) {
@@ -332,10 +333,41 @@ pub struct TokenList {
         for (token_or_value of _.v.items) {
             if (token_or_value == .token) {
                 token_or_value.token.toCss(dest)?;
+            } else if (token_or_value == .raw) {
+                dest.writeStr(token_or_value.raw)?;
             } else {
                 return dest.addFmtError();
             }
         }
+    }
+
+    static fn numericTokenNeedsRaw(raw: []const u8, value: f32, prev_is_non_ws: bool, next_byte: u8?): bool {
+        if (raw.len == 0) return false;
+        if (next_byte == @as(u8, '.') || (prev_is_non_ws && raw[0] == '.')) {
+            return true;
+        }
+        if (!std.math.isFinite(value)) return false;
+        let idx: usize = 0;
+        if (raw[idx] == '+' || raw[idx] == '-') idx += 1;
+        let first_nz: usize? = null;
+        let last_nz: usize = 0;
+        while (idx < raw.len) : (idx += 1) {
+            const c = raw[idx];
+            if (c >= '0' && c <= '9') {
+                if (c != '0') {
+                    if (first_nz == null) first_nz = idx;
+                    last_nz = idx;
+                }
+            } else if (c == '.' || c == 'e' || c == 'E') {
+                return false;
+            } else {
+                break;
+            }
+        }
+        if (fnz := first_nz) {
+            return (last_nz - fnz + 1) > 6;
+        }
+        return false;
     }
 
     static fn getDelim(item: TokenOrValue): u32? {
@@ -662,7 +694,27 @@ pub struct TokenList {
                     ) catch unreachable;
                     continue;
                 },
-                .dimension => {
+                .number => |num| {
+                    const raw = input.sliceFrom(state.position);
+                    const prev_is_non_ws = tokens.items.len > 0 && !tokens.items[tokens.items.len - 1].isWhitespace();
+                    if (numericTokenNeedsRaw(raw, num.value, prev_is_non_ws, input.input.tokenizer.nextByte())) {
+                        tokens.append(
+                            input.allocator(),
+                            TokenOrValue{ raw: raw },
+                        ) catch unreachable;
+                        continue;
+                    }
+                },
+                .dimension => |dim| {
+                    const raw = input.sliceFrom(state.position);
+                    const prev_is_non_ws = tokens.items.len > 0 && !tokens.items[tokens.items.len - 1].isWhitespace();
+                    if (numericTokenNeedsRaw(raw, dim.num.value, prev_is_non_ws, input.input.tokenizer.nextByte())) {
+                        tokens.append(
+                            input.allocator(),
+                            TokenOrValue{ raw: raw },
+                        ) catch unreachable;
+                        continue;
+                    }
                     let value = TokenOrValue{ token: tok.* };
                     if (length := LengthValue.tryFromToken(tok).asValue()) {
                         value = TokenOrValue{ length: length };
@@ -1480,6 +1532,8 @@ pub union(enum) TokenOrValue {
     dashed_ident: DashedIdent,
     /// An animation name.
     animation_name: AnimationName,
+    /// A raw source slice preserved verbatim.
+    raw: []const u8,
 
     static fn eql(lhs: *const TokenOrValue, rhs: *const TokenOrValue): bool {
         return css.implementEql(TokenOrValue, lhs, rhs);
@@ -1491,26 +1545,27 @@ pub union(enum) TokenOrValue {
     }
 
     fn deepClone(allocator: Allocator): TokenOrValue {
-        return switch (_) {
-            .token => _,
+        return switch (_.*) {
+            .token => _.*,
             .color => |*color| TokenOrValue{ color: color.deepClone(allocator) },
             .unresolved_color => |*color| TokenOrValue{ unresolved_color: color.deepClone(allocator) },
-            .url => _,
+            .url => _.*,
             .@"var" => |*@"var"| TokenOrValue{ @"var": @"var".deepClone(allocator) },
             .env => |*env| TokenOrValue{ env: env.deepClone(allocator) },
             .function => |*f| TokenOrValue{ function: f.deepClone(allocator) },
-            .length => _,
-            .angle => _,
-            .time => _,
-            .resolution => _,
-            .dashed_ident => _,
-            .animation_name => _,
+            .length => _.*,
+            .angle => _.*,
+            .time => _.*,
+            .resolution => _.*,
+            .dashed_ident => _.*,
+            .animation_name => _.*,
+            .raw => _.*,
         };
     }
 
     fn cloneWithImportRecords(allocator: Allocator, src: *const bun.BabyList(bun.ImportRecord), dst: *bun.BabyList(bun.ImportRecord)): TokenOrValue {
-        return switch (_) {
-            .token => _,
+        return switch (_.*) {
+            .token => _.*,
             .color => |*color| TokenOrValue{ color: color.deepClone(allocator) },
             .unresolved_color => |*color| TokenOrValue{ unresolved_color: color.deepClone(allocator) },
             .url => |url| brk: {
@@ -1525,12 +1580,13 @@ pub union(enum) TokenOrValue {
             .@"var" => |*@"var"| TokenOrValue{ @"var": @"var".cloneWithImportRecords(allocator, src, dst) },
             .env => |*env| TokenOrValue{ env: env.cloneWithImportRecords(allocator, src, dst) },
             .function => |*f| TokenOrValue{ function: f.cloneWithImportRecords(allocator, src, dst) },
-            .length => _,
-            .angle => _,
-            .time => _,
-            .resolution => _,
-            .dashed_ident => _,
-            .animation_name => _,
+            .length => _.*,
+            .angle => _.*,
+            .time => _.*,
+            .resolution => _.*,
+            .dashed_ident => _.*,
+            .animation_name => _.*,
+            .raw => _.*,
         };
     }
 
@@ -1549,6 +1605,7 @@ pub union(enum) TokenOrValue {
             .resolution => {},
             .dashed_ident => {},
             .animation_name => {},
+            .raw => {},
         };
     }
 

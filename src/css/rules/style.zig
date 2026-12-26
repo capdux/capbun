@@ -212,7 +212,21 @@ pub fn toCssBase(self: *@This(), dest: *Printer) PrintErr!void {
             const has_declarations = ((supports_nesting or (len > 0)) or (self.rules.v.items.len == 0));
             if (has_declarations) {
                 dest.nesting_expansion_count = 0;
-                _ = try css.selector.serialize.serializeSelectorList(self.selectors.v.slice(), dest, dest.context(), false);
+                var print_selectors = self.selectors.v.slice();
+                _ = &print_selectors;
+                var print_ctx = dest.context();
+                _ = &print_ctx;
+                while ((((print_selectors.len == 1) and (print_selectors[0].components.items.len == 1)) and (print_selectors[0].components.items[0] == .nesting))) {
+                    if (print_ctx) |ctx| {
+                        _ = &ctx;
+                        dest.nesting_expansion_count = (dest.nesting_expansion_count + 1);
+                        print_selectors = ctx.selectors.v.slice();
+                        print_ctx = ctx.parent;
+                    } else {
+                        break;
+                    }
+                }
+                _ = try css.selector.serialize.serializeSelectorList(print_selectors, dest, print_ctx, false);
                 _ = try dest.whitespace();
                 _ = try dest.writeChar(123);
                 _ = dest.indent();

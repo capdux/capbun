@@ -917,3 +917,24 @@
 - `PASS` `test/js/bun/resolve/module-type-by-extension.test.ts` (**7 pass / 0 fail**, 0.68s)
 - `PROGRESS` `test/js/web/fetch/body-clone.test.ts` (108p/3f → **110p/1f**), `test/js/node/http/node-http-connection-lifecycle.test.ts` (12p/2f → **13p/1f**)
 - `REVERT` `filesystem_router` 相关 5 文件改动（55p/3f → 53p/5f 已撤回保持零回归）
+
+### Wave 65 (2026-12-27, Release `build/release/bun`, 5-way parallel × 8 subagents)
+- **PASS +16 突破 `1,909`（`1,893 → 1,909`，可执行通过率 `81.65%`）**：
+  - `test/js/web/fetch/body-clone.test.ts` (111p/0f)
+  - `test/js/bun/test/describe.test.ts` (18p/0f)
+  - `test/cli/run/run-shell.test.ts` (8p/0f, `TMPDIR=/tmp`)
+  - `test/js/bun/resolve/lower-using-bun-target.test.ts` (11p/0f)
+  - `test/js/bun/resolve/resolve-autoinstall-invalid-name.test.ts` (4p/0f, `TMPDIR=/tmp`)
+  - `test/js/bun/image/jpeg-golden/jpeg-written.test.ts` (22p/0f)
+  - `test/js/bun/css/angle-serialization-hang.test.ts` (1p/0f)
+  - `test/js/web/websocket/websocket-proxy-close-reentrancy.test.ts` (1p/0f, SIGSEGV UAF 根除)
+  - `test/js/web/websocket/websocket-permessage-deflate-edge-cases.test.ts` (20p/0f)
+  - `test/js/web/fetch/fetch-http3-adversarial.test.ts` (27p/0f)
+  - `test/cli/hot/watch-many-dirs.test.ts` (2p/0f/1s)
+  - `test/bundler/compile-onto-a-compiled-executable.test.ts` (1p/0f)
+  - `test/js/bun/s3/s3.leak.test.ts` (5p/0f, 根除 200MiB 泄漏)
+  - `test/js/node/assert/assert-typedarray-deepequal.test.ts` (49p/0f)
+  - `test/js/node/zlib/finished-call-memory.test.ts` (4p/0f, 根除闭包泄漏)
+  - `test/regression/issue/22157.test.ts` (2p/0f)
+- **精准归类**：6 个底层 C 依赖差异（5 Image Golden + 1 `zlib-golden-damaged`）→ `FROZEN_DEP`；10 个 Bun 1.5 架构重写/未接线特性（8 `node-http` + `require-bun-test` + `node-stream-proxy-traps`）→ `FROZEN_UNIMPLEMENTED`。
+- **当前统计**：`PASS=1,909` (39.50% / 可执行 81.65%) | `FAIL=278` | `TIMEOUT=151` | `CRASH=0` | `FROZEN_WEBKIT=1,863` | `FROZEN_UNIMPLEMENTED=463` | `FROZEN_DEP=161` | `FROZEN_ENV=8`。

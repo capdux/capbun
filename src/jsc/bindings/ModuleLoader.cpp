@@ -9,6 +9,8 @@
 #include <JavaScriptCore/JSNativeStdFunction.h>
 #include <JavaScriptCore/JSCJSValueInlines.h>
 #include <JavaScriptCore/JSPromise.h>
+#include <JavaScriptCore/JSCast.h>
+#include <JavaScriptCore/AbstractModuleRecord.h>
 #include <JavaScriptCore/JSInternalFieldObjectImpl.h>
 
 #include "ZigSourceProvider.h"
@@ -682,10 +684,38 @@ static void provideFetchForSyncRequire(Zig::GlobalObject* globalObject, const WT
     vm.m_synchronousModuleQueue = &queue;
     if (auto* entry = loader->registryEntry(key); entry && entry->status() == JSC::ModuleRegistryEntry::Status::Fetching) {
         // An in-flight static `import` already created this entry in Fetching
-        // state, so JSModuleLoader::provideFetch() would return early. Resolve
-        // the entry's existing fetch promise directly so both require() and
-        // the pending importer share the same module record.
-        entry->provideFetch(globalObject, std::forward<Source>(source));
+        // state, so JSModuleLoader::provideFetch() would return early, and
+        // entry->provideFetch() alone only resolves m_fetchPromise which
+        // nothing is listening to when hostLoadImportedModule used fetch()
+        // directly. Parse the module record now via makeModule() and complete
+        // the entry via fetchComplete() so both require() and the pending
+        // importer share the same module record.
+        JSC::JSSourceCode* jsSourceCode = nullptr;
+        if constexpr (std::is_same_v<std::decay_t<Source>, JSC::JSSourceCode*>) {
+            jsSourceCode = source;
+        } else {
+            jsSourceCode = JSC::JSSourceCode::create(vm, std::forward<Source>(source));
+        }
+        JSC::JSPromise* modulePromise = JSC::JSModuleLoader::makeModule(globalObject, key, jsSourceCode);
+        if (scope.exception()) {
+            vm.m_synchronousModuleQueue = queue.prev;
+            return;
+        }
+        JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
+        if (scope.exception()) {
+            vm.m_synchronousModuleQueue = queue.prev;
+            return;
+        }
+        if (modulePromise->status() == JSC::JSPromise::Status::Fulfilled) {
+            if (auto* record = dynamicDowncast<JSC::AbstractModuleRecord>(modulePromise->result())) {
+                entry->fetchComplete(globalObject, record);
+            }
+        } else if (modulePromise->status() == JSC::JSPromise::Status::Rejected) {
+            modulePromise->markAsHandled();
+            JSC::throwException(globalObject, scope, modulePromise->result());
+            vm.m_synchronousModuleQueue = queue.prev;
+            return;
+        }
     } else {
         loader->provideFetch(globalObject, key, JSC::ScriptFetchParameters::Type::JavaScript, std::forward<Source>(source));
     }
@@ -916,6 +946,8 @@ JSValue fetchCommonJSModuleNonBuiltin(
         RETURN_IF_EXCEPTION(scope, {});
 
         target->putDirect(vm, WebCore::clientData(vm)->builtinNames().exportsPublicName(), value, 0);
+        if (typeAttribute && !typeAttribute->isEmpty())
+            target->loadedWithTypeAttribute = true;
         target->hasEvaluated = true;
         RELEASE_AND_RETURN(scope, target);
 
@@ -929,6 +961,8 @@ JSValue fetchCommonJSModuleNonBuiltin(
         }
 
         target->putDirect(vm, WebCore::clientData(vm)->builtinNames().exportsPublicName(), value, 0);
+        if (typeAttribute && !typeAttribute->isEmpty())
+            target->loadedWithTypeAttribute = true;
         target->hasEvaluated = true;
         RELEASE_AND_RETURN(scope, target);
     } else if (res->result.value.tag == SyntheticModuleType::CommonJSCustomExtension) {

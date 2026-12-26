@@ -1483,6 +1483,11 @@ void JSCommonJSModule::evaluateWithPotentiallyOverriddenCompile(
 
 static JSC::SourceCode commonJSModuleSyntheticSourceCode(const SourceOrigin& sourceOrigin, const WTF::String& sourceURL);
 
+static JSC::SourceCode commonJSModuleSyntheticSourceCode(
+    const SourceOrigin& sourceOrigin,
+    const WTF::String& sourceURL,
+    JSC::Strong<JSCommonJSModule> standaloneModule = {});
+
 std::optional<JSC::SourceCode> createCommonJSModule(
     Zig::GlobalObject* globalObject,
     JSString* requireMapKey,
@@ -1492,6 +1497,7 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSCommonJSModule* moduleObject = nullptr;
+    bool keepExistingRequireMapEntry = false;
     WTF::String sourceURL = source.source_url.toWTFString();
 
     JSValue entry = globalObject->requireMap()->get(globalObject, requireMapKey);
@@ -1501,6 +1507,14 @@ std::optional<JSC::SourceCode> createCommonJSModule(
 
     if (entry) {
         moduleObject = dynamicDowncast<JSCommonJSModule>(entry);
+        if (moduleObject && moduleObject->loadedWithTypeAttribute) {
+            // A prior require(file, { type: "file" | ... }) cached a non-JS value
+            // in requireMap without executing the module. Keep that entry in
+            // requireMap for future require() calls, but evaluate a standalone
+            // CommonJS module for this import().
+            moduleObject = nullptr;
+            keepExistingRequireMapEntry = true;
+        }
     }
 
     if (!moduleObject) {
@@ -1541,58 +1555,78 @@ std::optional<JSC::SourceCode> createCommonJSModule(
             WebCore::clientData(vm)->builtinNames().exportsPublicName(),
             JSC::constructEmptyObject(globalObject, globalObject->objectPrototype()), 0);
 
-        requireMap->set(globalObject, filename, moduleObject);
-        RETURN_IF_EXCEPTION(scope, {});
+        if (!keepExistingRequireMapEntry) {
+            requireMap->set(globalObject, filename, moduleObject);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
     } else {
         sourceOrigin = Zig::toSourceOrigin(sourceURL, isBuiltIn);
     }
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
 
-    return commonJSModuleSyntheticSourceCode(sourceOrigin, sourceURL);
+    return commonJSModuleSyntheticSourceCode(
+        sourceOrigin,
+        sourceURL,
+        keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>());
 }
 
-static JSC::SourceCode commonJSModuleSyntheticSourceCode(const SourceOrigin& sourceOrigin, const WTF::String& sourceURL)
+static JSC::SourceCode commonJSModuleSyntheticSourceCode(
+    const SourceOrigin& sourceOrigin,
+    const WTF::String& sourceURL,
+    JSC::Strong<JSCommonJSModule> standaloneModule)
 {
     return JSC::SourceCode(
         JSC::SyntheticSourceProvider::create(
-            [](JSC::JSGlobalObject* lexicalGlobalObject,
+            [standaloneModule = WTF::move(standaloneModule)](JSC::JSGlobalObject* lexicalGlobalObject,
                 const JSC::Identifier& moduleKey,
                 Vector<JSC::Identifier, 4>& exportNames,
-                JSC::MarkedArgumentBuffer& exportValues) -> void {
+                JSC::MarkedArgumentBuffer& exportValues) mutable -> void {
                 auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
                 auto& vm = JSC::getVM(globalObject);
                 auto scope = DECLARE_THROW_SCOPE(vm);
 
-                JSValue keyValue = identifierToJSValue(vm, moduleKey);
-                JSValue entry = globalObject->requireMap()->get(globalObject, keyValue);
-                RETURN_IF_EXCEPTION(scope, void());
+                JSCommonJSModule* moduleObject = standaloneModule.get();
+                const bool isStandalone = moduleObject != nullptr;
+                if (!isStandalone) {
+                    JSValue keyValue = identifierToJSValue(vm, moduleKey);
+                    JSValue entry = globalObject->requireMap()->get(globalObject, keyValue);
+                    RETURN_IF_EXCEPTION(scope, void());
+                    if (entry) {
+                        moduleObject = dynamicDowncast<JSCommonJSModule>(entry);
+                    }
+                }
 
-                if (entry) {
-                    if (auto* moduleObject = dynamicDowncast<JSCommonJSModule>(entry)) {
-                        if (!moduleObject->hasEvaluated) {
-                            evaluateCommonJSModuleOnce(
-                                vm,
-                                globalObject,
-                                moduleObject,
-                                moduleObject->m_dirname.get(),
-                                moduleObject->m_filename.get());
-                            if (auto exception = scope.exception()) {
-                                (void)scope.tryClearException();
+                if (moduleObject) {
+                    if (!moduleObject->hasEvaluated) {
+                        evaluateCommonJSModuleOnce(
+                            vm,
+                            globalObject,
+                            moduleObject,
+                            moduleObject->m_dirname.get(),
+                            moduleObject->m_filename.get());
+                        if (auto exception = scope.exception()) {
+                            (void)scope.tryClearException();
 
+                            if (!isStandalone) {
                                 // On error, remove the module from the require map
                                 // so that it can be re-evaluated on the next require.
                                 globalObject->requireMap()->remove(globalObject, moduleObject->filename());
                                 RETURN_IF_EXCEPTION(scope, void());
-
-                                scope.throwException(globalObject, exception);
-                                return;
+                            } else {
+                                standaloneModule.clear();
                             }
-                        }
 
-                        moduleObject->toSyntheticSource(globalObject, moduleKey, exportNames, exportValues);
-                        RETURN_IF_EXCEPTION(scope, void());
+                            scope.throwException(globalObject, exception);
+                            return;
+                        }
                     }
+
+                    moduleObject->toSyntheticSource(globalObject, moduleKey, exportNames, exportValues);
+                    if (isStandalone) {
+                        standaloneModule.clear();
+                    }
+                    RETURN_IF_EXCEPTION(scope, void());
                 } else {
                     // require map was cleared of the entry
                 }
@@ -1610,6 +1644,7 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSCommonJSModule* moduleObject = nullptr;
+    bool keepExistingRequireMapEntry = false;
     WTF::String sourceURL = sourceProvider->sourceURL();
     SourceOrigin sourceOrigin = sourceProvider->sourceOrigin();
 
@@ -1618,6 +1653,10 @@ std::optional<JSC::SourceCode> createCommonJSModule(
 
     if (entry) {
         moduleObject = dynamicDowncast<JSCommonJSModule>(entry);
+        if (moduleObject && moduleObject->loadedWithTypeAttribute) {
+            moduleObject = nullptr;
+            keepExistingRequireMapEntry = true;
+        }
     }
 
     if (!moduleObject) {
@@ -1644,13 +1683,18 @@ std::optional<JSC::SourceCode> createCommonJSModule(
             WebCore::clientData(vm)->builtinNames().exportsPublicName(),
             JSC::constructEmptyObject(globalObject, globalObject->objectPrototype()), 0);
 
-        requireMap->set(globalObject, filename, moduleObject);
-        RETURN_IF_EXCEPTION(scope, {});
+        if (!keepExistingRequireMapEntry) {
+            requireMap->set(globalObject, filename, moduleObject);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
     }
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
 
-    return commonJSModuleSyntheticSourceCode(sourceOrigin, sourceURL);
+    return commonJSModuleSyntheticSourceCode(
+        sourceOrigin,
+        sourceURL,
+        keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>());
 }
 
 JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString)

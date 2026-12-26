@@ -417,13 +417,13 @@ else => {
         defer {
         _ = file_used_root_names.deinit(allocator);
         }
-        var prev_source_index: u32 = std.math.maxInt(u32);
-        _ = &prev_source_index;
         for (nested_scopes.items) |ns| {
             _ = &ns;
-            if ((ns.source_index != prev_source_index)) {
-                prev_source_index = ns.source_index;
-                _ = r.updateFileUsedRootNames(allocator, (&file_used_root_names), (&all_module_scopes[@as(usize, @intCast(ns.source_index))]), all_parts[@as(usize, @intCast(ns.source_index))].slice());
+            const mod_scope = (&all_module_scopes[@as(usize, @intCast(ns.source_index))]);
+            if ((ns.scope == mod_scope)) {
+                _ = r.updateFileUsedRootNames(allocator, (&file_used_root_names), mod_scope, all_parts[@as(usize, @intCast(ns.source_index))].slice());
+            } else {
+                _ = r.updateScopeUsedRootNames(allocator, (&file_used_root_names), mod_scope, ns.scope);
             }
             _ = r.assignNamesRecursiveWithNumberScope((&r.root), ns.scope, ns.source_index, sorted);
             r.number_scope_pool.hive.used = @TypeOf(r.number_scope_pool.hive.used).initEmpty();

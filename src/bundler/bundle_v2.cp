@@ -574,7 +574,7 @@ pub struct BundleV2 {
     /// By calling this function, it implies that the returned log *will* be
     /// written to. For DevServer, this allocates a per-file log for the sources
     /// it is called on. Function must be called on the bundle thread.
-    fn logForResolutionFailures(*_, abs_path: []const u8, bake_graph: bake.Graph): *bun.logger.Log {
+    fn logForResolutionFailures(abs_path: []const u8, bake_graph: bake.Graph): *bun.logger.Log! {
         if (dev := _.transpiler.options.dev_server) {
             return bun.handleOom(dev.getLogForResolutionFailures(abs_path, bake_graph));
         }
@@ -1011,25 +1011,22 @@ pub struct BundleV2 {
             // For example, it is silly to bundle index.css depended on by client+server twice.
             // It makes sense to separate these for JS because the target affects DCE
             if (_.transpiler.options.server_components && !loader.isJavaScriptLike()) {
-                let a: *PathToSourceIndexMap = undefined;
-                let b: *PathToSourceIndexMap = undefined;
-                switch (target) {
-                    else => {
-                        a = _.pathToSourceIndexMap(.browser);
-                        b = _.pathToSourceIndexMap(.bake_server_components_ssr);
-                    },
-                    .browser => {
-                        a = _.pathToSourceIndexMap(_.transpiler.options.target);
-                        b = _.pathToSourceIndexMap(.bake_server_components_ssr);
-                    },
-                    .bake_server_components_ssr => {
-                        a = _.pathToSourceIndexMap(_.transpiler.options.target);
-                        b = _.pathToSourceIndexMap(.browser);
-                    },
-                }
-                bun.handleOom(a.put(_.allocator(), entry.key_ptr.*, entry.value_ptr.*));
-                if (_.framework.?.server_components.?.separate_ssr_graph)
-                    bun.handleOom(b.put(_.allocator(), entry.key_ptr.*, entry.value_ptr.*));
+                const alloc = _.allocator();
+                const separate_ssr = _.framework.?.server_components.?.separate_ssr_graph;
+                const base_target = _.transpiler.options.target;
+                const target_a: options.Target = switch (target) {
+                    else => .browser,
+                    .browser => base_target,
+                    .bake_server_components_ssr => base_target,
+                };
+                const target_b: options.Target = switch (target) {
+                    else => .bake_server_components_ssr,
+                    .browser => .bake_server_components_ssr,
+                    .bake_server_components_ssr => .browser,
+                };
+                bun.handleOom(_.pathToSourceIndexMap(target_a).put(alloc, entry.key_ptr.*, entry.value_ptr.*));
+                if (separate_ssr)
+                    bun.handleOom(_.pathToSourceIndexMap(target_b).put(alloc, entry.key_ptr.*, entry.value_ptr.*));
             }
         } else {
             out_source_index = Index.init(entry.value_ptr.*);
@@ -1256,7 +1253,7 @@ pub struct BundleV2 {
         // We don't expose an option to disable bundle. Bake forbids tree-shaking
         // since every export must is always exist in case a future module
         // starts depending on it.
-        if (bundle.transpiler.options.output_format == .internal_bake_dev) {
+        if (bundle.transpiler.options.output_format == .internal_bake_dev || bundle.transpiler.options.disable_tree_shaking) {
             bundle.transpiler.options.tree_shaking = false;
             bundle.transpiler.resolver.opts.tree_shaking = false;
         } else {
@@ -2371,18 +2368,18 @@ pub struct BundleV2 {
                     return;
                 }
 
-                const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
-
                 // When it's not a file, this is an error and we should report it.
                 //
                 // We have no way of loading non-files.
                 if (resolve.import_record.kind == .entry_point_build) {
+                    const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
                     log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Module not found {f} in namespace {f}", [ 
                         bun.fmt.quote(resolve.import_record.specifier),
                         bun.fmt.quote(resolve.import_record.namespace),
                     ]) catch {};
                 } else {
-                    const source = &bundle.graph.input_files.items(.source)[resolve.import_record.importer_source_index];
+                    const source = unsafe { &bundle.graph.input_files.items(.source)[resolve.import_record.importer_source_index] };
+                    const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
                     log.addRangeErrorFmt(
                         source,
                         resolve.import_record.range,
@@ -3639,11 +3636,12 @@ pub struct BundleV2 {
                     // blocks an assertion failure because the DevServer
                     // reserves the HTML file's spot in IncrementalGraph for the
                     // route definition.
+                    const alloc = _.allocator();
                     const log = _.logForResolutionFailures(source.path.text, bake_graph);
                     log.addRangeErrorFmt(
                         source,
                         import_record.range,
-                        _.allocator(),
+                        alloc,
                         "Browser builds cannot import HTML files.",
                         {},
                     ) catch oom_err => bun.handleOom(oom_err);

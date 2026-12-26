@@ -1359,7 +1359,7 @@ pub fn handleConnectError(self: *@This(), errno: c_int) bun.JSError!void {
                 normalized_errno = (if (bun.sys.SystemErrno.init(@intCast(errno))) |mapped| @intFromEnum(mapped) else @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED));
             }
             var errno_: c_int = (switch (normalized_errno) {
-@intFromEnum(bun.sys.SystemErrno.ENOENT), @intFromEnum(bun.sys.SystemErrno.ENOTSOCK), @intFromEnum(bun.sys.SystemErrno.EACCES), @intFromEnum(bun.sys.SystemErrno.EINVAL), @intFromEnum(bun.sys.SystemErrno.EADDRINUSE), @intFromEnum(bun.sys.SystemErrno.EADDRNOTAVAIL), @intFromEnum(bun.sys.SystemErrno.ECONNRESET), @intFromEnum(bun.sys.SystemErrno.ETIMEDOUT), @intFromEnum(bun.sys.SystemErrno.ENETUNREACH), @intFromEnum(bun.sys.SystemErrno.EHOSTUNREACH), @intFromEnum(bun.sys.SystemErrno.EAFNOSUPPORT) => normalized_errno,
+@intFromEnum(bun.sys.SystemErrno.ENOENT), @intFromEnum(bun.sys.SystemErrno.ENOTSOCK), @intFromEnum(bun.sys.SystemErrno.EACCES), @intFromEnum(bun.sys.SystemErrno.EINVAL), @intFromEnum(bun.sys.SystemErrno.EADDRINUSE), @intFromEnum(bun.sys.SystemErrno.EADDRNOTAVAIL), @intFromEnum(bun.sys.SystemErrno.ECONNRESET), @intFromEnum(bun.sys.SystemErrno.ETIMEDOUT), @intFromEnum(bun.sys.SystemErrno.ENETUNREACH), @intFromEnum(bun.sys.SystemErrno.EHOSTUNREACH), @intFromEnum(bun.sys.SystemErrno.EAFNOSUPPORT), @intFromEnum(bun.sys.SystemErrno.ENOSPC) => normalized_errno,
 else => @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED),
 });
             _ = &errno_;
@@ -1377,6 +1377,7 @@ else => @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED),
 @intFromEnum(bun.sys.SystemErrno.EHOSTUNREACH) => @intFromEnum(bun.sys.SystemErrno.UV_EHOSTUNREACH),
 @intFromEnum(bun.sys.SystemErrno.EAFNOSUPPORT) => @intFromEnum(bun.sys.SystemErrno.UV_EAFNOSUPPORT),
 @intFromEnum(bun.sys.SystemErrno.ENOTSOCK) => @intFromEnum(bun.sys.SystemErrno.UV_ENOTSOCK),
+@intFromEnum(bun.sys.SystemErrno.ENOSPC) => @intFromEnum(bun.sys.SystemErrno.UV_ENOSPC),
 else => @intFromEnum(bun.sys.SystemErrno.UV_ECONNREFUSED),
 });
             }

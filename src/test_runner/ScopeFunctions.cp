@@ -177,9 +177,9 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
 
     const len: ArgCount = if (!a3.isUndefinedOrNull()) .three else if (!a2.isUndefinedOrNull()) .two else if (!a1.isUndefinedOrNull()) .one else .zero;
     const items: DescriptionCallbackOptions = switch (len) {
-        .three => if (a2.isFunction()) DescriptionCallbackOptions{ description: a1, callback: a2, options: a3 } else DescriptionCallbackOptions{ description: a1, callback: a3, options: a2 },
-        .two => if (a1.isFunction() && !a2.isFunction()) DescriptionCallbackOptions{ callback: a1, options: a2 } else DescriptionCallbackOptions{ description: a1, callback: a2 },
-        .one => if (a1.isFunction()) DescriptionCallbackOptions{ callback: a1 } else DescriptionCallbackOptions{ description: a1 },
+        .three => if (a2.isCallable()) DescriptionCallbackOptions{ description: a1, callback: a2, options: a3 } else DescriptionCallbackOptions{ description: a1, callback: a3, options: a2 },
+        .two => if (a1.isCallable() && !a2.isCallable()) DescriptionCallbackOptions{ callback: a1, options: a2 } else DescriptionCallbackOptions{ description: a1, callback: a2 },
+        .one => if (a1.isCallable()) DescriptionCallbackOptions{ callback: a1 } else DescriptionCallbackOptions{ description: a1 },
         .zero => DescriptionCallbackOptions{},
     };
     const description = items.description;
@@ -188,7 +188,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
 
     const result_callback: jsc.JSValue? = if (cfg.callback != .require && callback.isUndefinedOrNull()) blk: {
         break :blk null;
-    } else if (callback.isFunction()) blk: {
+    } else if (callback.isCallable()) blk: {
         break :blk callback;
     } else {
         const ordinal = if (cfg.kind == .hook) "first" else "second";
@@ -206,7 +206,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
 
     if (options.isNumber()) {
         timeout_option = options.asNumber();
-    } else if (options.isFunction()) {
+    } else if (options.isCallable()) {
         return globalThis.throw("{f}() expects options to be a number or object, not a function", .{signature});
     } else if (options.isObject()) {
         if (opt_val := options.get(globalThis, "timeout")?) {

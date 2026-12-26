@@ -2714,7 +2714,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 headers.fastRemove(.KeepAlive);
                 headers.fastRemove(.ProxyConnection);
                 headers.fastRemove(.Upgrade);
-                headers.fastRemove(.TE);
             }
             if (resp := _.resp) headers.toUWSResponse(resp_kind, resp);
         }

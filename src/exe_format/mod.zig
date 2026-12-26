@@ -19,6 +19,10 @@ pub const section = @import("./section.zig");
 pub const ByteRangeU64 = struct {
     start: u64,
     end: u64,
+
+pub fn isEmpty(self: ByteRangeU64) bool {
+            return (self.start >= self.end);
+    }
 };
 
 pub const ExeFormatError = err_mod.ExeFormatError;

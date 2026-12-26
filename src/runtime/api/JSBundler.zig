@@ -739,6 +739,7 @@ pub const BundlerConfig = struct {
     jsx: api.Jsx = .{ .factory = "", .fragment = "", .runtime = .automatic, .import_source = "", .development = true },
     force_node_env: options.BundleOptions.ForceNodeEnv = .unspecified,
     code_splitting: bool = false,
+    tree_shaking: ?bool = null,
     minify: Minify = .{},
     no_macros: bool = false,
     ignore_dce_annotations: bool = false,
@@ -1070,6 +1071,10 @@ return globalThis.throwValue(e);
             if (try config.getBooleanLoose(globalThis, "splitting")) |hot| {
                 _ = &hot;
                 cfg_guard.cfg.code_splitting = hot;
+            }
+            if (try config.getBooleanLoose(globalThis, "treeShaking")) |ts| {
+                _ = &ts;
+                cfg_guard.cfg.tree_shaking = ts;
             }
             if (try config.getTruthy(globalThis, "minify")) |minify| {
                 _ = &minify;

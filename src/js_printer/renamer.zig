@@ -937,6 +937,42 @@ pub fn updateFileUsedRootNames(self: *NumberRenamer, allocator: std.mem.Allocato
 });
     }
 
+pub fn collectScopeUsedRootNames(self: *NumberRenamer, allocator: std.mem.Allocator, used_root_names: *bun.StringHashMapUnmanaged(void), scope: *const js_ast.Scope) bool {
+            if ((scope.contains_direct_eval or scope.contains_with)) {
+                return false;
+            }
+            for (cp_iter_slice(scope.used_symbols.slice())) |use_ref| {
+                _ = &use_ref;
+                if (self.assignedTopLevelName(use_ref)) |assigned| {
+                    _ = &assigned;
+                    _ = (used_root_names.put(allocator, assigned, undefined)) catch unreachable;
+                }
+            }
+            for (cp_iter_slice(scope.children.slice())) |child| {
+                _ = &child;
+                if ((!self.collectScopeUsedRootNames(allocator, used_root_names, child))) {
+                    return false;
+                }
+            }
+            return true;
+    }
+
+pub fn updateScopeUsedRootNames(self: *NumberRenamer, allocator: std.mem.Allocator, scope_used_root_names: *bun.StringHashMapUnmanaged(void), module_scope: *const js_ast.Scope, scope: *const js_ast.Scope) void {
+            _ = scope_used_root_names.clearRetainingCapacity();
+            if ((module_scope.contains_direct_eval or module_scope.contains_with)) {
+                self.file_used_root_names = null;
+                return;
+            }
+            if ((!self.collectScopeUsedRootNames(allocator, scope_used_root_names, scope))) {
+                self.file_used_root_names = null;
+                return;
+            }
+            self.file_used_root_names = (blk_u_35: {
+            break :blk_u_35 scope_used_root_names;
+
+});
+    }
+
 pub fn assignedTopLevelName(self: *NumberRenamer, sym_ref: Ref) ?[]const u8 {
             if (sym_ref.isSourceContentsSlice()) {
                 return null;
@@ -1009,8 +1045,8 @@ pub fn nextRenamedName(self: *ExportRenamer, input: []const u8) []const u8 {
                 if (self.used.contains(attempt)) {
                     continue;
                 }
-                const to_use = (((blk_u_33: {
-                break :blk_u_33 self.string_buffer.allocator.dupe(u8, attempt);
+                const to_use = (((blk_u_36: {
+                break :blk_u_36 self.string_buffer.allocator.dupe(u8, attempt);
 
 })) catch unreachable);
                 _ = (self.used.put(to_use, 1)) catch unreachable;
@@ -1045,8 +1081,8 @@ pub fn assignNestedScopeSlots(allocator: std.mem.Allocator, module_scope: *js_as
         _ = &slot_counts;
         var sorted_members = std.array_list.Managed(u32).init(allocator);
         _ = &sorted_members;
-        const sorted_members_ptr = (blk_u_34: {
-        break :blk_u_34 (&sorted_members);
+        const sorted_members_ptr = (blk_u_37: {
+        break :blk_u_37 (&sorted_members);
 
 });
         var _sorted_members_guard = DeinitGuard(std.array_list.Managed(u32)){ .ptr = sorted_members_ptr };

@@ -275,7 +275,7 @@ pub fn encode(rgba: []const u8, w: u32, ht: u32, quality: u8, progressive: bool,
         }
         if (icc_profile) |p| {
             _ = &p;
-            if ((p.len > 0)) {
+            if (((p.len > 0) and (p.len <= (255 * 65519)))) {
                 _ = tj3SetICCProfile(h, p.ptr, p.len);
             }
         }

@@ -1023,7 +1023,7 @@ us_quic_listen_socket_t *us_quic_socket_context_listen(
             us_quic_udp_on_data, us_quic_udp_on_drain, us_quic_udp_on_close, NULL,
             host, (unsigned short) port, flags, &err, ls);
     }
-    if (!ls->udp) { free(ls); return NULL; }
+    if (!ls->udp) { free(ls); if (err) errno = err; return NULL; }
     us_quic_set_dontfrag(ls->udp);
 
     /* Record actual bound address — packet_in needs sa_local. */
@@ -1427,7 +1427,7 @@ static us_quic_listen_socket_t *us_quic_client_endpoint(us_quic_socket_context_t
             us_quic_udp_on_data, us_quic_udp_on_drain, us_quic_udp_on_close, NULL,
             "0.0.0.0", 0, 0, &err, ls);
     }
-    if (!ls->udp) { free(ls); return NULL; }
+    if (!ls->udp) { free(ls); if (err) errno = err; return NULL; }
     us_quic_set_dontfrag(ls->udp);
     socklen_t sl = sizeof(ls->local);
     getsockname(us_poll_fd((struct us_poll_t *) ls->udp), (struct sockaddr *) &ls->local, &sl);

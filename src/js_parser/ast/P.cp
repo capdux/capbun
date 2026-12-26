@@ -1571,6 +1571,9 @@ pub fn NewParser_(
                 } else {
                     result.value_ptr.count_estimate += 1;
                 }
+                if (p.current_scope != p.module_scope) {
+                    p.current_scope.used_symbols.append(p.allocator, sym_ref) catch unreachable;
+                }
             }
 
             // The correctness of TypeScript-to-JavaScript conversion relies on accurate

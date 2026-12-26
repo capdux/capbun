@@ -1019,6 +1019,14 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
             let dest_buf: bun.OSPathBuffer = undefined;
             const src = args.src.osPath(&src_buf);
             const dest = args.dest.osPath(&dest_buf);
+            if (unsafe { @intFromPtr(src.ptr) != @intFromPtr(&src_buf) }) {
+                @memcpy(src_buf[0..src.len], src);
+                src_buf[src.len] = 0;
+            }
+            if (unsafe { @intFromPtr(dest.ptr) != @intFromPtr(&dest_buf) }) {
+                @memcpy(dest_buf[0..dest.len], dest);
+                dest_buf[dest.len] = 0;
+            }
 
             if (Environment.isWindows) {
                 const attributes = c.GetFileAttributesW(src);
@@ -7075,6 +7083,14 @@ pub struct NodeFS {
 
         const src = args.src.osPath(&src_buf);
         const dest = args.dest.osPath(&dest_buf);
+        if (unsafe { @intFromPtr(src.ptr) != @intFromPtr(&src_buf) }) {
+            @memcpy(src_buf[0..src.len], src);
+            src_buf[src.len] = 0;
+        }
+        if (unsafe { @intFromPtr(dest.ptr) != @intFromPtr(&dest_buf) }) {
+            @memcpy(dest_buf[0..dest.len], dest);
+            dest_buf[dest.len] = 0;
+        }
 
         return _.cpSyncInner(&src_buf, @intCast(src.len), &dest_buf, @intCast(dest.len), args);
     }

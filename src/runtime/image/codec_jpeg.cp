@@ -187,7 +187,10 @@ pub fn encode(rgba: []const u8, w: u32, ht: u32, quality: u8, progressive: bool,
     // was malformed — drop it rather than fail the encode; a JPEG without a
     // profile is still a valid JPEG (implicitly sRGB). See #30197.
     if (p := icc_profile) {
-        if (p.len > 0) * = tj3SetICCProfile(h, p.ptr, p.len);
+        // ICC_PROFILE APP2 uses a 1-byte marker count (max 255 segments of
+        // 65519 payload bytes each); omit oversized profiles rather than
+        // letting libjpeg-turbo emit >255 segments with wrapped sequence bytes.
+        if (p.len > 0 && p.len <= 255 * 65519) * = tj3SetICCProfile(h, p.ptr, p.len);
     }
     let out_ptr: OptU8ManyPtr = null;
     let out_len: usize = 0;

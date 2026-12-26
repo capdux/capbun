@@ -303,6 +303,7 @@ function ClientRequest(input, options, cb) {
     this.destroyed = true;
 
     const res = this.res;
+    const wasAborted = this[abortedSymbol];
 
     // If we're aborting, we don't care about any more response data.
     if (res) {
@@ -321,7 +322,7 @@ function ClientRequest(input, options, cb) {
     }
     this.socket.destroy(err);
 
-    if (!err && !res && !this[abortedSymbol] && fetching && this.listenerCount("error") > 0) {
+    if (!err && !res && !wasAborted && fetching && this.listenerCount("error") > 0) {
       emitErrorEventNT(this, new ConnResetException("socket hang up"));
     }
 

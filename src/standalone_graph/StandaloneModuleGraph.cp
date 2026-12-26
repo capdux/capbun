@@ -5,6 +5,7 @@
 
 import std from "std";
 import bun from "bun";
+import elf_payload from "../exe_format/elf_payload.cp";
 import StandaloneGraphJsc from "../runtime/api/standalone_graph_jsc.zig";
 import CompileTargetMod from "../options_types/CompileTarget.zig";
 
@@ -1210,11 +1211,12 @@ pub struct StandaloneModuleGraph {
 
                 elf_file.normalizeInterpreter();
 
-                elf_file.writeBunSection(bytes) catch e => {
-                    Output.prettyErrorln("Error writing .bun section to ELF: {}", [e]);
+                const plan = elf_payload.planPayloadOfBytes(elf_file.data.slice(), @intCast(bytes.len), null) catch e => {
+                    Output.prettyErrorln("Error planning .bun section for ELF: {}", [e]);
                     cleanupTempFile(zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
+                elf_payload.writePayloadHeadersInBytes(elf_file.data.sliceMut(), plan);
 
                 switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
                     .err e => {
@@ -1226,15 +1228,76 @@ pub struct StandaloneModuleGraph {
                 }
 
                 const write_file = bun.sys.File{ handle: cloned_executable_fd };
-                switch (write_file.writeAll(elf_file.data.slice())) {
+                const elf_data = elf_file.data.slice();
+                const head_end: usize = @intCast(plan.headEnd());
+                const tail_start: usize = @intCast(plan.tail_start);
+                const tail_end: usize = @intCast(plan.tail_end);
+                let len_bytes: [8]u8 = [0, 0, 0, 0, 0, 0, 0, 0];
+                std.mem.writeInt(u64, &len_bytes, @intCast(bytes.len), .little);
+                const zero_chunk: [4096]u8 = std.mem.zeroes([4096]u8);
+
+                switch (write_file.writeAll(elf_data[0..head_end])) {
                     .err e => {
                         Output.prettyErrorln("Error writing ELF file: {f}", [e]);
                         cleanupTempFile(zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
-                };
-                switch (Syscall.ftruncate(cloned_executable_fd, elf_file.data.slice().len as i64)) {
+                }
+                let pad1: u64 = plan.file_offset - plan.headEnd();
+                while (pad1 > 0) {
+                    const n: usize = @intCast(@min(pad1, @as(u64, zero_chunk.len)));
+                    switch (write_file.writeAll(zero_chunk[0..n])) {
+                        .err e => {
+                            Output.prettyErrorln("Error writing ELF file: {f}", [e]);
+                            cleanupTempFile(zname, cloned_executable_fd);
+                            return bun.invalid_fd;
+                        },
+                        .result => {},
+                    }
+                    pad1 -= @as(u64, n);
+                }
+                switch (write_file.writeAll(&len_bytes)) {
+                    .err e => {
+                        Output.prettyErrorln("Error writing ELF file: {f}", [e]);
+                        cleanupTempFile(zname, cloned_executable_fd);
+                        return bun.invalid_fd;
+                    },
+                    .result => {},
+                }
+                switch (write_file.writeAll(bytes)) {
+                    .err e => {
+                        Output.prettyErrorln("Error writing ELF file: {f}", [e]);
+                        cleanupTempFile(zname, cloned_executable_fd);
+                        return bun.invalid_fd;
+                    },
+                    .result => {},
+                }
+                let pad2: u64 = plan.aligned_size - plan.content_size;
+                while (pad2 > 0) {
+                    const n: usize = @intCast(@min(pad2, @as(u64, zero_chunk.len)));
+                    switch (write_file.writeAll(zero_chunk[0..n])) {
+                        .err e => {
+                            Output.prettyErrorln("Error writing ELF file: {f}", [e]);
+                            cleanupTempFile(zname, cloned_executable_fd);
+                            return bun.invalid_fd;
+                        },
+                        .result => {},
+                    }
+                    pad2 -= @as(u64, n);
+                }
+                if (tail_end > tail_start) {
+                    switch (write_file.writeAll(elf_data[tail_start..tail_end])) {
+                        .err e => {
+                            Output.prettyErrorln("Error writing ELF file: {f}", [e]);
+                            cleanupTempFile(zname, cloned_executable_fd);
+                            return bun.invalid_fd;
+                        },
+                        .result => {},
+                    }
+                }
+                const total_elf_size: u64 = plan.moved_tail_start + (plan.tail_end - plan.tail_start);
+                switch (Syscall.ftruncate(cloned_executable_fd, total_elf_size as i64)) {
                     .err e => {
                         Output.prettyErrorln("Error truncating ELF file: {f}", [e]);
                         cleanupTempFile(zname, cloned_executable_fd);

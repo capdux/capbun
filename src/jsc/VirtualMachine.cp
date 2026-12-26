@@ -4377,7 +4377,14 @@ fn printErrorInstance(
             error_instance,
             client.global,
             { disable_inspect_custom: true, hide_global: true },
-        )?;
+        ) catch e => {
+            if (e == error.JSError) {
+                client.global.clearException();
+                writer.writeAll("[threw while printing]\n")?;
+                return;
+            }
+            return e;
+        };
         if (tag.tag != .NativeCode) {
             const prev_disable_inspect_custom = formatter.disable_inspect_custom;
             formatter.disable_inspect_custom = true;
@@ -4390,7 +4397,14 @@ fn printErrorInstance(
                 allow_ansi_color,
             );
             formatter.disable_inspect_custom = prev_disable_inspect_custom;
-            fmt_res?;
+            fmt_res catch e => {
+                if (e == error.JSError) {
+                    client.global.clearException();
+                    writer.writeAll("[threw while printing]")?;
+                } else {
+                    return e;
+                }
+            };
 
             // Always include a newline in this case
             writer.writeAll("\n")?;

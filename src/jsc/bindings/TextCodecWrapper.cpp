@@ -54,6 +54,11 @@ BunString Bun__decodeWithTextCodec(void* codecPtr, const uint8_t* data, size_t l
     std::span<const uint8_t> span(data, length);
     String result = codec->decode(span, flush, stopOnError, sawError);
 
+    if (result.isNull()) {
+        *outSawError = false;
+        return { BunStringTag::Dead, {} };
+    }
+
     *outSawError = sawError;
 
     // Convert WTF::String to BunString

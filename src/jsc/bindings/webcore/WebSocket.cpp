@@ -2109,7 +2109,7 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::invalid_compressed_data: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Invalid compressed data"_s, true, "WS_ERR_INVALID_COMPRESSED_DATA"_s, true);
+        didReceiveClose(CleanStatus::NotClean, 1007, "Invalid compressed data"_s, true, "Z_DATA_ERROR"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::proxy_connect_failed: {

@@ -427,6 +427,7 @@ pub fn generateCodeForFileInChunkJS(
                 };
 
                 let inner_stmts = stmts.all_stmts.items;
+                let using_hoist_count: usize = 0;
 
                 // Hoist all top-level "var" and "function" declarations out of the closure
                 {
@@ -436,10 +437,50 @@ pub fn generateCodeForFileInChunkJS(
                             .s_local local => stmt: {
                                 // "using" / "await using" declarations have disposal
                                 // side-effects tied to the scope they appear in, so
-                                // they must stay inside the closure rather than being
-                                // hoisted to `var` + assignment.
+                                // hoist the user binding to `var` outside the closure
+                                // and bind a local `using resource = <binding> = <init>`
+                                // inside the closure to preserve disposal semantics.
                                 if (local.kind.isUsing()) {
-                                    break :stmt stmt;
+                                    let using_decls = ArrayList(G.Decl).initCapacity(temp_allocator, local.decls.len) catch unreachable;
+                                    for (*decl of local.decls.slice()) {
+                                        if (initializer := decl.value) {
+                                            const binding = decl.binding.toExpr(&hoist);
+                                            const assigned = binding.assign(initializer);
+                                            using_hoist_count += 1;
+                                            const resource_name: []const u8 = if (using_hoist_count == 1)
+                                                "resource"
+                                            else
+                                                std.fmt.allocPrint(temp_allocator, "resource{d}", .{using_hoist_count}) catch unreachable;
+                                            const resource_ref = c.graph.generateNewSymbol(
+                                                part_range.source_index.get(),
+                                                .other,
+                                                resource_name,
+                                            );
+                                            using_decls.appendAssumeCapacity(G.Decl{
+                                                binding: Binding.alloc(
+                                                    temp_allocator,
+                                                    B.Identifier{
+                                                        ref: resource_ref,
+                                                    },
+                                                    decl.binding.loc,
+                                                ),
+                                                value: assigned,
+                                            });
+                                        } else {
+                                            * = decl.binding.toExpr(&hoist);
+                                        }
+                                    }
+                                    if (using_decls.items.len == 0) {
+                                        continue;
+                                    }
+                                    break :stmt Stmt.alloc(
+                                        S.Local,
+                                        S.Local{
+                                            kind: local.kind,
+                                            decls: G.Decl.List.fromOwnedSlice(using_decls.items),
+                                        },
+                                        stmt.loc,
+                                    );
                                 }
 
                                 // Convert the declarations to assignments

@@ -4173,13 +4173,23 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                     _ = formatter.map.remove(error_instance);
                     added_to_visited_map = false;
                 }
-                const tag = try jsc.Formatter.Tag.getAdvanced(error_instance, client.global, .{ .disable_inspect_custom = true, .hide_global = true });
+                const tag = (blk_catch_78: { break :blk_catch_78 ((jsc.Formatter.Tag.getAdvanced(error_instance, client.global, .{ .disable_inspect_custom = true, .hide_global = true })) catch |e| { _ = &e; if ((e == error.JSError)) {
+                    _ = client.global.clearException();
+                    _ = try writer.writeAll("[threw while printing]\n");
+                    return;
+                }
+                return e; }); });
                 if ((tag.tag != .NativeCode)) {
                     const prev_disable_inspect_custom = formatter.disable_inspect_custom;
                     formatter.disable_inspect_custom = true;
                     const fmt_res = formatter.format(tag, Writer, writer, error_instance, client.global, allow_ansi_color);
                     formatter.disable_inspect_custom = prev_disable_inspect_custom;
-                    _ = try fmt_res;
+                    if (fmt_res) |_| {} else |e| { _ = &e; if ((e == error.JSError)) {
+                        _ = client.global.clearException();
+                        _ = try writer.writeAll("[threw while printing]");
+                    } else {
+                        return e;
+                    } }
                     _ = try writer.writeAll("\n");
                 }
             }
@@ -4305,45 +4315,45 @@ pub noinline fn printGithubAnnotation(exception: *ZigException) void {
                 const src_slice = source_url.slice();
                 const is_uri = ((((src_slice.len >= bun.MAX_PATH_BYTES) or (bun.strings.indexOf(src_slice, "://") != null)) or bun.strings.hasPrefixComptime(src_slice, "data:")) or bun.strings.hasPrefixComptime(src_slice, "blob:"));
                 const file = (if (is_uri) src_slice else bun.path.relative(dir, src_slice));
-                if (writer.writeAll("\n::error file=")) |_| {} else |__ce_79| { _ = &__ce_79;  }
+                if (writer.writeAll("\n::error file=")) |_| {} else |__ce_81| { _ = &__ce_81;  }
                 for (cp_iter_slice(file)) |c| {
                     _ = &c;
                     switch (c) {
 '%' => {
-if (writer.writeAll("%25")) |_| {} else |__ce_80| { _ = &__ce_80;  }
+if (writer.writeAll("%25")) |_| {} else |__ce_82| { _ = &__ce_82;  }
 },
 13 => {
-if (writer.writeAll("%0D")) |_| {} else |__ce_81| { _ = &__ce_81;  }
+if (writer.writeAll("%0D")) |_| {} else |__ce_83| { _ = &__ce_83;  }
 },
 10 => {
-if (writer.writeAll("%0A")) |_| {} else |__ce_82| { _ = &__ce_82;  }
+if (writer.writeAll("%0A")) |_| {} else |__ce_84| { _ = &__ce_84;  }
 },
 ':' => {
-if (writer.writeAll("%3A")) |_| {} else |__ce_83| { _ = &__ce_83;  }
+if (writer.writeAll("%3A")) |_| {} else |__ce_85| { _ = &__ce_85;  }
 },
 ',' => {
-if (writer.writeAll("%2C")) |_| {} else |__ce_84| { _ = &__ce_84;  }
+if (writer.writeAll("%2C")) |_| {} else |__ce_86| { _ = &__ce_86;  }
 },
 else => {
-if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
+if (writer.writeByte(c)) |_| {} else |__ce_87| { _ = &__ce_87;  }
 },
 }
                 }
-                if (writer.print(",line={d},col={d},title=", .{ frame.position.line.oneBased(), frame.position.column.oneBased() })) |_| {} else |__ce_86| { _ = &__ce_86;  }
+                if (writer.print(",line={d},col={d},title=", .{ frame.position.line.oneBased(), frame.position.column.oneBased() })) |_| {} else |__ce_88| { _ = &__ce_88;  }
                 has_location = true;
             }
         }
         if ((!has_location)) {
-            if (writer.print("\n::error title=", .{})) |_| {} else |__ce_87| { _ = &__ce_87;  }
+            if (writer.print("\n::error title=", .{})) |_| {} else |__ce_89| { _ = &__ce_89;  }
         }
         if ((name.isEmpty() or name.eqlComptime("Error"))) {
-            if (writer.print("error", .{})) |_| {} else |__ce_88| { _ = &__ce_88;  }
+            if (writer.print("error", .{})) |_| {} else |__ce_90| { _ = &__ce_90;  }
         } else {
             const name_slice = name.toUTF8(allocator);
             defer {
             _ = name_slice.deinit();
             }
-            if (bun.fmt.githubActionPropertyWriter(writer, name_slice.slice())) |_| {} else |__ce_89| { _ = &__ce_89;  }
+            if (bun.fmt.githubActionPropertyWriter(writer, name_slice.slice())) |_| {} else |__ce_91| { _ = &__ce_91;  }
         }
         if ((!message.isEmpty())) {
             const message_slice = message.toUTF8(allocator);
@@ -4354,20 +4364,20 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
             const msg = message_slice.slice();
             if (strings.indexOfChar(msg, 10)) |nl_idx| {
                 _ = &nl_idx;
-                if (writer.writeAll(": ")) |_| {} else |__ce_90| { _ = &__ce_90;  }
-                if (bun.fmt.githubActionPropertyWriter(writer, msg[0..nl_idx])) |_| {} else |__ce_91| { _ = &__ce_91;  }
-                if (writer.writeAll("::")) |_| {} else |__ce_92| { _ = &__ce_92;  }
+                if (writer.writeAll(": ")) |_| {} else |__ce_92| { _ = &__ce_92;  }
+                if (bun.fmt.githubActionPropertyWriter(writer, msg[0..nl_idx])) |_| {} else |__ce_93| { _ = &__ce_93;  }
+                if (writer.writeAll("::")) |_| {} else |__ce_94| { _ = &__ce_94;  }
                 if (((nl_idx + 1) < msg.len)) {
                     const body = ZigString.initUTF8(msg[(nl_idx + 1)..]);
-                    if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_93| { _ = &__ce_93;  }
+                    if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_95| { _ = &__ce_95;  }
                 }
             } else {
-                if (writer.writeAll(": ")) |_| {} else |__ce_94| { _ = &__ce_94;  }
-                if (bun.fmt.githubActionPropertyWriter(writer, msg)) |_| {} else |__ce_95| { _ = &__ce_95;  }
-                if (writer.writeAll("::")) |_| {} else |__ce_96| { _ = &__ce_96;  }
+                if (writer.writeAll(": ")) |_| {} else |__ce_96| { _ = &__ce_96;  }
+                if (bun.fmt.githubActionPropertyWriter(writer, msg)) |_| {} else |__ce_97| { _ = &__ce_97;  }
+                if (writer.writeAll("::")) |_| {} else |__ce_98| { _ = &__ce_98;  }
             }
         } else {
-            if (writer.print("::", .{})) |_| {} else |__ce_97| { _ = &__ce_97;  }
+            if (writer.print("::", .{})) |_| {} else |__ce_99| { _ = &__ce_99;  }
         }
         if (top_frame) |_| {
             const vm = VirtualMachine.get();
@@ -4390,21 +4400,21 @@ if (writer.writeByte(c)) |_| {} else |__ce_85| { _ = &__ce_85;  }
                 }
                 const has_name = (std.fmt.count("{f}", .{ frame.nameFormatter(false) }) > 0);
                 if (has_name) {
-                    if (writer.writeAll("%0A      at ")) |_| {} else |__ce_98| { _ = &__ce_98;  }
+                    if (writer.writeAll("%0A      at ")) |_| {} else |__ce_100| { _ = &__ce_100;  }
                     var name_alloc = std.Io.Writer.Allocating.init(allocator);
                     _ = &name_alloc;
                     defer {
                     _ = name_alloc.deinit();
                     }
-                    if (name_alloc.writer.print("{f}", .{ frame.nameFormatter(false) })) |_| {} else |__ce_99| { _ = &__ce_99;  }
-                    if (bun.fmt.githubActionWriter(writer, name_alloc.written())) |_| {} else |__ce_100| { _ = &__ce_100;  }
-                    if (writer.print(" ({f})", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_101| { _ = &__ce_101;  }
+                    if (name_alloc.writer.print("{f}", .{ frame.nameFormatter(false) })) |_| {} else |__ce_101| { _ = &__ce_101;  }
+                    if (bun.fmt.githubActionWriter(writer, name_alloc.written())) |_| {} else |__ce_102| { _ = &__ce_102;  }
+                    if (writer.print(" ({f})", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_103| { _ = &__ce_103;  }
                 } else {
-                    if (writer.print("%0A      at {f}", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_102| { _ = &__ce_102;  }
+                    if (writer.print("%0A      at {f}", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_104| { _ = &__ce_104;  }
                 }
             }
         }
-        if (writer.print("\n", .{})) |_| {} else |__ce_103| { _ = &__ce_103;  }
+        if (writer.print("\n", .{})) |_| {} else |__ce_105| { _ = &__ce_105;  }
 }
 
 pub fn resolveSourceMapping(client: *VirtualMachine, path: []const u8, line: Ordinal, column: Ordinal, source_handling: SourceMap.SourceContentHandling) ?SourceMap.Mapping.Lookup {
@@ -4425,7 +4435,7 @@ pub fn resolveSourceMapping(client: *VirtualMachine, path: []const u8, line: Ord
             }
             const map = map_opt.?;
             _ = map.ref();
-            if (client.source_mappings.putValue(path, SavedSourceMap.Value.init(map))) |_| {} else |__ce_104| { _ = &__ce_104; _ = bun.outOfMemory(); }
+            if (client.source_mappings.putValue(path, SavedSourceMap.Value.init(map))) |_| {} else |__ce_106| { _ = &__ce_106; _ = bun.outOfMemory(); }
             const mapping_opt = map.findMapping(line, column);
             if ((mapping_opt == null)) {
                 return null;
@@ -4481,7 +4491,7 @@ else => instance: {
         _ = &instance;
         instance.data = .init(opts.mode, .{ .virtual_machine = instance }, .uninitialized);
         client.ipc = .{ .initialized = instance };
-        if (instance.data.windowsConfigureClient(opts.fd)) |_| {} else |__ce_105| { _ = &__ce_105; _ = instance.deinit();
+        if (instance.data.windowsConfigureClient(opts.fd)) |_| {} else |__ce_107| { _ = &__ce_107; _ = instance.deinit();
         client.ipc = null;
         _ = Output.warn("Unable to start IPC pipe '{f}'", .{ opts.fd });
         return null; }

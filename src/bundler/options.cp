@@ -2148,6 +2148,7 @@ pub struct BundleOptions {
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = false,
     deprecated_namespace_object_setters: bool = true,
+    disable_tree_shaking: bool = false,
     bytecode: bool = false,
     bytecode_depth: u32? = null,
 

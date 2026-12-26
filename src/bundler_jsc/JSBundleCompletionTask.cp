@@ -254,6 +254,7 @@ pub struct JSBundleCompletionTask {
         transpiler.options.packages = config.packages;
         transpiler.options.allow_unresolved = if (config.allow_unresolved != null) options.AllowUnresolved.fromStrings(config.allow_unresolved.?.keys()) else .all;
         transpiler.options.code_splitting = config.code_splitting;
+        transpiler.options.disable_tree_shaking = (config.tree_shaking == false);
         const emit_dce = config.emit_dce_annotations ?? !config.minify.whitespace;
         transpiler.options.emit_dce_annotations = emit_dce;
         transpiler.options.deprecated_namespace_object_setters = config.deprecated_namespace_object_setters;

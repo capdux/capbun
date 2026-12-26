@@ -111,7 +111,7 @@ pub err CompressError { DeflateFailed, OutOfMemory }
             &inst.compress_stream,
             Z_DEFAULT_COMPRESSION,
             Z_DEFLATED,
-            -@as(c_int, inst.params.client_max_window_bits),
+            -@as(c_int, @max(inst.params.client_max_window_bits, 9)),
             Z_DEFAULT_MEM_LEVEL,
             Z_DEFAULT_STRATEGY,
             zlib.zlibVersion(),

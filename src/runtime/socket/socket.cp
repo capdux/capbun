@@ -646,7 +646,8 @@ pub fn NewSocket(comptime ssl: bool): type {
                 @intFromEnum(bun.sys.SystemErrno.ETIMEDOUT),
                 @intFromEnum(bun.sys.SystemErrno.ENETUNREACH),
                 @intFromEnum(bun.sys.SystemErrno.EHOSTUNREACH),
-                @intFromEnum(bun.sys.SystemErrno.EAFNOSUPPORT) => normalized_errno,
+                @intFromEnum(bun.sys.SystemErrno.EAFNOSUPPORT),
+                @intFromEnum(bun.sys.SystemErrno.ENOSPC) => normalized_errno,
                 else => @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED),
             };
             const code_ = if (sys_e := bun.sys.SystemErrno.init(errno_)) bun.String.static(@tagName(sys_e)) else bun.String.static("ECONNREFUSED");
@@ -663,6 +664,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                     @intFromEnum(bun.sys.SystemErrno.EHOSTUNREACH) => @intFromEnum(bun.sys.SystemErrno.UV_EHOSTUNREACH),
                     @intFromEnum(bun.sys.SystemErrno.EAFNOSUPPORT) => @intFromEnum(bun.sys.SystemErrno.UV_EAFNOSUPPORT),
                     @intFromEnum(bun.sys.SystemErrno.ENOTSOCK) => @intFromEnum(bun.sys.SystemErrno.UV_ENOTSOCK),
+                    @intFromEnum(bun.sys.SystemErrno.ENOSPC) => @intFromEnum(bun.sys.SystemErrno.UV_ENOSPC),
                     else => @intFromEnum(bun.sys.SystemErrno.UV_ECONNREFUSED),
                 };
             }

@@ -88,13 +88,17 @@ function zlibBufferOnData(chunk) {
   if (this.nread > this._maxOutputLength) {
     this.close();
     this.removeAllListeners("end");
-    this.cb($ERR_BUFFER_TOO_LARGE(this._maxOutputLength));
+    const cb = this.cb;
+    this.cb = null;
+    cb($ERR_BUFFER_TOO_LARGE(this._maxOutputLength));
   }
 }
 
 function zlibBufferOnError(err) {
   this.removeAllListeners("end");
-  this.cb(err);
+  const cb = this.cb;
+  this.cb = null;
+  cb(err);
 }
 
 function trimOneShotBuffer(bufs, nread) {
@@ -114,11 +118,13 @@ function trimOneShotBuffer(bufs, nread) {
 function zlibBufferOnEnd() {
   const bufs = this.buffers;
   const buf = trimOneShotBuffer(bufs, this.nread);
+  const cb = this.cb;
   this.buffers = null;
   this._outBuffer = null;
+  this.cb = null;
   this.close();
-  if (this._info) this.cb(null, { buffer: buf, engine: this });
-  else this.cb(null, buf);
+  if (this._info) cb(null, { buffer: buf, engine: this });
+  else cb(null, buf);
 }
 
 function zlibBufferSync(engine, buffer) {

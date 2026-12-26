@@ -279,6 +279,7 @@ export class MultiPartUpload {
             }
         }
         _.credentials.deref();
+        _.buffered.deinit();
         _.uploadid_buffer.deinit();
         for (tag of _.multipart_etags.items) {
             freeBytesManaged(tag.etag);

@@ -881,13 +881,11 @@ extern "C" void ZigException__collectSourceLines(JSC::EncodedJSValue jsException
 
     if (value.classInfoOrNull() == JSC::Exception::info()) {
         auto* jscException = uncheckedDowncast<JSC::Exception>(value);
-        JSValue unwrapped = jscException->value();
 
         if (jscException->stack().size() > 0) {
             populateStackTrace(global->vm(), jscException->stack(), exception->stack, global, PopulateStackTraceFlags::OnlySourceLines);
         }
 
-        exceptionFromString(*exception, unwrapped, global);
         return;
     }
 

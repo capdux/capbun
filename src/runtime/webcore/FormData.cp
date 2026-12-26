@@ -162,6 +162,7 @@ struct _MultipartWrapper {
             let blob_guard = DetachGuard<jsc.WebCore.Blob>{
                 val: jsc.WebCore.Blob.create(value_str, default_allocator, _.globalThis, false),
             };
+            blob_guard.val.is_jsdom_file = true;
             let filename = jsc.ZigString.initUTF8(filename_str);
             const content_type: []const u8 = brk: {
                 if (!field.content_type.isEmpty()) {

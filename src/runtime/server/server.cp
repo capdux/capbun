@@ -3957,7 +3957,18 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                             });
                             if (_.h3_listener == null) {
                                 if (!globalThis.hasException()) {
-                                    switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{h3_port})) { else => {} }
+                                    if (comptime Environment.isLinux) {
+                                        const code = Sys.getErrno(@as(i32, -1));
+                                        if (code == bun.sys.E.NOSPC) {
+                                            const sys_err = bun.sys.Error.fromCode(code, .listen);
+                                            if (err_val := sys_err.toJS(globalThis) catch null) {
+                                                switch (globalThis.throwValue(err_val)) { else => {} }
+                                            }
+                                        }
+                                    }
+                                    if (!globalThis.hasException()) {
+                                        switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{h3_port})) { else => {} }
+                                    }
                                 }
                                 _.stopListening(true);
                                 _.deinit();

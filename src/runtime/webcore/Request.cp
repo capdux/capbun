@@ -878,7 +878,7 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                         },
                         else => {
                             if (src_stream := request.getBodyReadableStream(globalThis)) {
-                                if (src_stream.isLocked(globalThis)) {
+                                if (src_stream.isLocked(globalThis) && src_stream.ptr == .Blob) {
                                     req.#body.value = .Used;
                                 } else {
                                     let readable = src_stream;
@@ -1351,7 +1351,7 @@ fn cloneIntoWithMode(
             if (stream := js.gc.stream.get(js_ref)) {
                 let readable = jsc.WebCore.ReadableStream.fromJS(stream, globalThis)?;
                 if (readable != null) {
-                    if (allow_used_or_locked && readable.?.isLocked(globalThis)) {
+                    if (allow_used_or_locked && readable.?.isLocked(globalThis) && readable.?.ptr == .Blob) {
                         break :brk Body.Value.Used;
                     }
                     _.preserveStreamContentType(globalThis, readable.?)?;

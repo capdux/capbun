@@ -2979,3 +2979,8 @@
 - **Test Wave 63 (`1.5.0` Release, 六料全绿)**: `PASS=1,886`（+6 全绿套件，+382 pass；切换 Release 后已累计 **+130 套全绿**！）、`CRASH=0`、`FAIL=317`、`TIMEOUT=151`、`FROZEN_UNIMPLEMENTED=453`、`FROZEN_WEBKIT=1,863`、`FROZEN_DEP=155`、`FROZEN_ENV=8`。
 
 - **Test Wave 64 (`1.5.0` Release, 七料全绿)**: `PASS=1,893`（+7 全绿套件，切换 Release 后已累计 **+137 套全绿**，距 1,900 仅差 7 套！）、`CRASH=0`、`FAIL=310`、`TIMEOUT=151`、`FROZEN_UNIMPLEMENTED=453`、`FROZEN_WEBKIT=1,863`、`FROZEN_DEP=155`、`FROZEN_ENV=8`。
+
+### Wave 65 (2026-12-27): 5 路并行接力突破 `PASS = 1,909`（+16 PASS / -32 FAIL / 根除 4 处真实内存泄漏与 UAF）
+- **内存安全大胜**：根除 `Blob.cp` (`onS3DownloadResolved` 补 `defer body.deinit()`) + `s3/multipart.cp` (`deinit` 补 `_.buffered.deinit()`) 200MiB 泄漏、`ZigException.cpp` 每次异常 1MiB 重复 `exceptionFromString` 泄漏、`zlib.ts` 回调闭包泄漏，以及 `WebSocketUpgradeClient.cp:cancel` 中 `clearData()` 同步关 TCP 引发的 UAF/SIGSEGV。
+- **环境大发现**：当前默认 `TMPDIR=/data/dev/bun/tmp` 位于仓库目录内，导致依赖临时目录在仓库外的测试（`run-shell`、`resolve-autoinstall-invalid-name` 等）向上命中仓库根 `package.json`/`node_modules`；统一注入 `TMPDIR=/tmp BUN_TMPDIR=/tmp` 后立竿见影。
+- **系统性分类**：确认 8 个 `node-http-*` 套件源于 Bun 1.5 `kOutHeaders`/`_storeHeader` 架构重写（`FROZEN_UNIMPLEMENTED`），5 个 Image Golden + 1 个 `zlib-golden-damaged` 源于底层 C 依赖库差异（`FROZEN_DEP`）。

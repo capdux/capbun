@@ -2552,7 +2552,7 @@ pub enum ChannelBinding: u8 {
                                     cert_hash = hash;
                                     _.flags.used_channel_binding = true;
                                 } else {
-                                    _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+                                    _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm doesn't specify a digest. Pass channelBinding: \"disable\" to connect without channel binding", .{});
                                     return;
                                 }
                             },
@@ -2576,7 +2576,7 @@ pub enum ChannelBinding: u8 {
                                         cert_hash = hash;
                                         _.flags.used_channel_binding = true;
                                     } else {
-                                        _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+                                        _.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm doesn't specify a digest. Pass channelBinding: \"disable\" to connect without channel binding", .{});
                                         return;
                                     }
                                 } else if (sasl_mechs.scram_sha_256) {

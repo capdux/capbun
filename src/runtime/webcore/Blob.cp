@@ -2160,7 +2160,9 @@ struct S3BlobDownloadTask {
         defer task.deinit();
         switch (result) {
             .success response => {
-                const bytes = response.body.list.items;
+                let body = response.body;
+                defer body.deinit();
+                const bytes = body.list.items;
                 if (task.blob.size == Blob.max_size) {
                     task.blob.size = @truncate(bytes.len);
                 }

@@ -855,7 +855,7 @@ _ = fields.insert(.body);
 else => {
 if (request.getBodyReadableStream(globalThis)) |src_stream| {
                             _ = &src_stream;
-                            if (src_stream.isLocked(globalThis)) {
+                            if ((src_stream.isLocked(globalThis) and (src_stream.ptr == .Blob))) {
                                 (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Used;
                             } else {
                                 var readable = src_stream;
@@ -1301,7 +1301,7 @@ pub fn cloneIntoWithMode(self: *Request, req: *Request, allocator: std.mem.Alloc
                 var readable = try jsc.WebCore.ReadableStream.fromJS(stream, globalThis);
                 _ = &readable;
                 if ((readable != null)) {
-                    if ((allow_used_or_locked and readable.?.isLocked(globalThis))) {
+                    if (((allow_used_or_locked and readable.?.isLocked(globalThis)) and (readable.?.ptr == .Blob))) {
                         break :brk Body.Value.Used;
                     }
                     _ = try self.preserveStreamContentType(globalThis, readable.?);

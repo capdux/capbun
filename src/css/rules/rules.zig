@@ -340,6 +340,7 @@ _ = try doc.rules.minify(context, parent_is_unused);
 const Selector = css.selector.Selector;
                 const SelectorList = css.selector.SelectorList;
                 const Component = css.selector.Component;
+                _ = &Component;
                 _ = debug("Input style:\n  Selectors: {f}\n  Decls: {f}\n", .{ sty.selectors.debug(), sty.declarations.debug() });
                 if (pending_decl_merge) {
                     const can_continue_decl_merge = ((((((rules.items.len > 0) and (rules.items[@as(usize, @intCast((rules.items.len - 1)))] == .style)) and sty.selectors.eql((&rules.items[@as(usize, @intCast((rules.items.len - 1)))].style.selectors))) and (sty.rules.v.items.len == 0)) and (rules.items[@as(usize, @intCast((rules.items.len - 1)))].style.rules.v.items.len == 0)) and ((!context.css_modules) or (sty.loc.source_index == rules.items[@as(usize, @intCast((rules.items.len - 1)))].style.loc.source_index)));
@@ -351,29 +352,20 @@ const Selector = css.selector.Selector;
                 if ((parent_is_unused or try sty.minify(context, parent_is_unused))) {
                     continue;
                 }
-                var incompatible: css.SmallList(css.selector.parser.Selector, 1) = (if ((((sty.selectors.v.len() > 1) and context.targets.shouldCompileSelectors()) and (!sty.isCompatible(context.targets.*)))) incompatible: {
+                var incompatible: css.SmallList(css.selector.parser.Selector, 1) = (if (((((sty.selectors.v.len() > 1) and context.targets.shouldCompileSelectors()) and (!sty.printsSelectorsAsWritten())) and (!sty.isCompatible(context.targets.*)))) incompatible: {
                 _ = debug("Making incompatible!\n", .{});
-                if (((context.targets.isCompatible(css.compat.Feature.is_selector) and (!sty.selectors.anyHasPseudoElement())) and sty.selectors.specifitiesAllEqual())) {
-                    const component = Component{ .is = sty.selectors.v.toOwnedSlice(context.allocator) };
-                    var list: css.SmallList(css.selector.parser.Selector, 1) = .{};
-                    _ = &list;
-                    _ = list.append(context.allocator, Selector.fromComponent(context.allocator, component));
-                    sty.selectors = SelectorList{ .v = list };
-                    break :incompatible .{};
-                } else {
-                    var incompatible: css.SmallList(Selector, 1) = .{};
-                    _ = &incompatible;
-                    var i: u32 = 0;
-                    _ = &i;
-                    while ((i < sty.selectors.v.len())) {
-                        if (css.selector.isCompatible(sty.selectors.v.slice()[i..(i + 1)], context.targets.*)) {
-                            i = (i + 1);
-                        } else {
-                            _ = incompatible.append(context.allocator, sty.selectors.v.orderedRemove(i));
-                        }
+                var incompatible: css.SmallList(Selector, 1) = .{};
+                _ = &incompatible;
+                var i: u32 = 0;
+                _ = &i;
+                while ((i < sty.selectors.v.len())) {
+                    if (css.selector.isCompatible(sty.selectors.v.slice()[i..(i + 1)], context.targets.*)) {
+                        i = (i + 1);
+                    } else {
+                        _ = incompatible.append(context.allocator, sty.selectors.v.orderedRemove(i));
                     }
-                    break :incompatible incompatible;
                 }
+                break :incompatible incompatible;
 } else .{});
                 _ = &incompatible;
                 _ = sty.updatePrefix(context);

@@ -33,7 +33,8 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 comptime {
     _ = @export((&parseSSLConfig), .{ .name = "Bun__WebSocket__parseSSLConfig" });
     _ = @export((&freeSSLConfig), .{ .name = "Bun__WebSocket__freeSSLConfig" });
@@ -44,33 +45,48 @@ fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const WebSocketDeflate = @import("./WebSocketDeflate.zig");
@@ -133,8 +149,8 @@ pub fn OptDeinitGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                if ((blk: {
-                break :blk self.ptr.*;
+                if ((blk_u_0: {
+                break :blk_u_0 self.ptr.*;
 
 })) |*v| {
                     _ = &v;
@@ -240,12 +256,12 @@ pub fn init(allocator: std.mem.Allocator, names_ptr: ?[*]const bun.String, value
             if ((len == 0)) {
                 return Headers8Bit{ .slices = empty_zig_slices[0..0], .name_slices = empty_byte_slices[0..0], .value_slices = empty_byte_slices[0..0], .allocator = allocator };
             }
-            const names_in = (blk: {
-            break :blk names_ptr.?[0..len];
+            const names_in = (blk_u_1: {
+            break :blk_u_1 names_ptr.?[0..len];
 
 });
-            const values_in = (blk: {
-            break :blk values_ptr.?[0..len];
+            const values_in = (blk_u_2: {
+            break :blk_u_2 values_ptr.?[0..len];
 
 });
             var slices = try allocator.alloc(ZigSlice, (len * 2));
@@ -319,10 +335,10 @@ pub fn toHeaders(self: Headers8Bit, allocator: std.mem.Allocator) !Headers {
             const n_slices = self.name_slices;
             const v_slices = self.value_slices;
             {
-                var i: i32 = 0;
+                var i: usize = 0;
                 _ = &i;
-                const __end_1 = n_slices.len;
-                while (i < __end_1) : (i += 1) {
+                const __end_4 = n_slices.len;
+                while (i < __end_4) : (i += 1) {
                     _ = try headers.append(n_slices[@as(usize, @intCast(i))], v_slices[@as(usize, @intCast(i))]);
                 }
             }
@@ -388,7 +404,7 @@ pub fn checkServerIdentityOrFallback(ws: *CppWebSocket, globalThis: *jsc.JSGloba
                     if (ws.isVMStopping()) {
                         return false;
                     }
-                    const args: [2]jsc.JSValue = .{ js_hostname, js_cert };
+                    const args: [2]jsc.JSValue = [2]jsc.JSValue{ js_hostname, js_cert };
                     const check_result = (blk_catch_2: { break :blk_catch_2 ((check_fn.call(globalThis, .js_undefined, args[0..])) catch |e| { _ = &e; _ = globalThis.takeException(e);
                     return false; }); });
                     if (ws.isVMStopping()) {
@@ -507,10 +523,10 @@ pub fn buildConnectRequest(target_host: []const u8, target_port: u16, proxy_auth
             const slice = hdrs.entries.slice();
             const hdr_names = slice.items(.name);
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
-                const __end_3 = hdr_names.len;
-                while (idx < __end_3) : (idx += 1) {
+                const __end_6 = hdr_names.len;
+                while (idx < __end_6) : (idx += 1) {
                     const name = hdrs.asStr(hdr_names[@as(usize, @intCast(idx))]);
                     if (strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true)) {
                         has_proxy_auth = true;
@@ -531,10 +547,10 @@ pub fn buildConnectRequest(target_host: []const u8, target_port: u16, proxy_auth
             const hdr_names = slice.items(.name);
             const hdr_values = slice.items(.value);
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
-                const __end_4 = hdr_names.len;
-                while (idx < __end_4) : (idx += 1) {
+                const __end_7 = hdr_names.len;
+                while (idx < __end_7) : (idx += 1) {
                     const name_ptr = hdr_names[@as(usize, @intCast(idx))];
                     const name = hdrs.asStr(name_ptr);
                     _ = try writer.print("{s}: {s}\r\n", .{ name, hdrs.asStr(hdr_values[@as(usize, @intCast(idx))]) });
@@ -575,10 +591,10 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
         const extra_names = extra_headers.names();
         const extra_values = extra_headers.values();
         {
-            var idx: i32 = 0;
+            var idx: usize = 0;
             _ = &idx;
-            const __end_5 = extra_names.len;
-            while (idx < __end_5) : (idx += 1) {
+            const __end_8 = extra_names.len;
+            while (idx < __end_8) : (idx += 1) {
                 const name_slice = extra_names[@as(usize, @intCast(idx))];
                 const value = extra_values[@as(usize, @intCast(idx))];
                 if (((user_host == null) and strings.eqlCaseInsensitiveASCII(name_slice, "host", true))) {
@@ -623,9 +639,9 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
         const expected_accept = computeAcceptValue(key);
         const protocol = (if ((user_protocol != null)) user_protocol.? else client_protocol);
         const host_fmt = bun.fmt.HostFormatter{ .is_https = is_https, .host = host, .port = port };
-        var static_headers: [2]PicoHeader = .{ PicoHeader{ .name = "Sec-WebSocket-Key", .value = key }, PicoHeader{ .name = "Sec-WebSocket-Protocol", .value = protocol } };
+        var static_headers: [2]PicoHeader = [2]PicoHeader{ PicoHeader{ .name = "Sec-WebSocket-Key", .value = key }, PicoHeader{ .name = "Sec-WebSocket-Protocol", .value = protocol } };
         _ = &static_headers;
-        const headers_ = static_headers[0..(1 + (if (comptime @typeInfo(@TypeOf(@intFromBool((protocol.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((protocol.len > 0)))) else cp_cast_int(usize, @intFromBool((protocol.len > 0)))))];
+        const headers_ = static_headers[0..(1 + (if (comptime @typeInfo(@TypeOf(@intFromBool((protocol.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((protocol.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((protocol.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((protocol.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((protocol.len > 0)))) else cp_cast_int(usize, @intFromBool((protocol.len > 0)))))];
         const pico_headers = PicoHTTP.Headers{ .headers = headers_ };
         var extra_headers_buf = std.array_list.Managed(u8).init(allocator);
         _ = &extra_headers_buf;
@@ -641,10 +657,10 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
             }
         }
         {
-            var idx: i32 = 0;
+            var idx: usize = 0;
             _ = &idx;
-            const __end_6 = extra_names.len;
-            while (idx < __end_6) : (idx += 1) {
+            const __end_9 = extra_names.len;
+            while (idx < __end_9) : (idx += 1) {
                 const name_slice = extra_names[@as(usize, @intCast(idx))];
                 const value = extra_values[@as(usize, @intCast(idx))];
                 if (((((((strings.eqlCaseInsensitiveASCII(name_slice, "host", true) or strings.eqlCaseInsensitiveASCII(name_slice, "connection", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "upgrade", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-version", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-extensions", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-key", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-protocol", true))) {
@@ -809,7 +825,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
             const hdr_names = extra_headers.names();
             const hdr_values = extra_headers.values();
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_0 = hdr_names.len;
                 while (idx < __end_0) : (idx += 1) {
@@ -1018,7 +1034,6 @@ pub fn clearData(self: *@This()) void {
     }
 
 pub fn cancel(client: *HTTPClient) callconv(.c) void {
-            _ = client.clearData();
             _ = client.ref();
             var _guard_deref = DerefGuard(HTTPClient){ .ptr = client };
             _ = &_guard_deref;
@@ -1028,7 +1043,10 @@ pub fn cancel(client: *HTTPClient) callconv(.c) void {
                 client.outgoing_websocket = null;
                 _ = client.deref();
             }
-            _ = client.tcp.close(.normal);
+            _ = client.clearData();
+            if ((!client.tcp.isClosed())) {
+                _ = client.tcp.close(.normal);
+            }
     }
 
 pub fn fail(self: *@This(), code: ErrorCode) void {
@@ -1107,8 +1125,8 @@ pub fn failWithSSLError(self: *@This(), ssl_error: uws.us_bun_verify_error_t) vo
             var msg_buf: [512]u8 = undefined;
             _ = &msg_buf;
             const cert_err_name = @errorName(bun.BoringSSL.c.getCertErrorFromNo(ssl_error.error_no));
-            const reason_slice: []const u8 = (if (ssl_error.reason) |r| (blk: {
-            break :blk r[0..bun.len(r)];
+            const reason_slice: []const u8 = (if (ssl_error.reason) |r| (blk_u_1: {
+            break :blk_u_1 r[0..bun.len(r)];
 
 }) else "certificate verification failed");
             const msg = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&msg_buf), "{s}\nTLS handshake failed: {s}", .{ cert_err_name, reason_slice })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "TLS handshake failed"; }); });
@@ -1131,14 +1149,14 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
                         _ = self.failWithSSLError(ssl_error);
                         return;
                     }
-                    const ssl_ptr = (blk: {
-                    break :blk @as(*BoringSSL.c.SSL, @ptrCast(@alignCast(socket.getNativeHandle())));
+                    const ssl_ptr = (blk_u_2: {
+                    break :blk_u_2 @as(*BoringSSL.c.SSL, @ptrCast(@alignCast(socket.getNativeHandle())));
 
 });
                     if (BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) |servername| {
                         _ = &servername;
-                        const hostname = (blk: {
-                        break :blk servername[0..bun.len(servername)];
+                        const hostname = (blk_u_3: {
+                        break :blk_u_3 servername[0..bun.len(servername)];
 
 });
                         const identity_ok = (if ((self.proxy != null)) BoringSSL.checkServerIdentity(ssl_ptr, hostname) else (if (self.outgoing_websocket) |ws| checkServerIdentityOrFallback(ws, self.globalThis, ssl_ptr, hostname) else BoringSSL.checkServerIdentity(ssl_ptr, hostname)));
@@ -1170,8 +1188,8 @@ pub fn handleOpen(self: *@This(), socket: Socket) void {
                     }
                     const reject_unauthorized = (if (self.outgoing_websocket) |ws| ws.rejectUnauthorized() else false);
                     if (reject_unauthorized) {
-                        const ssl_ptr: *BoringSSL.c.SSL = (blk: {
-                        break :blk @ptrCast(handle);
+                        const ssl_ptr: *BoringSSL.c.SSL = (blk_u_4: {
+                        break :blk_u_4 @ptrCast(handle);
 
 });
                         _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
@@ -1463,8 +1481,8 @@ pub fn startProxyTLSHandshake(self: *@This(), socket: Socket, initial_data: []co
 };
                 const tunnel = (blk_catch_18: { break :blk_catch_18 ((WebSocketProxyTunnel.init(ssl, self, socket, sni_hostname, reject_unauthorized)) catch |__ce_18| { _ = &__ce_18; _ = self.terminate(ErrorCode.proxy_tunnel_failed);
                 return; }); });
-                const ssl_options: SSLConfig = (if ((self.ssl_config != null)) (blk: {
-                break :blk (self.ssl_config.?).*;
+                const ssl_options: SSLConfig = (if ((self.ssl_config != null)) (blk_u_5: {
+                break :blk_u_5 (self.ssl_config.?).*;
 
 }) else SSLConfig{ .reject_unauthorized = 0, .request_cert = 1 });
                 if (tunnel.start(ssl_options, initial_data)) |_| {} else |__ce_19| { _ = &__ce_19; _ = tunnel.deref();
@@ -1541,16 +1559,16 @@ pub fn dispatchHandshakeEvent(ws: *CppWebSocket, response: PicoHTTP.Response, bo
                 }
             }
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
-                const __end_1 = out_hdrs.len;
-                while (idx < __end_1) : (idx += 1) {
+                const __end_6 = out_hdrs.len;
+                while (idx < __end_6) : (idx += 1) {
                     const i = @as(usize, @intCast(idx));
-                    out_hdrs[cp_cast_int(usize, i)] = HandshakeHeader{ .name_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].name).ptr, .name_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].name).len, .value_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).ptr, .value_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).len };
+                    out_hdrs[cp_cast_int(usize, i)] = HandshakeHeader{ .name_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])).pointer.child) == .@"union")) @tagName(hdrs_slice[@as(usize, @intCast(i))].*) else hdrs_slice[@as(usize, @intCast(i))].name).ptr, .name_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])).pointer.child) == .@"union")) @tagName(hdrs_slice[@as(usize, @intCast(i))].*) else hdrs_slice[@as(usize, @intCast(i))].name).len, .value_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).ptr, .value_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).len };
                 }
             }
-            _ = ws.didReceiveHandshake(status_u16, response.status, (blk: {
-            break :blk @as(*anyopaque, @ptrCast(@alignCast(out_hdrs.ptr)));
+            _ = ws.didReceiveHandshake(status_u16, response.status, (blk_u_7: {
+            break :blk_u_7 @as(*anyopaque, @ptrCast(@alignCast(out_hdrs.ptr)));
 
 }), out_hdrs.len, body);
     }
@@ -1594,9 +1612,9 @@ pub fn processResponse(self: *@This(), response: PicoHTTP.Response, remain_buf: 
             const hdr_list = response.headers.list;
             for (cp_iter_slice(hdr_list)) |header| {
                 _ = &header;
-                switch ((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name).len) {
+                switch ((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name).len) {
 10 => {
-if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "Connection", false)) {
+if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "Connection", false)) {
                     has_connection_header = true;
                     var tok_it = std.mem.splitScalar(u8, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 44);
                     _ = &tok_it;
@@ -1610,12 +1628,12 @@ if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" 
                 }
 },
 7 => {
-if ((((if (@typeInfo(@TypeOf(upgrade_header)) == .@"enum" or @typeInfo(@TypeOf(upgrade_header)) == .@"union") @tagName(upgrade_header) else upgrade_header.name).len == 0) and strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "Upgrade", false))) {
+if ((((if (@typeInfo(@TypeOf(upgrade_header)) == .@"enum" or @typeInfo(@TypeOf(upgrade_header)) == .@"union") @tagName(upgrade_header) else if (@typeInfo(@TypeOf(upgrade_header)) == .pointer and @typeInfo(@TypeOf(upgrade_header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(upgrade_header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(upgrade_header)).pointer.child) == .@"union")) @tagName(upgrade_header.*) else upgrade_header.name).len == 0) and strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "Upgrade", false))) {
                     upgrade_header = header;
                 }
 },
 21 => {
-if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "Sec-WebSocket-Version", false)) {
+if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "Sec-WebSocket-Version", false)) {
                     if ((!strings.eqlComptimeIgnoreLen((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), "13"))) {
                         _ = self.terminate(ErrorCode.invalid_websocket_version);
                         return;
@@ -1623,12 +1641,12 @@ if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" 
                 }
 },
 20 => {
-if ((((if (@typeInfo(@TypeOf(websocket_accept_header)) == .@"enum" or @typeInfo(@TypeOf(websocket_accept_header)) == .@"union") @tagName(websocket_accept_header) else websocket_accept_header.name).len == 0) and strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "Sec-WebSocket-Accept", false))) {
+if ((((if (@typeInfo(@TypeOf(websocket_accept_header)) == .@"enum" or @typeInfo(@TypeOf(websocket_accept_header)) == .@"union") @tagName(websocket_accept_header) else if (@typeInfo(@TypeOf(websocket_accept_header)) == .pointer and @typeInfo(@TypeOf(websocket_accept_header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(websocket_accept_header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(websocket_accept_header)).pointer.child) == .@"union")) @tagName(websocket_accept_header.*) else websocket_accept_header.name).len == 0) and strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "Sec-WebSocket-Accept", false))) {
                     websocket_accept_header = header;
                 }
 },
 22 => {
-if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "Sec-WebSocket-Protocol", false)) {
+if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "Sec-WebSocket-Protocol", false)) {
                     const valid = brk: {
                     if (protocol_header_seen) {
                         break :brk false;
@@ -1665,7 +1683,7 @@ if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" 
                 }
 },
 24 => {
-if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name), "Sec-WebSocket-Extensions", false)) {
+if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "Sec-WebSocket-Extensions", false)) {
                     if (((!self.offered_permessage_deflate) or extension_header_seen)) {
                         _ = self.terminateWithReason(ErrorCode.invalid_response, "Unsupported websocket extension");
                         return;
@@ -1677,7 +1695,7 @@ if (strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(header)) == .@"enum" 
                     }
                     var ext_it = std.mem.splitScalar(u8, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 59);
                     _ = &ext_it;
-                    const ext_name = std.mem.trim(u8, ((ext_it.next()) orelse ("")), " \t");
+                    const ext_name = std.mem.trim(u8, ((ext_it.next()) orelse (@as([]const u8, ""))), " \t");
                     if ((!strings.eqlComptime(ext_name, "permessage-deflate"))) {
                         _ = self.terminateWithReason(ErrorCode.invalid_response, "Unsupported websocket extension");
                         return;
@@ -1763,7 +1781,7 @@ else => {
 },
 }
             }
-            if ((@min((if (@typeInfo(@TypeOf(upgrade_header)) == .@"enum" or @typeInfo(@TypeOf(upgrade_header)) == .@"union") @tagName(upgrade_header) else upgrade_header.name).len, (if (@typeInfo(@TypeOf(upgrade_header)) == .@"enum") @intFromEnum(upgrade_header) else upgrade_header.value).len) == 0)) {
+            if ((@min((if (@typeInfo(@TypeOf(upgrade_header)) == .@"enum" or @typeInfo(@TypeOf(upgrade_header)) == .@"union") @tagName(upgrade_header) else if (@typeInfo(@TypeOf(upgrade_header)) == .pointer and @typeInfo(@TypeOf(upgrade_header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(upgrade_header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(upgrade_header)).pointer.child) == .@"union")) @tagName(upgrade_header.*) else upgrade_header.name).len, (if (@typeInfo(@TypeOf(upgrade_header)) == .@"enum") @intFromEnum(upgrade_header) else upgrade_header.value).len) == 0)) {
                 _ = self.terminate(ErrorCode.missing_upgrade_header);
                 return;
             }
@@ -1771,7 +1789,7 @@ else => {
                 _ = self.terminate(ErrorCode.missing_connection_header);
                 return;
             }
-            if ((@min((if (@typeInfo(@TypeOf(websocket_accept_header)) == .@"enum" or @typeInfo(@TypeOf(websocket_accept_header)) == .@"union") @tagName(websocket_accept_header) else websocket_accept_header.name).len, (if (@typeInfo(@TypeOf(websocket_accept_header)) == .@"enum") @intFromEnum(websocket_accept_header) else websocket_accept_header.value).len) == 0)) {
+            if ((@min((if (@typeInfo(@TypeOf(websocket_accept_header)) == .@"enum" or @typeInfo(@TypeOf(websocket_accept_header)) == .@"union") @tagName(websocket_accept_header) else if (@typeInfo(@TypeOf(websocket_accept_header)) == .pointer and @typeInfo(@TypeOf(websocket_accept_header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(websocket_accept_header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(websocket_accept_header)).pointer.child) == .@"union")) @tagName(websocket_accept_header.*) else websocket_accept_header.name).len, (if (@typeInfo(@TypeOf(websocket_accept_header)) == .@"enum") @intFromEnum(websocket_accept_header) else websocket_accept_header.value).len) == 0)) {
                 _ = self.terminate(ErrorCode.missing_websocket_accept_header);
                 return;
             }

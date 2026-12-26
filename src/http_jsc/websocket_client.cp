@@ -728,7 +728,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
             deflate.decompress(data_, &decompressed) catch e => {
                 if (e == error.InflateFailed) {
-                    _.failProtocolError(ErrorCode.invalid_compressed_data, 1002);
+                    _.failProtocolError(ErrorCode.invalid_compressed_data, 1007);
                 } else if (e == error.TooLarge) {
                     _.failProtocolError(ErrorCode.message_too_big, 1009);
                 } else {

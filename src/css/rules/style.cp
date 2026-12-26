@@ -137,7 +137,21 @@ pub fn StyleRule(comptime R: type): type {
                 //   dest.add_mapping(self.loc);
 
                 dest.nesting_expansion_count = 0;
-                css.selector.serialize.serializeSelectorList(_.selectors.v.slice(), dest, dest.context(), false)?;
+                let print_selectors = _.selectors.v.slice();
+                let print_ctx = dest.context();
+                while (print_selectors.len == 1 &&
+                    print_selectors[0].components.items.len == 1 &&
+                    print_selectors[0].components.items[0] == .nesting)
+                {
+                    if (ctx := print_ctx) {
+                        dest.nesting_expansion_count += 1;
+                        print_selectors = ctx.selectors.v.slice();
+                        print_ctx = ctx.parent;
+                    } else {
+                        break;
+                    }
+                }
+                css.selector.serialize.serializeSelectorList(print_selectors, dest, print_ctx, false)?;
                 dest.whitespace()?;
                 dest.writeChar('{')?;
                 dest.indent();

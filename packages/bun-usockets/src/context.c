@@ -762,8 +762,10 @@ static int start_one(struct us_connecting_socket_t *c, struct addrinfo *ai) {
     struct us_poll_t *poll = &s->p;
     us_poll_init(poll, connect_socket_fd, POLL_TYPE_SEMI_SOCKET);
     if (us_poll_start_rc(poll, loop, LIBUS_SOCKET_WRITABLE) != 0) {
+        int saved_errno = errno;
         us_poll_free(poll, loop);
         bsd_close_socket(connect_socket_fd);
+        errno = saved_errno;
         return 0;
     }
 

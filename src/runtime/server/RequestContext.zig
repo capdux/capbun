@@ -3434,7 +3434,6 @@ pub fn doWriteHeaders(self: *@This(), headers: *WebCore.FetchHeaders) void {
                 _ = headers.fastRemove(.KeepAlive);
                 _ = headers.fastRemove(.ProxyConnection);
                 _ = headers.fastRemove(.Upgrade);
-                _ = headers.fastRemove(.TE);
             }
             if (self.resp) |resp| {
                 _ = &resp;

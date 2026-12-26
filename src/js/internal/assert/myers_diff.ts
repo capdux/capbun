@@ -17,12 +17,7 @@ interface Diff {
 }
 
 declare namespace Internal {
-  export function myersDiff(
-    actual: string,
-    expected: string,
-    checkCommaDisparity?: boolean,
-    lines?: boolean,
-  ): Diff[];
+  export function myersDiff(actual: string, expected: string, checkCommaDisparity?: boolean, lines?: boolean): Diff[];
 }
 
 const kNopLinesToCollapse = 5;
@@ -47,12 +42,7 @@ function linesEqualWithComma(a: string, b: string): boolean {
   return false;
 }
 
-function jsMyersDiff(
-  actual: string,
-  expected: string,
-  checkCommaDisparity: boolean,
-  lines: boolean,
-): Diff[] {
+function jsMyersDiff(actual: string, expected: string, checkCommaDisparity: boolean, lines: boolean): Diff[] {
   if (actual.length === 0 && expected.length === 0) {
     return [];
   }
@@ -68,16 +58,25 @@ function jsMyersDiff(
   const expectedLen = expectedItems.length;
   const max = actualLen + expectedLen;
   const graphSize = 2 * max + 1;
-  const maxTraceBytes = 16 * 1024 * 1024;
+  const maxLevelsTimesDiagonals = 16 * 1024 * 1024;
 
   const graph = new Int32Array(graphSize);
   const trace: Int32Array[] = [];
 
   for (let diffLevel = 0; diffLevel <= max; diffLevel++) {
-    if (diffLevel > 0 && graphSize * 4 > maxTraceBytes / diffLevel) {
+    if ((diffLevel + 1) * graphSize > maxLevelsTimesDiagonals) {
       throw new Error("DiffTooLarge");
     }
-    trace.push(graph.slice());
+    if (diffLevel === 0) {
+      trace.push(new Int32Array(0));
+    } else {
+      const row = new Int32Array(diffLevel);
+      const base = max - (diffLevel - 1);
+      for (let i = 0; i < diffLevel; i++) {
+        row[i] = graph[base + (i << 1)];
+      }
+      trace.push(row);
+    }
 
     for (let diagIdx = -diffLevel; diagIdx <= diffLevel; diagIdx += 2) {
       const k = diagIdx + max;
@@ -88,7 +87,11 @@ function jsMyersDiff(
       let y = x - diagIdx;
 
       if (lines && checkCommaDisparity) {
-        while (x < actualLen && y < expectedLen && linesEqualWithComma(actualItems[x] as string, expectedItems[y] as string)) {
+        while (
+          x < actualLen &&
+          y < expectedLen &&
+          linesEqualWithComma(actualItems[x] as string, expectedItems[y] as string)
+        ) {
           x++;
           y++;
         }
@@ -105,13 +108,22 @@ function jsMyersDiff(
         let bx = actualLen;
         let by = expectedLen;
         for (let level = trace.length - 1; level >= 0; level--) {
-          const g = trace[level];
-          const dIdx = bx - by;
-          const dOffset = dIdx + max;
-          const prevDIdx =
-            dIdx === -level || (dIdx !== level && g[dOffset - 1] < g[dOffset + 1]) ? dIdx + 1 : dIdx - 1;
-          const prevX = g[prevDIdx + max];
-          const prevY = prevX - prevDIdx;
+          let prevX: number;
+          let prevY: number;
+          if (level === 0) {
+            prevX = 0;
+            prevY = -1;
+          } else {
+            const row = trace[level];
+            const dIdx = bx - by;
+            const prevDIdx =
+              dIdx === -level ||
+              (dIdx !== level && row[(dIdx - 1 + level - 1) >> 1] < row[(dIdx + 1 + level - 1) >> 1])
+                ? dIdx + 1
+                : dIdx - 1;
+            prevX = row[(prevDIdx + level - 1) >> 1];
+            prevY = prevX - prevDIdx;
+          }
 
           while (bx > prevX && by > prevY) {
             let value: string | number;
@@ -144,13 +156,8 @@ function jsMyersDiff(
   return [];
 }
 
-function myersDiff(
-  actual: string,
-  expected: string,
-  checkCommaDisparity = false,
-  lines = false,
-): Diff[] {
-  if (!hasNonAscii(actual) && !hasNonAscii(expected)) {
+function myersDiff(actual: string, expected: string, checkCommaDisparity = false, lines = false): Diff[] {
+  if (!hasNonAscii(actual) && !hasNonAscii(expected) && actual.length + expected.length <= 4096) {
     return nativeMyersDiff(actual, expected, checkCommaDisparity, lines);
   }
   return jsMyersDiff(actual, expected, checkCommaDisparity, lines);

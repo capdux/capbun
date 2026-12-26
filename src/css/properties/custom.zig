@@ -33,6 +33,8 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -412,6 +414,9 @@ var av = v;
                 _ = &av;
                 _ = try av.toCss(dest);
 },
+.raw => |r| {
+_ = try dest.writeStr(r);
+},
 .token => |token| {
 switch (token) {
 .whitespace => {
@@ -443,9 +448,56 @@ pub fn toCssRaw(self: TokenList, dest: *Printer) PrintErr!void {
                 if ((token_or_value == .token)) {
                     _ = try token_or_value.token.toCss(dest);
                 } else {
-                    return dest.addFmtError();
+                    if ((token_or_value == .raw)) {
+                        _ = try dest.writeStr(token_or_value.raw);
+                    } else {
+                        return dest.addFmtError();
+                    }
                 }
             }
+    }
+
+pub fn numericTokenNeedsRaw(raw: []const u8, value: f32, prev_is_non_ws: bool, next_byte: ?u8) bool {
+            if ((raw.len == 0)) {
+                return false;
+            }
+            if (((next_byte == (if (comptime @typeInfo(@TypeOf(46)) == .@"enum") cp_cast_int(u8, @intFromEnum(46)) else if (comptime @typeInfo(@TypeOf(46)) == .pointer and @typeInfo(@TypeOf(46)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(46)) else cp_cast_int(u8, 46))) or (prev_is_non_ws and (raw[0] == 46)))) {
+                return true;
+            }
+            if ((!std.math.isFinite(value))) {
+                return false;
+            }
+            var idx: usize = 0;
+            _ = &idx;
+            if (((raw[@as(usize, @intCast(idx))] == 43) or (raw[@as(usize, @intCast(idx))] == 45))) {
+                idx = (idx + 1);
+            }
+            var first_nz: ?usize = null;
+            _ = &first_nz;
+            var last_nz: usize = 0;
+            _ = &last_nz;
+            while ((idx < raw.len)) : (idx = (idx + 1)) {
+                const c = raw[@as(usize, @intCast(idx))];
+                if (((c >= 48) and (c <= 57))) {
+                    if ((c != 48)) {
+                        if ((first_nz == null)) {
+                            first_nz = idx;
+                        }
+                        last_nz = idx;
+                    }
+                } else {
+                    if ((((c == 46) or (c == 101)) or (c == 69))) {
+                        return false;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            if (first_nz) |fnz| {
+                _ = &fnz;
+                return (((last_nz - fnz) + 1) > 6);
+            }
+            return false;
     }
 
 pub fn getDelim(item: TokenOrValue) ?u32 {
@@ -716,8 +768,22 @@ else => unreachable,
                 _ = (tokens.append(input.allocator(), .{ .token = closing_delimiter })) catch unreachable;
                 continue;
 },
-.dimension => {
-var value = TokenOrValue{ .token = tok.* };
+.number => |num| {
+const raw = input.sliceFrom(state.position);
+                const prev_is_non_ws = ((tokens.items.len > 0) and (!tokens.items[@as(usize, @intCast((tokens.items.len - 1)))].isWhitespace()));
+                if (numericTokenNeedsRaw(raw, (if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value), prev_is_non_ws, input.input.tokenizer.nextByte())) {
+                    _ = (tokens.append(input.allocator(), TokenOrValue{ .raw = raw })) catch unreachable;
+                    continue;
+                }
+},
+.dimension => |dim| {
+const raw = input.sliceFrom(state.position);
+                const prev_is_non_ws = ((tokens.items.len > 0) and (!tokens.items[@as(usize, @intCast((tokens.items.len - 1)))].isWhitespace()));
+                if (numericTokenNeedsRaw(raw, (if (@typeInfo(@TypeOf(dim.num)) == .@"enum") @intFromEnum(dim.num) else dim.num.value), prev_is_non_ws, input.input.tokenizer.nextByte())) {
+                    _ = (tokens.append(input.allocator(), TokenOrValue{ .raw = raw })) catch unreachable;
+                    continue;
+                }
+                var value = TokenOrValue{ .token = tok.* };
                 _ = &value;
                 if (LengthValue.tryFromToken(tok).asValue()) |length| {
                     _ = &length;
@@ -1408,6 +1474,7 @@ pub const TokenOrValue = union(enum) {
     resolution: Resolution,
     dashed_ident: DashedIdent,
     animation_name: AnimationName,
+    raw: []const u8,
 
 pub fn eql(lhs: *const TokenOrValue, rhs: *const TokenOrValue) bool {
             return css.implementEql(TokenOrValue, lhs, rhs);
@@ -1421,27 +1488,28 @@ pub fn hash(self: TokenOrValue, hasher: *std.hash.Wyhash) void {
 }), hasher);
     }
 
-pub fn deepClone(self: TokenOrValue, allocator: Allocator) TokenOrValue {
-            return (switch (self) {
-.token => self,
+pub fn deepClone(self: *const TokenOrValue, allocator: Allocator) TokenOrValue {
+            return (switch (self.*) {
+.token => self.*,
 .color => |*color| TokenOrValue{ .color = color.deepClone(allocator) },
 .unresolved_color => |*color| TokenOrValue{ .unresolved_color = color.deepClone(allocator) },
-.url => self,
+.url => self.*,
 .@"var" => |*@"var"| TokenOrValue{ .@"var" = @"var".deepClone(allocator) },
 .env => |*env| TokenOrValue{ .env = env.deepClone(allocator) },
 .function => |*f| TokenOrValue{ .function = f.deepClone(allocator) },
-.length => self,
-.angle => self,
-.time => self,
-.resolution => self,
-.dashed_ident => self,
-.animation_name => self,
+.length => self.*,
+.angle => self.*,
+.time => self.*,
+.resolution => self.*,
+.dashed_ident => self.*,
+.animation_name => self.*,
+.raw => self.*,
 });
     }
 
-pub fn cloneWithImportRecords(self: TokenOrValue, allocator: Allocator, src: *const bun.BabyList(bun.ImportRecord), dst: *bun.BabyList(bun.ImportRecord)) TokenOrValue {
-            return (switch (self) {
-.token => self,
+pub fn cloneWithImportRecords(self: *const TokenOrValue, allocator: Allocator, src: *const bun.BabyList(bun.ImportRecord), dst: *bun.BabyList(bun.ImportRecord)) TokenOrValue {
+            return (switch (self.*) {
+.token => self.*,
 .color => |*color| TokenOrValue{ .color = color.deepClone(allocator) },
 .unresolved_color => |*color| TokenOrValue{ .unresolved_color = color.deepClone(allocator) },
 .url => |url| brk: {
@@ -1457,12 +1525,13 @@ pub fn cloneWithImportRecords(self: TokenOrValue, allocator: Allocator, src: *co
 .@"var" => |*@"var"| TokenOrValue{ .@"var" = @"var".cloneWithImportRecords(allocator, src, dst) },
 .env => |*env| TokenOrValue{ .env = env.cloneWithImportRecords(allocator, src, dst) },
 .function => |*f| TokenOrValue{ .function = f.cloneWithImportRecords(allocator, src, dst) },
-.length => self,
-.angle => self,
-.time => self,
-.resolution => self,
-.dashed_ident => self,
-.animation_name => self,
+.length => self.*,
+.angle => self.*,
+.time => self.*,
+.resolution => self.*,
+.dashed_ident => self.*,
+.animation_name => self.*,
+.raw => self.*,
 });
     }
 
@@ -1495,6 +1564,9 @@ pub fn deinit(self: *TokenOrValue, allocator: Allocator) void {
 
 },
 .animation_name => {
+
+},
+.raw => {
 
 },
 });
@@ -1620,7 +1692,7 @@ pub const CustomPropertyName = union(enum) {
 pub fn toCss(self: CustomPropertyName, dest: *Printer) PrintErr!void {
             return (switch (self) {
 .custom => |custom| try custom.toCss(dest),
-.unknown => |unknown| (blk_catch_21: { break :blk_catch_21 ((css.serializer.serializeIdentifier(unknown.v, dest)) catch |__ce_21| { _ = &__ce_21; return dest.addFmtError(); }); }),
+.unknown => |unknown| (blk_catch_23: { break :blk_catch_23 ((css.serializer.serializeIdentifier(unknown.v, dest)) catch |__ce_23| { _ = &__ce_23; return dest.addFmtError(); }); }),
 });
     }
 

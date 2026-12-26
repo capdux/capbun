@@ -900,6 +900,47 @@ pub struct NumberRenamer {
         _.file_used_root_names = unsafe { file_used_root_names };
     }
 
+    fn collectScopeUsedRootNames(
+        *_,
+        allocator: std.mem.Allocator,
+        used_root_names: *bun.StringHashMapUnmanaged(void),
+        scope: *const js_ast.Scope,
+    ): bool {
+        if (scope.contains_direct_eval || scope.contains_with) {
+            return false;
+        }
+        for (use_ref of scope.used_symbols.slice()) {
+            if (assigned := _.assignedTopLevelName(use_ref)) {
+                used_root_names.put(allocator, assigned, undefined) catch unreachable;
+            }
+        }
+        for (child of scope.children.slice()) {
+            if (!_.collectScopeUsedRootNames(allocator, used_root_names, child)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    pub fn updateScopeUsedRootNames(
+        *_,
+        allocator: std.mem.Allocator,
+        scope_used_root_names: *bun.StringHashMapUnmanaged(void),
+        module_scope: *const js_ast.Scope,
+        scope: *const js_ast.Scope,
+    ) {
+        scope_used_root_names.clearRetainingCapacity();
+        if (module_scope.contains_direct_eval || module_scope.contains_with) {
+            _.file_used_root_names = null;
+            return;
+        }
+        if (!_.collectScopeUsedRootNames(allocator, scope_used_root_names, scope)) {
+            _.file_used_root_names = null;
+            return;
+        }
+        _.file_used_root_names = unsafe { scope_used_root_names };
+    }
+
     fn assignedTopLevelName(*_, sym_ref: Ref): string? {
         if (sym_ref.isSourceContentsSlice()) {
             return null;

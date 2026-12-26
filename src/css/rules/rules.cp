@@ -251,42 +251,29 @@ pub fn CssRuleList(comptime AtRule: type): type {
                         }
 
                         // If some of the selectors in this rule are not compatible with the targets,
-                        // we need to either wrap in :is() or split them into multiple rules.
+                        // partition them into compatible and incompatible rules.
                         let incompatible: css.SmallList(css.selector.parser.Selector, 1) = if (sty.selectors.v.len() > 1 &&
                             context.targets.shouldCompileSelectors() &&
+                            !sty.printsSelectorsAsWritten() &&
                             !sty.isCompatible(context.targets.*))
                         incompatible: {
                             debug("Making incompatible!\n", {});
-                            // The :is() selector accepts a forgiving selector list, so use that if possible.
-                            // Note that :is() does not allow pseudo elements, so we need to check for that.
-                            // In addition, :is() takes the highest specificity of its arguments, so if the selectors
-                            // have different weights, we need to split them into separate rules as well.
-                            if (context.targets.isCompatible(css.compat.Feature.is_selector) && !sty.selectors.anyHasPseudoElement() && sty.selectors.specifitiesAllEqual()) {
-                                const component = Component{ .is = sty.selectors.v.toOwnedSlice(context.allocator) };
-                                let list: css.SmallList(css.selector.parser.Selector, 1) = .{};
-                                list.append(context.allocator, Selector.fromComponent(context.allocator, component));
-                                sty.selectors = SelectorList{
-                                    v: list,
-                                };
-                                break :incompatible .{};
-                            } else {
-                                // Otherwise, partition the selectors and keep the compatible ones in this rule.
-                                // We will generate additional rules for incompatible selectors later.
-                                let incompatible: css.SmallList(Selector, 1) = .{};
-                                let i: u32 = 0;
-                                while (i < sty.selectors.v.len()) {
-                                    if (css.selector.isCompatible(sty.selectors.v.slice()[i .. i + 1], context.targets.*)) {
-                                        i += 1;
-                                    } else {
-                                        // Move the selector to the incompatible list.
-                                        incompatible.append(
-                                            context.allocator,
-                                            sty.selectors.v.orderedRemove(i),
-                                        );
-                                    }
+                            // Partition the selectors and keep the compatible ones in this rule.
+                            // We will generate additional rules for incompatible selectors later.
+                            let incompatible: css.SmallList(Selector, 1) = .{};
+                            let i: u32 = 0;
+                            while (i < sty.selectors.v.len()) {
+                                if (css.selector.isCompatible(sty.selectors.v.slice()[i .. i + 1], context.targets.*)) {
+                                    i += 1;
+                                } else {
+                                    // Move the selector to the incompatible list.
+                                    incompatible.append(
+                                        context.allocator,
+                                        sty.selectors.v.orderedRemove(i),
+                                    );
                                 }
-                                break :incompatible incompatible;
                             }
+                            break :incompatible incompatible;
                         } else .{};
 
                         sty.updatePrefix(context);

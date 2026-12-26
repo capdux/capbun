@@ -918,8 +918,6 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
         }
 
         @c pub static fn cancel(client: *HTTPClient) {
-            client.clearData();
-
             client.ref();
             const _guard_deref = DerefGuard<HTTPClient>{ ptr: client };
 
@@ -928,7 +926,11 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 client.deref();
             }
 
-            client.tcp.close(.normal);
+            client.clearData();
+
+            if (!client.tcp.isClosed()) {
+                client.tcp.close(.normal);
+            }
         }
 
         pub fn fail(*_, code: ErrorCode) {

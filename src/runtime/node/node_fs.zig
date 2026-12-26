@@ -5539,7 +5539,7 @@ return .{ .err = e.withPath(args.path.path.slice()) };
             _ = &did_succeed;
             var total: usize = 0;
             _ = &total;
-            const async_stack_buf_len = (comptime (if ((flavor == .sync)) 0 else (256 * 1024)));
+            const async_stack_buf_len = (if (comptime (flavor == .sync)) 0 else (256 * 1024));
             _ = &async_stack_buf_len;
             var async_stack_buffer: [async_stack_buf_len]u8 = undefined;
             _ = &async_stack_buffer;
@@ -6406,6 +6406,20 @@ pub fn cp(self: *NodeFS, args: Arguments.Cp, _: Flavor) Maybe(Return.Cp) {
             _ = &dest_buf;
             const src = args.src.osPath((&src_buf));
             const dest = args.dest.osPath((&dest_buf));
+            if ((blk_u_72: {
+            break :blk_u_72 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
+
+})) {
+                _ = @memcpy(src_buf[0..src.len], src);
+                src_buf[cp_cast_int(usize, src.len)] = 0;
+            }
+            if ((blk_u_73: {
+            break :blk_u_73 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
+
+})) {
+                _ = @memcpy(dest_buf[0..dest.len], dest);
+                dest_buf[cp_cast_int(usize, dest.len)] = 0;
+            }
             return self.cpSyncInner((&src_buf), @intCast(src.len), (&dest_buf), @intCast(dest.len), args);
     }
 
@@ -6726,8 +6740,8 @@ break :dest_fd result;
 });
 
 };
-                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_72: {
-                        break :blk_u_72 (&wrote);
+                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_74: {
+                        break :blk_u_74 (&wrote);
 
 }), .mode = stat_.mode };
                         _ = &_dest_fd_guard;
@@ -6821,8 +6835,8 @@ break :dest_fd result;
                     }
                     _ = bun.disable_ioctl_ficlone();
                 }
-                var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_73: {
-                break :blk_u_73 (&wrote);
+                var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_75: {
+                break :blk_u_75 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -6953,8 +6967,8 @@ break :dest_fd result;
                         return .{ .err = .{ .errno = @intFromEnum(SystemErrno.EINVAL), .syscall = .copyfile, .path = self.sync_error_buf[0..src.len] } };
                     }
                 }
-                var _dest_fd_guard = DestFdSyscall64Guard{ .fd = dest_fd, .wrote = (blk_u_74: {
-                break :blk_u_74 (&wrote);
+                var _dest_fd_guard = DestFdSyscall64Guard{ .fd = dest_fd, .wrote = (blk_u_76: {
+                break :blk_u_76 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -7358,6 +7372,20 @@ pub fn cpAsync(nodefs: *NodeFS, this_: *ThisAsyncCpTask) void {
             _ = &dest_buf;
             const src = args.src.osPath((&src_buf));
             const dest = args.dest.osPath((&dest_buf));
+            if ((blk_u_4: {
+            break :blk_u_4 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
+
+})) {
+                _ = @memcpy(src_buf[0..src.len], src);
+                src_buf[cp_cast_int(usize, src.len)] = 0;
+            }
+            if ((blk_u_5: {
+            break :blk_u_5 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
+
+})) {
+                _ = @memcpy(dest_buf[0..dest.len], dest);
+                dest_buf[cp_cast_int(usize, dest.len)] = 0;
+            }
             if (Environment.isWindows) {
                 const attributes = c.GetFileAttributesW(src);
                 if ((attributes == c.INVALID_FILE_ATTRIBUTES)) {
@@ -7522,8 +7550,8 @@ _ = this_.finishConcurrently(.{ .err = e.withPath(nodefs.osPathIntoSyncErrorBuf(
 .directory => {
 const sub_src_len: PathString.PathInt = @truncate(((src_dir_len + 1) + cname.len));
                     const sub_dest_len: PathString.PathInt = @truncate(((dest_dir_len + 1) + cname.len));
-                    var packed_paths = bun.handleOom((blk_u_5: {
-                    break :blk_u_5 bun.default_allocator.alloc(bun.OSPathChar, ((if (comptime @typeInfo(@TypeOf(sub_src_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_src_len)) else if (comptime @typeInfo(@TypeOf(sub_src_len)) == .pointer and @typeInfo(@TypeOf(sub_src_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_src_len)) else cp_cast_int(usize, sub_src_len)) + (if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_dest_len)) else if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .pointer and @typeInfo(@TypeOf(sub_dest_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_dest_len)) else cp_cast_int(usize, sub_dest_len))));
+                    var packed_paths = bun.handleOom((blk_u_7: {
+                    break :blk_u_7 bun.default_allocator.alloc(bun.OSPathChar, ((if (comptime @typeInfo(@TypeOf(sub_src_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_src_len)) else if (comptime @typeInfo(@TypeOf(sub_src_len)) == .pointer and @typeInfo(@TypeOf(sub_src_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_src_len)) else cp_cast_int(usize, sub_src_len)) + (if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_dest_len)) else if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .pointer and @typeInfo(@TypeOf(sub_dest_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_dest_len)) else cp_cast_int(usize, sub_dest_len))));
 
 }));
                     _ = &packed_paths;
@@ -7538,8 +7566,8 @@ const sub_src_len: PathString.PathInt = @truncate(((src_dir_len + 1) + cname.len
 },
 else => {
 _ = this_.subtask_count.fetchAdd(1, .monotonic);
-                    var path_buf = (blk_catch_3: { break :blk_catch_3 (((blk_u_6: {
-                    break :blk_u_6 bun.default_allocator.alloc(bun.OSPathChar, (((((((src_dir_len + 1) + cname.len) + 1) + dest_dir_len) + 1) + cname.len) + 1));
+                    var path_buf = (blk_catch_3: { break :blk_catch_3 (((blk_u_8: {
+                    break :blk_u_8 bun.default_allocator.alloc(bun.OSPathChar, (((((((src_dir_len + 1) + cname.len) + 1) + dest_dir_len) + 1) + cname.len) + 1));
 
 })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
                     _ = &path_buf;
@@ -7723,8 +7751,8 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
             _ = &_parent_guard;
             var ___parent_guard_moved = false; _ = &___parent_guard_moved;
             defer if (!___parent_guard_moved) { ___parent_guard_moved = true; const __T = @TypeOf(_parent_guard); if (@typeInfo(__T) == .optional) { if (_parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parent_guard; _drop_val.__cp_deinit(); } };
-            var _dir_guard = StdDirPtrGuard{ .dir = (blk_u_76: {
-            break :blk_u_76 (&dir);
+            var _dir_guard = StdDirPtrGuard{ .dir = (blk_u_78: {
+            break :blk_u_78 (&dir);
 
 }) };
             _ = &_dir_guard;

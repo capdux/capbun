@@ -92,6 +92,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const elf_payload = @import("../exe_format/elf_payload.zig");
 pub const StandaloneGraphJsc = @import("../runtime/api/standalone_graph_jsc.zig");
 pub const CompileTargetMod = @import("../options_types/CompileTarget.zig");
 pub const StandaloneFileSide = enum(u8) {
@@ -1344,9 +1345,10 @@ var input_result = bun.sys.File.readToEnd(.{ .handle = cloned_executable_fd }, b
             var ___guard_elf_moved = false; _ = &___guard_elf_moved;
             defer if (!___guard_elf_moved) { ___guard_elf_moved = true; const __T = @TypeOf(_guard_elf); if (@typeInfo(__T) == .optional) { if (_guard_elf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_elf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_elf; _drop_val.__cp_deinit(); } };
             _ = elf_file.normalizeInterpreter();
-            if (elf_file.writeBunSection(bytes)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("Error writing .bun section to ELF: {}", .{ e });
+            const plan = (blk_catch_14: { break :blk_catch_14 ((elf_payload.planPayloadOfBytes(elf_file.data.slice(), @intCast(bytes.len), null)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error planning .bun section for ELF: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
-            return bun.invalid_fd; }
+            return bun.invalid_fd; }); });
+            _ = elf_payload.writePayloadHeadersInBytes(elf_file.data.sliceMut(), plan);
             switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
 .err => |e| {
 _ = Output.prettyErrorln("Error seeking to start of temporary file: {f}", .{ e });
@@ -1358,7 +1360,15 @@ else => {
 },
 }
             const write_file = bun.sys.File{ .handle = cloned_executable_fd };
-            switch (write_file.writeAll(elf_file.data.slice())) {
+            const elf_data = elf_file.data.slice();
+            const head_end: usize = @intCast(plan.headEnd());
+            const tail_start: usize = @intCast(plan.tail_start);
+            const tail_end: usize = @intCast(plan.tail_end);
+            var len_bytes: [8]u8 = [8]u8{ 0, 0, 0, 0, 0, 0, 0, 0 };
+            _ = &len_bytes;
+            _ = std.mem.writeInt(u64, (&len_bytes), @intCast(bytes.len), .little);
+            const zero_chunk: [4096]u8 = std.mem.zeroes([4096]u8);
+            switch (write_file.writeAll(elf_data[0..head_end])) {
 .err => |e| {
 _ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
@@ -1368,7 +1378,72 @@ _ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
 
 },
 }
-            switch (Syscall.ftruncate(cloned_executable_fd, (if (comptime @typeInfo(@TypeOf(elf_file.data.slice().len)) == .@"enum") cp_cast_int(i64, @intFromEnum(elf_file.data.slice().len)) else if (comptime @typeInfo(@TypeOf(elf_file.data.slice().len)) == .pointer and @typeInfo(@TypeOf(elf_file.data.slice().len)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(elf_file.data.slice().len)) else cp_cast_int(i64, elf_file.data.slice().len)))) {
+            var pad1: u64 = (plan.file_offset - plan.headEnd());
+            _ = &pad1;
+            while ((pad1 > 0)) {
+                const n: usize = @intCast(@min(pad1, (if (comptime @typeInfo(@TypeOf(zero_chunk.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(zero_chunk.len)) else if (comptime @typeInfo(@TypeOf(zero_chunk.len)) == .pointer and @typeInfo(@TypeOf(zero_chunk.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(zero_chunk.len)) else cp_cast_int(u64, zero_chunk.len))));
+                switch (write_file.writeAll(zero_chunk[0..n])) {
+.err => |e| {
+_ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
+                _ = cleanupTempFile(zname, cloned_executable_fd);
+                return bun.invalid_fd;
+},
+.result => {
+
+},
+}
+                pad1 = (pad1 - (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(u64, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(n)) else cp_cast_int(u64, n)));
+            }
+            switch (write_file.writeAll((&len_bytes))) {
+.err => |e| {
+_ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
+            _ = cleanupTempFile(zname, cloned_executable_fd);
+            return bun.invalid_fd;
+},
+.result => {
+
+},
+}
+            switch (write_file.writeAll(bytes)) {
+.err => |e| {
+_ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
+            _ = cleanupTempFile(zname, cloned_executable_fd);
+            return bun.invalid_fd;
+},
+.result => {
+
+},
+}
+            var pad2: u64 = (plan.aligned_size - plan.content_size);
+            _ = &pad2;
+            while ((pad2 > 0)) {
+                const n: usize = @intCast(@min(pad2, (if (comptime @typeInfo(@TypeOf(zero_chunk.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(zero_chunk.len)) else if (comptime @typeInfo(@TypeOf(zero_chunk.len)) == .pointer and @typeInfo(@TypeOf(zero_chunk.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(zero_chunk.len)) else cp_cast_int(u64, zero_chunk.len))));
+                switch (write_file.writeAll(zero_chunk[0..n])) {
+.err => |e| {
+_ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
+                _ = cleanupTempFile(zname, cloned_executable_fd);
+                return bun.invalid_fd;
+},
+.result => {
+
+},
+}
+                pad2 = (pad2 - (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(u64, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(n)) else cp_cast_int(u64, n)));
+            }
+            if ((tail_end > tail_start)) {
+                switch (write_file.writeAll(elf_data[tail_start..tail_end])) {
+.err => |e| {
+_ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
+                _ = cleanupTempFile(zname, cloned_executable_fd);
+                return bun.invalid_fd;
+},
+.result => {
+
+},
+}
+            }
+            const total_elf_size: u64 = (plan.moved_tail_start + (plan.tail_end - plan.tail_start));
+            switch (Syscall.ftruncate(cloned_executable_fd, (if (comptime @typeInfo(@TypeOf(total_elf_size)) == .@"enum") cp_cast_int(i64, @intFromEnum(total_elf_size)) else if (comptime @typeInfo(@TypeOf(total_elf_size)) == .pointer and @typeInfo(@TypeOf(total_elf_size)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(total_elf_size)) else cp_cast_int(i64, total_elf_size)))) {
 .err => |e| {
 _ = Output.prettyErrorln("Error truncating ELF file: {f}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);

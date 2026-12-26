@@ -21,6 +21,10 @@ pub const ExeFormatErr = err_mod.ExeFormatErr;
 pub struct ByteRangeU64 {
     start: u64,
     end: u64,
+
+    fn isEmpty(): bool {
+        return _.start >= _.end;
+    }
 }
 
 // --- byte helpers ---

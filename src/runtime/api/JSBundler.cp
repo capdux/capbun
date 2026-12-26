@@ -536,6 +536,7 @@ struct IndentGuard {
         },
         force_node_env: options.BundleOptions.ForceNodeEnv = .unspecified,
         code_splitting: bool = false,
+        tree_shaking: bool? = null,
         minify: Minify = .{},
         no_macros: bool = false,
         ignore_dce_annotations: bool = false,
@@ -853,6 +854,10 @@ struct IndentGuard {
 
             if (hot := config.getBooleanLoose(globalThis, "splitting")?) {
                 cfg_guard.cfg.code_splitting = hot;
+            }
+
+            if (ts := config.getBooleanLoose(globalThis, "treeShaking")?) {
+                cfg_guard.cfg.tree_shaking = ts;
             }
 
             if (minify := config.getTruthy(globalThis, "minify")?) {

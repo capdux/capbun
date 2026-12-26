@@ -550,6 +550,13 @@ static Vector<uint8_t> encode(const SingleByteEncodeTable& table, StringView str
 // https://encoding.spec.whatwg.org/#single-byte-decoder
 static String decode(const SingleByteDecodeTable& table, std::span<const uint8_t> bytes, bool, bool stopOnError, bool& sawError)
 {
+    if (bytes.size() > WTF::String::MaxLength)
+        return String();
+    if (bytes.size() > 0) {
+        std::span<Latin1Character> probeSpan;
+        if (!WTF::StringImpl::tryCreateUninitialized(static_cast<unsigned>(bytes.size()), probeSpan))
+            return String();
+    }
     StringBuilder result;
     result.reserveCapacity(bytes.size());
     auto parseByte = [&](uint8_t byte) {

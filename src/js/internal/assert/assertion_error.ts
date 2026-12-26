@@ -224,24 +224,13 @@ function createErrDiff(actual, expected, operator, customMessage) {
         skipped = true;
       }
     } catch {
-      const maxPreviewLines = 20;
-      const actualLines = ArrayPrototypeSlice.$call(inspectedSplitActual, 0, maxPreviewLines);
-      const expectedLines = ArrayPrototypeSlice.$call(inspectedSplitExpected, 0, maxPreviewLines);
-      let preview = "\n";
-      for (let i = 0; i < actualLines.length; i++) {
-        preview += `${colors.green}+${colors.white} ${actualLines[i]}\n`;
+      header = "";
+      if (inspectedSplitActual.length > 50) {
+        message = `${ArrayPrototypeJoin.$call(ArrayPrototypeSlice.$call(inspectedSplitActual, 0, 50), "\n")}\n...`;
+        skipped = true;
+      } else {
+        message = ArrayPrototypeJoin.$call(inspectedSplitActual, "\n");
       }
-      if (inspectedSplitActual.length > maxPreviewLines) {
-        preview += `${colors.blue}...${colors.white}\n`;
-      }
-      for (let i = 0; i < expectedLines.length; i++) {
-        preview += `${colors.red}-${colors.white} ${expectedLines[i]}\n`;
-      }
-      if (inspectedSplitExpected.length > maxPreviewLines) {
-        preview += `${colors.blue}...${colors.white}\n`;
-      }
-      message = preview.trimEnd();
-      skipped = true;
     }
   }
 

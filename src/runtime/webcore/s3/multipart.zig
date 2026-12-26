@@ -409,6 +409,7 @@ pub fn deinit(self: *MultiPartUpload) void {
                 }
             }
             _ = self.credentials.deref();
+            _ = self.buffered.deinit();
             _ = self.uploadid_buffer.deinit();
             for (self.multipart_etags.items) |tag| {
                 _ = &tag;

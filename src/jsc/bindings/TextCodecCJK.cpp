@@ -175,6 +175,13 @@ static const JIS0208EncodeIndex& jis0208EncodeIndex()
 
 String TextCodecCJK::decodeCommon(std::span<const uint8_t> bytes, bool flush, bool stopOnError, bool& sawError, NOESCAPE const Function<SawError(uint8_t, StringBuilder&)>& byteParser)
 {
+    if (bytes.size() > WTF::String::MaxLength)
+        return String();
+    if (bytes.size() > 0) {
+        std::span<Latin1Character> probeSpan;
+        if (!WTF::StringImpl::tryCreateUninitialized(static_cast<unsigned>(bytes.size()), probeSpan))
+            return String();
+    }
     StringBuilder result;
     result.reserveCapacity(bytes.size());
 

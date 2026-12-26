@@ -19,6 +19,11 @@ const JSUint8Array = jsc.JSUint8Array;
 const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 const EncodingLabel = jsc.WebCore.EncodingLabel;
+const encoding_mod = jsc.WebCore.encoding;
+
+fn throwAllocationFailed(globalThis: *JSGlobalObject): JSError {
+    return globalThis.ERR(.MEMORY_ALLOCATION_FAILED, "Failed to allocate memory", .{}).throw();
+}
 const Vector16 = meta.Vector(16, u16);
 const max_16_ascii: Vector16 = @splat(@as(u16, 127));
 type OutputList = ManagedList(u16);
@@ -184,7 +189,7 @@ pub struct Buffered {
             if (array_buffer := arguments[0].asArrayBuffer(globalThis)) {
                 const raw_slice = array_buffer.slice();
                 if (array_buffer.shared && raw_slice.len > 0) {
-                    shared_buf.appendSlice(raw_slice) catch return error.OutOfMemory;
+                    shared_buf.appendSlice(raw_slice) catch return throwAllocationFailed(globalThis);
                     input_slice = shared_buf.items;
                 } else {
                     input_slice = raw_slice;
@@ -226,16 +231,22 @@ pub struct Buffered {
 
     fn decodeSlice(*_, globalThis: *JSGlobalObject, buffer_slice: []const u8, comptime flush: bool): JSValue ! JSError {
         if (buffer_slice.len > std.math.maxInt(i32)) {
-            return globalThis.throwOutOfMemory();
+            if (flush) {
+                _.buffered.len = 0;
+                _.bom_seen = false;
+                _.lead_byte = null;
+                _.lead_surrogate = null;
+            }
+            return throwAllocationFailed(globalThis);
         }
         switch (_.encoding) {
             EncodingLabel.latin1 => {
                 if (strings.isAllASCII(buffer_slice)) {
-                    return ZigString.init(buffer_slice).toJS(globalThis);
+                    return encoding_mod.toStringComptime(buffer_slice, globalThis, .latin1);
                 }
 
                 let out_length = strings.elementLengthCP1252IntoUTF16(buffer_slice);
-                let out_buf = ManagedList(u16).initCapacity(default_allocator, out_length)?;
+                let out_buf = ManagedList(u16).initCapacity(default_allocator, out_length) catch return throwAllocationFailed(globalThis);
                 out_buf.items.len = out_length;
                 let out = strings.copyCP1252IntoUTF16(out_buf.items, buffer_slice);
                 return ZigString.toExternalU16(out_buf.items.ptr, out.written, globalThis);
@@ -247,10 +258,19 @@ pub struct Buffered {
                 * = &_joined_guard;
                 if (_.buffered.len > 0) {
                     if (buffer_slice.len + _.buffered.len > std.math.maxInt(i32)) {
-                        return globalThis.throwOutOfMemory();
+                        if (flush) {
+                            _.buffered.len = 0;
+                            _.bom_seen = false;
+                        }
+                        return throwAllocationFailed(globalThis);
                     }
-                    defer _.buffered.len = 0;
-                    joined_buf.ensureTotalCapacityPrecise(buffer_slice.len + _.buffered.len)?;
+                    joined_buf.ensureTotalCapacityPrecise(buffer_slice.len + _.buffered.len) catch {
+                        if (flush) {
+                            _.buffered.len = 0;
+                            _.bom_seen = false;
+                        }
+                        return throwAllocationFailed(globalThis);
+                    };
                     joined_buf.appendSliceAssumeCapacity(_.buffered.slice());
                     joined_buf.appendSliceAssumeCapacity(buffer_slice);
                     input = joined_buf.items;
@@ -268,19 +288,29 @@ pub struct Buffered {
 
                 let maybe_decode_result = if (_.fatal) {
                     strings.toUTF16AllocMaybeBuffered(default_allocator, input, true, flush) catch e => {
-                        _.bom_seen = if (flush) false else prev_bom_seen;
+                        if (flush) {
+                            _.buffered.len = 0;
+                            _.bom_seen = false;
+                        } else {
+                            _.bom_seen = prev_bom_seen;
+                        }
                         if (e == error.InvalidByteSequence) {
                             return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "Invalid byte sequence", .{}).throw();
                         }
 
                         assert(e == error.OutOfMemory);
-                        return globalThis.throwOutOfMemory();
+                        return throwAllocationFailed(globalThis);
                     }
                 } else {
                     strings.toUTF16AllocMaybeBuffered(default_allocator, input, false, flush) catch e => {
-                        _.bom_seen = if (flush) false else prev_bom_seen;
+                        if (flush) {
+                            _.buffered.len = 0;
+                            _.bom_seen = false;
+                        } else {
+                            _.bom_seen = prev_bom_seen;
+                        }
                         assert(e == error.OutOfMemory);
-                        return globalThis.throwOutOfMemory();
+                        return throwAllocationFailed(globalThis);
                     }
                 };
 
@@ -288,7 +318,7 @@ pub struct Buffered {
                     const decoded = decode_result[0];
                     const leftover = decode_result[1];
                     const leftover_len = decode_result[2];
-                    assert(_.buffered.len == 0);
+                    _.buffered.len = 0;
                     if (!flush) {
                         if (leftover_len != 0) {
                             _.buffered.buf = leftover;
@@ -300,16 +330,32 @@ pub struct Buffered {
                     return ZigString.toExternalU16(decoded.ptr, decoded.len, globalThis);
                 }
 
+                const js_ascii = encoding_mod.toStringComptime(input, globalThis, .latin1) catch e => {
+                    if (flush) {
+                        _.buffered.len = 0;
+                        _.bom_seen = false;
+                    } else {
+                        _.bom_seen = prev_bom_seen;
+                    }
+                    return e;
+                };
+                _.buffered.len = 0;
                 if (flush) _.bom_seen = false;
-                return ZigString.init(input).toJS(globalThis);
+                return js_ascii;
             },
 
             .@"UTF-16LE" => {
                 const prev_bom_seen = _.bom_seen;
                 const prev_lead_byte = _.lead_byte;
+                const prev_lead_surrogate = _.lead_surrogate;
                 const input = _.stripUTF16BOM(buffer_slice, 0xff, 0xfe);
 
-                const res_le = _.decodeUTF16(input, false, flush)?;
+                const res_le = _.decodeUTF16(input, false, flush) catch {
+                    _.bom_seen = if (flush) false else prev_bom_seen;
+                    _.lead_byte = if (flush) null else prev_lead_byte;
+                    _.lead_surrogate = if (flush) null else prev_lead_surrogate;
+                    return throwAllocationFailed(globalThis);
+                };
                 let decoded = res_le[0];
                 const saw_error = res_le[1];
 
@@ -317,6 +363,7 @@ pub struct Buffered {
                     decoded.deinit();
                     _.bom_seen = if (flush) false else prev_bom_seen;
                     _.lead_byte = if (flush) null else prev_lead_byte;
+                    _.lead_surrogate = if (flush) null else prev_lead_surrogate;
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid UTF-16LE data", .{}).throw();
                 }
 
@@ -331,9 +378,15 @@ pub struct Buffered {
             .@"UTF-16BE" => {
                 const prev_bom_seen = _.bom_seen;
                 const prev_lead_byte = _.lead_byte;
+                const prev_lead_surrogate = _.lead_surrogate;
                 const input = _.stripUTF16BOM(buffer_slice, 0xfe, 0xff);
 
-                const res_be = _.decodeUTF16(input, true, flush)?;
+                const res_be = _.decodeUTF16(input, true, flush) catch {
+                    _.bom_seen = if (flush) false else prev_bom_seen;
+                    _.lead_byte = if (flush) null else prev_lead_byte;
+                    _.lead_surrogate = if (flush) null else prev_lead_surrogate;
+                    return throwAllocationFailed(globalThis);
+                };
                 let decoded = res_be[0];
                 const saw_error = res_be[1];
 
@@ -341,6 +394,7 @@ pub struct Buffered {
                     decoded.deinit();
                     _.bom_seen = if (flush) false else prev_bom_seen;
                     _.lead_byte = if (flush) null else prev_lead_byte;
+                    _.lead_surrogate = if (flush) null else prev_lead_surrogate;
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid UTF-16BE data", .{}).throw();
                 }
 
@@ -371,6 +425,15 @@ pub struct Buffered {
                 let result = codec.decode(buffer_slice, flush, _.fatal);
                 const result_guard = DerefGuard<@TypeOf(result.result)>{ ptr: unsafe { &result.result } };
                 * = &result_guard;
+
+                if (result.result.tag == .Dead) {
+                    if (flush) {
+                        codec.deinit();
+                        _.codec = null;
+                        _.bom_seen = false;
+                    }
+                    return throwAllocationFailed(globalThis);
+                }
 
                 if (result.sawError && _.fatal) {
                     codec.deinit();

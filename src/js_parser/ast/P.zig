@@ -1206,6 +1206,9 @@ pub fn recordUsage(p: *P, sym_ref: Ref) void {
                 } else {
                     result.value_ptr.count_estimate = (result.value_ptr.count_estimate + 1);
                 }
+                if ((p.current_scope != p.module_scope)) {
+                    _ = (p.current_scope.used_symbols.append(p.allocator, sym_ref)) catch unreachable;
+                }
             }
             if (is_typescript_enabled) {
                 p.ts_use_counts.items[cp_cast_int(usize, sym_ref.innerIndex())] = (p.ts_use_counts.items[@as(usize, @intCast(sym_ref.innerIndex()))] + 1);
@@ -4437,7 +4440,7 @@ if ((parts.len == 1)) {
                 if ((!strings.eql(name, parts[0]))) {
                     return false;
                 }
-                const result = (blk_catch_127: { break :blk_catch_127 ((p.findSymbolWithRecordUsage(expr.loc, name, false)) catch |__ce_127| { _ = &__ce_127; return false; }); });
+                const result = (blk_catch_128: { break :blk_catch_128 ((p.findSymbolWithRecordUsage(expr.loc, name, false)) catch |__ce_128| { _ = &__ce_128; return false; }); });
                 if (result.is_inside_with_scope) {
                     return false;
                 }
@@ -4723,7 +4726,7 @@ pub fn wrapValueForServerComponentReference(p: *P, val: Expr, original_name: []c
                 _ = bun.todoPanic(@src(), "registerServerReference", .{});
             }
             const module_path = p.newExpr(E.String{ .data = (if (p.options.jsx.development) p.source.path.pretty else bun.todoPanic(@src(), "TODO: unique_key here", .{})) }, logger.Loc.Empty);
-            return p.newExpr(E.Call{ .target = Expr.initIdentifier(p.server_components_wrap_ref, logger.Loc.Empty), .args = (blk_catch_135: { break :blk_catch_135 ((js_ast.ExprNodeList.fromSlice(p.allocator, (&.{ val, module_path, p.newExpr(E.String{ .data = original_name }, logger.Loc.Empty) }))) catch |e| { _ = &e; break :blk_catch_135 bun.handleOom(e); }); }) }, logger.Loc.Empty);
+            return p.newExpr(E.Call{ .target = Expr.initIdentifier(p.server_components_wrap_ref, logger.Loc.Empty), .args = (blk_catch_136: { break :blk_catch_136 ((js_ast.ExprNodeList.fromSlice(p.allocator, (&.{ val, module_path, p.newExpr(E.String{ .data = original_name }, logger.Loc.Empty) }))) catch |e| { _ = &e; break :blk_catch_136 bun.handleOom(e); }); }) }, logger.Loc.Empty);
     }
 
 pub fn handleReactRefreshHookCall(p: *P, hook_call: *E.Call, original_name: []const u8) void {
@@ -4817,7 +4820,7 @@ pub fn handleReactRefreshPostVisitFunctionBody(p: *P, stmts: *ListManaged(Stmt),
 pub fn getReactRefreshHookSignalDecl(p: *P, signal_cb_ref: Ref) Stmt {
             const loc = logger.Loc.Empty;
             p.react_refresh.latest_signature_ref = signal_cb_ref;
-            return p.s(S.Local{ .decls = (blk_catch_137: { break :blk_catch_137 ((G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = p.b(B.Identifier{ .ref = signal_cb_ref }, loc), .value = p.newExpr(E.Call{ .target = Expr.initIdentifier(p.react_refresh.create_signature_ref, loc) }, loc) } }))) catch |e| { _ = &e; break :blk_catch_137 bun.handleOom(e); }); }) }, loc);
+            return p.s(S.Local{ .decls = (blk_catch_138: { break :blk_catch_138 ((G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = p.b(B.Identifier{ .ref = signal_cb_ref }, loc), .value = p.newExpr(E.Call{ .target = Expr.initIdentifier(p.react_refresh.create_signature_ref, loc) }, loc) } }))) catch |e| { _ = &e; break :blk_catch_138 bun.handleOom(e); }); }) }, loc);
     }
 
 pub fn getReactRefreshHookSignalInit(p: *P, ctx: *ReactRefresh.HookContext, function_with_hook_calls: Expr) Expr {
@@ -4827,14 +4830,14 @@ pub fn getReactRefreshHookSignalInit(p: *P, ctx: *ReactRefresh.HookContext, func
             _ = bun.assert((bun.base64.encode(hash_data, std.mem.asBytes((&final))) == hash_data.len));
             const have_custom_hooks = (ctx.user_hooks.count() > 0);
             const have_force_arg = (have_custom_hooks or p.react_refresh.force_reset);
-            const args = (blk_catch_138: { break :blk_catch_138 ((p.allocator.alloc(Expr, ((2 + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_force_arg))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_force_arg))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_force_arg))) else cp_cast_int(usize, @intFromBool(have_force_arg)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_custom_hooks))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_custom_hooks))) else cp_cast_int(usize, @intFromBool(have_custom_hooks)))))) catch |e| { _ = &e; break :blk_catch_138 bun.handleOom(e); }); });
+            const args = (blk_catch_139: { break :blk_catch_139 ((p.allocator.alloc(Expr, ((2 + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_force_arg))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_force_arg))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_force_arg))) else cp_cast_int(usize, @intFromBool(have_force_arg)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_custom_hooks))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_custom_hooks))) else cp_cast_int(usize, @intFromBool(have_custom_hooks)))))) catch |e| { _ = &e; break :blk_catch_139 bun.handleOom(e); }); });
             args[cp_cast_int(usize, 0)] = function_with_hook_calls;
             args[cp_cast_int(usize, 1)] = p.newExpr(E.String{ .data = hash_data }, loc);
             if (have_force_arg) {
                 args[cp_cast_int(usize, 2)] = p.newExpr(E.Boolean{ .value = p.react_refresh.force_reset }, loc);
             }
             if (have_custom_hooks) {
-                args[cp_cast_int(usize, 3)] = p.newExpr(E.Arrow{ .body = .{ .stmts = (blk_catch_139: { break :blk_catch_139 ((p.allocator.dupe(Stmt, (&.{ p.s(S.Return{ .value = p.newExpr(E.Array{ .items = ExprNodeList.fromBorrowedSliceDangerous(ctx.user_hooks.values()) }, loc) }, loc) }))) catch |e| { _ = &e; break :blk_catch_139 bun.handleOom(e); }); }), .loc = loc }, .prefer_expr = true }, loc);
+                args[cp_cast_int(usize, 3)] = p.newExpr(E.Arrow{ .body = .{ .stmts = (blk_catch_140: { break :blk_catch_140 ((p.allocator.dupe(Stmt, (&.{ p.s(S.Return{ .value = p.newExpr(E.Array{ .items = ExprNodeList.fromBorrowedSliceDangerous(ctx.user_hooks.values()) }, loc) }, loc) }))) catch |e| { _ = &e; break :blk_catch_140 bun.handleOom(e); }); }), .loc = loc }, .prefer_expr = true }, loc);
             }
             return p.newExpr(E.Call{ .target = Expr.initIdentifier(ctx.signature_cb, loc), .args = ExprNodeList.fromOwnedSlice(args) }, loc);
     }
@@ -5007,7 +5010,7 @@ else => {
                 break :brk p.hmr_api_ref;
             }
             if ((p.options.bundle and (p.options.code_splitting or p.needsWrapperRef(parts.items)))) {
-                break :brk (blk_catch_145: { break :blk_catch_145 ((p.newSymbol(.other, (blk_catch_144: { break :blk_catch_144 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_144 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_145 bun.handleOom(e); }); });
+                break :brk (blk_catch_146: { break :blk_catch_146 ((p.newSymbol(.other, (blk_catch_145: { break :blk_catch_145 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_145 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_146 bun.handleOom(e); }); });
             }
             break :brk Ref.None;
 };

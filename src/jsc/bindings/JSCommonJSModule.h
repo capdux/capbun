@@ -151,6 +151,7 @@ public:
     }
 
     bool hasEvaluated = false;
+    bool loadedWithTypeAttribute = false;
 
     JSCommonJSModule(JSC::VM& vm, JSC::Structure* structure, JSC::JSString* id, JSC::JSValue filename, JSC::JSString* dirname)
         : Base(vm, structure)

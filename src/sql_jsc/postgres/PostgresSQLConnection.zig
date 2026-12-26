@@ -2847,7 +2847,7 @@ if ((!is_tls)) {
             cert_hash = hash;
             self.flags.used_channel_binding = true;
         } else {
-            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+            _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm doesn't specify a digest. Pass channelBinding: \"disable\" to connect without channel binding", .{});
             return;
         }
 },
@@ -2876,7 +2876,7 @@ if ((!is_tls)) {
                     cert_hash = hash;
                     self.flags.used_channel_binding = true;
                 } else {
-                    _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm names no digest. channelBinding: \"disable\" connects without channel binding", .{});
+                    _ = self.failFmt("ERR_POSTGRES_CHANNEL_BINDING_FAILED", "could not get the hash of the server's certificate for channel binding: its signature algorithm doesn't specify a digest. Pass channelBinding: \"disable\" to connect without channel binding", .{});
                     return;
                 }
             } else {

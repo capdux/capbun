@@ -4706,11 +4706,27 @@ var host: ?[*:0]const u8 = null;
 }), .options = self.config.getUsocketsOptions() });
                     if ((self.h3_listener == null)) {
                         if ((!globalThis.hasException())) {
-                            switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{ h3_port })) {
+                            if (comptime Environment.isLinux) {
+                                const code = Sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                                if ((code == bun.sys.E.NOSPC)) {
+                                    const sys_err = bun.sys.Error.fromCode(code, .listen);
+                                    if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
+                                        _ = &err_val;
+                                        switch (globalThis.throwValue(err_val)) {
 else => {
 
 },
 }
+                                    }
+                                }
+                            }
+                            if ((!globalThis.hasException())) {
+                                switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{ h3_port })) {
+else => {
+
+},
+}
+                            }
                         }
                         _ = self.stopListening(true);
                         _ = self.deinit();
@@ -4768,12 +4784,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             if (self.on_clienterror.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_43: { break :blk_catch_43 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_43| { _ = &__ce_43; return; }); });
+                const node_socket = (blk_catch_44: { break :blk_catch_44 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_44| { _ = &__ce_44; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
                 const error_code_value = JSValue.jsNumber(error_code);
-                const raw_packet_value = (blk_catch_44: { break :blk_catch_44 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_44| { _ = &__ce_44; return; }); });
+                const raw_packet_value = (blk_catch_45: { break :blk_catch_45 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_45| { _ = &__ce_45; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4786,12 +4802,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
 pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []const u8, message: []const u8) void {
             if (self.on_tls_clienterror.get()) |callback| {
                 _ = &callback;
-                const node_socket = (blk_catch_46: { break :blk_catch_46 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_46| { _ = &__ce_46; return; }); });
+                const node_socket = (blk_catch_47: { break :blk_catch_47 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_47| { _ = &__ce_47; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
-                const code_str = (blk_catch_47: { break :blk_catch_47 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_47| { _ = &__ce_47; return; }); });
-                const msg_str = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_48| { _ = &__ce_48; return; }); });
+                const code_str = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_48| { _ = &__ce_48; return; }); });
+                const msg_str = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_49| { _ = &__ce_49; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4825,10 +4841,10 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_50: { break :blk_catch_50 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_54: {
+                const node_socket = (blk_catch_51: { break :blk_catch_51 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_54: {
                 break :blk_u_54 @ptrCast(res);
 
-}), srv.globalThis })) catch |__ce_50| { _ = &__ce_50; return; }); });
+}), srv.globalThis })) catch |__ce_51| { _ = &__ce_51; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }

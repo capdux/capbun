@@ -49,6 +49,7 @@ pub enum Kind: u8 {
     children: BabyList(*Scope) = .{},
     members: MemberHashMap = .{},
     generated: BabyList(Ref) = .{},
+    used_symbols: BabyList(Ref) = .{},
 
     // This is used to store the ref of the label symbol for ScopeLabel scopes.
     label_ref: Ref? = null,
@@ -96,6 +97,7 @@ pub enum Kind: u8 {
     pub fn reset(*_) {
         _.children.clearRetainingCapacity();
         _.generated.clearRetainingCapacity();
+        _.used_symbols.clearRetainingCapacity();
         _.members.clearRetainingCapacity();
         _.parent = null;
         _.id = 0;

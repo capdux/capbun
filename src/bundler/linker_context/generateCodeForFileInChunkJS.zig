@@ -393,6 +393,8 @@ const is_async = flags.is_async_or_has_async_dependency;
             _ = &hoist;
             var inner_stmts = stmts.all_stmts.items;
             _ = &inner_stmts;
+            var using_hoist_count: usize = 0;
+            _ = &using_hoist_count;
             {
                 var end: usize = 0;
                 _ = &end;
@@ -401,7 +403,26 @@ const is_async = flags.is_async_or_has_async_dependency;
                     const transformed = (switch (stmt.data) {
 .s_local => |local| stmt: {
                     if (local.kind.isUsing()) {
-                        break :stmt stmt;
+                        var using_decls = ((ArrayList(G.Decl).initCapacity(temp_allocator, local.decls.len)) catch unreachable);
+                        _ = &using_decls;
+                        for (cp_mut_slice(&local.decls.slice())) |*decl| {
+                            _ = &decl;
+                            if ((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value)) |initializer| {
+                                _ = &initializer;
+                                const binding = (decl.*).binding.toExpr((&hoist));
+                                const assigned = binding.assign(initializer);
+                                using_hoist_count = (using_hoist_count + 1);
+                                const resource_name: []const u8 = (if ((using_hoist_count == 1)) "resource" else ((std.fmt.allocPrint(temp_allocator, "resource{d}", .{ using_hoist_count })) catch unreachable));
+                                const resource_ref = c.graph.generateNewSymbol(part_range.source_index.get(), .other, resource_name);
+                                _ = using_decls.appendAssumeCapacity(G.Decl{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = resource_ref }, (decl.*).binding.loc), .value = assigned });
+                            } else {
+                                _ = (decl.*).binding.toExpr((&hoist));
+                            }
+                        }
+                        if ((using_decls.items.len == 0)) {
+                            continue;
+                        }
+                        break :stmt Stmt.alloc(S.Local, S.Local{ .kind = local.kind, .decls = G.Decl.List.fromOwnedSlice(using_decls.items) }, stmt.loc);
                     }
                     var value = Expr.empty;
                     _ = &value;
@@ -449,15 +470,15 @@ else => stmt,
             }
             if ((inner_stmts.len > 0)) {
                 _ = bun.assert((!ast.wrapper_ref.isEmpty()));
-                var esm_args = bun.handleOom((blk_u_11: {
-                break :blk_u_11 temp_allocator.alloc(Expr, 1);
+                var esm_args = bun.handleOom((blk_u_12: {
+                break :blk_u_12 temp_allocator.alloc(Expr, 1);
 
 }));
                 _ = &esm_args;
                 esm_args[cp_cast_int(usize, 0)] = Expr.init(E.Arrow, .{ .args = &.{}, .is_async = is_async, .body = .{ .stmts = inner_stmts, .loc = Logger.Loc.Empty } }, Logger.Loc.Empty);
                 const value = Expr.init(E.Call, .{ .target = Expr.initIdentifier(c.esm_runtime_ref, Logger.Loc.Empty), .args = bun.BabyList(Expr).fromOwnedSlice(esm_args) }, Logger.Loc.Empty);
-                var decls = bun.handleOom((blk_u_12: {
-                break :blk_u_12 temp_allocator.alloc(G.Decl, 1);
+                var decls = bun.handleOom((blk_u_13: {
+                break :blk_u_13 temp_allocator.alloc(G.Decl, 1);
 
 }));
                 _ = &decls;
@@ -466,7 +487,7 @@ else => stmt,
             } else {
                 if ((!ast.wrapper_ref.isEmpty())) {
                     const value = Expr.init(E.Arrow, .{ .args = &.{}, .is_async = is_async, .body = .{ .stmts = inner_stmts, .loc = Logger.Loc.Empty } }, Logger.Loc.Empty);
-                    if (stmts.append(.outside_wrapper_prefix, Stmt.alloc(S.Local, .{ .decls = (blk_catch_18: { break :blk_catch_18 ((G.Decl.List.fromSlice(temp_allocator, (&.{ G.Decl{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.wrapper_ref }, Logger.Loc.Empty), .value = value } }))) catch |e| { _ = &e; break :blk_catch_18 bun.handleOom(e); }); }) }, Logger.Loc.Empty))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    if (stmts.append(.outside_wrapper_prefix, Stmt.alloc(S.Local, .{ .decls = (blk_catch_20: { break :blk_catch_20 ((G.Decl.List.fromSlice(temp_allocator, (&.{ G.Decl{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.wrapper_ref }, Logger.Loc.Empty), .value = value } }))) catch |e| { _ = &e; break :blk_catch_20 bun.handleOom(e); }); }) }, Logger.Loc.Empty))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 }
             }
 },
