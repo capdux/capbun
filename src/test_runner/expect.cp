@@ -1341,7 +1341,7 @@ pub struct Expect {
             }
         }
 
-        let pass: bool = undefined;
+        let pass: bool = false;
         let message: JSValue = undefined;
 
         // Parse and validate the custom matcher result, which should conform to: { pass: boolean, message?: () => string }
@@ -1530,7 +1530,8 @@ pub struct Expect {
         return globalThis.throw("Not implemented", .{});
     }
 
-    fn postMatch(_: *Expect, globalThis: *JSGlobalObject) {
+    fn postMatch(*_, globalThis: *JSGlobalObject) {
+        _.flags.not = false;
         let vm = globalThis.bunVM();
         vm.autoGarbageCollect();
     }

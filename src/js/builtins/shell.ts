@@ -1,4 +1,5 @@
 export function createBunShellTemplateFunction(createShellInterpreter_, createParsedShellScript_) {
+  const { Blob } = globalThis;
   const createShellInterpreter = createShellInterpreter_ as (
     resolve: (code: number, stdout: Buffer, stderr: Buffer) => void,
     reject: (code: number, stdout: Buffer, stderr: Buffer) => void,
