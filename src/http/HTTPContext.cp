@@ -758,7 +758,7 @@ export class HTTPContext<const ssl: bool> {
                 }
                 for (pc of _.pending_h2_connects.items) {
                     if (pc.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash, client.pool.id)) {
-                        bun.handleOom(pc.waiters.append(bun.default_allocator, client));
+                        bun.handleOom(pc.waiters.append(client));
                         return null;
                     }
                 }

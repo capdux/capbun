@@ -1409,7 +1409,7 @@ export class FetchTasklet {
             fetch_options.method,
             url,
             fetch_options.headers.entries,
-            fetch_options.headers.buf.items,
+            fetch_options.headers.buf.slice(),
             &fetch_tasklet.response_buffer,
             fetch_tasklet.request_body.slice(),
             HttpHTTPClientResult.Callback.New(

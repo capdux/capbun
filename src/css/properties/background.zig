@@ -805,17 +805,17 @@ var bg_images = SmallList(Image, 1).initCapacity(allocator, val.len());
             _ = self.flushHelper(allocator, "images", SmallList(Image, 1), (&bg_images), dest, context);
             const color = (val.last()).?.color.deepClone(allocator);
             _ = self.flushHelper(allocator, "color", CssColor, (&color), dest, context);
-            var clips = SmallList(BackgroundClip, 1).initCapacity(allocator, val.len());
-            _ = &clips;
+            var bg_clips = SmallList(BackgroundClip, 1).initCapacity(allocator, val.len());
+            _ = &bg_clips;
             for (cp_mut_slice(&val.slice())) |*b| {
                 _ = &b;
-                _ = (clips).?.appendAssumeCapacity((b.*).clip);
+                _ = bg_clips.appendAssumeCapacity((b.*).clip);
             }
             var clips_vp = VendorPrefix{ .none = true };
             _ = &clips_vp;
             if ((self.clips != null)) {
                 const clips_and_vp = (&self.clips.?);
-                if (((clips_vp != clips_and_vp[1]) and (!(clips).?.eql((&clips_and_vp[0]))))) {
+                if (((clips_vp != clips_and_vp[1]) and (!bg_clips.eql((&clips_and_vp[0]))))) {
                     _ = self.flush(allocator, dest, context);
                 } else {
                     _ = bun.bits.insert(VendorPrefix, (&clips_vp), clips_and_vp[1]);
@@ -850,7 +850,7 @@ var bg_images = SmallList(Image, 1).initCapacity(allocator, val.len());
                 attachments[cp_cast_int(usize, i)] = b.attachment.deepClone(allocator);
                 origins[cp_cast_int(usize, i)] = b.origin.deepClone(allocator);
             }
-            self.clips = .{ clips, clips_vp };
+            self.clips = .{ bg_clips, clips_vp };
 },
 .unparsed => |*val| {
 if (isBackgroundProperty(val.property_id)) {

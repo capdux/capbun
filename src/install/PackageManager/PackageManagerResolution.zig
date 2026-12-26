@@ -200,12 +200,13 @@ return e;
             }
             var version = parsed.version.min();
             _ = &version;
-            const total = ((version).?.tag.build.len() + (version).?.tag.pre.len());
+            const v: Semver.Version = version;
+            const total = (v.tag.build.len() + v.tag.pre.len());
             if ((total > 0)) {
                 _ = (tags_buf.ensureUnusedCapacity(total)) catch unreachable;
                 var offset: usize = tags_buf.items.len;
                 _ = &offset;
-                const new_version = (version).?.cloneInto(name, tags_buf.items.ptr[0..tags_buf.capacity], (&offset));
+                const new_version = v.cloneInto(name, tags_buf.items.ptr[0..tags_buf.capacity], (&offset));
                 tags_buf.items.len = offset;
                 version = new_version;
             }

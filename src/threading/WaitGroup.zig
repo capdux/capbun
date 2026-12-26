@@ -66,7 +66,7 @@ pub fn addOne(self: *WaitGroup) void {
 
 pub fn finish(self: *WaitGroup) void {
         _ = WaitGroup.finishRaw((blk_u_1: {
-        break :blk_u_1 (&self);
+        break :blk_u_1 self;
 
 }));
 }

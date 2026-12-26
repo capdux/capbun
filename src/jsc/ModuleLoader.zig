@@ -1152,6 +1152,9 @@ if ((!hardcoded_module_mod.streamIterEnabled())) {
         }
         return jsSyntheticModule(.@"node:zlib/iter", specifier);
 },
+.@"bun:test/vitest" => {
+return null;
+},
 inline else => |tag| jsSyntheticModule(@field(ResolvedSource.Tag, @tagName(if (@typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag)), specifier),
 });
 }

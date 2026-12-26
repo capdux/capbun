@@ -1610,7 +1610,7 @@ pub fn initWithRuntimeOnce(
         defer cfg_log.deinit();
         let cfg_ctx_data = bun.cli.Command.ContextData{
             start_time: 0,
-            args: std.mem.zeroes(Api.TransformOptions),
+            args: Api.TransformOptions.empty(),
             log: &cfg_log,
             allocator: allocator,
             install: &runtime_install,

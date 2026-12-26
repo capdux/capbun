@@ -99,7 +99,8 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager): WhoamiErr
 
     let auth_type: string = "web";
     if (at := manager.options.publish_config.auth_type) {
-        auth_type = @tagName(at);
+        const at_val: @TypeOf(at) = at;
+        auth_type = @tagName(at_val);
     }
     const ci_name = bun.ci.detectCIName();
 

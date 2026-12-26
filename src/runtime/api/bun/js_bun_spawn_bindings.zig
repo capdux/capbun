@@ -897,7 +897,7 @@ else => {
 });
         _ = &spawned;
         const process = spawned.toProcess(loop_handle, is_sync);
-        var subprocess = bun.new(Subprocess, Subprocess{ .ref_count = .init(), .globalThis = globalThis, .process = process, .pid_rusage = null, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore, .stdio_pipes = .{}, .ipc_data = null, .flags = Subprocess.Flags{ .is_sync = is_sync }, .killSignal = undefined });
+        var subprocess = bun.new(Subprocess, Subprocess{ .ref_count = .init(), .globalThis = globalThis, .process = process, .pid_rusage = null, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore, .stdio_pipes = (if (Environment.isWindows) std.array_list.Managed(jsc.Subprocess.StdioResult).init(bun.default_allocator) else std.array_list.Managed(bun.spawn.PosixSpawnResult.ExtraPipe).init(bun.default_allocator)), .ipc_data = null, .flags = Subprocess.Flags{ .is_sync = is_sync }, .killSignal = undefined });
         _ = &subprocess;
         const posix_ipc_fd = (if (((Environment.isPosix and (!is_sync)) and (maybe_ipc_mode != null))) spawned.extra_pipes.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(ipc_channel)) == .@"enum") cp_cast_int(i32, @intFromEnum(ipc_channel)) else if (comptime @typeInfo(@TypeOf(ipc_channel)) == .pointer and @typeInfo(@TypeOf(ipc_channel)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(ipc_channel)) else cp_cast_int(i32, ipc_channel))))].fd() else bun.invalid_fd);
         _ = MaxBuf.createForSubprocess(subprocess, (&subprocess.stderr_maxbuf), maxBuffer);

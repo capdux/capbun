@@ -684,7 +684,7 @@ pub fn executeSimpleS3Request(self: *const S3Credentials, options: S3SimpleReque
         } else {
             task.proxy_url = "";
         }
-        task.http = bun.http.AsyncHTTP.init(bun.default_allocator, options.method, url, task.headers.entries, task.headers.buf.items, (&task.response_buffer), options.body, bun.http.HTTPClientResult.Callback.New(*S3HttpSimpleTask, S3HttpSimpleTask.httpCallback).init(task), .follow, .{ .http_proxy = (if ((task.proxy_url.len > 0)) bun.URL.parse(task.proxy_url) else null), .verbose = task.vm.getVerboseFetch(), .reject_unauthorized = task.vm.getTLSRejectUnauthorized() });
+        task.http = bun.http.AsyncHTTP.init(bun.default_allocator, options.method, url, task.headers.entries, task.headers.buf.slice(), (&task.response_buffer), options.body, bun.http.HTTPClientResult.Callback.New(*S3HttpSimpleTask, S3HttpSimpleTask.httpCallback).init(task), .follow, .{ .http_proxy = (if ((task.proxy_url.len > 0)) bun.URL.parse(task.proxy_url) else null), .verbose = task.vm.getVerboseFetch(), .reject_unauthorized = task.vm.getTLSRejectUnauthorized() });
         _ = bun.http.HTTPThread.init((&.{}));
         var batch = bun.ThreadPool.Batch{  };
         _ = &batch;

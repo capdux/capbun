@@ -45,7 +45,7 @@ pub const Subcommand = PackageManager.Subcommand;
     // This must be cloned to handle when the AST store resets
     e_string: (*JSAst.E.String)? = null,
 
-    pub const Array = std.array_list.AlignedUnmanaged(UpdateRequest, null);
+    pub const Array = std.array_list.Aligned(UpdateRequest, null);
     pub const fromJS = update_request_jsc.fromJS;
 
 pub static inline fn matches(client: PackageManager.UpdateRequest, dependency: Dependency, string_buf: []const u8): bool {

@@ -988,7 +988,8 @@ const err_val = e.getErrno();
             } else {
                 if ((((err_val == .BUSY) or (err_val == .ACCES)) or (err_val == .NXIO))) {
                     if ((!self.quiet)) {
-                        _ = Output.prettyErrorln("<r><red>{s}<r> error loading {s} file", .{ @tagName(err_val.*), base });
+                        const ev: bun.sys.E = err_val;
+                        _ = Output.prettyErrorln("<r><red>{s}<r> error loading {s} file", .{ @tagName(ev), base });
                     }
                     @field(self, base) = logger.Source.initPathString(base, "");
                     return;

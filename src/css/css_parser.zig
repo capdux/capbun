@@ -542,6 +542,11 @@ pub fn asStr(comptime T: type, val: *const T) []const u8 {
             _ = unreachable;
     }
 
+pub inline fn fromStr(comptime T: type, s: []const u8) ?T {
+            const Map = (comptime bun.ComptimeEnumMap(T));
+            return Map.getASCIIICaseInsensitive(s);
+    }
+
 pub inline fn parse(comptime T: type, input: *Parser) Result(T) {
             const location = input.currentSourceLocation();
             const ident = (switch (input.expectIdent()) {
@@ -1049,7 +1054,8 @@ pub fn reject(self: ParserOptions, text: []const u8, at: SourceLocation) void {
                 if ((self.error_recovery or (self.error_recovery_mode != .none))) {
                     _ = (lg.addWarningFmtLineCol(self.filename, at.line, at.column, self.allocator, "{s}", .{ text })) catch unreachable;
                 } else {
-                    _ = (lg.addErrorFmtLineCol(self.filename, at.line, at.column, self.allocator, "{s}", .{ text })) catch unreachable;
+                    _ = (lg.addMsg(bun.logger.Msg{ .kind = .err, .data = bun.logger.Data{ .text = bun.handleOom(std.fmt.allocPrint(self.allocator, "{s}", .{ text })), .location = bun.logger.Location{ .file = self.filename, .line = @intCast(at.line), .column = @intCast(at.column) } } })) catch unreachable;
+                    lg.errors = (lg.errors + 1);
                 }
             }
     }

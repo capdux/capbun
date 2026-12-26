@@ -268,7 +268,8 @@ struct _StaticRoutesHashContext {
             .method => |*set| {
                 let iter = set.iterator();
                 while (method := iter.next()) {
-                    hasher.update(@tagName(method));
+                    const m: bun.http.Method = method;
+                    hasher.update(@tagName(m));
                 }
             },
         }
@@ -1108,7 +1109,11 @@ pub static fn fromJS(
                             if (args.ssl_config == null) {
                                 args.ssl_config = ssl_config;
                             } else {
-                                if ((ssl_config.server_name ?? "")[0] == 0) {
+                                let has_sn = false;
+                                if (sn := ssl_config.server_name) {
+                                    has_sn = sn[0] != 0;
+                                }
+                                if (!has_sn) {
                                     const _guard_sni_ssl = DeinitGuard<SSLConfig>{ ptr: unsafe { &ssl_config } };
                                     return global.throwInvalidArguments("SNI tls object must have a serverName", .{});
                                 }

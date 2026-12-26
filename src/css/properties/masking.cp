@@ -288,7 +288,7 @@ pub struct Mask {
                 if (value := input.tryParse(Position.parse, {}).asValue()) {
                     position = value;
                     size = input.tryParse(struct {
-                        pub inline fn parseFn(i: *css.Parser): css.Result(BackgroundSize) {
+                        pub inline static fn parseFn(i: *css.Parser): css.Result(BackgroundSize) {
                             if (e := i.expectDelim('/').asErr()) return { err: e };
                             return BackgroundSize.parse(i);
                         }
@@ -451,7 +451,7 @@ pub struct MaskBorder {
     static fn parse(input: *css.Parser): css.Result(@This()) {
         let closure = MaskBorderParseClosure{ .mode = null };
         const border_image = BorderImage.parseWithCallback(input, &closure, struct {
-            inline fn callback(c: *MaskBorderParseClosure, p: *css.Parser): bool {
+            inline static fn callback(c: *MaskBorderParseClosure, p: *css.Parser): bool {
                 if (c.mode == null) {
                     if (value := p.tryParse(MaskBorderMode.parse, {}).asValue()) {
                         c.mode = value;

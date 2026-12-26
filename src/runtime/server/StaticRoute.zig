@@ -398,7 +398,7 @@ pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, comptime is_h3: boo
         const entries = headers.entries.slice();
         const names: []const api.StringPointer = entries.items(.name);
         const values: []const api.StringPointer = entries.items(.value);
-        const buf = headers.buf.items;
+        const buf = headers.buf.slice();
         var i: usize = 0;
         _ = &i;
         while ((i < names.len)) : (i = (i + 1)) {

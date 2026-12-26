@@ -63,13 +63,13 @@ pub const H3_REQUEST_CANCELLED: u64 = 0x10C;
         us_quic_stream_reset(_, error_code);
     }
 
-    const socket = us_quic_stream_socket;
-    const shutdown = us_quic_stream_shutdown;
-    const flush = us_quic_stream_flush;
-    const close = us_quic_stream_close;
-    const headerCount = us_quic_stream_header_count;
-    const header = us_quic_stream_header;
-    const resetCode = us_quic_stream_reset_code;
+    pub const socket = us_quic_stream_socket;
+    pub const shutdown = us_quic_stream_shutdown;
+    pub const flush = us_quic_stream_flush;
+    pub const close = us_quic_stream_close;
+    pub const headerCount = us_quic_stream_header_count;
+    pub const header = us_quic_stream_header;
+    pub const resetCode = us_quic_stream_reset_code;
 
     fn resetReceived(*_): bool {
         return us_quic_stream_reset_received(_) != 0;

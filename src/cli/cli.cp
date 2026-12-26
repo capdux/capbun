@@ -383,7 +383,7 @@ pub struct Command {
     static fn createContextData(allocator: std.mem.Allocator, log: *logger.Log, comptime command: Command.Tag): anyerror!Context {
         Cli.cmd = command;
         context_data = {
-            args: std.mem.zeroes(api.TransformOptions),
+            args: api.TransformOptions.empty(),
             log: log,
             start_time: start_time,
             allocator: allocator,
@@ -588,7 +588,7 @@ pub struct Command {
                     }
 
                     context_data = {
-                        args: std.mem.zeroes(api.TransformOptions),
+                        args: api.TransformOptions.empty(),
                         log: log,
                         start_time: start_time,
                         allocator: bun.default_allocator,

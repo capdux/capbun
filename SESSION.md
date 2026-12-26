@@ -2374,3 +2374,16 @@
 - **[DNS Facade & Tests · Batch 214]** 验收并提交 `src/dns/lib.cp` 门面 + 9 个客户端测试文件共 10 个模块（RS 2,379L -> CP 2,580L，1.084x，10/10 全部严格在 `[1.000x, 1.197x]` 且 0 静态违例 + `ast-check` 0 报错）；全仓累计 **2,135 / 2,135 PASS**，`src/dns/` 总进度 **26 / 30（86.7%）**（另 2 个已验收暂存，`DnsTests3` 最后 2 个超千行测试文件在途）。
 
 - **[DNS Full Closure · Batch 215 · 30/30 全面闭环！]** 验收并提交 `src/dns/client/tests/client/` 最后 4 个测试模块（RS 3,978L -> CP 4,603L，1.157x，4/4 全部严格在 `[1.145x, 1.191x]` 且 `standalone`、0 静态违例 + `ast-check` 0 报错）；全目录审计确认 `/data/dev/bun-ref/src/dns/**/*.rs` 共 **30 / 30（100.0%）** 零遗漏迁入（RS 10,589L -> CP 12,051L，1.138x，0 缺失 `.cp`/`.zig`、0 残留 `.zig.map`），全仓累计 **2,139 / 2,139 PASS** 并推送至 `origin/main`！
+
+### 2026-12-26 用户指令与主智能体回应（启动全仓 zig:check 与 bun bd 联调）
+- **用户指令**：`启动 全仓 bun run zig:check 语义校验与 bun bd 联调构建测试 / 开启两路子智能体与主智能体一起并行工作 / 读取GEMINI.md中之前总结的测试高效规则, 批量扫描, 快速通过测试, 批量收集类似问题后编译，不要一个测试不通过, 就重新编译`
+- **主智能体回应**：立即读取 `GEMINI.md` 收敛期与测试高效规则，运行 `bun run zig:check` 批量收集全仓语义错误，同时启动两路并行子智能体按模块/雷区批量排雷，全部收敛后再统一执行 `bun bd` 调试构建与联调测试。
+
+- **[Cross-AGY 提单]** 提交 `task-bun-20261226-export-const-dropped` 给 `cp_agy`（repro: `/data/dev/cp/temp/repro_export_const_dropped.cp`）：`cpc --lib` 将 `export const`/`pub export const`/`pub export let` 降级生成为 `pub const`/`pub var`，丢失 `export` 关键字，全仓扫描命中 **16 个文件 / 88 个导出符号**（含 `Bun__version`/`Bun__userAgent`/`isBunTest`/`BUN_SOCKET_KIND_*`/`Bun__lock__size`/`NodeModuleModule__findPath` 等）。
+
+- **[zig:check 全绿通关]** 第 1~11 轮 `bun run zig:check` 将报错从 **277** 清零至 **0**（`Build Summary: 5/5 steps succeeded`，耗时 19s，MaxRSS 3G），共修复 **97 个 `.cp` 文件**。
+- **[bun bd 链接摸底]** 1,183/1,184 编译对象全过，仅余最后 `ld.lld-21` 链接期 20 个 `undefined symbol`；根因已 100% 定位为两点：(1) `cpc --lib` 丢弃 `export const`/`pub export let` 的 `export` 关键字（全仓影响 **16 文件 / 88 符号**），已提单 `task-bun-20261226-export-const-dropped` 给 `cp_agy`；(2) 5 个 C++ 侧导出符号需从 `bun-ref` 补齐（`ZeroStack.{h,cpp}`, `us_quic_stream_hold_window`, `JSC__JSValue__forEachPropertyCallingOwnGetters`, `Bun__NodeHTTPServerSocket__*`, 及已修复 `bun_remember_inherited_file_descriptors`）。
+
+- **[Cross-AGY 结单验收]** `task-bun-20261226-export-const-dropped`（`cp_agy` 已修复并原子部署 Release `cpc`，cargo test 56/56 PASS）：AST 新增 `is_pub_export`、Codegen 新增 `is_var_c_export`，精确生成 `pub export const`/`pub export var`。本地复现 `repro_export_const_dropped.cp` PASS，全仓 16 个受影响 `.cp` 文件已完成重编验收（`Bun__version`/`Bun__userAgent`/`isBunTest`/`BUN_SOCKET_KIND_*`/`Bun__lock__size` 等均已恢复 `pub export`）并执行 `ack`。
+
+- **[里程碑 · Bun 1.5.0 Debug 构建与启动通关！]** 补齐最后 13 个链接期符号（`bindings.cpp`/`JSNodeHTTPServerSocket.cpp`/`quic.c`/`output.cp`/`NodeModuleModule.cp`/`Debugger.cp`），`bun bd -p 'Bun.version'` 一次性构建链接成功并输出 **`1.5.0-debug`**！

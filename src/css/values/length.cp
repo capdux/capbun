@@ -617,7 +617,7 @@ pub enum Length {
     pub fn add(allocator: Allocator, other: Length): Length {
         // Unwrap calc(...) functions so we can add inside.
         // Then wrap the result in a calc(...) again if necessary.
-        const a = Length.unwrapCalc(allocator, _);
+        const a = Length.unwrapCalc(allocator, _.*);
         const b = Length.unwrapCalc(allocator, other);
         const res: Length = a.addInternal(allocator, b);
         if (res == .calc) {
@@ -643,7 +643,7 @@ pub enum Length {
     }
 
     fn add__(allocator: Allocator, other: Length): Length {
-        let a = _;
+        let a = _.*;
         let b = other;
 
         if (a.isZero()) return b;
@@ -701,7 +701,7 @@ pub enum Length {
 
         if (other.* == .calc) {
             switch (other.calc.*) {
-                .value => |v| return v.tryAdd(allocator, &_),
+                .value => |v| return v.tryAdd(allocator, _),
                 .sum => |s| {
                     const a = Length{ calc: s.left };
                     if (res := _.tryAdd(allocator, &a)) {

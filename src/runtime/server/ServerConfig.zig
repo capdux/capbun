@@ -397,7 +397,8 @@ _ = hasher.update("ANY");
 var iter = set.iterator();
             _ = &iter;
             while (iter.next()) |method| {
-                _ = hasher.update(@tagName(method.*));
+                const m: bun.http.Method = method;
+                _ = hasher.update(@tagName(m));
             }
 },
 }
@@ -1219,7 +1220,13 @@ else => {
                                     if ((args.ssl_config == null)) {
                                         args.ssl_config = ssl_config;
                                     } else {
-                                        if (((((ssl_config.server_name) orelse (@as([]const u8, ""))))[0] == 0)) {
+                                        var has_sn = false;
+                                        _ = &has_sn;
+                                        if (ssl_config.server_name) |sn| {
+                                            _ = &sn;
+                                            has_sn = (sn[0] != 0);
+                                        }
+                                        if ((!has_sn)) {
                                             var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_19: {
                                             break :blk_u_19 (&ssl_config);
 

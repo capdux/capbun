@@ -197,8 +197,7 @@ pub fn toCss(self: DashedIdent, dest: *Printer) PrintErr!void {
     }
 
 pub fn deepClone(self: *const DashedIdent, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn hash(self: DashedIdent, hasher: *std.hash.Wyhash) void {
@@ -226,8 +225,7 @@ pub fn toCss(self: Ident, dest: *Printer) PrintErr!void {
     }
 
 pub fn deepClone(self: *const Ident, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn hash(self: Ident, hasher: *std.hash.Wyhash) void {
@@ -395,8 +393,7 @@ pub fn toCssWithOptions(self: CustomIdent, dest: *Printer, enabled_css_modules: 
     }
 
 pub fn deepClone(self: *const CustomIdent, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn hash(self: CustomIdent, hasher: *std.hash.Wyhash) void {
@@ -454,8 +451,10 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: NoneOrCustomIdentList, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), (blk_u_7: {
+            break :blk_u_7 (&self);
+
+}), allocator);
     }
 
 pub fn hash(self: NoneOrCustomIdentList, hasher: *std.hash.Wyhash) void {

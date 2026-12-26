@@ -325,6 +325,7 @@ pub fn MultiArrayList(comptime T: type) type {
         break :blk SizesT{ .bytes = sizes_bytes, .fields = field_indexes };
 };
         const EntryType = entry: {
+        _ = @setEvalBranchQuota(100000);
         var entry_fields: [elem_fields . len]std.builtin.Type.StructField = undefined;
         _ = &entry_fields;
         {

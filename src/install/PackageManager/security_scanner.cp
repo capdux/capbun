@@ -1,8 +1,8 @@
 // Source: bun-v1.5.0 src/install/PackageManager/security_scanner.rs | Eco: decouple
-const ByteList = ByteList;
-const PackageIDList = PackageIDList;
-const DependencyIDList = DependencyIDList;
-const AdvisoryList = AdvisoryList;
+const ByteList = std.array_list.Aligned(u8, null);
+const PackageIDList = std.array_list.Aligned(PackageID, null);
+const DependencyIDList = std.array_list.Aligned(DependencyID, null);
+const AdvisoryList = std.array_list.Aligned(SecurityAdvisory, null);
 pub enum SecurityScannerErrorCode {
     MODULE_NOT_FOUND,
     INVALID_VERSION,

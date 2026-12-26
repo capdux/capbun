@@ -546,7 +546,7 @@ pub fn bun_initialize_process() void {
         }
 }
 
-pub fn bun_remember_inherited_file_descriptors() void {
+pub export fn bun_remember_inherited_file_descriptors() void {
 }
 
 pub fn Bun__collateUTF8(_is_numeric_and_base: bool, _a: ?*const u8, _a_len: usize, _b: ?*const u8, _b_len: usize) i32 {

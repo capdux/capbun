@@ -2374,7 +2374,8 @@ _ = (comptime unreachable);
                         continue;
                     }
                     done = false;
-                    _ = log("entry not done: {d}, {s}\n", .{ entry_id, @tagName(step.*) });
+                    const st: @TypeOf(step) = step;
+                    _ = log("entry not done: {d}, {s}\n", .{ entry_id, @tagName(st) });
                     const deps = store.entries.items(.dependencies)[@as(usize, @intCast(entry_id.get()))];
                     var had_undone_dep = false;
                     _ = &had_undone_dep;

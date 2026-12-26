@@ -1352,6 +1352,9 @@ pub fn appendIsolatedHashesForImportedChunks(self: *LinkerContext, hash: *Conten
 for (cp_iter_slice(pieces.slice())) |piece| {
                 _ = &piece;
                 switch (piece.query.kind) {
+.chunk_id, .module_source => {
+
+},
 .asset => {
 var from_chunk_dir = ((std.fs.path.dirnamePosix(chunk.final_rel_path)) orelse (@as([]const u8, "")));
                 _ = &from_chunk_dir;

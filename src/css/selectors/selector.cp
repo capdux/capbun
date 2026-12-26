@@ -1195,6 +1195,9 @@ pub struct serialize {
                 v.arguments.toCssRaw(dest)?;
                 dest.writeChar(')')?;
             },
+            .window_inactive => {
+                dest.writeStr(":window-inactive")?;
+            },
         }
     }
 

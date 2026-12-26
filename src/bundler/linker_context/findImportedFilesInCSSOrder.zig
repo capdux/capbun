@@ -222,7 +222,7 @@ pub fn visit(self: *Visitor, start_source_index: Index, start_wrapping_condition
                     frame.composes_idx = (frame.composes_idx + 1);
                     const record = (&composes_records[@as(usize, @intCast(cidx))]);
                     if (((record.kind == .composes) and record.source_index.isValid())) {
-                        if (stack.append(self.temp_allocator, VisitFrame{ .source_index = record.source_index, .wrapping_conditions = frame.wrapping_conditions, .wrapping_import_records = frame.wrapping_import_records })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                        if (stack.append(VisitFrame{ .source_index = record.source_index, .wrapping_conditions = frame.wrapping_conditions, .wrapping_import_records = frame.wrapping_import_records })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         pushed_child = true;
                         break;
                     }

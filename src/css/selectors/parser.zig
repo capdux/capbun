@@ -465,7 +465,11 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
 
 pub fn deepClone(self: @This(), allocator: Allocator) @This() {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 
 pub fn hash(self: @This(), hasher: *std.hash.Wyhash) void {
@@ -528,7 +532,11 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
 
 pub fn deepClone(self: @This(), allocator: Allocator) @This() {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 
 pub fn hash(self: @This(), hasher: *std.hash.Wyhash) void {
@@ -555,7 +563,11 @@ pub fn hash(self: @This(), hasher: *std.hash.Wyhash) void {
 
 pub fn deepClone(self: @This(), allocator: Allocator) @This() {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 };
     }
@@ -588,7 +600,11 @@ pub fn ParsedAttrSelectorOperation(comptime AttrValue: type) type {
 
 pub fn deepClone(self: @This(), allocator: Allocator) @This() {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 
 pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
@@ -792,8 +808,10 @@ pub fn hash(self: PseudoClass, hasher: *std.hash.Wyhash) void {
     }
 
 pub fn deepClone(self: PseudoClass, allocator: Allocator) @This() {
-            const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 
 pub fn getPrefix(self: PseudoClass) css.VendorPrefix {
@@ -1377,8 +1395,7 @@ pub fn hash(self: SpecificityAndFlags, hasher: *std.hash.Wyhash) void {
     }
 
 pub fn deepClone(self: SpecificityAndFlags, allocator: Allocator) @This() {
-            const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 };
 
@@ -1562,8 +1579,10 @@ pub fn hash(self: PseudoElement, hasher: *std.hash.Wyhash) void {
     }
 
 pub fn deepClone(self: PseudoElement, allocator: Allocator) @This() {
-            const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            return css.implementDeepClone(@This(), (blk_u_1: {
+            break :blk_u_1 (&self);
+
+}), allocator);
     }
 
 pub fn getNecessaryPrefixes(self: *PseudoElement, targets: css.targets.Targets) css.VendorPrefix {
@@ -1702,8 +1721,10 @@ pub fn hash(self: ViewTransitionPartName, hasher: *std.hash.Wyhash) void {
     }
 
 pub fn deepClone(self: ViewTransitionPartName, allocator: Allocator) @This() {
-            const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            return css.implementDeepClone(@This(), (blk_u_2: {
+            break :blk_u_2 (&self);
+
+}), allocator);
     }
 };
 
@@ -1794,8 +1815,8 @@ pub fn hash(self: ViewTransitionPartSelector, hasher: *std.hash.Wyhash) void {
     }
 
 pub fn deepClone(self: *const ViewTransitionPartSelector, allocator: Allocator) @This() {
-            const cloned_classes: []const css.css_values.ident.IdentOrRef = (if ((self.classes.len > 0)) bun.handleOom((blk_u_2: {
-            break :blk_u_2 allocator.dupe(css.css_values.ident.IdentOrRef, self.classes);
+            const cloned_classes: []const css.css_values.ident.IdentOrRef = (if ((self.classes.len > 0)) bun.handleOom((blk_u_5: {
+            break :blk_u_5 allocator.dupe(css.css_values.ident.IdentOrRef, self.classes);
 
 })) else &.{});
             var cloned_name: ?ViewTransitionPartName = null;
@@ -1822,8 +1843,8 @@ pub const SELECTOR_WHITESPACE: []const u8 = " \t\n\r\x0C";
 const TreeStructuralPseudoClassMap = bun.ComptimeEnumMap(TreeStructuralPseudoClass);
 const SelectorBuilder = selector_builder.SelectorBuilder;
 const logger = bun.logger;
-const ArrayList = (blk_u_3: {
-    break :blk_u_3 std.ArrayListUnmanaged;
+const ArrayList = (blk_u_6: {
+    break :blk_u_6 std.ArrayListUnmanaged;
 
 });
 const Allocator = std.mem.Allocator;
@@ -2507,8 +2528,8 @@ pub fn selectorDebugFormat(this_val: anytype, writer: *std.Io.Writer) !void {
         defer {
         css.Printer.in_debug_fmt = false;
         }
-        if (css.selector.tocss_servo.toCss_Selector(this_val.this, (blk_u_4: {
-        break :blk_u_4 (&_guard_printer.val);
+        if (css.selector.tocss_servo.toCss_Selector(this_val.this, (blk_u_7: {
+        break :blk_u_7 (&_guard_printer.val);
 
 }))) |_| {} else |e| { _ = &e; return try writer.print("<error writing selector: {s}>\n", .{ @errorName(e) }); }
         return writer.writeAll(_guard_arraylist.val.written());
@@ -2558,7 +2579,11 @@ else => {
 
 pub fn deepClone(self: @This(), allocator: Allocator) This {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 
 pub fn eql(self: @This(), other: *const This) bool {
@@ -2741,7 +2766,8 @@ else => null,
 
 pub fn deepClone(self: *const @This(), allocator: Allocator) @This() {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn eql(lhs: *const This, rhs: *const This) bool {
@@ -2823,7 +2849,8 @@ pub fn hash(self: @This(), hasher: *std.hash.Wyhash) void {
 
 pub fn deepClone(self: *const @This(), allocator: Allocator) @This() {
             const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            _ = &self_val;
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn nthData(self: @This()) NthSelectorData {
@@ -2959,8 +2986,8 @@ _ = bun.unreachablePanic("Should not be returned with in_attr_selector = false",
             _ = &name;
             const LN = LocalName(Impl);
             _ = sink.pushSimpleSelector(.{ .local_name = LN{ .lower_name = brk: {
-            var lowercase = (((blk_u_5: {
-            break :blk_u_5 parser.allocator.alloc(u8, name.len);
+            var lowercase = (((blk_u_8: {
+            break :blk_u_8 parser.allocator.alloc(u8, name.len);
 
 })) catch unreachable);
             _ = &lowercase;
@@ -3227,8 +3254,8 @@ if ((qname[1] == null)) {
 .result => |v| v,
 .err => {
 const local_name_lower = local_name_lower: {
-        const lower = (((blk_u_6: {
-        break :blk_u_6 parser.allocator.alloc(u8, local_name.len);
+        const lower = (((blk_u_9: {
+        break :blk_u_9 parser.allocator.alloc(u8, local_name.len);
 
 })) catch unreachable);
         _ = bun.strings.copyLowercase(local_name, lower);
@@ -3312,8 +3339,8 @@ return .{ .err = e };
             if (first_uppercase) |first_up| {
                 _ = &first_up;
                 const str = local_name[first_up..];
-                const lower = (((blk_u_7: {
-                break :blk_u_7 parser.allocator.alloc(u8, str.len);
+                const lower = (((blk_u_10: {
+                break :blk_u_10 parser.allocator.alloc(u8, str.len);
 
 })) catch unreachable);
                 local_name_lower = .{ .v = bun.strings.copyLowercase(str, lower) };

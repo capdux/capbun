@@ -548,7 +548,7 @@ pub fn mulF32(self: *const Length, allocator: Allocator, other: f32) Length {
     }
 
 pub fn add(self: *const Length, allocator: Allocator, other: Length) Length {
-            const a = Length.unwrapCalc(allocator, self);
+            const a = Length.unwrapCalc(allocator, self.*);
             const b = Length.unwrapCalc(allocator, other);
             const res: Length = a.addInternal(allocator, b);
             if ((res == .calc)) {
@@ -579,7 +579,7 @@ else => |v| CalcLength{ .value = bun.create(allocator, Length, v) },
     }
 
 pub fn add__(self: *const Length, allocator: Allocator, other: Length) Length {
-            var a = self;
+            var a = self.*;
             _ = &a;
             var b = other;
             _ = &b;
@@ -641,7 +641,7 @@ return null;
             if ((other.* == .calc)) {
                 switch (other.calc.*) {
 .value => |v| {
-return v.tryAdd(allocator, (&self));
+return v.tryAdd(allocator, self);
 },
 .sum => |s| {
 const a = Length{ .calc = s.left };

@@ -27,7 +27,7 @@ export @root struct WaitGroup {
     fn add(*_, n: usize) { * = _.raw_count.fetchAdd(n, .monotonic); }
     fn addOne(*_) { _.add(1); }
 
-    fn finish(*_) { finishRaw(unsafe { &_ }); }
+    fn finish(*_) { finishRaw(unsafe { _ }); }
 
     /// Finishes a task even if `wait()` may free the WaitGroup immediately upon unlock.
     static fn finishRaw(wg: *WaitGroup!) {

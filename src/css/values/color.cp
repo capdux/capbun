@@ -401,7 +401,7 @@ pub union(enum) CssColor {
     /// Converts to `T`. A color outside sRGB that `T` cannot hold is clipped, or `null`: no browser maps it.
     fn toSpace(comptime T: type, clip: bool): T? {
         if (T == HSL || T == HWB) {
-            const srgb = SRGB.tryFromCssColor(_) ?? return null;
+            const srgb = SRGB.tryFromCssColor(&_) ?? return null;
             if (!srgb.isNearlyInGamut()) {
                 if (clip) {
                     const clipped = srgb.clip();
@@ -410,7 +410,8 @@ pub union(enum) CssColor {
                 return null;
             }
         }
-        return T.tryFromCssColor(_);
+        const res = T.tryFromCssColor(&_);
+        return res;
     }
 
     /// Converts to `T`, where a channel is missing if its analog in this color is.

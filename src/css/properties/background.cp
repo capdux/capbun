@@ -736,14 +736,14 @@ pub struct BackgroundHandler {
                 _.flushHelper(allocator, "images", SmallList(Image, 1), &bg_images, dest, context);
                 const color = val.last().?.color.deepClone(allocator);
                 _.flushHelper(allocator, "color", CssColor, &color, dest, context);
-                let clips = SmallList(BackgroundClip, 1).initCapacity(allocator, val.len());
+                let bg_clips = SmallList(BackgroundClip, 1).initCapacity(allocator, val.len());
                 for (*b of val.slice()) {
-                    clips.appendAssumeCapacity(b.clip);
+                    bg_clips.appendAssumeCapacity(b.clip);
                 }
                 let clips_vp = VendorPrefix{ .none = true };
                 if (_.clips != null) {
                     const clips_and_vp = &_.clips.?;
-                    if (clips_vp != clips_and_vp[1] && !clips.eql(&clips_and_vp[0])) {
+                    if (clips_vp != clips_and_vp[1] && !bg_clips.eql(&clips_and_vp[0])) {
                         _.flush(allocator, dest, context);
                     } else {
                         bun.bits.insert(VendorPrefix, &clips_vp, clips_and_vp[1]);
@@ -771,7 +771,7 @@ pub struct BackgroundHandler {
                     origins[i] = b.origin.deepClone(allocator);
                 }
 
-                _.clips = .{ clips, clips_vp };
+                _.clips = .{ bg_clips, clips_vp };
             },
             .unparsed => |*val| {
                 if (isBackgroundProperty(val.property_id)) {

@@ -138,8 +138,8 @@ pub inline fn readZ(self: @This()) AnyPostgresError!Data {
     }
 
 pub fn stringWithin(self: @This(), limit: usize) AnyPostgresError!StringWithinResult {
-            const view = self.peek();
-            const bound = @min((view).?.len, limit);
+            const view: []const u8 = self.peek();
+            const bound = @min(view.len, limit);
             const zero = ((bun.strings.indexOfChar(view[0..bound], 0)) orelse { return error.InvalidMessage; });
             const data = try self.read(zero);
             _ = try self.skip(1);

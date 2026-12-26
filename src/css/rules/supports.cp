@@ -21,8 +21,7 @@ pub struct SupportsDeclaration {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const self_val = _;
-        return css.implementDeepClone(@This(), &self_val, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 }
 

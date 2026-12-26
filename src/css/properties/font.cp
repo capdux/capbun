@@ -55,8 +55,7 @@ pub union(enum) FontWeight {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const local = _;
-        return css.implementDeepClone(@This(), &local, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 
@@ -133,8 +132,7 @@ pub union(enum) FontSize {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const local = _;
-        return css.implementDeepClone(@This(), &local, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 
@@ -236,8 +234,7 @@ pub union(enum) FontStretch {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const local = _;
-        return css.implementDeepClone(@This(), &local, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 
     static inline fn default(): FontStretch {
@@ -431,8 +428,7 @@ pub union(enum) FontFamily {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const local = _;
-        return css.implementDeepClone(@This(), &local, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 
     fn hash(hasher: auto) {
@@ -546,8 +542,7 @@ pub union(enum) FontStyle {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const local = _;
-        return css.implementDeepClone(@This(), &local, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 
@@ -624,8 +619,7 @@ pub union(enum) LineHeight {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const local = _;
-        return css.implementDeepClone(@This(), &local, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 
     static fn default(): LineHeight {
@@ -918,7 +912,7 @@ pub struct FontHandler {
                 // `font` resets `font-kerning` and the like, so they stay behind a buffered `font`.
                 if (_.has_shorthand) {
                     const stripped = stripVendorPrefixName(val.name.asStr());
-                    if (bun.strings.startsWithCaseInsensitiveASCII(stripped, "font-")) {
+                    if (bun.strings.startsWithCaseInsensitiveAscii(stripped, "font-")) {
                         _.flush(dest, context);
                     }
                 }
@@ -1123,10 +1117,10 @@ inline fn isFontProperty(property_id: css.PropertyId): bool {
 }
 
 fn stripVendorPrefixName(name: []const u8): []const u8 {
-    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-webkit-")) return name[8..];
-    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-moz-")) return name[5..];
-    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-ms-")) return name[4..];
-    if (bun.strings.startsWithCaseInsensitiveASCII(name, "-o-")) return name[3..];
+    if (bun.strings.startsWithCaseInsensitiveAscii(name, "-webkit-")) return name[8..];
+    if (bun.strings.startsWithCaseInsensitiveAscii(name, "-moz-")) return name[5..];
+    if (bun.strings.startsWithCaseInsensitiveAscii(name, "-ms-")) return name[4..];
+    if (bun.strings.startsWithCaseInsensitiveAscii(name, "-o-")) return name[3..];
     return name;
 }
 

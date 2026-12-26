@@ -112,7 +112,7 @@ pub fn BunListener(comptime ssl: bool): type {
         pub static fn onOpen(s: *us_socket_t, _: bool, _: string) {
             const listener = s.group().owner(api.Listener);
             const ns = api.Listener.onCreate(ssl, listener, S.from(s));
-            S.from(s).setTimeout(ns.timeout_seconds);
+            S.from(s).setTimeout(0);
             swallow(ns.onOpen(S.from(s)));
         }
         pub static fn onClose(s: *us_socket_t, code: i32, reason: *!?) {

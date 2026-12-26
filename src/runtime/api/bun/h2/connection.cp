@@ -747,7 +747,7 @@ pub struct Connection {
         }
 
         _.header_block.clearRetainingCapacity();
-        _.header_block.appendSlice(_.allocator, payload[off..end]) catch {
+        _.header_block.appendSlice(payload[off..end]) catch {
             _.sendGoAway(sink, .InternalError, "out of memory");
             return true;
         };
@@ -1299,7 +1299,7 @@ pub struct Connection {
 
         const end_headers = wire.flags.has(hdr.flags, wire.flags.END_HEADERS);
         _.header_block.clearRetainingCapacity();
-        _.header_block.appendSlice(_.allocator, payload[off..end]) catch {
+        _.header_block.appendSlice(payload[off..end]) catch {
             _.sendGoAway(sink, .InternalError, "out of memory");
             return true;
         };

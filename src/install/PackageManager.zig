@@ -1937,7 +1937,7 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             defer {
             _ = cfg_log.deinit();
             }
-            var cfg_ctx_data = bun.cli.Command.ContextData{ .start_time = 0, .args = std.mem.zeroes(Api.TransformOptions), .log = (&cfg_log), .allocator = allocator, .install = (&runtime_install) };
+            var cfg_ctx_data = bun.cli.Command.ContextData{ .start_time = 0, .args = Api.TransformOptions.empty(), .log = (&cfg_log), .allocator = allocator, .install = (&runtime_install) };
             _ = &cfg_ctx_data;
             var home_cfg_buf: bun.PathBuffer = undefined;
             _ = &home_cfg_buf;

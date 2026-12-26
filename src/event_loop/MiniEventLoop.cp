@@ -78,7 +78,7 @@ struct IsolatedLoopHandler {
             let buf: bun.PathBuffer = undefined;
             switch (bun.sys.getcwd(&buf)) {
                 .result p => {
-                    global.top_level_dir = bun.strings.clone(bun.default_allocator, p) catch "";
+                    global.top_level_dir = bun.default_allocator.dupe(u8, p) catch "";
                 },
                 .err => {
                     global.top_level_dir = "";

@@ -37,8 +37,6 @@ fn CpOptType(comptime __T: type) type { if (@typeInfo(__T) == .optional) return 
 fn CpUnwrapOpt(comptime __T: type) type { if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn cp_opt_is_null(v: anytype) bool { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) return v == null; return false; }
 fn cp_opt_unwrap(v: anytype) CpUnwrapOpt(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
-fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -290,7 +288,7 @@ pub fn init(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bun.UR
         }
         if (options.max_redirects) |val| {
             _ = &val;
-            async_http.client.remaining_redirect_count = (if (comptime @typeInfo(@TypeOf((@min(val, 126) + 1))) == .@"enum") cp_cast_int(i8, @intFromEnum((@min(val, 126) + 1))) else if (comptime @typeInfo(@TypeOf((@min(val, 126) + 1))) == .pointer and @typeInfo(@TypeOf((@min(val, 126) + 1))).pointer.size != .slice) cp_cast_int(i8, @intFromPtr((@min(val, 126) + 1))) else cp_cast_int(i8, (@min(val, 126) + 1)));
+            async_http.client.remaining_redirect_count = @intCast((@min(val, 126) + 1));
         }
         if (options.verbose) |val| {
             _ = &val;
@@ -321,7 +319,10 @@ pub fn init(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bun.UR
             _ = &proxy;
             if (basicAuthorization(async_http.allocator, (&proxy))) |auth| {
                 _ = &auth;
-                async_http.client.proxy_authorization = auth;
+                async_http.client.proxy_authorization = (blk_u_0: {
+                break :blk_u_0 @constCast(auth);
+
+});
             }
         }
         return async_http;
@@ -354,7 +355,10 @@ pub fn reset(self: *AsyncHTTP) !void {
             self.client.flags.disable_keepalive = self.url.isHTTPS();
             if (basicAuthorization(self.allocator, (&proxy))) |auth| {
                 _ = &auth;
-                self.client.proxy_authorization = auth;
+                self.client.proxy_authorization = (blk_u_1: {
+                break :blk_u_1 @constCast(auth);
+
+});
             }
         }
 }
@@ -371,8 +375,8 @@ pub fn sendSync(self: *AsyncHTTP) !bun.picohttp.Response {
         }
         const _init_opts: HTTPThread.InitOpts = .{};
         _ = HTTPThread.init((&_init_opts));
-        var ctx = (blk_u_0: {
-        break :blk_u_0 try bun.default_allocator.create(SingleHTTPChannel);
+        var ctx = (blk_u_2: {
+        break :blk_u_2 try bun.default_allocator.create(SingleHTTPChannel);
 
 });
         _ = &ctx;
@@ -520,8 +524,8 @@ pub fn basicAuthorization(allocator: std.mem.Allocator, url: *const bun.URL) ?[]
         var ___auth_guard_moved = false; _ = &___auth_guard_moved;
         defer if (!___auth_guard_moved) { ___auth_guard_moved = true; const __T = @TypeOf(_auth_guard); if (@typeInfo(__T) == .optional) { if (_auth_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _auth_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _auth_guard; _drop_val.__cp_deinit(); } };
         const size = std.base64.standard.Encoder.calcSize(auth.len);
-        var buf = (blk_u_1: {
-        break :blk_u_1 (blk_catch_9: { break :blk_catch_9 ((allocator.alloc(u8, (size + "Basic ".len))) catch |__ce_9| { _ = &__ce_9; @panic("unreachable"); }); });
+        var buf = (blk_u_3: {
+        break :blk_u_3 (blk_catch_9: { break :blk_catch_9 ((allocator.alloc(u8, (size + "Basic ".len))) catch |__ce_9| { _ = &__ce_9; @panic("unreachable"); }); });
 
 });
         _ = &buf;

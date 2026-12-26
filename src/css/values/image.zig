@@ -435,9 +435,7 @@ pub fn toCss(self: ImageSetOption, dest: *css.Printer, is_prefixed: bool) PrintE
     }
 
 pub fn deepClone(self: *const ImageSetOption, allocator: std.mem.Allocator) @This() {
-            var arr: [1]ImageSetOption = [1]ImageSetOption{ self };
-            _ = &arr;
-            return css.implementDeepClone(@This(), (&arr[0]), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn eql(lhs: *const ImageSetOption, rhs: *const ImageSetOption) bool {

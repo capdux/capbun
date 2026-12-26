@@ -2044,7 +2044,7 @@ pub fn toEString(lexer: *LexerType) !js_ast.E.String {
 return js_ast.E.String.init(lexer.string_literal_raw_content);
 },
 .utf16 => {
-return js_ast.E.String.init(@as([]const u16, std.mem.bytesAsSlice(u16, lexer.string_literal_raw_content)));
+return js_ast.E.String.init(@as([]const u16, @alignCast(std.mem.bytesAsSlice(u16, lexer.string_literal_raw_content))));
 },
 .needs_decode => {
 _ = bun.assert((lexer.temp_buffer_u16.items.len == 0));

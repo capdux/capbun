@@ -233,7 +233,7 @@ pub const PackageInstaller = struct {
     current_tree_id: Lockfile.Tree.Id = Lockfile.Tree.invalid_id,
     completed_trees: Bitset,
     tree_ids_to_trees_the_id_depends_on: Bitset.List,
-    pending_lifecycle_scripts: std.array_list.AlignedUnmanaged(struct { list: Lockfile.Package.Scripts.List, tree_id: Lockfile.Tree.Id, optional: bool, }, null) = .{},
+    pending_lifecycle_scripts: std.array_list.Aligned(struct { list: Lockfile.Package.Scripts.List, tree_id: Lockfile.Tree.Id, optional: bool, }, null) = .{},
     trusted_dependencies_from_update_requests: std.AutoArrayHashMapUnmanaged(TruncatedPackageNameHash, void),
     trees: []TreeContext,
     seen_bin_links: bun.StringHashMap(void),
@@ -1354,7 +1354,7 @@ pub fn makeAndOpenDir(self: *NodeModulesFolder_, root: std.fs.Dir) !std.fs.Dir {
 };
 
 pub const TreeContext_ = struct {
-    pending_installs: std.array_list.AlignedUnmanaged(DependencyInstallContext, null) = .{},
+    pending_installs: std.array_list.Aligned(DependencyInstallContext, null) = .{},
     binaries: Bin.PriorityQueue,
     install_count: usize = 0,
 

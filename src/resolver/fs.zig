@@ -1648,7 +1648,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 }
                 if (strings.BOM.detect(file_contents)) |bom| {
                     _ = &bom;
-                    _ = debug("Convert {s} BOM", .{ @tagName(bom.*) });
+                    const bom_val: strings.BOM = bom;
+                    _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
                     file_contents = try bom.removeAndConvertToUTF8WithoutDealloc(allocator, (&shared_buffer.list));
                 }
             } else {
@@ -1666,7 +1667,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                     file_contents = allocation[0..read_count];
                     if (strings.BOM.detect(file_contents)) |bom| {
                         _ = &bom;
-                        _ = debug("Convert {s} BOM", .{ @tagName(bom.*) });
+                        const bom_val: strings.BOM = bom;
+                        _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
                         file_contents = try bom.removeAndConvertToUTF8AndFree(allocator, file_contents);
                     }
                     return PathContentsPair{ .path = Path.init(path), .contents = file_contents };
@@ -1697,7 +1699,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 _ = debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
                 if (strings.BOM.detect(file_contents)) |bom| {
                     _ = &bom;
-                    _ = debug("Convert {s} BOM", .{ @tagName(bom.*) });
+                    const bom_val: strings.BOM = bom;
+                    _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
                     file_contents = try bom.removeAndConvertToUTF8AndFree(allocator, file_contents);
                 }
             }

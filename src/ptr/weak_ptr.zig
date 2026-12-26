@@ -44,7 +44,7 @@ pub fn onFinalize(self: *WeakPtrData) bool {
     }
     const REF_MASK: u31 = 2147483647;
     const FINALIZED_BIT: u32 = 2147483648;
-    const empty: WeakPtrData = WeakPtrData.initEmpty();
+    pub const empty: WeakPtrData = WeakPtrData.initEmpty();
     const EMPTY: WeakPtrData = WeakPtrData.initEmpty();
 };
 
@@ -134,8 +134,8 @@ pub fn derefInternal(self: *@This(), value: *T) void {
 pub fn data(value: *T) *WeakPtrData {
             return (&@field(value, data_field));
     }
-    const Data = WeakPtrData;
-    const empty: @This() = initEmpty();
+    pub const Data = WeakPtrData;
+    pub const empty: @This() = initEmpty();
     const EMPTY: @This() = initEmpty();
 };
 }

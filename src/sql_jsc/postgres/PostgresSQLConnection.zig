@@ -435,7 +435,7 @@ pub fn FreeGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = bun.free(self.slice);
+                _ = bun.default_allocator.free(self.slice);
         }
     };
 }
@@ -450,7 +450,7 @@ pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
                 if (self.active) {
-                    _ = bun.free(self.slice);
+                    _ = bun.default_allocator.free(self.slice);
                 }
         }
     };
@@ -632,7 +632,7 @@ pub fn __cp_deinit(self: *@This()) void {
                         }
                     }
                     if (self.free_cells) {
-                        _ = bun.free(self.cells);
+                        _ = bun.default_allocator.free(self.cells);
                     }
                 }
         }
@@ -1617,19 +1617,19 @@ else => .disable,
         }
         const options_buf: []u8 = b.allocatedSlice();
         if (((username.len > 0) and (std.mem.indexOfScalar(u8, username, 0) != null))) {
-            _ = bun.free(options_buf);
+            _ = bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("username must not contain null bytes", .{});
         }
         if (((password.len > 0) and (std.mem.indexOfScalar(u8, password, 0) != null))) {
-            _ = bun.free(options_buf);
+            _ = bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("password must not contain null bytes", .{});
         }
         if (((database.len > 0) and (std.mem.indexOfScalar(u8, database, 0) != null))) {
-            _ = bun.free(options_buf);
+            _ = bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("database must not contain null bytes", .{});
         }
         if (((path.len > 0) and (std.mem.indexOfScalar(u8, path, 0) != null))) {
-            _ = bun.free(options_buf);
+            _ = bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("path must not contain null bytes", .{});
         }
         const on_connect = arguments[9];
@@ -1657,7 +1657,7 @@ else => .disable,
             ptr.socket = .{ .SocketTCP = (blk_catch_21: { break :blk_catch_21 ((result) catch |e| { _ = &e; if ((path.len > 0)) {
                 const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
                 defer {
-                _ = bun.free(msg);
+                _ = bun.default_allocator.free(msg);
                 }
                 _ = ptr.deinit();
                 const pg_err = (blk_catch_22: { break :blk_catch_22 ((createPostgresError(globalObject, msg, .{ .code = "ERR_POSTGRES_CONNECTION_REFUSED" })) catch |err_val| { _ = &err_val; break :blk_catch_22 globalObject.takeError(err_val); }); });
@@ -2700,7 +2700,7 @@ var description: protocol.ParameterDescription = undefined;
         var statement = statement_opt.?;
         _ = &statement;
         if ((statement.parameters.len > 0)) {
-            _ = bun.free(statement.parameters);
+            _ = bun.default_allocator.free(statement.parameters);
         }
         statement.parameters = description.parameters;
         _params_guard.active = false;
@@ -2773,7 +2773,7 @@ var description: protocol.RowDescription = undefined;
                     _ = statement.fields[@as(usize, @intCast(field_idx))].deinit();
                 }
             }
-            _ = bun.free(statement.fields);
+            _ = bun.default_allocator.free(statement.fields);
         }
         _ = statement.cached_structure.deinit();
         statement.cached_structure = .{};

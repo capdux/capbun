@@ -19,13 +19,13 @@ pub fn isPolyfillDir(dir: string): bool {
 fn createSourceCodeGetter(comptime code_path: string): *const fn (): string {
     if (bun.Environment.codegen_embed) {
         return struct {
-            pub fn get(): string {
+            pub static fn get(): string {
                 return @embedFile(code_path);
             }
         }.get;
     }
     return struct {
-        pub fn get(): string {
+        pub static fn get(): string {
             return bun.runtimeEmbedFile(.codegen, code_path);
         }
     }.get;

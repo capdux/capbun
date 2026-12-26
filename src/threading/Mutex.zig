@@ -183,7 +183,7 @@ const unlocked: u32 = 0;
 const locked: u32 = 1;
 const contended: u32 = 3;
 var spins: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
-pub const Bun__lock__size: usize = @sizeOf(ReleaseImpl);
+pub export const Bun__lock__size: usize = @sizeOf(ReleaseImpl);
 
 pub fn spinBeforeSleeping() void {
         if (comptime ((builtin.os.tag != std.Target.Os.Tag.windows) and (!builtin.os.tag.isDarwin()))) {

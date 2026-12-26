@@ -297,6 +297,16 @@ pub fn resizeZeroed(self: *ElfByteBuf, new_len: usize) void {
             self.len_val = new_len;
     }
 
+pub fn deinit(self: *ElfByteBuf) void {
+            if ((self.cap_val > 0)) {
+                {
+                    _ = bun.default_allocator.free(self.ptr[0..self.cap_val]);
+                }
+                self.len_val = 0;
+                self.cap_val = 0;
+            }
+    }
+
 pub fn __cp_deinit(self: *ElfByteBuf) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
@@ -474,6 +484,106 @@ pub fn readShdr(self: ElfFile, table_offset: u64, index: u16) Elf64_Shdr {
 pub fn writeEhdrShoff(self: *ElfFile, new_shoff: u64) void {
             const mut_data = self.data.sliceMut();
             _ = writeU64Le(mut_data[40..48], new_shoff);
+    }
+
+pub fn writeBunSection(self: *ElfFile, payload: []const u8) ElfErr!void {
+            const ehdr = readEhdr(self.data.slice());
+            const bun_section = try self.findBunSection(ehdr);
+            const bun_section_offset: usize = @intCast(bun_section.file_offset);
+            const page_size = ElfFile.pageSize(ehdr);
+            const header_size: u64 = @sizeOf(u64);
+            const new_content_size: u64 = (header_size + @as(u64, @intCast(payload.len)));
+            const aligned_new_size = alignUp(new_content_size, page_size);
+            const phdr_size: usize = @sizeOf(Elf64_Phdr);
+            var rw_phdr_index: ?usize = null;
+            _ = &rw_phdr_index;
+            var rw_phdr: Elf64_Phdr = undefined;
+            _ = &rw_phdr;
+            var max_vaddr_end: u64 = 0;
+            _ = &max_vaddr_end;
+            var pi: usize = 0;
+            _ = &pi;
+            while ((pi < (if (comptime @typeInfo(@TypeOf(ehdr.e_phnum)) == .@"enum") cp_cast_int(usize, @intFromEnum(ehdr.e_phnum)) else if (comptime @typeInfo(@TypeOf(ehdr.e_phnum)) == .pointer and @typeInfo(@TypeOf(ehdr.e_phnum)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(ehdr.e_phnum)) else cp_cast_int(usize, ehdr.e_phnum)))) : (pi = (pi + 1)) {
+                const phdr_offset: usize = (@as(usize, @intCast(ehdr.e_phoff)) + (pi * phdr_size));
+                const phdr = readStruct(Elf64_Phdr, self.data.slice()[phdr_offset..(phdr_offset + phdr_size)]);
+                if ((phdr.p_type != PT_LOAD)) {
+                    continue;
+                }
+                const vaddr_end = (phdr.p_vaddr + phdr.p_memsz);
+                if ((vaddr_end > max_vaddr_end)) {
+                    max_vaddr_end = vaddr_end;
+                }
+                if ((((phdr.p_flags & PF_W) != 0) and (rw_phdr_index == null))) {
+                    rw_phdr_index = pi;
+                    rw_phdr = phdr;
+                }
+            }
+            const rw_index = ((rw_phdr_index) orelse { return error.NoWritableLoadSegment; });
+            const new_vaddr = alignUp(max_vaddr_end, page_size);
+            const offset_in_segment = (new_vaddr - rw_phdr.p_vaddr);
+            const new_file_offset = (rw_phdr.p_offset + offset_in_segment);
+            if ((new_vaddr < (rw_phdr.p_vaddr + rw_phdr.p_memsz))) {
+                return error.NewVaddrCollides;
+            }
+            const old_rw_file_end = (rw_phdr.p_offset + rw_phdr.p_filesz);
+            const old_file_size: u64 = @intCast(self.data.len());
+            if ((old_rw_file_end > old_file_size)) {
+                return error.InvalidElfFile;
+            }
+            const move_src_start: usize = @intCast(old_rw_file_end);
+            const move_src_end: usize = @intCast(old_file_size);
+            const moved_tail_size = (move_src_end - move_src_start);
+            const move_dst_start: usize = @intCast((new_file_offset + aligned_new_size));
+            const move_dst_end = (move_dst_start + moved_tail_size);
+            const new_file_off_usize: usize = @intCast(new_file_offset);
+            _ = self.data.resizeZeroed(move_dst_end);
+            const buf = self.data.sliceMut();
+            if ((moved_tail_size != 0)) {
+                _ = bun.memmove(buf[move_dst_start..move_dst_end], buf[move_src_start..move_src_end]);
+            }
+            _ = @memset(buf[move_src_start..new_file_off_usize], 0);
+            _ = writeU64Le(buf[new_file_off_usize..(new_file_off_usize + 8)], @intCast(payload.len));
+            const pay_off = (new_file_off_usize + @as(usize, @intCast(header_size)));
+            _ = @memcpy(buf[pay_off..(pay_off + payload.len)], payload);
+            const payload_end: usize = @intCast((new_file_offset + new_content_size));
+            if ((move_dst_start > payload_end)) {
+                _ = @memset(buf[payload_end..move_dst_start], 0);
+            }
+            _ = writeU64Le(buf[bun_section_offset..(bun_section_offset + 8)], new_vaddr);
+            const old_shdr_offset: u64 = ehdr.e_shoff;
+            const shdr_table_size: u64 = ((if (comptime @typeInfo(@TypeOf(ehdr.e_shnum)) == .@"enum") cp_cast_int(u64, @intFromEnum(ehdr.e_shnum)) else if (comptime @typeInfo(@TypeOf(ehdr.e_shnum)) == .pointer and @typeInfo(@TypeOf(ehdr.e_shnum)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(ehdr.e_shnum)) else cp_cast_int(u64, ehdr.e_shnum)) * (if (comptime @typeInfo(@TypeOf(@sizeOf(Elf64_Shdr))) == .@"enum") cp_cast_int(u64, @intFromEnum(@sizeOf(Elf64_Shdr))) else if (comptime @typeInfo(@TypeOf(@sizeOf(Elf64_Shdr))) == .pointer and @typeInfo(@TypeOf(@sizeOf(Elf64_Shdr))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(@sizeOf(Elf64_Shdr))) else cp_cast_int(u64, @sizeOf(Elf64_Shdr))));
+            if (((old_shdr_offset < old_rw_file_end) or ((old_shdr_offset + shdr_table_size) > old_file_size))) {
+                return error.InvalidElfFile;
+            }
+            const new_shdr_offset: u64 = (old_shdr_offset + (@as(u64, @intCast(move_dst_start)) - old_rw_file_end));
+            _ = self.writeEhdrShoff(new_shdr_offset);
+            const shdr_size: usize = @sizeOf(Elf64_Shdr);
+            var si: u16 = 0;
+            _ = &si;
+            while ((si < ehdr.e_shnum)) : (si = (si + 1)) {
+                const shdr_file_offset: usize = @intCast((new_shdr_offset + ((if (comptime @typeInfo(@TypeOf(si)) == .@"enum") cp_cast_int(u64, @intFromEnum(si)) else if (comptime @typeInfo(@TypeOf(si)) == .pointer and @typeInfo(@TypeOf(si)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(si)) else cp_cast_int(u64, si)) * (if (comptime @typeInfo(@TypeOf(shdr_size)) == .@"enum") cp_cast_int(u64, @intFromEnum(shdr_size)) else if (comptime @typeInfo(@TypeOf(shdr_size)) == .pointer and @typeInfo(@TypeOf(shdr_size)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(shdr_size)) else cp_cast_int(u64, shdr_size)))));
+                const shdr_bytes = self.data.sliceMut()[shdr_file_offset..(shdr_file_offset + shdr_size)];
+                var shdr = readStruct(Elf64_Shdr, shdr_bytes);
+                _ = &shdr;
+                if ((si == bun_section.section_index)) {
+                    shdr.sh_offset = new_file_offset;
+                    shdr.sh_size = new_content_size;
+                    shdr.sh_addr = new_vaddr;
+                } else {
+                    if ((((shdr.sh_type != SHT_NOBITS) and (shdr.sh_offset >= old_rw_file_end)) and (shdr.sh_offset < old_file_size))) {
+                        shdr.sh_offset = (shdr.sh_offset + (@as(u64, @intCast(move_dst_start)) - old_rw_file_end));
+                    }
+                }
+                _ = writeStruct(Elf64_Shdr, shdr_bytes, shdr);
+            }
+            const new_segment_size = (offset_in_segment + aligned_new_size);
+            const extended = Elf64_Phdr{ .p_type = rw_phdr.p_type, .p_flags = rw_phdr.p_flags, .p_offset = rw_phdr.p_offset, .p_vaddr = rw_phdr.p_vaddr, .p_paddr = rw_phdr.p_paddr, .p_filesz = new_segment_size, .p_memsz = new_segment_size, .p_align = rw_phdr.p_align };
+            const ext_off: usize = (@as(usize, @intCast(ehdr.e_phoff)) + (rw_index * phdr_size));
+            _ = writeStruct(Elf64_Phdr, self.data.sliceMut()[ext_off..(ext_off + phdr_size)], extended);
+    }
+
+pub fn deinit(self: *ElfFile) void {
+            _ = self.data.deinit();
     }
 
 pub fn pageSize(ehdr: Elf64_Ehdr) u64 {

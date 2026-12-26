@@ -7006,3 +7006,21 @@ extern "C" void JSC__ArrayBuffer__asBunArrayBuffer(JSC::ArrayBuffer* self, Bun__
     out->shared = self->isShared();
     out->resizable = self->isResizableOrGrowableShared();
 }
+
+template<size_t bytes>
+static inline __attribute__((always_inline)) SUPPRESS_ASAN void bun_zeroStack()
+{
+    volatile uintptr_t words[bytes / sizeof(uintptr_t)];
+    for (auto& word : words)
+        word = 0;
+}
+
+extern "C" NEVER_INLINE SUPPRESS_ASAN void Bun__zeroStackBelow()
+{
+    bun_zeroStack<3584>();
+}
+
+extern "C" void JSC__JSValue__forEachPropertyCallingOwnGetters(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)(JSC::JSGlobalObject* arg0, void* ctx, ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
+{
+    JSC__JSValue__forEachPropertyImpl<false>(JSValue0, globalObject, arg2, iter);
+}

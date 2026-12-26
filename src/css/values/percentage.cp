@@ -188,8 +188,8 @@ pub fn DimensionPercentage(comptime D: type): type {
 
         fn deepClone(allocator: std.mem.Allocator): This {
             return switch (_) {
-                .dimension => |d| if (comptime needs_deepclone) .{ .dimension = d.deepClone(allocator) } else _,
-                .percentage => return _,
+                .dimension => |d| if (comptime needs_deepclone) .{ .dimension = d.deepClone(allocator) } else _.*,
+                .percentage => return _.*,
                 .calc => |calc| .{ .calc = bun.create(allocator, Calc(DimensionPercentage(D)), calc.deepClone(allocator)) },
             };
         }
@@ -323,7 +323,7 @@ pub fn DimensionPercentage(comptime D: type): type {
         }
 
         fn addImpl(allocator: std.mem.Allocator, other: This): This {
-            let a = _;
+            let a = _.*;
             let b = other;
 
             if (a.isZero()) return b;
@@ -422,6 +422,17 @@ pub fn DimensionPercentage(comptime D: type): type {
         ): This? {
             if (_ == .dimension && other.* == .dimension) return .{ .dimension = css.generic.tryOp(D, &_.dimension, &other.dimension, ctx, op_fn) ?? return null };
             if (_ == .percentage && other.* == .percentage) return .{ .percentage = Percentage{ .v = op_fn(ctx, _.percentage.v, other.percentage.v) } };
+            return null;
+        }
+
+        fn tryOpTo(
+            other: *const This,
+            comptime R: type,
+            ctx: auto,
+            comptime op_fn: *const fn (@TypeOf(ctx), a: f32, b: f32) R,
+        ): R? {
+            if (_ == .dimension && other.* == .dimension) return css.generic.tryOpTo(D, R, &_.dimension, &other.dimension, ctx, op_fn);
+            if (_ == .percentage && other.* == .percentage) return op_fn(ctx, _.percentage.v, other.percentage.v);
             return null;
         }
 

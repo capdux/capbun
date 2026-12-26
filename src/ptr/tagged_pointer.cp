@@ -12,11 +12,11 @@ pub @packed(u64) struct TaggedPointer {
     _ptr: AddressableSize;
     data: Tag;
 
-    const Tag = u15;
+    pub const Tag = u15;
     const ADDR_BITS: u32 = 49;
     const ADDR_MASK: u64 = 0x0001_FFFF_FFFF_FFFF;
     const TAG_MASK: u16 = 0x7FFF;
-    const Null: TaggedPointer = TaggedPointer{ _ptr: 0, data: 0 };
+    pub const Null: TaggedPointer = TaggedPointer{ _ptr: 0, data: 0 };
 
     static inline fn init(ptr: auto, data: Tag): TaggedPointer {
         const Ptr = @TypeOf(ptr);
@@ -130,16 +130,16 @@ pub fn TaggedPointerUnion(comptime Types: auto): type {
     const TagType_: type = result.tag_type;
 
     return struct {
-        const Tag = TagType_;
-        const TagInt = TaggedPointer.Tag;
-        const type_map: TypeMap(Types) = result.ty_map;
+        pub const Tag = TagType_;
+        pub const TagInt = TaggedPointer.Tag;
+        pub const type_map: TypeMap(Types) = result.ty_map;
         repr: TaggedPointer;
 
         static fn initNull(): @This() {
             return { repr: { _ptr: 0, data: 0 } };
         }
 
-        const Null: @This() = initNull();
+        pub const Null: @This() = initNull();
 
         fn clear(*_) {
             _.* = Null;
@@ -261,10 +261,8 @@ pub fn TaggedPointerUnion(comptime Types: auto): type {
                     const func = &@field(entry.ty, fn_name);
                     let args: std.meta.ArgsTuple(@TypeOf(@field(entry.ty, fn_name))) = undefined;
                     @field(args, "0") = pointer;
-                    let i: usize = 1;
-                    inline for (a of args_without_this) {
-                        @field(args, std.fmt.comptimePrint("{}", [i])) = a;
-                        i += 1;
+                    inline for (idx of 0..args_without_this.len) {
+                        @field(args, std.fmt.comptimePrint("{}", [idx + 1])) = args_without_this[idx];
                     }
                     return @call(.auto, func, args);
                 }

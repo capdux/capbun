@@ -6,7 +6,7 @@
 
 ## 一、 核心使命与角色定位
 
-- **核心目标**：将 **Bun.js 1.3.14 (`src/**/*.zig`)** 100% 重构为 **纯 CP 语言 (`.cp`)**，利用 CP 语言的借用检查（Borrow Checker）、单写多读排他安全（`*this`/`this`）、所有权转移（`own`/`move`）与 `unsafe {}` 显式收窄，根除悬垂指针与内存泄漏。
+- **核心目标**：将 **Bun.js 1.5 (`src/**/*.zig`)** 100% 重构为 **纯 CP 语言 (`.cp`)**，利用 CP 语言的借用检查（Borrow Checker）、单写多读排他安全（`*this`/`this`）、所有权转移（`own`/`move`）与 `unsafe {}` 显式收窄，根除悬垂指针与内存泄漏。
 - **单模块交付标准（4 项硬门禁）**：
   1. **原文件备份**：转换 `<stem>.zig` 前，若 `<stem>_.zig` 不存在，先备份 `cp <stem>.zig <stem>_.zig`（**严禁覆盖已存在的 `<stem>_.zig` 原始备份**）。
   2. **编译与语法校验**：`cpc --lib <stem>.cp -o <stem>.zig && vendor/zig/zig ast-check <stem>.zig` 必须 0 报错通过（且不生成多余 `.zig.map` 入库）。
@@ -420,5 +420,3 @@
       1. **保留成熟 `vendor/` C 库（不重写 CP、不引入 Rust 构建链）**：`icu`/`zstd`/`malloc`/`webp`/`brotli`/`zlib`/`zip`/`tar`/`jpeg`/`iocp`/`archive`/`deflate`/`png`（13 crate, 593 文件 / 157K LOC，仅回移植安全/功能补丁）；
       2. **精选轻量协议库迁纯 Safe CP（反哺 CP 生态）**：`histogram` (1)、`websocket` (7)、`hpack` (9)、`http1` (20) 及已完成的 `text_diff`；
       3. **延后评估**：`dns` (`vendor/cares` 已就位，待 1.5.0 全量收敛后再评估)。
-
-

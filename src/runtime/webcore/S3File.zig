@@ -577,7 +577,7 @@ return Blob.getExists(blob, globalThis, callframe);
 }
 }
 
-pub fn allocLowercaseCopy(allocator: std.mem.Allocator, slice: []const u8) []u8 {
+pub fn allocLowercaseCopy(allocator: std.mem.Allocator, slice: []const u8) []const u8 {
         var list = std.array_list.Managed(u8).init(allocator);
         _ = &list;
         _ = handleOom(list.resize(slice.len));

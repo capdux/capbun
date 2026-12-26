@@ -401,8 +401,7 @@ pub struct ImageSetOption {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        let arr: [1]ImageSetOption = [ _ ];
-        return css.implementDeepClone(@This(), &arr[0], allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 
     static fn eql(lhs: *const ImageSetOption, rhs: *const ImageSetOption): bool {

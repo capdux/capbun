@@ -106,8 +106,7 @@ pub struct DashedIdent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
@@ -134,8 +133,7 @@ pub struct Ident {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
@@ -308,8 +306,7 @@ pub struct CustomIdent {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {
@@ -368,8 +365,7 @@ pub union(enum) NoneOrCustomIdentList {
     }
 
     fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 
     fn hash(hasher: *std.hash.Wyhash) {

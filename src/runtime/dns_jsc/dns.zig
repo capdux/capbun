@@ -1370,7 +1370,17 @@ pub fn releaseInternal(self: *InternalRequest) void {
                 _ = &res;
                 if (res.info) |info| {
                     _ = &info;
-                    _ = std.array_list.Managed(InternalResultEntry).fromOwnedSlice(bun.default_allocator, info).deinit();
+                    var count: usize = 0;
+                    _ = &count;
+                    var cur: ?*std.c.addrinfo = (&info[0].info);
+                    _ = &cur;
+                    while (cur) |ai| {
+                        count = (count + 1);
+                        cur = ai.next;
+                    }
+                    {
+                        _ = std.array_list.Managed(InternalResultEntry).fromOwnedSlice(bun.default_allocator, info[0..count]).deinit();
+                    }
                 }
             }
             if (self.key.host) |host| {

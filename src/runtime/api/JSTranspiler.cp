@@ -34,11 +34,20 @@ const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = bun.jsc.JSValue;
 const ZigString = jsc.ZigString;
 
-const default_transform_options: api.TransformOptions = brk: {
-    let opts = std.mem.zeroes(api.TransformOptions);
-    opts.disable_hmr = true;
-    opts.target = api.Target.browser;
-    break :brk opts;
+const empty_transform_strings: [0][]const u8 = [];
+const default_transform_options: api.TransformOptions = .{
+    entry_points: empty_transform_strings[0..0],
+    inject: empty_transform_strings[0..0],
+    external: empty_transform_strings[0..0],
+    main_fields: empty_transform_strings[0..0],
+    env_files: empty_transform_strings[0..0],
+    extension_order: empty_transform_strings[0..0],
+    conditions: empty_transform_strings[0..0],
+    ignore_dce_annotations: false,
+    bunfig_path: "",
+    disable_hmr: true,
+    target: api.Target.browser,
+    serve_allowed_hosts: .built_in,
 };
 
 pub struct DeinitPtrGuard<T> {

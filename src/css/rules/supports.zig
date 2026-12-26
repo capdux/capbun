@@ -97,8 +97,7 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: *const SupportsDeclaration, allocator: std.mem.Allocator) @This() {
-            const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 };
 

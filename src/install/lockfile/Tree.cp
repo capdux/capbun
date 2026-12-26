@@ -56,7 +56,7 @@ pub const invalid_id: Id = std.math.maxInt(Id);
 pub const external_size = @sizeOf(Id) + @sizeOf(PackageID) + @sizeOf(Id) + @sizeOf(Lockfile.DependencyIDSlice);
 pub const External = [external_size]u8;
 pub const Slice = ExternalSlice(Tree);
-pub const List = std.array_list.AlignedUnmanaged(Tree, null);
+pub const List = std.array_list.Aligned(Tree, null);
 
 pub struct HoistResolveReplace {
     id: Id,

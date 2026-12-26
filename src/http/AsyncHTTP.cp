@@ -326,7 +326,7 @@ export @root @value struct AsyncHTTP {
             async_http.client.timeout_seconds = val;
         }
         if (val := options.max_redirects) {
-            async_http.client.remaining_redirect_count = (@min(val, 126) + 1) as i8;
+            async_http.client.remaining_redirect_count = @intCast(@min(val, 126) + 1);
         }
         if (val := options.verbose) {
             async_http.client.verbose = val;
@@ -351,7 +351,7 @@ export @root @value struct AsyncHTTP {
 
         if (proxy := options.http_proxy) {
             if (auth := basicAuthorization(async_http.allocator, &proxy)) {
-                async_http.client.proxy_authorization = auth;
+                async_http.client.proxy_authorization = unsafe { @constCast(auth) };
             }
         }
         return async_http;
@@ -405,7 +405,7 @@ export @root @value struct AsyncHTTP {
         if (proxy := _.http_proxy) {
             _.client.flags.disable_keepalive = _.url.isHTTPS();
             if (auth := basicAuthorization(_.allocator, &proxy)) {
-                _.client.proxy_authorization = auth;
+                _.client.proxy_authorization = unsafe { @constCast(auth) };
             }
         }
     }

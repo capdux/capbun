@@ -283,7 +283,7 @@ pub fn onReadBytes(self: *MaxBuf, bytes: u64) void {
             }
         }
 }
-const Kind = MaxBufKind;
+pub const Kind = MaxBufKind;
 const Owner = MaxBufOwner;
 const OwnerRef = MaxBufOwnerRef;
 const ReaderRef = MaxBufReaderRef;

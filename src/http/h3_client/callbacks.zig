@@ -210,7 +210,7 @@ pub fn onStreamHeaders(s: *quic.Stream) callconv(.c) void {
         }
 }
 
-pub fn onStreamData(s: *quic.Stream, data: [*]u8, len: u32, fin: i32) callconv(.c) void {
+pub fn onStreamData(s: *quic.Stream, data: [*]const u8, len: u32, fin: i32) callconv(.c) void {
         if ((s.ext(Stream)).*) |stream| {
             _ = &stream;
             if ((len > 0)) {

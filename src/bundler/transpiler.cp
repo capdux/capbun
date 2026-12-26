@@ -616,12 +616,13 @@ pub struct Transpiler {
                 };
             },
             .dataurl, .base64 => {
+                const ldr: options.Loader = loader;
                 transpiler.log.addErrorFmt(
                     null,
                     bun.logger.Loc.Empty,
                     transpiler.allocator,
                     "loader \"{s}\" is not supported with --no-bundle",
-                    .{@tagName(loader)},
+                    .{@tagName(ldr)},
                 ) catch {};
                 return null;
             },

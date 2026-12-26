@@ -354,7 +354,7 @@ pub fn setCaStoreFromFlags(has_flag: *const fn ([]const u8) bool) {
     }
     return DefaultCASources{
         bundled: true,
-        system: bun.env_var.NODE_USE_SYSTEM_CA.get() ?? false,
+        system: bun.env_var.NODE_USE_SYSTEM_CA.get(),
     };
 }
 

@@ -14,7 +14,7 @@ pub fn toFetchHeaders(h: *Headers, global: *bun.jsc.JSGlobalObject): *FetchHeade
         global,
         h.entries.items(.name).ptr,
         h.entries.items(.value).ptr,
-        &bun.ZigString.fromBytes(h.buf.items),
+        &bun.ZigString.fromBytes(h.buf.slice()),
         @truncate(h.entries.len),
     )) {
         return headers;

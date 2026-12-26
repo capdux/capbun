@@ -794,7 +794,7 @@ pub fn connect(self: *@This(), client: *bun.http, hostname_: []const u8, port: u
                         for (self.pending_h2_connects.items) |pc| {
                             _ = &pc;
                             if (pc.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash, client.pool.id)) {
-                                _ = bun.handleOom(pc.waiters.append(bun.default_allocator, client));
+                                _ = bun.handleOom(pc.waiters.append(client));
                                 return null;
                             }
                         }

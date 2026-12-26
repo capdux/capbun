@@ -51,7 +51,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
     const entries = headers.entries.slice();
     const names = entries.items(.name);
     const values = entries.items(.value);
-    const buf = headers.buf.items;
+    const buf = headers.buf.slice();
     let idx: usize = 0;
     for (name of names) {
         const value = values[idx];

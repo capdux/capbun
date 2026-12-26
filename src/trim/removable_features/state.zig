@@ -48,7 +48,7 @@ const Removal = lib.Removal;
 pub const STATE_SECTION: []const u8 = (if (((builtin.os.tag == .macos) or (builtin.os.tag == .ios))) "__TEXT,__bun_features" else (if ((builtin.os.tag == .windows)) ".bunfeat" else ".bun_features"));
 pub const MAX_REMOVED_RANGES: u32 = 32768;
 const REMOVED_RANGE_ALIGNMENT: i64 = @alignOf(RemovedRange);
-pub const Bun__removableFeatureState: RemovableFeatureState = RemovableFeatureState{ .magic = RemovableFeatureState.MAGIC, .is_trimmed = 0, .removed_range_count = 0, .removed_ranges_offset = 0, .removal = std.mem.zeroes([Feature.INDEX_LIMIT]u8) };
+pub export const Bun__removableFeatureState: RemovableFeatureState = RemovableFeatureState{ .magic = RemovableFeatureState.MAGIC, .is_trimmed = 0, .removed_range_count = 0, .removed_ranges_offset = 0, .removal = std.mem.zeroes([Feature.INDEX_LIMIT]u8) };
 pub var Bun__placeInRemovedCode: [2]std.atomic.Value(isize) = .{ std.atomic.Value(isize).init(0), std.atomic.Value(isize).init(0) };
 const TEST_RANGES: [4]RemovedRange = .{ makeRange(-64, 16, 1), makeRange(100, 10, 2), makeRange(110, 6, 3), makeRange(200, 1, 4) };
 

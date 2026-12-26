@@ -192,8 +192,9 @@ err CopyError {
                 return EVP.init(algorithm, md, engine);
             }
 
-            if (md := BoringSSL.EVP_get_digestbyname(@tagName(algorithm))) {
-                return EVP.init(algorithm, md, engine);
+            const alg: Algorithm = algorithm;
+            if (md := BoringSSL.EVP_get_digestbyname(@tagName(alg))) {
+                return EVP.init(alg, md, engine);
             }
         }
 
@@ -217,7 +218,8 @@ err CopyError {
     static fn byNameNoEngine(name: []const u8): EVP? {
         if (algorithm := Algorithm.map.getWithEql(name, strings.eqlCaseInsensitiveASCIIIgnoreLength)) {
             if (md := algorithm.md()) return EVP.initNoEngine(algorithm, md);
-            if (md := BoringSSL.EVP_get_digestbyname(@tagName(algorithm))) return EVP.initNoEngine(algorithm, md);
+            const alg: Algorithm = algorithm;
+            if (md := BoringSSL.EVP_get_digestbyname(@tagName(alg))) return EVP.initNoEngine(alg, md);
         }
         return null;
     }

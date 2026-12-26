@@ -929,7 +929,8 @@ pub struct Loader {
                         return;
                     } else if (err_val == .BUSY || err_val == .ACCES || err_val == .NXIO) {
                         if (!_.quiet) {
-                            Output.prettyErrorln("<r><red>{s}<r> error loading {s} file", .{ @tagName(err_val), base });
+                            const ev: bun.sys.E = err_val;
+                            Output.prettyErrorln("<r><red>{s}<r> error loading {s} file", .{ @tagName(ev), base });
                         }
                         @field(_, base) = logger.Source.initPathString(base, "");
                         return;

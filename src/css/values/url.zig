@@ -99,7 +99,7 @@ pub fn __cp_deinit(self: *@This()) void {
 pub const Url = struct {
     text: []const u8 = "",
     import_record_idx: u32,
-    loc: css.dependencies.Location = .{ .source_index = 0, .line = 0, .column = 1 },
+    loc: css.dependencies.Location = .{ .line = 0, .column = 1 },
 
 pub fn new(text: []const u8, import_record_idx: u32) Url {
             return Url{ .text = text, .import_record_idx = import_record_idx };

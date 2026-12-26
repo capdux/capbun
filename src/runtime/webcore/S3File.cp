@@ -255,7 +255,7 @@ pub fn exists(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSVal
     }
 }
 
-fn allocLowercaseCopy(allocator: std.mem.Allocator, slice: []const u8): []u8 {
+fn allocLowercaseCopy(allocator: std.mem.Allocator, slice: []const u8): []const u8 {
     let list = std.array_list.Managed(u8).init(allocator);
     handleOom(list.resize(slice.len));
     const buf = handleOom(list.toOwnedSlice());

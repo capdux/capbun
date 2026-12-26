@@ -586,3 +586,46 @@ JSC::Structure* createNodeHTTPServerSocketStructure(JSC::VM& vm, JSC::JSGlobalOb
 }
 
 } // namespace Bun
+
+extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__close(us_socket_t* socket, bool ssl, int code)
+{
+    auto* serverSocket = ssl ? Bun::getNodeHTTPServerSocket<true>(socket) : Bun::getNodeHTTPServerSocket<false>(socket);
+    if (!serverSocket) return;
+    if (code == LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET) {
+        us_socket_close(socket, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, nullptr);
+        return;
+    }
+    serverSocket->close();
+}
+
+extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__write(us_socket_t* socket, bool ssl, const uint8_t* data, size_t len)
+{
+    auto* serverSocket = ssl ? Bun::getNodeHTTPServerSocket<true>(socket) : Bun::getNodeHTTPServerSocket<false>(socket);
+    if (!serverSocket || !data || len == 0) return;
+    if (ssl) {
+        reinterpret_cast<uWS::AsyncSocket<true>*>(socket)->write(reinterpret_cast<const char*>(data), static_cast<int>(len));
+    } else {
+        reinterpret_cast<uWS::AsyncSocket<false>*>(socket)->write(reinterpret_cast<const char*>(data), static_cast<int>(len));
+    }
+}
+
+extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__shutdown(us_socket_t* socket, bool ssl)
+{
+    auto* serverSocket = ssl ? Bun::getNodeHTTPServerSocket<true>(socket) : Bun::getNodeHTTPServerSocket<false>(socket);
+    if (!serverSocket) return;
+    if (ssl) {
+        us_socket_shutdown(socket);
+    } else {
+        us_socket_shutdown(socket);
+    }
+}
+
+extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__setReadsPaused(us_socket_t* socket, bool ssl, bool paused)
+{
+    auto* serverSocket = ssl ? Bun::getNodeHTTPServerSocket<true>(socket) : Bun::getNodeHTTPServerSocket<false>(socket);
+    if (!serverSocket) return;
+    if (paused) {
+        us_socket_timeout(socket, 0);
+    }
+    (void)ssl;
+}

@@ -72,7 +72,7 @@ mutex: Mutex = {},
 
 /// Compressed .tgz bytes that have arrived from the HTTP thread but have
 /// not yet been consumed by libarchive.
-pending: std.array_list.Managed(u8),
+pending: std.array_list.Managed(u8) = undefined,
 
 /// True once the HTTP thread has delivered the final chunk (or an error).
 closed: bool = false,

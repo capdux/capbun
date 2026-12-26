@@ -1505,7 +1505,7 @@ pub fn register(globalObject: *jsc.JSGlobalObject, schedule_arg: jsc.JSValue, ca
             const next_time = next_time_opt.?;
             if (((vm.hot_reload == .hot) or (vm.worker != null))) {
                 _ = job.ref();
-                _ = bun.handleOom(vm.rareData().cron_jobs.append(bun.default_allocator, job));
+                _ = bun.handleOom(vm.rareData().cron_jobs.append(job));
             }
             const js_value = job.toJS(globalObject);
             _ = job.this_value.setStrong(js_value, globalObject);
@@ -1633,7 +1633,7 @@ const EventLoopTimer = bun.api.Timer.EventLoopTimer;
 
 pub fn enqueueOsJob(vm: *jsc.VirtualMachine, entry: OsCronJobEntry) void {
         const jobs = (&vm.rareData().cron_os_jobs);
-        _ = bun.handleOom(jobs.append(bun.default_allocator, entry));
+        _ = bun.handleOom(jobs.append(entry));
         const should_start = (((comptime bun.Environment.isMac) or bun.Environment.isWindows) or (jobs.items.len == 1));
         if (should_start) {
             _ = entry.startFirst();

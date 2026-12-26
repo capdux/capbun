@@ -212,7 +212,7 @@ pub fn checkForDuplicateFields(self: *PostgresSQLStatement) void {
         {
             for (owned_slices.items) |s| {
                 _ = &s;
-                _ = bun.free(s);
+                _ = bun.default_allocator.free(s);
             }
             _ = owned_slices.deinit();
         }
@@ -294,8 +294,8 @@ pub fn deinit(self: *PostgresSQLStatement) void {
                 _ = self.fields[@as(usize, @intCast(i))].deinit();
             }
         }
-        _ = bun.free(self.fields);
-        _ = bun.free(self.parameters);
+        _ = bun.default_allocator.free(self.fields);
+        _ = bun.default_allocator.free(self.parameters);
         _ = self.cached_structure.deinit();
         if (self.error_response) |e| {
             _ = &e;

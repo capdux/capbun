@@ -506,7 +506,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: ?AnyServer, resp: AnyR
         const entries = headers.entries.slice();
         const names = entries.items(.name);
         const values = entries.items(.value);
-        const buf = headers.buf.items;
+        const buf = headers.buf.slice();
         var idx: usize = 0;
         _ = &idx;
         for (cp_iter_slice(names)) |name| {

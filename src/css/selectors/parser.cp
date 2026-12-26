@@ -183,7 +183,7 @@ pub struct attrs {
 
             pub fn deepClone(allocator: Allocator): @This() {
                 const self_val = _;
-                return css.implementDeepClone(@This(), &self_val, allocator);
+                return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
             }
 
             pub fn hash(hasher: *std.hash.Wyhash) {
@@ -240,7 +240,7 @@ pub struct attrs {
 
             pub fn deepClone(allocator: Allocator): @This() {
                 const self_val = _;
-                return css.implementDeepClone(@This(), &self_val, allocator);
+                return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
             }
 
             pub fn hash(hasher: *std.hash.Wyhash) {
@@ -268,7 +268,7 @@ pub struct attrs {
 
             pub fn deepClone(allocator: Allocator): @This() {
                 const self_val = _;
-                return css.implementDeepClone(@This(), &self_val, allocator);
+                return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
             }
         };
     }
@@ -293,7 +293,7 @@ pub struct attrs {
 
             pub fn deepClone(allocator: Allocator): @This() {
                 const self_val = _;
-                return css.implementDeepClone(@This(), &self_val, allocator);
+                return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
             }
 
             pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
@@ -1110,8 +1110,7 @@ pub union(enum) PseudoClass {
     }
 
     pub fn deepClone(allocator: Allocator): @This() {
-        const self_val = _;
-        return css.implementDeepClone(@This(), &self_val, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 
     pub fn getPrefix(): css.VendorPrefix {
@@ -1971,7 +1970,7 @@ pub fn GenericSelector(comptime Impl: type): type {
 
         pub fn deepClone(allocator: Allocator): This {
             const self_val = _;
-            return css.implementDeepClone(@This(), &self_val, allocator);
+            return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
         }
 
         pub fn eql(other: *const This): bool {
@@ -2199,7 +2198,7 @@ pub fn GenericComponent(comptime Impl: type): type {
 
         pub fn deepClone(allocator: Allocator): @This() {
             const self_val = _;
-            return css.implementDeepClone(@This(), &self_val, allocator);
+            return css.implementDeepClone(@This(), _, allocator);
         }
 
         pub static fn eql(lhs: *const This, rhs: *const This): bool {
@@ -2370,7 +2369,7 @@ pub fn NthOfSelectorData(comptime Impl: type): type {
 
         pub fn deepClone(allocator: Allocator): @This() {
             const self_val = _;
-            return css.implementDeepClone(@This(), &self_val, allocator);
+            return css.implementDeepClone(@This(), _, allocator);
         }
 
         pub fn nthData(): NthSelectorData {
@@ -2491,8 +2490,7 @@ pub struct SpecificityAndFlags {
     }
 
     pub fn deepClone(allocator: Allocator): @This() {
-        const self_val = _;
-        return css.implementDeepClone(@This(), &self_val, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 }
 
@@ -2768,8 +2766,7 @@ pub union(enum) PseudoElement {
     }
 
     pub fn deepClone(allocator: Allocator): @This() {
-        const self_val = _;
-        return css.implementDeepClone(@This(), &self_val, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 
     pub fn getNecessaryPrefixes(*_, targets: css.targets.Targets): css.VendorPrefix {
@@ -3943,8 +3940,7 @@ pub union(enum) ViewTransitionPartName {
     }
 
     pub fn deepClone(allocator: Allocator): @This() {
-        const self_val = _;
-        return css.implementDeepClone(@This(), &self_val, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 

@@ -55,7 +55,7 @@ pub struct DeinitWithAllocGuard<T> {
     val: T,
     alloc: std.mem.Allocator,
     ~init() {
-        _.val.deinit(_.alloc);
+        _.val.deinit();
     }
 }
 
@@ -159,7 +159,7 @@ pub struct AddMainWatcherGuard {
 pub struct ClearCleanupHooksGuard {
     rare_data: *jsc.RareData,
     ~init() {
-        _.rare_data.cleanup_hooks.clearAndFree(bun.default_allocator);
+        _.rare_data.cleanup_hooks.clearAndFree();
     }
 }
 
@@ -1354,7 +1354,7 @@ pub fn onExitWithOptions(client: *VirtualMachine, run_cleanup_hooks: bool) {
     while (rare_data.cleanup_hooks.items.len > 0) {
         let hooks = rare_data.cleanup_hooks;
         const _hooks_guard = DeinitWithAllocGuard<@TypeOf(&hooks)>{ val: &hooks, alloc: bun.default_allocator };
-        rare_data.cleanup_hooks = {};
+        rare_data.cleanup_hooks = @TypeOf(rare_data.cleanup_hooks).init(bun.default_allocator);
         for (hook of hooks.items) {
             hook.execute();
         }

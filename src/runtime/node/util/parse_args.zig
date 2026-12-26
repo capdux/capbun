@@ -594,8 +594,8 @@ pub fn tokenizeArgs(ctx: *ParseArgsState, globalThis: *JSGlobalObject, args: Arg
             const arg_ref = ValueRef{ .jsvalue = try args.get(globalThis, index) };
             const arg = arg_ref.asBunString(globalThis);
             if (ctx.owned_strings.append(arg)) |_| {} else |__ce_2| { _ = &__ce_2;  }
-            const token_rawtype = classifyToken(arg, options);
-            _ = log(" [Arg #{d}] {s} ({f})", .{ index, @tagName(token_rawtype.*), arg });
+            const token_rawtype: utils.TokenSubtype = classifyToken(arg, options);
+            _ = log(" [Arg #{d}] {s} ({f})", .{ index, @tagName(token_rawtype), arg });
             switch (token_rawtype) {
 .option_terminator => {
 _ = try ctx.handleToken(Token{ .@"option-terminator" = OptionTerminatorToken{ .index = index } });

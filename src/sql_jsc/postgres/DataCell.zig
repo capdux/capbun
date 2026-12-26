@@ -140,7 +140,7 @@ pub fn __cp_deinit(self: *@This()) void {
             self.__cp_dropped = true;
                 if (self.slice) |s| {
                     _ = &s;
-                    _ = bun.free(s);
+                    _ = bun.default_allocator.free(s);
                 }
         }
     };

@@ -1266,7 +1266,7 @@ pub fn setSettings(self: *H2FrameParser, settings: FullSettingsPayload) bool {
             _ = self.ensureEngine();
             if (self.engine) |*eng| {
                 _ = &eng;
-                if ((eng.*).pending_local_window_acks.append(self.allocator, self.localSettings.initialWindowSize)) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if ((eng.*).pending_local_window_acks.append(self.localSettings.initialWindowSize)) |_| {} else |__ce_9| { _ = &__ce_9;  }
             }
             _ = self.localSettings.write(@TypeOf(writer), writer);
             _ = self.write((&buffer));
@@ -1448,7 +1448,7 @@ pub fn sendPrefaceAndSettings(self: *H2FrameParser) void {
             _ = self.ensureEngine();
             if (self.engine) |*eng| {
                 _ = &eng;
-                if ((eng.*).pending_local_window_acks.append(self.allocator, self.localSettings.initialWindowSize)) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                if ((eng.*).pending_local_window_acks.append(self.localSettings.initialWindowSize)) |_| {} else |__ce_18| { _ = &__ce_18;  }
             }
             _ = settingsHeader.write(@TypeOf(writer), writer);
             _ = self.localSettings.write(@TypeOf(writer), writer);

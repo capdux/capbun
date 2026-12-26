@@ -275,9 +275,9 @@ pub fn eql(self: @This(), other: *const This) bool {
 
 pub fn deepClone(self: *const @This(), allocator: std.mem.Allocator) This {
             return (switch (self.*) {
-.dimension => |*d| (if (comptime needs_deepclone) .{ .dimension = d.deepClone(allocator) } else self),
+.dimension => |*d| (if (comptime needs_deepclone) .{ .dimension = d.deepClone(allocator) } else self.*),
 .percentage => {
-return self;
+return self.*;
 },
 .calc => |calc| .{ .calc = bun.create(allocator, Calc(DimensionPercentage(D)), calc.deepClone(allocator)) },
 });
@@ -406,7 +406,7 @@ else => {
     }
 
 pub fn addImpl(self: *const @This(), allocator: std.mem.Allocator, other: This) This {
-            var a = self;
+            var a = self.*;
             _ = &a;
             var b = other;
             _ = &b;
@@ -490,6 +490,16 @@ pub fn tryOp(self: *const @This(), other: *const This, ctx: anytype, comptime op
             }
             if (((self.* == .percentage) and (other.* == .percentage))) {
                 return .{ .percentage = Percentage{ .v = op_fn(ctx, self.percentage.v, other.percentage.v) } };
+            }
+            return null;
+    }
+
+pub fn tryOpTo(self: @This(), other: *const This, comptime R: type, ctx: anytype, comptime op_fn: *const fn (@TypeOf(ctx), f32, f32) R) ?R {
+            if (((self == .dimension) and (other.* == .dimension))) {
+                return css.generic.tryOpTo(D, R, (&self.dimension), (&other.dimension), ctx, op_fn);
+            }
+            if (((self == .percentage) and (other.* == .percentage))) {
+                return op_fn(ctx, self.percentage.v, other.percentage.v);
             }
             return null;
     }

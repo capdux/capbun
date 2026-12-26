@@ -658,11 +658,11 @@ i = (i + 1);
                 if ((!parse_result.isValid())) {
                     _ = list.flags.setValue(GroupFlags.skipped, true);
                 }
-                const version = parse_result.version.min();
-                if ((version).?.tag.hasBuild()) {
+                const version: Version = parse_result.version.min();
+                if (version.tag.hasBuild()) {
                     _ = list.flags.setValue(GroupFlags.build, true);
                 }
-                if ((version).?.tag.hasPre()) {
+                if (version.tag.hasPre()) {
                     _ = list.flags.setValue(GroupFlags.pre, true);
                 }
                 token.wildcard = parse_result.wildcard;
@@ -713,12 +713,12 @@ else => false,
                     if ((!second_parsed.isValid())) {
                         _ = list.flags.setValue(GroupFlags.skipped, true);
                     }
-                    var second_version = second_parsed.version.min();
+                    var second_version: Version = second_parsed.version.min();
                     _ = &second_version;
-                    if ((second_version).?.tag.hasBuild()) {
+                    if (second_version.tag.hasBuild()) {
                         _ = list.flags.setValue(GroupFlags.build, true);
                     }
-                    if ((second_version).?.tag.hasPre()) {
+                    if (second_version.tag.hasPre()) {
                         _ = list.flags.setValue(GroupFlags.pre, true);
                     }
                     const range: Range = brk: {
@@ -727,22 +727,22 @@ else => false,
 break :brk Range{ .left = .{ .op = .gte, .version = version } };
 },
 .minor => {
-var right_comp = Range.Comparator.ltNextMajor((second_version).?.major);
+var right_comp = Range.Comparator.ltNextMajor(second_version.major);
                     _ = &right_comp;
-                    if (((second_version).?.major < std.math.maxInt(u64))) {
-                        (second_version).?.major = ((second_version).?.major + 1);
-                        (second_version).?.minor = 0;
-                        (second_version).?.patch = 0;
+                    if ((second_version.major < std.math.maxInt(u64))) {
+                        second_version.major = (second_version.major + 1);
+                        second_version.minor = 0;
+                        second_version.patch = 0;
                         right_comp = Range.Comparator{ .op = .lt, .version = second_version };
                     }
                     break :brk Range{ .left = .{ .op = .gte, .version = version }, .right = right_comp };
 },
 .patch => {
-var right_comp = Range.Comparator.ltNextMinor((second_version).?.major, (second_version).?.minor);
+var right_comp = Range.Comparator.ltNextMinor(second_version.major, second_version.minor);
                     _ = &right_comp;
-                    if (((second_version).?.minor < std.math.maxInt(u64))) {
-                        (second_version).?.minor = ((second_version).?.minor + 1);
-                        (second_version).?.patch = 0;
+                    if ((second_version.minor < std.math.maxInt(u64))) {
+                        second_version.minor = (second_version.minor + 1);
+                        second_version.patch = 0;
                         right_comp = Range.Comparator{ .op = .lt, .version = second_version };
                     }
                     break :brk Range{ .left = .{ .op = .gte, .version = version }, .right = right_comp };

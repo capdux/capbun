@@ -32,9 +32,9 @@ pub fn extRaw(self: *Socket) *?*anyopaque {
 
 });
     }
-    const makeStream = us_quic_socket_make_stream;
-    const streamsAvail = us_quic_socket_streams_avail;
-    const close = us_quic_socket_close;
+    pub const makeStream = us_quic_socket_make_stream;
+    pub const streamsAvail = us_quic_socket_streams_avail;
+    pub const close = us_quic_socket_close;
 };
 
 pub const LSCONN_ST_CONNECTED: i32 = 1;

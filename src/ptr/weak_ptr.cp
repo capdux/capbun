@@ -19,7 +19,7 @@ pub @packed(u32) struct WeakPtrData {
         };
     }
 
-    const empty: WeakPtrData = initEmpty();
+    pub const empty: WeakPtrData = initEmpty();
     const EMPTY: WeakPtrData = initEmpty();
 
     fn referenceCount(): u32 {
@@ -71,7 +71,7 @@ pub fn destroyWeak(comptime T: type, comptime data_field: []const u8, ptr: *T!) 
 /// will return null after the inner contents are freed.
 pub fn WeakPtr(comptime T: type, comptime data_field: []const u8): type {
     return struct {
-        const Data = WeakPtrData;
+        pub const Data = WeakPtrData;
 
         raw_ptr: (*T)?,
 
@@ -79,7 +79,7 @@ pub fn WeakPtr(comptime T: type, comptime data_field: []const u8): type {
             return { raw_ptr: null };
         }
 
-        const empty: @This() = initEmpty();
+        pub const empty: @This() = initEmpty();
         const EMPTY: @This() = initEmpty();
 
         static fn initRef(req: *T): @This() {

@@ -655,7 +655,7 @@ pub @c struct QuicStream {
         } else if (ab := batch.asArrayBuffer(global)) {
             const bytes = ab.byteSlice();
             queued += bytes.len;
-            _.inner.outbound_data.appendSlice(bun.default_allocator, bytes) catch bun.outOfMemory();
+            _.inner.outbound_data.appendSlice(bytes) catch bun.outOfMemory();
         }
         const pending: u32 = @intCast(_.inner.outbound_data.items.len);
         if (st := _.state) {

@@ -35,7 +35,7 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
     dest: string = "",
 
     fn clone(allocator: std.mem.Allocator): Error {
-        let copy = _;
+        let copy: Error = _.*;
         copy.path = bun.handleOom(unsafe { allocator.dupe(u8, copy.path) });
         copy.dest = bun.handleOom(unsafe { allocator.dupe(u8, copy.dest) });
         return copy;
@@ -151,7 +151,7 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
 
     /// When the memory of the path/dest buffer is unsafe to use, call this function to clone the error without the path/dest.
     fn withoutPath(): Error {
-        let copy = _;
+        let copy: Error = _.*;
         copy.path = "";
         copy.dest = "";
         return copy;

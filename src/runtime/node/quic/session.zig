@@ -904,7 +904,7 @@ pub fn processEvents(self: *QuicSession, global: *JSGlobalObject) void {
 else => false,
 });
                 if (((dispatched_js or defer_closes) and is_close_or_goaway)) {
-                    if (self.inner.events.insert(bun.default_allocator, 0, ev)) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
+                    if (self.inner.events.insert(0, ev)) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
                     _ = self.scheduleProcess();
                     break;
                 }
@@ -2614,7 +2614,7 @@ pub fn onDatagramStatus(ctx: ?*anyopaque, count: c_uint, acked: c_int) callconv(
 
 pub fn onEarlyDataFailed(ctx: ?*anyopaque) callconv(.c) void {
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
-        if (sess.inner.events.insert(bun.default_allocator, 0, SessionEvent.early_data_failed)) |_| {} else |__ce_52| { _ = &__ce_52; _ = bun.outOfMemory(); }
+        if (sess.inner.events.insert(0, SessionEvent.early_data_failed)) |_| {} else |__ce_52| { _ = &__ce_52; _ = bun.outOfMemory(); }
         _ = sess.scheduleProcess();
 }
 

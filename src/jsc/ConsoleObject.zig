@@ -2520,7 +2520,7 @@ const event_type_value: JSValue = brk: {
             }
             break :brk .js_undefined;
 };
-            const event_type = (switch (((try EventType.map.fromJS(self.globalThis, event_type_value)) orelse (.unknown))) {
+            const event_type: EventType = (switch (((try EventType.map.fromJS(self.globalThis, event_type_value)) orelse (.unknown))) {
 .MessageEvent, .ErrorEvent => |evt| evt,
 else => {
 if (_map_rem_g.active) {
@@ -2531,10 +2531,10 @@ if (_map_rem_g.active) {
 },
 });
             if ((self.depth > self.max_depth)) {
-                _ = writer.print((comptime Output.prettyFmt("<r><cyan>[{s} ...]<r>", enable_ansi_colors)), .{ @tagName(event_type.*) });
+                _ = writer.print((comptime Output.prettyFmt("<r><cyan>[{s} ...]<r>", enable_ansi_colors)), .{ @tagName(event_type) });
                 return;
             }
-            _ = writer.print((comptime Output.prettyFmt("<r><cyan>{s}<r> {{\n", enable_ansi_colors)), .{ @tagName(event_type.*) });
+            _ = writer.print((comptime Output.prettyFmt("<r><cyan>{s}<r> {{\n", enable_ansi_colors)), .{ @tagName(event_type) });
             {
                 self.indent = (self.indent + 1);
                 self.depth = (self.depth +| 1);

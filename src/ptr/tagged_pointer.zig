@@ -130,11 +130,11 @@ pub inline fn to(self: *const TaggedPointer) *anyopaque {
                 return @as(*anyopaque, @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(self.*))))));
             }
     }
-    const Tag = u15;
+    pub const Tag = u15;
     const ADDR_BITS: u32 = 49;
     const ADDR_MASK: u64 = 562949953421311;
     const TAG_MASK: u16 = 32767;
-    const Null: TaggedPointer = TaggedPointer{ ._ptr = 0, .data = 0 };
+    pub const Null: TaggedPointer = TaggedPointer{ ._ptr = 0, .data = 0 };
 };
 
 pub const TypeMapT = struct {
@@ -315,21 +315,18 @@ pub inline fn call(self: @This(), comptime fn_name: []const u8, args_without_thi
                     var args: std.meta.ArgsTuple(@TypeOf(@field(entry.ty, fn_name))) = undefined;
                     _ = &args;
                     @field(args, "0") = pointer;
-                    var i: usize = 1;
-                    _ = &i;
-                    inline for (args_without_this) |a| {
-                        @field(args, std.fmt.comptimePrint("{}", .{ i })) = a;
-                        i = (i + 1);
+                    inline for (0..args_without_this.len) |idx| {
+                        @field(args, std.fmt.comptimePrint("{}", .{ (idx + 1) })) = args_without_this[@as(usize, @intCast(idx))];
                     }
                     return @call(.auto, func, args);
                 }
             }
             _ = @panic("Invalid tag");
     }
-    const Tag = TagType_;
-    const TagInt = TaggedPointer.Tag;
-    const type_map: TypeMap(Types) = result.ty_map;
-    const Null: @This() = initNull();
+    pub const Tag = TagType_;
+    pub const TagInt = TaggedPointer.Tag;
+    pub const type_map: TypeMap(Types) = result.ty_map;
+    pub const Null: @This() = initNull();
     const This = @This();
 };
 }

@@ -28,8 +28,8 @@ const StringBuffer = Lockfile.StringBuffer;
 const Tree = Lockfile.Tree;
 const assertNoUninitializedPadding = Lockfile.assertNoUninitializedPadding;
 
-const ExternalDepList = std.array_list.AlignedUnmanaged(Dependency.External, null);
-const ExternalTreeList = std.array_list.AlignedUnmanaged(Tree.External, null);
+const ExternalDepList = std.array_list.Aligned(Dependency.External, null);
+const ExternalTreeList = std.array_list.Aligned(Tree.External, null);
 
 struct DeinitWithAllocGuard<T> {
     ptr: *T!,

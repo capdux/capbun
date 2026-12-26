@@ -437,7 +437,7 @@ pub fn bun_initialize_process() {
     }
 }
 
-pub fn bun_remember_inherited_file_descriptors() {}
+pub export fn bun_remember_inherited_file_descriptors() {}
 
 pub fn Bun__collateUTF8(
     _is_numeric_and_base: bool,

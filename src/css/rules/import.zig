@@ -314,8 +314,7 @@ pub fn toCss(self: ImportRule, dest: *Printer) PrintErr!void {
     }
 
 pub fn deepClone(self: *const ImportRule, allocator: std.mem.Allocator) This {
-            const self_val = self;
-            return css.implementDeepClone(@This(), (&self_val), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
     const This = @This();
 };

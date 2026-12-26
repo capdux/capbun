@@ -1635,3 +1635,8 @@ int us_quic_socket_status(us_quic_socket_t *s, char *buf, unsigned int len) {
     if (!s->conn) return -1;
     return (int) lsquic_conn_status(s->conn, buf, (size_t) len);
 }
+
+void us_quic_stream_hold_window(us_quic_stream_t *s, int hold) {
+    if (!s || !s->stream) return;
+    lsquic_stream_wantread(s->stream, hold ? 0 : 1);
+}

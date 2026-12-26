@@ -77,13 +77,13 @@ pub fn extRaw(self: *Stream) *?*anyopaque {
 
 });
     }
-    const socket = us_quic_stream_socket;
-    const shutdown = us_quic_stream_shutdown;
-    const flush = us_quic_stream_flush;
-    const close = us_quic_stream_close;
-    const headerCount = us_quic_stream_header_count;
-    const header = us_quic_stream_header;
-    const resetCode = us_quic_stream_reset_code;
+    pub const socket = us_quic_stream_socket;
+    pub const shutdown = us_quic_stream_shutdown;
+    pub const flush = us_quic_stream_flush;
+    pub const close = us_quic_stream_close;
+    pub const headerCount = us_quic_stream_header_count;
+    pub const header = us_quic_stream_header;
+    pub const resetCode = us_quic_stream_reset_code;
 };
 
 pub const Header = HeaderMod.Header;

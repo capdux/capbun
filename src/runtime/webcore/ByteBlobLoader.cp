@@ -201,7 +201,7 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
         return globalThis.ERR(.BODY_ALREADY_USED, "Body already used", .{}).reject();
     }
 
-    pub fn memoryCost(): usize {
+    pub fn memoryCost(_: *const ByteBlobLoader): usize {
         if (store := _.store) {
             return store.memoryCost();
         }

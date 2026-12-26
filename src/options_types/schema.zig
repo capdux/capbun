@@ -1643,8 +1643,14 @@ pub const TransformOptions = struct {
     silent: bool = false,
     bunfig_path: []const u8,
 
+pub fn empty() TransformOptions {
+            var empty_strs: [0][]const u8 = [0][]const u8{};
+            _ = &empty_strs;
+            return TransformOptions{ .entry_points = empty_strs[0..0], .inject = empty_strs[0..0], .external = empty_strs[0..0], .main_fields = empty_strs[0..0], .env_files = empty_strs[0..0], .extension_order = empty_strs[0..0], .conditions = empty_strs[0..0], .ignore_dce_annotations = false, .bunfig_path = "", .serve_allowed_hosts = .built_in };
+    }
+
 pub fn decode(reader: anytype) !TransformOptions {
-            var out = std.mem.zeroes(TransformOptions);
+            var out = TransformOptions.empty();
             _ = &out;
             while (true) {
                 switch (try reader.readByte()) {

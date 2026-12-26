@@ -507,7 +507,7 @@ pub fn executeSimpleS3Request(
         options.method,
         url,
         task.headers.entries,
-        task.headers.buf.items,
+        task.headers.buf.slice(),
         &task.response_buffer,
         options.body,
         bun.http.HTTPClientResult.Callback.New(

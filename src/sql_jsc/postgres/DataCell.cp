@@ -48,7 +48,7 @@ struct AllocFreeGuard<T> {
     slice: ([]T)?,
     ~init() {
         if (s := _.slice) {
-            bun.free(s);
+            bun.default_allocator.free(s);
         }
     }
 }

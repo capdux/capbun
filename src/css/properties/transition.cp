@@ -182,7 +182,7 @@ pub struct TransitionHandler {
             },
             .custom => |*x| {
                 // `transition` resets it, so it stays behind a buffered `transition`.
-                if (x.name == .unknown && bun.strings.eqlCaseInsensitiveASCII(x.name.unknown, "transition-behavior", true)) {
+                if (x.name == .unknown && bun.strings.eqlCaseInsensitiveASCII(x.name.unknown.v, "transition-behavior", true)) {
                     _.flush(dest, context);
                 }
                 return false;

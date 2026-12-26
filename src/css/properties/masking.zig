@@ -379,8 +379,7 @@ pub fn parse(input: *css.Parser) css.Result(@This()) {
                         position = value;
                         size = input.tryParse((struct {
 
-pub inline fn parseFn(self: @This(), i: *css.Parser) css.Result(BackgroundSize) {
-        _ = self;
+pub inline fn parseFn(i: *css.Parser) css.Result(BackgroundSize) {
             if (i.expectDelim(47).asErr()) |e| {
                 _ = &e;
                 return .{ .err = e };
@@ -494,8 +493,7 @@ pub fn parse(input: *css.Parser) css.Result(@This()) {
             _ = &closure;
             const border_image = BorderImage.parseWithCallback(input, (&closure), (struct {
 
-pub inline fn callback(self: @This(), c: *MaskBorderParseClosure, p: *css.Parser) bool {
-        _ = self;
+pub inline fn callback(c: *MaskBorderParseClosure, p: *css.Parser) bool {
             if ((c.mode == null)) {
                 if (p.tryParse(MaskBorderMode.parse, .{}).asValue()) |value| {
                     _ = &value;

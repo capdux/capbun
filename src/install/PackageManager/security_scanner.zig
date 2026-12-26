@@ -1177,10 +1177,10 @@ warn_count = (warn_count + 1);
     pub const StaticPipeWriter = jsc.Subprocess.NewStaticPipeWriter(@This());
 };
 
-const ByteList = ByteList;
-const PackageIDList = PackageIDList;
-const DependencyIDList = DependencyIDList;
-const AdvisoryList = AdvisoryList;
+const ByteList = std.array_list.Aligned(u8, null);
+const PackageIDList = std.array_list.Aligned(PackageID, null);
+const DependencyIDList = std.array_list.Aligned(DependencyID, null);
+const AdvisoryList = std.array_list.Aligned(SecurityAdvisory, null);
 const scanner_entry_source = @embedFile("./scanner-entry.ts");
 const Environment = bun.Environment;
 const Output = bun.Output;

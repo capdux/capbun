@@ -4,7 +4,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 const DataType = @import("./shared.zig").DataType;
 const FlushValue = @import("./shared.zig").FlushValue;
 const ReturnCode = @import("./shared.zig").ReturnCode;
@@ -82,37 +83,37 @@ pub const zStream_struct = struct_z_stream_s;
 pub const gz_header_s = struct_gz_header_s;
 pub const gzFile_s = struct_gzFile_s;
 pub const z_off_t = c_long;
-pub const Z_NO_FLUSH: c_int = 0;
-pub const Z_PARTIAL_FLUSH: c_int = 1;
-pub const Z_SYNC_FLUSH: c_int = 2;
-pub const Z_FULL_FLUSH: c_int = 3;
-pub const Z_FINISH: c_int = 4;
-pub const Z_BLOCK: c_int = 5;
-pub const Z_TREES: c_int = 6;
-pub const Z_OK: c_int = 0;
-pub const Z_STREAM_END: c_int = 1;
-pub const Z_NEED_DICT: c_int = 2;
-pub const Z_ERRNO: c_int = -1;
-pub const Z_STREAM_ERROR: c_int = -2;
-pub const Z_DATA_ERROR: c_int = -3;
-pub const Z_MEM_ERROR: c_int = -4;
-pub const Z_BUF_ERROR: c_int = -5;
-pub const Z_VERSION_ERROR: c_int = -6;
-pub const Z_NO_COMPRESSION: c_int = 0;
-pub const Z_BEST_SPEED: c_int = 1;
-pub const Z_BEST_COMPRESSION: c_int = 9;
-pub const Z_DEFAULT_COMPRESSION: c_int = -1;
-pub const Z_FILTERED: c_int = 1;
-pub const Z_HUFFMAN_ONLY: c_int = 2;
-pub const Z_RLE: c_int = 3;
-pub const Z_FIXED: c_int = 4;
-pub const Z_DEFAULT_STRATEGY: c_int = 0;
-pub const Z_BINARY: c_int = 0;
-pub const Z_TEXT: c_int = 1;
+pub export const Z_NO_FLUSH: c_int = 0;
+pub export const Z_PARTIAL_FLUSH: c_int = 1;
+pub export const Z_SYNC_FLUSH: c_int = 2;
+pub export const Z_FULL_FLUSH: c_int = 3;
+pub export const Z_FINISH: c_int = 4;
+pub export const Z_BLOCK: c_int = 5;
+pub export const Z_TREES: c_int = 6;
+pub export const Z_OK: c_int = 0;
+pub export const Z_STREAM_END: c_int = 1;
+pub export const Z_NEED_DICT: c_int = 2;
+pub export const Z_ERRNO: c_int = -1;
+pub export const Z_STREAM_ERROR: c_int = -2;
+pub export const Z_DATA_ERROR: c_int = -3;
+pub export const Z_MEM_ERROR: c_int = -4;
+pub export const Z_BUF_ERROR: c_int = -5;
+pub export const Z_VERSION_ERROR: c_int = -6;
+pub export const Z_NO_COMPRESSION: c_int = 0;
+pub export const Z_BEST_SPEED: c_int = 1;
+pub export const Z_BEST_COMPRESSION: c_int = 9;
+pub export const Z_DEFAULT_COMPRESSION: c_int = -1;
+pub export const Z_FILTERED: c_int = 1;
+pub export const Z_HUFFMAN_ONLY: c_int = 2;
+pub export const Z_RLE: c_int = 3;
+pub export const Z_FIXED: c_int = 4;
+pub export const Z_DEFAULT_STRATEGY: c_int = 0;
+pub export const Z_BINARY: c_int = 0;
+pub export const Z_TEXT: c_int = 1;
 pub const Z_ASCII = Z_TEXT;
-pub const Z_UNKNOWN: c_int = 2;
-pub const Z_DEFLATED: c_int = 8;
-pub const Z_NULL: c_int = 0;
+pub export const Z_UNKNOWN: c_int = 2;
+pub export const Z_DEFLATED: c_int = 8;
+pub export const Z_NULL: c_int = 0;
 
 pub extern "c" fn zlibVersion() callconv(.c) [*c]const u8;
 
@@ -274,30 +275,30 @@ pub extern "c" fn deflateResetKeep(strm: z_streamp) callconv(.c) ReturnCode;
 
 pub inline fn deflateInit(strm: anytype, level: anytype) ReturnCode {
         {
-            return deflateInit_(strm, level, zlibVersion(), (if (comptime @typeInfo(c_int) == .@"enum") @as(c_int, @enumFromInt(@sizeOf(z_stream))) else @as(c_int, @sizeOf(z_stream))));
+            return deflateInit_(strm, level, zlibVersion(), (if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .@"enum") cp_cast_int(c_int, @intFromEnum(@sizeOf(z_stream))) else if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .pointer and @typeInfo(@TypeOf(@sizeOf(z_stream))).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(@sizeOf(z_stream))) else cp_cast_int(c_int, @sizeOf(z_stream))));
         }
 }
 
 pub inline fn inflateInit(strm: anytype) ReturnCode {
         {
-            return inflateInit_(strm, zlibVersion(), (if (comptime @typeInfo(c_int) == .@"enum") @as(c_int, @enumFromInt(@sizeOf(z_stream))) else @as(c_int, @sizeOf(z_stream))));
+            return inflateInit_(strm, zlibVersion(), (if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .@"enum") cp_cast_int(c_int, @intFromEnum(@sizeOf(z_stream))) else if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .pointer and @typeInfo(@TypeOf(@sizeOf(z_stream))).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(@sizeOf(z_stream))) else cp_cast_int(c_int, @sizeOf(z_stream))));
         }
 }
 
 pub inline fn deflateInit2(strm: anytype, level: anytype, method: anytype, windowBits: anytype, memLevel: anytype, strategy: anytype) ReturnCode {
         {
-            return deflateInit2_(strm, level, method, windowBits, memLevel, strategy, zlibVersion(), (if (comptime @typeInfo(c_int) == .@"enum") @as(c_int, @enumFromInt(@sizeOf(z_stream))) else @as(c_int, @sizeOf(z_stream))));
+            return deflateInit2_(strm, level, method, windowBits, memLevel, strategy, zlibVersion(), (if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .@"enum") cp_cast_int(c_int, @intFromEnum(@sizeOf(z_stream))) else if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .pointer and @typeInfo(@TypeOf(@sizeOf(z_stream))).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(@sizeOf(z_stream))) else cp_cast_int(c_int, @sizeOf(z_stream))));
         }
 }
 
 pub inline fn inflateInit2(strm: anytype, windowBits: anytype) ReturnCode {
         {
-            return inflateInit2_(strm, windowBits, zlibVersion(), (if (comptime @typeInfo(c_int) == .@"enum") @as(c_int, @enumFromInt(@sizeOf(z_stream))) else @as(c_int, @sizeOf(z_stream))));
+            return inflateInit2_(strm, windowBits, zlibVersion(), (if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .@"enum") cp_cast_int(c_int, @intFromEnum(@sizeOf(z_stream))) else if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .pointer and @typeInfo(@TypeOf(@sizeOf(z_stream))).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(@sizeOf(z_stream))) else cp_cast_int(c_int, @sizeOf(z_stream))));
         }
 }
 
 pub inline fn inflateBackInit(strm: anytype, windowBits: anytype, window: anytype) ReturnCode {
         {
-            return inflateBackInit_(strm, windowBits, window, zlibVersion(), (if (comptime @typeInfo(c_int) == .@"enum") @as(c_int, @enumFromInt(@sizeOf(z_stream))) else @as(c_int, @sizeOf(z_stream))));
+            return inflateBackInit_(strm, windowBits, window, zlibVersion(), (if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .@"enum") cp_cast_int(c_int, @intFromEnum(@sizeOf(z_stream))) else if (comptime @typeInfo(@TypeOf(@sizeOf(z_stream))) == .pointer and @typeInfo(@TypeOf(@sizeOf(z_stream))).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(@sizeOf(z_stream))) else cp_cast_int(c_int, @sizeOf(z_stream))));
         }
 }

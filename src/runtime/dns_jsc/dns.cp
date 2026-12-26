@@ -1402,7 +1402,15 @@ pub struct InternalRequest {
         bun.assert(_.notify.items.len == 0);
         if (res := _.result) {
             if (info := res.info) {
-                std.array_list.Managed(InternalResultEntry).fromOwnedSlice(bun.default_allocator, info).deinit();
+                let count: usize = 0;
+                let cur: (*std.c.addrinfo)? = &info[0].info;
+                while (ai := cur) {
+                    count += 1;
+                    cur = ai.next;
+                }
+                unsafe {
+                    std.array_list.Managed(InternalResultEntry).fromOwnedSlice(bun.default_allocator, info[0..count]).deinit();
+                }
             }
         }
         if (host := _.key.host) {

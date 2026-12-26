@@ -32,8 +32,7 @@ pub fn Trampolines(comptime H: type) type {
         const E = (if (has_ext) H.Ext else void);
         return struct {
 
-pub inline fn call(self: @This(), s: *us_socket_t, comptime f: anytype, extra: anytype) void {
-        _ = self;
+pub inline fn call(s: *us_socket_t, comptime f: anytype, extra: anytype) void {
             if (comptime has_ext) {
                 _ = @call(.auto, f, ((.{ s.ext(@typeInfo(E).pointer.child) } ++ .{ s }) ++ extra));
             } else {

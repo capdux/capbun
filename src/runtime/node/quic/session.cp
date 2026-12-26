@@ -848,7 +848,7 @@ pub @c struct QuicSession {
                 else => false,
             };
             if ((dispatched_js || defer_closes) && is_close_or_goaway) {
-                _.inner.events.insert(bun.default_allocator, 0, ev) catch bun.outOfMemory();
+                _.inner.events.insert(0, ev) catch bun.outOfMemory();
                 _.scheduleProcess();
                 break;
             }
@@ -2086,7 +2086,7 @@ pub fn onDatagramStatus(ctx: *!?, count: c_uint, acked: c_int) callconv(.c) {
 
 pub fn onEarlyDataFailed(ctx: *!?) callconv(.c) {
     const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
-    sess.inner.events.insert(bun.default_allocator, 0, SessionEvent.early_data_failed) catch bun.outOfMemory();
+    sess.inner.events.insert(0, SessionEvent.early_data_failed) catch bun.outOfMemory();
     sess.scheduleProcess();
 }
 

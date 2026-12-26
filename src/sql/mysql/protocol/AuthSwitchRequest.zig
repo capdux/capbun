@@ -72,7 +72,8 @@ pub fn decodeInternal(self: *AuthSwitchRequest, comptime Context: type, reader: 
         if ((self.header != 254)) {
             return error.InvalidAuthSwitchRequest;
         }
-        const read_len: usize = (if ((self.packet_size > 1)) (if (comptime @typeInfo(@TypeOf((self.packet_size - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((self.packet_size - 1))) else if (comptime @typeInfo(@TypeOf((self.packet_size - 1))) == .pointer and @typeInfo(@TypeOf((self.packet_size - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((self.packet_size - 1))) else cp_cast_int(usize, (self.packet_size - 1))) else (reader.peek()).?.len);
+        const peek_slice: []const u8 = reader.peek();
+        const read_len: usize = (if ((self.packet_size > 1)) (if (comptime @typeInfo(@TypeOf((self.packet_size - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((self.packet_size - 1))) else if (comptime @typeInfo(@TypeOf((self.packet_size - 1))) == .pointer and @typeInfo(@TypeOf((self.packet_size - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((self.packet_size - 1))) else cp_cast_int(usize, (self.packet_size - 1))) else peek_slice.len);
         if ((read_len == 0)) {
             return error.InvalidAuthSwitchRequest;
         }

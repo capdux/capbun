@@ -696,7 +696,7 @@ pub fn spawnMaybeSync(
         stdin: .ignore,
         stdout: .ignore,
         stderr: .ignore,
-        stdio_pipes: .{},
+        stdio_pipes: if (Environment.isWindows) std.array_list.Managed(jsc.Subprocess.StdioResult).init(bun.default_allocator) else std.array_list.Managed(bun.spawn.PosixSpawnResult.ExtraPipe).init(bun.default_allocator),
         ipc_data: null,
         flags: Subprocess.Flags{
             .is_sync = is_sync,

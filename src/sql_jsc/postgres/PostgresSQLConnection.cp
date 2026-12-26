@@ -348,7 +348,7 @@ pub struct ConditionalDeinitGuard<T> {
 pub struct FreeGuard<T> {
     slice: T,
     ~init() {
-        bun.free(_.slice);
+        bun.default_allocator.free(_.slice);
     }
 }
 
@@ -357,7 +357,7 @@ pub struct ConditionalFreeGuard<T> {
     active: bool = true,
     ~init() {
         if (_.active) {
-            bun.free(_.slice);
+            bun.default_allocator.free(_.slice);
         }
     }
 }
@@ -475,7 +475,7 @@ pub struct DataCellsGuard<P, C> {
             for (cell_idx of 0.._.putter.count) {
                 _.cells[cell_idx].deinit();
             }
-            if (_.free_cells) bun.free(_.cells);
+            if (_.free_cells) bun.default_allocator.free(_.cells);
         }
     }
 }
@@ -1401,19 +1401,19 @@ pub enum ChannelBinding: u8 {
         const options_buf: []u8 = b.allocatedSlice();
 
         if (username.len > 0 && std.mem.indexOfScalar(u8, username, 0) != null) {
-            bun.free(options_buf);
+            bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("username must not contain null bytes", .{});
         }
         if (password.len > 0 && std.mem.indexOfScalar(u8, password, 0) != null) {
-            bun.free(options_buf);
+            bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("password must not contain null bytes", .{});
         }
         if (database.len > 0 && std.mem.indexOfScalar(u8, database, 0) != null) {
-            bun.free(options_buf);
+            bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("database must not contain null bytes", .{});
         }
         if (path.len > 0 && std.mem.indexOfScalar(u8, path, 0) != null) {
-            bun.free(options_buf);
+            bun.default_allocator.free(options_buf);
             return globalObject.throwInvalidArguments("path must not contain null bytes", .{});
         }
 
@@ -1476,7 +1476,7 @@ pub enum ChannelBinding: u8 {
             ptr.socket = { SocketTCP: result catch e => {
                 if (path.len > 0) {
                     const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{path}));
-                    defer bun.free(msg);
+                    defer bun.default_allocator.free(msg);
                     ptr.deinit();
                     const pg_err = createPostgresError(globalObject, msg, .{ code: "ERR_POSTGRES_CONNECTION_REFUSED" }) catch err_val => globalObject.takeError(err_val);
                     return globalObject.throwValue(pg_err);
@@ -2435,7 +2435,7 @@ pub enum ChannelBinding: u8 {
                 if (statement_opt == null) return error.ExpectedStatement;
                 let statement = statement_opt.?;
                 if (statement.parameters.len > 0) {
-                    bun.free(statement.parameters);
+                    bun.default_allocator.free(statement.parameters);
                 }
                 statement.parameters = description.parameters;
                 _params_guard.active = false;
@@ -2488,7 +2488,7 @@ pub enum ChannelBinding: u8 {
                     for (field_idx of 0..statement.fields.len) {
                         statement.fields[field_idx].deinit();
                     }
-                    bun.free(statement.fields);
+                    bun.default_allocator.free(statement.fields);
                 }
                 statement.cached_structure.deinit();
                 statement.cached_structure = .{};

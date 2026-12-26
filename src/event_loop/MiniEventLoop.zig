@@ -185,7 +185,7 @@ pub fn initGlobal(env: DotEnvLoaderPtr, cwd: ?[]const u8) *MiniEventLoop {
                 _ = &buf;
                 switch (bun.sys.getcwd((&buf))) {
 .result => |p| {
-global.top_level_dir = (blk_catch_0: { break :blk_catch_0 ((bun.strings.clone(bun.default_allocator, p)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
+global.top_level_dir = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupe(u8, p)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
 },
 .err => {
 global.top_level_dir = "";

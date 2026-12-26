@@ -228,7 +228,7 @@ const Lockfile = install.Lockfile;
 const StringBuilder = Lockfile.StringBuilder;
 const debug = Output.scoped(.Lockfile, .hidden);
 const Map = bun.StringArrayHashMap(Entry);
-const SpillList = std.array_list.AlignedUnmanaged(u8, null);
+const SpillList = std.array_list.Aligned(u8, null);
 const IGNORED_PATHS: []const []const u8 = (&.{ "node_modules", ".git", "CMakeFiles" });
 const GlobWalker = glob.GlobWalker(ignoredWorkspacePaths, glob.walk.SyscallAccessor, false);
 

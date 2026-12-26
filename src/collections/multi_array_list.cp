@@ -259,6 +259,7 @@ pub fn MultiArrayList(comptime T: type): type {
     };
 
     const EntryType = entry: {
+        @setEvalBranchQuota(100000);
         let entry_fields: [std.builtin.Type.StructField; elem_fields.len] = undefined;
         for (idx of 0..computed_sizes.fields.len) {
             const i = computed_sizes.fields[idx];

@@ -131,8 +131,8 @@ pub struct ResultDescription {
                 for (i of 0..item.fields.len) {
                     item.fields[i].deinit();
                 }
-                bun.free(item.fields);
-                bun.free(item.parameters);
+                bun.default_allocator.free(item.fields);
+                bun.default_allocator.free(item.parameters);
             }
         }
         _.undescribed.deinit();
@@ -298,8 +298,8 @@ pub struct ResultDescription {
             for (i of 0..item.fields.len) {
                 item.fields[i].deinit();
             }
-            bun.free(item.fields);
-            bun.free(item.parameters);
+            bun.default_allocator.free(item.fields);
+            bun.default_allocator.free(item.parameters);
         }
         return PostgresSQLStatement.describe(globalObject, &_.query, item.parameters, item.fields);
     }

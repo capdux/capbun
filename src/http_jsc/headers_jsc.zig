@@ -81,7 +81,7 @@ pub fn toFetchHeaders(h: *Headers, global: *bun.jsc.JSGlobalObject) bun.JSError!
         if ((h.entries.len == 0)) {
             return FetchHeaders.createEmpty();
         }
-        if (FetchHeaders.create(global, h.entries.items(.name).ptr, h.entries.items(.value).ptr, (&bun.ZigString.fromBytes(h.buf.items)), @truncate(h.entries.len))) |headers| {
+        if (FetchHeaders.create(global, h.entries.items(.name).ptr, h.entries.items(.value).ptr, (&bun.ZigString.fromBytes(h.buf.slice())), @truncate(h.entries.len))) |headers| {
             _ = &headers;
             return headers;
         }

@@ -101,7 +101,7 @@ pub struct TestReporterAgent {
 
     pub const Handle = TestReporterHandle;
 
-    @export pub static fn Bun__TestReporterAgentEnable(agent: *Handle) {
+    pub static fn Bun__TestReporterAgentEnable(agent: *Handle) {
         if (*debugger := VirtualMachine.get().debugger) {
             debug("enable", .{});
             debugger.test_reporter_agent.handle = agent;
@@ -176,7 +176,7 @@ pub struct TestReporterAgent {
     }
 
     const bun_test = jsc.Jest.bun_test;
-    @export pub static fn Bun__TestReporterAgentDisable(agent: *Handle) {
+    pub static fn Bun__TestReporterAgentDisable(agent: *Handle) {
         * = agent;
         if (*debugger := VirtualMachine.get().debugger) {
             debug("disable", .{});
@@ -230,14 +230,14 @@ pub struct LifecycleAgent {
 
     pub const Handle = LifecycleHandle;
 
-    @export pub static fn Bun__LifecycleAgentEnable(agent: *Handle) {
+    pub static fn Bun__LifecycleAgentEnable(agent: *Handle) {
         if (*debugger := VirtualMachine.get().debugger) {
             debug("enable", .{});
             debugger.lifecycle_reporter_agent.handle = agent;
         }
     }
 
-    @export pub static fn Bun__LifecycleAgentDisable(agent: *Handle) {
+    pub static fn Bun__LifecycleAgentDisable(agent: *Handle) {
         * = agent;
         if (*debugger := VirtualMachine.get().debugger) {
             debug("disable", .{});
@@ -515,7 +515,7 @@ fn start(other_vm: *VirtualMachine) {
 
         let vm = VirtualMachine.init({
             allocator: thread_allocator,
-            args: std.mem.zeroes(bun.schema.api.TransformOptions),
+            args: bun.schema.api.TransformOptions.empty(),
             store_fd: false,
             env_loader: env_loader,
         }) catch @panic("Failed to create Debugger VM");
@@ -529,4 +529,20 @@ fn start(other_vm: *VirtualMachine) {
         const callback = jsc.OpaqueWrap(VirtualMachine, start);
         vm.global.vm().holdAPILock(other_vm, callback);
     }
+}
+
+pub export fn Bun__TestReporterAgentEnable(agent: *TestReporterAgent.Handle) {
+    TestReporterAgent.Bun__TestReporterAgentEnable(agent);
+}
+
+pub export fn Bun__TestReporterAgentDisable(agent: *TestReporterAgent.Handle) {
+    TestReporterAgent.Bun__TestReporterAgentDisable(agent);
+}
+
+pub export fn Bun__LifecycleAgentEnable(agent: *LifecycleAgent.Handle) {
+    LifecycleAgent.Bun__LifecycleAgentEnable(agent);
+}
+
+pub export fn Bun__LifecycleAgentDisable(agent: *LifecycleAgent.Handle) {
+    LifecycleAgent.Bun__LifecycleAgentDisable(agent);
 }

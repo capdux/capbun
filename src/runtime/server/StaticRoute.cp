@@ -346,7 +346,7 @@ pub struct InitFromBytesOptions {
         const entries = headers.entries.slice();
         const names: []const api.StringPointer = entries.items(.name);
         const values: []const api.StringPointer = entries.items(.value);
-        const buf = headers.buf.items;
+        const buf = headers.buf.slice();
 
         let i: usize = 0;
         while (i < names.len) : (i += 1) {

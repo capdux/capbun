@@ -64,7 +64,7 @@ pub fn NewReaderWrap(
         }
 
         pub fn stringWithin(limit: usize): AnyPostgresError!StringWithinResult {
-            const view = _.peek();
+            const view: []const u8 = _.peek();
             const bound = @min(view.len, limit);
             const zero = bun.strings.indexOfChar(view[0..bound], 0) ?? return err.InvalidMessage;
             const data = _.read(zero)?;

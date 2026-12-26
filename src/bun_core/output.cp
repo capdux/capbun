@@ -428,7 +428,7 @@ struct WindowsStdio {
 }
 
 extern let bun_is_stdio_null: [3]i32;
-pub extern fn bun_remember_inherited_file_descriptors();
+pub export fn bun_remember_inherited_file_descriptors() {}
 pub extern fn bun_initialize_process();
 pub extern fn bun_restore_stdio();
 
@@ -1344,7 +1344,8 @@ pub inline fn err(error_name: auto, comptime fmt: []const u8, args: auto) {
         }
 
         if (info == .enum_literal) {
-            const tag = @tagName(info);
+            const ti: std.builtin.Type = info;
+            const tag = @tagName(ti);
             comptime bun.assert(tag.len > 0);
             if (tag[0] != 'E') break :display_name [comptime std.fmt.comptimePrint("E{s}", [tag]), true];
             break :display_name [tag, true];

@@ -246,8 +246,7 @@ pub fn Buf(comptime opts: @This()) type {
 pub fn ResultFn(comptime opts: @This()) *const fn (comptime type) type {
             return (struct {
 
-pub fn Result(self: @This(), comptime T: type) type {
-        _ = self;
+pub fn Result(comptime T: type) type {
             return OptionsResultFn(opts, T);
     }
 }).Result;

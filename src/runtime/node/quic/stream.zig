@@ -773,7 +773,7 @@ pub fn write(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.
                     _ = &ab;
                     const bytes = ab.byteSlice();
                     queued = (queued + bytes.len);
-                    if (self.inner.outbound_data.appendSlice(bun.default_allocator, bytes)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
+                    if (self.inner.outbound_data.appendSlice(bytes)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
                 }
             }
             const pending: u32 = @intCast(self.inner.outbound_data.items.len);

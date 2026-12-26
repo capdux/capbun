@@ -26,7 +26,7 @@ pub struct Entry {
 }
 
 const Map = bun.StringArrayHashMap(Entry);
-const SpillList = std.array_list.AlignedUnmanaged(u8, null);
+const SpillList = std.array_list.Aligned(u8, null);
 
 pub struct WorkspaceSortContext {
     values: []const Entry,

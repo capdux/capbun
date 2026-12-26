@@ -233,7 +233,7 @@ else => {
                 _ = &catalog_deps;
                 _ = try Lockfile.Buffers.writeArray(StreamType, stream, @TypeOf(writer), writer, @TypeOf(catalog_deps.keys()), catalog_deps.keys());
                 _ = catalog_deps_buf_ensure: {
-                break :catalog_deps_buf_ensure try external_deps_buf.ensureTotalCapacity(z_allocator, catalog_deps.count());
+                break :catalog_deps_buf_ensure try external_deps_buf.ensureTotalCapacity(catalog_deps.count());
 
 };
                 external_deps_buf.items.len = catalog_deps.count();
@@ -607,14 +607,14 @@ const assert = bun.assert;
 const logger = bun.logger;
 const strings = bun.strings;
 const z_allocator = bun.z_allocator;
-const DepExtList = std.array_list.AlignedUnmanaged(Dependency.External, null);
-const PkgNameHashList = std.array_list.AlignedUnmanaged(PackageNameHash, null);
-const SemverVerList = std.array_list.AlignedUnmanaged(Semver.Version, null);
-const OldSemverVerList = std.array_list.AlignedUnmanaged(Semver.VersionType(u32), null);
-const StringList = std.array_list.AlignedUnmanaged(String, null);
-const U32List = std.array_list.AlignedUnmanaged(u32, null);
-const PkgNameVerHashList = std.array_list.AlignedUnmanaged(PackageNameAndVersionHash, null);
-const PatchedDepExtList = std.array_list.AlignedUnmanaged(PatchedDepExternal, null);
+const DepExtList = std.array_list.Aligned(Dependency.External, null);
+const PkgNameHashList = std.array_list.Aligned(PackageNameHash, null);
+const SemverVerList = std.array_list.Aligned(Semver.Version, null);
+const OldSemverVerList = std.array_list.Aligned(Semver.VersionType(u32), null);
+const StringList = std.array_list.Aligned(String, null);
+const U32List = std.array_list.Aligned(u32, null);
+const PkgNameVerHashList = std.array_list.Aligned(PackageNameAndVersionHash, null);
+const PatchedDepExtList = std.array_list.Aligned(PatchedDepExternal, null);
 const Semver = bun.Semver;
 const String = bun.Semver.String;
 const install = bun.install;

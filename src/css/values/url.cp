@@ -19,7 +19,7 @@ pub struct Url {
     /// The url string.
     import_record_idx: u32,
     /// The location where the `url()` was seen in the CSS source file.
-    loc: css.dependencies.Location = .{ .source_index = 0, .line = 0, .column = 1 },
+    loc: css.dependencies.Location = .{ .line = 0, .column = 1 },
 
     const This = @This();
 

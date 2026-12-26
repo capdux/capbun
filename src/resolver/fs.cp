@@ -1692,7 +1692,8 @@ pub struct RealFS {
                 }
 
                 if (bom := strings.BOM.detect(file_contents)) {
-                    debug("Convert {s} BOM", .{@tagName(bom)});
+                    const bom_val: strings.BOM = bom;
+                    debug("Convert {s} BOM", .{@tagName(bom_val)});
                     file_contents = bom.removeAndConvertToUTF8WithoutDealloc(allocator, &shared_buffer.list)?;
                 }
             } else {
@@ -1711,7 +1712,8 @@ pub struct RealFS {
                         file_contents = allocation[0..read_count];
 
                         if (bom := strings.BOM.detect(file_contents)) {
-                            debug("Convert {s} BOM", .{@tagName(bom)});
+                            const bom_val: strings.BOM = bom;
+                            debug("Convert {s} BOM", .{@tagName(bom_val)});
                             file_contents = bom.removeAndConvertToUTF8AndFree(allocator, file_contents)?;
                         }
 
@@ -1747,7 +1749,8 @@ pub struct RealFS {
                 debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
 
                 if (bom := strings.BOM.detect(file_contents)) {
-                    debug("Convert {s} BOM", .{@tagName(bom)});
+                    const bom_val: strings.BOM = bom;
+                    debug("Convert {s} BOM", .{@tagName(bom_val)});
                     file_contents = bom.removeAndConvertToUTF8AndFree(allocator, file_contents)?;
                 }
             }

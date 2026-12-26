@@ -730,6 +730,9 @@ _ = try dest.writeChar(58);
             _ = try v.arguments.toCssRaw(dest);
             _ = try dest.writeChar(41);
 },
+.window_inactive => {
+_ = try dest.writeStr(":window-inactive");
+},
 }
     }
 

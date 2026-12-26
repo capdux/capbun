@@ -675,7 +675,7 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
                 _ = sink.sinkOnStreamOpen(hdr.stream_id);
             }
             _ = self.header_block.clearRetainingCapacity();
-            if (self.header_block.appendSlice(self.allocator, payload[off..end])) |_| {} else |__ce_7| { _ = &__ce_7; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            if (self.header_block.appendSlice(payload[off..end])) |_| {} else |__ce_7| { _ = &__ce_7; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
             self.header_end_stream = end_stream;
             self.header_flags = hdr.flags;
@@ -1286,7 +1286,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
             }
             const end_headers = wire.flags.has(hdr.flags, wire.flags.END_HEADERS);
             _ = self.header_block.clearRetainingCapacity();
-            if (self.header_block.appendSlice(self.allocator, payload[off..end])) |_| {} else |__ce_16| { _ = &__ce_16; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            if (self.header_block.appendSlice(payload[off..end])) |_| {} else |__ce_16| { _ = &__ce_16; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
             self.header_end_stream = false;
             self.header_flags = 0;

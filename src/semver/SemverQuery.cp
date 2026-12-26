@@ -719,7 +719,7 @@ struct Query {
                 if (!parse_result.isValid()) {
                     list.flags.setValue(GroupFlags.skipped, true);
                 }
-                const version = parse_result.version.min();
+                const version: Version = parse_result.version.min();
                 if (version.tag.hasBuild()) list.flags.setValue(GroupFlags.build, true);
                 if (version.tag.hasPre()) list.flags.setValue(GroupFlags.pre, true);
 
@@ -769,7 +769,7 @@ struct Query {
                     if (!second_parsed.isValid()) {
                         list.flags.setValue(GroupFlags.skipped, true);
                     }
-                    let second_version = second_parsed.version.min();
+                    let second_version: Version = second_parsed.version.min();
                     if (second_version.tag.hasBuild()) list.flags.setValue(GroupFlags.build, true);
                     if (second_version.tag.hasPre()) list.flags.setValue(GroupFlags.pre, true);
                     const range: Range = brk: {

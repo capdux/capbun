@@ -116,7 +116,7 @@ pub struct Columns {
         let owned_slices = std.array_list.Managed([]const u8).init(bun.default_allocator);
         defer {
             for (s of owned_slices.items) {
-                bun.free(s);
+                bun.default_allocator.free(s);
             }
             owned_slices.deinit();
         }
@@ -176,8 +176,8 @@ pub struct Columns {
         for (i of 0.._.fields.len) {
             _.fields[i].deinit();
         }
-        bun.free(_.fields);
-        bun.free(_.parameters);
+        bun.default_allocator.free(_.fields);
+        bun.default_allocator.free(_.parameters);
         _.cached_structure.deinit();
         if (e := _.error_response) {
             _.error_response = null;

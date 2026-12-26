@@ -428,7 +428,7 @@ fn tokenizeArgs(
         const arg = arg_ref.asBunString(globalThis);
         ctx.owned_strings.append(arg) catch {};
 
-        const token_rawtype = classifyToken(arg, options);
+        const token_rawtype: utils.TokenSubtype = classifyToken(arg, options);
         log(" [Arg #{d}] {s} ({f})", .{ index, @tagName(token_rawtype), arg });
 
         switch (token_rawtype) {

@@ -1944,7 +1944,8 @@ pub fn installIsolatedPackages(
 
                 done = false;
 
-                log("entry not done: {d}, {s}\n", .{ entry_id, @tagName(step) });
+                const st: @TypeOf(step) = step;
+                log("entry not done: {d}, {s}\n", .{ entry_id, @tagName(st) });
 
                 const deps = store.entries.items(.dependencies)[entry_id.get()];
                 let had_undone_dep = false;

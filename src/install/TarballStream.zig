@@ -319,7 +319,7 @@ pub fn __cp_deinit(self: *@This()) void {
 pub const TarballStream = @This();
 
 mutex: CpBareMutex = .{},
-pending: std.array_list.Managed(u8) = .{},
+pending: std.array_list.Managed(u8) = undefined,
 closed: bool = false,
 http_err: ?anyerror = null,
 status_code: u32 = 0,

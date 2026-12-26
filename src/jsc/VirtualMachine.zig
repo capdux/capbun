@@ -191,7 +191,7 @@ pub fn DeinitWithAllocGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = self.val.deinit(self.alloc);
+                _ = self.val.deinit();
         }
     };
 }
@@ -375,7 +375,7 @@ pub const ClearCleanupHooksGuard = struct {
 pub fn __cp_deinit(self: *ClearCleanupHooksGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            _ = self.rare_data.cleanup_hooks.clearAndFree(bun.default_allocator);
+            _ = self.rare_data.cleanup_hooks.clearAndFree();
     }
 };
 
@@ -942,9 +942,9 @@ pub fn dispatchOnBeforeExit(self: *ExitHandler) void {
 pub const OnPrintErrorZigException = *const fn (?*anyopaque, *ZigException) void;
 const OptZigStringSlice = ?ZigString.Slice;
 const string = []const u8;
-pub var has_bun_garbage_collector_flag_enabled = false;
-pub var isBunTest: bool = false;
-pub var Bun__defaultRemainingRunsUntilSkipReleaseAccess: c_int = 10;
+pub export var has_bun_garbage_collector_flag_enabled = false;
+pub export var isBunTest: bool = false;
+pub export var Bun__defaultRemainingRunsUntilSkipReleaseAccess: c_int = 10;
 pub var synthetic_allocation_limit: usize = std.math.maxInt(u32);
 pub var string_allocation_limit: usize = std.math.maxInt(u32);
 pub const OnUnhandledRejection = *const fn (*VirtualMachine, *JSGlobalObject, JSValue) void;
@@ -1817,7 +1817,7 @@ pub fn onExitWithOptions(client: *VirtualMachine, run_cleanup_hooks: bool) void 
             _ = &_hooks_guard;
             var ___hooks_guard_moved = false; _ = &___hooks_guard_moved;
             defer if (!___hooks_guard_moved) { ___hooks_guard_moved = true; const __T = @TypeOf(_hooks_guard); if (@typeInfo(__T) == .optional) { if (_hooks_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hooks_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hooks_guard; _drop_val.__cp_deinit(); } };
-            rare_data.cleanup_hooks = .{};
+            rare_data.cleanup_hooks = @TypeOf(rare_data.cleanup_hooks).init(bun.default_allocator);
             for (hooks.items) |hook| {
                 _ = &hook;
                 _ = hook.execute();

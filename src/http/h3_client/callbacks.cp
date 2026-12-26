@@ -140,7 +140,7 @@ export fn register(qctx: *quic.Context) {
     }
 }
 
-@c pub fn onStreamData(s: *quic.Stream, data: [*]u8, len: u32, fin: i32) {
+@c pub fn onStreamData(s: *quic.Stream, data: [*]const u8, len: u32, fin: i32) {
     if (stream := s.ext(Stream).*) {
         if (len > 0) {
             unsafe { bun.handleOom(stream.body_buffer.appendSlice(data[0..len])); }

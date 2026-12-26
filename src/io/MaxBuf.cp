@@ -91,7 +91,7 @@ pub struct MaxBufOwnerRef {
 }
 
 export @root struct MaxBuf {
-    const Kind = MaxBufKind;
+    pub const Kind = MaxBufKind;
     const Owner = MaxBufOwner;
     const OwnerRef = MaxBufOwnerRef;
     const ReaderRef = MaxBufReaderRef;

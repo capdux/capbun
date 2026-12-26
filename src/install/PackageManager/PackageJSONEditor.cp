@@ -618,7 +618,7 @@ pub fn edit(
                 dependencies = query.expr.data.e_object.properties.slice();
             }
         }
-        let new_dependencies = std.array_list.AlignedUnmanaged(G.Property, null)
+        let new_dependencies = std.array_list.Aligned(G.Property, null)
             .initCapacity(allocator, dependencies.len + remaining - replacing)?;
         new_dependencies.expandToCapacity();
         bun.copy(G.Property, new_dependencies.items, dependencies);
@@ -878,7 +878,7 @@ pub fn edit(
             const name = request.getResolvedName(manager.lockfile);
             if (first := stringEntry(current_package_json, dependency_list, name)) {
                 if (second := stringEntry(current_package_json, "devDependencies", name)) {
-                    also_declared.append(allocator, DeclaredPair{ first: first, second: second })?;
+                    also_declared.append(DeclaredPair{ first: first, second: second })?;
                 }
             }
         }
@@ -914,7 +914,7 @@ pub fn edit(
                         }
                     } else {
                         const fs = first_slot;
-                        also_declared.append(allocator, DeclaredPair{ first: fs, second: group_entry })?;
+                        also_declared.append(DeclaredPair{ first: fs, second: group_entry })?;
                     }
                 }
             }

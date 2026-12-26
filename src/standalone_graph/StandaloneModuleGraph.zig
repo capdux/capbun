@@ -1332,11 +1332,14 @@ var input_result = bun.sys.File.readToEnd(.{ .handle = cloned_executable_fd }, b
             _ = &_guard_input;
             var ___guard_input_moved = false; _ = &___guard_input_moved;
             defer if (!___guard_input_moved) { ___guard_input_moved = true; const __T = @TypeOf(_guard_input); if (@typeInfo(__T) == .optional) { if (_guard_input) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_input.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_input; _drop_val.__cp_deinit(); } };
-            var elf_file = (blk_catch_13: { break :blk_catch_13 ((bun.elf.ElfFile.init(bun.default_allocator, input_result.bytes.items)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error initializing ELF file: {}", .{ e });
+            var elf_file = (blk_catch_13: { break :blk_catch_13 ((bun.elf.ElfFile.init(input_result.bytes.items)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error initializing ELF file: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
             return bun.invalid_fd; }); });
             _ = &elf_file;
-            var _guard_elf = DeinitGuard(bun.elf.ElfFile){ .ptr = elf_file };
+            var _guard_elf = DeinitGuard(bun.elf.ElfFile){ .ptr = (blk_u_13: {
+            break :blk_u_13 (&elf_file);
+
+}) };
             _ = &_guard_elf;
             var ___guard_elf_moved = false; _ = &___guard_elf_moved;
             defer if (!___guard_elf_moved) { ___guard_elf_moved = true; const __T = @TypeOf(_guard_elf); if (@typeInfo(__T) == .optional) { if (_guard_elf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_elf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_elf; _drop_val.__cp_deinit(); } };
@@ -1355,7 +1358,7 @@ else => {
 },
 }
             const write_file = bun.sys.File{ .handle = cloned_executable_fd };
-            switch (write_file.writeAll(elf_file.data.items)) {
+            switch (write_file.writeAll(elf_file.data.slice())) {
 .err => |e| {
 _ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
@@ -1365,7 +1368,7 @@ _ = Output.prettyErrorln("Error writing ELF file: {f}", .{ e });
 
 },
 }
-            switch (Syscall.ftruncate(cloned_executable_fd, (if (comptime @typeInfo(@TypeOf(elf_file.data.items.len)) == .@"enum") cp_cast_int(i64, @intFromEnum(elf_file.data.items.len)) else if (comptime @typeInfo(@TypeOf(elf_file.data.items.len)) == .pointer and @typeInfo(@TypeOf(elf_file.data.items.len)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(elf_file.data.items.len)) else cp_cast_int(i64, elf_file.data.items.len)))) {
+            switch (Syscall.ftruncate(cloned_executable_fd, (if (comptime @typeInfo(@TypeOf(elf_file.data.slice().len)) == .@"enum") cp_cast_int(i64, @intFromEnum(elf_file.data.slice().len)) else if (comptime @typeInfo(@TypeOf(elf_file.data.slice().len)) == .pointer and @typeInfo(@TypeOf(elf_file.data.slice().len)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(elf_file.data.slice().len)) else cp_cast_int(i64, elf_file.data.slice().len)))) {
 .err => |e| {
 _ = Output.prettyErrorln("Error truncating ELF file: {f}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
@@ -1480,8 +1483,8 @@ pub fn download(allocator: std.mem.Allocator, target: *const CompileTarget, env:
                 }
                 return error.DownloadFailed; }
             }
-            return try (blk_u_13: {
-            break :blk_u_13 allocator.dupeZ(u8, dest_z);
+            return try (blk_u_14: {
+            break :blk_u_14 allocator.dupeZ(u8, dest_z);
 
 });
     }
@@ -1499,8 +1502,8 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             _ = &free_self_exe;
             const self_exe = (if ((self_exe_path != null)) brk: {
             free_self_exe = true;
-            break :brk bun.handleOom((blk_u_14: {
-            break :blk_u_14 allocator.dupeZ(u8, self_exe_path.?);
+            break :brk bun.handleOom((blk_u_15: {
+            break :blk_u_15 allocator.dupeZ(u8, self_exe_path.?);
 
 }));
 } else (if (target.isDefault()) (blk_catch_21: { break :blk_catch_21 ((bun.selfExePath()) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("failed to get self executable path: {s}", .{ @errorName(e) }); }); }) else blk: {
@@ -1538,8 +1541,8 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
                 } }
             }
             free_self_exe = true;
-            break :blk bun.handleOom((blk_u_15: {
-            break :blk_u_15 allocator.dupeZ(u8, dest_z);
+            break :blk bun.handleOom((blk_u_16: {
+            break :blk_u_16 allocator.dupeZ(u8, dest_z);
 
 }));
 }));
@@ -1714,12 +1717,12 @@ pub fn hintSourcePagesDontNeed() void {
                 return;
             }
             const page: usize = std.heap.pageSize();
-            const start = std.mem.alignBackward(usize, (blk_u_16: {
-            break :blk_u_16 @intFromPtr(bytes.ptr);
+            const start = std.mem.alignBackward(usize, (blk_u_17: {
+            break :blk_u_17 @intFromPtr(bytes.ptr);
 
 }), page);
-            const end = std.mem.alignForward(usize, ((blk_u_17: {
-            break :blk_u_17 @intFromPtr(bytes.ptr);
+            const end = std.mem.alignForward(usize, ((blk_u_18: {
+            break :blk_u_18 @intFromPtr(bytes.ptr);
 
 }) + bytes.len), page);
             {
@@ -1733,8 +1736,8 @@ pub fn hintSourcePagesDontNeed() void {
     }
 
 pub fn fromBytesAlloc(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: StandaloneOffsets) !*StandaloneModuleGraph {
-            var graph_ptr = try (blk_u_18: {
-            break :blk_u_18 allocator.create(StandaloneModuleGraph);
+            var graph_ptr = try (blk_u_19: {
+            break :blk_u_19 allocator.create(StandaloneModuleGraph);
 
 });
             _ = &graph_ptr;

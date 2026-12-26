@@ -244,7 +244,7 @@ pub fn toBufferedValue(self: *ByteBlobLoader, globalThis: *JSGlobalObject, actio
         return globalThis.ERR(.BODY_ALREADY_USED, "Body already used", .{}).reject();
 }
 
-pub fn memoryCost(self: ByteBlobLoader) usize {
+pub fn memoryCost(self: *const ByteBlobLoader) usize {
         if (self.store) |store| {
             _ = &store;
             return store.memoryCost();

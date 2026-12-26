@@ -677,7 +677,8 @@ pub fn Bun__restoreWindowsStdio() callconv(.c) void {
         _ = WindowsStdio.restore();
 }
 
-pub extern "c" fn bun_remember_inherited_file_descriptors() callconv(.c) void;
+pub export fn bun_remember_inherited_file_descriptors() void {
+}
 
 pub extern "c" fn bun_initialize_process() callconv(.c) void;
 
@@ -1382,7 +1383,8 @@ pub inline fn err(error_name: anytype, comptime fmt: []const u8, args: anytype) 
             break :display_name .{ @errorName(error_name), false };
         }
         if ((info == .enum_literal)) {
-            const tag = @tagName(info.*);
+            const ti: std.builtin.Type = info;
+            const tag = @tagName(ti);
             _ = (comptime bun.assert((tag.len > 0)));
             if ((tag[0] != 69)) {
                 break :display_name .{ (comptime std.fmt.comptimePrint("E{s}", .{ tag })), true };

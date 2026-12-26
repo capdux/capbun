@@ -480,7 +480,7 @@ pub fn startJSDebuggerThread(other_vm: *VirtualMachine) void {
         const thread_allocator = arena_.allocator();
         const env_map = bun.new(DotEnv.Map, DotEnv.Map.init(thread_allocator));
         const env_loader = bun.new(DotEnv.Loader, DotEnv.Loader.init(env_map, thread_allocator));
-        var vm = (blk_catch_0: { break :blk_catch_0 ((VirtualMachine.init(.{ .allocator = thread_allocator, .args = std.mem.zeroes(bun.schema.api.TransformOptions), .store_fd = false, .env_loader = env_loader })) catch |__ce_0| { _ = &__ce_0; @panic("Failed to create Debugger VM"); }); });
+        var vm = (blk_catch_0: { break :blk_catch_0 ((VirtualMachine.init(.{ .allocator = thread_allocator, .args = bun.schema.api.TransformOptions.empty(), .store_fd = false, .env_loader = env_loader })) catch |__ce_0| { _ = &__ce_0; @panic("Failed to create Debugger VM"); }); });
         _ = &vm;
         vm.allocator = arena_.allocator();
         vm.@"arena" = (&arena_);
@@ -629,4 +629,20 @@ pub fn start(other_vm: *VirtualMachine) void {
             }
             _ = vm.eventLoop().tickPossiblyForever();
         }
+}
+
+pub export fn Bun__TestReporterAgentEnable(agent: *TestReporterAgent.Handle) void {
+        _ = TestReporterAgent.Bun__TestReporterAgentEnable(agent);
+}
+
+pub export fn Bun__TestReporterAgentDisable(agent: *TestReporterAgent.Handle) void {
+        _ = TestReporterAgent.Bun__TestReporterAgentDisable(agent);
+}
+
+pub export fn Bun__LifecycleAgentEnable(agent: *LifecycleAgent.Handle) void {
+        _ = LifecycleAgent.Bun__LifecycleAgentEnable(agent);
+}
+
+pub export fn Bun__LifecycleAgentDisable(agent: *LifecycleAgent.Handle) void {
+        _ = LifecycleAgent.Bun__LifecycleAgentDisable(agent);
 }

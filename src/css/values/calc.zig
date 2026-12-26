@@ -1270,7 +1270,7 @@ pub fn parseValue(input: *css.Parser, ctx: anytype, comptime parse_ident: *const
                 if ((tok.* == .number)) {
                     return .{ .result = .{ .number = (if (@typeInfo(@TypeOf(tok.number)) == .@"enum") @intFromEnum(tok.number) else tok.number.value) } };
                 } else {
-                    if ((tok.* == .parenthesis_block)) {
+                    if ((tok.* == .open_paren)) {
                         const Closure = struct {
     ctx: @TypeOf(ctx),
 
@@ -1695,10 +1695,10 @@ return f.toCss(dest);
 pub fn trySign(self: @This()) ?f32 {
             return (switch (self) {
 .value => |v| {
-return (if (V == f32) css.signfns.signF32(v.*) else v.trySign());
+return (if (V == f32) css.signfns.signF32(v.*) else (if (@hasDecl(V, "trySign")) v.trySign() else v.sign()));
 },
 .quotient => |q| {
-return (if (V == f32) css.signfns.signF32(q.dividend.*) else q.dividend.trySign());
+return (if (V == f32) css.signfns.signF32(q.dividend.*) else (if (@hasDecl(V, "trySign")) q.dividend.trySign() else q.dividend.sign()));
 },
 .number => |n| css.signfns.signF32(n),
 else => null,

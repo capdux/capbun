@@ -1201,12 +1201,12 @@ pub struct StandaloneModuleGraph {
                 }
                 const _guard_input = DeinitGuard<@TypeOf(input_result.bytes)>{ ptr: &input_result.bytes };
 
-                let elf_file = bun.elf.ElfFile.init(bun.default_allocator, input_result.bytes.items) catch e => {
+                let elf_file = bun.elf.ElfFile.init(input_result.bytes.items) catch e => {
                     Output.prettyErrorln("Error initializing ELF file: {}", [e]);
                     cleanupTempFile(zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
-                const _guard_elf = DeinitGuard<bun.elf.ElfFile>{ ptr: elf_file };
+                const _guard_elf = DeinitGuard<bun.elf.ElfFile>{ ptr: unsafe { &elf_file } };
 
                 elf_file.normalizeInterpreter();
 
@@ -1226,7 +1226,7 @@ pub struct StandaloneModuleGraph {
                 }
 
                 const write_file = bun.sys.File{ handle: cloned_executable_fd };
-                switch (write_file.writeAll(elf_file.data.items)) {
+                switch (write_file.writeAll(elf_file.data.slice())) {
                     .err e => {
                         Output.prettyErrorln("Error writing ELF file: {f}", [e]);
                         cleanupTempFile(zname, cloned_executable_fd);
@@ -1234,7 +1234,7 @@ pub struct StandaloneModuleGraph {
                     },
                     .result => {},
                 };
-                switch (Syscall.ftruncate(cloned_executable_fd, elf_file.data.items.len as i64)) {
+                switch (Syscall.ftruncate(cloned_executable_fd, elf_file.data.slice().len as i64)) {
                     .err e => {
                         Output.prettyErrorln("Error truncating ELF file: {f}", [e]);
                         cleanupTempFile(zname, cloned_executable_fd);

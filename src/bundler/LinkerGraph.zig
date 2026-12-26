@@ -558,7 +558,7 @@ pub fn propagateAsyncDependencies(self: *LinkerGraph) !void {
         }
         for (cp_mut_slice(&importers)) |*list| {
             _ = &list;
-            (list.*).* = .{};
+            (list.*) = .{};
         }
         var importer_idx: usize = 0;
         _ = &importer_idx;

@@ -96,8 +96,10 @@ pub const SyntaxString = union(enum) {
     pub fn name(self: @This()) []const u8 { return @tagName(self); }
 
 pub fn deepClone(self: SyntaxString, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
 
 pub fn toCss(this_ptr: *const @This(), dest: *Printer) PrintErr!void {
@@ -470,8 +472,7 @@ pub fn toCss(this_ptr: *const @This(), dest: *Printer) PrintErr!void {
     }
 
 pub fn deepClone(self: *const SyntaxComponentKind, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 };
 
@@ -543,8 +544,10 @@ _ = unreachable;
     }
 
 pub fn deepClone(self: ParsedComponent, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), (blk_u_4: {
+            break :blk_u_4 (&self);
+
+}), allocator);
     }
     
     pub const This = @This();
@@ -600,8 +603,10 @@ pub fn toCss(self: SyntaxComponent, dest: *Printer) PrintErr!void {
     }
 
 pub fn deepClone(self: SyntaxComponent, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), (blk_u_5: {
+            break :blk_u_5 (&self);
+
+}), allocator);
     }
 };
 
@@ -610,8 +615,10 @@ pub const RepeatedComponent = struct {
     multiplier: Multiplier,
 
 pub fn deepClone(self: RepeatedComponent, allocator: std.mem.Allocator) @This() {
-            const s = self;
-            return css.implementDeepClone(@This(), (&s), allocator);
+            return css.implementDeepClone(@This(), (blk_u_6: {
+            break :blk_u_6 (&self);
+
+}), allocator);
     }
 };
 
@@ -620,8 +627,8 @@ const Printer = css.Printer;
 const PrintErr = css.PrintErr;
 const CSSNumber = css.css_values.number.CSSNumber;
 const CSSNumberFns = css.css_values.number.CSSNumberFns;
-const CSSString = css.css_values.css_string.CSSString;
-const CSSStringFns = css.css_values.css_string.CSSStringFns;
+const CSSString = css.css_values.@"string".CSSString;
+const CSSStringFns = css.css_values.@"string".CSSStringFns;
 const LengthPercentage = css.css_values.length.LengthPercentage;
 const Length = css.css_values.length.Length;
 const Percentage = css.css_values.percentage.Percentage;
@@ -637,8 +644,8 @@ const CustomIdent = css.css_values.ident.CustomIdent;
 const CustomIdentFns = css.css_values.ident.CustomIdentFns;
 const Ident = css.css_values.ident.Ident;
 const SPACE_CHARACTERS: []const u8 = "\x20\x09";
-const ArrayList = (blk_u_3: {
-    break :blk_u_3 std.ArrayListUnmanaged;
+const ArrayList = (blk_u_7: {
+    break :blk_u_7 std.ArrayListUnmanaged;
 
 });
 

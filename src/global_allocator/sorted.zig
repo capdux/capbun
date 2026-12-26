@@ -114,7 +114,7 @@ const DOMAIN_OF_OBJECTS: usize = 8;
 const LARGEST_BLOCK_MOVED: usize = cp_shl(64, 10);
 var BYTES: HeapSlot = HeapSlot.init(null);
 var OBJECTS: HeapSlot = HeapSlot.init(null);
-pub const Bun__rustSortsIntoDomains: u8 = 1;
+pub export const Bun__rustSortsIntoDomains: u8 = 1;
 
 extern "c" fn write(fd: i32, buf: *const anyopaque, count: usize) callconv(.c) isize;
 

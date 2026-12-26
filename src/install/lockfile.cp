@@ -335,7 +335,7 @@ pub struct DepSorter {
 
 pub struct Scripts {
     const MAX_PARALLEL_PROCESSES = 10;
-    pub const Entries = std.array_list.AlignedUnmanaged(string, null);
+    pub const Entries = std.array_list.Aligned(string, null);
 
     pub const names = [_]string{
         "preinstall",
@@ -412,7 +412,7 @@ pub struct Cloner {
     trees: Tree.List = .empty,
     trees_count: u32 = 1,
     log: *logger.Log,
-    old_preinstall_state: std.array_list.AlignedUnmanaged(Install.PreinstallState, null),
+    old_preinstall_state: std.array_list.Aligned(Install.PreinstallState, null),
     manager: *PackageManager,
 
     fn flush(*_): anyerror!void {
@@ -2148,12 +2148,12 @@ pub const PackageIDSlice = ExternalSlice(PackageID);
 pub const DependencySlice = ExternalSlice(Dependency);
 pub const DependencyIDSlice = ExternalSlice(DependencyID);
 
-pub const PackageIDList = std.array_list.AlignedUnmanaged(PackageID, null);
-pub const DependencyList = std.array_list.AlignedUnmanaged(Dependency, null);
-pub const DependencyIDList = std.array_list.AlignedUnmanaged(DependencyID, null);
+pub const PackageIDList = std.array_list.Aligned(PackageID, null);
+pub const DependencyList = std.array_list.Aligned(Dependency, null);
+pub const DependencyIDList = std.array_list.Aligned(DependencyID, null);
 
-pub const StringBuffer = std.array_list.AlignedUnmanaged(u8, null);
-pub const ExternalStringBuffer = std.array_list.AlignedUnmanaged(ExternalString, null);
+pub const StringBuffer = std.array_list.Aligned(u8, null);
+pub const ExternalStringBuffer = std.array_list.Aligned(ExternalString, null);
 
 pub const jsonStringify = LockfileJsonStringify.jsonStringify;
 pub const assertNoUninitializedPadding = PaddingChecker.assertNoUninitializedPadding;

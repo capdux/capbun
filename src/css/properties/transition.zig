@@ -234,7 +234,7 @@ if (isTransitionProperty((&x.property_id))) {
             }
 },
 .custom => |*x| {
-if ((((if (@typeInfo(@TypeOf(x)) == .@"enum" or @typeInfo(@TypeOf(x)) == .@"union") @tagName(x) else if (@typeInfo(@TypeOf(x)) == .pointer and @typeInfo(@TypeOf(x)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"union")) @tagName(x.*) else x.name) == .unknown) and bun.strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(x)) == .@"enum" or @typeInfo(@TypeOf(x)) == .@"union") @tagName(x) else if (@typeInfo(@TypeOf(x)) == .pointer and @typeInfo(@TypeOf(x)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"union")) @tagName(x.*) else x.name).unknown, "transition-behavior", true))) {
+if ((((if (@typeInfo(@TypeOf(x)) == .@"enum" or @typeInfo(@TypeOf(x)) == .@"union") @tagName(x) else if (@typeInfo(@TypeOf(x)) == .pointer and @typeInfo(@TypeOf(x)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"union")) @tagName(x.*) else x.name) == .unknown) and bun.strings.eqlCaseInsensitiveASCII((if (@typeInfo(@TypeOf(x)) == .@"enum" or @typeInfo(@TypeOf(x)) == .@"union") @tagName(x) else if (@typeInfo(@TypeOf(x)) == .pointer and @typeInfo(@TypeOf(x)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(x)).pointer.child) == .@"union")) @tagName(x.*) else x.name).unknown.v, "transition-behavior", true))) {
                 _ = self.flush(dest, context);
             }
             return false;

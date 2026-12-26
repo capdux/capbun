@@ -687,7 +687,7 @@ else => CssColor{ .light_dark = CssColorLightDark{ .light = bun.create(allocator
 
 pub fn toSpace(self: CssColor, comptime T: type, clip: bool) ?T {
             if (((T == HSL) or (T == HWB))) {
-                const srgb = ((SRGB.tryFromCssColor(self)) orelse { return null; });
+                const srgb = ((SRGB.tryFromCssColor((&self))) orelse { return null; });
                 if ((!srgb.isNearlyInGamut())) {
                     if (clip) {
                         const clipped = srgb.clip();
@@ -696,7 +696,8 @@ pub fn toSpace(self: CssColor, comptime T: type, clip: bool) ?T {
                     return null;
                 }
             }
-            return T.tryFromCssColor(self);
+            const res = T.tryFromCssColor((&self));
+            return res;
     }
 
 pub fn toInterpolationSpace(self: CssColor, comptime T: type, clip: bool) ?T {

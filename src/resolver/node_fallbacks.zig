@@ -38,16 +38,14 @@ pub fn createSourceCodeGetter(comptime code_path: []const u8) *const fn () []con
         if (bun.Environment.codegen_embed) {
             return (struct {
 
-pub fn get(self: *const @This()) []const u8 {
-        _ = self;
+pub fn get() []const u8 {
             return @embedFile(code_path);
     }
 }).get;
         }
         return (struct {
 
-pub fn get(self: *const @This()) []const u8 {
-        _ = self;
+pub fn get() []const u8 {
             return bun.runtimeEmbedFile(.codegen, code_path);
     }
 }).get;

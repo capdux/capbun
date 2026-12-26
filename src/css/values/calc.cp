@@ -1193,7 +1193,7 @@ pub fn Calc(comptime V: type): type {
             if (tok := input.next().asValue()) {
                 if (tok.* == .number) {
                     return .{ .result = .{ .number = tok.number.value } };
-                } else if (tok.* == .parenthesis_block) {
+                } else if (tok.* == .open_paren) {
                     const Closure = struct {
                         ctx: @TypeOf(ctx),
                         pub fn parseNestedBlockFn(*_, i: *css.Parser): Result(This) {
@@ -1632,11 +1632,11 @@ pub fn Calc(comptime V: type): type {
             return switch (_) {
                 .value => |v| return switch (V) {
                     f32 => css.signfns.signF32(v.*),
-                    else => v.trySign(),
+                    else => if (@hasDecl(V, "trySign")) v.trySign() else v.sign(),
                 },
                 .quotient => |q| return switch (V) {
                     f32 => css.signfns.signF32(q.dividend.*),
-                    else => q.dividend.trySign(),
+                    else => if (@hasDecl(V, "trySign")) q.dividend.trySign() else q.dividend.sign(),
                 },
                 .number => |n| css.signfns.signF32(n),
                 else => null,

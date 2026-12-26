@@ -194,7 +194,7 @@ pub struct Options {
 
     static fn ResultFn(comptime opts: @This()): fn (comptime type): type {
         return struct {
-            fn Result(comptime T: type): type {
+            static fn Result(comptime T: type): type {
                 return OptionsResultFn(opts, T);
             }
         }.Result;

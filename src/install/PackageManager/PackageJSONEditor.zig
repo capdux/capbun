@@ -748,7 +748,7 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                     dependencies = query.expr.data.e_object.properties.slice();
                 }
             }
-            var new_dependencies = try std.array_list.AlignedUnmanaged(G.Property, null).initCapacity(allocator, ((dependencies.len + remaining) - replacing));
+            var new_dependencies = try std.array_list.Aligned(G.Property, null).initCapacity(allocator, ((dependencies.len + remaining) - replacing));
             _ = &new_dependencies;
             _ = new_dependencies.expandToCapacity();
             _ = bun.copy(G.Property, new_dependencies.items, dependencies);
@@ -1039,7 +1039,7 @@ else => (blk_u_34: {
                     _ = &first;
                     if (stringEntry(current_package_json, "devDependencies", name)) |second| {
                         _ = &second;
-                        _ = try also_declared.append(allocator, DeclaredPair{ .first = first, .second = second });
+                        _ = try also_declared.append(DeclaredPair{ .first = first, .second = second });
                     }
                 }
             }
@@ -1083,7 +1083,7 @@ else => (blk_u_34: {
                             }
                         } else {
                             const fs = (first_slot.?);
-                            _ = try also_declared.append(allocator, DeclaredPair{ .first = fs, .second = group_entry });
+                            _ = try also_declared.append(DeclaredPair{ .first = fs, .second = group_entry });
                         }
                     }
                 }

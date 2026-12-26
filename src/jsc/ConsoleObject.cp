@@ -3461,7 +3461,7 @@ pub struct Formatter {
                     break :brk .js_undefined;
                 };
 
-                const event_type = switch (EventType.map.fromJS(_.globalThis, event_type_value)? ?? .unknown) {
+                const event_type: EventType = switch (EventType.map.fromJS(_.globalThis, event_type_value)? ?? .unknown) {
                     .MessageEvent, .ErrorEvent => |evt| evt,
                     else => {
                         if (_map_rem_g.active) {

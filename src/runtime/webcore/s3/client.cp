@@ -205,8 +205,11 @@ pub fn listObjects(
     if (delimiter := listOptions.delimiter) {
         let encoded = encodeQueryValue(delimiter);
         defer encoded.deinit();
-        const fmt = if (listOptions.continuation_token != null) "&delimiter={s}" else "delimiter={s}";
-        handleOom(search_params.appendFmt(default_allocator, fmt, .{ encoded.items }));
+        if (listOptions.continuation_token != null) {
+            handleOom(search_params.appendFmt(default_allocator, "&delimiter={s}", .{ encoded.items }));
+        } else {
+            handleOom(search_params.appendFmt(default_allocator, "delimiter={s}", .{ encoded.items }));
+        }
     }
 
     if (listOptions.encoding_type != null) {
@@ -284,7 +287,7 @@ pub fn listObjects(
         .GET,
         url,
         task.headers.entries,
-        task.headers.buf.items,
+        task.headers.buf.slice(),
         &task.response_buffer,
         "",
         bun.http.HTTPClientResult.Callback.New(
@@ -709,7 +712,7 @@ pub fn downloadStream(
         .GET,
         url,
         task.headers.entries,
-        task.headers.buf.items,
+        task.headers.buf.slice(),
         &task.response_buffer,
         "",
         bun.http.HTTPClientResult.Callback.New(

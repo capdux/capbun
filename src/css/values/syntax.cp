@@ -5,8 +5,8 @@ const Printer = css.Printer;
 const PrintErr = css.PrintErr;
 const CSSNumber = css.css_values.number.CSSNumber;
 const CSSNumberFns = css.css_values.number.CSSNumberFns;
-const CSSString = css.css_values.css_string.CSSString;
-const CSSStringFns = css.css_values.css_string.CSSStringFns;
+const CSSString = css.css_values.@"string".CSSString;
+const CSSStringFns = css.css_values.@"string".CSSStringFns;
 const LengthPercentage = css.css_values.length.LengthPercentage;
 const Length = css.css_values.length.Length;
 const Percentage = css.css_values.percentage.Percentage;
@@ -47,8 +47,7 @@ pub enum SyntaxString {
     const This = @This();
 
     pub fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 
     pub static fn toCss(this_ptr: *const @This(), dest: *Printer): PrintErr!void {
@@ -319,8 +318,7 @@ pub struct SyntaxComponent {
     }
 
     pub fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 
@@ -443,8 +441,7 @@ pub enum SyntaxComponentKind {
 
 
     pub fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), _, allocator);
     }
 }
 
@@ -455,8 +452,7 @@ pub struct RepeatedComponent {
     multiplier: Multiplier,
 
     pub fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 
@@ -538,8 +534,7 @@ pub enum ParsedComponent {
     }
 
     pub fn deepClone(allocator: std.mem.Allocator): @This() {
-        const s = _;
-        return css.implementDeepClone(@This(), &s, allocator);
+        return css.implementDeepClone(@This(), unsafe { &_ }, allocator);
     }
 }
 

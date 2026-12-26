@@ -1544,7 +1544,7 @@ pub struct H2FrameParser {
 
         _.localSettings = settings;
         _.ensureEngine();
-        if (*eng := _.engine) eng.pending_local_window_acks.append(_.allocator, _.localSettings.initialWindowSize) catch {};
+        if (*eng := _.engine) eng.pending_local_window_acks.append(_.localSettings.initialWindowSize) catch {};
         * = _.localSettings.write(@TypeOf(writer), writer);
         * = _.write(&buffer);
         return true;
@@ -1718,7 +1718,7 @@ pub struct H2FrameParser {
         };
         _.outstandingSettings += 1;
         _.ensureEngine();
-        if (*eng := _.engine) eng.pending_local_window_acks.append(_.allocator, _.localSettings.initialWindowSize) catch {};
+        if (*eng := _.engine) eng.pending_local_window_acks.append(_.localSettings.initialWindowSize) catch {};
         * = settingsHeader.write(@TypeOf(writer), writer);
         * = _.localSettings.write(@TypeOf(writer), writer);
         * = _.write(&preface_buffer);

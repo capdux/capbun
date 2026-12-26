@@ -538,7 +538,8 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(hostname).toJS(globalObject));
             if (p := port) err.put(globalObject, ZigString.static("port"), .jsNumber(p));
             if (str := bun.sys.SystemErrno.init(errno)) {
-                err.put(globalObject, ZigString.static("code"), ZigString.init(@tagName(str)).toJS(globalObject));
+                const code_enum: bun.sys.SystemErrno = str;
+                err.put(globalObject, ZigString.static("code"), ZigString.init(@tagName(code_enum)).toJS(globalObject));
             }
         }
         return globalObject.throwValue(err);

@@ -22,7 +22,9 @@ pub struct DerefGuard<T> {
     }
 }
 
-export const NodeModuleModule__findPath = jsc.host_fn.wrap3(findPath);
+pub export fn NodeModuleModule__findPath(global: *JSGlobalObject, request_bun_str: bun.String, paths_maybe: (*jsc.JSArray)?): JSValue {
+    return jsc.host_fn.wrap3(findPath)(global, request_bun_str, paths_maybe);
+}
 
 // https://github.com/nodejs/node/blob/40ef9d541ed79470977f90eb445c291b95ab75a0/lib/internal/modules/cjs/loader.js#L666
 fn findPath(

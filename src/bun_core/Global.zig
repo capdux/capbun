@@ -152,7 +152,7 @@ var on_exit_callbacks: [64]ExitFn = undefined;
 var on_exit_callbacks_len: usize = 0;
 var is_exiting = std.atomic.Value(bool).init(false);
 pub const user_agent = std.fmt.comptimePrint("Bun/{s}", .{ Global.package_json_version });
-pub const Bun__userAgent: [*:0]const u8 = Global.user_agent;
+pub export const Bun__userAgent: [*:0]const u8 = Global.user_agent;
 const ca_store_flags: [3][:0]const u8 = .{ "--use-system-ca", "--use-openssl-ca", "--use-bundled-ca" };
 var passed_ca_store_flag = std.atomic.Value(u8).init(3);
 const version_string = Environment.version_string;
@@ -378,7 +378,7 @@ pub export fn Bun__defaultCASources() callconv(.c) DefaultCASources {
                 return DefaultCASources{ .bundled = false, .system = false };
             }
         }
-        return DefaultCASources{ .bundled = true, .system = ((bun.env_var.NODE_USE_SYSTEM_CA.get()) orelse (false)) };
+        return DefaultCASources{ .bundled = true, .system = bun.env_var.NODE_USE_SYSTEM_CA.get() };
 }
 
 pub fn defaultCaCertificateTypes(out: *[3][]const u8) [][]const u8 {

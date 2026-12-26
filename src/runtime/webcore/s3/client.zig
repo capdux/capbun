@@ -594,8 +594,11 @@ pub fn listObjects(self: *S3Credentials, listOptions: S3ListObjectsOptions, call
             defer {
             _ = encoded.deinit();
             }
-            const fmt = (if ((listOptions.continuation_token != null)) "&delimiter={s}" else "delimiter={s}");
-            _ = handleOom(search_params.appendFmt(default_allocator, fmt, .{ encoded.items }));
+            if ((listOptions.continuation_token != null)) {
+                _ = handleOom(search_params.appendFmt(default_allocator, "&delimiter={s}", .{ encoded.items }));
+            } else {
+                _ = handleOom(search_params.appendFmt(default_allocator, "delimiter={s}", .{ encoded.items }));
+            }
         }
         if ((listOptions.encoding_type != null)) {
             if (((listOptions.continuation_token != null) or (listOptions.delimiter != null))) {
@@ -659,7 +662,7 @@ pub fn listObjects(self: *S3Credentials, listOptions: S3ListObjectsOptions, call
         var proxy = ((proxy_url) orelse (@as([]const u8, "")));
         _ = &proxy;
         task.proxy_url = (if ((proxy.len > 0)) dupeBytesManaged(proxy) else "");
-        task.http = bun.http.AsyncHTTP.init(default_allocator, .GET, url, task.headers.entries, task.headers.buf.items, (&task.response_buffer), "", bun.http.HTTPClientResult.Callback.New(@FieldType(struct {
+        task.http = bun.http.AsyncHTTP.init(default_allocator, .GET, url, task.headers.entries, task.headers.buf.slice(), (&task.response_buffer), "", bun.http.HTTPClientResult.Callback.New(@FieldType(struct {
     p: *S3HttpSimpleTask,
 }, "p"), S3HttpSimpleTask.httpCallback).init(task), .follow, .{ .http_proxy = (if ((task.proxy_url.len > 0)) URL.parse(task.proxy_url) else null), .verbose = task.vm.getVerboseFetch(), .reject_unauthorized = task.vm.getTLSRejectUnauthorized() });
         _ = bun.http.HTTPThread.init((&.{}));
@@ -858,7 +861,7 @@ pub fn downloadStream(self: *S3Credentials, path: []const u8, offset: usize, siz
         var url = URL.parse(result.url);
         _ = &url;
         task.signals = task.signal_store.to();
-        task.http = bun.http.AsyncHTTP.init(default_allocator, .GET, url, task.headers.entries, task.headers.buf.items, (&task.response_buffer), "", bun.http.HTTPClientResult.Callback.New(@FieldType(struct {
+        task.http = bun.http.AsyncHTTP.init(default_allocator, .GET, url, task.headers.entries, task.headers.buf.slice(), (&task.response_buffer), "", bun.http.HTTPClientResult.Callback.New(@FieldType(struct {
     p: *S3HttpDownloadStreamingTask,
 }, "p"), S3HttpDownloadStreamingTask.httpCallback).init(task), .follow, .{ .http_proxy = (if ((owned_proxy.len > 0)) URL.parse(owned_proxy) else null), .verbose = task.vm.getVerboseFetch(), .signals = task.signals, .reject_unauthorized = task.vm.getTLSRejectUnauthorized() });
         _ = task.http.enableResponseBodyStreaming();

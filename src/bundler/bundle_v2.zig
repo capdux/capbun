@@ -441,7 +441,7 @@ pub fn visit(v: *@This(), source_index: Index, was_dynamic_import: bool, comptim
                                 _ = v.additional_files_needed_outside_css.set((import_record.*).source_index.get());
                             }
                         }
-                        const not_source_phase = (if (comptime @hasField(@TypeOf((import_record.*).*), "phase")) ((import_record.*).phase != .source) else true);
+                        const not_source_phase = (if (comptime @hasField(@TypeOf((import_record.*)), "phase")) ((import_record.*).phase != .source) else true);
                         _ = v.visit((import_record.*).source_index, ((check_dynamic_imports and not_source_phase) and (((import_record.*).kind == .dynamic) or (v.split_requires and ((import_record.*).kind == .require)))), check_dynamic_imports);
                     }
                 }

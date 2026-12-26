@@ -1287,8 +1287,24 @@ pub struct TransformOptions {
     silent: bool = false,
     bunfig_path: []const u8,
 
+    pub static fn empty(): TransformOptions {
+        let empty_strs: [0][]const u8 = [];
+        return TransformOptions{
+            entry_points: empty_strs[0..0],
+            inject: empty_strs[0..0],
+            external: empty_strs[0..0],
+            main_fields: empty_strs[0..0],
+            env_files: empty_strs[0..0],
+            extension_order: empty_strs[0..0],
+            conditions: empty_strs[0..0],
+            ignore_dce_annotations: false,
+            bunfig_path: "",
+            serve_allowed_hosts: .built_in,
+        };
+    }
+
     pub static fn decode(reader: auto): TransformOptions! {
-        let out = std.mem.zeroes(TransformOptions);
+        let out = TransformOptions.empty();
         while (true) {
             switch (reader.readByte()?) {
                 0 => return out,

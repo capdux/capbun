@@ -373,8 +373,10 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: FontWeight, allocator: std.mem.Allocator) @This() {
-            const local = self;
-            return css.implementDeepClone(@This(), (&local), allocator);
+            return css.implementDeepClone(@This(), (blk_u_0: {
+            break :blk_u_0 (&self);
+
+}), allocator);
     }
     pub const parse = css.DeriveParse(@This()).parse;
     pub const toCss = css.DeriveToCss(@This()).toCss;
@@ -434,8 +436,10 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: FontSize, allocator: std.mem.Allocator) @This() {
-            const local = self;
-            return css.implementDeepClone(@This(), (&local), allocator);
+            return css.implementDeepClone(@This(), (blk_u_1: {
+            break :blk_u_1 (&self);
+
+}), allocator);
     }
     pub const parse = css.DeriveParse(@This()).parse;
     pub const toCss = css.DeriveToCss(@This()).toCss;
@@ -475,8 +479,10 @@ pub fn eql(lhs: *const FontStretch, rhs: *const FontStretch) bool {
     }
 
 pub fn deepClone(self: FontStretch, allocator: std.mem.Allocator) @This() {
-            const local = self;
-            return css.implementDeepClone(@This(), (&local), allocator);
+            return css.implementDeepClone(@This(), (blk_u_2: {
+            break :blk_u_2 (&self);
+
+}), allocator);
     }
 
 pub inline fn default() FontStretch {
@@ -515,8 +521,7 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: *const FontFamily, allocator: std.mem.Allocator) @This() {
-            const local = self;
-            return css.implementDeepClone(@This(), (&local), allocator);
+            return css.implementDeepClone(@This(), self, allocator);
     }
 
 pub fn hash(self: FontFamily, hasher: anytype) void {
@@ -553,8 +558,10 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: FontStyle, allocator: std.mem.Allocator) @This() {
-            const local = self;
-            return css.implementDeepClone(@This(), (&local), allocator);
+            return css.implementDeepClone(@This(), (blk_u_3: {
+            break :blk_u_3 (&self);
+
+}), allocator);
     }
     pub const parse = parseFontStyle;
     pub const toCss = toCssFontStyle;
@@ -577,8 +584,10 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 
 pub fn deepClone(self: LineHeight, allocator: std.mem.Allocator) @This() {
-            const local = self;
-            return css.implementDeepClone(@This(), (&local), allocator);
+            return css.implementDeepClone(@This(), (blk_u_4: {
+            break :blk_u_4 (&self);
+
+}), allocator);
     }
 
 pub fn default() LineHeight {
@@ -715,8 +724,8 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
 
 pub fn deepClone(self: Font, allocator: std.mem.Allocator) @This() {
             const s = self;
-            return css.implementDeepClone(@This(), (blk_u_0: {
-            break :blk_u_0 (&s);
+            return css.implementDeepClone(@This(), (blk_u_5: {
+            break :blk_u_5 (&s);
 
 }), allocator);
     }
@@ -815,7 +824,7 @@ _ = self.flushHelper(dest, context, "family", (&val.family));
 .custom => |*val| {
 if (self.has_shorthand) {
                 const stripped = stripVendorPrefixName((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else if (@typeInfo(@TypeOf(val)) == .pointer and @typeInfo(@TypeOf(val)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"union")) @tagName(val.*) else val.name).asStr());
-                if (bun.strings.startsWithCaseInsensitiveASCII(stripped, "font-")) {
+                if (bun.strings.startsWithCaseInsensitiveAscii(stripped, "font-")) {
                     _ = self.flush(dest, context);
                 }
             }
@@ -892,8 +901,8 @@ pub fn flush(self: *FontHandler, decls: *css.DeclarationList, context: *css.Prop
                     const alloc = sfb.get();
                     var seen: FontFamily.HashMap(void) = .{};
                     _ = &seen;
-                    var _seen_guard = DeinitAllocGuard(@TypeOf(seen)){ .ptr = (blk_u_1: {
-                    break :blk_u_1 (&seen);
+                    var _seen_guard = DeinitAllocGuard(@TypeOf(seen)){ .ptr = (blk_u_6: {
+                    break :blk_u_6 (&seen);
 
 }), .alloc = alloc };
                     _ = &_seen_guard;
@@ -1012,8 +1021,8 @@ const word = std.mem.sliceTo(val, 32);
         if ((((val.len > 0) and (!isReservedFontFamilyIdent(val))) and (!css.parse_utility.parseString(dest.allocator, GenericFontFamily, word, GenericFontFamily.parse).isOk()))) {
             var id = std.Io.Writer.Allocating.init(dest.allocator);
             _ = &id;
-            var _id_guard = DeinitGuard(@TypeOf(id)){ .ptr = (blk_u_2: {
-            break :blk_u_2 (&id);
+            var _id_guard = DeinitGuard(@TypeOf(id)){ .ptr = (blk_u_7: {
+            break :blk_u_7 (&id);
 
 }) };
             _ = &_id_guard;
@@ -1126,16 +1135,16 @@ else => false,
 }
 
 pub fn stripVendorPrefixName(name: []const u8) []const u8 {
-        if (bun.strings.startsWithCaseInsensitiveASCII(name, "-webkit-")) {
+        if (bun.strings.startsWithCaseInsensitiveAscii(name, "-webkit-")) {
             return name[8..];
         }
-        if (bun.strings.startsWithCaseInsensitiveASCII(name, "-moz-")) {
+        if (bun.strings.startsWithCaseInsensitiveAscii(name, "-moz-")) {
             return name[5..];
         }
-        if (bun.strings.startsWithCaseInsensitiveASCII(name, "-ms-")) {
+        if (bun.strings.startsWithCaseInsensitiveAscii(name, "-ms-")) {
             return name[4..];
         }
-        if (bun.strings.startsWithCaseInsensitiveASCII(name, "-o-")) {
+        if (bun.strings.startsWithCaseInsensitiveAscii(name, "-o-")) {
             return name[3..];
         }
         return name;

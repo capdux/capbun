@@ -100,7 +100,7 @@ syscall: sys.Tag = sys.Tag.TODO,
 dest: []const u8 = "",
 
 pub fn clone(self: *const Error, allocator: std.mem.Allocator) Error {
-        var copy = self;
+        var copy: Error = self.*;
         _ = &copy;
         copy.path = bun.handleOom((blk_u_0: {
         break :blk_u_0 allocator.dupe(u8, copy.path);
@@ -199,7 +199,7 @@ pub inline fn withPathLike(self: *const Error, pathlike: anytype) Error {
 }
 
 pub fn withoutPath(self: *const Error) Error {
-        var copy = self;
+        var copy: Error = self.*;
         _ = &copy;
         copy.path = "";
         copy.dest = "";

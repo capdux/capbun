@@ -3735,3 +3735,5 @@
 - **DNS Batch 214** (`src/dns/` 门面与测试第 1 批 10 文件，累计 2,135 PASS): 新增/同步 `dns/lib`（`decouple`）与 `dns/client/tests/client/{main,reverse,wire,hosts,sort,names,cache,records,config}`（`standalone`）的 `.cp`/`.zig`（RS 2,379L -> CP 2,580L，1.084x，10/10 0 违例 + `ast-check` PASS）。
 
 - **DNS Batch 215 (FULL CLOSURE — `src/dns/` 30/30 = 100%，累计 2,139 PASS)**: 新增最后 4 个 DNS 客户端测试模块 `dns/client/tests/client/{machine,lookup,servers,transport}` 的 `.cp`/`.zig`（RS 3,978L -> CP 4,603L，1.157x，全部 `standalone`，4/4 0 违例 + `ast-check` PASS）。
+
+- **Milestone `1.5.0-debug`**: 通关全仓 `bun run zig:check`（277 -> 0 errors，修复 97 个 `.cp` 文件），合入 `cp_agy` 工单 `task-bun-20261226-export-const-dropped`（重编 16 个受影响 `.cp`），补齐 13 个 C++/CP 导出符号，成功链接并启动 `./build/debug/bun-debug` (`1.5.0-debug`)。

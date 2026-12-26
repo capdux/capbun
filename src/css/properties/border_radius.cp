@@ -284,8 +284,9 @@ pub struct BorderRadiusHandler {
 
         // Otherwise, update the value and add the prefix.
         if (*existing := @field(_, prop)) {
-            existing[0] = val.deepClone(ctx.allocator);
-            bun.bits.insert(VendorPrefix, &existing[1], vp);
+            let next_vp = existing[1];
+            bun.bits.insert(VendorPrefix, &next_vp, vp);
+            existing = .{ val.deepClone(ctx.allocator), next_vp };
         } else {
             @field(_, prop) = .{ val.deepClone(ctx.allocator), vp };
             _.has_any = true;

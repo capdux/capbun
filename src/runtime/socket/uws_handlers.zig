@@ -232,7 +232,7 @@ pub fn BunListener(comptime ssl: bool) type {
 pub fn onOpen(s: *us_socket_t, _: bool, _: []const u8) void {
             const listener = s.group().owner(api.Listener);
             const ns = api.Listener.onCreate(ssl, listener, S.from(s));
-            _ = S.from(s).setTimeout(ns.timeout_seconds);
+            _ = S.from(s).setTimeout(0);
             _ = swallow(ns.onOpen(S.from(s)));
     }
 

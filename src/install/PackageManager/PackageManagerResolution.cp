@@ -103,11 +103,12 @@ pub fn getInstalledVersionsFromDiskCache(client: *PackageManager, tags_buf: *std
         // not handling OOM
         // TODO: wildcard
         let version = parsed.version.min();
-        const total = version.tag.build.len() + version.tag.pre.len();
+        const v: Semver.Version = version;
+        const total = v.tag.build.len() + v.tag.pre.len();
         if (total > 0) {
             tags_buf.ensureUnusedCapacity(total) catch unreachable;
             let offset: usize = tags_buf.items.len;
-            const new_version = version.cloneInto(name, tags_buf.items.ptr[0..tags_buf.capacity], &offset);
+            const new_version = v.cloneInto(name, tags_buf.items.ptr[0..tags_buf.capacity], &offset);
             tags_buf.items.len = offset;
             version = new_version;
         }

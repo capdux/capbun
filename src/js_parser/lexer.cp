@@ -2131,7 +2131,7 @@ fn NewLexer_(
                 },
                 .utf16 => {
                     // string_literal_raw_content is already parsed, duplicated, and utf-16
-                    return js_ast.E.String.init(@as([]const u16, std.mem.bytesAsSlice(u16, lexer.string_literal_raw_content)));
+                    return js_ast.E.String.init(@as([]const u16, @alignCast(std.mem.bytesAsSlice(u16, lexer.string_literal_raw_content))));
                 },
                 .needs_decode => {
                     // string_literal_raw_content contains escapes (ie '\n') that need to be converted to their values (ie 0x0A).

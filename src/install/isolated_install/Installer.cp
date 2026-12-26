@@ -1197,7 +1197,7 @@ pub struct Installer {
     /// global_store_tmp_suffix: u64,
     global_store_tmp_suffix: u64,
 
-    left_out_entries: std.array_list.AlignedUnmanaged(Store.Entry.Id, null) = .{},
+    left_out_entries: std.array_list.Aligned(Store.Entry.Id, null) = .{},
 
     pub fn deinit(*_) {
         _.trusted_dependencies_from_update_requests.deinit(_.lockfile.allocator);

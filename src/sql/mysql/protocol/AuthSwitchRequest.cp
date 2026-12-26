@@ -22,7 +22,8 @@ const decoderWrap = NewReaderMod.decoderWrap;
         _.header = reader.int(u8)?;
         if (_.header != 0xfe) return error.InvalidAuthSwitchRequest;
 
-        const read_len: usize = if (_.packet_size > 1) @as(usize, _.packet_size - 1) else reader.peek().len;
+        const peek_slice: []const u8 = reader.peek();
+        const read_len: usize = if (_.packet_size > 1) @as(usize, _.packet_size - 1) else peek_slice.len;
         if (read_len == 0) return error.InvalidAuthSwitchRequest;
         const remaining = reader.read(read_len)?;
         const remaining_slice = remaining.slice();

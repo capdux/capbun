@@ -149,7 +149,7 @@ pub struct Visitor {
                 frame.composes_idx += 1;
                 const record = &composes_records[cidx];
                 if (record.kind == .composes && record.source_index.isValid()) {
-                    stack.append(_.temp_allocator, VisitFrame{
+                    stack.append(VisitFrame{
                         source_index: record.source_index,
                         wrapping_conditions: frame.wrapping_conditions,
                         wrapping_import_records: frame.wrapping_import_records,

@@ -587,7 +587,7 @@ pub struct AsyncDependencyState {
             unsafe { bun.default_allocator.free(importers); }
         }
         for (*list of importers) {
-            list.* = {};
+            list = {};
         }
 
         let importer_idx: usize = 0;

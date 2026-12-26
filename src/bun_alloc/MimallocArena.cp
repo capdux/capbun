@@ -18,7 +18,7 @@ const SMALLEST_PAGE: usize = 4096;
 const MAX_PAGES: usize = (4 << 20) / SMALLEST_PAGE + 1;
 const MAX_HOLES: usize = 8;
 
-struct Hole {
+@c struct Hole {
     start: u32,
     end: u32,
 

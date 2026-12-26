@@ -265,7 +265,7 @@ else => false,
         }
         return update_requests.items;
 }
-pub const Array = std.array_list.AlignedUnmanaged(UpdateRequest, null);
+pub const Array = std.array_list.Aligned(UpdateRequest, null);
 pub const fromJS = update_request_jsc.fromJS;
 const Global = bun.Global;
 const JSAst = bun.ast;

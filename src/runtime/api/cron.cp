@@ -109,7 +109,7 @@ pub union(enum) OsCronJobEntry {
 
 fn enqueueOsJob(vm: *jsc.VirtualMachine, entry: OsCronJobEntry) {
     const jobs = &vm.rareData().cron_os_jobs;
-    bun.handleOom(jobs.append(bun.default_allocator, entry));
+    bun.handleOom(jobs.append(entry));
     const should_start = (comptime bun.Environment.isMac || bun.Environment.isWindows) || jobs.items.len == 1;
     if (should_start) entry.startFirst();
 }
@@ -1322,7 +1322,7 @@ pub struct CronJob {
         // so skip the list ref + append entirely.
         if (vm.hot_reload == .hot || vm.worker != null) {
             job.ref(); // owned by cron_jobs entry
-            bun.handleOom(vm.rareData().cron_jobs.append(bun.default_allocator, job));
+            bun.handleOom(vm.rareData().cron_jobs.append(job));
         }
 
         const js_value = job.toJS(globalObject);

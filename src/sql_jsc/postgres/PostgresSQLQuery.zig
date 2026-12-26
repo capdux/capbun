@@ -262,8 +262,8 @@ pub fn deinit(self: *PostgresSQLQuery) void {
                         _ = item.fields[@as(usize, @intCast(i))].deinit();
                     }
                 }
-                _ = bun.free(item.fields);
-                _ = bun.free(item.parameters);
+                _ = bun.default_allocator.free(item.fields);
+                _ = bun.default_allocator.free(item.parameters);
             }
         }
         _ = self.undescribed.deinit();
@@ -476,8 +476,8 @@ pub fn describeResult(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject
                     _ = item.fields[@as(usize, @intCast(i))].deinit();
                 }
             }
-            _ = bun.free(item.fields);
-            _ = bun.free(item.parameters);
+            _ = bun.default_allocator.free(item.fields);
+            _ = bun.default_allocator.free(item.parameters);
         }
         }
         return PostgresSQLStatement.describe(globalObject, (&self.query), item.parameters, item.fields);

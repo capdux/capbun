@@ -1257,7 +1257,7 @@ pub const Installer = struct {
     trusted_dependencies_from_update_requests: std.AutoArrayHashMapUnmanaged(TruncatedPackageNameHash, void),
     global_store_path: ?[:0]const u8,
     global_store_tmp_suffix: u64,
-    left_out_entries: std.array_list.AlignedUnmanaged(Store.Entry.Id, null) = .{},
+    left_out_entries: std.array_list.Aligned(Store.Entry.Id, null) = .{},
 
 pub fn deinit(self: *Installer) void {
             _ = self.trusted_dependencies_from_update_requests.deinit(self.lockfile.allocator);

@@ -2,44 +2,44 @@
 import bun from "bun";
 import std from "std";
 
-const Opt__AUTHORITY_INFO_ACCESS = (*AUTHORITY_INFO_ACCESS)?;
-const Opt__CBB = (*CBB)?;
-const Opt__CRYPTO_BUFFER = (*CRYPTO_BUFFER)?;
-const Opt__X509_ATTRIBUTE = (*X509_ATTRIBUTE)?;
-const Opt__X509_EXTENSION = (*X509_EXTENSION)?;
-const Opt__X509_LOOKUP = (*X509_LOOKUP)?;
-const Opt__X509_NAME = (*X509_NAME)?;
-const Opt__X509_NAME_ENTRY = (*X509_NAME_ENTRY)?;
-const Opt__X509_OBJECT = (*X509_OBJECT)?;
-const Opt__X509_REVOKED = (*X509_REVOKED)?;
-const Opt__X509_STORE_CTX = (*X509_STORE_CTX)?;
-const Opt__X509_VERIFY_PARAM = (*X509_VERIFY_PARAM)?;
-const Opt__const_ASN1_OBJECT = (*const ASN1_OBJECT)?;
-const Opt__const_CRYPTO_BUFFER = (*const CRYPTO_BUFFER)?;
-const Opt__const_X509 = (*const X509)?;
-const Opt__const_X509_ATTRIBUTE = (*const X509_ATTRIBUTE)?;
-const Opt__const_X509_CRL = (*const X509_CRL)?;
-const Opt__const_X509_EXTENSION = (*const X509_EXTENSION)?;
-const Opt__const_X509_LOOKUP = (*const X509_LOOKUP)?;
-const Opt__const_X509_NAME = (*const X509_NAME)?;
-const Opt__const_X509_NAME_ENTRY = (*const X509_NAME_ENTRY)?;
-const Opt__const_X509_OBJECT = (*const X509_OBJECT)?;
-const Opt__const_X509_REVOKED = (*const X509_REVOKED)?;
-const Opt__const_X509_VERIFY_PARAM = (*const X509_VERIFY_PARAM)?;
+type Opt__AUTHORITY_INFO_ACCESS = (*AUTHORITY_INFO_ACCESS)?;
+type Opt__CBB = (*CBB)?;
+type Opt__CRYPTO_BUFFER = (*CRYPTO_BUFFER)?;
+type Opt__X509_ATTRIBUTE = (*X509_ATTRIBUTE)?;
+type Opt__X509_EXTENSION = (*X509_EXTENSION)?;
+type Opt__X509_LOOKUP = (*X509_LOOKUP)?;
+type Opt__X509_NAME = (*X509_NAME)?;
+type Opt__X509_NAME_ENTRY = (*X509_NAME_ENTRY)?;
+type Opt__X509_OBJECT = (*X509_OBJECT)?;
+type Opt__X509_REVOKED = (*X509_REVOKED)?;
+type Opt__X509_STORE_CTX = (*X509_STORE_CTX)?;
+type Opt__X509_VERIFY_PARAM = (*X509_VERIFY_PARAM)?;
+type Opt__const_ASN1_OBJECT = (*const ASN1_OBJECT)?;
+type Opt__const_CRYPTO_BUFFER = (*const CRYPTO_BUFFER)?;
+type Opt__const_X509 = (*const X509)?;
+type Opt__const_X509_ATTRIBUTE = (*const X509_ATTRIBUTE)?;
+type Opt__const_X509_CRL = (*const X509_CRL)?;
+type Opt__const_X509_EXTENSION = (*const X509_EXTENSION)?;
+type Opt__const_X509_LOOKUP = (*const X509_LOOKUP)?;
+type Opt__const_X509_NAME = (*const X509_NAME)?;
+type Opt__const_X509_NAME_ENTRY = (*const X509_NAME_ENTRY)?;
+type Opt__const_X509_OBJECT = (*const X509_OBJECT)?;
+type Opt__const_X509_REVOKED = (*const X509_REVOKED)?;
+type Opt__const_X509_VERIFY_PARAM = (*const X509_VERIFY_PARAM)?;
 const Opt__struct_stack_st_GENERAL_NAME = @TypeOf(@as((*struct_stack_st_GENERAL_NAME)?, null));
-const Opt__SSL_SESSION = (*SSL_SESSION)?;
-const Opt__ASN1_NULL = (*ASN1_NULL)?;
-const Opt__ASN1_SEQUENCE_ANY = (*ASN1_SEQUENCE_ANY)?;
-const Opt__PKCS8_PRIV_KEY_INFO = (*PKCS8_PRIV_KEY_INFO)?;
-const Opt__X509_EXTENSIONS = (*X509_EXTENSIONS)?;
-const Opt__X509_REQ = (*X509_REQ)?;
-const Opt__X509_SIG = (*X509_SIG)?;
-const Opt__struct_stack_st_X509_ATTRIBUTE = (*struct_stack_st_X509_ATTRIBUTE)?;
-const Opt__struct_stack_st_X509_EXTENSION = (*struct_stack_st_X509_EXTENSION)?;
+const Opt__SSL_SESSION = @TypeOf(@as((*SSL_SESSION)?, null));
+type Opt__ASN1_NULL = (*ASN1_NULL)?;
+type Opt__ASN1_SEQUENCE_ANY = (*ASN1_SEQUENCE_ANY)?;
+type Opt__PKCS8_PRIV_KEY_INFO = (*PKCS8_PRIV_KEY_INFO)?;
+type Opt__X509_EXTENSIONS = (*X509_EXTENSIONS)?;
+type Opt__X509_REQ = (*X509_REQ)?;
+type Opt__X509_SIG = (*X509_SIG)?;
+type Opt__struct_stack_st_X509_ATTRIBUTE = (*struct_stack_st_X509_ATTRIBUTE)?;
+type Opt__struct_stack_st_X509_EXTENSION = (*struct_stack_st_X509_EXTENSION)?;
 const OptVoidPtr = @TypeOf(@as(*!?, null));
-const Opt__BIO = (*BIO)?;
-const Opt__EVP_PKEY_CTX = (*EVP_PKEY_CTX)?;
-const Opt__const_struct_evp_md_pctx_ops = (*const struct_evp_md_pctx_ops)?;
+type Opt__BIO = (*BIO)?;
+type Opt__EVP_PKEY_CTX = (*EVP_PKEY_CTX)?;
+type Opt__const_struct_evp_md_pctx_ops = (*const struct_evp_md_pctx_ops)?;
 const FnPtr_1__fn = *const fn (_: Opt__RSA) callconv(.c) c_int;
 const FnPtr_1 = (FnPtr_1__fn)?;
 const FnPtr_2__fn = *const fn (_: Opt__RSA) callconv(.c) c_int;
@@ -104,30 +104,30 @@ const FnPtr_31__fn = *const fn (_: Opt__SSL, _: [*c]u8, _: [*c]usize, _: usize, 
 const FnPtr_31 = (FnPtr_31__fn)?;
 const FnPtr_32__fn = *const fn (_: [*c]struct_x509_trust_st, _: Opt__X509, _: c_int) callconv(.c) c_int;
 const FnPtr_32 = (FnPtr_32__fn)?;
-const Opt__ASN1_TYPE = (*ASN1_TYPE)?;
-const Opt__SSL = (*SSL)?;
-const Opt__X509 = (*X509)?;
-const Opt__X509_CRL = (*X509_CRL)?;
-const Opt__X509_PUBKEY = (*X509_PUBKEY)?;
-const Opt__const_EC_KEY = (*const EC_KEY)?;
-const Opt__const_EVP_AEAD = (*const EVP_AEAD)?;
-const Opt__const_EVP_CIPHER = (*const EVP_CIPHER)?;
-const Opt__const_EVP_MD = (*const EVP_MD)?;
-const Opt__const_EVP_PKEY_ASN1_METHOD = (*const EVP_PKEY_ASN1_METHOD)?;
-const Opt__const_RSA = (*const RSA)?;
-const Opt__const_SSL_CIPHER = (*const SSL_CIPHER)?;
-const Opt__struct_CRYPTO_dynlock_value = (*struct_CRYPTO_dynlock_value)?;
+type Opt__ASN1_TYPE = (*ASN1_TYPE)?;
+type Opt__SSL = (*SSL)?;
+type Opt__X509 = (*X509)?;
+type Opt__X509_CRL = (*X509_CRL)?;
+type Opt__X509_PUBKEY = (*X509_PUBKEY)?;
+type Opt__const_EC_KEY = (*const EC_KEY)?;
+type Opt__const_EVP_AEAD = (*const EVP_AEAD)?;
+type Opt__const_EVP_CIPHER = (*const EVP_CIPHER)?;
+type Opt__const_EVP_MD = (*const EVP_MD)?;
+type Opt__const_EVP_PKEY_ASN1_METHOD = (*const EVP_PKEY_ASN1_METHOD)?;
+type Opt__const_RSA = (*const RSA)?;
+type Opt__const_SSL_CIPHER = (*const SSL_CIPHER)?;
+type Opt__struct_CRYPTO_dynlock_value = (*struct_CRYPTO_dynlock_value)?;
 const Opt__struct_stack_st_X509 = @TypeOf(@as((*struct_stack_st_X509)?, null));
 const Opt__struct_stack_st_X509_CRL = @TypeOf(@as((*struct_stack_st_X509_CRL)?, null));
 const Opt__struct_stack_st_void = @TypeOf(@as((*struct_stack_st_void)?, null));
-const Opt__ASN1_OBJECT = (*ASN1_OBJECT)?;
-const Opt__ASN1_VALUE = (*ASN1_VALUE)?;
-const Opt__DH = (*DH)?;
-const Opt__EC_KEY = (*EC_KEY)?;
-const Opt__PKCS7_DIGEST = (*PKCS7_DIGEST)?;
-const Opt__PKCS7_ENCRYPT = (*PKCS7_ENCRYPT)?;
-const Opt__PKCS7_ENVELOPE = (*PKCS7_ENVELOPE)?;
-const Opt__RSA = (*RSA)?;
+const Opt__ASN1_OBJECT = @TypeOf(@as((*ASN1_OBJECT)?, null));
+type Opt__ASN1_VALUE = (*ASN1_VALUE)?;
+type Opt__DH = (*DH)?;
+type Opt__EC_KEY = (*EC_KEY)?;
+type Opt__PKCS7_DIGEST = (*PKCS7_DIGEST)?;
+type Opt__PKCS7_ENCRYPT = (*PKCS7_ENCRYPT)?;
+type Opt__PKCS7_ENVELOPE = (*PKCS7_ENVELOPE)?;
+const Opt__RSA = @TypeOf(@as((*RSA)?, null));
 const pthread_rwlock_t = (if (bun.Environment.isPosix) std.c.pthread_rwlock_t else *void);
 /// `isize` alias. Kept for clarity.
 ///
@@ -890,7 +890,7 @@ pub fn sk_void_value(arg_sk: (*const struct_stack_st_void)?, arg_i: usize) callc
 
     const sk = arg_sk;
     const i = arg_i;
-    return @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i));
+    return @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub fn sk_void_set(arg_sk: (*struct_stack_st_void)?, arg_i: usize, arg_p: *!?) callconv(.c): *!? {
@@ -3728,7 +3728,7 @@ pub fn sk_GENERAL_NAME_value(arg_sk: (*const struct_stack_st_GENERAL_NAME)?, arg
 
     const sk = arg_sk;
     const i = arg_i;
-    return @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i));
+    return @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 
@@ -3771,7 +3771,7 @@ pub fn sk_ACCESS_DESCRIPTION_value(arg_sk: (*const AUTHORITY_INFO_ACCESS)?, arg_
 
     const sk = arg_sk;
     const i = arg_i;
-    return @ptrCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i));
+    return @ptrCast(@alignCast(sk_value(@as([*c]const _STACK, @ptrCast(sk)), i)));
     }
 }
 pub const NID_id_on_SmtpUTF8Mailbox = @as(c_int, 1208);
@@ -7956,13 +7956,13 @@ pub const OPENSSL_HEADER_ERR_H = "";
 pub inline fn ERR_GET_LIB(packed_error: anytype): c_int {
     unsafe {
 
-    return std.zig.c_translation.cast(c_int, (packed_error >> @as(c_int, 24)) & @as(c_int, 0xff));
+    return std.zig.c_translation.cast(c_int, (packed_error >> @as(u5, 24)) & @as(u32, 0xff));
     }
 }
 pub inline fn ERR_GET_REASON(packed_error: anytype): c_int {
     unsafe {
 
-    return std.zig.c_translation.cast(c_int, packed_error & @as(c_int, 0xfff));
+    return std.zig.c_translation.cast(c_int, packed_error & @as(u32, 0xfff));
     }
 }
 pub const ERR_FLAG_STRING = @as(c_int, 1);

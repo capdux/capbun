@@ -1677,6 +1677,7 @@ pub struct LinkerContext {
         // recurse on those too.
         switch (chunk.intermediate_output) {
             .pieces pieces => { for (piece of pieces.slice()) { switch (piece.query.kind) {
+                .chunk_id, .module_source => {},
                 .asset => {
                     let from_chunk_dir = std.fs.path.dirnamePosix(chunk.final_rel_path) ?? "";
                     if (strings.eqlComptime(from_chunk_dir, "."))

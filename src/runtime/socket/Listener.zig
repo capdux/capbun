@@ -1018,7 +1018,8 @@ const valid_fd = (if (Environment.isWindows) true else blk: {
                 }
                 if (bun.sys.SystemErrno.init(errno)) |str| {
                     _ = &str;
-                    _ = err.put(globalObject, ZigString.static("code"), ZigString.init(@tagName(str.*)).toJS(globalObject));
+                    const code_enum: bun.sys.SystemErrno = str;
+                    _ = err.put(globalObject, ZigString.static("code"), ZigString.init(@tagName(code_enum)).toJS(globalObject));
                 }
             }
             return globalObject.throwValue(err);

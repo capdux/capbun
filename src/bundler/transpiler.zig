@@ -585,7 +585,8 @@ const parse_opts: _ParseOptions = .{ .allocator = transpiler.allocator, .path = 
             (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .buffer = .{ .allocator = transpiler.allocator, .bytes = writer.ctx.written } };
 },
 .dataurl, .base64 => {
-if (transpiler.log.addErrorFmt(null, bun.logger.Loc.Empty, transpiler.allocator, "loader \"{s}\" is not supported with --no-bundle", .{ @tagName(loader.*) })) |_| {} else |__ce_9| { _ = &__ce_9;  }
+const ldr: options.Loader = loader;
+            if (transpiler.log.addErrorFmt(null, bun.logger.Loc.Empty, transpiler.allocator, "loader \"{s}\" is not supported with --no-bundle", .{ @tagName(ldr) })) |_| {} else |__ce_9| { _ = &__ce_9;  }
             return null;
 },
 .css => {

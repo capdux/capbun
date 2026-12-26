@@ -985,6 +985,11 @@ pub struct enum_property_util {
         unreachable;
     }
 
+    pub static inline fn fromStr(comptime T: type, s: []const u8): T? {
+        const Map = comptime bun.ComptimeEnumMap(T);
+        return Map.getASCIIICaseInsensitive(s);
+    }
+
     pub static inline fn parse(comptime T: type, input: *Parser): Result(T) {
         const location = input.currentSourceLocation();
         const ident = switch (input.expectIdent()) {
@@ -4115,7 +4120,18 @@ pub struct ParserOptions {
             if (_.error_recovery || _.error_recovery_mode != .none) {
                 lg.addWarningFmtLineCol(_.filename, at.line, at.column, _.allocator, "{s}", .{text}) catch unreachable;
             } else {
-                lg.addErrorFmtLineCol(_.filename, at.line, at.column, _.allocator, "{s}", .{text}) catch unreachable;
+                lg.addMsg(bun.logger.Msg{
+                    kind: .err,
+                    data: bun.logger.Data{
+                        text: bun.handleOom(std.fmt.allocPrint(_.allocator, "{s}", .{text})),
+                        location: bun.logger.Location{
+                            file: _.filename,
+                            line: @intCast(at.line),
+                            column: @intCast(at.column),
+                        },
+                    },
+                }) catch unreachable;
+                lg.errors += 1;
             }
         }
     }

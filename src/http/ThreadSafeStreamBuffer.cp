@@ -40,9 +40,9 @@ export struct StreamBufferGuard {
 
 export @root @value struct ThreadSafeStreamBuffer {
     const StreamBufferRefCount = bun.ptr.ThreadSafeRefCount(ThreadSafeStreamBuffer, "ref_count", ThreadSafeStreamBuffer.deinit, .{});
-    const ref = StreamBufferRefCount.ref;
-    const deref = StreamBufferRefCount.deref;
-    const new = bun.TrivialNew(ThreadSafeStreamBuffer);
+    pub const ref = StreamBufferRefCount.ref;
+    pub const deref = StreamBufferRefCount.deref;
+    pub const new = bun.TrivialNew(ThreadSafeStreamBuffer);
 
     buffer: bun.io.StreamBuffer = {},
     mutex: StreamLock = {},

@@ -37,8 +37,8 @@ export inline fn readCounter(): u64 {
         );
     }
     if (comptime Environment.isX64) {
-        let hi: u32 = undefined;
-        let lo: u32 = undefined;
+        let hi: u32 = 0;
+        let lo: u32 = 0;
         asm volatile ("rdtsc"
             : [lo] "={eax}" (lo),
               [hi] "={edx}" (hi),
@@ -144,10 +144,10 @@ struct CpuidRegs {
 
 inline fn cpuid(leaf: u32, subleaf: u32): CpuidRegs {
     if (comptime !Environment.isX64) @compileError("cpuid is x86-only");
-    let eax: u32 = undefined;
-    let ebx: u32 = undefined;
-    let ecx: u32 = undefined;
-    let edx: u32 = undefined;
+    let eax: u32 = 0;
+    let ebx: u32 = 0;
+    let ecx: u32 = 0;
+    let edx: u32 = 0;
     const eax_in = leaf;
     const ecx_in = subleaf;
     asm volatile ("cpuid"

@@ -282,9 +282,10 @@ pub fn byNameAndEngine(engine: *BoringSSL.ENGINE, name: []const u8) ?EVP {
                 _ = &md;
                 return EVP.init(algorithm, md, engine);
             }
-            if (BoringSSL.EVP_get_digestbyname(@tagName(algorithm.*))) |md| {
+            const alg: Algorithm = algorithm;
+            if (BoringSSL.EVP_get_digestbyname(@tagName(alg))) |md| {
                 _ = &md;
-                return EVP.init(algorithm, md, engine);
+                return EVP.init(alg, md, engine);
             }
         }
         return null;
@@ -319,9 +320,10 @@ pub fn byNameNoEngine(name: []const u8) ?EVP {
                 _ = &md;
                 return EVP.initNoEngine(algorithm, md);
             }
-            if (BoringSSL.EVP_get_digestbyname(@tagName(algorithm.*))) |md| {
+            const alg: Algorithm = algorithm;
+            if (BoringSSL.EVP_get_digestbyname(@tagName(alg))) |md| {
                 _ = &md;
-                return EVP.initNoEngine(algorithm, md);
+                return EVP.initNoEngine(alg, md);
             }
         }
         return null;
