@@ -135,6 +135,7 @@ pub struct S3StreamWrapper {
                     bun.String.createAtomIfPossible(wrapper.url.href),
                     false,
                 ));
+                response.setResponseType(.basic);
                 const response_js = Response.makeMaybePooled(@as(*jsc.JSGlobalObject, global), response);
                 response_js.ensureStillAlive();
                 wrapper.promise.resolve(global, response_js)?;
@@ -216,6 +217,7 @@ fn dataURLResponse(
         data_url.url.dupeRef(),
         false,
     ));
+    response.setResponseType(.basic);
 
     return JSPromise.resolvedPromiseValue(globalThis, response.toJS(globalThis));
 }
@@ -457,12 +459,24 @@ fn fetchImpl(
 
     if (url_str.val.hasPrefixComptime("data:")) {
         let url_slice = DeinitGuard<ZigString.Slice>{ val: url_str.val.toUTF8WithoutRef(allocator) };
+        let raw_slice = url_slice.val.slice();
+        let had_fragment = false;
+        if (hash := std.mem.indexOfScalar(u8, raw_slice, '#')) {
+            raw_slice = raw_slice[0..hash];
+            had_fragment = true;
+        }
 
-        let data_url = DataURL.parseWithoutCheck(url_slice.val.slice()) catch {
+        let data_url = DataURL.parseWithoutCheck(raw_slice) catch {
             let err = globalThis.createError("failed to fetch the data URL", .{});
             return JSPromise.rejectedPromise(globalThis, err).toJS();
         };
-        data_url.url = url_str.val;
+        let stripped_url = DerefGuard<bun.String>{ val: bun.String.empty };
+        if (had_fragment) {
+            stripped_url.val = bun.String.cloneUTF8(raw_slice);
+            data_url.url = stripped_url.val;
+        } else {
+            data_url.url = url_str.val;
+        }
         return dataURLResponse(data_url, globalThis, allocator);
     }
 
@@ -1049,7 +1063,10 @@ fn fetchImpl(
             &stream.writer(),
             switch (url_type) {
                 .file => url.path,
-                .blob => url.href["blob:".len..],
+                .blob => blk: {
+                    const rest = url.href["blob:".len..];
+                    break :blk if (hash := std.mem.indexOfScalar(u8, rest, '#')) rest[0..hash] else rest;
+                },
                 .remote => unreachable,
             },
         ) catch e => {
@@ -1161,6 +1178,7 @@ fn fetchImpl(
             url_string.val.clone(),
             false,
         ));
+        response.setResponseType(.basic);
 
         return JSPromise.resolvedPromiseValue(globalThis, response.toJS(globalThis));
     }

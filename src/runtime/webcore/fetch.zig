@@ -266,6 +266,7 @@ pub fn resolve(result: s3.S3UploadResult, wrapper: *S3StreamWrapper) bun.JSTermi
             switch (result) {
 .success => {
 const response = bun.new(Response, Response.init(Response.Init{ .method = .PUT, .status_code = 200 }, Body{ .value = .Empty }, bun.String.createAtomIfPossible(wrapper.url.href), false));
+            _ = response.setResponseType(.basic);
             const response_js = Response.makeMaybePooled(@as(*jsc.JSGlobalObject, @ptrCast(@alignCast(global))), response);
             _ = response_js.ensureStillAlive();
             _ = try wrapper.promise.resolve(global, response_js);
@@ -361,6 +362,7 @@ pub fn dataURLResponse(_data_url: DataURL, globalThis: *JSGlobalObject, allocato
         }
         var response = bun.new(Response, Response.init(Response.Init{ .status_code = 200, .status_text = String.createAtomASCII("OK") }, Body{ .value = .{ .Blob = blob } }, data_url.url.dupeRef(), false));
         _ = &response;
+        _ = response.setResponseType(.basic);
         return JSPromise.resolvedPromiseValue(globalThis, response.toJS(globalThis));
 }
 
@@ -632,11 +634,29 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             _ = &url_slice;
             var __url_slice_moved = false; _ = &__url_slice_moved;
             defer if (!__url_slice_moved) { __url_slice_moved = true; const __T = @TypeOf(url_slice); if (@typeInfo(__T) == .optional) { if (url_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { url_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = url_slice; _drop_val.__cp_deinit(); } };
-            var data_url = (blk_catch_2: { break :blk_catch_2 ((DataURL.parseWithoutCheck(url_slice.val.slice())) catch |__ce_2| { _ = &__ce_2; var err = globalThis.createError("failed to fetch the data URL", .{});
+            var raw_slice = url_slice.val.slice();
+            _ = &raw_slice;
+            var had_fragment = false;
+            _ = &had_fragment;
+            if (std.mem.indexOfScalar(u8, raw_slice, 35)) |hash| {
+                _ = &hash;
+                raw_slice = raw_slice[0..hash];
+                had_fragment = true;
+            }
+            var data_url = (blk_catch_2: { break :blk_catch_2 ((DataURL.parseWithoutCheck(raw_slice)) catch |__ce_2| { _ = &__ce_2; var err = globalThis.createError("failed to fetch the data URL", .{});
             _ = &err;
             return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
             _ = &data_url;
-            data_url.url = url_str.val;
+            var stripped_url = DerefGuard(bun.String){ .val = bun.String.empty };
+            _ = &stripped_url;
+            var __stripped_url_moved = false; _ = &__stripped_url_moved;
+            defer if (!__stripped_url_moved) { __stripped_url_moved = true; const __T = @TypeOf(stripped_url); if (@typeInfo(__T) == .optional) { if (stripped_url) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stripped_url.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stripped_url; _drop_val.__cp_deinit(); } };
+            if (had_fragment) {
+                stripped_url.val = bun.String.cloneUTF8(raw_slice);
+                data_url.url = stripped_url.val;
+            } else {
+                data_url.url = url_str.val;
+            }
             return dataURLResponse(data_url, globalThis, allocator);
         }
         url = (blk_catch_3: { break :blk_catch_3 ((ZigURL.fromString(allocator, url_str.val)) catch |__ce_3| { _ = &__ce_3; var err = globalThis.toTypeError(.INVALID_URL, "fetch() URL is invalid", .{});
@@ -1434,7 +1454,10 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             _ = &stream;
             var url_path_decoded: []const u8 = path_buf2[0..(blk_catch_7: { break :blk_catch_7 ((PercentEncoding.decode(@TypeOf((&stream.writer())), (&stream.writer()), (switch (url_type) {
 .file => url.path,
-.blob => url.href["blob:".len..],
+.blob => blk: {
+            const rest = url.href["blob:".len..];
+            break :blk (if (std.mem.indexOfScalar(u8, rest, 35)) |hash| rest[0..hash] else rest);
+},
 .remote => unreachable,
 }))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to decode file url"); }); })];
             _ = &url_path_decoded;
@@ -1509,6 +1532,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             break :blob Blob.findOrCreateFileFromPath((&pathlike), globalThis, true);
 };
             const response = bun.new(Response, Response.init(Response.Init{ .status_code = 200 }, Body{ .value = .{ .Blob = blob_to_use } }, url_string.val.clone(), false));
+            _ = response.setResponseType(.basic);
             return JSPromise.resolvedPromiseValue(globalThis, response.toJS(globalThis));
         }
         if (((proxy != null) and (unix_socket_path.length() > 0))) {

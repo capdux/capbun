@@ -80,7 +80,9 @@ export struct URL {
 
     /// `"blob:".len + UUID.stringLength` — see `runtime/webcore/ObjectURLRegistry.specifier_len`.
     fn isBlob(_: *const URL): bool {
-        return _.href.len == blob_specifier_len && strings.hasPrefixComptime(_.href, "blob:");
+        if (!strings.hasPrefixComptime(_.href, "blob:")) return false;
+        const end = std.mem.indexOfScalar(u8, _.href, '#') ?? _.href.len;
+        return end == blob_specifier_len;
     }
 
     pub const fromJS = url_jsc.urlFromJS;
@@ -143,11 +145,12 @@ export struct URL {
 
     fn s3Path(_: *const URL): string {
         // we need to remove protocol if exists and ignore searchParams, should be host + pathname
+        // Keep `#` fragments as part of the S3 object key.
         let h = _.href;
         if (_.protocol.len > 0 && _.href.len > _.protocol.len + 2) {
             h = _.href[_.protocol.len + 2 ..];
         }
-        return h[0 .. h.len - (_.search.len + _.hash.len)];
+        return h[0 .. h.len - _.search.len];
     }
 
     fn displayHost(_: *const URL): bun.fmt.HostFormatter {

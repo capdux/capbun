@@ -457,7 +457,7 @@ pub fn fromJS(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.J
         return SSLConfig.fromGenerated(vm, global, (&generated));
 }
 
-pub fn parseTLSVersion(global: *jsc.JSGlobalObject, version: jsc.generated.TLSVersion) bun.JSError!?u16 {
+pub fn parseTLSVersion(global: *jsc.JSGlobalObject, version: jsc.generated.TLSVersion, comptime bound: []const u8) bun.JSError!?u16 {
         switch (version) {
 .none => {
 return null;
@@ -479,16 +479,17 @@ const s = val.get();
                 return 772;
             }
         }
-        return global.throwInvalidArguments("Invalid TLS protocol version", .{});
+        const owned = s.toOwnedSliceZ(bun.default_allocator);
+        defer {
+        _ = bun.default_allocator.free(owned);
+        }
+        return global.ERR(.TLS_INVALID_PROTOCOL_VERSION, "\"{s}\" is not a valid {s} TLS protocol version", .{ owned, bound }).throw();
 },
 .number => |n| {
-if ((n == 0)) {
-            return null;
-        }
-        if (((n >= 769) and (n <= 772))) {
+if (((n >= 769) and (n <= 772))) {
             return n;
         }
-        return global.throwInvalidArguments("Invalid TLS protocol version", .{});
+        return null;
 },
 }
 }
@@ -533,7 +534,7 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
         result.request_cert = @intFromBool(generated.request_cert);
         result.allow_partial_trust_chain = @intFromBool(generated.allow_partial_trust_chain);
         result.secure_options = generated.secure_options;
-        if (try parseTLSVersion(global, generated.min_version)) |min_ver| {
+        if (try parseTLSVersion(global, generated.min_version, "minimum")) |min_ver| {
             _ = &min_ver;
             if ((min_ver > 769)) {
                 result.secure_options = (result.secure_options | 67108864);
@@ -546,7 +547,7 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
             }
             has_any = true;
         }
-        if (try parseTLSVersion(global, generated.max_version)) |max_ver| {
+        if (try parseTLSVersion(global, generated.max_version, "maximum")) |max_ver| {
             _ = &max_ver;
             if ((max_ver < 772)) {
                 result.secure_options = (result.secure_options | 536870912);

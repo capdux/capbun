@@ -1556,7 +1556,7 @@ pub fn countHeaderCallback(header_name: [*]const u8, header_name_size: usize, he
         break :blk_u_13 header_name[0..name_len];
 
 });
-        if (((key.len == (if (comptime @typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (comptime @typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name).len) and std.mem.eql(u8, key, (if (comptime @typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (comptime @typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name)))) {
+        if (((key.len == (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name).len) and std.mem.eql(u8, key, (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name)))) {
             ctx.count = (ctx.count + 1);
         }
 }
@@ -2531,8 +2531,9 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             }
             const arguments = callframe.arguments_old(2).slice();
             if ((arguments.len == 0)) {
-                const fetch_error = WebCore.Fetch.fetch_error_no_args;
-                return JSPromise.rejectedPromise(ctx, ZigString.init(fetch_error).toErrorInstance(ctx)).toJS();
+                const fetch_error = jsc.WebCore.Fetch.fetch_type_error_strings.get(.kJSTypeUndefined);
+                const err = ctx.toTypeError(.INVALID_ARG_TYPE, "{s}", .{ fetch_error });
+                return JSPromise.rejectedPromise(ctx, err).toJS();
             }
             var headers: ?*WebCore.FetchHeaders = null;
             _ = &headers;

@@ -1489,7 +1489,7 @@ pub struct Resolver {
                         import_path[import_path.len - 2] == '.' &&
                         import_path[import_path.len - 1] == '.');
                 let buf = bufs(.relative_abs_path);
-                const checked_import = r.fs.absBufChecked(&.{import_path}, buf);
+                const checked_import = ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, buf, &.{import_path}, .auto);
                 if (checked_import == null) return .not_found;
                 import_path = checked_import.?;
                 if (ends_with_dir) {
@@ -4580,7 +4580,7 @@ pub struct Resolver {
                 const abs_path = brk: {
                     if (query.entry.abs_path.isEmpty()) {
                         const abs_path_parts = [query.entry.dir, query.entry.base()];
-                        if (abs_buf := r.fs.absBufChecked(&abs_path_parts, bufs(.load_as_file))) {
+                        if (abs_buf := ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.load_as_file), &abs_path_parts, .auto)) {
                             query.entry.abs_path = PathString.init(r.fs.dirname_store.append(string, abs_buf) catch unreachable);
                         } else {
                             return null;

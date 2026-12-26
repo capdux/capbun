@@ -1580,7 +1580,11 @@ pub fn toResponse(self: *FetchTasklet) Response {
                 self.is_waiting_body = self.result.has_more;
                 body_value = self.toBodyValue();
             }
-            return Response.init(.{ .headers = FetchHeaders.createFromPicoHeaders(http_response.headers), .status_code = status_code, .status_text = BunString.createAtomIfPossible(http_response.status) }, Body{ .value = body_value }, BunString.createAtomIfPossible(metadata.url), self.result.redirected);
+            const url_without_fragment = (if (std.mem.indexOfScalar(u8, metadata.url, 35)) |hash| metadata.url[0..hash] else metadata.url);
+            var response = Response.init(.{ .headers = FetchHeaders.createFromPicoHeaders(http_response.headers), .status_code = status_code, .status_text = BunString.createAtomIfPossible(http_response.status) }, Body{ .value = body_value }, BunString.createAtomIfPossible(url_without_fragment), self.result.redirected);
+            _ = &response;
+            _ = response.setResponseType(.basic);
+            return response;
     }
 
 pub fn onStartBufferingCallback(ctx: *anyopaque) void {

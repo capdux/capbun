@@ -179,6 +179,7 @@ function getValidCiphersSet() {
       "TLS_CHACHA20_POLY1305_SHA256",
 
       // Configurations include in the default cipher list
+      "ALL",
       "HIGH",
       "!aNULL",
       "!eNULL",
@@ -810,7 +811,7 @@ function TLSSocket(socket?, options?) {
               self.destroy();
               return;
             }
-            if (!success) {
+            if (!success && !(self.isServer && !self._rejectUnauthorized && verifyError)) {
               self._securePending = false;
               self.secureConnecting = false;
               self._secureEstablished = false;
@@ -826,7 +827,7 @@ function TLSSocket(socket?, options?) {
             }
             self._securePending = false;
             self.secureConnecting = false;
-            self._secureEstablished = !!success;
+            self._secureEstablished = !!success || Boolean(self.isServer && !self._rejectUnauthorized && verifyError);
             const origServername = self.servername;
             self.servername = s.getServername();
             self.alpnProtocol = s.alpnProtocol;

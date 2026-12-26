@@ -541,6 +541,7 @@ pub fn init(context: *LOLHTMLContext, global: *JSGlobalObject, original: *Respon
             sink.rewriter = (blk_catch_3: { break :blk_catch_3 ((builder.build(.UTF8, .{ .preallocated_parsing_buffer_size = (if ((input_size == jsc.WebCore.Blob.max_size)) 1024 else @max(input_size, 1024)), .max_allowed_memory_usage = std.math.maxInt(u32) }, false, BufferOutputSinkImpl, sink, BufferOutputSinkImpl.write, BufferOutputSinkImpl.done)) catch |__ce_3| { _ = &__ce_3; _ = result.finalize();
             return createLOLHTMLError(global); }); });
             _ = result.setInit(original.getMethod(), original.getInitStatusCode(), original.getInitStatusText().clone());
+            _ = result.setResponseType(original.getResponseTypeEnum());
             if (original.getInitHeaders()) |_headers| {
                 _ = &_headers;
                 _ = result.setInitHeaders(try _headers.cloneThis(global));

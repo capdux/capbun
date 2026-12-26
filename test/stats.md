@@ -429,3 +429,10 @@
 - `PASS` `test/js/bun/http/async-iterator-stream.test.ts` (139 pass / 0 fail, RC=0, 175 expect(), 15.11s)
 - `NEAR` `test/js/bun/http/bun-serve-ssl.test.ts` (53 pass / 5 fail, 91.4%, 101 expect(), 36.11s)
 - `PROGRESS` `test/js/web/fetch/response.test.ts` (SIGILL 彻底消除 -> 31 pass / 14 fail, 109 expect(), 5.38s)
+
+### 2026-12-26 Wave 18 回归验收进展（三料 100% 全绿！+300 pass）
+- `PASS` `test/js/bun/http/decodeURIComponentSIMD.test.ts` (260 pass / 0 fail, RC=0, 296 expect(), 5.02s)
+- `PASS` `test/js/bun/http/bun-serve-cookies.test.ts` (26 pass / 0 fail, RC=0, 12 snapshots, 152 expect(), 5.13s)
+- `PASS` `test/js/bun/http/bun-serve-fetch-invalid-args.test.ts` (14 pass / 0 fail, RC=0, 30 expect(), 9.61s)
+- `NEAR` `test/js/bun/http/bun-serve-ssl.test.ts` (57 pass / 1 fail, 98.3%, 102 expect(), 38.02s)
+- `PROGRESS` `test/js/web/fetch/response.test.ts` (`Response.json` 全部通过；末尾 `BunCommonStrings.cpp:193` 缺 `"basic"`/`"default"` case)

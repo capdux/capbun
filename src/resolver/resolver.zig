@@ -1452,7 +1452,7 @@ pub fn resolveWithoutSymlinks(r: *ThisResolver, source_dir: []const u8, input_im
                     const ends_with_dir = (platform.isSeparator(import_path[@as(usize, @intCast((import_path.len - 1)))]) or ((((import_path.len > 3) and platform.isSeparator(import_path[@as(usize, @intCast((import_path.len - 3)))])) and (import_path[@as(usize, @intCast((import_path.len - 2)))] == 46)) and (import_path[@as(usize, @intCast((import_path.len - 1)))] == 46)));
                     var buf = bufs(.relative_abs_path);
                     _ = &buf;
-                    const checked_import = r.fs.absBufChecked((&.{ import_path }), buf);
+                    const checked_import = ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, buf, (&.{ import_path }), .auto);
                     if ((checked_import == null)) {
                         return .not_found;
                     }
@@ -3899,7 +3899,7 @@ if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read director
                     const abs_path = brk: {
                     if (query.entry.abs_path.isEmpty()) {
                         const abs_path_parts = .{ query.entry.dir, query.entry.base() };
-                        if (r.fs.absBufChecked((&abs_path_parts), bufs(.load_as_file))) |abs_buf| {
+                        if (ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.load_as_file), (&abs_path_parts), .auto)) |abs_buf| {
                             _ = &abs_buf;
                             query.entry.abs_path = PathString.init(((r.fs.dirname_store.append(string, abs_buf)) catch unreachable));
                         } else {

@@ -1271,16 +1271,19 @@ export class FetchTasklet {
             _.is_waiting_body = _.result.has_more;
             body_value = _.toBodyValue();
         }
-        return Response.init(
+        const url_without_fragment = if (hash := std.mem.indexOfScalar(u8, metadata.url, '#')) metadata.url[0..hash] else metadata.url;
+        let response = Response.init(
             .{
                 .headers = FetchHeaders.createFromPicoHeaders(http_response.headers),
                 .status_code = status_code,
                 .status_text = BunString.createAtomIfPossible(http_response.status),
             },
             Body{ .value = body_value },
-            BunString.createAtomIfPossible(metadata.url),
+            BunString.createAtomIfPossible(url_without_fragment),
             _.result.redirected,
         );
+        response.setResponseType(.basic);
+        return response;
     }
     pub static fn onStartBufferingCallback(ctx: *!) {
         let tasklet = cast(*FetchTasklet, ctx);

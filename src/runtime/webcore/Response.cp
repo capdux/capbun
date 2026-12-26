@@ -247,11 +247,18 @@ pub struct BodyAbortListener {
     }
 }
 
+pub enum ResponseType: u8 {
+    default,
+    basic,
+    @"error",
+}
+
 @root struct Response {
     #body: Body,
     #init: Init,
     #url: bun.String = bun.String.empty,
     #redirected: bool = false,
+    #response_type: ResponseType = .default,
     ref_count: u32 = 1,
     weak_ptr_data: WeakRef.Data = .empty,
     #js_ref: jsc.JSRef = .empty(),
@@ -570,11 +577,20 @@ pub struct BodyAbortListener {
         return _.#url.toJS(globalThis);
     }
 
+    fn setResponseType(*_, response_type: ResponseType) {
+        _.#response_type = response_type;
+    }
+
+    fn getResponseTypeEnum(*_): ResponseType {
+        return _.#response_type;
+    }
+
     fn getResponseType(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue ! bun.JSError {
-        if (_.#init.status_code < 200) {
-            return globalThis.commonStrings().@"error"();
+        switch (_.#response_type) {
+            .default => return globalThis.commonStrings().default(),
+            .basic => return globalThis.commonStrings().basic(),
+            .@"error" => return globalThis.commonStrings().@"error"(),
         }
-        return globalThis.commonStrings().default();
     }
 
     fn getStatusText(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue ! bun.JSError {
@@ -693,6 +709,7 @@ pub struct BodyAbortListener {
             #init: _init,
             #url: _.#url.clone(),
             #redirected: _.#redirected,
+            #response_type: _.#response_type,
         };
     }
 
@@ -772,16 +789,6 @@ pub struct BodyAbortListener {
         const json_value = args.nextEat() ?? jsc.JSValue.zero;
 
         if (@intFromEnum(json_value) != 0) {
-            if (json_value.isUndefined() || json_value.isSymbol() || json_value.jsType() == .JSFunction) {
-                const e_val = globalThis.createTypeErrorInstance("Value is not JSON serializable", .{});
-                return globalThis.throwValue(e_val);
-            }
-
-            if (json_value.isBigInt()) {
-                const e_val = globalThis.createTypeErrorInstance("Do not know how to serialize a BigInt", .{});
-                return globalThis.throwValue(e_val);
-            }
-
             let str = bun.String.empty;
             json_value.jsonStringifyFast(globalThis, &str)?;
 
@@ -790,20 +797,23 @@ pub struct BodyAbortListener {
                 return JSValue.zero;
             }
 
-            if (!str.isEmpty()) {
-                if (bytes := str.value.WTFStringImpl.toUTF8IfNeeded(bun.default_allocator)) {
-                    const str_guard = DerefGuard<bun.String>{ ptr: unsafe { &str } };
-                    response.#body.value = .{
-                        .InternalBlob = InternalBlob{
-                            bytes: std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(bytes.slice()) }),
-                            was_string: true,
-                        },
-                    };
-                } else {
-                    response.#body.value = Body.Value{
-                        .WTFStringImpl = str.value.WTFStringImpl,
-                    };
-                }
+            if (str.isEmpty()) {
+                const e_val = globalThis.createTypeErrorInstance("Value is not JSON serializable", .{});
+                return globalThis.throwValue(e_val);
+            }
+
+            if (bytes := str.value.WTFStringImpl.toUTF8IfNeeded(bun.default_allocator)) {
+                const str_guard = DerefGuard<bun.String>{ ptr: unsafe { &str } };
+                response.#body.value = .{
+                    .InternalBlob = InternalBlob{
+                        bytes: std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(bytes.slice()) }),
+                        was_string: true,
+                    },
+                };
+            } else {
+                response.#body.value = Body.Value{
+                    .WTFStringImpl = str.value.WTFStringImpl,
+                };
             }
         }
 
@@ -924,6 +934,7 @@ pub struct BodyAbortListener {
                 #body: Body{
                     value: .Null,
                 },
+                #response_type: .@"error",
             },
         );
 

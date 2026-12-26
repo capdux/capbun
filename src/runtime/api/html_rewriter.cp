@@ -373,6 +373,7 @@ pub struct BufferOutputSinkImpl {
             original.getInitStatusCode(),
             original.getInitStatusText().clone(),
         );
+        result.setResponseType(original.getResponseTypeEnum());
         // https://github.com/oven-sh/bun/issues/3334
         if (_headers := original.getInitHeaders()) {
             result.setInitHeaders(_headers.cloneThis(global)?);

@@ -286,7 +286,7 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         return SSLConfig.fromGenerated(vm, global, &generated);
     }
 
-    static fn parseTLSVersion(global: *jsc.JSGlobalObject, version: jsc.generated.TLSVersion): bun.JSError!u16? {
+    static fn parseTLSVersion(global: *jsc.JSGlobalObject, version: jsc.generated.TLSVersion, comptime bound: []const u8): bun.JSError!u16? {
         switch (version) {
             .none => return null,
             .string => |*val| {
@@ -298,12 +298,13 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
                     if (bun.strings.eqlComptime(bytes, "TLSv1.2")) return 0x0303;
                     if (bun.strings.eqlComptime(bytes, "TLSv1.3")) return 0x0304;
                 }
-                return global.throwInvalidArguments("Invalid TLS protocol version", .{});
+                const owned = s.toOwnedSliceZ(bun.default_allocator);
+                defer bun.default_allocator.free(owned);
+                return global.ERR(.TLS_INVALID_PROTOCOL_VERSION, "\"{s}\" is not a valid {s} TLS protocol version", .{ owned, bound }).throw();
             },
             .number n => {
-                if (n == 0) return null;
                 if (n >= 0x0301 && n <= 0x0304) return n;
-                return global.throwInvalidArguments("Invalid TLS protocol version", .{});
+                return null;
             },
         }
     }
@@ -339,13 +340,13 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         result.request_cert = @intFromBool(generated.request_cert);
         result.allow_partial_trust_chain = @intFromBool(generated.allow_partial_trust_chain);
         result.secure_options = generated.secure_options;
-        if (min_ver := parseTLSVersion(global, generated.min_version)?) {
+        if (min_ver := parseTLSVersion(global, generated.min_version, "minimum")?) {
             if (min_ver > 0x0301) result.secure_options |= 0x04000000;
             if (min_ver > 0x0302) result.secure_options |= 0x10000000;
             if (min_ver > 0x0303) result.secure_options |= 0x08000000;
             has_any = true;
         }
-        if (max_ver := parseTLSVersion(global, generated.max_version)?) {
+        if (max_ver := parseTLSVersion(global, generated.max_version, "maximum")?) {
             if (max_ver < 0x0304) result.secure_options |= 0x20000000;
             if (max_ver < 0x0303) result.secure_options |= 0x08000000;
             if (max_ver < 0x0302) result.secure_options |= 0x10000000;

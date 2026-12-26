@@ -64,7 +64,11 @@ public:
     const String& name() const { return m_name; }
 
     const String& value() const { return m_value; }
-    void setValue(const String& value) { m_value = value; }
+    void setValue(const String& value)
+    {
+        m_value = value;
+        m_valueIsEncoded = false;
+    }
 
     const String& domain() const { return m_domain; }
     ExceptionOr<void> setDomain(const String& domain)
@@ -133,6 +137,7 @@ private:
     bool m_httpOnly = false;
     double m_maxAge = 0;
     bool m_partitioned = false;
+    bool m_valueIsEncoded = false;
 };
 
 } // namespace WebCore

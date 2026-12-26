@@ -1707,8 +1707,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             const arguments = callframe.arguments_old(2).slice();
             if (arguments.len == 0) {
-                const fetch_error = WebCore.Fetch.fetch_error_no_args;
-                return JSPromise.rejectedPromise(ctx, ZigString.init(fetch_error).toErrorInstance(ctx)).toJS();
+                const fetch_error = jsc.WebCore.Fetch.fetch_type_error_strings.get(.kJSTypeUndefined);
+                const err = ctx.toTypeError(.INVALID_ARG_TYPE, "{s}", .{fetch_error});
+                return JSPromise.rejectedPromise(ctx, err).toJS();
             }
 
             let headers: (*WebCore.FetchHeaders)? = null;

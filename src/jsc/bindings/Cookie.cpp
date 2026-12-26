@@ -166,7 +166,10 @@ ExceptionOr<Ref<Cookie>> Cookie::parse(StringView cookieString)
         }
     }
 
-    return Cookie::create(name, value, domain, path, expires, secure, sameSite, httpOnly, maxAge, partitioned);
+    auto cookie = Cookie::create(name, value, domain, path, expires, secure, sameSite, httpOnly, maxAge, partitioned);
+    if (!cookie.hasException())
+        cookie.returnValue()->m_valueIsEncoded = true;
+    return cookie;
 }
 
 bool Cookie::isExpired() const
@@ -248,15 +251,43 @@ bool Cookie::isValidCookieDomain(const String& domain)
     return true;
 }
 
+static inline bool isRFC6265CookieOctet(unsigned char c)
+{
+    return c == 0x21
+        || (c >= 0x23 && c <= 0x2B)
+        || (c >= 0x2D && c <= 0x3A)
+        || (c >= 0x3C && c <= 0x5B)
+        || (c >= 0x5D && c <= 0x7E);
+}
+
+static void appendEncodedCookieOctets(const String& value, StringBuilder& builder)
+{
+    static constexpr char hexDigits[] = "0123456789ABCDEF";
+    auto utf8 = value.utf8();
+    for (unsigned char c : std::span<const unsigned char>(reinterpret_cast<const unsigned char*>(utf8.data()), utf8.length())) {
+        if (isRFC6265CookieOctet(c)) {
+            builder.append(static_cast<Latin1Character>(c));
+        } else {
+            builder.append('%');
+            builder.append(hexDigits[c >> 4]);
+            builder.append(hexDigits[c & 0x0F]);
+        }
+    }
+}
+
 void Cookie::appendTo(JSC::VM& vm, StringBuilder& builder) const
 {
     // Name=Value is the basic format
     builder.append(m_name);
     builder.append('=');
-    auto result = encodeURIComponent(vm, m_value, builder);
-    if (result.hasException()) {
-        // m_value contained unpaired surrogate. oops!
-        // fortunately, this never happens because the string has already had invalid surrogate pairs converted to the replacement character
+    if (m_valueIsEncoded) {
+        appendEncodedCookieOctets(m_value, builder);
+    } else {
+        auto result = encodeURIComponent(vm, m_value, builder);
+        if (result.hasException()) {
+            // m_value contained unpaired surrogate. oops!
+            // fortunately, this never happens because the string has already had invalid surrogate pairs converted to the replacement character
+        }
     }
 
     // Add domain if present
