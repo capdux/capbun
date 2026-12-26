@@ -715,3 +715,10 @@
 - `FROZEN_UNIMPLEMENTED`: `test/regression/issue/{25785,25794,27458}.test.ts` (`--css-target`/`cssTarget` 未接线)
 - `FROZEN_DEP`: `test/regression/issue/24364.test.ts` (旧路径 `src/runtime/cli/init/react-tailwind`)、`test/bundler/transpiler/decorator-metadata.test.ts` (缺 `reflect-metadata`)
 - `FROZEN_WEBKIT`: `test/js/bun/test/test-timers.test.ts` (`overridenDateNow` 预编译 WebKit `5488984d` 返回当前时间戳)
+
+### Wave 38 (`1.5.0-debug`, `26851` 全绿 + `histogram` +7p + 8 项 WebKit/缺失脚本重分类)
+- `PASS` `test/regression/issue/26851.test.ts` (2 pass / 0 fail, RC=0)
+- `PROGRESS` `test/js/bun/perf_hooks/histogram.test.ts` (50p/48f → **57p/41f**, +7 pass)
+- `PROGRESS` `test/js/web/fetch/wpt/data-urls/data-urls-wpt.test.ts` (补齐 `Content-Type` header，剩余差异均为 MIME 规范化解析)
+- `FROZEN_WEBKIT` (6): `domjit`, `webkit-upgrade-{23b0720b40,33ce3bf11a,982277c9dd,cf1b36ec8703,f59345e04a}`
+- `FROZEN_DEP` (2): `perf/linker-order`, `util/system-library-calls` (缺失 `scripts/orderfile/generate.ts`、`scripts/build/ci-images/spec.ts`)

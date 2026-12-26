@@ -24,6 +24,7 @@ static const HashTableValue JSNodePerformanceHooksHistogramPrototypeTableValues[
     { "reset"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsNodePerformanceHooksHistogramProtoFuncReset, 0 } },
     { "percentile"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsNodePerformanceHooksHistogramProtoFuncPercentile, 1 } },
     { "percentileBigInt"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsNodePerformanceHooksHistogramProtoFuncPercentileBigInt, 1 } },
+    { "toJSON"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsNodePerformanceHooksHistogramProtoFuncToJSON, 0 } },
 
     { "count"_s, static_cast<unsigned>(PropertyAttribute::ReadOnly | PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsNodePerformanceHooksHistogramGetter_count, 0 } },
     { "countBigInt"_s, static_cast<unsigned>(PropertyAttribute::ReadOnly | PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsNodePerformanceHooksHistogramGetter_countBigInt, 0 } },
@@ -123,8 +124,46 @@ JSC_DEFINE_HOST_FUNCTION(jsNodePerformanceHooksHistogramProtoFuncAdd, (JSGlobalO
         return {};
     }
 
-    double dropped = thisObject->add(otherHistogram);
-    return JSValue::encode(jsNumber(dropped));
+    thisObject->add(otherHistogram);
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsNodePerformanceHooksHistogramProtoFuncToJSON, (JSGlobalObject * globalObject, CallFrame* callFrame))
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSNodePerformanceHooksHistogram* thisObject = dynamicDowncast<JSNodePerformanceHooksHistogram>(callFrame->thisValue());
+    if (!thisObject) [[unlikely]] {
+        WebCore::throwThisTypeError(*globalObject, scope, "Histogram"_s, "toJSON"_s);
+        return {};
+    }
+
+    JSObject* result = constructEmptyObject(globalObject);
+    result->putDirect(vm, Identifier::fromString(vm, "count"_s), jsNumber(thisObject->getCount()));
+    result->putDirect(vm, Identifier::fromString(vm, "min"_s), jsNumber(thisObject->getMin()));
+    result->putDirect(vm, Identifier::fromString(vm, "max"_s), jsNumber(thisObject->getMax()));
+    result->putDirect(vm, Identifier::fromString(vm, "mean"_s), jsNumber(thisObject->getMean()));
+    result->putDirect(vm, Identifier::fromString(vm, "exceeds"_s), jsNumber(thisObject->getExceeds()));
+    result->putDirect(vm, Identifier::fromString(vm, "stddev"_s), jsNumber(thisObject->getStddev()));
+
+    JSMap* map = JSMap::create(vm, globalObject->mapStructure());
+    thisObject->getPercentiles(globalObject, map);
+    RETURN_IF_EXCEPTION(scope, {});
+    JSObject* objectConstructor = globalObject->objectConstructor();
+    JSValue fromEntriesVal = objectConstructor->get(globalObject, Identifier::fromString(vm, "fromEntries"_s));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto callData = JSC::getCallData(fromEntriesVal);
+    if (callData.type != CallData::Type::None) {
+        MarkedArgumentBuffer args;
+        args.append(map);
+        JSValue obj = call(globalObject, fromEntriesVal, callData, objectConstructor, args);
+        RETURN_IF_EXCEPTION(scope, {});
+        result->putDirect(vm, Identifier::fromString(vm, "percentiles"_s), obj);
+    } else {
+        result->putDirect(vm, Identifier::fromString(vm, "percentiles"_s), constructEmptyObject(globalObject));
+    }
+    return JSValue::encode(result);
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsNodePerformanceHooksHistogramProtoFuncReset, (JSGlobalObject * globalObject, CallFrame* callFrame))

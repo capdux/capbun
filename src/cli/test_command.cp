@@ -670,9 +670,15 @@ pub struct JunitReporter {
         const elapsed_time_ms_f64: f64 = @floatFromInt(elapsed_time_ms);
         const elapsed_time_seconds = elapsed_time_ms_f64 / std.time.ms_per_s;
 
+        const secs: u64 = @intCast(@divFloor(std.time.milliTimestamp(), 1000));
+        const utc_seconds = std.time.epoch.EpochSeconds{ .secs = secs };
+        const year_and_day = utc_seconds.getEpochDay().calculateYearDay();
+        const month_and_day = year_and_day.calculateMonthDay();
+        const day_seconds = utc_seconds.getDaySeconds();
+
         // Insert the summary attributes
         const summary = std.fmt.allocPrint(allocator,
-            \\tests="{d}" assertions="{d}" failures="{d}" skipped="{d}" time="{d}" hostname="{s}"
+            \\tests="{d}" assertions="{d}" failures="{d}" skipped="{d}" time="{d}" hostname="{s}" timestamp="{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z"
         , .{
             suite_info.metrics.test_cases,
             suite_info.metrics.assertions,
@@ -680,6 +686,12 @@ pub struct JunitReporter {
             suite_info.metrics.skipped,
             elapsed_time_seconds,
             _.getHostname() ?? "",
+            year_and_day.year,
+            month_and_day.month.numeric(),
+            @as(u32, month_and_day.day_index) + 1,
+            day_seconds.getHoursIntoDay(),
+            day_seconds.getMinutesIntoHour(),
+            day_seconds.getSecondsIntoMinute(),
         })?;
 
         bun.handleOom(_.contents.insertSlice(bun.default_allocator, suite_info.offset_of_attributes, summary));

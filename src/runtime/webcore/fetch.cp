@@ -297,15 +297,22 @@ fn dataURLResponse(
         };
     let blob = Blob.init(data, allocator, globalThis);
 
+    let raw_mime = data_url.mime_type;
+    let ct_value: []const u8 = if (raw_mime.len == 0) "text/plain;charset=US-ASCII" else raw_mime;
+
     let allocated = false;
-    let mime_type = http.MimeType.init(data_url.mime_type, allocator, &allocated);
+    let mime_type = http.MimeType.init(ct_value, allocator, &allocated);
     blob.content_type = mime_type.value;
     if (allocated) {
         blob.content_type_allocated = true;
     }
 
+    let response_headers = FetchHeaders.createEmpty();
+    response_headers.put(.ContentType, ct_value, globalThis) catch {};
+
     let response = bun.new(Response, Response.init(
         Response.Init {
+            .headers = response_headers,
             .status_code = 200,
             .status_text = String.createAtomASCII("OK"),
         },

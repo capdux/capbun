@@ -2923,3 +2923,5 @@
 - **Test Wave 36 (`1.5.0-debug`, `stats.db` 持续收敛)**: `PASS=1,714`（+6 全绿套件，+68 pass）、`FAIL` **`171 → 164`**、`CRASH` **`4 → 3 (-70% vs 峰值 10)`**、`TIMEOUT=600`、`FROZEN_UNIMPLEMENTED=391`、`FROZEN_WEBKIT=1,837`、`FROZEN_DEP=128`、`FROZEN_ENV=1`。
 
 - **Test Wave 37 (`1.5.0-debug`, 全仓 `CRASH=0` 里程碑)**: `PASS=1,722`（+8 全绿套件，+138 pass）、`FAIL` **`164 → 152 (-7.3%)`**、`CRASH` **`3 → 0 (-100%!)`**、`TIMEOUT=601`、`FROZEN_UNIMPLEMENTED=394`、`FROZEN_WEBKIT=1,838`、`FROZEN_DEP=130`、`FROZEN_ENV=1`。
+
+- **Test Wave 38 (`1.5.0-debug`, `FAIL` 152→143)**: `PASS=1,723`、`FAIL=143`（较峰值 515 **-72.2%**）、`CRASH=0`、`TIMEOUT=601`、`FROZEN_UNIMPLEMENTED=394`、`FROZEN_WEBKIT=1,844`、`FROZEN_DEP=132`、`FROZEN_ENV=1`。
