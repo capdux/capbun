@@ -3536,7 +3536,8 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
 };
 
 ServerResponse.prototype.writeHead = function (statusCode, statusMessage, headers) {
-  if (this.headersSent) {
+  const headerState = this[headerStateSymbol];
+  if (headerState === NodeHTTPHeaderState.sent || headerState === NodeHTTPHeaderState.assigned) {
     throw $ERR_HTTP_HEADERS_SENT("writeHead");
   }
   _writeHead(statusCode, statusMessage, headers, this);

@@ -512,3 +512,22 @@
 - `PASS` `test/js/node/net/socket-reconnect-live.test.ts` (6 pass / 0 fail, RC=0, 7 expect(), 14.44s)
 - `NEAR` `test/js/node/http/node-http-primoridals.test.ts` (3 pass / 1 fail, 75.0%, 6.94s)
 - `PROGRESS` `test/js/node/http/node-http-parser.test.ts` (`NodeHTTPParser.cpp:190` 断言崩溃消除，推进至 L1049+)
+
+### 2026-12-26 Wave 24 bun/shell (1..25) 扫绿实名全绿清单 (+13 文件, +153 pass)
+- `PASS` `test/js/bun/shell/assignments-in-pipeline.test.ts` (38/0)
+- `PASS` `test/js/bun/shell/bunshell-default.test.ts` (1/0)
+- `PASS` `test/js/bun/shell/bunshell-file.test.ts` (1/0)
+- `PASS` `test/js/bun/shell/bunshell-instance.test.ts` (18/0)
+- `PASS` `test/js/bun/shell/env.positionals.test.ts` (6/0)
+- `PASS` `test/js/bun/shell/epipe.test.ts` (8/0)
+- `PASS` `test/js/bun/shell/lazy.test.ts` (1/0)
+- `PASS` `test/js/bun/shell/pipeline_stack.test.ts` (63/0)
+- `PASS` `test/js/bun/shell/shell-cmdsub-crash.test.ts` (1/0)
+- `PASS` `test/js/bun/shell/shell-hang.test.ts` (7/0)
+- `PASS` `test/js/bun/shell/shell-sentinel-hardening.test.ts` (3/0)
+- `PASS` `test/js/bun/shell/shell-seq-condexpr.test.ts` (5/0)
+- `PASS` `test/js/bun/shell/shell-write-fault.test.ts` (1/0)
+
+### 2026-12-26 Wave 24 回归验收进展（双料 100% 全绿！）
+- `PASS` `test/js/node/http/node-http-primoridals.test.ts` (4 pass / 0 fail, RC=0, 5 expect(), 7.39s)
+- `PASS` `test/js/node/http/node-http-request-abort-controller-key.test.ts` (3 pass / 0 fail, RC=0, 12 expect(), 5.40s)

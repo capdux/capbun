@@ -10,7 +10,7 @@ const {
 
 // Internal fetch that allows body on GET/HEAD/OPTIONS for Node.js compatibility
 const nodeHttpClient = $newZigFunction("fetch.zig", "nodeHttpClient", 2);
-const { urlToHttpOptions } = require("internal/url");
+const { isURLInstance, urlToHttpOptions } = require("internal/url");
 const { throwOnInvalidTLSArray } = require("internal/tls");
 const { validateHeaderName, _checkInvalidHeaderChar: checkInvalidHeaderChar } = require("node:_http_common");
 const { getTimerDuration } = require("internal/timers");
@@ -1364,8 +1364,8 @@ function ClientRequest(input, options, cb) {
       throw $ERR_INVALID_URL(`Invalid URL: ${urlStr}`);
     }
     input = urlToHttpOptions(urlObject);
-  } else if (input && typeof input === "object" && input instanceof URL) {
-    // url.URL instance
+  } else if (input && typeof input === "object" && isURLInstance(input)) {
+    // url.URL instance or URL-like object
     input = urlToHttpOptions(input);
   } else {
     cb = options;

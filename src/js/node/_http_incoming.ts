@@ -123,6 +123,7 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
   this._dumped = false;
   this.complete = false;
   this._closed = false;
+  this[kAbortController] = null;
 
   // (url, method, headers, rawHeaders, handle, hasBody)
   if (req === kHandle) {
@@ -396,6 +397,7 @@ const IncomingMessagePrototype = {
     if (req && !this.complete) {
       req[kAbortController]?.abort?.();
     }
+    this[kAbortController]?.abort?.();
 
     if ($isCallable(cb)) {
       emitErrorNextTickIfErrorListenerNT(this, err, cb);
@@ -450,6 +452,17 @@ const IncomingMessagePrototype = {
   },
   get connection() {
     return this.socket;
+  },
+  get signal() {
+    let controller = this[kAbortController];
+    if (!controller) {
+      controller = new AbortController();
+      this[kAbortController] = controller;
+      if (this.destroyed) {
+        controller.abort();
+      }
+    }
+    return controller.signal;
   },
   get statusCode() {
     return this[statusCodeSymbol];

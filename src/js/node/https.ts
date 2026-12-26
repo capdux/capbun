@@ -1,7 +1,7 @@
 // Hardcoded module "node:https"
 const http = require("node:http");
 const { isIP } = require("internal/net/isIP");
-const { urlToHttpOptions } = require("internal/url");
+const { isURLInstance, urlToHttpOptions } = require("internal/url");
 const { once } = require("internal/shared");
 const { isTlsSymbol, filterEnvForProxies, kProxyConfig, checkShouldUseProxy, kWaitForProxyTunnel, kBuiltInHttpsCreateConnection } = require("internal/http");
 const { validateHeaderValue } = require("node:_http_common");
@@ -41,7 +41,7 @@ function request(...args) {
   if (typeof args[0] === "string") {
     const urlStr = ArrayPrototypeShift.$call(args);
     options = urlToHttpOptions(new URL(urlStr));
-  } else if (args[0] instanceof URL) {
+  } else if (isURLInstance(args[0])) {
     options = urlToHttpOptions(ArrayPrototypeShift.$call(args));
   }
 

@@ -20,6 +20,18 @@ function urlToHttpOptions(url) {
   return options;
 }
 
+function isURLInstance(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof value.href === "string" &&
+    typeof value.protocol === "string" &&
+    value.auth === undefined &&
+    value.path === undefined
+  );
+}
+
 export default {
+  isURLInstance,
   urlToHttpOptions,
 };
