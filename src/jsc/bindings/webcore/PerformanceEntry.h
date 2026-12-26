@@ -65,8 +65,19 @@ public:
 
     static bool startTimeCompareLessThan(const RefPtr<PerformanceEntry>& a, const RefPtr<PerformanceEntry>& b)
     {
-        return a->startTime() < b->startTime();
+        if (a->startTime() != b->startTime())
+            return a->startTime() < b->startTime();
+        if (a->performanceEntryType() != b->performanceEntryType()) {
+            if (a->performanceEntryType() == Type::Mark)
+                return true;
+            if (b->performanceEntryType() == Type::Mark)
+                return false;
+        }
+        return a->sequenceNumber() < b->sequenceNumber();
     }
+
+    uint64_t sequenceNumber() const { return m_sequenceNumber; }
+    void setSequenceNumber(uint64_t sequenceNumber) { m_sequenceNumber = sequenceNumber; }
 
 protected:
     PerformanceEntry(const String& name, double startTime, double finishTime);
@@ -75,6 +86,7 @@ private:
     const String m_name;
     const double m_startTime;
     const double m_duration;
+    uint64_t m_sequenceNumber { 0 };
 };
 
 } // namespace WebCore

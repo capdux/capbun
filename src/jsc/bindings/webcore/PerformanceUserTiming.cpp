@@ -114,8 +114,9 @@ static size_t clearPerformanceEntries(PerformanceEntryMap& map, const String& na
     return removed;
 }
 
-static void addPerformanceEntry(PerformanceEntryMap& map, const String& name, PerformanceEntry& entry)
+static void addPerformanceEntry(PerformanceEntryMap& map, const String& name, PerformanceEntry& entry, uint64_t sequenceNumber)
 {
+    entry.setSequenceNumber(sequenceNumber);
     auto& performanceEntryList = map.ensure(name, [] { return Vector<RefPtr<PerformanceEntry>>(); }).iterator->value;
     performanceEntryList.append(&entry);
 }
@@ -134,7 +135,7 @@ ExceptionOr<Ref<PerformanceMark>> PerformanceUserTiming::mark(JSC::JSGlobalObjec
     if (mark.hasException())
         return mark.releaseException();
 
-    addPerformanceEntry(m_marksMap, markName, mark.returnValue().get());
+    addPerformanceEntry(m_marksMap, markName, mark.returnValue().get(), m_nextSequenceNumber++);
     m_markCounter += 1;
     return mark.releaseReturnValue();
 }
@@ -218,7 +219,7 @@ ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(const String
     if (measure.hasException())
         return measure.releaseException();
 
-    addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get());
+    addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get(), m_nextSequenceNumber++);
     m_measureCounter += 1;
     return measure.releaseReturnValue();
 }
@@ -273,7 +274,7 @@ ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(JSC::JSGloba
         if (measure.hasException())
             return measure.releaseException();
 
-        addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get());
+        addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get(), m_nextSequenceNumber++);
         m_measureCounter += 1;
         return measure.releaseReturnValue();
     } else {
@@ -281,7 +282,7 @@ ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(JSC::JSGloba
         if (measure.hasException())
             return measure.releaseException();
 
-        addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get());
+        addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get(), m_nextSequenceNumber++);
         m_measureCounter += 1;
         return measure.releaseReturnValue();
     }
@@ -322,7 +323,7 @@ ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(JSC::JSGloba
                             if (m.hasException())
                                 return m.releaseException();
 
-                            addPerformanceEntry(m_measuresMap, measureName, m.returnValue().get());
+                            addPerformanceEntry(m_measuresMap, measureName, m.returnValue().get(), m_nextSequenceNumber++);
                             m_measureCounter += 1;
                             return m.releaseReturnValue();
                         } else {
@@ -330,7 +331,7 @@ ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(JSC::JSGloba
                             if (m.hasException())
                                 return m.releaseException();
 
-                            addPerformanceEntry(m_measuresMap, measureName, m.returnValue().get());
+                            addPerformanceEntry(m_measuresMap, measureName, m.returnValue().get(), m_nextSequenceNumber++);
                             m_measureCounter += 1;
                             return m.releaseReturnValue();
                         }
@@ -370,6 +371,7 @@ static Vector<RefPtr<PerformanceEntry>> convertToEntrySequence(const Performance
         entries.appendVector(entry);
 
     ASSERT(entries.size() <= safeInitialCapacity);
+    std::sort(entries.begin(), entries.end(), PerformanceEntry::startTimeCompareLessThan);
     return entries;
 }
 

@@ -619,6 +619,26 @@ JSC::GCClient::IsoSubspace* JSPerformance::subspaceForImpl(JSC::VM& vm)
         [](auto& spaces, auto&& space) { spaces.m_subspaceForPerformance = std::forward<decltype(space)>(space); });
 }
 
+template<typename Visitor>
+void JSPerformance::visitAdditionalChildrenInGCThread(Visitor& visitor)
+{
+    if (auto* timing = wrapped().existingTiming())
+        visitor.addOpaqueRoot(timing);
+}
+
+DEFINE_VISIT_ADDITIONAL_CHILDREN_IN_GC_THREAD(JSPerformance);
+
+template<typename Visitor>
+void JSPerformance::visitChildrenImpl(JSCell* cell, Visitor& visitor)
+{
+    auto* thisObject = uncheckedDowncast<JSPerformance>(cell);
+    ASSERT_GC_OBJECT_INHERITS(thisObject, info());
+    Base::visitChildren(thisObject, visitor);
+    thisObject->visitAdditionalChildrenInGCThread(visitor);
+}
+
+DEFINE_VISIT_CHILDREN(JSPerformance);
+
 void JSPerformance::analyzeHeap(JSCell* cell, HeapAnalyzer& analyzer)
 {
     auto* thisObject = uncheckedDowncast<JSPerformance>(cell);

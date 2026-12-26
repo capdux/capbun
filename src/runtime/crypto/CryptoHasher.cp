@@ -515,8 +515,26 @@ pub union(enum) CryptoHasher {
 
     fn digestToBytes(*_, globalThis: *JSGlobalObject, output: jsc.ArrayBuffer?): jsc.JSValue ! bun.JSError {
         if (output_buf := output) {
-            const bytes = checkOutputBuffer(globalThis, output_buf, BoringSSL.EVP_MAX_MD_SIZE)?;
-            * = _.final(globalThis, bytes[0..bytes.len]) catch return .zero;
+            const min_size: usize = switch (_.*) {
+                .evp => _.evp.size(),
+                .hmac => if (h := _.hmac) h.size() else {
+                    return throwHmacConsumed(globalThis);
+                },
+                .@"zig" => _.@"zig".digest_length,
+            };
+            const bytes = checkOutputBuffer(globalThis, output_buf, min_size)?;
+            switch (_.*) {
+                .@"zig" => {
+                    if (_.@"zig".algorithm == .shake128 || _.@"zig".algorithm == .shake256) {
+                        * = _.@"zig".finalWithLen(bytes, bytes.len);
+                    } else {
+                        * = _.@"zig".final(bytes[0..min_size]);
+                    }
+                },
+                else => {
+                    * = _.final(globalThis, bytes[0..min_size]) catch return .zero;
+                },
+            }
             if (globalThis.hasException()) {
                 return error.JSError;
             }

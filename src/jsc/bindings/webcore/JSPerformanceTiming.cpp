@@ -579,10 +579,10 @@ void JSPerformanceTiming::analyzeHeap(JSCell* cell, HeapAnalyzer& analyzer)
 
 bool JSPerformanceTimingOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> handle, void*, AbstractSlotVisitor& visitor, ASCIILiteral* reason)
 {
-    UNUSED_PARAM(handle);
-    UNUSED_PARAM(visitor);
-    UNUSED_PARAM(reason);
-    return false;
+    auto* jsPerformanceTiming = uncheckedDowncast<JSPerformanceTiming>(handle.slot()->asCell());
+    if (reason) [[unlikely]]
+        *reason = "Reachable from Performance"_s;
+    return visitor.containsOpaqueRoot(&jsPerformanceTiming->wrapped());
 }
 
 void JSPerformanceTimingOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)

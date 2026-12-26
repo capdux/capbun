@@ -3747,3 +3747,5 @@
 - **Test Wave 4 (`1.5.0-debug`)**: 修复 `Request.cp` (`#custom_method` 与构造参数错误)、`Crypto.cp` (`getRandomValues`)、`SubtleCrypto.cpp`、`CryptoKeyOKP.cpp`、`CryptoKeyECOpenSSL.cpp`、`fs.promises.ts` (`hasError`)；`web/request` 125/0 全绿，`web/crypto` 204/1 (99.5%)，`fs-promises-writeFile-async-iterator` 64/2 (97.0%)。
 
 - **Test Wave 5 (`1.5.0-debug`)**: 修复 `src/io/PipeWriter.cp` 部分写入推进、`SubtleCrypto.cpp`+`KeyObject.cpp` SyntaxError DOMException、`Store.cp` 残留 `BabyList` panic；`web/crypto` 205/0 全绿、`fs-promises-writeFile-async-iterator` 66/0 全绿，并新增 27 个实名扫绿全绿文件（+533 pass）。
+
+- **Test Wave 6 (`1.5.0-debug`)**: 修复 `CryptoHasher.cp` (`digestToBytes`)、`Performance*`（稳定排序与 GC opaque root）、`Blob.cp` (`getSliceFrom`/`getSize`)、`TimerObjectInternals.cp`（GC roots 与 Immediate 泄漏）；`bun-cryptohasher` 144/0、`performance-entries` 5/0 全绿，`timer-gc-roots` 16/2，新增 7 个 `node/zlib` 全绿文件。

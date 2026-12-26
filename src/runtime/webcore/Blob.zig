@@ -2438,7 +2438,8 @@ pub fn setName(self: *Blob, jsThis: JSValue, globalThis: *JSGlobalObject, value:
 }
 
 pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
-        if ((self.size == Blob.max_size)) {
+        const needs_file_stat = (((self.store != null) and (self.store.?.data == .file)) and (self.store.?.data.file.seekable == null));
+        if (((self.size == Blob.max_size) or needs_file_stat)) {
             if (self.isS3()) {
                 return JSValue.jsNumber(std.math.nan(f64));
             }
@@ -3192,7 +3193,7 @@ var sliced = try current.toSlice(global, bun.default_allocator);
 
 pub fn getSliceFrom(self: *Blob, globalThis: *JSGlobalObject, relativeStart: i64, relativeEnd: i64, content_type: []const u8, content_type_was_allocated: bool) JSValue {
         const offset = (self.offset +| @as(SizeType, @intCast(relativeStart)));
-        const len = @as(SizeType, @intCast(@max((relativeEnd -| relativeStart), 0)));
+        const len: SizeType = (if (((self.size == Blob.max_size) and (relativeEnd >= @as(i64, @intCast(Blob.max_size))))) Blob.max_size else @as(SizeType, @intCast(@max((relativeEnd -| relativeStart), 0))));
         var blob = self.dupe();
         _ = &blob;
         blob.offset = offset;

@@ -152,6 +152,10 @@ export class TimerObjectInternals {
         vm.eventLoop().enter();
         const callback = ImmediateObject.js.callbackGetCached(timer).?;
         const arguments = ImmediateObject.js.argumentsGetCached(timer).?;
+        ImmediateObject.js.callbackSetCached(timer, globalThis, JSValue.js_undefined);
+        ImmediateObject.js.argumentsSetCached(timer, globalThis, JSValue.js_undefined);
+        callback.ensureStillAlive();
+        arguments.ensureStillAlive();
 
         const _internals_ptr: *TimerObjectInternals! = unsafe { _ };
         const exception_thrown = ({
@@ -266,7 +270,13 @@ export class TimerObjectInternals {
                     if (kind == .setTimeout && !repeat.isNull()) {
                         if (num := idle_timeout.getNumber()) {
                             if (num != -1) {
-                                _.convertToInterval(globalThis, this_object, repeat);
+                                if (rnum := repeat.getNumber()) {
+                                    if (rnum != -1) {
+                                        _.convertToInterval(globalThis, this_object, repeat);
+                                    }
+                                } else {
+                                    _.convertToInterval(globalThis, this_object, repeat);
+                                }
                             }
                         }
                     }
@@ -287,6 +297,7 @@ export class TimerObjectInternals {
             });
 
             if (is_timer_done) {
+                _.this_value.downgrade();
                 _.setEnableKeepingEventLoopAlive(vm, false);
                 _.deref();
             }
@@ -385,6 +396,13 @@ export class TimerObjectInternals {
         assert(_.flags.kind != .setImmediate);
 
         if (_.id == 0 || _.flags.kind == .setImmediate || _.flags.has_cleared_timer) {
+            return this_value;
+        }
+
+        const idle_timeout = TimeoutObject.js.idleTimeoutGetCached(this_value).?;
+        const repeat = TimeoutObject.js.repeatGetCached(this_value).?;
+        if (!_.shouldRescheduleTimer(repeat, idle_timeout)) {
+            _.this_value.downgrade();
             return this_value;
         }
 

@@ -89,6 +89,7 @@ public:
 
     // PerformanceNavigation* navigation();
     PerformanceTiming* timing();
+    PerformanceTiming* existingTiming() const { return m_timing.get(); }
 
     Vector<RefPtr<PerformanceEntry>> getEntries() const;
     Vector<RefPtr<PerformanceEntry>> getEntriesByType(const String& entryType) const;

@@ -77,6 +77,7 @@ private:
     int64_t m_markCounter { 0 };
     PerformanceEntryMap m_measuresMap;
     int64_t m_measureCounter { 0 };
+    uint64_t m_nextSequenceNumber { 0 };
 };
 
 }

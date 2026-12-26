@@ -208,3 +208,18 @@
 - `PASS` `test/js/node/fs/fs-promises-writeFile-async-iterator.test.ts` (66 pass / 0 fail, RC=0, 17.54s)
 - `UNBLOCKED` `test/js/bun/util/bun-file-slice.test.ts` (1 pass / 13 fail, zero BabyList panic)
 - `UNBLOCKED` `test/js/bun/yaml` (zero BabyList panic, 45s timeout)
+
+### 2026-12-26 Wave 6 node/zlib 扫绿实名全绿清单 (+7 文件, +46 pass)
+- `PASS` `test/js/node/zlib/bytesWritten.test.ts` (5/0)
+- `PASS` `test/js/node/zlib/deflate-streaming.test.ts` (1/0)
+- `PASS` `test/js/node/zlib/zlib-estimated-size-gc.test.ts` (6/0)
+- `PASS` `test/js/node/zlib/zlib-golden/zlib-rules-runs.test.ts` (22/0)
+- `PASS` `test/js/node/zlib/zlib.kMaxLength.global.test.js` (4/0)
+- `PASS` `test/js/node/zlib/zlib-onerror-reentrancy.test.ts` (3/0)
+- `PASS` `test/js/node/zlib/zlib-reset-race.test.ts` (5/0)
+
+### 2026-12-26 Wave 6 回归验收进展
+- `PASS` `test/js/bun/util/bun-cryptohasher.test.ts` (144 pass / 0 fail, RC=0, 9.09s)
+- `PASS` `test/js/web/timers/performance-entries.test.ts` (5 pass / 0 fail, RC=0, 6.07s)
+- `NEAR` `test/js/web/timers/timer-gc-roots.test.ts` (16 pass / 2 fail, 88.9%, 29.32s)
+- `PARTIAL` `test/js/bun/util/bun-file-slice.test.ts` (4 pass / 10 fail, 11.41s, zero panic)

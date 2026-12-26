@@ -3455,7 +3455,8 @@ pub struct BlobExternalSharedDescriptor {
     }
 
     fn getSize(*_, _: *JSGlobalObject): JSValue {
-        if (_.size == Blob.max_size) {
+        const needs_file_stat = _.store != null && _.store.?.data == .file && _.store.?.data.file.seekable == null;
+        if (_.size == Blob.max_size || needs_file_stat) {
             if (_.isS3()) {
                 return JSValue.jsNumber(std.math.nan(f64));
             }
@@ -4248,7 +4249,10 @@ pub struct BlobExternalSharedDescriptor {
 
     fn getSliceFrom(*_, globalThis: *JSGlobalObject, relativeStart: i64, relativeEnd: i64, content_type: []const u8, content_type_was_allocated: bool): JSValue {
         const offset = _.offset +| @as(SizeType, @intCast(relativeStart));
-        const len = @as(SizeType, @intCast(@max(relativeEnd -| relativeStart, 0)));
+        const len: SizeType = if (_.size == Blob.max_size && relativeEnd >= @as(i64, @intCast(Blob.max_size)))
+            Blob.max_size
+        else
+            @as(SizeType, @intCast(@max(relativeEnd -| relativeStart, 0)));
 
         let blob = _.dupe();
         blob.offset = offset;

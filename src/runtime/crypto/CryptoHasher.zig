@@ -627,8 +627,26 @@ var sob = string_or_buffer;
 pub fn digestToBytes(self: *CryptoHasher, globalThis: *JSGlobalObject, output: ?jsc.ArrayBuffer) bun.JSError!jsc.JSValue {
             if (output) |output_buf| {
                 _ = &output_buf;
-                const bytes = try checkOutputBuffer(globalThis, output_buf, BoringSSL.EVP_MAX_MD_SIZE);
-                if (self.final(globalThis, bytes[0..bytes.len])) |_| {} else |__ce_2| { _ = &__ce_2; return .zero; }
+                const min_size: usize = (switch (self.*) {
+.evp => self.evp.size(),
+.hmac => (if (self.hmac) |h| h.size() else ({
+                return self.throwHmacConsumed(globalThis);
+})),
+.@"zig" => self.@"zig".digest_length,
+});
+                const bytes = try checkOutputBuffer(globalThis, output_buf, min_size);
+                switch (self.*) {
+.@"zig" => {
+if (((self.@"zig".algorithm == .shake128) or (self.@"zig".algorithm == .shake256))) {
+                    _ = self.@"zig".finalWithLen(bytes, bytes.len);
+                } else {
+                    _ = self.@"zig".final(bytes[0..min_size]);
+                }
+},
+else => {
+if (self.final(globalThis, bytes[0..min_size])) |_| {} else |__ce_2| { _ = &__ce_2; return .zero; }
+},
+}
                 if (globalThis.hasException()) {
                     return error.JSError;
                 }
