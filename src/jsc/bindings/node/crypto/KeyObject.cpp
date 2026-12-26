@@ -1,4 +1,6 @@
 #include "KeyObject.h"
+#include "DOMException.h"
+#include "JSDOMException.h"
 #include "JSPublicKeyObject.h"
 #include "JSPrivateKeyObject.h"
 #include "helpers.h"
@@ -840,6 +842,15 @@ JSValue KeyObject::toCryptoKey(JSGlobalObject* lexicalGlobalObject, ThrowScope& 
     auto usagesBitmap = WebCore::SubtleCrypto::toCryptoKeyUsageBitmap(keyUsages);
 
     auto throwDOMException = [&](WebCore::ExceptionCode code, const String& message) -> JSValue {
+        if (code == WebCore::ExceptionCode::SyntaxError) {
+            const String resolvedMsg = message.isEmpty() ? "A required parameter was missing or out-of-range"_s : message;
+            auto* domGlobal = reinterpret_cast<WebCore::JSDOMGlobalObject*>(lexicalGlobalObject);
+            JSC::JSValue errorObject = WebCore::toJS(lexicalGlobalObject, domGlobal, WebCore::DOMException::create(WebCore::ExceptionCode::SyntaxError, resolvedMsg));
+            ASSERT(errorObject);
+            JSC::addErrorInfo(lexicalGlobalObject, JSC::asObject(errorObject), true);
+            scope.throwException(lexicalGlobalObject, errorObject);
+            return {};
+        }
         WebCore::propagateException(*lexicalGlobalObject, scope, WebCore::Exception { code, message });
         return {};
     };

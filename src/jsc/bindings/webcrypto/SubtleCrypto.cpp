@@ -60,6 +60,8 @@
 #include "DOMException.h"
 #include "JSDOMException.h"
 #include "JSDOMExceptionHandling.h"
+#include <JavaScriptCore/Error.h>
+#include <JavaScriptCore/ExceptionHelpers.h>
 #include "VectorSizeLimit.h"
 #include "node/crypto/CryptoUtil.h"
 #include <openssl/bytestring.h>
@@ -584,7 +586,10 @@ static void rejectWithException(Ref<DeferredPromise>&& passedPromise, ExceptionC
     if (ec == ExceptionCode::SyntaxError) {
         const String resolvedMsg = msg.isEmpty() ? "A required parameter was missing or out-of-range"_s : msg;
         passedPromise->rejectWithCallback([resolvedMsg](JSDOMGlobalObject& globalObject) -> JSC::JSValue {
-            return createDOMException(&globalObject, ExceptionCode::SyntaxError, resolvedMsg);
+            JSC::JSValue errorObject = toJS(&globalObject, &globalObject, DOMException::create(ExceptionCode::SyntaxError, resolvedMsg));
+            ASSERT(errorObject);
+            JSC::addErrorInfo(&globalObject, JSC::asObject(errorObject), true);
+            return errorObject;
         });
         return;
     }

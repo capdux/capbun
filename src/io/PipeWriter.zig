@@ -294,10 +294,17 @@ pub fn PosixPipeWriter(comptime This: type, comptime getFd: *const fn (*This) bu
         return struct {
 
 pub fn tryWrite(parent: *This, force_sync: bool, buf_: []const u8) WriteResult {
+            var written: usize = 0;
+            _ = &written;
+            return tryWriteTrack(parent, force_sync, buf_, (&written));
+    }
+
+pub fn tryWriteTrack(parent: *This, force_sync: bool, buf_: []const u8, written_out: *usize) WriteResult {
+            written_out.* = 0;
             const ft = getFileType(parent);
             if (comptime bun.Environment.isLinux) {
                 if ((((ft == .pipe) or (ft == .nonblocking_pipe)) and (!parent.rwf_unsupported))) {
-                    if (tryWriteNowait(parent, buf_)) |rc| {
+                    if (tryWriteNowaitTrack(parent, buf_, written_out)) |rc| {
                         _ = &rc;
                         return rc;
                     } else {
@@ -306,13 +313,13 @@ pub fn tryWrite(parent: *This, force_sync: bool, buf_: []const u8) WriteResult {
                 }
             }
             return (switch (ft) {
-.socket => tryWriteWithWriteFn(parent, buf_, (&writeToSocket)),
-.pipe => (if ((!force_sync)) tryWriteWithWriteFn(parent, buf_, (&writeToBlockingPipe)) else tryWriteWithWriteFn(parent, buf_, (&bun.sys.write))),
-.nonblocking_pipe, .file => tryWriteWithWriteFn(parent, buf_, (&bun.sys.write)),
+.socket => tryWriteWithWriteFnTrack(parent, buf_, written_out, (&writeToSocket)),
+.pipe => (if ((!force_sync)) tryWriteWithWriteFnTrack(parent, buf_, written_out, (&writeToBlockingPipe)) else tryWriteWithWriteFnTrack(parent, buf_, written_out, (&bun.sys.write))),
+.nonblocking_pipe, .file => tryWriteWithWriteFnTrack(parent, buf_, written_out, (&bun.sys.write)),
 });
     }
 
-pub fn tryWriteNowait(parent: *This, buf: []const u8) ?WriteResult {
+pub fn tryWriteNowaitTrack(parent: *This, buf: []const u8, written_out: *usize) ?WriteResult {
             const fd = getFd(parent);
             if ((fd == bun.invalid_fd)) {
                 return .{ .done = 0 };
@@ -322,7 +329,8 @@ pub fn tryWriteNowait(parent: *This, buf: []const u8) ?WriteResult {
             while ((offset < buf.len)) {
                 switch (bun.sys.writeNowait(fd, buf[offset..])) {
 .err => |e| {
-if (e.isRetry()) {
+written_out.* = offset;
+                if (e.isRetry()) {
                     return .{ .pending = offset };
                 }
                 return .{ .err = e };
@@ -331,10 +339,12 @@ if (e.isRetry()) {
 if (maybe_n) |wrote| {
                     _ = &wrote;
                     if ((wrote == 0)) {
+                        written_out.* = offset;
                         return .{ .done = offset };
                     }
                     offset = (offset + wrote);
                 } else {
+                    written_out.* = offset;
                     if ((offset == 0)) {
                         return null;
                     }
@@ -343,17 +353,19 @@ if (maybe_n) |wrote| {
 },
 }
             }
+            written_out.* = offset;
             return .{ .wrote = offset };
     }
 
-pub fn tryWriteWithWriteFn(parent: *This, buf: []const u8, comptime write_fn: *const fn (bun.FD, []const u8) bun.sys.Maybe(usize)) WriteResult {
+pub fn tryWriteWithWriteFnTrack(parent: *This, buf: []const u8, written_out: *usize, comptime write_fn: *const fn (bun.FD, []const u8) bun.sys.Maybe(usize)) WriteResult {
             const fd = getFd(parent);
             var offset: usize = 0;
             _ = &offset;
             while ((offset < buf.len)) {
                 switch (write_fn(fd, buf[offset..])) {
 .err => |err| {
-if (err.isRetry()) {
+written_out.* = offset;
+                if (err.isRetry()) {
                     return .{ .pending = offset };
                 }
                 return .{ .err = err };
@@ -361,11 +373,13 @@ if (err.isRetry()) {
 .result => |wrote| {
 offset = (offset + wrote);
                 if ((wrote == 0)) {
+                    written_out.* = offset;
                     return .{ .done = offset };
                 }
 },
 }
             }
+            written_out.* = offset;
             return .{ .wrote = offset };
     }
 
@@ -866,8 +880,10 @@ pub fn maybeWriteNewlyBufferedData(self: *@This(), buf_len: usize) WriteResult {
 
 pub fn tryWriteNewlyBufferedData(self: *@This(), buf: []const u8, buf_len: usize) WriteResult {
             _ = bun.assert((!self.is_done));
-            const tryWriteFn = internals.tryWrite;
-            const rc = tryWriteFn(self, self.force_sync, buf);
+            var written: usize = 0;
+            _ = &written;
+            const tryWriteTrackFn = internals.tryWriteTrack;
+            const rc = tryWriteTrackFn(self, self.force_sync, buf, (&written));
             switch (rc) {
 .wrote => |amt| {
 if ((amt == self.outgoing.size())) {
@@ -890,7 +906,13 @@ _ = self.outgoing.wrote(amt);
             _ = registerPoll(self);
 },
 else => |r| {
-_ = self.outgoing.discardLast(buf_len);
+if ((written > 0)) {
+                _ = self.outgoing.wrote(written);
+            }
+            _ = self.outgoing.discardLast(buf_len);
+            if (self.outgoing.isEmpty()) {
+                _ = self.outgoing.reset();
+            }
             return r;
 },
 }

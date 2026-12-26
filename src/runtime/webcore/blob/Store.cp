@@ -581,8 +581,10 @@ export class Store {
                 if (file.pathlike == .path) {
                     switch (file.pathlike.path) {
                         .string => {
-                            let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(file.pathlike.path.slice()) });
-                            bl.deinit(allocator);
+                            const ps = file.pathlike.path.slice();
+                            if (ps.len > 0) {
+                                unsafe { allocator.free(ps); }
+                            }
                         },
                         else => file.pathlike.path.deinit(),
                     }

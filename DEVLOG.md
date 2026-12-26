@@ -2857,3 +2857,5 @@
 - **Test Wave 3 (`1.5.0-debug` 收割 +118 pass)**: 集中清零 `node/events` (116/0)，单轮拉升 `web/request` (+60 pass -> 92.0%)、`fs-promises-writeFile-async-iterator` (+48 pass -> 89.4%)、`web/crypto` (+6 pass -> 96.1%)。
 
 - **Test Wave 4 (`1.5.0-debug` 收割)**: `web/request` 从 ASan crash 推进至 **125/0 全绿**；`web/crypto` 推进至 **204/1 (99.5%)**；`fs-promises-writeFile-async-iterator` 推进至 **64/2 (97.0%)**；累计已全绿闭环 `sqlite-sql` (357/0)、`sqlite-url-parsing` (349/0)、`node/events` (116/0)、`web/request` (125/0)。
+
+- **Test Wave 5 (`1.5.0-debug` 累计实名全绿 1,750+ 用例)**: `sqlite-sql` (357/0)、`sqlite-url-parsing` (349/0)、`node/events` (116/0)、`web/request` (125/0)、`web/crypto` (205/0)、`fs-promises-writeFile-async-iterator` (66/0) 六大核心套件全部 100% 全绿通关，外加 27 个扫绿文件（+533 pass）零崩溃。

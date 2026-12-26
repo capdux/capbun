@@ -3745,3 +3745,5 @@
 - **Test Wave 3 (`1.5.0-debug`)**: 修复 `Request.cp` 构造与 `RequestInit`、`SubtleCrypto`/`CryptoKey{EC,OKP,RSA}`、`events.ts` 单监听器语义、`url.ts` 文案、`fs.promises.ts` writeFile iterable、`webstreams_adapters.ts`；`node/events` 116/0 全绿，`web/request` 115/10，`web/crypto` 197/8，`fs-promises-writeFile-async-iterator` 59/7。
 
 - **Test Wave 4 (`1.5.0-debug`)**: 修复 `Request.cp` (`#custom_method` 与构造参数错误)、`Crypto.cp` (`getRandomValues`)、`SubtleCrypto.cpp`、`CryptoKeyOKP.cpp`、`CryptoKeyECOpenSSL.cpp`、`fs.promises.ts` (`hasError`)；`web/request` 125/0 全绿，`web/crypto` 204/1 (99.5%)，`fs-promises-writeFile-async-iterator` 64/2 (97.0%)。
+
+- **Test Wave 5 (`1.5.0-debug`)**: 修复 `src/io/PipeWriter.cp` 部分写入推进、`SubtleCrypto.cpp`+`KeyObject.cpp` SyntaxError DOMException、`Store.cp` 残留 `BabyList` panic；`web/crypto` 205/0 全绿、`fs-promises-writeFile-async-iterator` 66/0 全绿，并新增 27 个实名扫绿全绿文件（+533 pass）。

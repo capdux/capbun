@@ -622,12 +622,12 @@ _ = bytes.deinit();
 if ((file.pathlike == .path)) {
                 switch (file.pathlike.path) {
 .string => {
-var bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_9: {
-                break :blk_u_9 @constCast(file.pathlike.path.slice());
-
-}));
-                _ = &bl;
-                _ = bl.deinit(allocator);
+const ps = file.pathlike.path.slice();
+                if ((ps.len > 0)) {
+                    {
+                        _ = allocator.free(ps);
+                    }
+                }
 },
 else => {
 _ = file.pathlike.path.deinit();
