@@ -225,19 +225,52 @@ namespace uWS
             didYield = yield;
         }
 
+        static inline bool equalsLowercase(std::string_view raw, std::string_view lower)
+        {
+            if (raw.length() != lower.length()) {
+                return false;
+            }
+            const char *a = raw.data();
+            const char *b = lower.data();
+            for (size_t i = 0; i < raw.length(); i++) {
+                unsigned char ca = static_cast<unsigned char>(a[i]);
+                if (ca >= 'A' && ca <= 'Z') {
+                    ca |= 32;
+                }
+                if (ca != static_cast<unsigned char>(b[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         std::string_view getHeader(std::string_view lowerCasedHeader)
         {
             if (bf.mightHave(lowerCasedHeader))
             {
                 for (Header *h = headers; (++h)->key.length();)
                 {
-                    if (h->key.length() == lowerCasedHeader.length() && !strncmp(h->key.data(), lowerCasedHeader.data(), lowerCasedHeader.length()))
+                    if (equalsLowercase(h->key, lowerCasedHeader))
                     {
                         return h->value;
                     }
                 }
             }
             return std::string_view(nullptr, 0);
+        }
+
+        void clearHeaderValue(std::string_view lowerCasedHeader)
+        {
+            if (bf.mightHave(lowerCasedHeader))
+            {
+                for (Header *h = headers; (++h)->key.length();)
+                {
+                    if (equalsLowercase(h->key, lowerCasedHeader))
+                    {
+                        h->value = std::string_view(h->value.data(), 0);
+                    }
+                }
+            }
         }
 
         struct TransferEncoding {
@@ -260,7 +293,7 @@ namespace uWS
 
             bool sawChunked = false;
             for (Header *h = headers; (++h)->key.length();) {
-                if (h->key.length() == 17 && !strncmp(h->key.data(), "transfer-encoding", 17)) {
+                if (equalsLowercase(h->key, "transfer-encoding")) {
                     te.hasHeader = true;
 
                     // Parse comma-separated values, ensuring "chunked" is last if present
@@ -349,7 +382,7 @@ namespace uWS
             }
             bool hasUpgradeHeader = false;
             for (Header *h = headers; (++h)->key.length();) {
-                if (h->key.length() == 7 && !strncmp(h->key.data(), "upgrade", 7)) {
+                if (equalsLowercase(h->key, "upgrade")) {
                     const auto v = h->value;
                     size_t start = 0;
                     size_t end = v.length();
@@ -368,8 +401,8 @@ namespace uWS
                 return false;
             }
             for (Header *h = headers; (++h)->key.length();) {
-                if ((h->key.length() == 10 && !strncmp(h->key.data(), "connection", 10)) ||
-                    (h->key.length() == 16 && !strncmp(h->key.data(), "proxy-connection", 16))) {
+                if (equalsLowercase(h->key, "connection") ||
+                    equalsLowercase(h->key, "proxy-connection")) {
                     const auto v = h->value;
                     size_t pos = 0;
                     while (pos < v.length()) {
@@ -407,8 +440,8 @@ namespace uWS
                 return false;
             }
             for (Header *h = headers; (++h)->key.length();) {
-                if ((checkConnection && h->key.length() == 10 && !strncmp(h->key.data(), "connection", 10)) ||
-                    (checkProxyConnection && h->key.length() == 16 && !strncmp(h->key.data(), "proxy-connection", 16))) {
+                if ((checkConnection && equalsLowercase(h->key, "connection")) ||
+                    (checkProxyConnection && equalsLowercase(h->key, "proxy-connection"))) {
                     const auto v = h->value;
                     size_t pos = 0;
                     while (pos < v.length()) {
@@ -582,13 +615,12 @@ namespace uWS
                 | (c == '*') | (c == '!')) || ((c >= 48) & (c <= 57)) || ((c <= 39) & (c >= 35));
         }
 
-        static inline bool isFieldNameByteFastLowercased(unsigned char &in) {
+        static inline bool isFieldNameByte(unsigned char in) {
             /* Most common is lowercase alpha and hyphen */
             if (((in >= 97) & (in <= 122)) | (in == '-')) [[likely]] {
                 return true;
             /* Second is upper case alpha */
             } else if ((in >= 65) & (in <= 90)) [[unlikely]] {
-                in |= 32;
                 return true;
             /* These are rarely used but still valid */
             } else if (isUnlikelyFieldNameByte(in)) [[unlikely]] {
@@ -601,7 +633,6 @@ namespace uWS
             /* Best case fast path (particularly useful with clang) */
             while (true) {
                 while ((*p >= 65) & (*p <= 90)) [[likely]] {
-                    *p |= 32;
                     p++;
                 }
                 while (((*p >= 97) & (*p <= 122))) [[likely]] {
@@ -619,7 +650,7 @@ namespace uWS
             }
 
             /* Generic */
-            while (isFieldNameByteFastLowercased(*(unsigned char *)p)) {
+            while (isFieldNameByte(*(unsigned char *)p)) {
                 p++;
             }
             return p;
@@ -994,7 +1025,7 @@ namespace uWS
         size_t colonPos = 0;
         while (colonPos < line.length()) {
             unsigned char c = static_cast<unsigned char>(line[colonPos]);
-            if (!isFieldNameByteFastLowercased(c)) {
+            if (!isFieldNameByte(c)) {
                 break;
             }
             colonPos++;
@@ -1276,7 +1307,7 @@ namespace uWS
             bool sawTEAfterCL = false;
             if (req->bf.mightHave("content-length")) {
                 for (HttpRequest::Header *h = req->headers; (++h)->key.length(); ) {
-                    if (h->key.length() == 14 && !strncmp(h->key.data(), "content-length", 14)) {
+                    if (HttpRequest::equalsLowercase(h->key, "content-length")) {
                         sawContentLength = true;
                         if (contentLengthString.data() == nullptr) {
                             if (h->value.length() == 0) {
@@ -1287,7 +1318,7 @@ namespace uWS
                                    strncmp(h->value.data(), contentLengthString.data(), contentLengthString.length())) {
                             return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CONTENT_LENGTH);
                         }
-                    } else if (sawContentLength && h->key.length() == 17 && !strncmp(h->key.data(), "transfer-encoding", 17)) {
+                    } else if (sawContentLength && HttpRequest::equalsLowercase(h->key, "transfer-encoding")) {
                         sawTEAfterCL = true;
                     }
                 }

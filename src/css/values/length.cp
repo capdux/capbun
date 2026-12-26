@@ -272,6 +272,9 @@ pub enum LengthValue {
         };
         switch (token.*) {
             .dimension => |*dim| {
+                if (input.flags.non_negative && dim.num.value < 0.0) {
+                    return .{ .err = location.newUnexpectedTokenError(token.*) };
+                }
                 // todo_stuff.match_ignore_ascii_case
                 inline for (field of std.@"meta".fields(@This())) {
                     if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(field.name, dim.unit)) {

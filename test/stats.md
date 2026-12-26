@@ -938,3 +938,15 @@
   - `test/regression/issue/22157.test.ts` (2p/0f)
 - **精准归类**：6 个底层 C 依赖差异（5 Image Golden + 1 `zlib-golden-damaged`）→ `FROZEN_DEP`；10 个 Bun 1.5 架构重写/未接线特性（8 `node-http` + `require-bun-test` + `node-stream-proxy-traps`）→ `FROZEN_UNIMPLEMENTED`。
 - **当前统计**：`PASS=1,909` (39.50% / 可执行 81.65%) | `FAIL=278` | `TIMEOUT=151` | `CRASH=0` | `FROZEN_WEBKIT=1,863` | `FROZEN_UNIMPLEMENTED=463` | `FROZEN_DEP=161` | `FROZEN_ENV=8`。
+
+### Wave 66 (2026-12-27, Debug `bun bd`, 5-way parallel)
+- **PASS +8 跃升至 `1,917`（`1,909 → 1,917`，可执行通过率 `82.24%`）**：
+  - `test/cli/install/bun-remove.test.ts` (39p/0f, `TMPDIR=/tmp`)
+  - `test/js/node/stream/the-first-pipe-makes-no-standard-stream.test.ts` (6p/0f)
+  - `test/cli/test/isolation-first-ticks-of-each-file.test.ts` (1p/0f)
+  - `test/js/bun/resolve/import-after-typed-require.test.ts` (2p/0f)
+  - `test/js/node/http/node-http-connection-lifecycle.test.ts` (14p/0f)
+  - `test/js/bun/websocket/websocket-server-permessage-deflate.test.ts` (78p/0f/1s)
+  - `test/js/node/http/request-headers-with-the-same-names.test.ts` (2p/0f)
+  - `test/js/bun/css/nested-selector-list-expansion.test.ts` (27p/0f, Debug 解封 `internal-for-testing`)
+- **当前统计**：`PASS=1,917` (39.66% / 可执行 82.24%) | `FAIL=260` | `TIMEOUT=154` | `CRASH=0` | `FROZEN_WEBKIT=1,867`（即将启动 WebKit 升级解冻！） | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=163` | `FROZEN_ENV=8`。

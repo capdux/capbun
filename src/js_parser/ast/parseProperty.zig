@@ -330,7 +330,7 @@ if ((((opts.is_class and is_typescript_enabled) and (!opts.is_ts_abstract)) and 
                                 const prop_opt = try p.parseProperty(kind, opts, null);
                                 if ((prop_opt != null)) {
                                     const prop = prop_opt.?;
-                                    if ((((prop.kind == .normal) and ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null)) and (opts.ts_decorators.len > 0))) {
+                                    if (((((prop.kind == .normal) or (prop.kind == .auto_accessor)) and ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null)) and (opts.ts_decorators.len > 0))) {
                                         var prop_ = prop;
                                         _ = &prop_;
                                         prop_.kind = .abstract;

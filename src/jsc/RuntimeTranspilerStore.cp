@@ -705,14 +705,15 @@ pub struct RuntimeTranspilerStore {
         let resolved_source = ResolvedSource{};
         const ext = path.name.ext;
         let effective_module_type: options.ModuleType = .unknown;
+        let is_cjs_ext = false;
         if (ext.len == 4) {
             if (strings.eqlComptimeIgnoreLen(ext, ".mjs") || strings.eqlComptimeIgnoreLen(ext, ".mts")) {
                 effective_module_type = .esm;
             } else if (strings.eqlComptimeIgnoreLen(ext, ".cjs") || strings.eqlComptimeIgnoreLen(ext, ".cts")) {
-                effective_module_type = .cjs;
+                is_cjs_ext = true;
             }
         }
-        if (effective_module_type == .unknown) {
+        if (effective_module_type == .unknown && !is_cjs_ext) {
             if (pkg := package_json) {
                 effective_module_type = pkg.module_type;
             }

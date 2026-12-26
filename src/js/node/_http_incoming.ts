@@ -35,6 +35,7 @@ const {
 const { FakeSocket } = require("internal/http/FakeSocket");
 
 const kHeaders = Symbol("kHeaders");
+const kHeadersDistinct = Symbol("kHeadersDistinct");
 const kRawHeaders = Symbol("kRawHeaders");
 const kRawHeadersDirty = Symbol("kRawHeadersDirty");
 
@@ -130,9 +131,15 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
     this[typeSymbol] = NodeHTTPIncomingRequestType.NodeHTTPResponse;
     this.url = arguments[1];
     this.method = arguments[2];
-    this[kHeaders] = arguments[3];
-    this[kRawHeaders] = arguments[4];
-    this[kRawHeadersDirty] = false;
+    if (Array.isArray(arguments[4])) {
+      this[kHeaders] = undefined;
+      this[kRawHeaders] = arguments[4];
+      this[kRawHeadersDirty] = true;
+    } else {
+      this[kHeaders] = arguments[3];
+      this[kRawHeaders] = arguments[4];
+      this[kRawHeadersDirty] = false;
+    }
     this[kHandle] = arguments[5];
     this[noBodySymbol] = !arguments[6];
     this.socket = arguments[7];
@@ -410,25 +417,62 @@ const IncomingMessagePrototype = {
   },
   get headers() {
     if (this[kRawHeadersDirty] || this[kHeaders] === undefined) {
-      const headers = Object.create(null);
+      const headers: Record<string, any> = {};
       const rawHeaders = this[kRawHeaders];
       if (Array.isArray(rawHeaders)) {
         for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
           const key = String(rawHeaders[i]).toLowerCase();
           const value = String(rawHeaders[i + 1]);
-          if (key === "set-cookie") {
-            const existing = headers[key];
-            if (existing !== undefined) {
-              existing.push(value);
-            } else {
-              headers[key] = [value];
+          switch (key) {
+            case "set-cookie": {
+              const existing = headers[key];
+              if (Array.isArray(existing)) {
+                existing.push(value);
+              } else {
+                headers[key] = [value];
+              }
+              break;
             }
-          } else {
-            const existing = headers[key];
-            if (existing !== undefined) {
-              headers[key] = existing + ", " + value;
-            } else {
-              headers[key] = value;
+            case "cookie": {
+              const existing = headers[key];
+              if (typeof existing === "string") {
+                headers[key] = existing + "; " + value;
+              } else {
+                headers[key] = value;
+              }
+              break;
+            }
+            case "age":
+            case "authorization":
+            case "content-length":
+            case "content-type":
+            case "etag":
+            case "expires":
+            case "from":
+            case "host":
+            case "if-modified-since":
+            case "if-unmodified-since":
+            case "last-modified":
+            case "location":
+            case "max-forwards":
+            case "proxy-authorization":
+            case "referer":
+            case "retry-after":
+            case "server":
+            case "user-agent": {
+              if (headers[key] === undefined) {
+                headers[key] = value;
+              }
+              break;
+            }
+            default: {
+              const existing = headers[key];
+              if (typeof existing === "string") {
+                headers[key] = existing + ", " + value;
+              } else {
+                headers[key] = value;
+              }
+              break;
             }
           }
         }
@@ -442,12 +486,36 @@ const IncomingMessagePrototype = {
     this[kHeaders] = value;
     this[kRawHeadersDirty] = false;
   },
+  get headersDistinct() {
+    if (this[kHeadersDistinct] === undefined) {
+      const distinct: Record<string, string[]> = Object.create(null);
+      const rawHeaders = this[kRawHeaders];
+      if (Array.isArray(rawHeaders)) {
+        for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
+          const key = String(rawHeaders[i]).toLowerCase();
+          const value = String(rawHeaders[i + 1]);
+          const existing = distinct[key];
+          if (existing !== undefined) {
+            existing.push(value);
+          } else {
+            distinct[key] = [value];
+          }
+        }
+      }
+      this[kHeadersDistinct] = distinct;
+    }
+    return this[kHeadersDistinct];
+  },
+  set headersDistinct(value) {
+    this[kHeadersDistinct] = value;
+  },
   get rawHeaders() {
     return this[kRawHeaders];
   },
   set rawHeaders(value) {
     this[kRawHeaders] = value;
     this[kRawHeadersDirty] = true;
+    this[kHeadersDistinct] = undefined;
   },
   get aborted() {
     return this[abortedSymbol];

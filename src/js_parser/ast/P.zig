@@ -4024,8 +4024,13 @@ if (stmt.data.s_class.class.should_lower_standard_decorators) {
             _ = &static_members;
             var class_properties = ListManaged(Property).init(p.allocator);
             _ = &class_properties;
+            var has_private_member: bool = false;
+            _ = &has_private_member;
             for (cp_mut_slice(&cls.properties)) |*prop| {
                 _ = &prop;
+                if ((((prop.*).key != null) and ((prop.*).key.?.data == .e_private_identifier))) {
+                    has_private_member = true;
+                }
                 if ((prop.*).flags.contains(.is_method)) {
                     if ((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)) |prop_value| {
                         _ = &prop_value;
@@ -4249,6 +4254,77 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                     constructor_function.?.func.body.stmts = constructor_stmts.items;
                 }
             }
+            const has_any_dec_stmts = (((instance_decorators.items.len > 0) or (static_decorators.items.len > 0)) or (cls.ts_decorators.len > 0));
+            if ((has_private_member and has_any_dec_stmts)) {
+                var static_block_stmts = ListManaged(Stmt).init(p.allocator);
+                _ = &static_block_stmts;
+                _ = (static_block_stmts.appendSlice(instance_decorators.items)) catch unreachable;
+                _ = (static_block_stmts.appendSlice(static_decorators.items)) catch unreachable;
+                var dec_var_stmt: ?Stmt = null;
+                _ = &dec_var_stmt;
+                var cls_dec_stmt: ?Stmt = null;
+                _ = &cls_dec_stmt;
+                if ((cls.ts_decorators.len > 0)) {
+                    var array = cls.ts_decorators.moveToListManaged(p.allocator);
+                    _ = &array;
+                    if (p.options.features.emit_decorator_metadata) {
+                        if ((constructor_function != null)) {
+                            var args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
+                            _ = &args;
+                            args[cp_cast_int(usize, 0)] = p.newExpr(E.String{ .data = "design:paramtypes" }, logger.Loc.Empty);
+                            const constructor_args = constructor_function.?.func.args;
+                            if ((constructor_args.len > 0)) {
+                                var param_array = ((p.allocator.alloc(Expr, constructor_args.len)) catch unreachable);
+                                _ = &param_array;
+                                var ca_i: usize = 0;
+                                _ = &ca_i;
+                                while ((ca_i < constructor_args.len)) : (ca_i = (ca_i + 1)) {
+                                    param_array[cp_cast_int(usize, ca_i)] = ((p.serializeMetadata(constructor_args[@as(usize, @intCast(ca_i))].ts_metadata)) catch unreachable);
+                                }
+                                args[cp_cast_int(usize, 1)] = p.newExpr(E.Array{ .items = ExprNodeList.fromOwnedSlice(param_array) }, logger.Loc.Empty);
+                            } else {
+                                args[cp_cast_int(usize, 1)] = p.newExpr(E.Array{ .items = ExprNodeList.empty }, logger.Loc.Empty);
+                            }
+                            _ = (array.append(p.callRuntime(stmt.loc, "__legacyMetadataTS", args))) catch unreachable;
+                        }
+                    }
+                    const dec_ref = ((p.newSymbol(.other, "_dec")) catch unreachable);
+                    _ = (p.recordDeclaredSymbol(dec_ref)) catch unreachable;
+                    _ = bun.handleOom(p.current_scope.generated.append(p.allocator, dec_ref));
+                    _ = p.recordUsage(dec_ref);
+                    _ = p.recordUsage(dec_ref);
+                    var decls_list = ((ListManaged(G.Decl).initCapacity(p.allocator, 1)) catch unreachable);
+                    _ = &decls_list;
+                    _ = decls_list.appendAssumeCapacity(G.Decl{ .binding = p.b(B.Identifier{ .@"ref" = dec_ref }, stmt.loc) });
+                    dec_var_stmt = p.s(S.Local{ .kind = .k_let, .decls = Decl.List.moveFromList((&decls_list)) }, stmt.loc);
+                    _ = (static_block_stmts.append(Stmt.assign(p.newExpr(E.Identifier{ .@"ref" = dec_ref }, stmt.loc), p.newExpr(E.Array{ .items = ExprNodeList.fromOwnedSlice(array.items) }, stmt.loc)))) catch unreachable;
+                    const args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
+                    args[cp_cast_int(usize, 0)] = p.newExpr(E.Identifier{ .@"ref" = dec_ref }, stmt.loc);
+                    args[cp_cast_int(usize, 1)] = p.newExpr(E.Identifier{ .ref = cls.class_name.?.ref.? }, cls.class_name.?.loc);
+                    cls_dec_stmt = Stmt.assign(p.newExpr(E.Identifier{ .ref = cls.class_name.?.ref.? }, cls.class_name.?.loc), p.callRuntime(stmt.loc, "__legacyDecorateClassTS", args));
+                    _ = p.recordUsage(cls.class_name.?.ref.?);
+                    _ = p.recordUsage(cls.class_name.?.ref.?);
+                }
+                const block = ((p.allocator.create(G.ClassStaticBlock)) catch unreachable);
+                block.* = G.ClassStaticBlock{ .stmts = js_ast.BabyList(Stmt).fromOwnedSlice(static_block_stmts.items), .loc = stmt.loc };
+                var props_with_block = ListManaged(Property).fromOwnedSlice(p.allocator, cls.properties);
+                _ = &props_with_block;
+                _ = (props_with_block.append(Property{ .kind = .class_static_block, .class_static_block = block })) catch unreachable;
+                cls.properties = props_with_block.items;
+                var stmts = ListManaged(Stmt).init(p.allocator);
+                _ = &stmts;
+                if (dec_var_stmt) |dvs| {
+                    _ = &dvs;
+                    _ = (stmts.append(dvs)) catch unreachable;
+                }
+                _ = (stmts.append(stmt)) catch unreachable;
+                _ = (stmts.appendSlice(static_members.items)) catch unreachable;
+                if (cls_dec_stmt) |cds| {
+                    _ = &cds;
+                    _ = (stmts.append(cds)) catch unreachable;
+                }
+                return stmts.items;
+            }
             var stmts_count: usize = (((1 + static_members.items.len) + instance_decorators.items.len) + static_decorators.items.len);
             _ = &stmts_count;
             if ((cls.ts_decorators.len > 0)) {
@@ -4440,7 +4516,7 @@ if ((parts.len == 1)) {
                 if ((!strings.eql(name, parts[0]))) {
                     return false;
                 }
-                const result = (blk_catch_128: { break :blk_catch_128 ((p.findSymbolWithRecordUsage(expr.loc, name, false)) catch |__ce_128| { _ = &__ce_128; return false; }); });
+                const result = (blk_catch_145: { break :blk_catch_145 ((p.findSymbolWithRecordUsage(expr.loc, name, false)) catch |__ce_145| { _ = &__ce_145; return false; }); });
                 if (result.is_inside_with_scope) {
                     return false;
                 }
@@ -4726,7 +4802,7 @@ pub fn wrapValueForServerComponentReference(p: *P, val: Expr, original_name: []c
                 _ = bun.todoPanic(@src(), "registerServerReference", .{});
             }
             const module_path = p.newExpr(E.String{ .data = (if (p.options.jsx.development) p.source.path.pretty else bun.todoPanic(@src(), "TODO: unique_key here", .{})) }, logger.Loc.Empty);
-            return p.newExpr(E.Call{ .target = Expr.initIdentifier(p.server_components_wrap_ref, logger.Loc.Empty), .args = (blk_catch_136: { break :blk_catch_136 ((js_ast.ExprNodeList.fromSlice(p.allocator, (&.{ val, module_path, p.newExpr(E.String{ .data = original_name }, logger.Loc.Empty) }))) catch |e| { _ = &e; break :blk_catch_136 bun.handleOom(e); }); }) }, logger.Loc.Empty);
+            return p.newExpr(E.Call{ .target = Expr.initIdentifier(p.server_components_wrap_ref, logger.Loc.Empty), .args = (blk_catch_153: { break :blk_catch_153 ((js_ast.ExprNodeList.fromSlice(p.allocator, (&.{ val, module_path, p.newExpr(E.String{ .data = original_name }, logger.Loc.Empty) }))) catch |e| { _ = &e; break :blk_catch_153 bun.handleOom(e); }); }) }, logger.Loc.Empty);
     }
 
 pub fn handleReactRefreshHookCall(p: *P, hook_call: *E.Call, original_name: []const u8) void {
@@ -4820,7 +4896,7 @@ pub fn handleReactRefreshPostVisitFunctionBody(p: *P, stmts: *ListManaged(Stmt),
 pub fn getReactRefreshHookSignalDecl(p: *P, signal_cb_ref: Ref) Stmt {
             const loc = logger.Loc.Empty;
             p.react_refresh.latest_signature_ref = signal_cb_ref;
-            return p.s(S.Local{ .decls = (blk_catch_138: { break :blk_catch_138 ((G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = p.b(B.Identifier{ .ref = signal_cb_ref }, loc), .value = p.newExpr(E.Call{ .target = Expr.initIdentifier(p.react_refresh.create_signature_ref, loc) }, loc) } }))) catch |e| { _ = &e; break :blk_catch_138 bun.handleOom(e); }); }) }, loc);
+            return p.s(S.Local{ .decls = (blk_catch_155: { break :blk_catch_155 ((G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = p.b(B.Identifier{ .ref = signal_cb_ref }, loc), .value = p.newExpr(E.Call{ .target = Expr.initIdentifier(p.react_refresh.create_signature_ref, loc) }, loc) } }))) catch |e| { _ = &e; break :blk_catch_155 bun.handleOom(e); }); }) }, loc);
     }
 
 pub fn getReactRefreshHookSignalInit(p: *P, ctx: *ReactRefresh.HookContext, function_with_hook_calls: Expr) Expr {
@@ -4830,14 +4906,14 @@ pub fn getReactRefreshHookSignalInit(p: *P, ctx: *ReactRefresh.HookContext, func
             _ = bun.assert((bun.base64.encode(hash_data, std.mem.asBytes((&final))) == hash_data.len));
             const have_custom_hooks = (ctx.user_hooks.count() > 0);
             const have_force_arg = (have_custom_hooks or p.react_refresh.force_reset);
-            const args = (blk_catch_139: { break :blk_catch_139 ((p.allocator.alloc(Expr, ((2 + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_force_arg))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_force_arg))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_force_arg))) else cp_cast_int(usize, @intFromBool(have_force_arg)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_custom_hooks))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_custom_hooks))) else cp_cast_int(usize, @intFromBool(have_custom_hooks)))))) catch |e| { _ = &e; break :blk_catch_139 bun.handleOom(e); }); });
+            const args = (blk_catch_156: { break :blk_catch_156 ((p.allocator.alloc(Expr, ((2 + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_force_arg))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_force_arg))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_force_arg))) else cp_cast_int(usize, @intFromBool(have_force_arg)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_custom_hooks))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_custom_hooks))) else cp_cast_int(usize, @intFromBool(have_custom_hooks)))))) catch |e| { _ = &e; break :blk_catch_156 bun.handleOom(e); }); });
             args[cp_cast_int(usize, 0)] = function_with_hook_calls;
             args[cp_cast_int(usize, 1)] = p.newExpr(E.String{ .data = hash_data }, loc);
             if (have_force_arg) {
                 args[cp_cast_int(usize, 2)] = p.newExpr(E.Boolean{ .value = p.react_refresh.force_reset }, loc);
             }
             if (have_custom_hooks) {
-                args[cp_cast_int(usize, 3)] = p.newExpr(E.Arrow{ .body = .{ .stmts = (blk_catch_140: { break :blk_catch_140 ((p.allocator.dupe(Stmt, (&.{ p.s(S.Return{ .value = p.newExpr(E.Array{ .items = ExprNodeList.fromBorrowedSliceDangerous(ctx.user_hooks.values()) }, loc) }, loc) }))) catch |e| { _ = &e; break :blk_catch_140 bun.handleOom(e); }); }), .loc = loc }, .prefer_expr = true }, loc);
+                args[cp_cast_int(usize, 3)] = p.newExpr(E.Arrow{ .body = .{ .stmts = (blk_catch_157: { break :blk_catch_157 ((p.allocator.dupe(Stmt, (&.{ p.s(S.Return{ .value = p.newExpr(E.Array{ .items = ExprNodeList.fromBorrowedSliceDangerous(ctx.user_hooks.values()) }, loc) }, loc) }))) catch |e| { _ = &e; break :blk_catch_157 bun.handleOom(e); }); }), .loc = loc }, .prefer_expr = true }, loc);
             }
             return p.newExpr(E.Call{ .target = Expr.initIdentifier(ctx.signature_cb, loc), .args = ExprNodeList.fromOwnedSlice(args) }, loc);
     }
@@ -5010,7 +5086,7 @@ else => {
                 break :brk p.hmr_api_ref;
             }
             if ((p.options.bundle and (p.options.code_splitting or p.needsWrapperRef(parts.items)))) {
-                break :brk (blk_catch_146: { break :blk_catch_146 ((p.newSymbol(.other, (blk_catch_145: { break :blk_catch_145 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_145 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_146 bun.handleOom(e); }); });
+                break :brk (blk_catch_163: { break :blk_catch_163 ((p.newSymbol(.other, (blk_catch_162: { break :blk_catch_162 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_162 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_163 bun.handleOom(e); }); });
             }
             break :brk Ref.None;
 };

@@ -141,6 +141,9 @@ pub struct ExecutionSequence {
     /// Expectation set by expect.hasAssertions() or expect.assertions(n).
     expect_assertions: ExpectAssertions = .not_set,
     maybe_skip: bool = false,
+    /// Borrowed snapshot counter keys incremented during the current attempt
+    /// (owned by `Snapshots.counts` until the file finishes). Rolled back on retry/repeat.
+    snapshot_counts: std.ArrayListUnmanaged([]const u8) = .{},
 
     static fn init(cfg: InitExecutionSequenceConfig): ExecutionSequence {
         return ExecutionSequence{
@@ -232,8 +235,12 @@ pub fn init(_: std.mem.Allocator): Execution {
     group_index: usize = 0,
 
     fn deinit(*_) {
-        _.bunTest().gpa.free(_.groups);
-        _.bunTest().gpa.free(_.@"#sequences");
+        const gpa = _.bunTest().gpa;
+        for (*seq of _.@"#sequences") {
+            seq.snapshot_counts.deinit(gpa);
+        }
+        gpa.free(_.groups);
+        gpa.free(_.@"#sequences");
     }
 
     fn loadFromOrder(*_, order: *Order): !void {
@@ -522,9 +529,17 @@ pub fn init(_: std.mem.Allocator): Execution {
             }
         }
 
-        // Preserve retry/repeat counts and flaky attempt history across reset
+        // Roll back only this attempt's snapshot counter increments so sibling
+        // tests (including same-name tests and concurrent tests) are unaffected.
+        if (runner := jsc.Jest.Jest.runner) {
+            runner.snapshots.rollbackCounts(sequence.snapshot_counts.items);
+        }
+        sequence.snapshot_counts.clearRetainingCapacity();
+
+        // Preserve retry/repeat counts, flaky attempt history, and snapshot_counts capacity across reset
         const saved_flaky_attempt_count = sequence.flaky_attempt_count;
         const saved_flaky_attempts_buf = sequence.flaky_attempts_buf;
+        const saved_snapshot_counts = sequence.snapshot_counts;
         sequence.* = ExecutionSequence.init(InitExecutionSequenceConfig{
             first_entry: sequence.first_entry,
             test_entry: sequence.test_entry,
@@ -533,8 +548,8 @@ pub fn init(_: std.mem.Allocator): Execution {
         });
         sequence.flaky_attempt_count = saved_flaky_attempt_count;
         sequence.flaky_attempts_buf = saved_flaky_attempts_buf;
+        sequence.snapshot_counts = saved_snapshot_counts;
 
-        if (runner := jsc.Jest.Jest.runner) runner.snapshots.resetCounts();
         * = _.group_index;
     }
 

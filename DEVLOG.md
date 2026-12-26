@@ -2984,3 +2984,7 @@
 - **内存安全大胜**：根除 `Blob.cp` (`onS3DownloadResolved` 补 `defer body.deinit()`) + `s3/multipart.cp` (`deinit` 补 `_.buffered.deinit()`) 200MiB 泄漏、`ZigException.cpp` 每次异常 1MiB 重复 `exceptionFromString` 泄漏、`zlib.ts` 回调闭包泄漏，以及 `WebSocketUpgradeClient.cp:cancel` 中 `clearData()` 同步关 TCP 引发的 UAF/SIGSEGV。
 - **环境大发现**：当前默认 `TMPDIR=/data/dev/bun/tmp` 位于仓库目录内，导致依赖临时目录在仓库外的测试（`run-shell`、`resolve-autoinstall-invalid-name` 等）向上命中仓库根 `package.json`/`node_modules`；统一注入 `TMPDIR=/tmp BUN_TMPDIR=/tmp` 后立竿见影。
 - **系统性分类**：确认 8 个 `node-http-*` 套件源于 Bun 1.5 `kOutHeaders`/`_storeHeader` 架构重写（`FROZEN_UNIMPLEMENTED`），5 个 Image Golden + 1 个 `zlib-golden-damaged` 源于底层 C 依赖库差异（`FROZEN_DEP`）。
+
+### Wave 66 (2026-12-27): 切回 `bun bd`（Debug）验收 +8 PASS（`PASS = 1,917`）并启动 WebKit `98ba5155` 升级
+- **关键修复**：`BunProcess.cpp:jsFunctionIsStandardStream` 避免 `pipe()` 触发 `stdout`/`stderr` lazy PropertyCallback；`uWS::HttpParser` 保留原始大小写 header 名 + `BloomFilter` 大小写无关采样 + `NodeHTTP.cpp` 原始大小写 `rawHeaders`；`BunJSCModule.h` 补齐 `heapStats().mimalloc.allocated`；`ZigGlobalObject.cpp` 测试隔离重挂 `checkIfNextTickWasCalledDuringMicrotask`；`RuntimeTranspilerStore.cp` `.cjs`/`.cts` 不强设 `.cjs`。
+- **WebKit 升级启动**：锁定 Bun 1.5 目标预编译 WebKit `autobuild-98ba5155977261a0fdb17431816ab17b7fff031b`，后台预下载 Debug+ASan 与 Release 包，准备适配 C++ API 并解冻 1,867 个 `FROZEN_WEBKIT` 测试。

@@ -79,7 +79,7 @@ fn countHeaderCallback(
     const ctx: *CountHeaderCtx = unsafe { @ptrCast(@alignCast(user_data.?)) };
     const name_len = header_name_size;
     const key = unsafe { header_name[0..name_len] };
-    if (key.len == ctx.name.len && std.mem.eql(u8, key, ctx.name)) {
+    if (key.len == ctx.name.len && std.ascii.eqlIgnoreCase(key, ctx.name)) {
         ctx.count += 1;
     }
 }

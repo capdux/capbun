@@ -97,6 +97,15 @@ pub struct Snapshots {
         while (v := it.next()) v.* = 0;
     }
 
+    /// Decrement only the snapshot counters recorded by a single retried/repeated attempt.
+    fn rollbackCounts(*_, keys: []const []const u8) {
+        for (key of keys) {
+            if (count_ptr := _.counts.getPtr(key)) {
+                if (count_ptr.* > 0) count_ptr.* -= 1;
+            }
+        }
+    }
+
     fn addCount(*_, expect: *Expect, hint: []const u8): !AddCountResult {
         _.total += 1;
         const snapshot_name = expect.getSnapshotName(_.allocator, hint)?;
@@ -105,10 +114,21 @@ pub struct Snapshots {
         if (count_entry.found_existing) {
             _.allocator.free(snapshot_name);
             count_entry.value_ptr.* += 1;
-            return AddCountResult{ name: count_entry.key_ptr.*, counter: count_entry.value_ptr.* };
+        } else {
+            count_entry.value_ptr.* = 1;
         }
-        count_entry.value_ptr.* = 1;
-        return AddCountResult{ name: count_entry.key_ptr.*, counter: count_entry.value_ptr.* };
+        const key_slice = count_entry.key_ptr.*;
+        if (parent := expect.parent) {
+            if (buntest_opt := parent.bunTest()) {
+                let buntest_strong = buntest_opt;
+                const _bt_guard = DeinitGuard<@TypeOf(buntest_strong)>{ ptr: &buntest_strong };
+                const buntest = buntest_strong.get();
+                if (seq := parent.phase.sequence(buntest)) {
+                    seq.snapshot_counts.append(buntest.gpa, key_slice) catch {};
+                }
+            }
+        }
+        return AddCountResult{ name: key_slice, counter: count_entry.value_ptr.* };
     }
 
     fn getOrPut(*_, expect: *Expect, target_value: []const u8, hint: string): !string? {

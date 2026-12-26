@@ -370,6 +370,31 @@ JSC_DEFINE_HOST_FUNCTION(functionMemoryUsageStatistics,
     if (char* json = mi_stats_get_json(0, nullptr)) {
         JSValue parsed = JSONParse(globalObject, String::fromUTF8(json));
         mi_free(json);
+        if (parsed.isObject()) {
+            auto* mimallocObj = parsed.getObject();
+            auto allocatedId = Identifier::fromString(vm, "allocated"_s);
+            if (!mimallocObj->getDirect(vm, allocatedId)) {
+                auto normalVal = mimallocObj->getDirect(vm, Identifier::fromString(vm, "malloc_normal"_s));
+                auto hugeVal = mimallocObj->getDirect(vm, Identifier::fromString(vm, "malloc_huge"_s));
+                if (normalVal.isObject() && hugeVal.isObject()) {
+                    auto* normalObj = normalVal.getObject();
+                    auto* hugeObj = hugeVal.getObject();
+                    auto* allocatedObj = constructEmptyObject(globalObject);
+                    auto totalId = Identifier::fromString(vm, "total"_s);
+                    auto peakId = Identifier::fromString(vm, "peak"_s);
+                    auto currentId = Identifier::fromString(vm, "current"_s);
+                    auto sumField = [&](const Identifier& id) -> double {
+                        JSValue a = normalObj->getDirect(vm, id);
+                        JSValue b = hugeObj->getDirect(vm, id);
+                        return (a.isNumber() ? a.asNumber() : 0.0) + (b.isNumber() ? b.asNumber() : 0.0);
+                    };
+                    allocatedObj->putDirect(vm, totalId, jsNumber(sumField(totalId)));
+                    allocatedObj->putDirect(vm, peakId, jsNumber(sumField(peakId)));
+                    allocatedObj->putDirect(vm, currentId, jsNumber(sumField(currentId)));
+                    mimallocObj->putDirect(vm, allocatedId, allocatedObj);
+                }
+            }
+        }
         object->putDirect(vm, Identifier::fromString(vm, "mimalloc"_s),
             parsed.isEmpty() ? jsNull() : parsed);
     }

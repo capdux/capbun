@@ -6630,6 +6630,13 @@ pub fn dtoa_short_impl(buf: *[129]u8, value: f32, comptime precision: u8) struct
                 _ = &short_res;
                 return .{ buf[short_res[0]..], short_res[1] };
             }
+            const abs_val = @abs(value);
+            if (((abs_val >= 1000000.0) and (abs_val < 1000000000000000000000.0))) {
+                if (((std.fmt.bufPrint(buf[0..], "{d}", .{ value })) catch null)) |formatted| {
+                    _ = &formatted;
+                    return .{ formatted, Notation.integer() };
+                }
+            }
         }
         buf[cp_cast_int(usize, 0)] = 48;
         _ = bun.debugAssert(std.math.isFinite(value));

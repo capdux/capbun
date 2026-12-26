@@ -26,6 +26,7 @@ const { StringDecoder } = require("node:string_decoder");
 const from = require("internal/streams/from");
 const { SafeSet } = require("internal/primordials");
 const { autoDestroyedStreams } = require("internal/shared");
+const isStandardStream = $newCppFunction("BunProcess.cpp", "jsFunctionIsStandardStream", 2);
 
 const ObjectDefineProperties = Object.defineProperties;
 const SymbolAsyncDispose = Symbol.asyncDispose;
@@ -849,7 +850,7 @@ Readable.prototype.pipe = function (dest, pipeOpts) {
   state.pipes.push(dest);
   $debug("pipe count=%d opts=%j", state.pipes.length, pipeOpts);
 
-  const doEnd = (!pipeOpts || pipeOpts.end !== false) && dest !== process.stdout && dest !== process.stderr;
+  const doEnd = (!pipeOpts || pipeOpts.end !== false) && !isStandardStream(process, dest);
 
   const endFn = doEnd ? onend : unpipe;
   if ((state[kState] & kEndEmitted) !== 0) process.nextTick(endFn);

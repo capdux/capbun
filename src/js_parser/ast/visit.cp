@@ -897,6 +897,99 @@ pub fn Visit(
                             }
                         }
                     }
+
+                    // Lower TypeScript/ES auto-accessor fields (`accessor x = init`) when not handled by standard decorator lowering
+                    if (!cls.should_lower_standard_decorators) {
+                        let has_auto_accessor = false;
+                        for (prop of cls.properties) {
+                            if (prop.kind == .auto_accessor) {
+                                has_auto_accessor = true;
+                                break;
+                            }
+                        }
+                        if (has_auto_accessor) {
+                            let expanded = std.array_list.Managed(G.Property).initCapacity(p.allocator, cls.properties.len + 2) catch unreachable;
+                            let acc_idx: usize = 0;
+                            for (prop of cls.properties) {
+                                if (prop.kind == .auto_accessor) {
+                                    if (key_expr := prop.key) {
+                                        const is_static = prop.flags.contains(.is_static);
+                                        const loc = key_expr.loc;
+                                        const storage_name = std.fmt.allocPrint(p.allocator, "#__accessor_{d}", .{acc_idx}) catch unreachable;
+                                        acc_idx += 1;
+                                        const storage_ref = p.newSymbol(if (is_static) .private_static_field else .private_field, storage_name) catch unreachable;
+                                        p.recordDeclaredSymbol(storage_ref) catch unreachable;
+                                        bun.handleOom(p.current_scope.generated.append(p.allocator, storage_ref));
+
+                                        let storage_flags = js_ast.Flags.Property.Set.init(.{});
+                                        if (is_static) storage_flags.insert(.is_static);
+                                        expanded.append(G.Property{
+                                            kind: .normal,
+                                            flags: storage_flags,
+                                            key: p.newExpr(E.PrivateIdentifier{ @"ref": storage_ref }, loc),
+                                            initializer: prop.initializer,
+                                        }) catch unreachable;
+
+                                        let method_flags = prop.flags;
+                                        method_flags.insert(.is_method);
+
+                                        p.recordUsage(storage_ref);
+                                        let get_stmts = p.allocator.alloc(Stmt, 1) catch unreachable;
+                                        get_stmts[0] = p.s(S.Return{
+                                            value: p.newExpr(E.Index{
+                                                target: p.newExpr(E.This{}, loc),
+                                                index: p.newExpr(E.PrivateIdentifier{ @"ref": storage_ref }, loc),
+                                            }, loc),
+                                        }, loc);
+                                        const get_fn = p.newExpr(E.Function{
+                                            func: {
+                                                body: { loc: loc, stmts: get_stmts },
+                                                return_ts_metadata: prop.ts_metadata,
+                                            },
+                                        }, loc);
+                                        expanded.append(G.Property{
+                                            kind: .get,
+                                            flags: method_flags,
+                                            key: key_expr,
+                                            value: get_fn,
+                                            ts_decorators: prop.ts_decorators,
+                                            ts_metadata: prop.ts_metadata,
+                                        }) catch unreachable;
+
+                                        const val_ref = p.newSymbol(.other, "_v") catch unreachable;
+                                        p.recordDeclaredSymbol(val_ref) catch unreachable;
+                                        p.recordUsage(val_ref);
+                                        p.recordUsage(storage_ref);
+                                        let set_args = p.allocator.alloc(G.Arg, 1) catch unreachable;
+                                        set_args[0] = G.Arg{ binding: p.b(B.Identifier{ @"ref": val_ref }, loc) };
+                                        let set_stmts = p.allocator.alloc(Stmt, 1) catch unreachable;
+                                        set_stmts[0] = Stmt.assign(
+                                            p.newExpr(E.Index{
+                                                target: p.newExpr(E.This{}, loc),
+                                                index: p.newExpr(E.PrivateIdentifier{ @"ref": storage_ref }, loc),
+                                            }, loc),
+                                            p.newExpr(E.Identifier{ @"ref": val_ref }, loc),
+                                        );
+                                        const set_fn = p.newExpr(E.Function{
+                                            func: {
+                                                args: set_args,
+                                                body: { loc: loc, stmts: set_stmts },
+                                            },
+                                        }, loc);
+                                        expanded.append(G.Property{
+                                            kind: .set,
+                                            flags: method_flags,
+                                            key: key_expr,
+                                            value: set_fn,
+                                        }) catch unreachable;
+                                        continue;
+                                    }
+                                }
+                                expanded.append(prop) catch unreachable;
+                            }
+                            cls.properties = expanded.items;
+                        }
+                    }
                 }
             }
 
@@ -1084,13 +1177,22 @@ pub fn Visit(
                                 }
 
                                 // The last function statement for a given symbol wins
+                                const name_loc = data.func.name.?.loc;
                                 data.func.name = null;
-                                let_decls.items[index].value = p.newExpr(
+                                let fn_expr = p.newExpr(
                                     E.Function{
                                         func: data.func,
                                     },
                                     stmt.loc,
                                 );
+                                if (p.options.features.minify_keep_names) {
+                                    const orig_name = p.symbols.items[name_ref.innerIndex()].original_name;
+                                    let name_args = p.allocator.alloc(Expr, 2) catch unreachable;
+                                    name_args[0] = fn_expr;
+                                    name_args[1] = p.newExpr(E.String{ data: orig_name }, name_loc);
+                                    fn_expr = p.callRuntime(stmt.loc, "__name", name_args);
+                                }
+                                let_decls.items[index].value = fn_expr;
                             },
                             else => {
                                 non_fn_stmts.append(stmt) catch unreachable;

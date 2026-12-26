@@ -253,7 +253,7 @@ pub fn scan(self: *ReplyScanner, buffer: []const u8) RedisError!ScanResult {
                 var reader = ValkeyReader.init(buffer);
                 _ = &reader;
                 reader.pos = self.pos;
-                const children = (blk_catch_0: { break :blk_catch_0 ((scanOne((&reader), self.stack.len())) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
+                const children = (blk_catch_0: { break :blk_catch_0 ((scanOne((&reader), self.stack.len(), self.crlf_skip)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
                     self.crlf_skip = (if (((reader.pos == (self.pos + 1)) and (buffer.len > reader.pos))) ((buffer.len - reader.pos) - 1) else 0);
                     return .NeedMoreData;
                 }
@@ -564,11 +564,25 @@ const FIRST_DELAY_MS: u32 = 50;
 const MAX_DELAY_MS: u32 = 2000;
 const MAX_SCAN_DEPTH: usize = 128;
 
-pub fn scanOne(reader: *ValkeyReader, depth: usize) RedisError!?u64 {
+pub fn scanUntilCRLF(reader: *ValkeyReader, skip: usize) RedisError!void {
+        const start = (reader.pos + @min(skip, (reader.buffer.len - reader.pos)));
+        const slice = reader.buffer[start..];
+        var i: usize = 0;
+        _ = &i;
+        while (((i + 1) < slice.len)) : (i = (i + 1)) {
+            if (((slice[@as(usize, @intCast(i))] == 13) and (slice[@as(usize, @intCast((i + 1)))] == 10))) {
+                reader.pos = ((start + i) + 2);
+                return;
+            }
+        }
+        return error.InvalidResponse;
+}
+
+pub fn scanOne(reader: *ValkeyReader, depth: usize, crlf_skip: usize) RedisError!?u64 {
         const ty = ((RESPType.fromByte(try reader.readByte())) orelse { return error.InvalidResponseType; });
         return (switch (ty) {
 .SimpleString, .Error, .Integer, .Double, .Boolean, .Null, .BigNumber => {
-_ = try reader.readUntilCRLF();
+_ = try scanUntilCRLF(reader, crlf_skip);
         return null;
 },
 .BulkString, .VerbatimString => {

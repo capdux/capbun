@@ -38,12 +38,16 @@ private:
         uint32_t val;
     };
 
+    static inline unsigned char toLowerAscii(unsigned char c) {
+        return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c | 32) : c;
+    }
+
     ScrambleArea getFeatures(std::string_view key) {
         ScrambleArea s;
-        s.p[0] = reinterpret_cast<const unsigned char&>(key[0]);
-        s.p[1] = reinterpret_cast<const unsigned char&>(key[key.length() - 1]);
-        s.p[2] = reinterpret_cast<const unsigned char&>(key[key.length() - 2]);
-        s.p[3] = reinterpret_cast<const unsigned char&>(key[key.length() >> 1]);
+        s.p[0] = toLowerAscii(reinterpret_cast<const unsigned char&>(key[0]));
+        s.p[1] = toLowerAscii(reinterpret_cast<const unsigned char&>(key[key.length() - 1]));
+        s.p[2] = toLowerAscii(reinterpret_cast<const unsigned char&>(key[key.length() - 2]));
+        s.p[3] = toLowerAscii(reinterpret_cast<const unsigned char&>(key[key.length() >> 1]));
         return s;
     }
 

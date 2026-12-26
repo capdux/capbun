@@ -607,10 +607,9 @@ public:
                 /* Emit upgrade handler */
                 if (behavior.upgrade) {
 
-                    /* Nasty, ugly Safari 15 hack */
+                    /* Safari 15 hack: clear extension header value without writing spaces into buffer */
                     if (hasBrokenCompression(req->getHeader("user-agent"))) {
-                        std::string_view secWebSocketExtensions = req->getHeader("sec-websocket-extensions");
-                        memset((void *) secWebSocketExtensions.data(), ' ', secWebSocketExtensions.length());
+                        req->clearHeaderValue("sec-websocket-extensions");
                     }
 
                     behavior.upgrade(res, req, webSocketContext);

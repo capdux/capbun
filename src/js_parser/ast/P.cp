@@ -5533,8 +5533,12 @@ pub fn NewParser_(
                     let instance_members = ListManaged(Stmt).init(p.allocator);
                     let static_members = ListManaged(Stmt).init(p.allocator);
                     let class_properties = ListManaged(Property).init(p.allocator);
+                    let has_private_member: bool = false;
 
                     for (*prop of cls.properties) {
+                        if (prop.key != null && prop.key.?.data == .e_private_identifier) {
+                            has_private_member = true;
+                        }
                         // merge parameter decorators with method decorators
                         if (prop.flags.contains(.is_method)) {
                             if (prop_value := prop.value) {
@@ -5787,6 +5791,77 @@ pub fn NewParser_(
 
                         // TODO: make sure "super()" comes before instance field initializers
                         // https://github.com/evanw/esbuild/blob/e9413cc4f7ab87263ea244a999c6fa1f1e34dc65/internal/js_parser/js_parser_lower.go#L2742
+                    }
+
+                    const has_any_dec_stmts = instance_decorators.items.len > 0 || static_decorators.items.len > 0 || cls.ts_decorators.len > 0;
+                    if (has_private_member && has_any_dec_stmts) {
+                        let static_block_stmts = ListManaged(Stmt).init(p.allocator);
+                        static_block_stmts.appendSlice(instance_decorators.items) catch unreachable;
+                        static_block_stmts.appendSlice(static_decorators.items) catch unreachable;
+
+                        let dec_var_stmt: Stmt? = null;
+                        let cls_dec_stmt: Stmt? = null;
+                        if (cls.ts_decorators.len > 0) {
+                            let array = cls.ts_decorators.moveToListManaged(p.allocator);
+                            if (p.options.features.emit_decorator_metadata) {
+                                if (constructor_function != null) {
+                                    let args = p.allocator.alloc(Expr, 2) catch unreachable;
+                                    args[0] = p.newExpr(E.String{ data: "design:paramtypes" }, logger.Loc.Empty);
+                                    const constructor_args = constructor_function.?.func.args;
+                                    if (constructor_args.len > 0) {
+                                        let param_array = p.allocator.alloc(Expr, constructor_args.len) catch unreachable;
+                                        let ca_i: usize = 0;
+                                        while (ca_i < constructor_args.len) : (ca_i += 1) {
+                                            param_array[ca_i] = p.serializeMetadata(constructor_args[ca_i].ts_metadata) catch unreachable;
+                                        }
+                                        args[1] = p.newExpr(E.Array{ items: ExprNodeList.fromOwnedSlice(param_array) }, logger.Loc.Empty);
+                                    } else {
+                                        args[1] = p.newExpr(E.Array{ items: ExprNodeList.empty }, logger.Loc.Empty);
+                                    }
+                                    array.append(p.callRuntime(stmt.loc, "__legacyMetadataTS", args)) catch unreachable;
+                                }
+                            }
+                            const dec_ref = p.newSymbol(.other, "_dec") catch unreachable;
+                            p.recordDeclaredSymbol(dec_ref) catch unreachable;
+                            bun.handleOom(p.current_scope.generated.append(p.allocator, dec_ref));
+                            p.recordUsage(dec_ref);
+                            p.recordUsage(dec_ref);
+
+                            let decls_list = ListManaged(G.Decl).initCapacity(p.allocator, 1) catch unreachable;
+                            decls_list.appendAssumeCapacity(G.Decl{ binding: p.b(B.Identifier{ @"ref": dec_ref }, stmt.loc) });
+                            dec_var_stmt = p.s(S.Local{ kind: .k_let, decls: Decl.List.moveFromList(&decls_list) }, stmt.loc);
+
+                            static_block_stmts.append(Stmt.assign(
+                                p.newExpr(E.Identifier{ @"ref": dec_ref }, stmt.loc),
+                                p.newExpr(E.Array{ items: ExprNodeList.fromOwnedSlice(array.items) }, stmt.loc),
+                            )) catch unreachable;
+
+                            const args = p.allocator.alloc(Expr, 2) catch unreachable;
+                            args[0] = p.newExpr(E.Identifier{ @"ref": dec_ref }, stmt.loc);
+                            args[1] = p.newExpr(E.Identifier{ ref: cls.class_name.?.ref.? }, cls.class_name.?.loc);
+                            cls_dec_stmt = Stmt.assign(
+                                p.newExpr(E.Identifier{ ref: cls.class_name.?.ref.? }, cls.class_name.?.loc),
+                                p.callRuntime(stmt.loc, "__legacyDecorateClassTS", args),
+                            );
+                            p.recordUsage(cls.class_name.?.ref.?);
+                            p.recordUsage(cls.class_name.?.ref.?);
+                        }
+
+                        const block = p.allocator.create(G.ClassStaticBlock) catch unreachable;
+                        block.* = G.ClassStaticBlock{
+                            stmts: js_ast.BabyList(Stmt).fromOwnedSlice(static_block_stmts.items),
+                            loc: stmt.loc,
+                        };
+                        let props_with_block = ListManaged(Property).fromOwnedSlice(p.allocator, cls.properties);
+                        props_with_block.append(Property{ kind: .class_static_block, class_static_block: block }) catch unreachable;
+                        cls.properties = props_with_block.items;
+
+                        let stmts = ListManaged(Stmt).init(p.allocator);
+                        if (dvs := dec_var_stmt) stmts.append(dvs) catch unreachable;
+                        stmts.append(stmt) catch unreachable;
+                        stmts.appendSlice(static_members.items) catch unreachable;
+                        if (cds := cls_dec_stmt) stmts.append(cds) catch unreachable;
+                        return stmts.items;
                     }
 
                     let stmts_count: usize = 1 + static_members.items.len + instance_decorators.items.len + static_decorators.items.len;

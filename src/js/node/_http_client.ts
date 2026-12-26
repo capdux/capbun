@@ -322,8 +322,14 @@ function ClientRequest(input, options, cb) {
     }
     this.socket.destroy(err);
 
-    if (!err && !res && !wasAborted && fetching && this.listenerCount("error") > 0) {
-      emitErrorEventNT(this, new ConnResetException("socket hang up"));
+    if (!err && !res && !wasAborted && fetching) {
+      const hangUpErr = new ConnResetException("socket hang up");
+      process.nextTick(() => {
+        publishRequestError(this, hangUpErr);
+        if (this.listenerCount("error") > 0) {
+          this.emit("error", hangUpErr);
+        }
+      });
     }
 
     return this;

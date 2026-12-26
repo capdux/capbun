@@ -151,6 +151,8 @@ const SPNG_IMG_COMPRESSION_LEVEL = 2;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
+const SPNG_ECHUNK_LIMITS: c_int = 77;
+const ANCILLARY_CHUNK_LIMIT: usize = cp_shl(8, 20);
 
 extern "c" fn spng_ctx_new(flags: c_int) callconv(.c) ?*spng_ctx;
 
@@ -184,7 +186,47 @@ extern "c" fn spng_get_iccp(ctx: *spng_ctx, iccp: *Iccp) callconv(.c) c_int;
 
 extern "c" fn spng_set_iccp(ctx: *spng_ctx, iccp: *const Iccp) callconv(.c) c_int;
 
-pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
+pub fn stripIccpChunks(bytes: []const u8) !?[]u8 {
+        if ((bytes.len < 8)) {
+            return null;
+        }
+        var out = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len);
+        _ = &out;
+        errdefer {
+        _ = out.deinit();
+        }
+        _ = out.appendSliceAssumeCapacity(bytes[0..8]);
+        var pos: usize = 8;
+        _ = &pos;
+        var stripped = false;
+        _ = &stripped;
+        while (((pos + 12) <= bytes.len)) {
+            const chunk_len: usize = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, bytes[pos..][0..4], .big))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u32, bytes[pos..][0..4], .big))) else if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, bytes[pos..][0..4], .big))) == .pointer and @typeInfo(@TypeOf(std.mem.readInt(u32, bytes[pos..][0..4], .big))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.mem.readInt(u32, bytes[pos..][0..4], .big))) else cp_cast_int(usize, std.mem.readInt(u32, bytes[pos..][0..4], .big)));
+            const total = (blk_catch_0: { break :blk_catch_0 ((std.math.add(usize, chunk_len, 12)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+            if (((pos + total) > bytes.len)) {
+                _ = out.appendSliceAssumeCapacity(bytes[pos..]);
+                pos = bytes.len;
+                break;
+            }
+            const chunk_type = bytes[(pos + 4)..(pos + 8)];
+            if (std.mem.eql(u8, chunk_type, "iCCP")) {
+                stripped = true;
+            } else {
+                _ = out.appendSliceAssumeCapacity(bytes[pos..(pos + total)]);
+            }
+            pos = (pos + total);
+        }
+        if ((pos < bytes.len)) {
+            _ = out.appendSliceAssumeCapacity(bytes[pos..]);
+        }
+        if ((!stripped)) {
+            _ = out.deinit();
+            return null;
+        }
+        return try out.toOwnedSlice();
+}
+
+pub fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool) codecs.Error!codecs.Decoded {
         const ctx_opt = spng_ctx_new(SPNG_CTX_IGNORE_ADLER32);
         if ((ctx_opt == null)) {
             return error.OutOfMemory;
@@ -204,8 +246,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
             return error.DecodeFailed;
         }
         _ = try codecs.guard(ihdr.width, ihdr.height, max_pixels);
-        const chunk_limit: usize = @intCast(@min((if (comptime @typeInfo(@TypeOf(std.math.maxInt(usize))) == .@"enum") cp_cast_int(u64, @intFromEnum(std.math.maxInt(usize))) else if (comptime @typeInfo(@TypeOf(std.math.maxInt(usize))) == .pointer and @typeInfo(@TypeOf(std.math.maxInt(usize))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(std.math.maxInt(usize))) else cp_cast_int(u64, std.math.maxInt(usize))), @max((max_pixels *| 4), (if (comptime @typeInfo(@TypeOf(cp_shl(4, 20))) == .@"enum") cp_cast_int(u64, @intFromEnum(cp_shl(4, 20))) else if (comptime @typeInfo(@TypeOf(cp_shl(4, 20))) == .pointer and @typeInfo(@TypeOf(cp_shl(4, 20))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(cp_shl(4, 20))) else cp_cast_int(u64, cp_shl(4, 20))))));
-        _ = spng_set_chunk_limits(ctx, chunk_limit, chunk_limit);
+        _ = spng_set_chunk_limits(ctx, ANCILLARY_CHUNK_LIMIT, ANCILLARY_CHUNK_LIMIT);
         var size: usize = 0;
         _ = &size;
         if ((spng_decoded_image_size(ctx, SPNG_FMT_RGBA8, (&size)) != 0)) {
@@ -218,7 +259,21 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         }
         _ = out_list.expandToCapacity();
         const out = out_list.items;
-        if ((spng_decode_image(ctx, out.ptr, out.len, SPNG_FMT_RGBA8, SPNG_DECODE_TRNS) != 0)) {
+        const decode_rc = spng_decode_image(ctx, out.ptr, out.len, SPNG_FMT_RGBA8, SPNG_DECODE_TRNS);
+        if ((decode_rc != 0)) {
+            if ((allow_strip_iccp and (decode_rc == SPNG_ECHUNK_LIMITS))) {
+                _ = out_list.deinit();
+                out_list = std.array_list.Managed(u8).init(bun.default_allocator);
+                if (try stripIccpChunks(bytes)) |stripped| {
+                    _ = &stripped;
+                    defer {
+                    {
+                        _ = bun.default_allocator.free(stripped);
+                    }
+                    }
+                    return decodeInner(stripped, max_pixels, false);
+                }
+            }
             return error.DecodeFailed;
         }
         var iccp: Iccp = std.mem.zeroes(Iccp);
@@ -239,6 +294,10 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         break :icc_blk null;
 };
         return .{ .rgba = try out_list.toOwnedSlice(), .width = ihdr.width, .height = ihdr.height, .icc_profile = icc };
+}
+
+pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
+        return decodeInner(bytes, max_pixels, true);
 }
 
 pub fn embedIccp(ctx: *spng_ctx, icc_profile: ?[]const u8) void {

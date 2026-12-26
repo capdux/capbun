@@ -2590,3 +2590,18 @@
 - **编译**：Release 二进制 `build/release/bun` (`1.5.0`) 编过并链接成功。
 - **验收**：28 个目标套件 45s 批测完成，**+16 完整 PASS**（零回归），另精准归类 6 `FROZEN_DEP` + 10 `FROZEN_UNIMPLEMENTED`。
 - **进度**：`PASS 1,893 → 1,909`（可执行池通过率 **81.65%**），`FAIL 310 → 278`（-32），`TIMEOUT=151`，`CRASH=0`。
+
+### 2026-12-27 07:30 | 用户指令：Debug/Release 分流、5 路扫荡与 FROZEN 透明拆解
+- **用户指令**：`Release 只针对 超时测试, 其他测试, 继续使用 debug 或 bd 测试`；`开启5路子智能体, 全力扫荡没有通过的测试, 最大限度提高测试通过率`；`FROZEN（已归类冻结） 2,479 (51.29%) 为何要冻结, 现在不能测试吗?`
+- **主智能体回应**：
+  1. **严格执行分流**：Wave 66 起日常修复与非超时测试全面切回 `bun bd` / `build/debug/bun-debug`，`build/release/bun` 仅专门用于复扫 151 个 `TIMEOUT` 超时测试。
+  2. **5 路子智能体已全速运行**：Wave 66 5 路互斥子智能体（A: ReportError/BufferOOM/Stream/JSC, B: ModuleLoader/TestRunner, C: Bundler/Transpiler, D: HttpClient/WebSocket-uWS, E: Image/CSS/Valkey）已全部启动，同步后台 `TMPDIR=/tmp` 复扫 41 个 `test/cli/` FAIL。
+  3. **2,479 个 FROZEN 透明拆解**：`FROZEN_WEBKIT` (1,863，主要为 `test/aot/` 依赖未升级 WebKit `ENABLE(AOT)` 符号)、`FROZEN_UNIMPLEMENTED` (463，主要为 `bun check` 262 / Rust 仓自检 `test/internal/` ~130 / `lint`/`format` 25 / HTTP2 服务端 17)、`FROZEN_DEP` (161，含 ~100 个缺测试 npm 依赖 `source-map`/`filenamify`/`ws`/`express` 与 39 个 `internal-for-testing`)、`FROZEN_ENV` (8)。其中 **~140 个 `FROZEN_DEP` 可通过切回 Debug + 补齐测试依赖直接解冻测试**！
+
+### 2026-12-27 07:53 | 用户重大指令：启动 WebKit 升级（边升级边测试，两不耽误）
+- **用户指令**：`忘了升级 webkit` / `现在就开始 webkit 升级` / `一边升级, 一边测试, 两不耽误`
+- **主智能体回应**：立即核查 `scripts/build/deps/webkit.ts` 与 Bun 1.5 目标 WebKit 版本，规划并启动 WebKit 升级与 `test/aot/` 解冻，同时并行推进 Wave 66 收尾提交与后续 Debug 扫荡，两边互不阻塞。
+
+### 2026-12-27 07:55 | Wave 66 Debug 验收完成（`PASS = 1,917`, 可执行 82.24%）并启动 WebKit `98ba5155` 下载
+- **验收**：`bun bd` (`1.5.0-debug`) 构建通过，Wave 66 收获 **+8 完整 PASS**（`1,909 → 1,917`），`FAIL 278 → 260`。
+- **WebKit 升级启动**：已从 `/data/dev/bun-ref/scripts/build/deps/webkit.ts` 锁定 Bun 1.5 目标版本 `autobuild-98ba5155977261a0fdb17431816ab17b7fff031b`，已启动后台下载 Debug+ASan 预编译包（758 MB），同步推进 Debug `internal-for-testing` 复扫与 5 路扫荡。

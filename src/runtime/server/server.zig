@@ -1556,7 +1556,7 @@ pub fn countHeaderCallback(header_name: [*]const u8, header_name_size: usize, he
         break :blk_u_13 header_name[0..name_len];
 
 });
-        if (((key.len == (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name).len) and std.mem.eql(u8, key, (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name)))) {
+        if (((key.len == (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name).len) and std.ascii.eqlIgnoreCase(key, (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name)))) {
             ctx.count = (ctx.count + 1);
         }
 }

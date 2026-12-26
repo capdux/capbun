@@ -53,7 +53,7 @@ pub struct ReplyScanner {
         while (true) {
             let reader = ValkeyReader.init(buffer);
             reader.pos = _.pos;
-            const children = scanOne(&reader, _.stack.len()) catch |e| {
+            const children = scanOne(&reader, _.stack.len(), _.crlf_skip) catch |e| {
                 if (e == error.InvalidResponse) {
                     _.crlf_skip = if (reader.pos == _.pos + 1 && buffer.len > reader.pos) buffer.len - reader.pos - 1 else 0;
                     return .NeedMoreData;
@@ -75,10 +75,23 @@ pub struct ReplyScanner {
     ~init() { _.stack.clearAndFree(); }
 }
 
-fn scanOne(reader: *ValkeyReader, depth: usize): u64? ! RedisError {
+fn scanUntilCRLF(reader: *ValkeyReader, skip: usize): RedisError!void {
+    const start = reader.pos + @min(skip, reader.buffer.len - reader.pos);
+    const slice = reader.buffer[start..];
+    let i: usize = 0;
+    while (i + 1 < slice.len) : (i += 1) {
+        if (slice[i] == '\r' && slice[i + 1] == '\n') {
+            reader.pos = start + i + 2;
+            return;
+        }
+    }
+    return error.InvalidResponse;
+}
+
+fn scanOne(reader: *ValkeyReader, depth: usize, crlf_skip: usize): u64? ! RedisError {
     const ty = RESPType.fromByte(reader.readByte()?) ?? return error.InvalidResponseType;
     return switch (ty) {
-        .SimpleString, .Error, .Integer, .Double, .Boolean, .Null, .BigNumber => { * = reader.readUntilCRLF()?; return null; },
+        .SimpleString, .Error, .Integer, .Double, .Boolean, .Null, .BigNumber => { scanUntilCRLF(reader, crlf_skip)?; return null; },
         .BulkString, .VerbatimString => {
             const len = reader.readInteger()?;
             if (len < 0) return null;

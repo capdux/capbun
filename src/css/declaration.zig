@@ -339,6 +339,11 @@ pub const ParseDeclClosure = struct {
     options: *const css.ParserOptions,
 
 pub fn parseFn(self: *ParseDeclClosure, input2: *css.Parser) Result(css.Property) {
+            const prev_nn = input2.flags.non_negative;
+            input2.flags.non_negative = isNonNegativePropertyId(self.property_id);
+            defer {
+            input2.flags.non_negative = prev_nn;
+            }
             return css.Property.parse(self.property_id, input2, self.options);
     }
 };
@@ -444,6 +449,13 @@ pub fn _minifyHandle(d: *DeclarationBlock, ctx: *css.PropertyHandlerContext, hnd
 
 pub fn parse_declaration(name: []const u8, input: *css.Parser, declarations: *DeclarationList, important_declarations: *DeclarationList, options: *const css.ParserOptions) Result(void) {
         return parse_declaration_impl(name, input, declarations, important_declarations, options, .{});
+}
+
+pub fn isNonNegativePropertyId(id: css.PropertyId) bool {
+        return (switch (id) {
+.width, .height, .@"min-width", .@"min-height", .@"max-width", .@"max-height", .@"inline-size", .@"block-size", .@"min-inline-size", .@"min-block-size", .@"max-inline-size", .@"max-block-size", .padding, .@"padding-top", .@"padding-right", .@"padding-bottom", .@"padding-left", .@"padding-block", .@"padding-block-start", .@"padding-block-end", .@"padding-inline", .@"padding-inline-start", .@"padding-inline-end" => true,
+else => false,
+});
 }
 
 pub fn parse_declaration_impl(name: []const u8, input: *css.Parser, declarations: *DeclarationList, important_declarations: *DeclarationList, options: *const css.ParserOptions, composes_ctx: anytype) Result(void) {

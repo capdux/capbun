@@ -324,10 +324,43 @@ pub fn parse_declaration(
     return parse_declaration_impl(name, input, declarations, important_declarations, options, {});
 }
 
+fn isNonNegativePropertyId(id: css.PropertyId): bool {
+    return switch (id) {
+        .width,
+        .height,
+        .@"min-width",
+        .@"min-height",
+        .@"max-width",
+        .@"max-height",
+        .@"inline-size",
+        .@"block-size",
+        .@"min-inline-size",
+        .@"min-block-size",
+        .@"max-inline-size",
+        .@"max-block-size",
+        .padding,
+        .@"padding-top",
+        .@"padding-right",
+        .@"padding-bottom",
+        .@"padding-left",
+        .@"padding-block",
+        .@"padding-block-start",
+        .@"padding-block-end",
+        .@"padding-inline",
+        .@"padding-inline-start",
+        .@"padding-inline-end",
+        => true,
+        else => false,
+    };
+}
+
 struct ParseDeclClosure {
     property_id: css.PropertyId,
     options: *const css.ParserOptions,
     fn parseFn(*_, input2: *css.Parser): Result(css.Property) {
+        const prev_nn = input2.flags.non_negative;
+        input2.flags.non_negative = isNonNegativePropertyId(_.property_id);
+        defer input2.flags.non_negative = prev_nn;
         return css.Property.parse(_.property_id, input2, _.options);
     }
 }

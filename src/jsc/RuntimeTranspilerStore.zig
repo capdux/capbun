@@ -592,16 +592,18 @@ pub fn transpile(self: *RuntimeTranspilerStore, vm: *VirtualMachine, globalObjec
             const ext = (if (@typeInfo(@TypeOf(path)) == .@"enum" or @typeInfo(@TypeOf(path)) == .@"union") @tagName(path) else if (@typeInfo(@TypeOf(path)) == .pointer and @typeInfo(@TypeOf(path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"union")) @tagName(path.*) else path.name).ext;
             var effective_module_type: options.ModuleType = .unknown;
             _ = &effective_module_type;
+            var is_cjs_ext = false;
+            _ = &is_cjs_ext;
             if ((ext.len == 4)) {
                 if ((strings.eqlComptimeIgnoreLen(ext, ".mjs") or strings.eqlComptimeIgnoreLen(ext, ".mts"))) {
                     effective_module_type = .esm;
                 } else {
                     if ((strings.eqlComptimeIgnoreLen(ext, ".cjs") or strings.eqlComptimeIgnoreLen(ext, ".cts"))) {
-                        effective_module_type = .cjs;
+                        is_cjs_ext = true;
                     }
                 }
             }
-            if ((effective_module_type == .unknown)) {
+            if (((effective_module_type == .unknown) and (!is_cjs_ext))) {
                 if (package_json) |pkg| {
                     _ = &pkg;
                     effective_module_type = pkg.module_type;

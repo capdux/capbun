@@ -225,7 +225,10 @@ return .{ .err = e };
 });
             switch (token.*) {
 .dimension => |*dim| {
-inline for (std.@"meta".fields(@This())) |field| {
+if ((input.flags.non_negative and ((if (@typeInfo(@TypeOf(dim.num)) == .@"enum") @intFromEnum(dim.num) else dim.num.value) < 0.0))) {
+                return .{ .err = location.newUnexpectedTokenError(token.*) };
+            }
+            inline for (std.@"meta".fields(@This())) |field| {
                 if (bun.strings.eqlCaseInsensitiveASCIIICheckLength((if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (@typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name), dim.unit)) {
                     return .{ .result = @unionInit(LengthValue, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (@typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name), (if (@typeInfo(@TypeOf(dim.num)) == .@"enum") @intFromEnum(dim.num) else dim.num.value)) };
                 }

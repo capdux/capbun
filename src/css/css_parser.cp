@@ -7852,6 +7852,12 @@ pub fn dtoa_short_impl(buf: *[129]u8, value: f32, comptime precision: u8): [[]u8
         if (short_res := writeShortDecimal(buf, value)) {
             return .{ buf[short_res[0]..], short_res[1] };
         }
+        const abs_val = @abs(value);
+        if (abs_val >= 1000000.0 && abs_val < 1e21) {
+            if (formatted := std.fmt.bufPrint(buf[0..], "{d}", .{value}) catch null) {
+                return .{ formatted, Notation.integer() };
+            }
+        }
     }
     buf[0] = '0';
     bun.debugAssert(std.math.isFinite(value));

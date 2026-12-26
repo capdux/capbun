@@ -60,6 +60,11 @@ const SPNG_IMG_COMPRESSION_LEVEL = 2;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
+const SPNG_ECHUNK_LIMITS: c_int = 77;
+/// Cap ancillary chunk inflation (e.g. iCCP / zTXt) so a hostile compressed
+/// profile cannot inflate hundreds of MiB into RAM. IDAT is unaffected by
+/// `spng_set_chunk_limits`.
+const ANCILLARY_CHUNK_LIMIT: usize = 8 << 20;
 
 @c struct Plte {
     n_entries: u32,
@@ -88,7 +93,43 @@ struct DeinitGuard<T> {
     }
 }
 
-pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
+/// Copy a PNG byte stream with any `iCCP` chunks removed. Used only on the
+/// fallback path when libspng hits `SPNG_ECHUNK_LIMITS` on an oversized
+/// colour profile so the image pixels still decode cleanly without the profile.
+fn stripIccpChunks(bytes: []const u8): ([]u8)?! {
+    if (bytes.len < 8) return null;
+    let out = std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len)?;
+    errdefer out.deinit();
+    out.appendSliceAssumeCapacity(bytes[0..8]);
+    let pos: usize = 8;
+    let stripped = false;
+    while (pos + 12 <= bytes.len) {
+        const chunk_len: usize = @as(usize, std.mem.readInt(u32, bytes[pos..][0..4], .big));
+        const total = std.math.add(usize, chunk_len, 12) catch return null;
+        if (pos + total > bytes.len) {
+            out.appendSliceAssumeCapacity(bytes[pos..]);
+            pos = bytes.len;
+            break;
+        }
+        const chunk_type = bytes[pos + 4 .. pos + 8];
+        if (std.mem.eql(u8, chunk_type, "iCCP")) {
+            stripped = true;
+        } else {
+            out.appendSliceAssumeCapacity(bytes[pos .. pos + total]);
+        }
+        pos += total;
+    }
+    if (pos < bytes.len) {
+        out.appendSliceAssumeCapacity(bytes[pos..]);
+    }
+    if (!stripped) {
+        out.deinit();
+        return null;
+    }
+    return out.toOwnedSlice()?;
+}
+
+fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool): codecs.Error!codecs.Decoded {
     const ctx_opt = spng_ctx_new(SPNG_CTX_IGNORE_ADLER32);
     if (ctx_opt == null) return error.OutOfMemory;
     const ctx = ctx_opt.?;
@@ -98,16 +139,25 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     let ihdr: Ihdr = undefined;
     if (spng_get_ihdr(ctx, &ihdr) != 0) return error.DecodeFailed;
     codecs.guard(ihdr.width, ihdr.height, max_pixels)?;
-    const chunk_limit: usize = @intCast(@min(@as(u64, std.math.maxInt(usize)), @max(max_pixels *| 4, @as(u64, 4 << 20))));
-    * = spng_set_chunk_limits(ctx, chunk_limit, chunk_limit);
+    * = spng_set_chunk_limits(ctx, ANCILLARY_CHUNK_LIMIT, ANCILLARY_CHUNK_LIMIT);
     let size: usize = 0;
     if (spng_decoded_image_size(ctx, SPNG_FMT_RGBA8, &size) != 0) return error.DecodeFailed;
     let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, size)?;
     errdefer out_list.deinit();
     out_list.expandToCapacity();
     const out = out_list.items;
-    if (spng_decode_image(ctx, out.ptr, out.len, SPNG_FMT_RGBA8, SPNG_DECODE_TRNS) != 0)
+    const decode_rc = spng_decode_image(ctx, out.ptr, out.len, SPNG_FMT_RGBA8, SPNG_DECODE_TRNS);
+    if (decode_rc != 0) {
+        if (allow_strip_iccp && decode_rc == SPNG_ECHUNK_LIMITS) {
+            out_list.deinit();
+            out_list = std.array_list.Managed(u8).init(bun.default_allocator);
+            if (stripped := stripIccpChunks(bytes)?) {
+                defer unsafe { bun.default_allocator.free(stripped); }
+                return decodeInner(stripped, max_pixels, false);
+            }
+        }
         return error.DecodeFailed;
+    }
 
     let iccp: Iccp = std.mem.zeroes(Iccp);
     const icc: ([]u8)? = icc_blk: {
@@ -120,6 +170,10 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
         break :icc_blk null;
     };
     return { rgba: out_list.toOwnedSlice()?, width: ihdr.width, height: ihdr.height, icc_profile: icc };
+}
+
+pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
+    return decodeInner(bytes, max_pixels, true);
 }
 
 /// Attach `icc_profile` to the encoder as an iCCP chunk. libspng requires

@@ -965,6 +965,68 @@ else => {
                             }
                         }
                     }
+                    if ((!cls.should_lower_standard_decorators)) {
+                        var has_auto_accessor = false;
+                        _ = &has_auto_accessor;
+                        for (cp_iter_slice(cls.properties)) |prop| {
+                            _ = &prop;
+                            if ((prop.kind == .auto_accessor)) {
+                                has_auto_accessor = true;
+                                break;
+                            }
+                        }
+                        if (has_auto_accessor) {
+                            var expanded = ((std.array_list.Managed(G.Property).initCapacity(p.allocator, (cls.properties.len + 2))) catch unreachable);
+                            _ = &expanded;
+                            var acc_idx: usize = 0;
+                            _ = &acc_idx;
+                            for (cp_iter_slice(cls.properties)) |prop| {
+                                _ = &prop;
+                                if ((prop.kind == .auto_accessor)) {
+                                    if (prop.key) |key_expr| {
+                                        _ = &key_expr;
+                                        const is_static = prop.flags.contains(.is_static);
+                                        const loc = key_expr.loc;
+                                        const storage_name = ((std.fmt.allocPrint(p.allocator, "#__accessor_{d}", .{ acc_idx })) catch unreachable);
+                                        acc_idx = (acc_idx + 1);
+                                        const storage_ref = ((p.newSymbol((if (is_static) .private_static_field else .private_field), storage_name)) catch unreachable);
+                                        _ = (p.recordDeclaredSymbol(storage_ref)) catch unreachable;
+                                        _ = bun.handleOom(p.current_scope.generated.append(p.allocator, storage_ref));
+                                        var storage_flags = js_ast.Flags.Property.Set.init(.{});
+                                        _ = &storage_flags;
+                                        if (is_static) {
+                                            _ = storage_flags.insert(.is_static);
+                                        }
+                                        _ = (expanded.append(G.Property{ .kind = .normal, .flags = storage_flags, .key = p.newExpr(E.PrivateIdentifier{ .@"ref" = storage_ref }, loc), .initializer = prop.initializer })) catch unreachable;
+                                        var method_flags = prop.flags;
+                                        _ = &method_flags;
+                                        _ = method_flags.insert(.is_method);
+                                        _ = p.recordUsage(storage_ref);
+                                        var get_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
+                                        _ = &get_stmts;
+                                        get_stmts[cp_cast_int(usize, 0)] = p.s(S.Return{ .value = p.newExpr(E.Index{ .target = p.newExpr(E.This, loc), .index = p.newExpr(E.PrivateIdentifier{ .@"ref" = storage_ref }, loc) }, loc) }, loc);
+                                        const get_fn = p.newExpr(E.Function{ .func = .{ .body = .{ .loc = loc, .stmts = get_stmts }, .return_ts_metadata = prop.ts_metadata } }, loc);
+                                        _ = (expanded.append(G.Property{ .kind = .get, .flags = method_flags, .key = key_expr, .value = get_fn, .ts_decorators = prop.ts_decorators, .ts_metadata = prop.ts_metadata })) catch unreachable;
+                                        const val_ref = ((p.newSymbol(.other, "_v")) catch unreachable);
+                                        _ = (p.recordDeclaredSymbol(val_ref)) catch unreachable;
+                                        _ = p.recordUsage(val_ref);
+                                        _ = p.recordUsage(storage_ref);
+                                        var set_args = ((p.allocator.alloc(G.Arg, 1)) catch unreachable);
+                                        _ = &set_args;
+                                        set_args[cp_cast_int(usize, 0)] = G.Arg{ .binding = p.b(B.Identifier{ .@"ref" = val_ref }, loc) };
+                                        var set_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
+                                        _ = &set_stmts;
+                                        set_stmts[cp_cast_int(usize, 0)] = Stmt.assign(p.newExpr(E.Index{ .target = p.newExpr(E.This, loc), .index = p.newExpr(E.PrivateIdentifier{ .@"ref" = storage_ref }, loc) }, loc), p.newExpr(E.Identifier{ .@"ref" = val_ref }, loc));
+                                        const set_fn = p.newExpr(E.Function{ .func = .{ .args = set_args, .body = .{ .loc = loc, .stmts = set_stmts } } }, loc);
+                                        _ = (expanded.append(G.Property{ .kind = .set, .flags = method_flags, .key = key_expr, .value = set_fn })) catch unreachable;
+                                        continue;
+                                    }
+                                }
+                                _ = (expanded.append(prop)) catch unreachable;
+                            }
+                            cls.properties = expanded.items;
+                        }
+                    }
                 }
             }
             if ((p.symbols.items[@as(usize, @intCast(shadow_ref.innerIndex()))].use_count_estimate == 0)) {
@@ -1017,8 +1079,8 @@ pub fn visitStmtsWithCloseBraceLoc(p: *P, stmts: *ListManaged(Stmt), kind: Stmts
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_19 = stmts.items.len;
-                        while (i < __end_19) : (i += 1) {
+                        const __end_21 = stmts.items.len;
+                        while (i < __end_21) : (i += 1) {
                             const stmt = (&stmts.items[@as(usize, @intCast(i))]);
                             if ((stmt.data == .s_enum)) {
                                 const old_scopes_in_order = p.scope_order_to_visit;
@@ -1054,8 +1116,8 @@ pub fn visitStmtsWithCloseBraceLoc(p: *P, stmts: *ListManaged(Stmt), kind: Stmts
                 {
                     var stmt_idx: usize = 0;
                     _ = &stmt_idx;
-                    const __end_20 = stmts.items.len;
-                    while (stmt_idx < __end_20) : (stmt_idx += 1) {
+                    const __end_22 = stmts.items.len;
+                    while (stmt_idx < __end_22) : (stmt_idx += 1) {
                         const stmt = (&stmts.items[@as(usize, @intCast(stmt_idx))]);
                         const list = list_getter: {
                         switch (stmt.data) {
@@ -1127,8 +1189,19 @@ const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@Ty
                                 if (var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             }
                         }
+                        const name_loc = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc;
                         (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name) = null;
-                        (if (@typeInfo(@TypeOf(let_decls.items[@as(usize, @intCast(index))])) == .@"enum") @intFromEnum(let_decls.items[@as(usize, @intCast(index))]) else let_decls.items[@as(usize, @intCast(index))].value) = p.newExpr(E.Function{ .func = data.func }, stmt.loc);
+                        var fn_expr = p.newExpr(E.Function{ .func = data.func }, stmt.loc);
+                        _ = &fn_expr;
+                        if (p.options.features.minify_keep_names) {
+                            const orig_name = p.symbols.items[@as(usize, @intCast(name_ref.innerIndex()))].original_name;
+                            var name_args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
+                            _ = &name_args;
+                            name_args[cp_cast_int(usize, 0)] = fn_expr;
+                            name_args[cp_cast_int(usize, 1)] = p.newExpr(E.String{ .data = orig_name }, name_loc);
+                            fn_expr = p.callRuntime(stmt.loc, "__name", name_args);
+                        }
+                        (if (@typeInfo(@TypeOf(let_decls.items[@as(usize, @intCast(index))])) == .@"enum") @intFromEnum(let_decls.items[@as(usize, @intCast(index))]) else let_decls.items[@as(usize, @intCast(index))].value) = fn_expr;
 },
 else => {
 _ = (non_fn_stmts.append(stmt)) catch unreachable;
@@ -1211,8 +1284,8 @@ _ = (non_fn_stmts.append(stmt)) catch unreachable;
                     {
                         var stmt_i: usize = 0;
                         _ = &stmt_i;
-                        const __end_26 = items.len;
-                        while (stmt_i < __end_26) : (stmt_i += 1) {
+                        const __end_28 = items.len;
+                        while (stmt_i < __end_28) : (stmt_i += 1) {
                             const stmt = (&items[@as(usize, @intCast(stmt_i))]);
                             switch (stmt.data) {
 .s_empty, .s_comment, .s_directive, .s_debugger, .s_type_script => {

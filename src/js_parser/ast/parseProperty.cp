@@ -289,7 +289,7 @@ pub fn ParseProperty(
                                                 const prop_opt = p.parseProperty(kind, opts, null)?;
                                                 if (prop_opt != null) {
                                                     const prop = prop_opt.?;
-                                                    if (prop.kind == .normal && prop.value == null && opts.ts_decorators.len > 0) {
+                                                    if ((prop.kind == .normal || prop.kind == .auto_accessor) && prop.value == null && opts.ts_decorators.len > 0) {
                                                         let prop_ = prop;
                                                         prop_.kind = .abstract;
                                                         return prop_;

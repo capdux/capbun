@@ -16,6 +16,8 @@
 #include "ZigSourceProvider.h"
 
 #include <JavaScriptCore/JSSourceCode.h>
+#include <JavaScriptCore/Weak.h>
+#include <JavaScriptCore/WeakInlines.h>
 #include <JavaScriptCore/JSString.h>
 #include <JavaScriptCore/ObjectConstructor.h>
 #include <JavaScriptCore/OptionsList.h>
@@ -470,6 +472,79 @@ static JSValue handleVirtualModuleResult(
     }
 }
 
+// Tracks pending async transpilation promises returned by Bun__transpileFile
+// in fetchESMSourceCodeAsync, keyed by (globalObject, specifier). When a
+// synchronous require() races with an in-flight static `import` of the same
+// module, hostLoadImportedModule has already called m_fetchPromise->pipeFrom()
+// on this embedder promise (which sets isFirstResolvingFunctionCalled on
+// m_fetchPromise, making entry->provideFetch() a no-op). Resolving the pending
+// embedder promise directly lets pipeFrom drive the entire JSC loader pipeline
+// synchronously without double-fulfilling m_fetchPromise.
+using PendingAsyncFetchMap = WTF::HashMap<Zig::GlobalObject*, WTF::HashMap<WTF::String, WTF::Vector<JSC::Weak<JSC::JSPromise>>>>;
+static thread_local PendingAsyncFetchMap* s_pendingAsyncFetches = nullptr;
+
+static PendingAsyncFetchMap& pendingAsyncFetches()
+{
+    if (!s_pendingAsyncFetches)
+        s_pendingAsyncFetches = new PendingAsyncFetchMap();
+    return *s_pendingAsyncFetches;
+}
+
+static void registerPendingAsyncFetch(Zig::GlobalObject* globalObject, const WTF::String& key, JSC::JSPromise* promise)
+{
+    if (!globalObject || !promise || key.isEmpty())
+        return;
+    auto& byKey = pendingAsyncFetches().ensure(globalObject, [] {
+        return WTF::HashMap<WTF::String, WTF::Vector<JSC::Weak<JSC::JSPromise>>>();
+    }).iterator->value;
+    auto& list = byKey.ensure(key, [] {
+        return WTF::Vector<JSC::Weak<JSC::JSPromise>>();
+    }).iterator->value;
+    list.removeAllMatching([](const JSC::Weak<JSC::JSPromise>& w) { return !w; });
+    list.append(JSC::Weak<JSC::JSPromise>(promise));
+}
+
+static void unregisterPendingAsyncFetch(Zig::GlobalObject* globalObject, const WTF::String& key, JSC::JSPromise* promise)
+{
+    if (!s_pendingAsyncFetches || !globalObject || key.isEmpty())
+        return;
+    auto globalIt = s_pendingAsyncFetches->find(globalObject);
+    if (globalIt == s_pendingAsyncFetches->end())
+        return;
+    auto keyIt = globalIt->value.find(key);
+    if (keyIt == globalIt->value.end())
+        return;
+    keyIt->value.removeAllMatching([promise](const JSC::Weak<JSC::JSPromise>& w) {
+        return !w || w.get() == promise;
+    });
+    if (keyIt->value.isEmpty()) {
+        globalIt->value.remove(keyIt);
+        if (globalIt->value.isEmpty())
+            s_pendingAsyncFetches->remove(globalIt);
+    }
+}
+
+static WTF::Vector<JSC::JSPromise*> takePendingAsyncFetches(Zig::GlobalObject* globalObject, const WTF::String& key)
+{
+    WTF::Vector<JSC::JSPromise*> result;
+    if (!s_pendingAsyncFetches || !globalObject || key.isEmpty())
+        return result;
+    auto globalIt = s_pendingAsyncFetches->find(globalObject);
+    if (globalIt == s_pendingAsyncFetches->end())
+        return result;
+    auto keyIt = globalIt->value.find(key);
+    if (keyIt == globalIt->value.end())
+        return result;
+    for (auto& w : keyIt->value) {
+        if (auto* p = w.get())
+            result.append(p);
+    }
+    globalIt->value.remove(keyIt);
+    if (globalIt->value.isEmpty())
+        s_pendingAsyncFetches->remove(globalIt);
+    return result;
+}
+
 extern "C" void Bun__onFulfillAsyncModule(
     Zig::GlobalObject* globalObject,
     JSC::EncodedJSValue encodedPromiseValue,
@@ -481,6 +556,14 @@ extern "C" void Bun__onFulfillAsyncModule(
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSC::JSPromise* promise = uncheckedDowncast<JSC::JSPromise>(JSC::JSValue::decode(encodedPromiseValue));
+
+    unregisterPendingAsyncFetch(globalObject, specifier->toWTFString(BunString::ZeroCopy), promise);
+
+    // If a synchronous require() already resolved this embedder fetch promise,
+    // do not resolve or reject it a second time.
+    if (promise->status() != JSC::JSPromise::Status::Pending) {
+        return;
+    }
 
     if (!res->success) {
         RELEASE_AND_RETURN(scope, promise->reject(vm, globalObject, JSValue::decode(res->result.err.value)));
@@ -684,37 +767,33 @@ static void provideFetchForSyncRequire(Zig::GlobalObject* globalObject, const WT
     vm.m_synchronousModuleQueue = &queue;
     if (auto* entry = loader->registryEntry(key); entry && entry->status() == JSC::ModuleRegistryEntry::Status::Fetching) {
         // An in-flight static `import` already created this entry in Fetching
-        // state, so JSModuleLoader::provideFetch() would return early, and
-        // entry->provideFetch() alone only resolves m_fetchPromise which
-        // nothing is listening to when hostLoadImportedModule used fetch()
-        // directly. Parse the module record now via makeModule() and complete
-        // the entry via fetchComplete() so both require() and the pending
-        // importer share the same module record.
+        // state and piped entry->m_fetchPromise from the embedder fetch promise
+        // via pipeFrom() (which sets isFirstResolvingFunctionCalled on
+        // m_fetchPromise, making entry->provideFetch() a no-op). Resolve the
+        // pending embedder fetch promise(s) directly so pipeFrom -> makeModule
+        // -> fetchComplete -> finishLoadingImportedModule all run synchronously
+        // through the loader's private queue, sharing one module record between
+        // require() and the pending importer.
         JSC::JSSourceCode* jsSourceCode = nullptr;
         if constexpr (std::is_same_v<std::decay_t<Source>, JSC::JSSourceCode*>) {
             jsSourceCode = source;
         } else {
             jsSourceCode = JSC::JSSourceCode::create(vm, std::forward<Source>(source));
         }
-        JSC::JSPromise* modulePromise = JSC::JSModuleLoader::makeModule(globalObject, key, jsSourceCode);
-        if (scope.exception()) {
-            vm.m_synchronousModuleQueue = queue.prev;
-            return;
-        }
-        JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
-        if (scope.exception()) {
-            vm.m_synchronousModuleQueue = queue.prev;
-            return;
-        }
-        if (modulePromise->status() == JSC::JSPromise::Status::Fulfilled) {
-            if (auto* record = dynamicDowncast<JSC::AbstractModuleRecord>(modulePromise->result())) {
-                entry->fetchComplete(globalObject, record);
+        auto pending = takePendingAsyncFetches(globalObject, keyString);
+        bool resolvedPending = false;
+        for (auto* pendingPromise : pending) {
+            if (pendingPromise->status() == JSC::JSPromise::Status::Pending) {
+                pendingPromise->resolve(globalObject, vm, jsSourceCode);
+                resolvedPending = true;
+                if (scope.exception()) {
+                    vm.m_synchronousModuleQueue = queue.prev;
+                    return;
+                }
             }
-        } else if (modulePromise->status() == JSC::JSPromise::Status::Rejected) {
-            modulePromise->markAsHandled();
-            JSC::throwException(globalObject, scope, modulePromise->result());
-            vm.m_synchronousModuleQueue = queue.prev;
-            return;
+        }
+        if (!resolvedPending) {
+            entry->provideFetch(globalObject, jsSourceCode);
         }
     } else {
         loader->provideFetch(globalObject, key, JSC::ScriptFetchParameters::Type::JavaScript, std::forward<Source>(source));
@@ -1192,6 +1271,7 @@ static JSValue fetchESMSourceCode(
     } else if constexpr (allowPromise) {
         auto* pendingCtx = Bun__transpileFile(bunVM, globalObject, specifier, referrer, typeAttribute, res, true, false, BunLoaderTypeNone);
         if (pendingCtx) {
+            registerPendingAsyncFetch(globalObject, specifier->toWTFString(BunString::ZeroCopy), pendingCtx);
             return pendingCtx;
         }
     } else {

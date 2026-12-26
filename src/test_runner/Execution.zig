@@ -195,6 +195,7 @@ pub const ExecutionSequence = struct {
     expect_call_count: u32 = 0,
     expect_assertions: ExpectAssertions = .not_set,
     maybe_skip: bool = false,
+    snapshot_counts: std.ArrayListUnmanaged([]const u8) = .{},
 
 pub fn init(cfg: InitExecutionSequenceConfig) ExecutionSequence {
             return ExecutionSequence{ .first_entry = cfg.first_entry, .active_entry = cfg.first_entry, .test_entry = cfg.test_entry, .remaining_repeat_count = cfg.repeat_count, .remaining_retry_count = cfg.retry_count };
@@ -267,8 +268,13 @@ groups: []ConcurrentGroup = &.{},
 group_index: usize = 0,
 
 pub fn deinit(self: *Execution) void {
-        _ = self.bunTest().gpa.free(self.groups);
-        _ = self.bunTest().gpa.free(self.@"#sequences");
+        const gpa = self.bunTest().gpa;
+        for (cp_mut_slice(&self.@"#sequences")) |*seq| {
+            _ = &seq;
+            _ = (seq.*).snapshot_counts.deinit(gpa);
+        }
+        _ = gpa.free(self.groups);
+        _ = gpa.free(self.@"#sequences");
 }
 
 pub fn loadFromOrder(self: *Execution, order: *Order) !void {
@@ -361,8 +367,8 @@ pub fn getCurrentAndValidExecutionSequence(self: *Execution, data: bun_test.BunT
             _ = groupLog.log("runOneCompleted: the data is for a previous retry count (outdated)", .{});
             return null;
         }
-        if (((blk_u_0: {
-        break :blk_u_0 @as(?*anyopaque, @ptrCast(sequence.active_entry));
+        if (((blk_u_1: {
+        break :blk_u_1 @as(?*anyopaque, @ptrCast(sequence.active_entry));
 
 }) != data.execution.entry_data.?.entry)) {
             _ = groupLog.log("runOneCompleted: the data is for a different sequence index (outdated)", .{});
@@ -577,15 +583,18 @@ pub fn resetSequence(self: *Execution, sequence: *ExecutionSequence) void {
                 entry.timespec = .epoch;
             }
         }
+        if (jsc.Jest.Jest.runner) |runner| {
+            _ = &runner;
+            _ = runner.snapshots.rollbackCounts(sequence.snapshot_counts.items);
+        }
+        _ = sequence.snapshot_counts.clearRetainingCapacity();
         const saved_flaky_attempt_count = sequence.flaky_attempt_count;
         const saved_flaky_attempts_buf = sequence.flaky_attempts_buf;
+        const saved_snapshot_counts = sequence.snapshot_counts;
         sequence.* = ExecutionSequence.init(InitExecutionSequenceConfig{ .first_entry = sequence.first_entry, .test_entry = sequence.test_entry, .retry_count = sequence.remaining_retry_count, .repeat_count = sequence.remaining_repeat_count });
         sequence.flaky_attempt_count = saved_flaky_attempt_count;
         sequence.flaky_attempts_buf = saved_flaky_attempts_buf;
-        if (jsc.Jest.Jest.runner) |runner| {
-            _ = &runner;
-            _ = runner.snapshots.resetCounts();
-        }
+        sequence.snapshot_counts = saved_snapshot_counts;
         _ = self.group_index;
 }
 
@@ -887,8 +896,8 @@ if ((sequence.result == .pending)) {
             }
 },
 else => {
-_ = groupLog.log("runSequence: no callback for sequence_index {d} (entry_index {x})", .{ sequence_index, (blk_u_2: {
-            break :blk_u_2 @intFromPtr(sequence.active_entry);
+_ = groupLog.log("runSequence: no callback for sequence_index {d} (entry_index {x})", .{ sequence_index, (blk_u_3: {
+            break :blk_u_3 @intFromPtr(sequence.active_entry);
 
 }) });
             _ = bun.debugAssert(false);
