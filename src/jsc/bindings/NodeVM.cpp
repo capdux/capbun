@@ -15,6 +15,8 @@
 #include "NodeVMSourceTextModule.h"
 #include "NodeVMSyntheticModule.h"
 
+extern "C" void JSC__JSGlobalObject__addGc(JSC::JSGlobalObject* globalObject);
+
 #include "JavaScriptCore/JSObjectInlines.h"
 #include "wtf/text/ExternalStringImpl.h"
 #include <wtf/text/StringBuilder.h>
@@ -969,10 +971,14 @@ void NodeVMGlobalObject::finishCreation(JSC::VM& vm)
     // will operate on the same async context, ensuring proper AsyncLocalStorage behavior
     // across await boundaries in VM contexts.
     auto* parentGlobalObject = defaultGlobalObject(this);
-    if (parentGlobalObject && parentGlobalObject->m_asyncContextData) {
-        m_asyncContextData.set(vm, this, parentGlobalObject->m_asyncContextData.get());
-        if (parentGlobalObject->isAsyncContextTrackingEnabled())
-            setAsyncContextTrackingEnabled(true);
+    if (parentGlobalObject) {
+        if (parentGlobalObject->m_asyncContextData) {
+            m_asyncContextData.set(vm, this, parentGlobalObject->m_asyncContextData.get());
+            if (parentGlobalObject->isAsyncContextTrackingEnabled())
+                setAsyncContextTrackingEnabled(true);
+        }
+        if (parentGlobalObject->m_exposeGC)
+            JSC__JSGlobalObject__addGc(this);
     }
 }
 

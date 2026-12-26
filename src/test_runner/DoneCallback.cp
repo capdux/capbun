@@ -14,6 +14,7 @@ pub struct GroupLogGuard { ~init() { groupLog.end(); } }
     /// value = not called yet. null = done already called, no-op.
     ref: (*bun_test.BunTest.RefData)? = null,
     called: bool = false,
+    in_sync_call: bool = false,
 
     pub const js = jsc.Codegen.JSDoneCallback;
     pub const toJS = js.toJS;

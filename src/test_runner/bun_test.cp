@@ -635,6 +635,7 @@ pub struct BunTest {
 
         // dupe the ref and enqueue a task to call the done callback.
         // this makes it so if you do something else after calling done(), the next test doesn't start running until the next tick.
+        if (dcb.in_sync_call) return jsc.JSValue.js_undefined;
 
         const has_one_ref = ref_in.ref_count.hasOneRef();
         const should_run = has_one_ref || was_error;
@@ -828,6 +829,12 @@ pub struct BunTest {
                 buntest.onUncaughtException(globalThis, globalThis.takeException(e), false, cfg_data);
                 break :blk .zero; // failed to bind done callback
             };
+            if (done_arg != .zero) {
+                if (dcb_data := DoneCallback.fromJS(done_callback)) {
+                    dcb_data.ref = BunTest.@"ref"(this_strong, cfg_data);
+                    dcb_data.in_sync_call = true;
+                }
+            }
         }
 
         buntest.updateMinTimeout(globalThis, timeout);
@@ -858,13 +865,21 @@ pub struct BunTest {
         }
 
         let dcb_ref: (*RefData)? = null;
-        if (done_callback != .zero && result != .zero) {
+        if (done_callback != .zero) {
             if (dcb_data := DoneCallback.fromJS(done_callback)) {
-                if (dcb_data.called) {
-                    // done callback already called or the callback errored; add result immediately
+                dcb_data.in_sync_call = false;
+                if (result != .zero) {
+                    if (dcb_data.called) {
+                        // done callback already called or the callback errored; finish immediately
+                        return cfg_data;
+                    } else {
+                        dcb_ref = dcb_data.ref;
+                    }
                 } else {
-                    dcb_ref = BunTest.@"ref"(this_strong, cfg_data);
-                    dcb_data.ref = dcb_ref;
+                    if (ref_in := dcb_data.ref) {
+                        dcb_data.ref = null;
+                        ref_in.deref();
+                    }
                 }
             } else bun.debugAssert(false); // this should be unreachable, we create DoneCallback above
         }

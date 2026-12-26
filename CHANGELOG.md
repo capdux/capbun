@@ -3841,3 +3841,5 @@
 - **Test Wave 51 (`1.5.0-debug`, 4/4 命中 + `FAIL` 75→71)**: 合入 `napi.cp`、`visit.cp`、`ErrorCode.cpp`、`_http_server.ts`；**`napi-value-ffi` 2/0/5td PASS**、`names-from-variables` **1p/2f**、`early-hints-crlf-injection` **4p/1f**、`node-http-header-text-and-parse-errors` **2p/2f**；重分类 3 项。
 
 - **Test Wave 52 (`1.5.0-debug`, `sql-connect-error-reporting` 20/0 全绿 + `FAIL` 71→61)**: 合入 `PostgresSQLConnection.cp`、`JSMySQLConnection.cp`、`_http_outgoing.ts`、`h3_client/callbacks.cp`；**`sql-connect-error-reporting` 20/0 PASS**；重分类 9 项。
+
+- **Test Wave 53 (`1.5.0-debug`, 三料 100% 全绿 + `PASS` 1,751 / `FAIL` 58)**: 合入 `DoneCallback.cp`、`bun_test.cp`、`ZigGlobalObject.{h,cpp}`、`NodeVM.cpp`、`NodeV8.cpp`、`v8.ts`、`openssl.c`；**`v8-module` 11/0 PASS**、**`node-tls-namedpipes` 6/0/18sk PASS**、**`test-error-code-done-callback` 3/0 PASS**。

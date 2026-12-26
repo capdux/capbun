@@ -819,3 +819,8 @@
 - `PASS` `test/js/sql/sql-connect-error-reporting.test.ts` (**20 pass / 0 fail**, RC=0)
 - `TIMEOUT` (3): `shelloutput`, `timer-gc-roots` (16/17p), `fetch-http3-client` (64+p, `:status 101` 已修复)
 - `FROZEN_UNIMPLEMENTED` (6): `early-hints-crlf-injection` (4/5p), `expect-assertions`, `expect-type`, `sinonjs/issue-347`, `pprof`, `datadog-pprof` (V8 C++ ABI)
+
+### Wave 53 (`1.5.0-debug`, 帽子戏法！**`v8-module` 11/0**、**`node-tls-namedpipes` 6/0**、**`test-error-code-done-callback` 3/0** 全部 100% 全绿！`PASS` 破 **1,751**、`FAIL` **61→58** (-88.7% vs 峰值 515))
+- `PASS` `test/js/node/v8/v8-module.test.ts` (**11 pass / 0 fail**, RC=0)
+- `PASS` `test/js/node/tls/node-tls-namedpipes.test.ts` (**6 pass / 0 fail / 18 skip**, RC=0)
+- `PASS` `test/js/bun/test/test-error-code-done-callback.test.ts` (**3 pass / 0 fail**, RC=0)

@@ -3,10 +3,8 @@
 // This is a stub! None of this is actually implemented yet.
 const { hideFromStack, throwNotImplemented } = require("internal/shared");
 const jsc: typeof import("bun:jsc") = require("bun:jsc");
-const { isStringOneByteRepresentation, startGCProfiler, stopGCProfiler, discardGCProfiler } = $cpp(
-  "NodeV8.cpp",
-  "Bun::createNodeV8Binding",
-);
+const { isStringOneByteRepresentation, startGCProfiler, stopGCProfiler, discardGCProfiler, setFlagsFromString } =
+  $cpp("NodeV8.cpp", "Bun::createNodeV8Binding");
 
 const DateNow = Date.now;
 
@@ -296,9 +294,6 @@ function getHeapSpaceStatistics() {
 }
 function getHeapCodeStatistics() {
   notimpl("getHeapCodeStatistics");
-}
-function setFlagsFromString() {
-  notimpl("setFlagsFromString");
 }
 function deserialize(value) {
   const info = toSliceInfo(value);

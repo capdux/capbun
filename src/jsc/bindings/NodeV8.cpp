@@ -94,6 +94,43 @@ JSC_DEFINE_HOST_FUNCTION(functionStopGCProfiler, (JSGlobalObject * globalObject,
     return JSValue::encode(result);
 }
 
+JSC_DEFINE_HOST_FUNCTION(functionSetFlagsFromString, (JSGlobalObject * globalObject, CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue argument = callFrame->argument(0);
+    if (!argument.isString())
+        return Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, "flags"_s, "string"_s, argument);
+
+    auto flags = argument.toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    auto* global = defaultGlobalObject(globalObject);
+    auto isSpace = [](UChar c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+    };
+    StringView view(flags);
+    unsigned len = view.length();
+    unsigned i = 0;
+    while (i < len) {
+        while (i < len && isSpace(view[i]))
+            i++;
+        unsigned start = i;
+        while (i < len && !isSpace(view[i]))
+            i++;
+        if (i > start) {
+            auto token = view.substring(start, i - start);
+            if (token == "--expose-gc"_s || token == "--expose_gc"_s)
+                global->m_exposeGC = true;
+            else if (token == "--no-expose-gc"_s || token == "--no_expose_gc"_s || token == "--noexpose-gc"_s || token == "--noexpose_gc"_s)
+                global->m_exposeGC = false;
+        }
+    }
+
+    return JSValue::encode(jsUndefined());
+}
+
 JSC::JSObject* createNodeV8Binding(JSC::JSGlobalObject* globalObject)
 {
     auto& vm = JSC::getVM(globalObject);
@@ -102,6 +139,7 @@ JSC::JSObject* createNodeV8Binding(JSC::JSGlobalObject* globalObject)
     object->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "startGCProfiler"_s), 0, functionStartGCProfiler, ImplementationVisibility::Public, JSC::NoIntrinsic, 0);
     object->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "stopGCProfiler"_s), 1, functionStopGCProfiler, ImplementationVisibility::Public, JSC::NoIntrinsic, 0);
     object->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "discardGCProfiler"_s), 1, functionDiscardGCProfiler, ImplementationVisibility::Public, JSC::NoIntrinsic, 0);
+    object->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "setFlagsFromString"_s), 1, functionSetFlagsFromString, ImplementationVisibility::Public, JSC::NoIntrinsic, 0);
     return object;
 }
 

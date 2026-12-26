@@ -2370,7 +2370,7 @@ static enum ssl_select_cert_result_t select_cert_cb(const SSL_CLIENT_HELLO *clie
   if (!s) return ssl_select_cert_success;
 
   if (s->ssl_sni_state == SNI_STATE_DONE) return ssl_select_cert_success;
-  if (s->ssl_sni_state == SNI_STATE_ERROR) return ssl_select_cert_error;
+  if (s->ssl_sni_state == SNI_STATE_ERROR) return ssl_select_cert_retry;
   if (s->ssl_sni_state == SNI_STATE_PENDING) return ssl_select_cert_retry;
 
   struct us_sni_tree_t *sni = (us_ssl_sni_ex_idx >= 0)
@@ -2398,15 +2398,26 @@ static enum ssl_select_cert_result_t select_cert_cb(const SSL_CLIENT_HELLO *clie
   s->ssl_sni_state = SNI_STATE_PENDING;
   sni->on_server_name(s, safe_hostname);
 
-  if (ssl_gone(s) || s->ssl_sni_state == SNI_STATE_ERROR) return ssl_select_cert_error;
+  if (ssl_gone(s)) return ssl_select_cert_error;
+  if (s->ssl_sni_state == SNI_STATE_ERROR) return ssl_select_cert_retry;
   if (s->ssl_sni_state == SNI_STATE_DONE) return ssl_select_cert_success;
   return ssl_select_cert_retry;
 }
 
 void us_internal_ssl_sni_resolve(struct us_socket_t *s, SSL_CTX *ctx, int failed) {
   if (!s || !s->ssl || us_socket_is_closed(s) || s->ssl_detach_pending) return;
-  s->ssl_sni_state = failed ? SNI_STATE_ERROR : SNI_STATE_DONE;
-  if (!failed && ctx) {
+  if (failed) {
+    s->ssl_sni_state = SNI_STATE_ERROR;
+    if (s->ssl_io_depth > 0) {
+      s->ssl_close_pending = 1;
+    } else {
+      ssl_set_loop_data(s);
+      ssl_finish_pending_close(s);
+    }
+    return;
+  }
+  s->ssl_sni_state = SNI_STATE_DONE;
+  if (ctx) {
     apply_sni_ctx(s_ssl(s), ctx);
     s->ssl_sni_selected = 1;
   }

@@ -820,6 +820,10 @@ public:
     // does not leave the observer registered.
     std::unique_ptr<Bun::GCProfilerObserver> m_gcProfilerObserver;
 
+    // Tracks whether gc() should be exposed to newly created node:vm contexts
+    // (via --expose-gc or v8.setFlagsFromString("--expose-gc")).
+    bool m_exposeGC { false };
+
     WTF::Vector<WTF::Ref<NapiEnv>> m_napiEnvs;
     Ref<NapiEnv> makeNapiEnv(const napi_module&);
     napi_env makeNapiEnvForFFI();

@@ -865,6 +865,9 @@ pub fn bunTestDoneCallback(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             _ = &_ref_in_guard;
             var ___ref_in_guard_moved = false; _ = &___ref_in_guard_moved;
             defer if (!___ref_in_guard_moved) { ___ref_in_guard_moved = true; const __T = @TypeOf(_ref_in_guard); if (@typeInfo(__T) == .optional) { if (_ref_in_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ref_in_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ref_in_guard; _drop_val.__cp_deinit(); } };
+            if (dcb.in_sync_call) {
+                return jsc.JSValue.js_undefined;
+            }
             const has_one_ref = ref_in.ref_count.hasOneRef();
             const should_run = (has_one_ref or was_error);
             if ((!should_run)) {
@@ -1081,6 +1084,13 @@ pub fn runTestCallback(this_strong: BunTestPtr, globalThis: *jsc.JSGlobalObject,
                 _ = buntest.onUncaughtException(globalThis, globalThis.takeException(e), false, cfg_data);
                 break :blk .zero;
 }; }); });
+                if ((done_arg != .zero)) {
+                    if (DoneCallback.fromJS(done_callback)) |dcb_data| {
+                        _ = &dcb_data;
+                        dcb_data.ref = BunTest.@"ref"(this_strong, cfg_data);
+                        dcb_data.in_sync_call = true;
+                    }
+                }
             }
             _ = buntest.updateMinTimeout(globalThis, timeout);
             const result: jsc.JSValue = (blk_catch_4: { break :blk_catch_4 ((vm.eventLoop().runCallbackWithResultAndForcefullyDrainMicrotasks(cfg_callback, globalThis, .js_undefined, (if ((done_arg != .zero)) (&.{ done_arg }) else &.{}))) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 blk: {
@@ -1107,13 +1117,22 @@ pub fn runTestCallback(this_strong: BunTestPtr, globalThis: *jsc.JSGlobalObject,
             }
             var dcb_ref: ?*RefData = null;
             _ = &dcb_ref;
-            if (((done_callback != .zero) and (result != .zero))) {
+            if ((done_callback != .zero)) {
                 if (DoneCallback.fromJS(done_callback)) |dcb_data| {
                     _ = &dcb_data;
-                    if (dcb_data.called) {
+                    dcb_data.in_sync_call = false;
+                    if ((result != .zero)) {
+                        if (dcb_data.called) {
+                            return cfg_data;
+                        } else {
+                            dcb_ref = dcb_data.ref;
+                        }
                     } else {
-                        dcb_ref = BunTest.@"ref"(this_strong, cfg_data);
-                        dcb_data.ref = dcb_ref;
+                        if (dcb_data.ref) |ref_in| {
+                            _ = &ref_in;
+                            dcb_data.ref = null;
+                            _ = ref_in.deref();
+                        }
                     }
                 } else {
                     _ = bun.debugAssert(false);
