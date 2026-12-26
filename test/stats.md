@@ -497,3 +497,18 @@
 ### 2026-12-26 Wave 22 回归验收进展
 - `PASS` `test/js/bun/http/serve-listen.test.ts` (47 pass / 0 fail, RC=0, 89 expect(), 8.55s)
 - `PROGRESS` `test/js/node/net/node-net.test.ts` (`getSystemErrorMap` 已解封，推进至 L1016+)
+
+### 2026-12-26 Wave 23 node/http (46..75) 扫绿实名全绿清单 (+5 文件, +14 pass)
+- `PASS` `test/js/node/http/node-http-res-settimeout-unref.test.ts` (1/0)
+- `PASS` `test/js/node/http/node-https-checkServerIdentity.test.ts` (4/0)
+- `PASS` `test/js/node/http/node-http-server-response-methods-print.test.ts` (1/0)
+- `PASS` `test/js/node/http/node-http-status-after-write.test.ts` (6/0)
+- `PASS` `test/js/node/http/numeric-header.test.ts` (2/0)
+- `FROZEN_DEP` `test/js/node/http/node-http.test.ts` (missing test dep: tunnel)
+- `FROZEN_DEP` `test/js/node/http/node-http-with-ws.test.ts` (missing test dep: ws)
+- `FROZEN_DEP` `test/js/node/http/node-http-server-timeouts.test.ts` (missing bun:internal-for-testing export: fakeLibraryTimers)
+
+### 2026-12-26 Wave 23 回归验收进展
+- `PASS` `test/js/node/net/socket-reconnect-live.test.ts` (6 pass / 0 fail, RC=0, 7 expect(), 14.44s)
+- `NEAR` `test/js/node/http/node-http-primoridals.test.ts` (3 pass / 1 fail, 75.0%, 6.94s)
+- `PROGRESS` `test/js/node/http/node-http-parser.test.ts` (`NodeHTTPParser.cpp:190` 断言崩溃消除，推进至 L1049+)

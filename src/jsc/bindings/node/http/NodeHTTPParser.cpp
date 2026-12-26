@@ -186,11 +186,13 @@ JSValue HTTPParser::execute(JSGlobalObject* globalObject, const char* data, size
         String codeString;
         String reasonString;
         if (err == HPE_USER) {
-            const char* colon = strchr(errorReason, ':');
-            ASSERT(colon);
-
-            codeString = String::fromUTF8({ errorReason, static_cast<size_t>(colon - errorReason) });
-            reasonString = String::fromUTF8(colon + 1);
+            if (const char* colon = errorReason ? strchr(errorReason, ':') : nullptr) {
+                codeString = String::fromUTF8({ errorReason, static_cast<size_t>(colon - errorReason) });
+                reasonString = String::fromUTF8(colon + 1);
+            } else {
+                codeString = String::fromUTF8(llhttp_errno_name(err));
+                reasonString = String::fromUTF8(errorReason ? errorReason : "");
+            }
         } else {
             codeString = String::fromUTF8(llhttp_errno_name(err));
             reasonString = String::fromUTF8(errorReason);

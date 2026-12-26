@@ -1873,12 +1873,12 @@ pub fn NewSocket(comptime ssl: bool): type {
                             if (h.vm.scriptExecutionStatus() == .running && h.onError != .zero) {
                                 _.ref();
                                 const _deref_guard = DerefGuard<This>{ ptr: _ };
+                                const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
                                 const globalObject = h.globalObject;
+                                const this_value = _.getThisValue(globalObject);
                                 const err_value = bun.sys.Error.fromCode(@enumFromInt(err_no), .write).toJS(globalObject) catch null;
                                 _.closeAndDetach(.failure);
                                 if (ev := err_value) {
-                                    const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-                                    const this_value = _.getThisValue(globalObject);
                                     * = h.callErrorHandler(this_value, &.{ this_value, ev });
                                 }
                                 return;

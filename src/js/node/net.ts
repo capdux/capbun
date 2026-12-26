@@ -1516,6 +1516,7 @@ Socket.prototype[kCloseRawConnection] = function () {
 
 Socket.prototype.connect = function connect(...args) {
   $debug("Socket.prototype.connect");
+  const wasConnecting = this.connecting;
   {
     const [options, connectListener] =
       $isArray(args[0]) && args[0][normalizedArgsSymbol] ? args[0] : normalizeArgs(args);
@@ -1651,7 +1652,7 @@ Socket.prototype.connect = function connect(...args) {
     this._handle = null;
     this._peername = null;
     this._sockname = null;
-  } else if (!this.connecting && this._handle && this[kwriteCallback]) {
+  } else if (!wasConnecting && this._handle && this[kwriteCallback]) {
     const prevWriteCallback = this[kwriteCallback];
     this[kwriteCallback] = null;
     this._pendingData = null;
