@@ -579,3 +579,17 @@
 ### 2026-12-26 Wave 27 回归验收进展
 - `PASS` `test/js/bun/shell/yield.test.ts` (24 pass / 0 fail, RC=0, 33 expect(), 23.11s)
 - `NEAR` `test/js/bun/test/jest-hooks.test.ts` (22 pass / 1 todo / 0 fail / 1 error, 38 expect(), 5.11s)
+
+### 2026-12-26 Wave 28 node/{assert,timers,async_hooks} 扫绿实名全绿清单 (+7 文件, +47 pass)
+- `PASS` `test/js/node/assert/assert-doesNotMatch.test.cjs` (3/0)
+- `PASS` `test/js/node/assert/assert-match.test.cjs` (3/0)
+- `PASS` `test/js/node/assert/assert-promise.test.ts` (12/0)
+- `PASS` `test/js/node/assert/assert.test.cjs` (15/0)
+- `PASS` `test/js/node/async_hooks/async_hooks.node.test.ts` (4/0)
+- `PASS` `test/js/node/async_hooks/async-local-storage-thenable.test.ts` (5/0)
+- `PASS` `test/js/node/async_hooks/EventEmitterAsyncResource.test.ts` (5/0)
+
+### 2026-12-26 Wave 28 回归验收进展（`jest-hooks` 25/0/0 全绿！）
+- `PASS` `test/js/bun/test/jest-hooks.test.ts` (25 pass / 1 todo / 0 fail / 0 errors, RC=0, 42 expect(), 5.14s)
+- `NEAR` `test/js/bun/test/jest-extended.test.js` (58 pass / 3 fail, 95.1%, 411 expect(), 5.26s; 仅缺 `expect.toSatisfy`)
+- `PROGRESS` `test/js/bun/test/mock-fn.test.js` (`JSObjectInlines.h:449` 断言消除，推进至 L4558+)

@@ -352,9 +352,12 @@ pub fn hookFn(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame) bun.JS
             defer if (!___args_guard_moved) { ___args_guard_moved = true; const __T = @TypeOf(_args_guard); if (@typeInfo(__T) == .optional) { if (_args_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _args_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _args_guard; _drop_val.__cp_deinit(); } };
             var has_done_parameter = false;
             _ = &has_done_parameter;
+            var hook_cb: ?jsc.JSValue = null;
+            _ = &hook_cb;
             if (args.callback) |callback| {
                 _ = &callback;
                 has_done_parameter = (try callback.getLength(globalThis) > 0);
+                hook_cb = callback.withAsyncContextIfNeeded(globalThis);
             }
             const bunTestRoot = try js_fns.getActiveTestRoot(globalThis, .{ .signature = .{ .str = (@tagName(if (comptime @typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag) ++ "()") }, .allow_in_preload = true });
             const cfg: ExecutionEntryCfg = .{ .has_done_parameter = has_done_parameter, .timeout = args.options.timeout };
@@ -364,7 +367,7 @@ pub fn hookFn(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame) bun.JS
                     return globalThis.throw("Cannot call {s}() in preload. It can only be called inside a test.", .{ @tagName(if (comptime @typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag) });
                 }
                 _ = group.log("genericHook in preload", .{});
-                _ = try bunTestRoot.hook_scope.appendHook(bunTestRoot.gpa, tag, args.callback, cfg, .{}, .preload);
+                _ = try bunTestRoot.hook_scope.appendHook(bunTestRoot.gpa, tag, hook_cb, cfg, .{}, .preload);
                 return jsc.JSValue.js_undefined;
             }
             const bunTest = bunTestOpt.?;
@@ -373,7 +376,7 @@ pub fn hookFn(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame) bun.JS
 if ((tag == .onTestFinished)) {
                 return globalThis.throw("Cannot call {s}() outside of a test. It can only be called inside a test.", .{ @tagName(if (comptime @typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag) });
             }
-            _ = try bunTest.collection.active_scope.appendHook(bunTest.gpa, tag, args.callback, cfg, .{}, .collection);
+            _ = try bunTest.collection.active_scope.appendHook(bunTest.gpa, tag, hook_cb, cfg, .{}, .collection);
             return jsc.JSValue.js_undefined;
 },
 .execution => {
@@ -413,7 +416,7 @@ else => {
 return globalThis.throw("Cannot call {s}() inside a test. Call it inside describe() instead.", .{ @tagName(if (comptime @typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag) });
 },
 });
-            const new_item = ExecutionEntry.create(bunTest.gpa, null, args.callback, cfg, null, .{}, .execution);
+            const new_item = ExecutionEntry.create(bunTest.gpa, null, hook_cb, cfg, null, .{}, .execution);
             new_item.next = append_point.next;
             _ = bun.handleOom(bunTest.extra_execution_entries.append(new_item));
             append_point.next = new_item;

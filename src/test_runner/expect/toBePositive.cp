@@ -9,7 +9,7 @@ pub fn toBePositive(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Ca
     let pass = value.isNumber();
     if (pass) {
         const num: f64 = value.asNumber();
-        pass = @round(num) > 0 && !std.math.isInf(num) && !std.math.isNan(num);
+        pass = num > 0 && !std.math.isInf(num) && !std.math.isNan(num);
     }
 
     const not = client.flags.not;

@@ -189,7 +189,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
     const result_callback: jsc.JSValue? = if (cfg.callback != .require && callback.isUndefinedOrNull()) blk: {
         break :blk null;
     } else if (callback.isFunction()) blk: {
-        break :blk callback.withAsyncContextIfNeeded(globalThis);
+        break :blk callback;
     } else {
         const ordinal = if (cfg.kind == .hook) "first" else "second";
         return globalThis.throw("{f} expects a function as the {s} argument", .{ signature, ordinal });
@@ -389,12 +389,17 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
 
                 let bound: jsc.JSValue? = null;
                 if (cb := args.callback) {
-                    bound = cb.bind(globalThis, item, &bun.String.static("cb"), 0, args_list_raw.items)?;
+                    const bound_fn = cb.bind(globalThis, item, &bun.String.static("cb"), 0, args_list_raw.items)?;
+                    bound = bound_fn.withAsyncContextIfNeeded(globalThis);
                 }
                 client.enqueueDescribeOrTestCallback(bunTest, globalThis, callFrame, bound, formatted_label, args.options, callback_length -| args_list.items.len, line_no)?;
             }
         } else {
-            client.enqueueDescribeOrTestCallback(bunTest, globalThis, callFrame, args.callback, args.description, args.options, callback_length, line_no)?;
+            let cb_wrapped: jsc.JSValue? = null;
+            if (cb := args.callback) {
+                cb_wrapped = cb.withAsyncContextIfNeeded(globalThis);
+            }
+            client.enqueueDescribeOrTestCallback(bunTest, globalThis, callFrame, cb_wrapped, args.description, args.options, callback_length, line_no)?;
         }
 
         return JSValue.js_undefined;

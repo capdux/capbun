@@ -3791,3 +3791,5 @@
 - **Test Wave 26 (`1.5.0-debug`)**: 修复 `src/test_runner/expect.cp` (`postMatch` 重置 `_.flags.not = false`)、`src/js/builtins/shell.ts` (捕获 `const { Blob } = globalThis`)；`bun-test.test.ts` **6/0** 全绿、`shelloutput.test.ts` `blob()` 目标用例通过，并扫绿 `bun/test (16..40)` + `ci-restrictions` 新增 **15 个全绿文件 (+47 pass)**。
 
 - **Test Wave 27 (`1.5.0-debug`)**: 修复 `src/glob/GlobWalker.cp` (`prepareMatchedPathSymlink` 保留 sentinel)、`src/test_runner/bun_test.cp` (`runNextTick` 走 `deferred_tasks.postTask`)、`bindings.cpp` (`specialObjectsDequal` 补 `InternalFunctionType`)、`JSMockFunction.cpp` (`CustomAccessorOrValue`)；`shell/yield.test.ts` **24/0** 全绿、`jest-hooks.test.ts` **22p/1todo/0f/1e**，`bun/test` 全目录扫测收官并新增 **4 个全绿文件 (+22 pass)**。
+
+- **Test Wave 28 (`1.5.0-debug`)**: 修复 `toBePositive.cp`/`toBeNegative.cp` (`@round(num)` -> `num`)、`ScopeFunctions.cp`/`bun_test.cp` (延后 `withAsyncContextIfNeeded`)、`JSMockFunction.cpp` (`accessType`/`DontDelete`/清 `CustomAccessorOrValue`)；`jest-hooks.test.ts` **25/0/0 (1 todo)** 全绿、`jest-extended.test.js` **58/3 (95.1%)**、`mock-fn.test.js` 推进至 L4558+，新增 7 个 `node/{assert,timers,async_hooks}` 全绿文件 (+47 pass)。

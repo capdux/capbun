@@ -109,8 +109,10 @@ pub struct js_fns {
                 const _args_guard = DeinitWithAllocGuard<@TypeOf(args)>{ ptr: &args, alloc: bun.default_allocator };
 
                 let has_done_parameter = false;
+                let hook_cb: jsc.JSValue? = null;
                 if (callback := args.callback) {
                     has_done_parameter = (callback.getLength(globalThis)?) > 0;
+                    hook_cb = callback.withAsyncContextIfNeeded(globalThis);
                 }
 
                 const bunTestRoot = js_fns.getActiveTestRoot(globalThis, .{ .signature = .{ .str = @tagName(tag) ++ "()" }, .allow_in_preload = true })?;
@@ -126,7 +128,7 @@ pub struct js_fns {
                     }
                     group.log("genericHook in preload", .{});
 
-                    * = bunTestRoot.hook_scope.appendHook(bunTestRoot.gpa, tag, args.callback, cfg, .{}, .preload)?;
+                    * = bunTestRoot.hook_scope.appendHook(bunTestRoot.gpa, tag, hook_cb, cfg, .{}, .preload)?;
                     return jsc.JSValue.js_undefined;
                 }
                 const bunTest = bunTestOpt.?;
@@ -136,7 +138,7 @@ pub struct js_fns {
                         if (tag == .onTestFinished) {
                             return globalThis.throw("Cannot call {s}() outside of a test. It can only be called inside a test.", .{ @tagName(tag) });
                         }
-                        * = bunTest.collection.active_scope.appendHook(bunTest.gpa, tag, args.callback, cfg, .{}, .collection)?;
+                        * = bunTest.collection.active_scope.appendHook(bunTest.gpa, tag, hook_cb, cfg, .{}, .collection)?;
 
                         return jsc.JSValue.js_undefined;
                     },
@@ -178,7 +180,7 @@ pub struct js_fns {
                             else => return globalThis.throw("Cannot call {s}() inside a test. Call it inside describe() instead.", .{ @tagName(tag) }),
                         };
 
-                        const new_item = ExecutionEntry.create(bunTest.gpa, null, args.callback, cfg, null, .{}, .execution);
+                        const new_item = ExecutionEntry.create(bunTest.gpa, null, hook_cb, cfg, null, .{}, .execution);
                         new_item.next = append_point.next;
                         bun.handleOom(bunTest.extra_execution_entries.append(new_item));
                         append_point.next = new_item;

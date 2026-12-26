@@ -28,6 +28,7 @@
 #include "BunPlugin.h"
 #include "AsyncContextFrame.h"
 #include "ErrorCode.h"
+#include <wtf/text/MakeString.h>
 
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsNow);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsSetSystemTime);
@@ -1557,6 +1558,34 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
     bool hasValue = object->getPropertySlot(globalObject, propertyKey, slot);
     RETURN_IF_EXCEPTION(scope, {});
 
+    JSValue accessTypeValue = callframe->argument(2);
+    bool hasAccessType = !accessTypeValue.isUndefined();
+    bool isGetter = true;
+    if (hasAccessType) {
+        if (!accessTypeValue.isString()) {
+            throwVMTypeError(globalObject, scope, "spyOn(target, prop, accessType) expects accessType to be \"get\" or \"set\""_s);
+            return {};
+        }
+        WTF::String accessType = accessTypeValue.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (accessType == "get"_s) {
+            isGetter = true;
+        } else if (accessType == "set"_s) {
+            isGetter = false;
+        } else {
+            throwVMTypeError(globalObject, scope, "spyOn(target, prop, accessType) expects accessType to be \"get\" or \"set\""_s);
+            return {};
+        }
+
+        JSC::PropertySlot ownSlot(object, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+        bool hasOwn = object->getOwnPropertySlot(object, globalObject, propertyKey, ownSlot);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (hasOwn && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
+            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
+            return {};
+        }
+    }
+
     // easymode: regular property, custom property (e.g. Bun.sql), or missing property
     if (!hasValue || slot.isValue() || slot.isCustom()) {
         JSValue value = jsUndefined();
@@ -1608,7 +1637,7 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
             }
 
             if (hasValue)
-                attributes = slot.attributes();
+                attributes = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
 
             attributes |= PropertyAttribute::Accessor;
 
