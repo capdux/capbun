@@ -51,6 +51,7 @@
 #include "JavaScriptCore/JSFunction.h"
 #include "JavaScriptCore/ErrorInstanceInlines.h"
 #include "JavaScriptCore/BigIntObject.h"
+#include "JavaScriptCore/SymbolObject.h"
 #include "JavaScriptCore/OrderedHashTableHelper.h"
 
 #include "JavaScriptCore/JSCallbackObject.h"
@@ -1718,17 +1719,32 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         break;
     }
     default: {
-        auto* w1 = dynamicDowncast<JSWrapperObject>(c1);
-        auto* w2 = dynamicDowncast<JSWrapperObject>(c2);
-        if (w1 || w2) {
-            if (!w1 || !w2 || w1->classInfo() != w2->classInfo()) {
-                return false;
-            }
-            JSValue val1 = w1->internalValue();
-            JSValue val2 = w2->internalValue();
+        // NOTE: Do NOT dynamicDowncast<JSWrapperObject> — JSWrapperObject inherits
+        // JSInternalFieldObjectImpl<1> without overriding s_info, so its info() is
+        // JSObject::info() and the cast matches every JSObject (reading slot 0 or
+        // garbage/null internalValue, triggering UBSan in JSC::sameValue).
+        if (auto* b1 = dynamicDowncast<BigIntObject>(c1)) {
+            auto* b2 = dynamicDowncast<BigIntObject>(c2);
+            if (!b2) return false;
+            JSValue val1 = b1->internalValue();
+            JSValue val2 = b2->internalValue();
+            if (val1.isEmpty() || val2.isEmpty()) return val1.isEmpty() == val2.isEmpty();
             bool same = JSC::sameValue(globalObject, val1, val2);
             RETURN_IF_EXCEPTION(scope, {});
             if (!same) return false;
+        } else if (dynamicDowncast<BigIntObject>(c2)) {
+            return false;
+        } else if (auto* sym1 = dynamicDowncast<SymbolObject>(c1)) {
+            auto* sym2 = dynamicDowncast<SymbolObject>(c2);
+            if (!sym2) return false;
+            JSValue val1 = sym1->internalValue();
+            JSValue val2 = sym2->internalValue();
+            if (val1.isEmpty() || val2.isEmpty()) return val1.isEmpty() == val2.isEmpty();
+            bool same = JSC::sameValue(globalObject, val1, val2);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (!same) return false;
+        } else if (dynamicDowncast<SymbolObject>(c2)) {
+            return false;
         }
         break;
     }

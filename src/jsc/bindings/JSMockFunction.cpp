@@ -244,6 +244,10 @@ public:
         // Do not forget to set the original name: https://github.com/oven-sh/bun/issues/8794
         function->m_originalName.set(vm, function, globalObject->commonStrings().mockedFunctionString(globalObject));
 
+        JSObject* functionPrototype = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype());
+        functionPrototype->putDirect(vm, vm.propertyNames->constructor, function, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum));
+        function->putDirect(vm, vm.propertyNames->prototype, functionPrototype, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::DontDelete));
+
         return function;
     }
     static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
@@ -508,10 +512,36 @@ DEFINE_VISIT_CHILDREN(JSMockFunction);
 DEFINE_VISIT_ADDITIONAL_CHILDREN_IN_GC_THREAD(JSMockFunction);
 DEFINE_VISIT_OUTPUT_CONSTRAINTS(JSMockFunction);
 
+static void syncMockPrototype(JSMockFunction* fn, Zig::GlobalObject* globalObject, JSC::VM& vm, JSMockImplementation::Kind kind, JSValue value)
+{
+    if (kind != JSMockImplementation::Kind::Call || !value.isObject()) {
+        return;
+    }
+    if (JSC::getConstructData(value).type == JSC::CallData::Type::None) {
+        return;
+    }
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSObject* implObj = value.getObject();
+    JSValue implProto = implObj->get(globalObject, vm.propertyNames->prototype);
+    if (!scope.exception() && implProto.isObject()) {
+        JSValue mockProto = fn->get(globalObject, vm.propertyNames->prototype);
+        if (!scope.exception() && mockProto.isObject()) {
+            JSObject* mockProtoObj = mockProto.getObject();
+            JSObject* implProtoObj = implProto.getObject();
+            if (mockProtoObj != implProtoObj) {
+                (void)mockProtoObj->setPrototype(vm, globalObject, implProtoObj);
+            }
+        }
+    }
+    (void)scope.tryClearException();
+}
+
 static void pushImpl(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value)
 {
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
     auto& vm = JSC::getVM(globalObject);
+
+    syncMockPrototype(fn, globalObject, vm, kind, value);
 
     if (auto* current = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->fallbackImplmentation)) {
         current->underlyingValue.set(vm, current, value);

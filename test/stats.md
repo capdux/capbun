@@ -626,3 +626,19 @@
 ### 2026-12-26 Wave 29 回归验收进展
 - `PROGRESS` `test/js/node/assert/deep-equal.test.ts` (推进至 L1292，余 UBSan 空 `JSCell` 调用与 detached ArrayBuffer TypeError)
 - `PROGRESS` `test/js/bun/test/mock-fn.test.js` (`cell->isObjectSlow()` 崩溃已消除；余 `jsMockFunctionConstruct` `prototype` 校验)
+
+### 2026-12-26 Wave 30 bun/spawn (26..47) 扫绿实名全绿清单 (+10 文件, +22 pass)
+- `PASS` `test/js/bun/spawn/spawn-socketpair-shutdown.test.ts` (3/0)
+- `PASS` `test/js/bun/spawn/spawn-stdin-destroy.test.ts` (1/0)
+- `PASS` `test/js/bun/spawn/spawn-stdin-pipe-fd-leak.test.ts` (4/0)
+- `PASS` `test/js/bun/spawn/spawn-stdin-readable-stream-sync.test.ts` (1/0)
+- `PASS` `test/js/bun/spawn/spawn-stdout-filereader-gc-uaf.test.ts` (3/0)
+- `PASS` `test/js/bun/spawn/spawn-stream-serve.test.ts` (1/0)
+- `PASS` `test/js/bun/spawn/spawn-sync-loop-init-fail.test.ts` (1/0, 2 skip)
+- `PASS` `test/js/bun/spawn/spawnSync-many-without-a-turn-of-the-event-loop.test.ts` (1/0)
+- `PASS` `test/js/bun/spawn/spawnsync-no-microtask-drain.test.ts` (3/0)
+- `PASS` `test/js/bun/spawn/spawn_waiter_thread.test.ts` (4/0)
+
+### 2026-12-26 Wave 30 回归验收进展（两大套件全部零崩溃跑完！）
+- `PROGRESS` `test/js/node/assert/deep-equal.test.ts` (UBSan 崩溃消除 -> **384 pass / 118 fail**, +22 pass, 767 expect(), 8.52s)
+- `PROGRESS` `test/js/bun/test/mock-fn.test.js` (4 类断言崩溃全消除 -> **509 pass / 335 fail**, 39,142 expect(), 33.78s)

@@ -3795,3 +3795,5 @@
 - **Test Wave 28 (`1.5.0-debug`)**: 修复 `toBePositive.cp`/`toBeNegative.cp` (`@round(num)` -> `num`)、`ScopeFunctions.cp`/`bun_test.cp` (延后 `withAsyncContextIfNeeded`)、`JSMockFunction.cpp` (`accessType`/`DontDelete`/清 `CustomAccessorOrValue`)；`jest-hooks.test.ts` **25/0/0 (1 todo)** 全绿、`jest-extended.test.js` **58/3 (95.1%)**、`mock-fn.test.js` 推进至 L4558+，新增 7 个 `node/{assert,timers,async_hooks}` 全绿文件 (+47 pass)。
 
 - **Test Wave 29 (`1.5.0-debug`)**: 修复 `util.ts` (`skipPrototype` 透传)、`bindings.cpp` (`deepEquals` 严格原型/`SymbolObject`/`BigIntObject`/`StringObject`/`RegExp.lastIndex`/`Promise`/`WeakMap`/`WeakSet`)、`JSMockFunction.cpp` (`jsMockFunctionConstruct` 消除 `cell->isObjectSlow()` 崩溃)；新增 `node/child_process` **6 个全绿文件 (+45 pass)** 与 `bun/spawn (1..25)` **19 个全绿文件 (+144 pass)**。
+
+- **Test Wave 30 (`1.5.0-debug`)**: 修复 `bindings.cpp` (显式 `BigIntObject`/`SymbolObject` 替代 `dynamicDowncast<JSWrapperObject>`，消除 UBSan 空指针与嵌套 detached `ArrayBuffer` 误判)、`JSMockFunction.cpp` (创建 `.prototype` + `syncMockPrototype`)；`deep-equal.test.ts` **384/118 (+22 pass)**、`mock-fn.test.js` 零崩溃跑完 **509/335 (39,142 expect())**；`bun/spawn` 全目录扫测收官并新增 **10 个全绿文件 (+22 pass)**。
