@@ -542,7 +542,7 @@ JSC_DEFINE_HOST_FUNCTION(callMIMEType, (JSGlobalObject * globalObject, CallFrame
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
-    return throwVMError(globalObject, scope, createNotAConstructorError(globalObject, callFrame->jsCallee()));
+    return throwVMTypeError(globalObject, scope, "Class constructor MIMEType cannot be invoked without 'new'"_s);
 }
 
 JSC_DEFINE_HOST_FUNCTION(constructMIMEType, (JSGlobalObject * globalObject, CallFrame* callFrame))

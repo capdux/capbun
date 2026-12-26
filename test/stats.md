@@ -306,3 +306,22 @@
 - `PASS` `test/js/node/stream/pipeline-makes-no-abort-controller.test.ts` (1 pass / 0 fail, RC=0)
 - `PASS` `test/js/node/fs/promises.test.js` (35 pass / 0 fail, RC=0, 7.18s)
 - `NEAR` `test/js/bun/util/inspect.test.js` (130 pass / 11 fail, 92.2%, 37.07s)
+- `FROZEN_DEP` `test/js/node/util/bun-inspect.test.ts` (missing test dep: strip-ansi)
+
+### 2026-12-26 Wave 11 web/fetch (1..20) 扫绿实名全绿清单 (+10 文件, +114 pass)
+- `PASS` `test/js/web/fetch/blob-array-fast-path.test.ts` (11/0)
+- `PASS` `test/js/web/fetch/blob-cow.test.ts` (5/0)
+- `PASS` `test/js/web/fetch/blob-write.test.ts` (15/0)
+- `PASS` `test/js/web/fetch/body-async-iterator.test.ts` (50/0)
+- `PASS` `test/js/web/fetch/body-stream-excess.test.ts` (4/0)
+- `PASS` `test/js/web/fetch/chunked-trailing.test.js` (23/0)
+- `PASS` `test/js/web/fetch/content-length.test.js` (1/0)
+- `PASS` `test/js/web/fetch/cookies.test.ts` (3/0)
+- `PASS` `test/js/web/fetch/exiting.test.ts` (1/0)
+- `PASS` `test/js/web/fetch/fetch-abort-queued.test.ts` (1/0)
+
+### 2026-12-26 Wave 11 回归验收进展
+- `PASS` `test/js/node/util/test-util-types.test.js` (55 pass / 0 fail, RC=0, 6.29s)
+- `PASS` `test/js/node/util/inspect-of-a-module-namespace-calls-no-replaced-bind.test.ts` (1 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/util/mime-api.test.ts` (15 pass / 0 fail, RC=0, 11.55s)
+- `NEAR` `test/js/node/stream/web-stream-state.test.ts` (46 pass / 1 fail, 97.9%, 18.15s)

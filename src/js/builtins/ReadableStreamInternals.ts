@@ -905,6 +905,7 @@ export function assignStreamIntoResumableSink(stream, sink) {
       if (stream && !error && streamState !== $streamClosed && streamState !== $streamErrored) {
         $readableStreamCloseIfPossible(stream);
       }
+      $putByIdDirectPrivate(stream, "reader", undefined);
       stream = undefined;
     }
   }

@@ -3757,3 +3757,5 @@
 - **Test Wave 9 (`1.5.0-debug`)**: 修复 `ConsoleObject.cp`（奇数地址 `TypedArray` 对齐 panic、19 项 `inspectCustom` 异常、循环引用爆栈、`compact` 空格）与 `PasswordObject.cp`；`password` 83/0、`inspect-with-overwritten-globals` 14/0 全绿，`inspect` 119/22 零崩溃，新增 12 个实名扫绿全绿文件（+350 pass）。
 
 - **Test Wave 10 (`1.5.0-debug`)**: 修复 `bindings.cpp` (`JSC__JSValue__forEachPropertyImpl`)、`streams.ts`、`pipeline.ts`、`fs.promises.ts` (`inFlightHandles`)；`fs/promises` 35/0、`pipeline-makes-no-abort-controller` 1/0、`streams-where-the-promises-of-fs-were-replaced` 1/0 全绿，`inspect` 130/11 (92.2%)，新增 `pipe-spares-stdio` 21/0 与 4 个 `node/util` 全绿文件。
+
+- **Test Wave 11 (`1.5.0-debug`)**: 修复 `NodeUtilTypesModule.cpp` (`isProxy`)、`inspect.js` (`FunctionPrototypeBind`)、`JSMIMEType.cpp`/`JSMIMEParams.cpp` (无 `new` 报错)、`ReadableStreamInternals.ts` (`reader` 清理)；`test-util-types` 55/0、`mime-api` 15/0、`inspect-of-a-module-namespace-calls-no-replaced-bind` 1/0 全绿，新增 10 个 `web/fetch` 全绿文件。
