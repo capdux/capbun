@@ -172,6 +172,7 @@ def run_one(path: str, wall_timeout: int, test_timeout: int, worker_id: int) -> 
 
 
 def main() -> int:
+    global BUN_BIN
     ap = argparse.ArgumentParser()
     ap.add_argument("--prefix", action="append", default=[], help="Path prefix filter (repeatable)")
     ap.add_argument("--shard", default="", help="Optional shard i/n (e.g. 0/3, 1/3, 2/3)")
@@ -180,8 +181,10 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=1, help="Concurrent workers per process")
     ap.add_argument("--wall-timeout", type=int, default=12, help="Per-file wall timeout in seconds")
     ap.add_argument("--test-timeout", type=int, default=4000, help="Per-test timeout in ms")
+    ap.add_argument("--bin", default=str(BUN_BIN), help="Path to bun binary (default build/debug/bun-debug)")
     ap.add_argument("--order", choices=["path", "dir"], default="path")
     args = ap.parse_args()
+    BUN_BIN = Path(args.bin) if Path(args.bin).is_absolute() else (ROOT / args.bin)
 
     conn = sqlite3.connect(DB_PATH, timeout=60.0)
     conn.execute("PRAGMA journal_mode = WAL")

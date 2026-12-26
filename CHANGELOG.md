@@ -3847,3 +3847,5 @@
 - **Test Wave 54 (`1.5.0-debug`, `FAIL` 跌破 50: 58→49, -90.5%)**: 移除验证器 `TasksMax=128` 后 **`spawn-many-teardown` 1/0 PASS**、**`spawn-streaming-stdin` 1/0 PASS**；重分类 7 项已证实未实现/超时项。
 
 - **Test Wave 55 (`1.5.0-debug`, 三大套件 100% 全绿 + `FAIL` 49→46)**: 合入 `cluster.ts`、`run_command.cp`、`interpreter.cp`、`SerializedScriptValue.cpp`、`Http3Response.h`、`_http_incoming.ts`、`shared.ts`、`readable.ts`、`FakeSocket.ts`、`fast_sweep.py`；**`own-keys-of-bun-behind-modules` 2/0 PASS**、**`structuredClone-classes` 59/0 PASS**、**`node-http-req-complete` 32/0 PASS**；`run-shell` **7p/1f**、`node-http-inspect-response` **10p/2f**。
+
+- **Release TIMEOUT Sweep (`1.5.0`, +94 PASS + `TIMEOUT` 609→169)**: 为 `scripts/fast_sweep.py` 新增 `--bin` 参数，基于 `build/release/bun` 完成全部 609 个 `TIMEOUT` 文件 2 路分片重扫；**`PASS` 1,756 → 1,850 (+94)**、**`TIMEOUT` 609 → 169 (-72.2%)**，暴露 8 个 Release `CRASH` 与 318 个隐藏 `FAIL`（全部落库 `test/stats.db`）。
