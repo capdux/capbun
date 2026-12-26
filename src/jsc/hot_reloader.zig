@@ -307,6 +307,10 @@ pub fn initEmpty(reloader: *Reloader) @This() {
     }
 
 pub fn append(self: *@This(), id: u32) void {
+            if (comptime reload_immediately) {
+                self.count = 1;
+                return;
+            }
             if ((self.count == 8)) {
                 _ = self.enqueue();
                 self.count = 0;

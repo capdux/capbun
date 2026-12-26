@@ -1101,9 +1101,12 @@ pub fn onValkeyClose(self: *JSValkeyClient) bun.JSTerminated!void {
                     _ = try (promise.asPromise()).?.reject(globalObject, error_value);
                 }
             }
-            if (js.oncloseGetCached(this_jsvalue)) |on_close| {
-                _ = &on_close;
-                if (on_close.call(globalObject, this_jsvalue, (&.{ error_value }))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
+            if ((!self.client.flags.onclose_notified)) {
+                self.client.flags.onclose_notified = true;
+                if (js.oncloseGetCached(this_jsvalue)) |on_close| {
+                    _ = &on_close;
+                    if (on_close.call(globalObject, this_jsvalue, (&.{ error_value }))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
+                }
             }
     }
 
@@ -1116,12 +1119,22 @@ pub fn clientFail(self: *JSValkeyClient, message: []const u8, err: protocol.Redi
     }
 
 pub fn failWithJSValue(self: *JSValkeyClient, value: JSValue) void {
+            if ((self.timer.state == .ACTIVE)) {
+                _ = self.removeTimer((&self.timer));
+            }
             const this_value_opt = self.this_value.tryGet();
             if ((this_value_opt == null)) {
                 return;
             }
             const this_value = this_value_opt.?;
             const globalObject = self.globalObject;
+            if ((!this_value.isUndefined())) {
+                if (js.connectionPromiseGetCached(this_value)) |promise| {
+                    _ = &promise;
+                    _ = js.connectionPromiseSetCached(this_value, globalObject, .zero);
+                    if ((promise.asPromise()).?.reject(globalObject, value)) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                }
+            }
             if (js.oncloseGetCached(this_value)) |on_close| {
                 _ = &on_close;
                 const loop = self.client.vm.eventLoop();
@@ -1270,7 +1283,7 @@ pub fn deinit(self: *JSValkeyClient) void {
 
 pub fn updatePollRef(self: *JSValkeyClient) void {
             const has_pending_commands = self.client.hasAnyPendingCommands();
-            const has_activity = ((has_pending_commands or (blk_catch_20: { break :blk_catch_20 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 false; }); })) or self.client.flags.is_reconnecting);
+            const has_activity = ((has_pending_commands or (blk_catch_21: { break :blk_catch_21 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 false; }); })) or self.client.flags.is_reconnecting);
             if ((has_activity or (self.client.status == .connecting))) {
                 _ = self.poll_ref.ref(self.client.vm);
             } else {

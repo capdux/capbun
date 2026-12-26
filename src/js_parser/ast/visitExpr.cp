@@ -27,8 +27,9 @@ pub fn VisitExpr(
 
             switch (std.meta.activeTag(expr.data)) {
                 inline else => |tag| {
-                    if (comptime @hasDecl(visitors, @tagName(tag))) {
-                        return @field(visitors, @tagName(tag))(p, expr, expr_in);
+                    const tag_name = @tagName(tag);
+                    if (comptime @hasDecl(visitors, tag_name)) {
+                        return @field(visitors, tag_name)(p, expr, expr_in);
                     }
                     return expr;
                 },
@@ -100,6 +101,9 @@ fn VisitExprVisitors(
             return expr;
         }
         static fn e_identifier(p: *P, expr: Expr, expr_in: ExprIn): Expr {
+            if (p.is_revisit_for_substitution) {
+                return expr;
+            }
             let e_ = expr.data.e_identifier;
             const is_delete_target = std.meta.activeTag(p.delete_target) == .e_identifier && e_.ref.eql(p.delete_target.e_identifier.ref);
 

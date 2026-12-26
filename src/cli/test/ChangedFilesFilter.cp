@@ -12,6 +12,7 @@
 
 import std from "std";
 import bun from "bun";
+import defines from "../../bundler/defines.zig";
 
 const Environment = bun.Environment;
 const Global = bun.Global;
@@ -182,7 +183,12 @@ pub fn filter(
     scan_transpiler.options.output_dir = "";
     scan_transpiler.options.tree_shaking = false;
     scan_transpiler.configureLinker();
-    scan_transpiler.configureDefines() catch {};
+    // Do not call configureDefines(): that would fold `process.env.NODE_ENV`
+    // into a constant (and load `.env` files), causing branches like
+    // `if (process.env.NODE_ENV === "production") require("./prod.js")` to be
+    // dead-code eliminated from the module graph.
+    scan_transpiler.options.define = defines.Define.init(allocator, null, null, false, false)?;
+    scan_transpiler.options.defines_loaded = true;
     scan_transpiler.resolver.opts = scan_transpiler.options;
     scan_transpiler.resolver.env_loader = scan_transpiler.env;
 

@@ -267,14 +267,14 @@ struct ScannerFinder {
     }
 }
 
-pub fn performSecurityScanAfterResolution(manager: *PackageManager, command_ctx: bun.cli.Command.Context, original_cwd: []const u8): !SecurityScanResults? {
+pub fn performSecurityScanAfterResolution(manager: *PackageManager, command_ctx: bun.cli.Command.Context, original_cwd: []const u8, force_scan_all: bool): !SecurityScanResults? {
     const security_scanner = manager.options.security_scanner ?? return null;
 
     if (manager.options.dry_run || !manager.options.do.install_packages) return null;
 
     // For remove/uninstall, scan all remaining packages after removal
-    // For other commands, scan all if no update requests, otherwise scan update packages
-    const scan_all = manager.subcommand == .remove || manager.update_requests.len == 0;
+    // For other commands, scan all if no update requests, no prior bun lockfile, migrated lockfile, or no node_modules
+    const scan_all = force_scan_all || manager.subcommand == .remove || manager.update_requests.len == 0;
     const result = attemptSecurityScan(manager, security_scanner, scan_all, command_ctx, original_cwd)?;
 
     switch (result) {
@@ -737,7 +737,11 @@ struct JSONBuilder {
                     resolution.appendWithoutUrlCredentials(&version, _.manager.allocator, resolved.items)?;
                     switch (pkg_res.tag) {
                         .github => {
-                            const gh_url = runTasks.allocGitHubURL(_.manager, &pkg_res.value.github);
+                            let gh_repo = pkg_res.value.github;
+                            if (!gh_repo.resolved.isEmpty()) {
+                                gh_repo.committish = gh_repo.resolved;
+                            }
+                            const gh_url = runTasks.allocGitHubURL(_.manager, &gh_repo);
                             defer unsafe { _.manager.allocator.free(gh_url); }
                             resolution.appendWithoutUrlCredentials(&tarball, _.manager.allocator, gh_url)?;
                         },
@@ -819,10 +823,10 @@ fn attemptSecurityScanWithRetry(manager: *PackageManager, security_scanner: []co
 
     let temp_source: []const u8 = scanner_entry_source;
 
-    const scanner_placeholder = "__SCANNER_MODULE__";
+    const scanner_placeholder = "\"__SCANNER_MODULE__\"";
     if (index := std.mem.indexOf(u8, temp_source, scanner_placeholder)) {
         code.appendSlice(manager.allocator, temp_source[0..index])?;
-        code.appendSlice(manager.allocator, security_scanner)?;
+        code.writer(manager.allocator).print("{f}", .{ bun.fmt.formatJSONStringUTF8(security_scanner, {}) })?;
         code.appendSlice(manager.allocator, temp_source[index + scanner_placeholder.len ..])?;
         temp_source = code.items;
     }
@@ -895,14 +899,24 @@ pub struct SecurityScanSubprocess {
 
         const exec_path = bun.selfExePath()?;
 
-        let argv: [5]([*:0]const u8)? = [
-            unsafe { _.manager.allocator.dupeZ(u8, exec_path) }?,
-            "--no-install".ptr,
-            "-e".ptr,
-            unsafe { _.manager.allocator.dupeZ(u8, _.code) }?,
-            null,
-        ];
-        const _guard_argv = ArgvGuard{ a0: argv[0].?, a3: argv[3].?, alloc: _.manager.allocator };
+        const arg0 = unsafe { _.manager.allocator.dupeZ(u8, exec_path) }?;
+        const arg_code = unsafe { _.manager.allocator.dupeZ(u8, _.code) }?;
+        let argv: [6]([*:0]const u8)? = [null, null, null, null, null, null];
+        let argc: usize = 0;
+        argv[argc] = arg0;
+        argc += 1;
+        if (ca_flag := bun.Global.caStoreFlag()) {
+            argv[argc] = ca_flag.ptr;
+            argc += 1;
+        }
+        argv[argc] = "--no-install".ptr;
+        argc += 1;
+        argv[argc] = "-e".ptr;
+        argc += 1;
+        argv[argc] = arg_code;
+        argc += 1;
+        argv[argc] = null;
+        const _guard_argv = ArgvGuard{ a0: arg0, a3: arg_code, alloc: _.manager.allocator };
 
         if (comptime Environment.isWindows) {
             _.spawnWindows(&argv, ipc_output_fds)?;
@@ -915,7 +929,7 @@ pub struct SecurityScanSubprocess {
     /// spawn machinery. The child's end is dup'd to fd 4 and closed in the
     /// parent by spawn's to_close_at_end list (process.zig:1460). The parent's
     /// end comes back via spawned.extra_pipes.
-    fn spawnPosix(*_, argv: *[5][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
+    fn spawnPosix(*_, argv: *[6][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
         const extra_fds: [2]bun.spawn.SpawnOptions.Stdio = [
             bun.spawn.SpawnOptions.Stdio{ pipe: ipc_output_fds[1] },
             bun.spawn.SpawnOptions.Stdio.buffer,
@@ -948,7 +962,7 @@ pub struct SecurityScanSubprocess {
     /// parent's write end is overlapped. Child inherits the non-overlapped read
     /// end via .pipe (inherit_fd); parent wraps the overlapped write end in a
     /// uv.Pipe for IOCP-based async writes.
-    fn spawnWindows(*_, argv: *[5][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
+    fn spawnWindows(*_, argv: *[6][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
         const uv = bun.windows.libuv;
 
         let json_fds: [2]uv.uv_file = undefined;

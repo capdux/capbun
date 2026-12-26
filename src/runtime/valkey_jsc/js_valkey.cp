@@ -1195,12 +1195,15 @@ pub struct JSValkeyClient {
         }
 
         // Call onClose callback if it exists
-        if (on_close := js.oncloseGetCached(this_jsvalue)) {
-            * = on_close.call(
-                globalObject,
-                this_jsvalue,
-                &[error_value],
-            ) catch e => globalObject.reportActiveExceptionAsUnhandled(e);
+        if (!_.client.flags.onclose_notified) {
+            _.client.flags.onclose_notified = true;
+            if (on_close := js.oncloseGetCached(this_jsvalue)) {
+                * = on_close.call(
+                    globalObject,
+                    this_jsvalue,
+                    &[error_value],
+                ) catch e => globalObject.reportActiveExceptionAsUnhandled(e);
+            }
         }
     }
 
@@ -1214,10 +1217,19 @@ pub struct JSValkeyClient {
     }
 
     pub fn failWithJSValue(*_, value: JSValue) {
+        if (_.timer.state == .ACTIVE) {
+            _.removeTimer(&_.timer);
+        }
         const this_value_opt = _.this_value.tryGet();
         if (this_value_opt == null) return;
         const this_value = this_value_opt.?;
         const globalObject = _.globalObject;
+        if (!this_value.isUndefined()) {
+            if (promise := js.connectionPromiseGetCached(this_value)) {
+                js.connectionPromiseSetCached(this_value, globalObject, .zero);
+                promise.asPromise().?.reject(globalObject, value) catch {};
+            }
+        }
         if (on_close := js.oncloseGetCached(this_value)) {
             const loop = _.client.vm.eventLoop();
             loop.enter();

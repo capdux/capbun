@@ -363,10 +363,13 @@ pub fn apply(self: *PatchTask) bun.OOM!void {
             const patch: *const PatchApply = (&self.callback.apply);
             const dir = self.project_dir;
             const patchfile_path = patch.patchfilepath;
-            var absolute_patchfile_path_buf: bun.PathBuffer = undefined;
-            _ = &absolute_patchfile_path_buf;
             const patch_parts: [2][]const u8 = [2][]const u8{ dir, patchfile_path };
-            const absolute_patchfile_path = bun.path.joinZBuf((&absolute_patchfile_path_buf), patch_parts[0..], .auto);
+            const absolute_patchfile_path = bun.handleOom(std.fs.path.joinZ(self.manager.allocator, patch_parts[0..]));
+            defer {
+            {
+                _ = self.manager.allocator.free(absolute_patchfile_path);
+            }
+            }
             const patchfile_txt = (switch (bun.sys.File.readFrom(bun.FD.cwd(), absolute_patchfile_path, self.manager.allocator)) {
 .result => |txt| txt,
 .err => |e| {
@@ -504,17 +507,20 @@ pub fn calcHash(self: *PatchTask) ?u64 {
             _ = &log;
             const dir = self.project_dir;
             const patchfile_path = self.callback.calc_hash.patchfile_path;
-            var absolute_patchfile_path_buf: bun.PathBuffer = undefined;
-            _ = &absolute_patchfile_path_buf;
             const hash_parts: [2][]const u8 = [2][]const u8{ dir, patchfile_path };
-            const absolute_patchfile_path = bun.path.joinZBuf((&absolute_patchfile_path_buf), hash_parts[0..], .auto);
+            const absolute_patchfile_path = bun.handleOom(std.fs.path.joinZ(self.manager.allocator, hash_parts[0..]));
+            defer {
+            {
+                _ = self.manager.allocator.free(absolute_patchfile_path);
+            }
+            }
             const stat: bun.Stat = (switch (bun.sys.stat(absolute_patchfile_path)) {
 .err => |e| {
 if ((e.getErrno() == .NOENT)) {
                 _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "Couldn't find patch file: '{s}'\n\nTo create a new patch file run:\n\n  <cyan>bun patch {s}<r>", .{ self.callback.calc_hash.patchfile_path, (self.manager.lockfile.patched_dependencies.get(self.callback.calc_hash.name_and_version_hash)).?.path.slice(self.manager.lockfile.buffers.string_bytes.items) }));
                 return null;
             }
-            _ = bun.handleOom(log.addWarningFmt(null, Loc.Empty, self.manager.allocator, "patchfile <b>{s}<r> is empty, please restore or delete it.", .{ absolute_patchfile_path }));
+            _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "failed to read patch file: {f}", .{ e.withPath(absolute_patchfile_path) }));
             return null;
 },
 .result => |s| s,
@@ -535,7 +541,7 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
             _ = &_fd_guard;
             var ___fd_guard_moved = false; _ = &___fd_guard_moved;
             defer if (!___fd_guard_moved) { ___fd_guard_moved = true; const __T = @TypeOf(_fd_guard); if (@typeInfo(__T) == .optional) { if (_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fd_guard; _drop_val.__cp_deinit(); } };
-            var hasher = bun.Wyhash11.init(0);
+            var hasher = std.crypto.hash.sha2.Sha256.init(.{});
             _ = &hasher;
             const STACK_SIZE: i32 = 16384;
             _ = &STACK_SIZE;
@@ -559,7 +565,10 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
                 _ = hasher.update(slice);
                 read = (read + slice.len);
             }
-            return hasher.final();
+            var digest: [32]u8 = undefined;
+            _ = &digest;
+            _ = hasher.final((&digest));
+            return std.mem.readInt(u64, digest[0..8], .little);
     }
 
 pub fn notify(self: *PatchTask) void {

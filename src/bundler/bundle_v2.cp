@@ -1964,6 +1964,7 @@ pub struct BundleV2 {
         bundle.unique_key = generateUniqueKey();
 
         if (bundle.transpiler.log.hasErrors()) {
+            bundle.deinitWithoutFreeingArena();
             return error.BuildFailed;
         }
 
@@ -1973,6 +1974,7 @@ pub struct BundleV2 {
         // stack-allocated Transpiler.
         bundle.enqueueEntryPoints(.normal, entry_points) catch e => {
             bundle.waitForParse();
+            bundle.deinitWithoutFreeingArena();
             return e;
         };
 

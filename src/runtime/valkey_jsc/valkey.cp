@@ -89,6 +89,7 @@ pub struct ConnectionFlags {
     failed: bool = false,
     enable_auto_pipelining: bool = true,
     finalized: bool = false,
+    onclose_notified: bool = false,
     // This flag is a slight hack to allow returning the client instance in the
     // promise which resolves when the connection is established. There are two
     // modes through which a client may connect:
@@ -256,6 +257,81 @@ struct DeferredFailure {
     }
 }
 
+enum ScanResult: u8 { complete, need_more_data }
+const MAX_SCAN_DEPTH: usize = 64;
+
+fn scanUntilCRLF(reader: *protocol.ValkeyReader, skip: usize): protocol.RedisError!void {
+    const start = reader.pos + @min(skip, reader.buffer.len - reader.pos);
+    const slice = reader.buffer[start..];
+    let i: usize = 0;
+    while (i + 1 < slice.len) : (i += 1) {
+        if (slice[i] == '\r' && slice[i + 1] == '\n') { reader.pos = start + i + 2; return; }
+    }
+    return error.InvalidResponse;
+}
+
+fn scanOne(reader: *protocol.ValkeyReader, depth: usize, crlf_skip: usize): u64? ! protocol.RedisError {
+    const type_byte = reader.readByte()?;
+    if (type_byte == '!' || type_byte == '$' || type_byte == '=') {
+        const len = reader.readInteger()?;
+        if (len < 0) return if (type_byte == '!') error.InvalidBlobError else null;
+        const ulen: usize = @intCast(len);
+        if (reader.pos + ulen + 2 > reader.buffer.len) return error.InvalidResponse;
+        if (reader.buffer[reader.pos + ulen] != '\r' || reader.buffer[reader.pos + ulen + 1] != '\n')
+            return if (type_byte == '!') error.InvalidBlobError else error.InvalidBulkString;
+        reader.pos += ulen + 2;
+        return null;
+    }
+    const ty = protocol.RESPType.fromByte(type_byte) ?? return error.InvalidResponseType;
+    return switch (ty) {
+        .SimpleString, .Error, .Integer, .Double, .Boolean, .Null, .BigNumber => { scanUntilCRLF(reader, crlf_skip)?; return null; },
+        .BulkString, .VerbatimString => unreachable,
+        .Array, .Set, .Push => {
+            if (depth >= MAX_SCAN_DEPTH) return error.NestingDepthExceeded;
+            const len = reader.readInteger()?;
+            return if (len <= 0) null else @intCast(len);
+        },
+        .Map, .Attribute => {
+            if (depth >= MAX_SCAN_DEPTH) return error.NestingDepthExceeded;
+            const len = reader.readInteger()?;
+            if (len < 0) return null;
+            return @as(u64, @intCast(len)) * 2 + (if (ty == .Attribute) @as(u64, 1) else 0);
+        },
+    };
+}
+
+struct ReplyScanner {
+    pos: usize = 0, stack: std.ArrayListUnmanaged(u64) = .{}, crlf_skip: usize = 0,
+    fn reset(*_) { _.pos = 0; _.stack.clearRetainingCapacity(); _.crlf_skip = 0; }
+    fn deinit(*_, allocator: std.mem.Allocator) { _.stack.deinit(allocator); }
+    fn scan(*_, buffer: []const u8, allocator: std.mem.Allocator): ScanResult ! protocol.RedisError {
+        while (true) {
+            let reader = protocol.ValkeyReader.init(buffer);
+            reader.pos = _.pos;
+            const children = scanOne(&reader, _.stack.items.len, _.crlf_skip) catch e => {
+                if (e == error.InvalidResponse) {
+                    const is_line = _.pos < buffer.len && switch (buffer[_.pos]) { '+', '-', ':', ',', '#', '_', '(' => true, else => false };
+                    _.crlf_skip = if (is_line && reader.pos == _.pos + 1 && buffer.len > reader.pos) buffer.len - reader.pos - 1 else 0;
+                    return .need_more_data;
+                }
+                return e;
+            };
+            _.crlf_skip = 0;
+            _.pos = reader.pos;
+            if (child_count := children) {
+                if (child_count > 0) { _.stack.append(allocator, child_count) catch return error.OutOfMemory; continue; }
+            }
+            while (_.stack.items.len > 0) {
+                const idx = _.stack.items.len - 1;
+                _.stack.items[idx] -= 1;
+                if (_.stack.items[idx] > 0) break;
+                * = _.stack.pop();
+            }
+            if (_.stack.items.len == 0) return .complete;
+        }
+    }
+}
+
 /// Core Valkey client implementation
 pub struct ValkeyClient {
     socket: uws.AnySocket,
@@ -264,6 +340,7 @@ pub struct ValkeyClient {
     // Buffer management
     write_buffer: bun.OffsetByteList = .{},
     read_buffer: bun.OffsetByteList = .{},
+    reply_scanner: ReplyScanner = ReplyScanner{},
 
     /// In-flight commands, after the data has been written to the network socket
     in_flight: Command.PromisePair.Queue,
@@ -339,6 +416,7 @@ pub struct ValkeyClient {
         // within the _.connection_strings buffer.
         _.write_buffer.deinit(_.allocator);
         _.read_buffer.deinit(_.allocator);
+        _.reply_scanner.deinit(_.allocator);
         _.tls.deinit();
         _.unregisterAutoFlusher();
     }
@@ -527,6 +605,10 @@ pub struct ValkeyClient {
         _.flags.is_reconnecting = false;
         const val = rejectAllPendingCommands(&_.in_flight, &_.queue, globalThis, _.allocator, jsvalue);
 
+        if (!_.flags.onclose_notified) {
+            _.flags.onclose_notified = true;
+            _.parent().failWithJSValue(jsvalue);
+        }
         _.close();
         return val;
     }
@@ -536,6 +618,7 @@ pub struct ValkeyClient {
         _.socket = .{ .SocketTCP = .detached };
         _.status = .disconnected;
         _.flags.is_authenticated = false;
+        _.reply_scanner.reset();
         socket.close();
     }
 
@@ -544,6 +627,7 @@ pub struct ValkeyClient {
         _.unregisterAutoFlusher();
         _.write_buffer.clearAndFree(_.allocator);
         _.read_buffer.clearAndFree(_.allocator);
+        _.reply_scanner.reset();
 
         // If manually closing or failed, don't attempt to reconnect
         if (_.flags.is_manually_closed || _.flags.failed) {
@@ -631,20 +715,25 @@ pub struct ValkeyClient {
                     break; // Buffer processed completely
                 }
 
+                const scan_res = _.reply_scanner.scan(remaining_buffer, _.allocator) catch e => {
+                    _.reply_scanner.reset();
+                    _.fail("Failed to read data (buffer path)", e)?;
+                    return;
+                };
+                if (scan_res == .need_more_data) {
+                    if (comptime bun.Environment.allow_assert) {
+                        debug("read_buffer: needs more data ({d} bytes available)", .{remaining_buffer.len});
+                    }
+                    return;
+                }
+                _.reply_scanner.reset();
+
                 let reader = protocol.ValkeyReader.init(remaining_buffer);
                 const before_read_pos = reader.pos;
 
                 let value = reader.readValue(_.allocator) catch e => {
-                    if (e == error.InvalidResponse) {
-                        // Need more data in the buffer, wait for next onData call
-                        if (comptime bun.Environment.allow_assert) {
-                            debug("read_buffer: needs more data ({d} bytes available)", .{remaining_buffer.len});
-                        }
-                        return;
-                    } else {
-                        _.fail("Failed to read data (buffer path)", e)?;
-                        return;
-                    }
+                    _.fail("Failed to read data (buffer path)", e)?;
+                    return;
                 };
                 const value_guard = DeinitWithAllocGuard<protocol.RESPValue>{ ptr: &value, allocator: _.allocator };
                 * = &value_guard;
@@ -971,7 +1060,15 @@ pub struct ValkeyClient {
 
             switch (value.*) {
                 .Error err_str => {
-                    _.fail(err_str, protocol.RedisError.InvalidResponse)?;
+                    const globalThis: *jsc.JSGlobalObject! = unsafe { _.globalObject() };
+                    const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
+                    if (*p := pair_maybe) {
+                        const loop = _.vm.eventLoop();
+                        loop.enter();
+                        defer loop.exit();
+                        p.rejectCommand(globalThis, err_val)?;
+                    }
+                    _.failWithJSValue(globalThis, err_val)?;
                     return;
                 },
                 .Push push => {
@@ -1095,6 +1192,7 @@ pub struct ValkeyClient {
         // still set from a prior successful handshake — blocking the client
         // from ever transitioning back to `.connected`.
         _.flags.failed = false;
+        _.flags.onclose_notified = false;
         _.flags.is_authenticated = false;
         _.flags.is_selecting_db_internal = false;
         if (_.socket == .SocketTCP) {

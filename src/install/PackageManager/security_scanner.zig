@@ -731,7 +731,12 @@ if ((pkg_res.tag == .folder)) {
                 _ = try resolution.appendWithoutUrlCredentials((&version), self.manager.allocator, resolved.items);
                 switch (pkg_res.tag) {
 .github => {
-const gh_url = runTasks.allocGitHubURL(self.manager, (&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).github));
+var gh_repo = (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).github;
+                _ = &gh_repo;
+                if ((!gh_repo.resolved.isEmpty())) {
+                    gh_repo.committish = gh_repo.resolved;
+                }
+                const gh_url = runTasks.allocGitHubURL(self.manager, (&gh_repo));
                 defer {
                 {
                     _ = self.manager.allocator.free(gh_url);
@@ -787,15 +792,33 @@ return error.IPCPipeFailed;
 .result => |fds| fds,
 });
             const exec_path = try bun.selfExePath();
-            var argv: [5]?[*:0]const u8 = [5]?[*:0]const u8{ try (blk_u_8: {
+            const arg0 = try (blk_u_8: {
             break :blk_u_8 self.manager.allocator.dupeZ(u8, exec_path);
 
-}), "--no-install".ptr, "-e".ptr, try (blk_u_9: {
+});
+            const arg_code = try (blk_u_9: {
             break :blk_u_9 self.manager.allocator.dupeZ(u8, self.code);
 
-}), null };
+});
+            var argv: [6]?[*:0]const u8 = [6]?[*:0]const u8{ null, null, null, null, null, null };
             _ = &argv;
-            var _guard_argv = ArgvGuard{ .a0 = (argv[0]).?, .a3 = (argv[3]).?, .alloc = self.manager.allocator };
+            var argc: usize = 0;
+            _ = &argc;
+            argv[cp_cast_int(usize, argc)] = arg0;
+            argc = (argc + 1);
+            if (bun.Global.caStoreFlag()) |ca_flag| {
+                _ = &ca_flag;
+                argv[cp_cast_int(usize, argc)] = ca_flag.ptr;
+                argc = (argc + 1);
+            }
+            argv[cp_cast_int(usize, argc)] = "--no-install".ptr;
+            argc = (argc + 1);
+            argv[cp_cast_int(usize, argc)] = "-e".ptr;
+            argc = (argc + 1);
+            argv[cp_cast_int(usize, argc)] = arg_code;
+            argc = (argc + 1);
+            argv[cp_cast_int(usize, argc)] = null;
+            var _guard_argv = ArgvGuard{ .a0 = arg0, .a3 = arg_code, .alloc = self.manager.allocator };
             _ = &_guard_argv;
             var ___guard_argv_moved = false; _ = &___guard_argv_moved;
             defer if (!___guard_argv_moved) { ___guard_argv_moved = true; const __T = @TypeOf(_guard_argv); if (@typeInfo(__T) == .optional) { if (_guard_argv) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_argv.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_argv; _drop_val.__cp_deinit(); } };
@@ -806,7 +829,7 @@ return error.IPCPipeFailed;
             }
     }
 
-pub fn spawnPosix(self: *SecurityScanSubprocess, argv: *[5]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
+pub fn spawnPosix(self: *SecurityScanSubprocess, argv: *[6]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
             const extra_fds: [2]bun.spawn.SpawnOptions.Stdio = [2]bun.spawn.SpawnOptions.Stdio{ bun.spawn.SpawnOptions.Stdio{ .pipe = ipc_output_fds[1] }, bun.spawn.SpawnOptions.Stdio.buffer };
             const spawn_options = bun.spawn.SpawnOptions{ .stdout = .inherit, .stderr = .inherit, .stdin = .inherit, .cwd = FileSystem.instance.top_level_dir, .extra_fds = (&extra_fds) };
             const spawn_res = try (blk_u_10: {
@@ -826,7 +849,7 @@ pub fn spawnPosix(self: *SecurityScanSubprocess, argv: *[5]?[*:0]const u8, ipc_o
             _ = try self.finishSpawn((&spawned), ipc_output_fds[0], spawned.extra_pipes.items[1].fd());
     }
 
-pub fn spawnWindows(self: *SecurityScanSubprocess, argv: *[5]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
+pub fn spawnWindows(self: *SecurityScanSubprocess, argv: *[6]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
             const uv = bun.windows.libuv;
             var json_fds: [2]uv.uv_file = undefined;
             _ = &json_fds;
@@ -1221,12 +1244,12 @@ pub fn doPartialInstallOfSecurityScanner(manager: *PackageManager, ctx: bun.cli.
         }
 }
 
-pub fn performSecurityScanAfterResolution(manager: *PackageManager, command_ctx: bun.cli.Command.Context, original_cwd: []const u8) !?SecurityScanResults {
+pub fn performSecurityScanAfterResolution(manager: *PackageManager, command_ctx: bun.cli.Command.Context, original_cwd: []const u8, force_scan_all: bool) !?SecurityScanResults {
         const security_scanner = ((manager.options.security_scanner) orelse { return null; });
         if ((manager.options.dry_run or (!manager.options.do.install_packages))) {
             return null;
         }
-        const scan_all = ((manager.subcommand == .remove) or (manager.update_requests.len == 0));
+        const scan_all = ((force_scan_all or (manager.subcommand == .remove)) or (manager.update_requests.len == 0));
         const result = try attemptSecurityScan(manager, security_scanner, scan_all, command_ctx, original_cwd);
         switch (result) {
 .success => |scan_results| {
@@ -1466,11 +1489,11 @@ pub fn attemptSecurityScanWithRetry(manager: *PackageManager, security_scanner: 
         defer if (!___guard_code_moved) { ___guard_code_moved = true; const __T = @TypeOf(_guard_code); if (@typeInfo(__T) == .optional) { if (_guard_code) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_code.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_code; _drop_val.__cp_deinit(); } };
         var temp_source: []const u8 = scanner_entry_source;
         _ = &temp_source;
-        const scanner_placeholder: []const u8 = "__SCANNER_MODULE__";
+        const scanner_placeholder: []const u8 = "\"__SCANNER_MODULE__\"";
         if (std.mem.indexOf(u8, temp_source, scanner_placeholder)) |index| {
             _ = &index;
             _ = try code.appendSlice(manager.allocator, temp_source[0..index]);
-            _ = try code.appendSlice(manager.allocator, security_scanner);
+            _ = try code.writer(manager.allocator).print("{f}", .{ bun.fmt.formatJSONStringUTF8(security_scanner, .{}) });
             _ = try code.appendSlice(manager.allocator, temp_source[(index + scanner_placeholder.len)..]);
             temp_source = code.items;
         }

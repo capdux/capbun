@@ -3878,3 +3878,8 @@
 - **Stream/Process/HTTP/uWS**：`src/jsc/bindings/BunProcess.{h,cpp}`、`src/js/internal/streams/readable.ts`、`src/js/node/{_http_client,_http_incoming}.ts`、`src/jsc/bindings/NodeHTTP.cpp`、`src/jsc/modules/BunJSCModule.h`、`packages/bun-uws/src/{App.h,BloomFilter.h,HttpParser.h}`、`src/runtime/server/server.cp` (+`.zig`)。
 - **ModuleLoader/TestRunner/Transpiler/Image/CSS/Valkey**：`src/jsc/bindings/{ModuleLoader.cpp,ZigGlobalObject.cpp,InternalForTesting.h}`、`src/jsc/RuntimeTranspilerStore.cp` (+`.zig`)、`src/test_runner/{Execution,snapshot}.cp` (+`.zig`)、`src/js_parser/ast/{visit,parseProperty,P}.cp` (+`.zig`)、`src/runtime/image/codec_png.cp` (+`.zig`)、`src/css/{css_parser,declaration,values/length}.cp` (+`.zig`)、`src/valkey/client.cp` (+`.zig`)。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 67 (2026-12-27) — +5 Debug PASS (`PASS = 1,922`, 可执行 82.45%)
+- **CLI Test / ModuleLoader / Transpiler**：`src/cli/test/ChangedFilesFilter.cp`、`src/bundler/bundle_v2.cp`、`src/jsc/hot_reloader.cp`、`src/jsc/ModuleLoader.cp`、`src/js_parser/ast/visitExpr.cp` (+`.zig`)、`src/js/builtins/CommonJS.ts`、`src/js/node/test.ts`。
+- **Valkey / SQL / Install**：`src/runtime/valkey_jsc/{protocol_jsc,js_valkey,valkey}.cp`、`src/sql_jsc/mysql/MySQLConnection.cp`、`src/install/PackageManager/{security_scanner,install_with_manager}.cp`、`src/install/{bin,patch_install}.cp` (+`.zig`)。
+- **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

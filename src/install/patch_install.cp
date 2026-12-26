@@ -276,10 +276,10 @@ pub struct PatchTask {
         const dir = _.project_dir;
         const patchfile_path = patch.patchfilepath;
 
-        let absolute_patchfile_path_buf: bun.PathBuffer = undefined;
         // 1. Parse the patch file
         const patch_parts: [2][]const u8 = [dir, patchfile_path];
-        const absolute_patchfile_path = bun.path.joinZBuf(&absolute_patchfile_path_buf, patch_parts[0..], .auto);
+        const absolute_patchfile_path = bun.handleOom(std.fs.path.joinZ(_.manager.allocator, patch_parts[0..]));
+        defer unsafe { _.manager.allocator.free(absolute_patchfile_path); }
         // TODO: can the patch file be anything other than utf-8?
 
         const patchfile_txt = switch (bun.sys.File.readFrom(
@@ -495,10 +495,10 @@ pub struct PatchTask {
         const dir = _.project_dir;
         const patchfile_path = _.callback.calc_hash.patchfile_path;
 
-        let absolute_patchfile_path_buf: bun.PathBuffer = undefined;
         // parse the patch file
         const hash_parts: [2][]const u8 = [dir, patchfile_path];
-        const absolute_patchfile_path = bun.path.joinZBuf(&absolute_patchfile_path_buf, hash_parts[0..], .auto);
+        const absolute_patchfile_path = bun.handleOom(std.fs.path.joinZ(_.manager.allocator, hash_parts[0..]));
+        defer unsafe { _.manager.allocator.free(absolute_patchfile_path); }
 
         const stat: bun.Stat = switch (bun.sys.stat(absolute_patchfile_path)) {
             .err => |e| {
@@ -509,12 +509,12 @@ pub struct PatchTask {
                     ]));
                     return null;
                 }
-                bun.handleOom(log.addWarningFmt(
+                bun.handleOom(log.addErrorFmt(
                     null,
                     Loc.Empty,
                     _.manager.allocator,
-                    "patchfile <b>{s}<r> is empty, please restore or delete it.",
-                    [absolute_patchfile_path],
+                    "failed to read patch file: {f}",
+                    [e.withPath(absolute_patchfile_path)],
                 ));
                 return null;
             },
@@ -547,7 +547,7 @@ pub struct PatchTask {
         };
         const _fd_guard = CloseGuard<@TypeOf(fd)>{ handle: fd };
 
-        let hasher = bun.Wyhash11.init(0);
+        let hasher = std.crypto.hash.sha2.Sha256.init(.{});
 
         // what's a good number for this? page size i guess
         const STACK_SIZE = 16384;
@@ -574,7 +574,9 @@ pub struct PatchTask {
             read += slice.len;
         }
 
-        return hasher.final();
+        let digest: [32]u8 = undefined;
+        hasher.final(&digest);
+        return std.mem.readInt(u64, digest[0..8], .little);
     }
 
     fn notify(*_) {

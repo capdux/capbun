@@ -2988,3 +2988,7 @@
 ### Wave 66 (2026-12-27): 切回 `bun bd`（Debug）验收 +8 PASS（`PASS = 1,917`）并启动 WebKit `98ba5155` 升级
 - **关键修复**：`BunProcess.cpp:jsFunctionIsStandardStream` 避免 `pipe()` 触发 `stdout`/`stderr` lazy PropertyCallback；`uWS::HttpParser` 保留原始大小写 header 名 + `BloomFilter` 大小写无关采样 + `NodeHTTP.cpp` 原始大小写 `rawHeaders`；`BunJSCModule.h` 补齐 `heapStats().mimalloc.allocated`；`ZigGlobalObject.cpp` 测试隔离重挂 `checkIfNextTickWasCalledDuringMicrotask`；`RuntimeTranspilerStore.cp` `.cjs`/`.cts` 不强设 `.cjs`。
 - **WebKit 升级启动**：锁定 Bun 1.5 目标预编译 WebKit `autobuild-98ba5155977261a0fdb17431816ab17b7fff031b`，后台预下载 Debug+ASan 与 Release 包，准备适配 C++ API 并解冻 1,867 个 `FROZEN_WEBKIT` 测试。
+
+### Wave 67 (2026-12-27): Debug 验收 +5 PASS（`PASS = 1,922`）并锁死 WebKit 升级前基线
+- **亮点**：`ChangedFilesFilter` 停止折叠 `NODE_ENV` + `BundleV2` 失败关池 + `hot_reloader` 批量 flush 使 `test-changed` 27/0 全绿；`valkey_jsc` 修复 BigNumber 符号与 460KB CRLF $O(N^2)$ 扫描使 `valkey-incremental-scan` 42/0 全绿；`visitExpr.cp` `is_revisit_for_substitution` 防护使 `names-from-variables` 3/0 全绿。
+- **基础设施**：建立 `/data/bun-tmp`（4.6T 分区、仓库外）替代 `/` 下空间见底的 `/tmp`；完成 WebKit `98ba5155` Debug+ASan 与 Release 双版下载软链，下一波次（Wave 68）正式执行 WebKit 升级。

@@ -62,6 +62,14 @@ fn valkeyStrToJSValue(globalObject: *jsc.JSGlobalObject, str: *[]const u8, optio
     }
 }
 
+fn isDecimalInteger(str: []const u8): bool {
+    if (str.len == 0) return false;
+    let i: usize = if (str[0] == '-' || str[0] == '+') 1 else 0;
+    if (i == str.len) return false;
+    while (i < str.len) : (i += 1) { if (str[i] < '0' || str[i] > '9') return false; }
+    return true;
+}
+
 pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject, options: ToJSOptions): bun.JSError!jsc.JSValue {
     switch (resp_val.*) {
         .SimpleString => |*str| return valkeyStrToJSValue(globalObject, str, &options),
@@ -137,9 +145,20 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
             return js_obj;
         },
         .BigNumber => |str| {
-            const bigint = jsc.JSBigInt.fromDecimalString(globalObject, str);
-            if (!bigint.isUndefined()) {
-                return bigint;
+            if (options.return_as_buffer) return (jsc.ArrayBuffer.createBuffer(globalObject, str))?;
+            if (isDecimalInteger(str)) {
+                const parsed_opt: i64? = std.fmt.parseInt(i64, str, 10) catch null;
+                if (int_val := parsed_opt) return jsc.JSValue.fromInt64NoTruncate(globalObject, int_val);
+                const js_str = (bun.String.createUTF8ForJS(globalObject, str))?;
+                const ctor_opt: jsc.JSValue? = (globalObject.toJSValue().get(globalObject, "BigInt") catch null) ?? null;
+                if (bigint_ctor := ctor_opt) {
+                    if (bigint_ctor.isCallable()) {
+                        const args: [1]jsc.JSValue = [js_str];
+                        const res_opt: jsc.JSValue? = bigint_ctor.call(globalObject, .js_undefined, &args) catch null;
+                        if (res := res_opt) { if (res.isBigInt()) return res; }
+                    }
+                }
+                return js_str;
             }
             return bun.String.createUTF8ForJS(globalObject, str);
         },

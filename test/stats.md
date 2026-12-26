@@ -950,3 +950,14 @@
   - `test/js/node/http/request-headers-with-the-same-names.test.ts` (2p/0f)
   - `test/js/bun/css/nested-selector-list-expansion.test.ts` (27p/0f, Debug 解封 `internal-for-testing`)
 - **当前统计**：`PASS=1,917` (39.66% / 可执行 82.24%) | `FAIL=260` | `TIMEOUT=154` | `CRASH=0` | `FROZEN_WEBKIT=1,867`（即将启动 WebKit 升级解冻！） | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=163` | `FROZEN_ENV=8`。
+
+### Wave 67 (2026-12-27, Debug `bun bd`, 5-way parallel + WebKit `98ba5155` Dual Download Ready)
+- **PASS +5 跃升至 `1,922`（`1,917 → 1,922`，可执行通过率 `82.45%`）**：
+  - `test/cli/test/test-changed.test.ts` (27p/0f)
+  - `test/js/bun/test/require-bun-test-ignores-bun-jest.test.ts` (1p/0f)
+  - `test/bundler/transpiler/names-from-variables.test.ts` (3p/0f)
+  - `test/js/valkey/valkey-incremental-scan.test.ts` (42p/0f)
+  - `test/js/sql/postgres-auth.test.ts` (50p/0f)
+- **大幅削减**：`rerun-each` (`8p/2f → 9p/1f`)、`sql-handles` (`250p/16f → 255p/11f`)、`bun-install-native-binlink` (`15p/16f → 22p/9f`)、`bun-install-patch` (`23p/30f → 26p/27f`)。
+- **WebKit 升级就绪**：`autobuild-98ba5155977261a0fdb17431816ab17b7fff031b` Debug+ASan (723 MB) 与 Release (421 MB) 均已下载解压至 `/data/bun-webkit-cache/` 并软链就位，适配方案已齐备，下一波次（Wave 68）立即进入 5 路并行 WebKit 升级！
+- **当前统计**：`PASS=1,922` (39.77% / 可执行 82.45%) | `FAIL=254` | `TIMEOUT=155` | `CRASH=0` | `FROZEN_WEBKIT=1,867` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=163` | `FROZEN_ENV=8`。

@@ -67,10 +67,6 @@ export function overridableRequire(this: JSCommonJSModule, originalId: string, o
     return $internalRequire(id, this);
   }
 
-  if (id === "bun:test") {
-    return Bun.jest(this.filename);
-  }
-
   // To handle import/export cycles, we need to create a module object and put
   // it into the map before we import it.
   const mod = $createCommonJSModule(id, {}, false, this);

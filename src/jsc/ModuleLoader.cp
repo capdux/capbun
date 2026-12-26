@@ -1368,7 +1368,51 @@ fn getHardcodedModule(jsc_vm: *VirtualMachine, specifier: bun.String, hardcoded:
             if (!hardcoded_module_mod.streamIterEnabled()) return null;
             return jsSyntheticModule(.@"node:zlib/iter", specifier);
         },
-        .@"bun:test/vitest" => return null,
+        .@"bun:test/vitest" => ResolvedSource{
+            allocator: null,
+            source_code: bun.String.static(
+                "import * as _bt from \"bun:test\";\n" ++
+                "function _wrapFn(name, fn) {\n" ++
+                "  if (typeof fn !== \"function\") return fn;\n" ++
+                "  return () => fn({ expect: _bt.expect, task: { name }, skip: () => {}, onTestFinished: _bt.onTestFinished });\n" ++
+                "}\n" ++
+                "function _makeFn(base) {\n" ++
+                "  return function(name, arg1, arg2) {\n" ++
+                "    if (typeof arg1 === \"function\") return base(name, _wrapFn(name, arg1), arg2);\n" ++
+                "    if (typeof arg2 === \"function\") return base(name, _wrapFn(name, arg2), arg1);\n" ++
+                "    return base(name, arg1, arg2);\n" ++
+                "  };\n" ++
+                "}\n" ++
+                "const test = _makeFn(_bt.test);\n" ++
+                "test.only = _makeFn(_bt.test.only);\n" ++
+                "test.skip = _makeFn(_bt.test.skip);\n" ++
+                "test.todo = _bt.test.todo;\n" ++
+                "test.failing = _makeFn(_bt.test.failing);\n" ++
+                "test.concurrent = test;\n" ++
+                "test.sequential = test;\n" ++
+                "test.each = (cases) => (name, fn, opts) => _bt.test.each(cases)(name, fn, opts);\n" ++
+                "test.skipIf = (cond) => cond ? test.skip : test;\n" ++
+                "test.runIf = (cond) => cond ? test : test.skip;\n" ++
+                "export { test };\n" ++
+                "export const it = test;\n" ++
+                "export const describe = _bt.describe;\n" ++
+                "export const suite = _bt.describe;\n" ++
+                "export const expect = _bt.expect;\n" ++
+                "export const expectTypeOf = _bt.expectTypeOf;\n" ++
+                "export const beforeAll = _bt.beforeAll;\n" ++
+                "export const afterAll = _bt.afterAll;\n" ++
+                "export const beforeEach = _bt.beforeEach;\n" ++
+                "export const afterEach = _bt.afterEach;\n" ++
+                "export const onTestFinished = _bt.onTestFinished;\n" ++
+                "export const vi = _bt.vi;\n" ++
+                "export const vitest = _bt.vi;\n" ++
+                "export default { test, it, describe, suite, expect, expectTypeOf, beforeAll, afterAll, beforeEach, afterEach, onTestFinished, vi, vitest };\n"
+            ),
+            specifier: specifier,
+            source_url: specifier,
+            tag: .esm,
+            source_code_needs_deref: false,
+        },
         inline else => |tag| jsSyntheticModule(@field(ResolvedSource.Tag, @tagName(tag)), specifier),
     };
 }

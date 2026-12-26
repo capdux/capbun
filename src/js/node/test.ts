@@ -50,6 +50,7 @@ class TestContext {
   #filePath: string | undefined;
   #parent?: TestContext;
   #abortController?: AbortController;
+  #skipped: boolean = false;
 
   constructor(
     insideTest: boolean,
@@ -112,7 +113,7 @@ class TestContext {
   }
 
   skip(_message?: string) {
-    throwNotImplemented("skip()", 5090, "Use `bun:test` in the interim.");
+    this.#skipped = true;
   }
 
   todo(_message?: string) {
@@ -335,13 +336,24 @@ function createTest(arg0: unknown, arg1: unknown, arg2: unknown) {
   const runTest = (done: (error?: unknown) => void) => {
     const originalContext = ctx;
     ctx = context;
+    let ended = false;
     const endTest = (error?: unknown) => {
-      try {
-        done(error);
-      } finally {
+      if (ended) return;
+      ended = true;
+      if (ctx === context) {
         ctx = originalContext;
       }
+      done(error);
     };
+
+    try {
+      bunTest().onTestFinished(() => {
+        ended = true;
+        if (ctx === context) {
+          ctx = originalContext;
+        }
+      });
+    } catch {}
 
     let result: unknown;
     try {

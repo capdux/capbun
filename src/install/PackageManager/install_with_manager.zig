@@ -846,9 +846,13 @@ if ((ctx.log.errors > 0)) {
             _ = manager.verifyResolutions(log_level);
             _ = try package_json_write_back.editAfterResolve(manager);
             if ((manager.options.security_scanner != null)) {
-                const is_subcommand_to_run_scanner = ((((manager.subcommand == .add) or (manager.subcommand == .update)) or (manager.subcommand == .install)) or (manager.subcommand == .remove));
+                const is_subcommand_to_run_scanner = (switch (manager.subcommand) {
+.add, .update, .install, .remove, .dedupe, .link, .unlink, .patch, .@"patch-commit", .prune => true,
+else => false,
+});
                 if (is_subcommand_to_run_scanner) {
-                    if ((blk_catch_3: { break :blk_catch_3 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
+                    const force_scan_all = (((load_result != .ok) or (load_result.ok.migrated != .none)) or (!bun.sys.exists("node_modules")));
+                    if ((blk_catch_3: { break :blk_catch_3 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
                         _ = Output.errGeneric("security scanner cannot be a dependency of a workspace package. It must be a direct dependency of the root package.", .{});
                     } else {
                         if ((e == error.SecurityScannerRetryFailed)) {

@@ -34,6 +34,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -78,6 +79,11 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
+fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
+fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
+fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
+fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
@@ -135,6 +141,15 @@ else => false,
 pub const SubscribeResponseResult = enum {
     handled,
     fallthrough,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const ScanResult = enum(u8) {
+    complete,
+    need_more_data,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -242,6 +257,7 @@ pub const ConnectionFlags = struct {
     failed: bool = false,
     enable_auto_pipelining: bool = true,
     finalized: bool = false,
+    onclose_notified: bool = false,
     connection_promise_returns_client: bool = false,
 };
 
@@ -344,11 +360,65 @@ pub fn enqueue(self: *DeferredFailure) void {
     }
 };
 
+pub const ReplyScanner = struct {
+    pos: usize = 0,
+    stack: std.ArrayListUnmanaged(u64) = .{},
+    crlf_skip: usize = 0,
+
+pub fn reset(self: *ReplyScanner) void {
+            self.pos = 0;
+            _ = self.stack.clearRetainingCapacity();
+            self.crlf_skip = 0;
+    }
+
+pub fn deinit(self: *ReplyScanner, allocator: std.mem.Allocator) void {
+            _ = self.stack.deinit(allocator);
+    }
+
+pub fn scan(self: *ReplyScanner, buffer: []const u8, allocator: std.mem.Allocator) protocol.RedisError!ScanResult {
+            while (true) {
+                var reader = protocol.ValkeyReader.init(buffer);
+                _ = &reader;
+                reader.pos = self.pos;
+                const children = (blk_catch_0: { break :blk_catch_0 ((scanOne((&reader), self.stack.items.len, self.crlf_skip)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
+                    const is_line = ((self.pos < buffer.len) and (switch (buffer[@as(usize, @intCast(self.pos))]) {
+'+', '-', ':', ',', '#', '_', '(' => true,
+else => false,
+}));
+                    self.crlf_skip = (if (((is_line and (reader.pos == (self.pos + 1))) and (buffer.len > reader.pos))) ((buffer.len - reader.pos) - 1) else 0);
+                    return .need_more_data;
+                }
+                return e; }); });
+                self.crlf_skip = 0;
+                self.pos = reader.pos;
+                if (children) |child_count| {
+                    _ = &child_count;
+                    if ((child_count > 0)) {
+                        if (self.stack.append(allocator, child_count)) |_| {} else |__ce_1| { _ = &__ce_1; return error.OutOfMemory; }
+                        continue;
+                    }
+                }
+                while ((self.stack.items.len > 0)) {
+                    const idx = (self.stack.items.len - 1);
+                    self.stack.items[cp_cast_int(usize, idx)] = (self.stack.items[@as(usize, @intCast(idx))] - 1);
+                    if ((self.stack.items[@as(usize, @intCast(idx))] > 0)) {
+                        break;
+                    }
+                    _ = self.stack.pop();
+                }
+                if ((self.stack.items.len == 0)) {
+                    return .complete;
+                }
+            }
+    }
+};
+
 pub const ValkeyClient = struct {
     socket: uws.AnySocket,
     status: Status = Status.connecting,
     write_buffer: bun.OffsetByteList = .{},
     read_buffer: bun.OffsetByteList = .{},
+    reply_scanner: ReplyScanner = ReplyScanner{  },
     in_flight: Command.PromisePair.Queue,
     queue: Command.Entry.Queue,
     password: []const u8 = "",
@@ -391,13 +461,13 @@ pub fn deinit(self: *ValkeyClient, globalObjectOrFinalizing: ?*jsc.JSGlobalObjec
                     _ = &pair;
                     var pair_ = pair;
                     _ = &pair_;
-                    if (pair_.rejectCommand(globalThis, object)) |_| {} else |__ce_0| { _ = &__ce_0;  }
+                    if (pair_.rejectCommand(globalThis, object)) |_| {} else |__ce_2| { _ = &__ce_2;  }
                 }
                 for (cp_iter_slice(commands.readableSlice(0))) |cmd| {
                     _ = &cmd;
                     var offline_cmd = cmd;
                     _ = &offline_cmd;
-                    if (offline_cmd.promise.reject(globalThis, object)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                    if (offline_cmd.promise.reject(globalThis, object)) |_| {} else |__ce_3| { _ = &__ce_3;  }
                     _ = offline_cmd.deinit(self.allocator);
                 }
             } else {
@@ -418,6 +488,7 @@ pub fn deinit(self: *ValkeyClient, globalObjectOrFinalizing: ?*jsc.JSGlobalObjec
             _ = freeConstBytes(self.allocator, self.connection_strings);
             _ = self.write_buffer.deinit(self.allocator);
             _ = self.read_buffer.deinit(self.allocator);
+            _ = self.reply_scanner.deinit(self.allocator);
             _ = self.tls.deinit();
             _ = self.unregisterAutoFlusher();
     }
@@ -594,6 +665,10 @@ pub fn failWithJSValue(self: *ValkeyClient, globalThis: *jsc.JSGlobalObject, jsv
             self.flags.failed = true;
             self.flags.is_reconnecting = false;
             const val = ValkeyClient.rejectAllPendingCommands((&self.in_flight), (&self.queue), globalThis, self.allocator, jsvalue);
+            if ((!self.flags.onclose_notified)) {
+                self.flags.onclose_notified = true;
+                _ = self.parent().failWithJSValue(jsvalue);
+            }
             _ = self.close();
             return val;
     }
@@ -603,6 +678,7 @@ pub fn close(self: *ValkeyClient) void {
             self.socket = .{ .SocketTCP = .detached };
             self.status = .disconnected;
             self.flags.is_authenticated = false;
+            _ = self.reply_scanner.reset();
             _ = socket.close();
     }
 
@@ -610,6 +686,7 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
             _ = self.unregisterAutoFlusher();
             _ = self.write_buffer.clearAndFree(self.allocator);
             _ = self.read_buffer.clearAndFree(self.allocator);
+            _ = self.reply_scanner.reset();
             if ((self.flags.is_manually_closed or self.flags.failed)) {
                 _ = debug("skip reconnecting since the connection is manually closed or failed", .{});
                 _ = try self.fail("Connection closed", protocol.RedisError.ConnectionClosed);
@@ -665,24 +742,27 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
             _ = debug("Low-level onData called with {d} bytes: {s}", .{ data.len, data });
             const old_socket = self.socket;
             if ((self.read_buffer.remaining().len > 0)) {
-                if (self.read_buffer.write(self.allocator, data)) |_| {} else |__ce_3| { _ = &__ce_3; @panic("failed to write to read buffer"); }
+                if (self.read_buffer.write(self.allocator, data)) |_| {} else |__ce_5| { _ = &__ce_5; @panic("failed to write to read buffer"); }
                 while (true) {
                     const remaining_buffer = self.read_buffer.remaining();
                     if ((remaining_buffer.len == 0)) {
                         break;
                     }
-                    var reader = protocol.ValkeyReader.init(remaining_buffer);
-                    _ = &reader;
-                    const before_read_pos = reader.pos;
-                    var value = (blk_catch_4: { break :blk_catch_4 ((reader.readValue(self.allocator)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
+                    const scan_res = (blk_catch_6: { break :blk_catch_6 ((self.reply_scanner.scan(remaining_buffer, self.allocator)) catch |e| { _ = &e; _ = self.reply_scanner.reset();
+                    _ = try self.fail("Failed to read data (buffer path)", e);
+                    return; }); });
+                    if ((scan_res == .need_more_data)) {
                         if (comptime bun.Environment.allow_assert) {
                             _ = debug("read_buffer: needs more data ({d} bytes available)", .{ remaining_buffer.len });
                         }
                         return;
-                    } else {
-                        _ = try self.fail("Failed to read data (buffer path)", e);
-                        return;
-                    } }); });
+                    }
+                    _ = self.reply_scanner.reset();
+                    var reader = protocol.ValkeyReader.init(remaining_buffer);
+                    _ = &reader;
+                    const before_read_pos = reader.pos;
+                    var value = (blk_catch_7: { break :blk_catch_7 ((reader.readValue(self.allocator)) catch |e| { _ = &e; _ = try self.fail("Failed to read data (buffer path)", e);
+                    return; }); });
                     _ = &value;
                     var value_guard = DeinitWithAllocGuard(protocol.RESPValue){ .ptr = (&value), .allocator = self.allocator };
                     _ = &value_guard;
@@ -712,11 +792,11 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
                 var reader = protocol.ValkeyReader.init(current_data_slice);
                 _ = &reader;
                 const before_read_pos = reader.pos;
-                var value = (blk_catch_6: { break :blk_catch_6 ((reader.readValue(self.allocator)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
+                var value = (blk_catch_9: { break :blk_catch_9 ((reader.readValue(self.allocator)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
                     if (comptime bun.Environment.allow_assert) {
                         _ = debug("read_buffer: partial message on stack ({d} bytes), switching to buffer", .{ (current_data_slice.len - before_read_pos) });
                     }
-                    if (self.read_buffer.write(self.allocator, current_data_slice[before_read_pos..])) |_| {} else |__ce_7| { _ = &__ce_7; @panic("failed to write remaining stack data to buffer"); }
+                    if (self.read_buffer.write(self.allocator, current_data_slice[before_read_pos..])) |_| {} else |__ce_10| { _ = &__ce_10; @panic("failed to write remaining stack data to buffer"); }
                     return;
                 } else {
                     _ = try self.fail("Failed to read data (stack path)", e);
@@ -940,7 +1020,21 @@ else => {
                 _ = debug("This client is a subscriber. Handling as subscriber...", .{});
                 switch (value.*) {
 .Error => |err_str| {
-_ = try self.fail(err_str, protocol.RedisError.InvalidResponse);
+const globalThis: *jsc.JSGlobalObject = (blk_u_13: {
+                break :blk_u_13 self.globalObject();
+
+});
+                const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
+                if (pair_maybe) |*p| {
+                    _ = &p;
+                    const loop = self.vm.eventLoop();
+                    _ = loop.enter();
+                    defer {
+                    _ = loop.exit();
+                    }
+                    _ = try (p.*).rejectCommand(globalThis, err_val);
+                }
+                _ = try self.failWithJSValue(globalThis, err_val);
                 return;
 },
 .Push => |push| {
@@ -980,7 +1074,7 @@ else => {
             _ = loop.exit();
             }
             if ((value.* == .Error)) {
-                _ = try promise_ptr.reject(globalThis, (blk_catch_9: { break :blk_catch_9 ((value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_9 globalThis.takeError(e); }); }));
+                _ = try promise_ptr.reject(globalThis, (blk_catch_12: { break :blk_catch_12 ((value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_12 globalThis.takeError(e); }); }));
             } else {
                 _ = try promise_ptr.resolve(globalThis, value);
             }
@@ -1028,6 +1122,7 @@ pub fn onOpen(self: *ValkeyClient, socket: uws.AnySocket) bun.JSTerminated!void 
             _ = self.write_buffer.clearAndFree(self.allocator);
             _ = self.read_buffer.clearAndFree(self.allocator);
             self.flags.failed = false;
+            self.flags.onclose_notified = false;
             self.flags.is_authenticated = false;
             self.flags.is_selecting_db_internal = false;
             if ((self.socket == .SocketTCP)) {
@@ -1097,7 +1192,7 @@ pub fn enqueue(self: *ValkeyClient, command: *const Command, promise: *Command.P
             }
             switch (self.status) {
 .connecting, .connected => {
-if (command.write(self.writer())) |_| {} else |__ce_14| { _ = &__ce_14; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
+if (command.write(self.writer())) |_| {} else |__ce_17| { _ = &__ce_17; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
             return; }
 },
 else => {
@@ -1211,6 +1306,7 @@ pub fn onValkeyTimeout(self: *ValkeyClient) void {
     }
 };
 
+const MAX_SCAN_DEPTH: usize = 64;
 const debug = bun.Output.scoped(.Redis, .visible);
 var empty_connection_strings: [0]u8 = std.mem.zeroes([0]u8);
 const jsc = bun.jsc;
@@ -1227,8 +1323,8 @@ pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
 
 pub fn freeConstBytes(alloc: std.mem.Allocator, slice: []const u8) void {
         if ((slice.len > 0)) {
-            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_13: {
-            break :blk_u_13 @constCast(slice);
+            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_14: {
+            break :blk_u_14 @constCast(slice);
 
 }));
             _ = &buf;
@@ -1240,5 +1336,63 @@ pub fn isActive(s: *const Status) bool {
         return (switch (s.*) {
 .connected, .connecting => true,
 else => false,
+});
+}
+
+pub fn scanUntilCRLF(reader: *protocol.ValkeyReader, skip: usize) protocol.RedisError!void {
+        const start = (reader.pos + @min(skip, (reader.buffer.len - reader.pos)));
+        const slice = reader.buffer[start..];
+        var i: usize = 0;
+        _ = &i;
+        while (((i + 1) < slice.len)) : (i = (i + 1)) {
+            if (((slice[@as(usize, @intCast(i))] == 13) and (slice[@as(usize, @intCast((i + 1)))] == 10))) {
+                reader.pos = ((start + i) + 2);
+                return;
+            }
+        }
+        return error.InvalidResponse;
+}
+
+pub fn scanOne(reader: *protocol.ValkeyReader, depth: usize, crlf_skip: usize) protocol.RedisError!?u64 {
+        const type_byte = try reader.readByte();
+        if ((((type_byte == 33) or (type_byte == 36)) or (type_byte == 61))) {
+            const len = try reader.readInteger();
+            if ((len < 0)) {
+                return (if ((type_byte == 33)) error.InvalidBlobError else null);
+            }
+            const ulen: usize = @intCast(len);
+            if ((((reader.pos + ulen) + 2) > reader.buffer.len)) {
+                return error.InvalidResponse;
+            }
+            if (((reader.buffer[@as(usize, @intCast((reader.pos + ulen)))] != 13) or (reader.buffer[@as(usize, @intCast(((reader.pos + ulen) + 1)))] != 10))) {
+                return (if ((type_byte == 33)) error.InvalidBlobError else error.InvalidBulkString);
+            }
+            reader.pos = (reader.pos + (ulen + 2));
+            return null;
+        }
+        const ty = ((protocol.RESPType.fromByte(type_byte)) orelse { return error.InvalidResponseType; });
+        return (switch (ty) {
+.SimpleString, .Error, .Integer, .Double, .Boolean, .Null, .BigNumber => {
+_ = try scanUntilCRLF(reader, crlf_skip);
+        return null;
+},
+.BulkString, .VerbatimString => unreachable,
+.Array, .Set, .Push => {
+if ((depth >= MAX_SCAN_DEPTH)) {
+            return error.NestingDepthExceeded;
+        }
+        const len = try reader.readInteger();
+        return (if ((len <= 0)) null else @intCast(len));
+},
+.Map, .Attribute => {
+if ((depth >= MAX_SCAN_DEPTH)) {
+            return error.NestingDepthExceeded;
+        }
+        const len = try reader.readInteger();
+        if ((len < 0)) {
+            return null;
+        }
+        return ((@as(u64, @intCast(len)) * 2) + (if ((ty == .Attribute)) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u64, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(1)) else cp_cast_int(u64, 1)) else 0));
+},
 });
 }

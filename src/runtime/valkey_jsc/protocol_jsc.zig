@@ -139,6 +139,23 @@ pub fn valkeyStrToJSValue(globalObject: *jsc.JSGlobalObject, str: *[]const u8, o
         }
 }
 
+pub fn isDecimalInteger(str: []const u8) bool {
+        if ((str.len == 0)) {
+            return false;
+        }
+        var i: usize = (if (((str[0] == 45) or (str[0] == 43))) @as(usize, 1) else 0);
+        _ = &i;
+        if ((i == str.len)) {
+            return false;
+        }
+        while ((i < str.len)) : (i = (i + 1)) {
+            if (((str[@as(usize, @intCast(i))] < 48) or (str[@as(usize, @intCast(i))] > 57))) {
+                return false;
+            }
+        }
+        return true;
+}
+
 pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject, options: ToJSOptions) bun.JSError!jsc.JSValue {
         switch (resp_val.*) {
 .SimpleString => |*str| {
@@ -235,9 +252,31 @@ var js_obj = jsc.JSValue.createEmptyObjectWithNullPrototype(globalObject);
         return js_obj;
 },
 .BigNumber => |str| {
-const bigint = jsc.JSBigInt.fromDecimalString(globalObject, str);
-        if ((!bigint.isUndefined())) {
-            return bigint;
+if (options.return_as_buffer) {
+            return try jsc.ArrayBuffer.createBuffer(globalObject, str);
+        }
+        if (isDecimalInteger(str)) {
+            const parsed_opt: ?i64 = ((std.fmt.parseInt(i64, str, 10)) catch null);
+            if (parsed_opt) |int_val| {
+                _ = &int_val;
+                return jsc.JSValue.fromInt64NoTruncate(globalObject, int_val);
+            }
+            const js_str = try bun.String.createUTF8ForJS(globalObject, str);
+            const ctor_opt: ?jsc.JSValue = ((((globalObject.toJSValue().get(globalObject, "BigInt")) catch null)) orelse (null));
+            if (ctor_opt) |bigint_ctor| {
+                _ = &bigint_ctor;
+                if (bigint_ctor.isCallable()) {
+                    const args: [1]jsc.JSValue = [1]jsc.JSValue{ js_str };
+                    const res_opt: ?jsc.JSValue = ((bigint_ctor.call(globalObject, .js_undefined, (&args))) catch null);
+                    if (res_opt) |res| {
+                        _ = &res;
+                        if (res.isBigInt()) {
+                            return res;
+                        }
+                    }
+                }
+            }
+            return js_str;
         }
         return bun.String.createUTF8ForJS(globalObject, str);
 },

@@ -616,7 +616,23 @@ pub struct BinLinker {
         * = bun.sys.unlinkW(abs_exe_file);
     }
 
-    fn linkBinOrCreateShim(*_, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) {
+    static fn isTargetContainedInPackage(package_dir: []const u8, abs_target: [:0]const u8): bool {
+        let pkg_real_buf: bun.PathBuffer = undefined;
+        let target_real_buf: bun.PathBuffer = undefined;
+        const pkg_dir_trimmed = strings.withoutTrailingSlash(package_dir);
+        const pkg_real = std.fs.cwd().realpath(if (pkg_dir_trimmed.len > 0) pkg_dir_trimmed else package_dir, &pkg_real_buf) catch return false;
+        const target_real = std.fs.cwd().realpath(abs_target, &target_real_buf) catch return false;
+        const pkg_prefix = strings.withoutTrailingSlash(pkg_real);
+        if (pkg_prefix.len == 0) {
+            return target_real.len > 1 && target_real[0] == std.fs.path.sep;
+        }
+        if (!strings.hasPrefix(target_real, pkg_prefix)) return false;
+        if (target_real.len <= pkg_prefix.len) return false;
+        const next_ch = target_real[pkg_prefix.len];
+        return next_ch == std.fs.path.sep || (comptime Environment.isWindows && next_ch == '/');
+    }
+
+    fn linkBinOrCreateShim(*_, package_dir: []const u8, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) {
         bun.assertWithLocation(std.fs.path.isAbsolute(abs_target), @src());
         bun.assertWithLocation(std.fs.path.isAbsolute(abs_dest), @src());
         bun.assertWithLocation(abs_target[abs_target.len - 1] != std.fs.path.sep, @src());
@@ -634,6 +650,11 @@ pub struct BinLinker {
         // shim in path might break a postinstall
         if (!bun.sys.exists(abs_target)) {
             _.skipped_due_to_missing_bin = true;
+            return;
+        }
+
+        // Skip bin entries whose resolved target escapes the package directory.
+        if (!BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
             return;
         }
 
@@ -977,28 +998,75 @@ pub struct BinLinker {
     ///
     /// Falls through to (1) when nothing exists so the existing
     /// `skipped_due_to_missing_bin` retry-without-redirect path still fires.
-    fn resolveBinTarget(package_dir: []const u8, target: []const u8, bin_name: []const u8): [:0]const u8 {
-        const primary = path.joinAbsStringZ(package_dir, &.{target}, .auto);
+    static fn targetBasename(target: []const u8): []const u8 {
+        let trimmed = target;
+        while (trimmed.len > 0 && (trimmed[trimmed.len - 1] == '/' || trimmed[trimmed.len - 1] == '\\')) {
+            trimmed = trimmed[0 .. trimmed.len - 1];
+        }
+        let start: usize = 0;
+        let i: usize = 0;
+        while (i < trimmed.len) : (i += 1) {
+            if (trimmed[i] == '/' || trimmed[i] == '\\') {
+                start = i + 1;
+            }
+        }
+        const base = trimmed[start..];
+        if (base.len == 0 || strings.eqlComptime(base, ".") || strings.eqlComptime(base, "..")) {
+            return "";
+        }
+        return base;
+    }
 
+    static fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8): ([:0]const u8)? {
+        if (package_dir.len + 1 + rel.len >= MAX_PATH_BYTES) {
+            return null;
+        }
+        return path.joinAbsStringZ(package_dir, &.{rel}, .auto);
+    }
+
+    fn resolveBinTarget(package_dir: []const u8, target: []const u8, bin_name: []const u8): ([:0]const u8)? {
         if (!_.isNativeBinlinkRedirect()) {
-            return primary;
+            return BinLinker.tryJoinInPathBuf(package_dir, target);
         }
 
-        if (bun.sys.exists(primary)) {
-            return primary;
-        }
-
-        if (bin_name.len > 0) {
-            const at_root = path.joinAbsStringZ(package_dir, &.{bin_name}, .auto);
-            if (bun.sys.exists(at_root)) {
-                return at_root;
+        if (primary := BinLinker.tryJoinInPathBuf(package_dir, target)) {
+            if (bun.sys.exists(primary)) {
+                return primary;
             }
         }
 
-        // Nothing found; return the primary so `linkBinOrCreateShim` sets
-        // `skipped_due_to_missing_bin` and the caller retries without the
-        // redirect.
-        return path.joinAbsStringZ(package_dir, &.{target}, .auto);
+        if (bin_name.len > 0) {
+            if (at_root := BinLinker.tryJoinInPathBuf(package_dir, bin_name)) {
+                if (bun.sys.exists(at_root)) {
+                    return at_root;
+                }
+            }
+        }
+
+        const base = BinLinker.targetBasename(target);
+        if (base.len > 0 && !strings.eql(base, bin_name)) {
+            if (at_base := BinLinker.tryJoinInPathBuf(package_dir, base)) {
+                if (bun.sys.exists(at_base)) {
+                    return at_base;
+                }
+            }
+        }
+
+        if (bin_name.len > 0 && !strings.endsWithComptime(bin_name, ".exe") && bin_name.len + 4 < MAX_PATH_BYTES) {
+            let exe_buf: [MAX_PATH_BYTES]u8 = undefined;
+            @memcpy(exe_buf[0..bin_name.len], bin_name);
+            @memcpy(exe_buf[bin_name.len .. bin_name.len + 4], ".exe");
+            const bin_exe = exe_buf[0 .. bin_name.len + 4];
+            if (at_exe := BinLinker.tryJoinInPathBuf(package_dir, bin_exe)) {
+                if (bun.sys.exists(at_exe)) {
+                    return at_exe;
+                }
+            }
+        }
+
+        // Nothing found; return the primary if it fits so `linkBinOrCreateShim` sets
+        // `skipped_due_to_missing_bin` and the caller retries without the redirect.
+        return BinLinker.tryJoinInPathBuf(package_dir, target);
     }
 
     /// uses `this.abs_target_buf`
@@ -1073,7 +1141,12 @@ pub struct BinLinker {
                 const unscoped_package_name = Dependency.unscopedPackageName(_.package_name.slice());
 
                 // for normalizing `target`
-                const abs_target = _.resolveBinTarget(package_dir, target, unscoped_package_name);
+                const abs_target_opt = _.resolveBinTarget(package_dir, target, unscoped_package_name);
+                if (abs_target_opt == null) {
+                    _.skipped_due_to_missing_bin = true;
+                    return;
+                }
+                const abs_target = abs_target_opt.?;
 
                 @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
                 abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
@@ -1081,7 +1154,7 @@ pub struct BinLinker {
                 const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                 const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                _.linkBinOrCreateShim(abs_target, abs_dest, global);
+                _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
             },
             .named_file => {
                 const name = @TypeOf(_.bin.value.named_file[0]).slice(&_.bin.value.named_file[0], _.string_buf);
@@ -1090,7 +1163,12 @@ pub struct BinLinker {
                 if (normalized_name.len == 0 || target.len == 0) return;
 
                 // for normalizing `target`
-                const abs_target = _.resolveBinTarget(package_dir, target, normalized_name);
+                const abs_target_opt = _.resolveBinTarget(package_dir, target, normalized_name);
+                if (abs_target_opt == null) {
+                    _.skipped_due_to_missing_bin = true;
+                    return;
+                }
+                const abs_target = abs_target_opt.?;
 
                 @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
@@ -1098,7 +1176,7 @@ pub struct BinLinker {
                 const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                 const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                _.linkBinOrCreateShim(abs_target, abs_dest, global);
+                _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
             },
             .map => {
                 let i = _.bin.value.map.begin();
@@ -1112,7 +1190,12 @@ pub struct BinLinker {
                     const bin_target = @TypeOf(_.extern_string_buf[i + 1]).slice(&_.extern_string_buf[i + 1], _.string_buf);
                     if (bin_target.len == 0 || normalized_bin_dest.len == 0) continue;
 
-                    const abs_target = _.resolveBinTarget(package_dir, bin_target, normalized_bin_dest);
+                    const abs_target_opt = _.resolveBinTarget(package_dir, bin_target, normalized_bin_dest);
+                    if (abs_target_opt == null) {
+                        _.skipped_due_to_missing_bin = true;
+                        continue;
+                    }
+                    const abs_target = abs_target_opt.?;
 
                     abs_dest_buf_remain = abs_dest_dir_end;
                     @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
@@ -1121,7 +1204,7 @@ pub struct BinLinker {
                     const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                     const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                    _.linkBinOrCreateShim(abs_target, abs_dest, global);
+                    _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
                 }
             },
             .dir => {
@@ -1129,7 +1212,9 @@ pub struct BinLinker {
                 if (target.len == 0) return;
 
                 // for normalizing `target`
-                const abs_target_dir = path.joinAbsStringZ(package_dir, &.{target}, .auto);
+                const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
+                if (abs_target_dir_opt == null) return;
+                const abs_target_dir = abs_target_dir_opt.?;
 
                 let target_dir = bun.openDirAbsolute(abs_target_dir) catch open_err => {
                     if (open_err == error.ENOENT) {
@@ -1149,6 +1234,7 @@ pub struct BinLinker {
                     switch (entry.kind) {
                         .sym_link | .file => {
                             // `this.abs_target_buf` is available now because `path.joinAbsStringZ` copied everything into `parse_join_input_buffer`
+                            if (abs_target_dir.len + 1 + entry.name.len >= MAX_PATH_BYTES) continue;
                             const abs_target = path.joinAbsStringBufZ(abs_target_dir, _.abs_target_buf, &.{entry.name}, .auto);
 
                             abs_dest_buf_remain = abs_dest_dir_end;
@@ -1158,7 +1244,7 @@ pub struct BinLinker {
                             const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                             const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                            _.linkBinOrCreateShim(abs_target, abs_dest, global);
+                            _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
                         },
                         else => {},
                     }

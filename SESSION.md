@@ -2605,3 +2605,7 @@
 ### 2026-12-27 07:55 | Wave 66 Debug 验收完成（`PASS = 1,917`, 可执行 82.24%）并启动 WebKit `98ba5155` 下载
 - **验收**：`bun bd` (`1.5.0-debug`) 构建通过，Wave 66 收获 **+8 完整 PASS**（`1,909 → 1,917`），`FAIL 278 → 260`。
 - **WebKit 升级启动**：已从 `/data/dev/bun-ref/scripts/build/deps/webkit.ts` 锁定 Bun 1.5 目标版本 `autobuild-98ba5155977261a0fdb17431816ab17b7fff031b`，已启动后台下载 Debug+ASan 预编译包（758 MB），同步推进 Debug `internal-for-testing` 复扫与 5 路扫荡。
+
+### 2026-12-27 08:16 | Wave 67 Debug 验收完成（`PASS = 1,922`, 可执行 82.45%）& WebKit `98ba5155` 双版就位
+- **验收**：`bun bd` (`1.5.0-debug`) 编过并验收 **+5 完整 PASS**（`test-changed` 27/0、`require-bun-test-ignores-bun-jest` 1/0、`names-from-variables` 3/0、`valkey-incremental-scan` 42/0、`postgres-auth` 50/0），`FAIL 260 → 254`。
+- **WebKit 就位**：`98ba5155` Debug+ASan & Release 均已落盘 `/data/bun-webkit-cache/` 并软链到 `/root/.bun/build-cache/`；创建 `/data/bun-tmp` 彻底规避 `/` 分区空间不足。紧接启动 **Wave 68（5 路并行 WebKit `98ba5155` 第一阶段升级）**。

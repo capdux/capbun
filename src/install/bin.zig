@@ -585,7 +585,29 @@ return;
             _ = bun.sys.unlinkW(abs_exe_file);
     }
 
-pub fn linkBinOrCreateShim(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) void {
+pub fn isTargetContainedInPackage(package_dir: []const u8, abs_target: [:0]const u8) bool {
+            var pkg_real_buf: bun.PathBuffer = undefined;
+            _ = &pkg_real_buf;
+            var target_real_buf: bun.PathBuffer = undefined;
+            _ = &target_real_buf;
+            const pkg_dir_trimmed = strings.withoutTrailingSlash(package_dir);
+            const pkg_real = (blk_catch_1: { break :blk_catch_1 ((std.fs.cwd().realpath((if ((pkg_dir_trimmed.len > 0)) pkg_dir_trimmed else package_dir), (&pkg_real_buf))) catch |__ce_1| { _ = &__ce_1; return false; }); });
+            const target_real = (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().realpath(abs_target, (&target_real_buf))) catch |__ce_2| { _ = &__ce_2; return false; }); });
+            const pkg_prefix = strings.withoutTrailingSlash(pkg_real);
+            if ((pkg_prefix.len == 0)) {
+                return ((target_real.len > 1) and (target_real[0] == std.fs.path.sep));
+            }
+            if ((!strings.hasPrefix(target_real, pkg_prefix))) {
+                return false;
+            }
+            if ((target_real.len <= pkg_prefix.len)) {
+                return false;
+            }
+            const next_ch = target_real[@as(usize, @intCast(pkg_prefix.len))];
+            return ((next_ch == std.fs.path.sep) or ((comptime Environment.isWindows) and (next_ch == 47)));
+    }
+
+pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) void {
             _ = bun.assertWithLocation(std.fs.path.isAbsolute(abs_target), @src());
             _ = bun.assertWithLocation(std.fs.path.isAbsolute(abs_dest), @src());
             _ = bun.assertWithLocation((abs_target[@as(usize, @intCast((abs_target.len - 1)))] != std.fs.path.sep), @src());
@@ -598,6 +620,9 @@ pub fn linkBinOrCreateShim(self: *BinLinker, abs_target: [:0]const u8, abs_dest:
             }
             if ((!bun.sys.exists(abs_target))) {
                 self.skipped_due_to_missing_bin = true;
+                return;
+            }
+            if ((!BinLinker.isTargetContainedInPackage(package_dir, abs_target))) {
                 return;
             }
             if (self.seen) |seen| {
@@ -614,7 +639,7 @@ pub fn linkBinOrCreateShim(self: *BinLinker, abs_target: [:0]const u8, abs_dest:
             if (comptime (!Environment.isWindows)) {
                 _ = self.createSymlink(abs_target, abs_dest, global);
             } else {
-                const target = (blk_catch_1: { break :blk_catch_1 ((bun.sys.openat(.cwd(), abs_target, bun.O.RDONLY, 0).unwrap()) catch |e| { _ = &e; if ((e != error.EISDIR)) {
+                const target = (blk_catch_3: { break :blk_catch_3 ((bun.sys.openat(.cwd(), abs_target, bun.O.RDONLY, 0).unwrap()) catch |e| { _ = &e; if ((e != error.EISDIR)) {
                     self.err = e;
                 }
                 return; }); });
@@ -637,12 +662,12 @@ pub fn tryNormalizeShebang(abs_target: [:0]const u8) void {
             var shebang_buf: [2048]u8 = undefined;
             _ = &shebang_buf;
             const chunk = brk: {
-            const bin_for_reading = (blk_catch_2: { break :blk_catch_2 ((bun.sys.File.openat(.cwd(), abs_target, bun.O.RDONLY, 0).unwrap()) catch |__ce_2| { _ = &__ce_2; return; }); });
+            const bin_for_reading = (blk_catch_4: { break :blk_catch_4 ((bun.sys.File.openat(.cwd(), abs_target, bun.O.RDONLY, 0).unwrap()) catch |__ce_4| { _ = &__ce_4; return; }); });
             var _bin_guard = CloseGuard(@TypeOf(bin_for_reading)){ .val = bin_for_reading };
             _ = &_bin_guard;
             var ___bin_guard_moved = false; _ = &___bin_guard_moved;
             defer if (!___bin_guard_moved) { ___bin_guard_moved = true; const __T = @TypeOf(_bin_guard); if (@typeInfo(__T) == .optional) { if (_bin_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _bin_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _bin_guard; _drop_val.__cp_deinit(); } };
-            const read = (blk_catch_3: { break :blk_catch_3 ((bin_for_reading.readAll((&shebang_buf)).unwrap()) catch |__ce_3| { _ = &__ce_3; return; }); });
+            const read = (blk_catch_5: { break :blk_catch_5 ((bin_for_reading.readAll((&shebang_buf)).unwrap()) catch |__ce_5| { _ = &__ce_5; return; }); });
             break :brk shebang_buf[0..read];
 };
             if ((((chunk.len < 5) or (chunk[0] != 35)) or (chunk[1] != 33))) {
@@ -663,7 +688,7 @@ pub fn tryNormalizeShebang(abs_target: [:0]const u8) void {
             _ = log("Normalizing shebang for {s}", .{ abs_target });
             var tmpname_buf: [1024]u8 = undefined;
             _ = &tmpname_buf;
-            const tmpname = (blk_catch_4: { break :blk_catch_4 ((bun.fs.FileSystem.tmpname(std.fs.path.basename(abs_target), (&tmpname_buf), bun.hash(chunk_without_newline))) catch |__ce_4| { _ = &__ce_4; return; }); });
+            const tmpname = (blk_catch_6: { break :blk_catch_6 ((bun.fs.FileSystem.tmpname(std.fs.path.basename(abs_target), (&tmpname_buf), bun.hash(chunk_without_newline))) catch |__ce_6| { _ = &__ce_6; return; }); });
             var dir_path: []const u8 = "";
             _ = &dir_path;
             if (std.fs.path.dirname(abs_target)) |dp| {
@@ -690,7 +715,7 @@ return;
             _ = &_content_guard;
             var ___content_guard_moved = false; _ = &___content_guard_moved;
             defer if (!___content_guard_moved) { ___content_guard_moved = true; const __T = @TypeOf(_content_guard); if (@typeInfo(__T) == .optional) { if (_content_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _content_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _content_guard; _drop_val.__cp_deinit(); } };
-            const original_stat = (blk_catch_5: { break :blk_catch_5 ((bun.sys.fstatat(.cwd(), abs_target).unwrap()) catch |__ce_5| { _ = &__ce_5; return; }); });
+            const original_stat = (blk_catch_7: { break :blk_catch_7 ((bun.sys.fstatat(.cwd(), abs_target).unwrap()) catch |__ce_7| { _ = &__ce_7; return; }); });
             const original_mode: bun.Mode = @intCast(original_stat.mode);
             var tmppath_buf: [MAX_PATH_BYTES]u8 = undefined;
             _ = &tmppath_buf;
@@ -700,17 +725,17 @@ return;
             var ___unlink_guard_moved = false; _ = &___unlink_guard_moved;
             defer if (!___unlink_guard_moved) { ___unlink_guard_moved = true; const __T = @TypeOf(_unlink_guard); if (@typeInfo(__T) == .optional) { if (_unlink_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _unlink_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _unlink_guard; _drop_val.__cp_deinit(); } };
             {
-                const tmpfile = (blk_catch_6: { break :blk_catch_6 ((bun.sys.File.openat(.cwd(), tmppath, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), original_mode).unwrap()) catch |__ce_6| { _ = &__ce_6; return; }); });
+                const tmpfile = (blk_catch_8: { break :blk_catch_8 ((bun.sys.File.openat(.cwd(), tmppath, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), original_mode).unwrap()) catch |__ce_8| { _ = &__ce_8; return; }); });
                 var _tmpfile_guard = CloseGuard(@TypeOf(tmpfile)){ .val = tmpfile };
                 _ = &_tmpfile_guard;
                 var ___tmpfile_guard_moved = false; _ = &___tmpfile_guard_moved;
                 defer if (!___tmpfile_guard_moved) { ___tmpfile_guard_moved = true; const __T = @TypeOf(_tmpfile_guard); if (@typeInfo(__T) == .optional) { if (_tmpfile_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _tmpfile_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _tmpfile_guard; _drop_val.__cp_deinit(); } };
-                if (tmpfile.writeAll(chunk_without_newline[0..(chunk_without_newline.len - 1)]).unwrap()) |_| {} else |__ce_7| { _ = &__ce_7; return; }
-                if (tmpfile.writeAll("\n").unwrap()) |_| {} else |__ce_8| { _ = &__ce_8; return; }
+                if (tmpfile.writeAll(chunk_without_newline[0..(chunk_without_newline.len - 1)]).unwrap()) |_| {} else |__ce_9| { _ = &__ce_9; return; }
+                if (tmpfile.writeAll("\n").unwrap()) |_| {} else |__ce_10| { _ = &__ce_10; return; }
                 if ((content.len > (newline + 1))) {
-                    if (tmpfile.writeAll(content[(newline + 1)..]).unwrap()) |_| {} else |__ce_9| { _ = &__ce_9; return; }
+                    if (tmpfile.writeAll(content[(newline + 1)..]).unwrap()) |_| {} else |__ce_11| { _ = &__ce_11; return; }
                 }
-                if (bun.sys.fchmodat(.cwd(), tmppath, @as(bun.Mode, @intCast((original_stat.mode & 511))), 0).unwrap()) |_| {} else |__ce_10| { _ = &__ce_10; return; }
+                if (bun.sys.fchmodat(.cwd(), tmppath, @as(bun.Mode, @intCast((original_stat.mode & 511))), 0).unwrap()) |_| {} else |__ce_12| { _ = &__ce_12; return; }
             }
             switch (bun.sys.renameat(.cwd(), tmppath, .cwd(), abs_target)) {
 .result => {
@@ -734,16 +759,16 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
             const abs_dest_w = strings.convertUTF8toUTF16InBuffer((&dest_buf), abs_dest);
             _ = @memcpy(dest_buf[abs_dest_w.len..][0..".bunx\x00".len], (comptime strings.literal(u16, ".bunx\x00")));
             const abs_bunx_file: [:0]const u16 = dest_buf[0..(abs_dest_w.len + ".bunx".len) :0];
-            const bunx_file = (blk_catch_11: { break :blk_catch_11 ((bun.sys.File.openatOSPath(bun.invalid_fd, abs_bunx_file, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 436).unwrap()) catch |e| { _ = &e; break :blk_catch_11 bunx_file: {
+            const bunx_file = (blk_catch_13: { break :blk_catch_13 ((bun.sys.File.openatOSPath(bun.invalid_fd, abs_bunx_file, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 436).unwrap()) catch |e| { _ = &e; break :blk_catch_13 bunx_file: {
             if (((e != error.ENOENT) or global)) {
                 self.err = e;
                 return;
             }
             const node_modules_path_save = self.node_modules_path.save();
             _ = self.node_modules_path.append(".bin");
-            if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
             _ = node_modules_path_save.restore();
-            break :bunx_file (blk_catch_13: { break :blk_catch_13 ((bun.sys.File.openatOSPath(bun.invalid_fd, abs_bunx_file, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 436).unwrap()) catch |real_err| { _ = &real_err; self.err = real_err;
+            break :bunx_file (blk_catch_15: { break :blk_catch_15 ((bun.sys.File.openatOSPath(bun.invalid_fd, abs_bunx_file, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 436).unwrap()) catch |real_err| { _ = &real_err; self.err = real_err;
             return; }); });
 }; }); });
             var _bunx_guard = CloseGuard(@TypeOf(bunx_file)){ .val = bunx_file };
@@ -759,7 +784,7 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
             _ = &reader;
             var readvec_buf: []u8 = read_in_buf[0..];
             _ = &readvec_buf;
-            const read = (blk_catch_14: { break :blk_catch_14 ((reader.interface.readVec((&readvec_buf)[0..1])) catch |__ce_14| { _ = &__ce_14; break :contents null; }); });
+            const read = (blk_catch_16: { break :blk_catch_16 ((reader.interface.readVec((&readvec_buf)[0..1])) catch |__ce_16| { _ = &__ce_16; break :contents null; }); });
             if ((read == 0)) {
                 break :contents null;
             }
@@ -767,7 +792,7 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
 };
             if (first_content_chunk) |chunk| {
                 _ = &chunk;
-                break :shebang (blk_catch_15: { break :blk_catch_15 ((WinBinLinkingShim.Shebang.parse(chunk, rel_target_w)) catch |__ce_15| { _ = &__ce_15; self.err = error.InvalidBinCount;
+                break :shebang (blk_catch_17: { break :blk_catch_17 ((WinBinLinkingShim.Shebang.parse(chunk, rel_target_w)) catch |__ce_17| { _ = &__ce_17; self.err = error.InvalidBinCount;
                 return; }); });
             } else {
                 break :shebang WinBinLinkingShim.Shebang.parseFromBinPath(rel_target_w);
@@ -780,7 +805,7 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
                 return;
             }
             const metadata = shim_buf[0..len];
-            if (shim.encodeInto(metadata)) |_| {} else |__ce_16| { _ = &__ce_16; self.err = error.InvalidBinContent;
+            if (shim.encodeInto(metadata)) |_| {} else |__ce_18| { _ = &__ce_18; self.err = error.InvalidBinContent;
             return; }
             if (bunx_file.writer().writeAll(metadata)) |_| {} else |e| { _ = &e; self.err = e;
             return; }
@@ -811,7 +836,7 @@ pub fn createSymlink(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]c
 if (((syserr.getErrno() == .NOENT) and (!global))) {
                 const node_modules_path_save = self.node_modules_path.save();
                 _ = self.node_modules_path.append(".bin");
-                if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_19| { _ = &__ce_19;  }
+                if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_21| { _ = &__ce_21;  }
                 _ = node_modules_path_save.restore();
                 switch (bun.sys.symlinkRunningExecutable(rel_target, abs_dest)) {
 .err => |real_error| {
@@ -866,7 +891,7 @@ const rl_errno = readlink_err.getErrno();
                 return;
             }
             if ((rl_errno == .INVAL)) {
-                if (std.fs.deleteTreeAbsolute(abs_dest)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                if (std.fs.deleteTreeAbsolute(abs_dest)) |_| {} else |__ce_22| { _ = &__ce_22;  }
             }
 },
 }
@@ -879,7 +904,7 @@ pub fn isBinDirWritable(abs_dest_dir: []const u8) bool {
             }
             var dir_buf: bun.PathBuffer = undefined;
             _ = &dir_buf;
-            const abs_dest_dir_z = (blk_catch_22: { break :blk_catch_22 ((std.fmt.bufPrintZ((&dir_buf), "{s}", .{ abs_dest_dir })) catch |__ce_22| { _ = &__ce_22; return false; }); });
+            const abs_dest_dir_z = (blk_catch_24: { break :blk_catch_24 ((std.fmt.bufPrintZ((&dir_buf), "{s}", .{ abs_dest_dir })) catch |__ce_24| { _ = &__ce_24; return false; }); });
             return bun.sys.access(abs_dest_dir_z, std.posix.W_OK).isOk();
     }
 
@@ -894,21 +919,76 @@ pub fn isNativeBinlinkRedirect(self: BinLinker) bool {
             return (!strings.eql(self.target_package_name.slice(), self.package_name.slice()));
     }
 
-pub fn resolveBinTarget(self: *const BinLinker, package_dir: []const u8, target: []const u8, bin_name: []const u8) [:0]const u8 {
-            const primary = path.joinAbsStringZ(package_dir, (&.{ target }), .auto);
-            if ((!self.isNativeBinlinkRedirect())) {
-                return primary;
+pub fn targetBasename(target: []const u8) []const u8 {
+            var trimmed = target;
+            _ = &trimmed;
+            while (((trimmed.len > 0) and ((trimmed[@as(usize, @intCast((trimmed.len - 1)))] == 47) or (trimmed[@as(usize, @intCast((trimmed.len - 1)))] == 92)))) {
+                trimmed = trimmed[0..(trimmed.len - 1)];
             }
-            if (bun.sys.exists(primary)) {
-                return primary;
-            }
-            if ((bin_name.len > 0)) {
-                const at_root = path.joinAbsStringZ(package_dir, (&.{ bin_name }), .auto);
-                if (bun.sys.exists(at_root)) {
-                    return at_root;
+            var start: usize = 0;
+            _ = &start;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < trimmed.len)) : (i = (i + 1)) {
+                if (((trimmed[@as(usize, @intCast(i))] == 47) or (trimmed[@as(usize, @intCast(i))] == 92))) {
+                    start = (i + 1);
                 }
             }
-            return path.joinAbsStringZ(package_dir, (&.{ target }), .auto);
+            const base = trimmed[start..];
+            if ((((base.len == 0) or strings.eqlComptime(base, ".")) or strings.eqlComptime(base, ".."))) {
+                return "";
+            }
+            return base;
+    }
+
+pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 {
+            if ((((package_dir.len + 1) + rel.len) >= MAX_PATH_BYTES)) {
+                return null;
+            }
+            return path.joinAbsStringZ(package_dir, (&.{ rel }), .auto);
+    }
+
+pub fn resolveBinTarget(self: *const BinLinker, package_dir: []const u8, target: []const u8, bin_name: []const u8) ?[:0]const u8 {
+            if ((!self.isNativeBinlinkRedirect())) {
+                return BinLinker.tryJoinInPathBuf(package_dir, target);
+            }
+            if (BinLinker.tryJoinInPathBuf(package_dir, target)) |primary| {
+                _ = &primary;
+                if (bun.sys.exists(primary)) {
+                    return primary;
+                }
+            }
+            if ((bin_name.len > 0)) {
+                if (BinLinker.tryJoinInPathBuf(package_dir, bin_name)) |at_root| {
+                    _ = &at_root;
+                    if (bun.sys.exists(at_root)) {
+                        return at_root;
+                    }
+                }
+            }
+            const base = BinLinker.targetBasename(target);
+            if (((base.len > 0) and (!strings.eql(base, bin_name)))) {
+                if (BinLinker.tryJoinInPathBuf(package_dir, base)) |at_base| {
+                    _ = &at_base;
+                    if (bun.sys.exists(at_base)) {
+                        return at_base;
+                    }
+                }
+            }
+            if ((((bin_name.len > 0) and (!strings.endsWithComptime(bin_name, ".exe"))) and ((bin_name.len + 4) < MAX_PATH_BYTES))) {
+                var exe_buf: [MAX_PATH_BYTES]u8 = undefined;
+                _ = &exe_buf;
+                _ = @memcpy(exe_buf[0..bin_name.len], bin_name);
+                _ = @memcpy(exe_buf[bin_name.len..(bin_name.len + 4)], ".exe");
+                const bin_exe = exe_buf[0..(bin_name.len + 4)];
+                if (BinLinker.tryJoinInPathBuf(package_dir, bin_exe)) |at_exe| {
+                    _ = &at_exe;
+                    if (bun.sys.exists(at_exe)) {
+                        return at_exe;
+                    }
+                }
+            }
+            return BinLinker.tryJoinInPathBuf(package_dir, target);
     }
 
 pub fn buildTargetPackageDir(self: *const BinLinker) ?[]const u8 {
@@ -979,7 +1059,12 @@ const target = @TypeOf(self.bin.value.file).slice((&self.bin.value.file), self.s
                 return;
             }
             const unscoped_package_name = Dependency.unscopedPackageName(self.package_name.slice());
-            const abs_target = self.resolveBinTarget(package_dir, target, unscoped_package_name);
+            const abs_target_opt = self.resolveBinTarget(package_dir, target, unscoped_package_name);
+            if ((abs_target_opt == null)) {
+                self.skipped_due_to_missing_bin = true;
+                return;
+            }
+            const abs_target = abs_target_opt.?;
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -988,7 +1073,7 @@ const target = @TypeOf(self.bin.value.file).slice((&self.bin.value.file), self.s
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
-            _ = self.linkBinOrCreateShim(abs_target, abs_dest, global);
+            _ = self.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
 },
 .named_file => {
 const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_file[0]), self.string_buf);
@@ -997,7 +1082,12 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
             if (((normalized_name.len == 0) or (target.len == 0))) {
                 return;
             }
-            const abs_target = self.resolveBinTarget(package_dir, target, normalized_name);
+            const abs_target_opt = self.resolveBinTarget(package_dir, target, normalized_name);
+            if ((abs_target_opt == null)) {
+                self.skipped_due_to_missing_bin = true;
+                return;
+            }
+            const abs_target = abs_target_opt.?;
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
             abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
             abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1006,7 +1096,7 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
-            _ = self.linkBinOrCreateShim(abs_target, abs_dest, global);
+            _ = self.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
 },
 .map => {
 var i = self.bin.value.map.begin();
@@ -1020,7 +1110,12 @@ var i = self.bin.value.map.begin();
                 if (((bin_target.len == 0) or (normalized_bin_dest.len == 0))) {
                     continue;
                 }
-                const abs_target = self.resolveBinTarget(package_dir, bin_target, normalized_bin_dest);
+                const abs_target_opt = self.resolveBinTarget(package_dir, bin_target, normalized_bin_dest);
+                if ((abs_target_opt == null)) {
+                    self.skipped_due_to_missing_bin = true;
+                    continue;
+                }
+                const abs_target = abs_target_opt.?;
                 abs_dest_buf_remain = abs_dest_dir_end;
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
@@ -1030,7 +1125,7 @@ var i = self.bin.value.map.begin();
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
-                _ = self.linkBinOrCreateShim(abs_target, abs_dest, global);
+                _ = self.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
             }
 },
 .dir => {
@@ -1038,8 +1133,12 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             if ((target.len == 0)) {
                 return;
             }
-            const abs_target_dir = path.joinAbsStringZ(package_dir, (&.{ target }), .auto);
-            var target_dir = (blk_catch_23: { break :blk_catch_23 ((bun.openDirAbsolute(abs_target_dir)) catch |open_err| { _ = &open_err; if ((open_err == error.ENOENT)) {
+            const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
+            if ((abs_target_dir_opt == null)) {
+                return;
+            }
+            const abs_target_dir = abs_target_dir_opt.?;
+            var target_dir = (blk_catch_25: { break :blk_catch_25 ((bun.openDirAbsolute(abs_target_dir)) catch |open_err| { _ = &open_err; if ((open_err == error.ENOENT)) {
                 return;
             }
             self.err = open_err;
@@ -1058,7 +1157,10 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             while (((iter.next()) catch null)) |entry| {
                 switch (entry.kind) {
 .sym_link, .file => {
-const abs_target = path.joinAbsStringBufZ(abs_target_dir, self.abs_target_buf, (&.{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) }), .auto);
+if ((((abs_target_dir.len + 1) + (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len) >= MAX_PATH_BYTES)) {
+                    continue;
+                }
+                const abs_target = path.joinAbsStringBufZ(abs_target_dir, self.abs_target_buf, (&.{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) }), .auto);
                 abs_dest_buf_remain = abs_dest_dir_end;
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
@@ -1068,7 +1170,7 @@ const abs_target = path.joinAbsStringBufZ(abs_target_dir, self.abs_target_buf, (
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
-                _ = self.linkBinOrCreateShim(abs_target, abs_dest, global);
+                _ = self.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
 },
 else => {
 
@@ -1152,7 +1254,7 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
                 return;
             }
             const abs_target_dir = path.joinAbsStringZ(package_dir, (&.{ target }), .auto);
-            var target_dir = (blk_catch_25: { break :blk_catch_25 ((bun.openDirAbsolute(abs_target_dir)) catch |e| { _ = &e; self.err = e;
+            var target_dir = (blk_catch_27: { break :blk_catch_27 ((bun.openDirAbsolute(abs_target_dir)) catch |e| { _ = &e; self.err = e;
             return; }); });
             _ = &target_dir;
             var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_12: {
@@ -1338,7 +1440,7 @@ const ExternalString = Semver.ExternalString;
 const String = Semver.String;
 
 pub fn seeNamesIn(bin_path: []const u8, seen: *SeenMap) bool {
-        var dir = (blk_catch_27: { break :blk_catch_27 ((std.fs.cwd().openDir(bin_path, .{ .iterate = true })) catch |__ce_27| { _ = &__ce_27; return false; }); });
+        var dir = (blk_catch_29: { break :blk_catch_29 ((std.fs.cwd().openDir(bin_path, .{ .iterate = true })) catch |__ce_29| { _ = &__ce_29; return false; }); });
         _ = &dir;
         defer {
         _ = dir.close();

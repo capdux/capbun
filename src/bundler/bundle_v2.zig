@@ -1629,9 +1629,11 @@ pub fn scanModuleGraphFromCLI(transpiler: *Transpiler, alloc: std.mem.Allocator,
             _ = &bundle;
             bundle.unique_key = generateUniqueKey();
             if (bundle.transpiler.log.hasErrors()) {
+                _ = bundle.deinitWithoutFreeingArena();
                 return error.BuildFailed;
             }
             if (bundle.enqueueEntryPoints(.normal, entry_points)) |_| {} else |e| { _ = &e; _ = bundle.waitForParse();
+            _ = bundle.deinitWithoutFreeingArena();
             return e; }
             _ = bundle.waitForParse();
             return bundle;

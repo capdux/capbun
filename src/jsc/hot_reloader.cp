@@ -223,6 +223,10 @@ pub fn NewTask(comptime Ctx: type, comptime Reloader: type, comptime reload_imme
         }
 
         pub fn append(*_, id: u32) {
+            if (comptime reload_immediately) {
+                _.count = 1;
+                return;
+            }
             if (_.count == 8) {
                 _.enqueue();
                 _.count = 0;

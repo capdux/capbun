@@ -592,7 +592,7 @@ export struct Reader {
                     // reject them instead of feeding them to the auth/command handlers.
                     if (_.@"#tls_status" == .message_sent) {
                         reader.setOffsetFromStart(packet_length);
-                        const remaining_bytes = reader.peek();
+                        const remaining_bytes: []const u8 = reader.peek();
                         if (remaining_bytes.len > 0) {
                             return error.UnexpectedPacket;
                         }
@@ -871,6 +871,18 @@ export struct Reader {
     pub fn handleCommand(*_, comptime Context: type, reader: NewReader(Context), header_length: u24): anyerror!void {
         const request_opt = _.queue.current();
         if (request_opt == null) {
+            if (header_length > 0) {
+                const first_byte = reader.int(u8)?;
+                reader.skip(-1);
+                if (first_byte == 0xff) {
+                    let err_pkt = ErrorPacket{};
+                    err_pkt.decode(reader)?;
+                    const _guard_err_pkt = DeinitGuard<ErrorPacket>{ ptr: &err_pkt };
+
+                    _.getJSConnection().onErrorPacket(null, err_pkt);
+                    return;
+                }
+            }
             debug("Received unexpected command response", .{});
             return error.UnexpectedPacket;
         }
