@@ -218,6 +218,7 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             transpiler.options.deprecated_namespace_object_setters = config.deprecated_namespace_object_setters;
             transpiler.options.ignore_dce_annotations = config.ignore_dce_annotations;
             transpiler.options.css_chunking = config.css_chunking;
+            transpiler.options.css_target = config.css_target;
             transpiler.options.compile_to_standalone_html = brk: {
             if (((config.compile == null) or (config.target != .browser))) {
                 break :brk false;

@@ -88,6 +88,7 @@ EventEmitterPrototype.setMaxListeners = function setMaxListeners(n) {
 Object.defineProperty(EventEmitterPrototype.setMaxListeners, "name", { value: "setMaxListeners" });
 
 EventEmitterPrototype.constructor = EventEmitter;
+EventEmitterPrototype._eventsCount = 0;
 
 EventEmitterPrototype.getMaxListeners = function getMaxListeners() {
   return _getMaxListeners(this);

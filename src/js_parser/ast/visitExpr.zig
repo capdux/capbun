@@ -1223,16 +1223,28 @@ else => break :try_record_hook,
             if ((e_.args.len == 1)) {
                 if (e_.target.data.@"as"(.e_dot)) |dot| {
                     _ = &dot;
-                    if ((((dot.target.data == .e_string) and dot.target.data.e_string.isUTF8()) and bun.strings.eqlComptime((if (@typeInfo(@TypeOf(dot)) == .@"enum" or @typeInfo(@TypeOf(dot)) == .@"union") @tagName(dot) else if (@typeInfo(@TypeOf(dot)) == .pointer and @typeInfo(@TypeOf(dot)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dot)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dot)).pointer.child) == .@"union")) @tagName(dot.*) else dot.name), "charCodeAt"))) {
-                        const str = dot.target.data.e_string.data;
+                    if (((dot.target.data == .e_string) and bun.strings.eqlComptime((if (@typeInfo(@TypeOf(dot)) == .@"enum" or @typeInfo(@TypeOf(dot)) == .@"union") @tagName(dot) else if (@typeInfo(@TypeOf(dot)) == .pointer and @typeInfo(@TypeOf(dot)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dot)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dot)).pointer.child) == .@"union")) @tagName(dot.*) else dot.name), "charCodeAt"))) {
+                        const e_str = dot.target.data.e_string;
                         const arg1 = e_.args.at(0).unwrapInlined();
                         if ((arg1.data == .e_number)) {
                             const float = (if (@typeInfo(@TypeOf(arg1.data.e_number)) == .@"enum") @intFromEnum(arg1.data.e_number) else arg1.data.e_number.value);
-                            if ((((@mod(float, 1) == 0) and (float < @as(f64, @floatFromInt(str.len)))) and (float >= 0))) {
-                                const idx: usize = @intFromFloat(float);
-                                const char = str[@as(usize, @intCast(idx))];
-                                if ((char < 128)) {
-                                    return p.newExpr(E.Number{ .value = @floatFromInt(char) }, expr.loc);
+                            if (e_str.isUTF8()) {
+                                const str = e_str.data;
+                                if ((((((e_str.next == null) and bun.strings.isAllASCII(str)) and (@mod(float, 1) == 0)) and (float < @as(f64, @floatFromInt(str.len)))) and (float >= 0))) {
+                                    const idx: usize = @intFromFloat(float);
+                                    const char = str[@as(usize, @intCast(idx))];
+                                    if ((char < 128)) {
+                                        return p.newExpr(E.Number{ .value = @floatFromInt(char) }, expr.loc);
+                                    }
+                                }
+                            } else {
+                                const str16 = e_str.slice16();
+                                if ((((@mod(float, 1) == 0) and (float < @as(f64, @floatFromInt(str16.len)))) and (float >= 0))) {
+                                    const idx: usize = @intFromFloat(float);
+                                    const char = str16[@as(usize, @intCast(idx))];
+                                    if ((char < 128)) {
+                                        return p.newExpr(E.Number{ .value = @floatFromInt(char) }, expr.loc);
+                                    }
                                 }
                             }
                         }

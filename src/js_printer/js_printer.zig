@@ -2260,9 +2260,15 @@ else => {
             }
             _ = p.print(")");
             if (wrap_with_to_esm) {
-                _ = p.print(".then((m)=>");
+                const to_esm_name = p.renamer.nameForSymbol(p.options.to_esm_ref);
+                const param_name = (if (strings.eqlComptime(to_esm_name, "m")) "n" else "m");
+                _ = p.print(".then((");
+                _ = p.print(param_name);
+                _ = p.print(")=>");
                 _ = p.printSymbol(p.options.to_esm_ref);
-                _ = p.print("(m.default");
+                _ = p.print("(");
+                _ = p.print(param_name);
+                _ = p.print(".default");
                 if ((p.options.input_module_type == .esm)) {
                     _ = p.print(",1");
                 }

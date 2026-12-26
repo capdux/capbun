@@ -1587,23 +1587,41 @@ fn VisitExprVisitors(
             if (e_.args.len == 1) {
                 if (dot := e_.target.data.@"as"(.e_dot)) {
                     if (dot.target.data == .e_string &&
-                        dot.target.data.e_string.isUTF8() &&
                         bun.strings.eqlComptime(dot.name, "charCodeAt"))
                     {
-                        const str = dot.target.data.e_string.data;
+                        const e_str = dot.target.data.e_string;
                         const arg1 = e_.args.at(0).unwrapInlined();
                         if (arg1.data == .e_number) {
                             const float = arg1.data.e_number.value;
-                            if (@mod(float, 1) == 0 &&
-                                float < @as(f64, @floatFromInt(str.len)) &&
-                                float >= 0)
-                            {
-                                const idx: usize = @intFromFloat(float);
-                                const char = str[idx];
-                                if (char < 0x80) {
-                                    return p.newExpr(E.Number{
-                                        value: @floatFromInt(char),
-                                    }, expr.loc);
+                            if (e_str.isUTF8()) {
+                                const str = e_str.data;
+                                if (e_str.next == null &&
+                                    bun.strings.isAllASCII(str) &&
+                                    @mod(float, 1) == 0 &&
+                                    float < @as(f64, @floatFromInt(str.len)) &&
+                                    float >= 0)
+                                {
+                                    const idx: usize = @intFromFloat(float);
+                                    const char = str[idx];
+                                    if (char < 0x80) {
+                                        return p.newExpr(E.Number{
+                                            value: @floatFromInt(char),
+                                        }, expr.loc);
+                                    }
+                                }
+                            } else {
+                                const str16 = e_str.slice16();
+                                if (@mod(float, 1) == 0 &&
+                                    float < @as(f64, @floatFromInt(str16.len)) &&
+                                    float >= 0)
+                                {
+                                    const idx: usize = @intFromFloat(float);
+                                    const char = str16[idx];
+                                    if (char < 0x80) {
+                                        return p.newExpr(E.Number{
+                                            value: @floatFromInt(char),
+                                        }, expr.loc);
+                                    }
                                 }
                             }
                         }

@@ -304,7 +304,7 @@ pub fn AstMaybe(
                         } else if (p.options.bundle && strings.eqlComptime(name, "filename") && identifier_opts.assign_target == .none) {
                             // inline module.filename
                             p.ignoreUsage(p.module_ref);
-                            return p.newExpr(E.String.init(p.source.path.name.filename), name_loc);
+                            return p.newExpr(E.String.initReEncodeUTF8(p.source.path.name.filename, p.allocator), name_loc);
                         } else if (p.options.bundle && strings.eqlComptime(name, "path") && identifier_opts.assign_target == .none) {
                             // inline module.path
                             p.ignoreUsage(p.module_ref);
@@ -422,13 +422,13 @@ pub fn AstMaybe(
                     if (p.options.framework != null || (p.options.bundle && p.options.output_format == .cjs)) {
                         if (strings.eqlComptime(name, "dir") || strings.eqlComptime(name, "dirname")) {
                             // Inline import.meta.dir
-                            return p.newExpr(E.String.init(p.source.path.name.dir), name_loc);
+                            return p.newExpr(E.String.initReEncodeUTF8(p.source.path.name.dir, p.allocator), name_loc);
                         } else if (strings.eqlComptime(name, "file")) {
                             // Inline import.meta.file (filename only)
-                            return p.newExpr(E.String.init(p.source.path.name.filename), name_loc);
+                            return p.newExpr(E.String.initReEncodeUTF8(p.source.path.name.filename, p.allocator), name_loc);
                         } else if (strings.eqlComptime(name, "path")) {
                             // Inline import.meta.path (full path)
-                            return p.newExpr(E.String.init(p.source.path.text), name_loc);
+                            return p.newExpr(E.String.initReEncodeUTF8(p.source.path.text, p.allocator), name_loc);
                         } else if (strings.eqlComptime(name, "url")) {
                             // Inline import.meta.url as file:// URL
                             const bunstr_g = DerefGuard(bun.String){ .val = bun.String.fromBytes(p.source.path.text) };

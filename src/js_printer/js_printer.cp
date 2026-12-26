@@ -2062,9 +2062,15 @@ fn NewPrinter(
 
             // For CJS modules, unwrap the default export and convert to ESM
             if (wrap_with_to_esm) {
-                p.print(".then((m)=>");
+                const to_esm_name = p.renamer.nameForSymbol(p.options.to_esm_ref);
+                const param_name = if (strings.eqlComptime(to_esm_name, "m")) "n" else "m";
+                p.print(".then((");
+                p.print(param_name);
+                p.print(")=>");
                 p.printSymbol(p.options.to_esm_ref);
-                p.print("(m.default");
+                p.print("(");
+                p.print(param_name);
+                p.print(".default");
                 if (p.options.input_module_type == .esm) {
                     p.print(",1");
                 }

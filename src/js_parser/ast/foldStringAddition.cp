@@ -1,12 +1,7 @@
 /// Links both ropes into the result (see `E.String.push`); sound because shared strings are never ropes.
-fn joinStrings(left: *const E.String, right: *const E.String): E.String {
-    let result = left.*;
-    const rhs_clone = Expr.Data.Store.append(E.String, right.*);
-
-    result.push(rhs_clone);
-    result.prefer_template = result.prefer_template || rhs_clone.prefer_template;
-
-    return result;
+/// Falls back to UTF-16 concatenation if either side is UTF-16.
+fn joinStrings(left: *const E.String, right: *const E.String, allocator: Allocator): E.String {
+    return E.String.concatAny(left, right, allocator);
 }
 
 /// Transforming the left operand into a string is not safe if it comes from a
@@ -46,36 +41,31 @@ pub fn foldStringAddition(l: Expr, r: Expr, allocator: std.mem.Allocator, kind: 
                 rhs = str;
             }
 
-            if (left.isUTF8()) {
-                switch (rhs.data) {
-                    // "bar" + "baz" => "barbaz"
-                    .e_string => |right| {
-                        if (right.isUTF8()) {
-                            return Expr.init(E.String, joinStrings(
+            switch (rhs.data) {
+                // "bar" + "baz" => "barbaz"
+                .e_string => |right| {
+                    return Expr.init(E.String, joinStrings(
+                        left,
+                        right,
+                        allocator,
+                    ), lhs.loc);
+                },
+                // "bar" + `baz${bar}` => `barbaz${bar}`
+                .e_template => |right| {
+                    if (right.head == .cooked) {
+                        return Expr.init(E.Template, E.Template{
+                            parts: right.parts,
+                            head: { cooked: joinStrings(
                                 left,
-                                right,
-                            ), lhs.loc);
-                        }
-                    },
-                    // "bar" + `baz${bar}` => `barbaz${bar}`
-                    .e_template => |right| {
-                        if (right.head.isUTF8()) {
-                            return Expr.init(E.Template, E.Template{
-                                parts: right.parts,
-                                head: { cooked: joinStrings(
-                                    left,
-                                    &right.head.cooked,
-                                ) },
-                            }, l.loc);
-                        }
-                    },
-                    else => {
-                        // other constant-foldable ast nodes would have been converted to .e_string
-                    },
-                }
-
-                // "'x' + `y${z}`" => "`xy${z}`"
-                if (rhs.data == .e_template && rhs.data.e_template.tag == null) {}
+                                &right.head.cooked,
+                                allocator,
+                            ) },
+                        }, l.loc);
+                    }
+                },
+                else => {
+                    // other constant-foldable ast nodes would have been converted to .e_string
+                },
             }
 
             if (left.len() == 0 && rhs.knownPrimitive() == .@"string") {
@@ -95,43 +85,44 @@ pub fn foldStringAddition(l: Expr, r: Expr, allocator: std.mem.Allocator, kind: 
                 switch (rhs.data) {
                     // `foo${bar}` + "baz" => `foo${bar}baz`
                     .e_string => |right| {
-                        if (right.isUTF8()) {
-                            // Mutation of this node is fine because it will be not
-                            // be shared by other places. Note that e_template will
-                            // be treated by enums as strings, but will not be
-                            // inlined unless they could be converted into
-                            // .e_string.
-                            if (left.parts.len > 0) {
-                                const i = left.parts.len - 1;
-                                const last = left.parts[i];
-                                if (last.tail.isUTF8()) {
-                                    left.parts[i].tail = { cooked: joinStrings(
-                                        &last.tail.cooked,
-                                        right,
-                                    ) };
-                                    return lhs;
-                                }
-                            } else {
-                                if (left.head.isUTF8()) {
-                                    left.head = { cooked: joinStrings(
-                                        &left.head.cooked,
-                                        right,
-                                    ) };
-                                    return lhs;
-                                }
+                        // Mutation of this node is fine because it will be not
+                        // be shared by other places. Note that e_template will
+                        // be treated by enums as strings, but will not be
+                        // inlined unless they could be converted into
+                        // .e_string.
+                        if (left.parts.len > 0) {
+                            const i = left.parts.len - 1;
+                            const last = left.parts[i];
+                            if (last.tail == .cooked) {
+                                left.parts[i].tail = { cooked: joinStrings(
+                                    &last.tail.cooked,
+                                    right,
+                                    allocator,
+                                ) };
+                                return lhs;
+                            }
+                        } else {
+                            if (left.head == .cooked) {
+                                left.head = { cooked: joinStrings(
+                                    &left.head.cooked,
+                                    right,
+                                    allocator,
+                                ) };
+                                return lhs;
                             }
                         }
                     },
                     // `foo${bar}` + `a${hi}b` => `foo${bar}a${hi}b`
                     .e_template => |right| {
-                        if (right.tag == null && right.head.isUTF8()) {
+                        if (right.tag == null && right.head == .cooked) {
                             if (left.parts.len > 0) {
                                 const i = left.parts.len - 1;
                                 const last = left.parts[i];
-                                if (last.tail.isUTF8() && right.head.isUTF8()) {
+                                if (last.tail == .cooked && right.head == .cooked) {
                                     left.parts[i].tail = { cooked: joinStrings(
                                         &last.tail.cooked,
                                         &right.head.cooked,
+                                        allocator,
                                     ) };
 
                                     if (right.parts.len > 0) {
@@ -145,10 +136,11 @@ pub fn foldStringAddition(l: Expr, r: Expr, allocator: std.mem.Allocator, kind: 
                                     return lhs;
                                 }
                             } else {
-                                if (left.head.isUTF8() && right.head.isUTF8()) {
+                                if (left.head == .cooked && right.head == .cooked) {
                                     left.head = { cooked: joinStrings(
                                         &left.head.cooked,
                                         &right.head.cooked,
+                                        allocator,
                                     ) };
                                     left.parts = right.parts;
                                     return lhs;

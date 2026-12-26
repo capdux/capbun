@@ -7087,7 +7087,7 @@ pub fn NewParser_(
 
                 force_cjs_to_esm: p.unwrap_all_requires || exports_kind == .esm_with_dynamic_fallback_from_cjs,
                 uses_module_ref: p.symbols.items[p.module_ref.inner_index].use_count_estimate > 0,
-                uses_exports_ref: p.symbols.items[p.exports_ref.inner_index].use_count_estimate > 0,
+                uses_exports_ref: p.symbols.items[p.exports_ref.inner_index].use_count_estimate > 0 || p.commonjs_named_exports.count() > 0,
                 uses_require_ref: if (p.options.bundle)
                     p.runtime_imports.__require != null &&
                         p.symbols.items[p.runtime_imports.__require.?.inner_index].use_count_estimate > 0

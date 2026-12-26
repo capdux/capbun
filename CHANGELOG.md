@@ -3909,3 +3909,8 @@
 - **P0 `process.nextTick` 回归修复**：`src/jsc/bindings/ZigGlobalObject.cpp`（持续 `requestMicrotaskTickCallback()`）。
 - **Bundler/Patch/Shell/uWS/Test**：`src/js_parser/ast/{P,SideEffects}.{cp,zig}`、`src/patch_jsc/testing.{cp,zig}`、`src/shell/builtin/cp.{cp,zig}`、`packages/bun-uws/src/{HttpResponse,WebSocketData}.h`、`src/bundler/linker_context/MetafileBuilder.{cp,zig}`、`src/bundler/bundle_v2.{cp,zig}`、`test/tsconfig.json`。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 73 (2026-12-27) — +3 Debug PASS (`PASS = 1,973`, 40.82% / 可执行 83.25%)
+- **Bundler/Parser/Printer/API**：`src/bundler/options.{cp,zig}`、`src/runtime/api/JSBundler.{cp,zig}`、`src/bundler_jsc/JSBundleCompletionTask.{cp,zig}`、`src/js_parser/ast/{P,maybe,Expr,visitExpr,E,foldStringAddition}.{cp,zig}`、`src/js_printer/js_printer.{cp,zig}`。
+- **Node**：`src/js/node/{events,_http_incoming}.ts`。
+- **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

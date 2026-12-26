@@ -760,6 +760,7 @@ pub const BundlerConfig = struct {
     metafile_json_path: OwnedString = OwnedString.initEmpty(bun.default_allocator),
     metafile_markdown_path: OwnedString = OwnedString.initEmpty(bun.default_allocator),
     css_chunking: bool = false,
+    css_target: ?bun.css.targets.Browsers = null,
     drop: bun.StringSet = bun.StringSet.init(bun.default_allocator),
     features: bun.StringSet = bun.StringSet.init(bun.default_allocator),
     has_any_on_before_parse: bool = false,
@@ -1158,6 +1159,41 @@ return globalThis.throwValue(e);
                     } else {
                         return globalThis.throwInvalidArguments("Expected conditions to be an array of strings", .{});
                     }
+                }
+            }
+            if (try config.getOwn(globalThis, "cssTarget")) |css_target_val| {
+                _ = &css_target_val;
+                if (((!css_target_val.isUndefined()) and (!css_target_val.isNull()))) {
+                    var browsers: bun.css.targets.Browsers = .{};
+                    _ = &browsers;
+                    if (css_target_val.isString()) {
+                        var slice_guard = ZigSliceGuard{ .slice = try css_target_val.toSliceOrNull(globalThis) };
+                        _ = &slice_guard;
+                        var __slice_guard_moved = false; _ = &__slice_guard_moved;
+                        defer if (!__slice_guard_moved) { __slice_guard_moved = true; const __T = @TypeOf(slice_guard); if (@typeInfo(__T) == .optional) { if (slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice_guard; _drop_val.__cp_deinit(); } };
+                        if (browsers.addTargets(slice_guard.slice.slice())) |bad| {
+                            _ = &bad;
+                            return globalThis.throwInvalidArguments("Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                        }
+                    } else {
+                        if (css_target_val.jsTypeLoose().isArray()) {
+                            var iter = try css_target_val.arrayIterator(globalThis);
+                            _ = &iter;
+                            while (try iter.next()) |entry| {
+                                var slice_guard = ZigSliceGuard{ .slice = try entry.toSliceOrNull(globalThis) };
+                                _ = &slice_guard;
+                                var __slice_guard_moved = false; _ = &__slice_guard_moved;
+                                defer if (!__slice_guard_moved) { __slice_guard_moved = true; const __T = @TypeOf(slice_guard); if (@typeInfo(__T) == .optional) { if (slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice_guard; _drop_val.__cp_deinit(); } };
+                                if (browsers.addTargets(slice_guard.slice.slice())) |bad| {
+                                    _ = &bad;
+                                    return globalThis.throwInvalidArguments("Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                                }
+                            }
+                        } else {
+                            return globalThis.throwInvalidArguments("Expected cssTarget to be a string or an array of strings", .{});
+                        }
+                    }
+                    cfg_guard.cfg.css_target = browsers;
                 }
             }
             {

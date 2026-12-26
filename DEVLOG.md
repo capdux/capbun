@@ -3012,3 +3012,7 @@
 ### Wave 72 (2026-12-27): 根除 WebKit `98ba5155` `process.nextTick` P0 回归 + 6/7 大满贯（`PASS = 1,970`）
 - **重大 P0 根因**：新版 WebKit `98ba5155` 的 `vm.requestMicrotaskTickCallback()` 为 one-shot 一次性消费，导致单独调度的 `process.nextTick` 在进程退出前未被 drain；在 `ZigGlobalObject.cpp` 持续重新请求回调后立刻恢复正常。
 - **其他亮点**：`uWS::HttpResponse::upgrade()` 异步升级在 `openHandler` 后主动 `uncork()` 并在 `isShuttingDown` 时发送 TCP FIN；`MetafileBuilder.cp` 新增 `visitMetafileInputs` 实现 entry-point + DFS 后序排列。
+
+### Wave 73 (2026-12-27): `splitting` 29/0 + `visible-shape-follows-node` 4/0 + `cssTarget` API（`PASS = 1,973`）
+- **关键突破**：`P.cp:7090` 对 ESM 乐观提升回退 `.cjs` 的文件补齐 `uses_exports_ref`、`js_printer.cp` `.then((m)=>` 避让 `to_esm_ref`，`esbuild/splitting` 29/0 全绿；`events.ts` + `_http_incoming.ts` 完全对齐 Node `IncomingMessage` 自有属性形状。
+- **下一步提速**：用新版 WebKit `98ba5155` 编译一次 Release 二进制横扫 `TIMEOUT=157 + FROZEN_DEP=152`（冲破 2,050+），同时启动 5 路并行攻坚 `urlpattern` (439/2)、`websocket-close-code` (78/2)、`bake/dev` `CLI Usage error` 集群与 **AOT Phase 2B / `bun check` 接线**。

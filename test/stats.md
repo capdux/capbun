@@ -1006,3 +1006,10 @@
   - `test/bundler/esbuild/metafile.test.ts` (13p/0f, `MetafileBuilder.cp` DFS 求值顺序)
 - **大幅收敛**：`html-import-manifest.test.ts` (`8p/2f → 13p/2f`)。
 - **当前统计**：`PASS=1,970` (40.76% / 可执行 83.12%) | `FAIL=243` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=154` | `FROZEN_ENV=8`。
+
+### Wave 73 (2026-12-27, Debug `bun bd`, 3/5 PASS)
+- **PASS +3 跃升至 `1,973`（`1,970 → 1,973`，全仓 `40.82%` / 可执行 `83.25%`）**：
+  - `test/bundler/css/is-selector-21169.test.ts` (1p/0f, `Bun.build({ cssTarget })` API 打通)
+  - `test/bundler/esbuild/splitting.test.ts` (29p/0f, `P.cp` `uses_exports_ref` & `js_printer.cp` `to_esm_ref` 遮蔽修复)
+  - `test/js/node/visible-shape-follows-node.test.ts` (4p/0f, `EventEmitterPrototype._eventsCount = 0` + `IncomingMessage` 移除 `_construct`)
+- **当前统计**：`PASS=1,973` (40.82% / 可执行 83.25%) | `FAIL=242` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=152` | `FROZEN_ENV=8`。

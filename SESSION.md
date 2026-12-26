@@ -2637,3 +2637,10 @@
 ### 2026-12-27 10:25 | Wave 72 Debug 验收完成（6/7 大满贯，`PASS = 1,970`, 40.76% / 可执行 83.12%）
 - **P0 回归根除**：修复 WebKit `98ba5155` `requestMicrotaskTickCallback()` one-shot 机制导致的 `process.nextTick` 漏 drain 回归（`ZigGlobalObject.cpp` 持续重新请求回调），`NEXT_TICK_OK` 秒验通过。
 - **验收**：6/7 全部转绿（`the-first-pipe` 6/0、`bundler_minify_symbol_for` 9/0、`patch` 100/0、`shell/commands/cp` 15/0、`websocket-server-backpressure-buffer` 22/0、`esbuild/metafile` 13/0），总通过数达 **`PASS = 1,970 / 4,833`（40.76% / 可执行 83.12%）**，距 `2,000` 仅差 30 个。
+
+### 2026-12-27 10:33 | 用户核心质询：为何 1.5 通过率比 1.4.5 低 & 如何快速拉升
+- **用户指令**：`通过率太低了, 上个版本 1.4.5 已经 100% 通过了, 为何升级到 1.5 通过率如此低呢? 有什么方法能快速提高通过率?`
+- **主智能体回应**：用 `stats.db` 真实对比数据说明：**1.4.5 共 2,348 个测试（PASS 2,342 = 99.74%）；1.5.0 暴增至 4,833 个（+2,485 新测试）**，未通过 2,863 个中 64% 是尚未接线的 `test/aot/`（1,837）、`test/cli/check/`（262）和 Rust 仓自检 `test/internal/`（~130）；排除后可执行池为 2,370 个（当前 `PASS 1,970 = 83.12%`）。提出 4 档高 ROI 拉升路线：1) Release 批量复扫 `TIMEOUT=157` + 已装好依赖的 `FROZEN_DEP=154`；2) 接入 **AOT Phase 2B**（一次解锁 1,837 个）；3) 接线 **`bun check` / `lint` / `format`**（解锁 ~280 个）；4) 继续收割 1.4.5/1.5 存量 `FAIL=243`（并把不适用的 130 个 Rust 自检从分母剔除）。
+
+### 2026-12-27 10:41 | Wave 73 Debug 验收完成（`PASS = 1,973`, 40.82% / 可执行 83.25%）
+- **验收**：`bun bd` 一次编过，收获 **+3 完整 PASS**（`css/is-selector-21169` 1/0、`esbuild/splitting` 29/0、`visible-shape-follows-node` 4/0），总通过数 **`PASS = 1,973 / 4,833`（40.82% / 可执行 83.25%）**，距 `2,000` 仅差 27 个。

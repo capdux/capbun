@@ -941,6 +941,28 @@ pub struct String {
         }
     }
 
+    static fn concatAny(left: *const String, right: *const String, allocator: std.mem.Allocator): String {
+        if (left.isUTF8() && right.isUTF8()) {
+            let result = left.*;
+            const rhs_clone = Expr.Data.Store.append(String, right.*);
+            result.push(rhs_clone);
+            result.prefer_template = result.prefer_template || rhs_clone.prefer_template;
+            return result;
+        }
+        const left_u16: []const u16 = if (left.isUTF8())
+            bun.handleOom(strings.toUTF16AllocForReal(allocator, left.string(allocator) catch unreachable, false, false))
+        else
+            left.slice16();
+        const right_u16: []const u16 = if (right.isUTF8())
+            bun.handleOom(strings.toUTF16AllocForReal(allocator, right.string(allocator) catch unreachable, false, false))
+        else
+            right.slice16();
+        const concat_slices: [2][]const u16 = [left_u16, right_u16];
+        let result = String.init(bun.handleOom(std.mem.concat(allocator, u16, concat_slices[0..])));
+        result.prefer_template = left.prefer_template || right.prefer_template;
+        return result;
+    }
+
     /// Cloning the rope string is rarely needed, see `foldStringAddition`'s
     /// comments and the 'edgecase/EnumInliningRopeStringPoison' test
     static fn cloneRopeNodes(s: String): String {
@@ -1326,8 +1348,7 @@ pub struct Template {
         allocator: std.mem.Allocator,
         loc: logger.Loc,
     ): Expr {
-        if (_.tag != null || (_.head == .cooked && !_.head.cooked.isUTF8())) {
-            // we only fold utf-8/ascii for now
+        if (_.tag != null) {
             return Expr{
                 data: { e_template: _ },
                 loc: loc,
@@ -1374,14 +1395,14 @@ pub struct Template {
                 else => {},
             }
 
-            if (part.value.data == .e_string && part.tail.cooked.isUTF8() && part.value.data.e_string.isUTF8()) {
+            if (part.value.data == .e_string) {
                 if (parts.items.len == 0) {
                     if (part.value.data.e_string.len() > 0) {
-                        head.data.e_string.push(Expr.init(E.String, part.value.data.e_string.*, logger.Loc.Empty).data.e_string);
+                        head.data.e_string.* = E.String.concatAny(head.data.e_string, part.value.data.e_string, allocator);
                     }
 
                     if (part.tail.cooked.len() > 0) {
-                        head.data.e_string.push(Expr.init(E.String, part.tail.cooked, part.tail_loc).data.e_string);
+                        head.data.e_string.* = E.String.concatAny(head.data.e_string, &part.tail.cooked, allocator);
                     }
 
                     continue;
@@ -1389,16 +1410,12 @@ pub struct Template {
                     let prev_part = &parts.items[parts.items.len - 1];
                     bun.assert(prev_part.tail == .cooked);
 
-                    if (prev_part.tail.cooked.isUTF8()) {
-                        if (part.value.data.e_string.len() > 0) {
-                            prev_part.tail.cooked.push(Expr.init(E.String, part.value.data.e_string.*, logger.Loc.Empty).data.e_string);
-                        }
+                    if (part.value.data.e_string.len() > 0) {
+                        prev_part.tail.cooked = E.String.concatAny(&prev_part.tail.cooked, part.value.data.e_string, allocator);
+                    }
 
-                        if (part.tail.cooked.len() > 0) {
-                            prev_part.tail.cooked.push(Expr.init(E.String, part.tail.cooked, part.tail_loc).data.e_string);
-                        }
-                    } else {
-                        parts.appendAssumeCapacity(part);
+                    if (part.tail.cooked.len() > 0) {
+                        prev_part.tail.cooked = E.String.concatAny(&prev_part.tail.cooked, &part.tail.cooked, allocator);
                     }
                 }
             } else {

@@ -221,6 +221,10 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
         ? requestHasNoBody(this.method, this)
         : false;
 
+    if (type === NodeHTTPIncomingRequestType.FetchResponse && !webRequestOrResponseHasBodyValue(req)) {
+      process.nextTick(completeEmptyFetchResponse, this);
+    }
+
     if (getIsNextIncomingMessageHTTPS()) {
       this.socket.encrypted = true;
       setIsNextIncomingMessageHTTPS(false);
@@ -283,23 +287,15 @@ function onDataIncomingMessage(
   }
 }
 
+function completeEmptyFetchResponse(msg) {
+  msg.complete = true;
+  msg.push(null);
+}
+
 const IncomingMessagePrototype = {
   constructor: IncomingMessage,
   __proto__: Readable.prototype,
   httpVersion: "1.1",
-  _construct(callback) {
-    // TODO: streaming
-    const type = this[typeSymbol];
-
-    if (type === NodeHTTPIncomingRequestType.FetchResponse) {
-      if (!webRequestOrResponseHasBodyValue(this[webRequestOrResponse])) {
-        this.complete = true;
-        this.push(null);
-      }
-    }
-
-    callback();
-  },
   // Call this instead of resume() if we want to just
   // dump all the data to /dev/null
   _dump() {

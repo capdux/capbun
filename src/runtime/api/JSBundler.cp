@@ -559,6 +559,7 @@ struct IndentGuard {
         /// Path to write markdown metafile (if specified via metafile object) - TEST: moved here
         metafile_markdown_path: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         css_chunking: bool = false,
+        css_target: bun.css.targets.Browsers? = null,
         drop: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         features: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         has_any_on_before_parse: bool = false,
@@ -923,6 +924,29 @@ struct IndentGuard {
                     }
                 } else {
                     return globalThis.throwInvalidArguments("Expected conditions to be an array of strings", .{});
+                }
+            }
+
+            if (css_target_val := config.getOwn(globalThis, "cssTarget")?) {
+                if (!css_target_val.isUndefined() && !css_target_val.isNull()) {
+                    let browsers: bun.css.targets.Browsers = {};
+                    if (css_target_val.isString()) {
+                        const slice_guard = ZigSliceGuard{ slice: css_target_val.toSliceOrNull(globalThis)? };
+                        if (bad := browsers.addTargets(slice_guard.slice.slice())) {
+                            return globalThis.throwInvalidArguments("Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                        }
+                    } else if (css_target_val.jsTypeLoose().isArray()) {
+                        let iter = css_target_val.arrayIterator(globalThis)?;
+                        while (entry := iter.next()?) {
+                            const slice_guard = ZigSliceGuard{ slice: entry.toSliceOrNull(globalThis)? };
+                            if (bad := browsers.addTargets(slice_guard.slice.slice())) {
+                                return globalThis.throwInvalidArguments("Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                            }
+                        }
+                    } else {
+                        return globalThis.throwInvalidArguments("Expected cssTarget to be a string or an array of strings", .{});
+                    }
+                    cfg_guard.cfg.css_target = browsers;
                 }
             }
 

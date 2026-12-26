@@ -271,11 +271,11 @@ pub fn defaultConditions(t: Target) []const []const u8 {
     pub const default_conditions: std.EnumArray(Target, StringSlice) = brk: {
             var array = std.EnumArray(Target, StringSlice).initUndefined();
             _ = &array;
-            _ = array.set(Target.node, (&.{ "node" }));
+            _ = array.set(Target.node, (&.{ "node", "module-sync" }));
             _ = array.set(Target.browser, (&.{ "browser", "module" }));
-            _ = array.set(Target.bun, (&.{ "bun", "node" }));
-            _ = array.set(Target.bake_server_components_ssr, (&.{ "bun", "node" }));
-            _ = array.set(Target.bun_macro, (&.{ "macro", "bun", "node" }));
+            _ = array.set(Target.bun, (&.{ "bun", "node", "module-sync" }));
+            _ = array.set(Target.bake_server_components_ssr, (&.{ "bun", "node", "module-sync" }));
+            _ = array.set(Target.bun_macro, (&.{ "macro", "bun", "node", "module-sync" }));
             break :brk array;
     };
 };

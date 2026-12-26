@@ -2186,7 +2186,7 @@ pub fn toStringExprWithoutSideEffects(expr: *const Expr, allocator: std.mem.Allo
         }),
         else => null,
     };
-    if (s := slice) return Expr.init(E.String, E.String.init(s), expr.loc);
+    if (s := slice) return Expr.init(E.String, E.String.initReEncodeUTF8(s, allocator), expr.loc);
     return null;
 }
 
@@ -2505,7 +2505,7 @@ pub union(Tag) Data {
                 item.* = el.*;
                 return { e_inlined_enum: item };
             },
-            else => _,
+            else => _.*,
         };
     }
 
@@ -2731,7 +2731,7 @@ pub union(Tag) Data {
                 });
                 return { e_inlined_enum: item };
             },
-            else => _,
+            else => _.*,
         };
     }
 
