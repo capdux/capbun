@@ -556,7 +556,7 @@ pub struct RunCommand {
                     bun.sys.sigaction(std.posix.SIG.INT, &old_sigint, null);
                 }
                 if (!silent) {
-                    Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r> due to error <b>{s}<r>", .{ name, @errorName(e) });
+                    Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r>: <b>{s}<r>", .{ name, @errorName(e) });
                 }
 
                 Global.exit(1);

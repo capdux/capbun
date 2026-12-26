@@ -231,7 +231,12 @@ function onDataIncomingMessage(
   }
 
   if (isLast) {
-    emitEOFIncomingMessage(this);
+    if (chunk && !this._dumped) {
+      this[eofInProgress] = true;
+      setImmediate(emitEOFIncomingMessage, this);
+    } else {
+      emitEOFIncomingMessage(this);
+    }
   }
 }
 

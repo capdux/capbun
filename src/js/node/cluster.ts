@@ -1,5 +1,6 @@
 // Hardcoded module "node:cluster"
 
+const isMainThread = Bun.isMainThread;
 const isPrimary = process.env.NODE_UNIQUE_ID == null;
 const cluster = isPrimary ? require("internal/cluster/primary") : require("internal/cluster/child");
 export default cluster;
@@ -15,6 +16,6 @@ function initializeClusterIPC() {
   }
 }
 
-if (Bun.isMainThread) {
+if (isMainThread) {
   initializeClusterIPC();
 }

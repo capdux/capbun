@@ -830,3 +830,10 @@
 - `PASS` `test/js/bun/spawn/spawn-streaming-stdin.test.ts` (**1 pass / 0 fail**, 9.01s; 此前受验证器 `TasksMax=128` 误杀)
 - `FROZEN_UNIMPLEMENTED` (5): `png-golden`, `png-rules-chunks` (`libspng`), `boundary-conditions` (`OverrideMap`), `bun-upgrade` (`unzip`/`digest`/CA flags), `import-of-a-file-url` (`file://`/`build.resolve()`)
 - `TIMEOUT` (2): `spawnSync` (14/14p), `test_callback_scope/do` (8s build cap)
+
+### Wave 55 (`1.5.0-debug`, 大满贯帽子戏法！**`own-keys-of-bun-behind-modules` 2/0**、**`structuredClone-classes` 59/0**、**`node-http-req-complete` 32/0** 全部 100% 全绿！`FAIL` **49→46** (-91.1% vs 峰值 515)，激活集通过率 **97.4%**)
+- `PASS` `test/js/bun/util/own-keys-of-bun-behind-modules.test.ts` (**2 pass / 0 fail**, RC=0)
+- `PASS` `test/js/web/workers/structuredClone-classes.test.ts` (**59 pass / 0 fail**, RC=0)
+- `PASS` `test/js/node/http/node-http-req-complete.test.ts` (**32 pass / 0 fail**, RC=0)
+- `PROGRESS` `test/cli/run/run-shell.test.ts` (4p/4f → **7p/1f**, **87.5%**)
+- `PROGRESS` `test/js/node/http/node-http-inspect-response.test.ts` (9p/3f → **10p/2f**, **83.3%**)

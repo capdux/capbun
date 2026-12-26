@@ -1136,13 +1136,13 @@ pub struct Interpreter {
             if (e == bun.shell.ParseError.Lex) {
                 assert(out_lex_result != null);
                 const str = out_lex_result.?.combineErrors(shargs.arena_allocator());
-                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run <b>{s}<r> due to error <b>{s}<r>", .{ std.fs.path.basename(path), str });
+                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run <b>{s}<r>: <b>{s}<r>", .{ std.fs.path.basename(path), str });
                 bun.Global.exit(1);
             }
 
             if (*p := out_parser) {
                 const errstr = p.combineErrors();
-                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run <b>{s}<r> due to error <b>{s}<r>", .{ std.fs.path.basename(path), errstr });
+                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run <b>{s}<r>: <b>{s}<r>", .{ std.fs.path.basename(path), errstr });
                 bun.Global.exit(1);
             }
 
@@ -1205,13 +1205,13 @@ pub struct Interpreter {
             if (e == bun.shell.ParseError.Lex) {
                 assert(out_lex_result != null);
                 const str = out_lex_result.?.combineErrors(shargs.arena_allocator());
-                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r> due to error <b>{s}<r>", .{ path_for_errors, str });
+                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r>: <b>{s}<r>", .{ path_for_errors, str });
                 bun.Global.exit(1);
             }
 
             if (*p := out_parser) {
                 const errstr = p.combineErrors();
-                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r> due to error <b>{s}<r>", .{ path_for_errors, errstr });
+                bun.Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r>: <b>{s}<r>", .{ path_for_errors, errstr });
                 bun.Global.exit(1);
             }
 

@@ -130,7 +130,7 @@ def run_one(path: str, wall_timeout: int, test_timeout: int, worker_id: int) -> 
     unit = f"bun-sw-{os.getpid()}-{worker_id}-{int(t0 * 1000) % 100000}"
     cmd = [
         "systemd-run", "--scope", "--slice=agy.slice", f"--unit={unit}",
-        "-p", "MemoryMax=12G", "-p", "MemorySwapMax=0", "-p", "TasksMax=128",
+        "-p", "MemoryMax=12G", "-p", "MemorySwapMax=0", "-p", "TasksMax=512",
         "timeout", "--foreground", "-k", "2", str(wall_timeout),
         "env", "BUN_DEBUG_QUIET_LOGS=1",
         str(BUN_BIN), "test", path,

@@ -238,8 +238,7 @@ private:
                iequalsAscii(key, "keep-alive") ||
                iequalsAscii(key, "proxy-connection") ||
                iequalsAscii(key, "transfer-encoding") ||
-               iequalsAscii(key, "upgrade") ||
-               iequalsAscii(key, "te");
+               iequalsAscii(key, "upgrade");
     }
 
     void appendHeader(Http3ResponseData *d, std::string_view name, std::string_view value) {

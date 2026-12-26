@@ -243,6 +243,7 @@ export default {
 
   kHandle: Symbol("kHandle"),
   kAutoDestroyed: Symbol("kAutoDestroyed"),
+  autoDestroyedStreams: new WeakSet(),
   kResistStopPropagation: Symbol.for("nodejs.internal.kResistStopPropagation"),
   kWeakHandler: Symbol("kWeak"),
   kGetNativeReadableProto: Symbol("kGetNativeReadableProto"),
