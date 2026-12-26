@@ -88,6 +88,7 @@ inline To tryJSDynamicCast(JSC::WriteBarrier<WriteBarrierT>& from)
 }
 
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionCall);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionConstruct);
 JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_protoImpl);
 JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_mock);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetter_mockGetLastCall);
@@ -462,7 +463,7 @@ public:
     }
 
     JSMockFunction(JSC::VM& vm, JSC::Structure* structure, CallbackKind wrapKind)
-        : Base(vm, structure, jsMockFunctionCall, jsMockFunctionCall)
+        : Base(vm, structure, jsMockFunctionCall, jsMockFunctionConstruct)
     {
         initMock();
     }
@@ -992,6 +993,197 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionCall, (JSGlobalObject * lexicalGlobalObje
         return {};
     }
     return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGlobalObject, CallFrame* callframe))
+{
+    Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSMockFunction* fn = dynamicDowncast<JSMockFunction>(callframe->jsCallee());
+    if (!fn) [[unlikely]] {
+        throwTypeError(globalObject, scope, "Expected callee to be mock function"_s);
+        return {};
+    }
+
+    JSValue newTargetValue = callframe->newTarget();
+    JSObject* newTarget = newTargetValue.isObject() ? newTargetValue.getObject() : static_cast<JSObject*>(fn);
+    JSValue protoValue = newTarget->get(globalObject, vm.propertyNames->prototype);
+    RETURN_IF_EXCEPTION(scope, {});
+    JSObject* proto = protoValue.isObject() ? protoValue.getObject() : globalObject->objectPrototype();
+    JSObject* instance = JSC::constructEmptyObject(globalObject, proto);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    JSC::ArgList args = JSC::ArgList(callframe);
+    JSC::JSArray* argumentsArray = nullptr;
+    {
+        JSC::ObjectInitializationScope object(vm);
+        argumentsArray = JSC::JSArray::tryCreateUninitializedRestricted(
+            object,
+            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+            callframe->argumentCount());
+        for (size_t i = 0; i < args.size(); i++) {
+            argumentsArray->initializeIndex(object, i, args.at(i));
+        }
+    }
+
+    if (auto* calls = fn->calls.get()) {
+        calls->push(globalObject, argumentsArray);
+        RETURN_IF_EXCEPTION(scope, {});
+    } else {
+        JSC::ObjectInitializationScope object(vm);
+        calls = JSC::JSArray::tryCreateUninitializedRestricted(
+            object,
+            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+            1);
+        calls->initializeIndex(object, 0, argumentsArray);
+        fn->calls.set(vm, fn, calls);
+    }
+
+    if (auto* contexts = fn->contexts.get()) {
+        contexts->push(globalObject, instance);
+        RETURN_IF_EXCEPTION(scope, {});
+    } else {
+        JSC::ObjectInitializationScope object(vm);
+        contexts = JSC::JSArray::tryCreateUninitializedRestricted(
+            object,
+            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+            1);
+        contexts->initializeIndex(object, 0, instance);
+        fn->contexts.set(vm, fn, contexts);
+    }
+
+    if (auto* instances = fn->instances.get()) {
+        instances->push(globalObject, instance);
+        RETURN_IF_EXCEPTION(scope, {});
+    } else {
+        JSC::ObjectInitializationScope object(vm);
+        instances = JSC::JSArray::tryCreateUninitializedRestricted(
+            object,
+            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+            1);
+        instances->initializeIndex(object, 0, instance);
+        fn->instances.set(vm, fn, instances);
+    }
+
+    auto invocationId = JSMockModule::nextInvocationId();
+    if (auto* invocationCallOrder = fn->invocationCallOrder.get()) {
+        invocationCallOrder->push(globalObject, jsNumber(invocationId));
+        RETURN_IF_EXCEPTION(scope, {});
+    } else {
+        JSC::ObjectInitializationScope object(vm);
+        invocationCallOrder = JSC::JSArray::tryCreateUninitializedRestricted(
+            object,
+            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+            1);
+        invocationCallOrder->initializeIndex(object, 0, jsNumber(invocationId));
+        fn->invocationCallOrder.set(vm, fn, invocationCallOrder);
+    }
+
+    unsigned int returnValueIndex = 0;
+    auto setReturnValue = [&](JSC::JSValue value) -> bool {
+        if (auto* returnValuesArray = fn->returnValues.get()) {
+            returnValuesArray->push(globalObject, value);
+            RETURN_IF_EXCEPTION(scope, false);
+            returnValueIndex = returnValuesArray->length() - 1;
+        } else {
+            JSC::ObjectInitializationScope object(vm);
+            returnValuesArray = JSC::JSArray::tryCreateUninitializedRestricted(
+                object,
+                globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+                1);
+            returnValuesArray->initializeIndex(object, 0, value);
+            fn->returnValues.set(vm, fn, returnValuesArray);
+        }
+        return true;
+    };
+
+    if (auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->implementation)) {
+        if (impl->isOnce()) {
+            auto next = impl->nextValueOrSentinel.get();
+            fn->implementation.set(vm, fn, next);
+            if (next.isNumber() || !dynamicDowncast<JSMockImplementation>(next)->isOnce()) {
+                fn->tail.clear();
+            }
+        }
+
+        switch (impl->kind) {
+        case JSMockImplementation::Kind::Call: {
+            JSValue result = impl->underlyingValue.get();
+            JSC::CallData callData = JSC::getCallData(result);
+            if (callData.type == JSC::CallData::Type::None) [[unlikely]] {
+                throwTypeError(globalObject, scope, "Expected mock implementation to be callable"_s);
+                return {};
+            }
+
+            if (!setReturnValue(createMockResult(vm, globalObject, "incomplete"_s, jsUndefined()))) {
+                return {};
+            }
+
+            auto topExceptionScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+            JSC::CallData constructData = JSC::getConstructData(result);
+            JSValue returnValue;
+            if (constructData.type != JSC::CallData::Type::None) {
+                returnValue = JSC::construct(globalObject, result, constructData, args, newTargetValue);
+            } else {
+                returnValue = Bun::call(globalObject, result, callData, instance, args);
+            }
+
+            if (auto* exc = topExceptionScope.exception()) {
+                if (auto* returnValuesArray = fn->returnValues.get()) {
+                    returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "throw"_s, exc->value()));
+                    fn->returnValues.set(vm, fn, returnValuesArray);
+                    (void)topExceptionScope.tryClearException();
+                    JSC::throwException(globalObject, scope, exc);
+                    return {};
+                }
+            }
+
+            if (!returnValue) [[unlikely]] {
+                returnValue = jsUndefined();
+            }
+
+            JSValue finalValue = returnValue.isObject() ? returnValue : JSValue(instance);
+            if (auto* returnValuesArray = fn->returnValues.get()) {
+                returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "return"_s, finalValue));
+                fn->returnValues.set(vm, fn, returnValuesArray);
+            }
+
+            return JSValue::encode(finalValue);
+        }
+        case JSMockImplementation::Kind::ReturnValue: {
+            JSValue returnValue = impl->underlyingValue.get();
+            JSValue finalValue = returnValue.isObject() ? returnValue : JSValue(instance);
+            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, finalValue))) {
+                return {};
+            }
+            return JSValue::encode(finalValue);
+        }
+        case JSMockImplementation::Kind::ReturnThis: {
+            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, instance))) {
+                return {};
+            }
+            return JSValue::encode(instance);
+        }
+        case JSMockImplementation::Kind::RejectedValue: {
+            JSValue rejectedPromise = JSC::JSPromise::rejectedPromise(globalObject, impl->underlyingValue.get());
+            RETURN_IF_EXCEPTION(scope, {});
+            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, rejectedPromise))) {
+                return {};
+            }
+            return JSValue::encode(rejectedPromise);
+        }
+        default: {
+            RELEASE_ASSERT_NOT_REACHED();
+        }
+        }
+    }
+
+    if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, instance))) {
+        return {};
+    }
+    return JSValue::encode(instance);
 }
 
 void JSMockFunctionPrototype::finishCreation(JSC::VM& vm, JSC::JSGlobalObject* globalObject)

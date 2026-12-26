@@ -868,10 +868,27 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
 
         RETURN_IF_EXCEPTION(scope, false);
 
+        if constexpr (isStrict && !skipPrototype) {
+            JSValue proto1 = o1->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, false);
+            JSValue proto2 = o2->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, false);
+            if (proto1 != proto2) {
+                return false;
+            }
+        }
+
         return true;
     }
 
     if constexpr (isStrict && !skipPrototype) {
+        JSValue proto1 = o1->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        JSValue proto2 = o2->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        if (proto1 != proto2) {
+            return false;
+        }
         if (!equal(JSObject::calculatedClassName(o1), JSObject::calculatedClassName(o2))) {
             return false;
         }
@@ -1102,6 +1119,16 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
             }
         }
 
+        if constexpr (isStrict && !skipPrototype) {
+            JSValue proto1 = set1->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            JSValue proto2 = set2->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (proto1 != proto2) {
+                return false;
+            }
+        }
+
         return true;
     }
     case JSMapType: {
@@ -1150,6 +1177,16 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
             bool valuesEqual = Bun__deepEquals<isStrict, enableAsymmetricMatchers, skipPrototype>(globalObject, value1, value2, gcBuffer, stack, scope, false);
             RETURN_IF_EXCEPTION(scope, {});
             if (!valuesEqual) {
+                return false;
+            }
+        }
+
+        if constexpr (isStrict && !skipPrototype) {
+            JSValue proto1 = map1->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            JSValue proto2 = map2->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (proto1 != proto2) {
                 return false;
             }
         }
@@ -1204,6 +1241,16 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         JSC::DateInstance* left = uncheckedDowncast<DateInstance>(c1);
         JSC::DateInstance* right = uncheckedDowncast<DateInstance>(c2);
 
+        if constexpr (isStrict && !skipPrototype) {
+            JSValue proto1 = left->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            JSValue proto2 = right->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (proto1 != proto2) {
+                return false;
+            }
+        }
+
         return left->internalNumber() == right->internalNumber();
     }
     case RegExpObjectType: {
@@ -1216,6 +1263,25 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
 
             if (!right) [[unlikely]] {
                 return false;
+            }
+
+            if constexpr (isStrict) {
+                if constexpr (!skipPrototype) {
+                    JSValue proto1 = left->getPrototype(globalObject);
+                    RETURN_IF_EXCEPTION(scope, {});
+                    JSValue proto2 = right->getPrototype(globalObject);
+                    RETURN_IF_EXCEPTION(scope, {});
+                    if (proto1 != proto2) {
+                        return false;
+                    }
+                }
+                JSValue lastIndex1 = left->getLastIndex();
+                JSValue lastIndex2 = right->getLastIndex();
+                bool sameLastIndex = JSC::sameValue(globalObject, lastIndex1, lastIndex2);
+                RETURN_IF_EXCEPTION(scope, {});
+                if (!sameLastIndex) {
+                    return false;
+                }
             }
 
             return left->regExp()->key() == right->regExp()->key();
@@ -1443,6 +1509,20 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
             }
         }
 
+        if constexpr (isStrict && !skipPrototype) {
+            JSObject* o1 = c1->getObject();
+            JSObject* o2 = c2->getObject();
+            if (o1 && o2) {
+                JSValue proto1 = o1->getPrototype(globalObject);
+                RETURN_IF_EXCEPTION(scope, {});
+                JSValue proto2 = o2->getPrototype(globalObject);
+                RETURN_IF_EXCEPTION(scope, {});
+                if (proto1 != proto2) {
+                    return false;
+                }
+            }
+        }
+
         return (memcmp(vector, rightVector, byteLength) == 0);
     }
     case DerivedStringObjectType:
@@ -1454,6 +1534,20 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         } else {
             if (c1Type != c2Type) {
                 return false;
+            }
+
+            if constexpr (isStrict) {
+                JSObject* o1 = c1->getObject();
+                JSObject* o2 = c2->getObject();
+                if (o1 && o2) {
+                    JSValue proto1 = o1->getPrototype(globalObject);
+                    RETURN_IF_EXCEPTION(scope, {});
+                    JSValue proto2 = o2->getPrototype(globalObject);
+                    RETURN_IF_EXCEPTION(scope, {});
+                    if (proto1 != proto2) {
+                        return false;
+                    }
+                }
             }
 
             if (!equal(JSObject::calculatedClassName(c1->getObject()), JSObject::calculatedClassName(c2->getObject()))) {
@@ -1468,10 +1562,17 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
 
         bool stringsEqual = s1->equal(globalObject, s2);
         RETURN_IF_EXCEPTION(scope, {});
-        return stringsEqual;
+        if (!stringsEqual) {
+            return false;
+        }
+        // Fall through to check extra own properties
+        break;
     }
     case JSFunctionType:
-    case InternalFunctionType: {
+    case InternalFunctionType:
+    case JSPromiseType:
+    case JSWeakMapType:
+    case JSWeakSetType: {
         return false;
     }
 
@@ -1616,8 +1717,21 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         // Fall through to check own properties
         break;
     }
-    default:
+    default: {
+        auto* w1 = dynamicDowncast<JSWrapperObject>(c1);
+        auto* w2 = dynamicDowncast<JSWrapperObject>(c2);
+        if (w1 || w2) {
+            if (!w1 || !w2 || w1->classInfo() != w2->classInfo()) {
+                return false;
+            }
+            JSValue val1 = w1->internalValue();
+            JSValue val2 = w2->internalValue();
+            bool same = JSC::sameValue(globalObject, val1, val2);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (!same) return false;
+        }
         break;
+    }
     }
     return std::nullopt;
 }

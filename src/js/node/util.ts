@@ -24,7 +24,7 @@ function isFunction(value) {
 }
 
 const deepEquals = Bun.deepEquals;
-const isDeepStrictEqual = (a, b) => deepEquals(a, b, true);
+const isDeepStrictEqual = (a, b, skipPrototype) => deepEquals(a, b, true, Boolean(skipPrototype));
 
 const parseArgs = $newZigFunction("parse_args.zig", "parseArgs", 1);
 
