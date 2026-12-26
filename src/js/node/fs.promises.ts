@@ -198,10 +198,30 @@ const _readFile = fs.readFile.bind(fs);
 const _writeFile = fs.writeFile.bind(fs);
 const _appendFile = fs.appendFile.bind(fs);
 
+// Keep FileHandle strongly referenced while an fs.promises.{readFile,writeFile,appendFile}
+// call using its fd is in flight, without touching kRefs (so close() does not wait).
+const inFlightHandles = new Map<any, number>();
+function retainHandle(handle: any) {
+  inFlightHandles.set(handle, (inFlightHandles.get(handle) ?? 0) + 1);
+}
+function releaseHandle(handle: any) {
+  const next = inFlightHandles.get(handle)! - 1;
+  if (next === 0) inFlightHandles.delete(handle);
+  else inFlightHandles.set(handle, next);
+}
+
 const exports = {
   access: asyncWrap(fs.access, "access"),
   appendFile: async function (fileHandleOrFdOrPath, ...args) {
-    fileHandleOrFdOrPath = fileHandleOrFdOrPath?.[kFd] ?? fileHandleOrFdOrPath;
+    const fd = fileHandleOrFdOrPath?.[kFd];
+    if (fd !== undefined) {
+      retainHandle(fileHandleOrFdOrPath);
+      try {
+        return await _appendFile(fd, ...args);
+      } finally {
+        releaseHandle(fileHandleOrFdOrPath);
+      }
+    }
     return _appendFile(fileHandleOrFdOrPath, ...args);
   },
   close: asyncWrap(fs.close, "close"),
@@ -238,22 +258,36 @@ const exports = {
   write: asyncWrap(fs.write, "write"),
   readdir: asyncWrap(fs.readdir, "readdir"),
   readFile: async function (fileHandleOrFdOrPath, ...args) {
-    fileHandleOrFdOrPath = fileHandleOrFdOrPath?.[kFd] ?? fileHandleOrFdOrPath;
+    const fd = fileHandleOrFdOrPath?.[kFd];
+    if (fd !== undefined) {
+      retainHandle(fileHandleOrFdOrPath);
+      try {
+        return await _readFile(fd, ...args);
+      } finally {
+        releaseHandle(fileHandleOrFdOrPath);
+      }
+    }
     return _readFile(fileHandleOrFdOrPath, ...args);
   },
   writeFile: async function (fileHandleOrFdOrPath, ...args: any[]) {
-    fileHandleOrFdOrPath = fileHandleOrFdOrPath?.[kFd] ?? fileHandleOrFdOrPath;
-    if (
-      !$isTypedArrayView(args[0]) &&
-      typeof args[0] !== "string" &&
-      ($isCallable(args[0]?.[Symbol.iterator]) || $isCallable(args[0]?.[Symbol.asyncIterator]))
-    ) {
-      $debug("fs.promises.writeFile async iterator slow path!");
-      // Node accepts an arbitrary async iterator here
-      // @ts-expect-error
-      return writeFileAsyncIterator(fileHandleOrFdOrPath, ...args);
+    const fd = fileHandleOrFdOrPath?.[kFd];
+    const target = fd !== undefined ? fd : fileHandleOrFdOrPath;
+    if (fd !== undefined) retainHandle(fileHandleOrFdOrPath);
+    try {
+      if (
+        !$isTypedArrayView(args[0]) &&
+        typeof args[0] !== "string" &&
+        ($isCallable(args[0]?.[Symbol.iterator]) || $isCallable(args[0]?.[Symbol.asyncIterator]))
+      ) {
+        $debug("fs.promises.writeFile async iterator slow path!");
+        // Node accepts an arbitrary async iterator here
+        // @ts-expect-error
+        return await writeFileAsyncIterator(target, ...args);
+      }
+      return await _writeFile(target, ...args);
+    } finally {
+      if (fd !== undefined) releaseHandle(fileHandleOrFdOrPath);
     }
-    return _writeFile(fileHandleOrFdOrPath, ...args);
   },
   readlink: asyncWrap(fs.readlink, "readlink"),
   realpath: asyncWrap(fs.realpathNative, "realpath"),

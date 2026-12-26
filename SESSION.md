@@ -2415,3 +2415,5 @@
 - **[Cross-AGY 变更广播接收与 ACK]** `syntax-cpc-20261226-inc-daemon-lazy-workers`：`cpc release` 已升级（线程池懒启动 + `CP_WORKER_COUNT` + 7 个大体积 threadlocal 堆懒分配、新增 `cpc check --incremental` / `cpc daemon` / `--emit-dir` 项级早停、新增 `E0198` 深度护栏默认 128）。已清理 `.cap/test-native` / `.cap/run-mod` 缓存并执行 `ack`。
 
 - **[1.5.0-debug 批量修复与验收 Wave 9 · 双料 100% 全绿！]** 合入 `ConsoleObject.cp`（净减 60 行）与 `PasswordObject.cp`，单次 `bun bd` 59s 成功。回归验收：**`password.test.ts` 83/0（100% 全绿！）**、**`inspect-with-overwritten-globals.test.ts` 14/0（224 expect()，100% 全绿！）**、`inspect.test.js` 从对齐 panic 推进至 **119/22（84.4%，零崩溃！）**；另扫绿 `bun/util`+`node/fs`+`node/stream` 新入账 **12 个全绿文件 (+350 pass)**。
+
+- **[1.5.0-debug 批量修复与验收 Wave 10 · 三料 100% 全绿！]** 合入 `bindings.cpp`、`streams.ts`、`pipeline.ts`、`fs.promises.ts` 4 个修复文件，单次 `bun bd` 1m11s 成功。回归验收：**`streams-where-the-promises-of-fs-were-replaced` 1/0**、**`pipeline-makes-no-abort-controller` 1/0**、**`node/fs/promises.test.js` 35/0**（三料 100% 全绿！），`inspect.test.js` 推进至 **130/11（92.2%，+11 pass！）**，另 `node/stream/pipe-spares-stdio` **21/0**、`node/util` 新扫绿 **4 个全绿文件 (+159 pass)**。

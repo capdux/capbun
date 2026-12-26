@@ -633,7 +633,7 @@ static bool canPerformFastPropertyEnumerationForIterationBun(Structure* s)
         return false;
     if (s->hasAnyKindOfGetterSetterProperties())
         return false;
-    if (s->isUncacheableDictionary())
+    if (s->isUncacheableDictionary() && s->typeInfo().type() != FinalObjectType)
         return false;
     // Cannot perform fast [[Put]] to |target| if the property names of the |source| contain "__proto__".
     if (s->hasUnderscoreProtoPropertyExcludingOriginalProto())
@@ -5430,8 +5430,15 @@ extern "C" void JSGlobalObject__throwStackOverflow(JSC::JSGlobalObject* globalOb
     throwStackOverflowError(globalObject, scope);
 }
 
+static bool endsPrototypeWalk(JSC::JSGlobalObject* globalObject, JSC::JSObject* prototype)
+{
+    auto* realm = prototype->realmMayBeNull();
+    return (realm && (prototype == realm->objectPrototype() || prototype == realm->functionPrototype()))
+        || (prototype->inherits<JSGlobalProxy>() && uncheckedDowncast<JSGlobalProxy>(prototype)->target() != globalObject);
+}
+
 template<bool nonIndexedOnly>
-static void JSC__JSValue__forEachPropertyImpl(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)(JSC::JSGlobalObject* arg0, void* ctx, ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
+static void JSC__JSValue__forEachPropertyImpl(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)(JSC::JSGlobalObject* arg0, void* ctx, ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol), bool callOwnGetters)
 {
     ASSERT_NO_PENDING_EXCEPTION(globalObject);
     JSC::JSValue value = JSC::JSValue::decode(JSValue0);
@@ -5523,6 +5530,9 @@ restart:
                 return true;
             }
 
+            if (objectToUse == object && (entry.attributes() & PropertyAttribute::DontEnum))
+                return true;
+
             materializedProperties.append({ Identifier::fromUid(vm, prop), prop, entry.offset(), entry.attributes() });
             return true;
         });
@@ -5554,6 +5564,18 @@ restart:
             if (!propertyValue)
                 continue;
 
+            if (callOwnGetters) {
+                if (objectToUse == object && propertyValue.isGetterSetter()) {
+                    JSC::JSValue accessor = propertyValue;
+                    propertyValue = uncheckedDowncast<GetterSetter>(accessor)->callGetter(globalObject, object);
+                    if (scope.exception()) [[unlikely]] {
+                        if (!scope.tryClearException())
+                            return;
+                        propertyValue = accessor;
+                    }
+                }
+            }
+
             anyHits = true;
             JSC::EnsureStillAliveScope ensureStillAliveScope(propertyValue);
             ZigString key = toZigString(prop);
@@ -5567,13 +5589,11 @@ restart:
             if (prototypeCount++ < 5) {
                 JSValue proto = prototypeObject.getPrototype(globalObject);
                 RETURN_IF_EXCEPTION(scope, );
-                if (proto) {
-                    if (!(proto == globalObject->objectPrototype() || proto == globalObject->functionPrototype() || (proto.inherits<JSGlobalProxy>() && uncheckedDowncast<JSGlobalProxy>(proto)->target() != globalObject))) {
-                        if ((structure = proto.structureOrNull())) {
-                            prototypeObject = proto;
-                            fast = canPerformFastPropertyEnumerationForIterationBun(structure);
-                            goto restart;
-                        }
+                if (auto* protoObject = proto.getObject(); protoObject && !endsPrototypeWalk(globalObject, protoObject)) {
+                    if ((structure = protoObject->structure())) {
+                        prototypeObject = proto;
+                        fast = canPerformFastPropertyEnumerationForIterationBun(structure);
+                        goto restart;
                     }
                 }
             }
@@ -5586,12 +5606,15 @@ restart:
     {
 
         JSObject* iterating = prototypeObject.getObject();
+        // The global of another realm shows what the program put on it, not the realm's builtins.
+        auto* globalProxy = dynamicDowncast<JSGlobalProxy>(object);
+        const bool isOtherGlobal = globalProxy && globalProxy->target() != globalObject;
 
-        while (iterating && !(iterating == globalObject->objectPrototype() || iterating == globalObject->functionPrototype() || (iterating->inherits<JSGlobalProxy>() && uncheckedDowncast<JSGlobalProxy>(iterating)->target() != globalObject)) && prototypeCount++ < 5) {
+        while (iterating && (iterating == object || !endsPrototypeWalk(globalObject, iterating)) && prototypeCount++ < 5) {
             if constexpr (nonIndexedOnly) {
                 iterating->getOwnNonIndexPropertyNames(globalObject, properties, DontEnumPropertiesMode::Include);
             } else {
-                iterating->methodTable()->getOwnPropertyNames(iterating, globalObject, properties, DontEnumPropertiesMode::Include);
+                iterating->methodTable()->getOwnPropertyNames(iterating, globalObject, properties, isOtherGlobal ? DontEnumPropertiesMode::Exclude : DontEnumPropertiesMode::Include);
             }
 
             RETURN_IF_EXCEPTION(scope, void());
@@ -5628,6 +5651,9 @@ restart:
                 if (!visitedProperties.add(static_cast<UniquedStringImpl*>(property.impl())))
                     continue;
 
+                if (iterating == object && (slot.attributes() & PropertyAttribute::DontEnum))
+                    continue;
+
                 ZigString key = toZigString(property.isSymbol() && !property.isPrivateName() ? property.impl() : property.string());
 
                 JSC::JSValue propertyValue = jsUndefined();
@@ -5648,6 +5674,13 @@ restart:
                         propertyValue = slot.getValue(globalObject, property);
                     } else if (object->getOwnPropertySlot(object, globalObject, property, slot)) {
                         propertyValue = slot.getValue(globalObject, property);
+                    }
+                } else if (callOwnGetters && iterating == object && slot.isAccessor()) {
+                    propertyValue = slot.getValue(globalObject, property);
+                    if (scope.exception()) [[unlikely]] {
+                        if (!scope.tryClearException())
+                            return;
+                        propertyValue = slot.getterSetter();
                     }
                 } else if (slot.isAccessor()) {
                     // If we can't use getPureResult, let's at least say it was a [Getter]
@@ -5688,7 +5721,7 @@ restart:
             properties.data()->propertyNameVector().shrink(0);
             if (iterating->isCallable())
                 break;
-            if (iterating == globalObject)
+            if (iterating == globalObject || isOtherGlobal)
                 break;
             JSValue prototype = iterating->getPrototype(globalObject);
             if (scope.exception()) [[unlikely]] {
@@ -5706,12 +5739,12 @@ restart:
 
 [[ZIG_EXPORT(check_slow)]] void JSC__JSValue__forEachProperty(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)([[ZIG_NONNULL]] JSC::JSGlobalObject* arg0, void* ctx, [[ZIG_NONNULL]] ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
 {
-    JSC__JSValue__forEachPropertyImpl<false>(JSValue0, globalObject, arg2, iter);
+    JSC__JSValue__forEachPropertyImpl<false>(JSValue0, globalObject, arg2, iter, false);
 }
 
 extern "C" void JSC__JSValue__forEachPropertyNonIndexed(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)(JSC::JSGlobalObject* arg0, void* ctx, ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
 {
-    JSC__JSValue__forEachPropertyImpl<true>(JSValue0, globalObject, arg2, iter);
+    JSC__JSValue__forEachPropertyImpl<true>(JSValue0, globalObject, arg2, iter, false);
 }
 
 extern "C" void JSC__JSValue__forEachOwnIndexedProperty(
@@ -5794,7 +5827,7 @@ extern "C" [[ZIG_EXPORT(nothrow)]] bool JSC__isBigIntInInt64Range(JSC::EncodedJS
     JSC::PropertyNameArrayBuilder properties(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
     {
 
-        JSC::JSObject::getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Include);
+        object->methodTable()->getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Exclude);
         if (scope.exception()) [[unlikely]] {
             (void)scope.tryClearException();
             return;
@@ -5860,6 +5893,7 @@ extern "C" [[ZIG_EXPORT(nothrow)]] bool JSC__isBigIntInInt64Range(JSC::EncodedJS
         JSC::EnsureStillAliveScope ensureStillAliveScope(propertyValue);
         // TODO: properly propagate exception upwards
         iter(globalObject, arg2, &key, JSC::JSValue::encode(propertyValue), property.isSymbol(), property.isPrivateName());
+        RETURN_IF_EXCEPTION(scope, );
     }
     properties.releaseData();
 }
@@ -7022,5 +7056,5 @@ extern "C" NEVER_INLINE SUPPRESS_ASAN void Bun__zeroStackBelow()
 
 extern "C" void JSC__JSValue__forEachPropertyCallingOwnGetters(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)(JSC::JSGlobalObject* arg0, void* ctx, ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
 {
-    JSC__JSValue__forEachPropertyImpl<false>(JSValue0, globalObject, arg2, iter);
+    JSC__JSValue__forEachPropertyImpl<false>(JSValue0, globalObject, arg2, iter, true);
 }

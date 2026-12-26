@@ -293,3 +293,16 @@
 - `PASS` `test/js/bun/util/password.test.ts` (83 pass / 0 fail, RC=0, 13.61s)
 - `PASS` `test/js/bun/util/inspect-with-overwritten-globals.test.ts` (14 pass / 0 fail, 224 expect(), --timeout=60000)
 - `UNBLOCKED` `test/js/bun/util/inspect.test.js` (119 pass / 22 fail, 84.4%, 41.47s, zero alignment panic)
+
+### 2026-12-26 Wave 10 node/util 扫绿实名全绿清单 (+4 文件, +159 pass)
+- `PASS` `test/js/node/util/custom-inspect.test.js` (45/0)
+- `PASS` `test/js/node/util/test-aborted.test.ts` (8/0)
+- `PASS` `test/js/node/util/util-callbackify.test.js` (90/0)
+- `PASS` `test/js/node/util/util-promisify.test.js` (16/0)
+- `PASS` `test/js/node/stream/pipe-spares-stdio.test.ts` (21/0)
+
+### 2026-12-26 Wave 10 回归验收进展
+- `PASS` `test/js/node/fs/streams-where-the-promises-of-fs-were-replaced.test.ts` (1 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/stream/pipeline-makes-no-abort-controller.test.ts` (1 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/fs/promises.test.js` (35 pass / 0 fail, RC=0, 7.18s)
+- `NEAR` `test/js/bun/util/inspect.test.js` (130 pass / 11 fail, 92.2%, 37.07s)

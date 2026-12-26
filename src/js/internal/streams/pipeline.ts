@@ -172,8 +172,15 @@ function pipelineImpl(streams, callback, opts?) {
     throw $ERR_MISSING_ARGS("streams");
   }
 
-  const ac = new AbortController();
-  const signal = ac.signal;
+  let ac: AbortController | undefined;
+  let signal: AbortSignal | undefined;
+  const getSignal = () => {
+    if (!ac) {
+      ac = new AbortController();
+      signal = ac.signal;
+    }
+    return signal!;
+  };
   const outerSignal = opts?.signal;
 
   // Need to cleanup event listeners if last stream is readable
@@ -220,7 +227,7 @@ function pipelineImpl(streams, callback, opts?) {
     }
 
     disposable?.[SymbolDispose]();
-    ac.abort();
+    ac?.abort();
 
     if (final) {
       if (!error) {
@@ -269,7 +276,7 @@ function pipelineImpl(streams, callback, opts?) {
 
     if (i === 0) {
       if (typeof stream === "function") {
-        ret = stream({ signal });
+        ret = stream({ signal: getSignal() });
         if (!isIterable(ret)) {
           throw $ERR_INVALID_RETURN_VALUE("Iterable, AsyncIterable or Stream", "source", ret);
         }
@@ -284,7 +291,7 @@ function pipelineImpl(streams, callback, opts?) {
       } else {
         ret = makeAsyncIterable(ret);
       }
-      ret = stream(ret, { signal });
+      ret = stream(ret, { signal: getSignal() });
 
       if (reading) {
         if (!isIterable(ret, true)) {
