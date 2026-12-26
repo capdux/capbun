@@ -2961,10 +2961,10 @@ export function readableStreamIntoText(stream: ReadableStream) {
   const prom = $readStreamIntoSink(stream, textStream, false, false);
 
   if (prom && $isPromise(prom)) {
-    return Promise.$resolve(prom).$then(closer.promise).$then($withoutUTF8BOM);
+    return Promise.$resolve(prom).$then(closer.promise);
   }
 
-  return closer.promise.$then($withoutUTF8BOM);
+  return closer.promise;
 }
 
 export function readableStreamTextStream(stream: ReadableStream) {

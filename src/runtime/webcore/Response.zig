@@ -1000,7 +1000,7 @@ pub fn constructRedirectImpl(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                     response.@"#init".status_code = try validateRedirectStatusCode(globalThis, arg_init.toInt32());
                 } else {
                     if (arg_init.isString()) {
-                        const status_code = arg_init.toInt32();
+                        const status_code = try arg_init.coerceToInt64(globalThis);
                         switch (status_code) {
 301, 302, 303, 307, 308 => {
 response.@"#init".status_code = @intCast(status_code);

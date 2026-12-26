@@ -884,7 +884,7 @@ pub struct BodyAbortListener {
             } else if (arg_init.isNumber()) {
                 response.#init.status_code = validateRedirectStatusCode(globalThis, arg_init.toInt32())?;
             } else if (arg_init.isString()) {
-                const status_code = arg_init.toInt32();
+                const status_code = arg_init.coerceToInt64(globalThis)?;
                 switch (status_code) {
                     301, 302, 303, 307, 308 => response.#init.status_code = @intCast(status_code),
                     else => {},

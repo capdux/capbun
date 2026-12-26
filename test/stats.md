@@ -414,3 +414,18 @@
 - `NEAR` `test/js/web/fetch/utf8-bom.test.ts` (73 pass / 3 fail, 96.1%, 150 expect(), 6.56s)
 - `NEAR` `test/js/web/fetch/fetch-redirect.test.ts` (73 pass / 9 fail, 89.0%, 99 expect(), 9.35s)
 - `PROGRESS` `test/js/web/fetch/headers.test.ts` (SEGV 彻底消除 -> 143 pass / 25 fail, 2,189 expect(), 29.18s)
+
+### 2026-12-26 Wave 17 bun/http (1..30) 扫绿实名全绿清单 (+7 文件, +33 pass)
+- `PASS` `test/js/bun/http/bun-connect-x509.test.ts` (3/0)
+- `PASS` `test/js/bun/http/bun-listen-connect-args.test.ts` (5/0)
+- `PASS` `test/js/bun/http/bun-serve-body-json-async.test.ts` (1/0)
+- `PASS` `test/js/bun/http/bun-serve-propagate-errors.test.ts` (16/0)
+- `PASS` `test/js/bun/http/form-data-set-append.test.js` (4/0)
+- `PASS` `test/js/bun/http/getIfPropertyExists.test.ts` (3/0)
+- `PASS` `test/js/bun/http/hspec.test.ts` (1/0)
+
+### 2026-12-26 Wave 17 回归验收进展（双料 100% 全绿！+215 pass）
+- `PASS` `test/js/web/fetch/utf8-bom.test.ts` (76 pass / 0 fail, RC=0, 150 expect(), 6.62s)
+- `PASS` `test/js/bun/http/async-iterator-stream.test.ts` (139 pass / 0 fail, RC=0, 175 expect(), 15.11s)
+- `NEAR` `test/js/bun/http/bun-serve-ssl.test.ts` (53 pass / 5 fail, 91.4%, 101 expect(), 36.11s)
+- `PROGRESS` `test/js/web/fetch/response.test.ts` (SIGILL 彻底消除 -> 31 pass / 14 fail, 109 expect(), 5.38s)
