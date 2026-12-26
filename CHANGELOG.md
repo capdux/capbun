@@ -3789,3 +3789,5 @@
 - **Test Wave 25 (`1.5.0-debug`)**: 修复纯 CP `src/shell/states/Cmd.cp` (`spawnAsync` 后立即释放 `redirection_fd` + 2 处 `std.mem.span`)、`src/shell/shell.cp` (`invalid js obj` 文案、`ASTSimpleAtom.jsonStringify`、`Lexer.lex` 未闭合单/双引号)；双料全绿：`file-io.test.ts` **28/0 (2 skip)**、`lex.test.ts` **83/0**；`parse.test.ts` **19/1 (4 todo)**，`bun/shell` 全目录扫测收官并新增 8 个全绿文件 (+20 pass)。
 
 - **Test Wave 26 (`1.5.0-debug`)**: 修复 `src/test_runner/expect.cp` (`postMatch` 重置 `_.flags.not = false`)、`src/js/builtins/shell.ts` (捕获 `const { Blob } = globalThis`)；`bun-test.test.ts` **6/0** 全绿、`shelloutput.test.ts` `blob()` 目标用例通过，并扫绿 `bun/test (16..40)` + `ci-restrictions` 新增 **15 个全绿文件 (+47 pass)**。
+
+- **Test Wave 27 (`1.5.0-debug`)**: 修复 `src/glob/GlobWalker.cp` (`prepareMatchedPathSymlink` 保留 sentinel)、`src/test_runner/bun_test.cp` (`runNextTick` 走 `deferred_tasks.postTask`)、`bindings.cpp` (`specialObjectsDequal` 补 `InternalFunctionType`)、`JSMockFunction.cpp` (`CustomAccessorOrValue`)；`shell/yield.test.ts` **24/0** 全绿、`jest-hooks.test.ts` **22p/1todo/0f/1e**，`bun/test` 全目录扫测收官并新增 **4 个全绿文件 (+22 pass)**。

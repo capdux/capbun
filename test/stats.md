@@ -568,3 +568,14 @@
 ### 2026-12-26 Wave 26 回归验收进展
 - `PASS` `test/js/bun/test/bun-test.test.ts` (6 pass / 0 fail, RC=0, 16 expect(), 8.15s)
 - `PROGRESS` `test/js/bun/shell/shelloutput.test.ts` (`blob() does not read Blob from globalThis` 已通过；后续用例 45s 超时)
+
+### 2026-12-26 Wave 27 bun/test (41..55) 扫绿实名全绿清单 (+4 文件, +22 pass)
+- `PASS` `test/js/bun/test/test-failing.test.ts` (8/0)
+- `PASS` `test/js/bun/test/test-only.test.ts` (1/0)
+- `PASS` `test/js/bun/test/test-on-test-finished.test.ts` (12/0)
+- `PASS` `test/js/bun/test/test-retry-repeats-basic.test.ts` (1/0)
+- `FROZEN_DEP` `test/js/bun/test/spyMatchers.test.ts` (missing test dep: immutable)
+
+### 2026-12-26 Wave 27 回归验收进展
+- `PASS` `test/js/bun/shell/yield.test.ts` (24 pass / 0 fail, RC=0, 33 expect(), 23.11s)
+- `NEAR` `test/js/bun/test/jest-hooks.test.ts` (22 pass / 1 todo / 0 fail / 1 error, 38 expect(), 5.11s)

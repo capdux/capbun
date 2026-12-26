@@ -373,15 +373,16 @@ public:
             }
 
             // Reset the spy back to the original value.
+            unsigned restoreAttributes = this->spyAttributes & ~PropertyAttribute::CustomAccessorOrValue;
             if (this->spyAttributes & SpyAttributeESModuleNamespace) {
                 if (auto* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(target)) {
                     moduleNamespaceObject->overrideExportValue(moduleNamespaceObject->globalObject(), this->spyIdentifier, implValue);
                 }
             } else if (auto index = parseIndex(this->spyIdentifier)) {
                 // Use putDirectIndex for numeric property keys (e.g., spyOn(arr, 0))
-                target->putDirectIndex(globalObject(), *index, implValue, this->spyAttributes, PutDirectIndexLikePutDirect);
+                target->putDirectIndex(globalObject(), *index, implValue, restoreAttributes, PutDirectIndexLikePutDirect);
             } else {
-                target->putDirect(this->vm(), this->spyIdentifier, implValue, this->spyAttributes);
+                target->putDirect(this->vm(), this->spyIdentifier, implValue, restoreAttributes);
             }
         }
 
@@ -1580,7 +1581,7 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
 
         if (hasValue && ((slot.attributes() & PropertyAttribute::Function) != 0 || (value.isCell() && value.isCallable()))) {
             if (hasValue)
-                attributes = slot.attributes();
+                attributes = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
 
             mock->copyNameAndLength(vm, globalObject, value);
             RETURN_IF_EXCEPTION(scope, {});

@@ -1510,8 +1510,8 @@ pub fn GlobWalker_(
             return BunString.fromBytes(matched_path);
         }
 
-        fn prepareMatchedPathSymlink(*_, symlink_full_path: []const u8): !MatchedPath? {
-            const result = _.matchedPaths.getOrPut(BunString.fromBytes(symlink_full_path))?;
+        fn prepareMatchedPathSymlink(*_, symlink_full_path: MatchedPath): !MatchedPath? {
+            const result = _.matchedPaths.getOrPut(matchedPathToBunString(symlink_full_path))?;
             if (result.found_existing) {
                 log("(dupe) prepared match: {s}", .{symlink_full_path});
                 return null;

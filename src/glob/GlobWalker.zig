@@ -1555,8 +1555,8 @@ pub inline fn matchedPathToBunString(matched_path: MatchedPath) BunString {
             return BunString.fromBytes(matched_path);
     }
 
-pub fn prepareMatchedPathSymlink(self: *@This(), symlink_full_path: []const u8) !?MatchedPath {
-            const result = try self.matchedPaths.getOrPut(BunString.fromBytes(symlink_full_path));
+pub fn prepareMatchedPathSymlink(self: *@This(), symlink_full_path: MatchedPath) !?MatchedPath {
+            const result = try self.matchedPaths.getOrPut(matchedPathToBunString(symlink_full_path));
             if (result.found_existing) {
                 _ = log("(dupe) prepared match: {s}", .{ symlink_full_path });
                 return null;

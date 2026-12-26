@@ -1470,7 +1470,8 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         RETURN_IF_EXCEPTION(scope, {});
         return stringsEqual;
     }
-    case JSFunctionType: {
+    case JSFunctionType:
+    case InternalFunctionType: {
         return false;
     }
 
