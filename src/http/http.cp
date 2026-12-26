@@ -1292,10 +1292,19 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
         _.unix_socket_path.deinit();
         _.unix_socket_path = jsc.ZigString.Slice.empty;
-        const request_body = if (_.state.flags.resend_request_body_on_redirect && _.state.original_request_body == .bytes)
-            _.state.original_request_body.bytes
-        else
-            "";
+        let request_body: HTTPRequestBody = .{ .bytes = "" };
+        if (_.state.flags.resend_request_body_on_redirect) {
+            switch (_.state.original_request_body) {
+                .bytes => {
+                    request_body = .{ .bytes = _.state.original_request_body.bytes };
+                },
+                .sendfile => |*sf| {
+                    sf.rewind();
+                    request_body = .{ .sendfile = sf.* };
+                },
+                .stream => {},
+            }
+        }
         _.state.response_message_buffer.deinit();
         const body_out_str = _.state.body_out_str.?;
         _.remaining_redirect_count = _.remaining_redirect_count -| 1;
@@ -1320,7 +1329,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         _.state.reset(_.allocator);
         _.flags.proxy_tunneling = false;
         _.flags.protocol = .http1_1;
-        return _.start(.{ .bytes = request_body }, body_out_str);
+        return _.start(request_body, body_out_str);
     }
 
     fn cloneMetadata(*_) {
@@ -1951,6 +1960,22 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             return total_written;
         }
 
+        static fn writeSocketForSendFileSSL(socket: NewHTTPContext(true).HTTPSocket, data: []const u8) !usize {
+            let remaining = data;
+            let total_written: usize = 0;
+            while (remaining.len > 0) {
+                const amount = socket.write(remaining);
+                if (amount < 0) {
+                    return error.WriteFailed;
+                }
+                const wrote: usize = @intCast(amount);
+                total_written += wrote;
+                remaining = remaining[wrote..];
+                if (wrote == 0) break;
+            }
+            return total_written;
+        }
+
         fn writeToSocketWithBufferFallback(comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket, buffer: *bun.io.StreamBuffer, data: []const u8) !usize {
             const amount = writeToSocket(is_ssl, socket, data)?;
             if (amount < data.len) {
@@ -2187,17 +2212,18 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             _.flushStream(is_ssl, socket);
                         },
                         .sendfile => |*sendfile| {
-                            if (comptime is_ssl) {
-                                @panic("sendfile is only supported without SSL. This code should never have been reached!");
-                            }
+                            const status = if (comptime is_ssl)
+                                sendfile.writeCopy(socket, writeSocketForSendFileSSL)
+                            else
+                                sendfile.write(socket);
 
-                            switch (sendfile.write(socket)) {
+                            switch (status) {
                                 .done => {
                                     _.state.request_stage = .done;
                                     return;
                                 },
-                                .err => |err| {
-                                    _.closeAndFail(err, false, socket);
+                                .err => |e| {
+                                    _.closeAndFail(e, is_ssl, socket);
                                     return;
                                 },
                                 .again => {
@@ -2807,10 +2833,19 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 _.flags.is_streaming_request_body = false;
             }
 
-            const request_body = if (_.state.flags.resend_request_body_on_redirect && _.state.original_request_body == .bytes)
-                _.state.original_request_body.bytes
-            else
-                "";
+            let request_body: HTTPRequestBody = .{ .bytes = "" };
+            if (_.state.flags.resend_request_body_on_redirect) {
+                switch (_.state.original_request_body) {
+                    .bytes => {
+                        request_body = .{ .bytes = _.state.original_request_body.bytes };
+                    },
+                    .sendfile => |*sf| {
+                        sf.rewind();
+                        request_body = .{ .sendfile = sf.* };
+                    },
+                    .stream => {},
+                }
+            }
 
             _.state.response_message_buffer.deinit();
 
@@ -2874,7 +2909,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
             _.flags.protocol = .http1_1;
 
-            return _.start(.{ .bytes = request_body }, body_out_str);
+            return _.start(request_body, body_out_str);
         }
 
         pub fn handleResponseBody(*_, incoming_data: []const u8, is_only_buffer: bool) !bool {
@@ -3385,137 +3420,39 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             let is_same_origin = true;
 
                             {
-                                let url_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
-                                const _url_arena_guard = DeinitGuard<std.heap.ArenaAllocator>{ ptr: &url_arena };
-                                let fba = std.heap.stackFallback(4096, url_arena.allocator());
-                                const url_allocator = fba.get();
-                                if (i := strings.indexOf(location, "://")) {
-                                    let string_builder = bun.StringBuilder{};
+                                const original_url = _.url;
 
-                                    const is_protocol_relative = i == 0;
-                                    const protocol_name = if (is_protocol_relative) _.url.displayProtocol() else location[0..i];
-                                    const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
-                                    if (is_http || strings.eqlCaseInsensitiveASCII(protocol_name, "https", true)) {} else {
-                                        return error.UnsupportedRedirectProtocol;
-                                    }
+                                const new_url_ = bun.jsc.URL.join(
+                                    bun.String.fromBytes(original_url.href),
+                                    bun.String.fromBytes(location),
+                                );
+                                const _new_url_guard = DerefGuard<@TypeOf(new_url_)>{ val: new_url_ };
 
-                                    if ((protocol_name.len * @as(usize, @intFromBool(is_protocol_relative))) + location.len > MAX_REDIRECT_URL_LENGTH) {
-                                        return error.RedirectURLTooLong;
-                                    }
-
-                                    string_builder.count(location);
-
-                                    if (is_protocol_relative) {
-                                        if (is_http) {
-                                            string_builder.count("http");
-                                        } else {
-                                            string_builder.count("https");
-                                        }
-                                    }
-
-                                    string_builder.allocate(url_allocator)?;
-
-                                    if (is_protocol_relative) {
-                                        if (is_http) {
-                                            * = string_builder.append("http");
-                                        } else {
-                                            * = string_builder.append("https");
-                                        }
-                                    }
-
-                                    * = string_builder.append(location);
-
-                                    if (comptime Environment.allow_assert)
-                                        assert(string_builder.cap == string_builder.len);
-
-                                    const normalized_url = jsc.URL.hrefFromString(bun.String.fromBytes(string_builder.allocatedSlice()));
-                                    const _norm_url_guard = DerefGuard<@TypeOf(normalized_url)>{ val: normalized_url };
-                                    if (normalized_url.tag == .Dead) {
-                                        // URL__getHref failed, dont pass dead tagged string to toOwnedSlice.
-                                        return error.RedirectURLInvalid;
-                                    }
-                                    const normalized_url_str = normalized_url.toOwnedSlice(bun.default_allocator)?;
-
-                                    const new_url = URL.parse(normalized_url_str);
-                                    is_same_origin = isSameOriginUrl(new_url, _.url);
-                                    const resolved_redirect = preserveUserinfoIfSameOrigin(_.url, new_url, normalized_url_str, is_same_origin);
-                                    _.url = resolved_redirect.url;
-                                    // connected_url still borrows from the previous hop's buffer
-                                    // until doRedirect releases the socket, so park it in
-                                    // prev_redirect for doRedirect to free instead of leaking it.
-                                    bun.debugAssert(_.prev_redirect.len == 0);
-                                    _.prev_redirect = _.redirect;
-                                    _.redirect = resolved_redirect.owned_str;
-                                } else if (strings.hasPrefixComptime(location, "//")) {
-                                    let string_builder = bun.StringBuilder{};
-
-                                    const protocol_name = _.url.displayProtocol();
-
-                                    if (protocol_name.len + 1 + location.len > MAX_REDIRECT_URL_LENGTH) {
-                                        return error.RedirectURLTooLong;
-                                    }
-
-                                    const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
-
-                                    if (is_http) {
-                                        string_builder.count("http:");
-                                    } else {
-                                        string_builder.count("https:");
-                                    }
-
-                                    string_builder.count(location);
-
-                                    string_builder.allocate(url_allocator)?;
-
-                                    if (is_http) {
-                                        * = string_builder.append("http:");
-                                    } else {
-                                        * = string_builder.append("https:");
-                                    }
-
-                                    * = string_builder.append(location);
-
-                                    if (comptime Environment.allow_assert)
-                                        assert(string_builder.cap == string_builder.len);
-
-                                    const normalized_url = jsc.URL.hrefFromString(bun.String.fromBytes(string_builder.allocatedSlice()));
-                                    const _norm_url_guard = DerefGuard<@TypeOf(normalized_url)>{ val: normalized_url };
-                                    const normalized_url_str = normalized_url.toOwnedSlice(bun.default_allocator)?;
-
-                                    const new_url = URL.parse(normalized_url_str);
-                                    is_same_origin = isSameOriginUrl(new_url, _.url);
-                                    const resolved_redirect = preserveUserinfoIfSameOrigin(_.url, new_url, normalized_url_str, is_same_origin);
-                                    _.url = resolved_redirect.url;
-                                    bun.debugAssert(_.prev_redirect.len == 0);
-                                    _.prev_redirect = _.redirect;
-                                    _.redirect = resolved_redirect.owned_str;
-                                } else {
-                                    const original_url = _.url;
-
-                                    const new_url_ = bun.jsc.URL.join(
-                                        bun.String.fromBytes(original_url.href),
-                                        bun.String.fromBytes(location),
-                                    );
-                                    const _new_url_guard = DerefGuard<@TypeOf(new_url_)>{ val: new_url_ };
-
-                                    if (new_url_.isEmpty()) {
-                                        return error.InvalidRedirectURL;
-                                    }
-
-                                    const new_url = new_url_.toOwnedSlice(bun.default_allocator) catch {
-                                        return error.RedirectURLTooLong;
-                                    };
-                                    const parsed_url = URL.parse(new_url);
-                                    if (!parsed_url.hasHTTPLikeProtocol()) {
-                                        bun.default_allocator.free(new_url);
-                                        return error.UnsupportedRedirectProtocol;
-                                    }
-                                    _.url = parsed_url;
-                                    is_same_origin = isSameOriginUrl(_.url, original_url);
-                                    bun.debugAssert(_.prev_redirect.len == 0);
-                                    _.prev_redirect = _.redirect;
-                                    _.redirect = new_url;
+                                if (new_url_.isEmpty()) {
+                                    return error.RedirectURLInvalid;
                                 }
+
+                                if (new_url_.length() > MAX_REDIRECT_URL_LENGTH) {
+                                    return error.RedirectURLTooLong;
+                                }
+
+                                const new_url = new_url_.toOwnedSlice(bun.default_allocator) catch {
+                                    return error.RedirectURLTooLong;
+                                };
+                                const parsed_url = URL.parse(new_url);
+                                if (!parsed_url.hasHTTPLikeProtocol()) {
+                                    bun.default_allocator.free(new_url);
+                                    return error.UnsupportedRedirectProtocol;
+                                }
+                                is_same_origin = isSameOriginUrl(parsed_url, original_url);
+                                const resolved_redirect = preserveUserinfoIfSameOrigin(original_url, parsed_url, new_url, is_same_origin);
+                                _.url = resolved_redirect.url;
+                                // connected_url still borrows from the previous hop's buffer
+                                // until doRedirect releases the socket, so park it in
+                                // prev_redirect for doRedirect to free instead of leaking it.
+                                bun.debugAssert(_.prev_redirect.len == 0);
+                                _.prev_redirect = _.redirect;
+                                _.redirect = resolved_redirect.owned_str;
                             }
 
                             // If one of the following is true

@@ -178,7 +178,11 @@ pub fn clone(self: *const Init, ctx: *JSGlobalObject) bun.JSError!Init {
     }
 
 pub fn init(globalThis: *JSGlobalObject, response_init: jsc.JSValue) bun.JSError!?Init {
-            var result = Init{ .status_code = 200 };
+            return initWithDefaultStatus(globalThis, response_init, 200);
+    }
+
+pub fn initWithDefaultStatus(globalThis: *JSGlobalObject, response_init: jsc.JSValue, default_status: u16) bun.JSError!?Init {
+            var result = Init{ .status_code = default_status };
             _ = &result;
             var result_guard = OptDeinitWithAllocGuard(Init){ .ptr = (blk_u_0: {
             break :blk_u_0 (&result);
@@ -995,11 +999,23 @@ pub fn constructRedirectImpl(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 if (arg_init.isNumber()) {
                     response.@"#init".status_code = try validateRedirectStatusCode(globalThis, arg_init.toInt32());
                 } else {
-                    if (try Init.init(globalThis, arg_init)) |_init| {
-                        _ = &_init;
-                        response.@"#init" = _init;
-                        if ((_init.status_code != 200)) {
-                            response.@"#init".status_code = try validateRedirectStatusCode(globalThis, _init.status_code);
+                    if (arg_init.isString()) {
+                        const status_code = arg_init.toInt32();
+                        switch (status_code) {
+301, 302, 303, 307, 308 => {
+response.@"#init".status_code = @intCast(status_code);
+},
+else => {
+
+},
+}
+                    } else {
+                        if (try Init.initWithDefaultStatus(globalThis, arg_init, 302)) |_init| {
+                            _ = &_init;
+                            response.@"#init" = _init;
+                            if ((_init.status_code != 200)) {
+                                response.@"#init".status_code = try validateRedirectStatusCode(globalThis, _init.status_code);
+                            }
                         }
                     }
                 }

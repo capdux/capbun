@@ -698,7 +698,22 @@ pub fn doRedirectMultiplexed(self: *HTTPClient) void {
         }
         _ = self.unix_socket_path.deinit();
         self.unix_socket_path = jsc.ZigString.Slice.empty;
-        const request_body = (if ((self.state.flags.resend_request_body_on_redirect and (self.state.original_request_body == .bytes))) self.state.original_request_body.bytes else "");
+        var request_body: HTTPRequestBody = .{ .bytes = "" };
+        _ = &request_body;
+        if (self.state.flags.resend_request_body_on_redirect) {
+            switch (self.state.original_request_body) {
+.bytes => {
+request_body = .{ .bytes = self.state.original_request_body.bytes };
+},
+.sendfile => |*sf| {
+_ = sf.rewind();
+            request_body = .{ .sendfile = sf.* };
+},
+.stream => {
+
+},
+}
+        }
         _ = self.state.response_message_buffer.deinit();
         const body_out_str = self.state.body_out_str.?;
         self.remaining_redirect_count = (self.remaining_redirect_count -| 1);
@@ -723,7 +738,7 @@ pub fn doRedirectMultiplexed(self: *HTTPClient) void {
         _ = self.state.reset(self.allocator);
         self.flags.proxy_tunneling = false;
         self.flags.protocol = .http1_1;
-        return self.start(.{ .bytes = request_body }, body_out_str);
+        return self.start(request_body, body_out_str);
 }
 
 pub fn cloneMetadata(self: *HTTPClient) void {
@@ -1279,6 +1294,26 @@ pub fn writeToSocket(self: HTTPClient, comptime is_ssl: bool, socket: NewHTTPCon
         return total_written;
 }
 
+pub fn writeSocketForSendFileSSL(socket: NewHTTPContext(true).HTTPSocket, data: []const u8) !usize {
+        var remaining = data;
+        _ = &remaining;
+        var total_written: usize = 0;
+        _ = &total_written;
+        while ((remaining.len > 0)) {
+            const amount = socket.write(remaining);
+            if ((amount < 0)) {
+                return error.WriteFailed;
+            }
+            const wrote: usize = @intCast(amount);
+            total_written = (total_written + wrote);
+            remaining = remaining[wrote..];
+            if ((wrote == 0)) {
+                break;
+            }
+        }
+        return total_written;
+}
+
 pub fn writeToSocketWithBufferFallback(self: HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket, buffer: *bun.io.StreamBuffer, data: []const u8) !usize {
         const amount = try self.writeToSocket(is_ssl, socket, data);
         if ((amount < data.len)) {
@@ -1501,16 +1536,14 @@ const to_send = self.state.request_body;
 _ = self.flushStream(is_ssl, socket);
 },
 .sendfile => |*sendfile| {
-if (comptime is_ssl) {
-            _ = @panic("sendfile is only supported without SSL. This code should never have been reached!");
-        }
-        switch (sendfile.write(socket)) {
+const status = (if (comptime is_ssl) sendfile.writeCopy(socket, writeSocketForSendFileSSL) else sendfile.write(socket));
+        switch (status) {
 .done => {
 self.state.request_stage = .done;
         return;
 },
-.err => |err| {
-_ = self.closeAndFail(err, false, socket);
+.err => |e| {
+_ = self.closeAndFail(e, is_ssl, socket);
         return;
 },
 .again => {
@@ -2048,7 +2081,22 @@ pub fn doRedirect(self: *HTTPClient, comptime is_ssl: bool, ctx: *NewHTTPContext
         if ((self.state.original_request_body == .stream)) {
             self.flags.is_streaming_request_body = false;
         }
-        const request_body = (if ((self.state.flags.resend_request_body_on_redirect and (self.state.original_request_body == .bytes))) self.state.original_request_body.bytes else "");
+        var request_body: HTTPRequestBody = .{ .bytes = "" };
+        _ = &request_body;
+        if (self.state.flags.resend_request_body_on_redirect) {
+            switch (self.state.original_request_body) {
+.bytes => {
+request_body = .{ .bytes = self.state.original_request_body.bytes };
+},
+.sendfile => |*sf| {
+_ = sf.rewind();
+            request_body = .{ .sendfile = sf.* };
+},
+.stream => {
+
+},
+}
+        }
         _ = self.state.response_message_buffer.deinit();
         const body_out_str = self.state.body_out_str.?;
         self.remaining_redirect_count = (self.remaining_redirect_count -| 1);
@@ -2097,7 +2145,7 @@ pub fn doRedirect(self: *HTTPClient, comptime is_ssl: bool, ctx: *NewHTTPContext
             _ = tunnel.detachAndDeref();
         }
         self.flags.protocol = .http1_1;
-        return self.start(.{ .bytes = request_body }, body_out_str);
+        return self.start(request_body, body_out_str);
 }
 
 pub fn handleResponseBody(self: *HTTPClient, incoming_data: []const u8, is_only_buffer: bool) !bool {
@@ -2559,126 +2607,30 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                 var is_same_origin = true;
                 _ = &is_same_origin;
                 {
-                    var url_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
-                    _ = &url_arena;
-                    var _url_arena_guard = DeinitGuard(std.heap.ArenaAllocator){ .ptr = (&url_arena) };
-                    _ = &_url_arena_guard;
-                    var ___url_arena_guard_moved = false; _ = &___url_arena_guard_moved;
-                    defer if (!___url_arena_guard_moved) { ___url_arena_guard_moved = true; const __T = @TypeOf(_url_arena_guard); if (@typeInfo(__T) == .optional) { if (_url_arena_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _url_arena_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _url_arena_guard; _drop_val.__cp_deinit(); } };
-                    var fba = std.heap.stackFallback(4096, url_arena.allocator());
-                    _ = &fba;
-                    const url_allocator = fba.get();
-                    if (strings.indexOf(location, "://")) |i| {
-                        _ = &i;
-                        var string_builder = bun.StringBuilder{  };
-                        _ = &string_builder;
-                        const is_protocol_relative = (i == 0);
-                        const protocol_name = (if (is_protocol_relative) self.url.displayProtocol() else location[0..i]);
-                        const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
-                        if ((is_http or strings.eqlCaseInsensitiveASCII(protocol_name, "https", true))) {
-                        } else {
-                            return error.UnsupportedRedirectProtocol;
-                        }
-                        if ((((protocol_name.len * (if (comptime @typeInfo(@TypeOf(@intFromBool(is_protocol_relative))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(is_protocol_relative))) else if (comptime @typeInfo(@TypeOf(@intFromBool(is_protocol_relative))) == .pointer and @typeInfo(@TypeOf(@intFromBool(is_protocol_relative))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(is_protocol_relative))) else cp_cast_int(usize, @intFromBool(is_protocol_relative)))) + location.len) > MAX_REDIRECT_URL_LENGTH)) {
-                            return error.RedirectURLTooLong;
-                        }
-                        _ = string_builder.count(location);
-                        if (is_protocol_relative) {
-                            if (is_http) {
-                                _ = string_builder.count("http");
-                            } else {
-                                _ = string_builder.count("https");
-                            }
-                        }
-                        _ = try string_builder.allocate(url_allocator);
-                        if (is_protocol_relative) {
-                            if (is_http) {
-                                _ = string_builder.append("http");
-                            } else {
-                                _ = string_builder.append("https");
-                            }
-                        }
-                        _ = string_builder.append(location);
-                        if (comptime Environment.allow_assert) {
-                            _ = assert((string_builder.cap == string_builder.len));
-                        }
-                        const normalized_url = jsc.URL.hrefFromString(bun.String.fromBytes(string_builder.allocatedSlice()));
-                        var _norm_url_guard = DerefGuard(@TypeOf(normalized_url)){ .val = normalized_url };
-                        _ = &_norm_url_guard;
-                        var ___norm_url_guard_moved = false; _ = &___norm_url_guard_moved;
-                        defer if (!___norm_url_guard_moved) { ___norm_url_guard_moved = true; const __T = @TypeOf(_norm_url_guard); if (@typeInfo(__T) == .optional) { if (_norm_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _norm_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _norm_url_guard; _drop_val.__cp_deinit(); } };
-                        if ((normalized_url.tag == .Dead)) {
-                            return error.RedirectURLInvalid;
-                        }
-                        const normalized_url_str = try normalized_url.toOwnedSlice(bun.default_allocator);
-                        const new_url = URL.parse(normalized_url_str);
-                        is_same_origin = isSameOriginUrl(new_url, self.url);
-                        const resolved_redirect = preserveUserinfoIfSameOrigin(self.url, new_url, normalized_url_str, is_same_origin);
-                        self.url = resolved_redirect.url;
-                        _ = bun.debugAssert((self.prev_redirect.len == 0));
-                        self.prev_redirect = self.redirect;
-                        self.redirect = resolved_redirect.owned_str;
-                    } else {
-                        if (strings.hasPrefixComptime(location, "//")) {
-                            var string_builder = bun.StringBuilder{  };
-                            _ = &string_builder;
-                            const protocol_name = self.url.displayProtocol();
-                            if ((((protocol_name.len + 1) + location.len) > MAX_REDIRECT_URL_LENGTH)) {
-                                return error.RedirectURLTooLong;
-                            }
-                            const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
-                            if (is_http) {
-                                _ = string_builder.count("http:");
-                            } else {
-                                _ = string_builder.count("https:");
-                            }
-                            _ = string_builder.count(location);
-                            _ = try string_builder.allocate(url_allocator);
-                            if (is_http) {
-                                _ = string_builder.append("http:");
-                            } else {
-                                _ = string_builder.append("https:");
-                            }
-                            _ = string_builder.append(location);
-                            if (comptime Environment.allow_assert) {
-                                _ = assert((string_builder.cap == string_builder.len));
-                            }
-                            const normalized_url = jsc.URL.hrefFromString(bun.String.fromBytes(string_builder.allocatedSlice()));
-                            var _norm_url_guard = DerefGuard(@TypeOf(normalized_url)){ .val = normalized_url };
-                            _ = &_norm_url_guard;
-                            var ___norm_url_guard_moved = false; _ = &___norm_url_guard_moved;
-                            defer if (!___norm_url_guard_moved) { ___norm_url_guard_moved = true; const __T = @TypeOf(_norm_url_guard); if (@typeInfo(__T) == .optional) { if (_norm_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _norm_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _norm_url_guard; _drop_val.__cp_deinit(); } };
-                            const normalized_url_str = try normalized_url.toOwnedSlice(bun.default_allocator);
-                            const new_url = URL.parse(normalized_url_str);
-                            is_same_origin = isSameOriginUrl(new_url, self.url);
-                            const resolved_redirect = preserveUserinfoIfSameOrigin(self.url, new_url, normalized_url_str, is_same_origin);
-                            self.url = resolved_redirect.url;
-                            _ = bun.debugAssert((self.prev_redirect.len == 0));
-                            self.prev_redirect = self.redirect;
-                            self.redirect = resolved_redirect.owned_str;
-                        } else {
-                            const original_url = self.url;
-                            const new_url_ = bun.jsc.URL.join(bun.String.fromBytes(original_url.href), bun.String.fromBytes(location));
-                            var _new_url_guard = DerefGuard(@TypeOf(new_url_)){ .val = new_url_ };
-                            _ = &_new_url_guard;
-                            var ___new_url_guard_moved = false; _ = &___new_url_guard_moved;
-                            defer if (!___new_url_guard_moved) { ___new_url_guard_moved = true; const __T = @TypeOf(_new_url_guard); if (@typeInfo(__T) == .optional) { if (_new_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _new_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _new_url_guard; _drop_val.__cp_deinit(); } };
-                            if (new_url_.isEmpty()) {
-                                return error.InvalidRedirectURL;
-                            }
-                            const new_url = (blk_catch_28: { break :blk_catch_28 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_28| { _ = &__ce_28; return error.RedirectURLTooLong; }); });
-                            const parsed_url = URL.parse(new_url);
-                            if ((!parsed_url.hasHTTPLikeProtocol())) {
-                                _ = bun.default_allocator.free(new_url);
-                                return error.UnsupportedRedirectProtocol;
-                            }
-                            self.url = parsed_url;
-                            is_same_origin = isSameOriginUrl(self.url, original_url);
-                            _ = bun.debugAssert((self.prev_redirect.len == 0));
-                            self.prev_redirect = self.redirect;
-                            self.redirect = new_url;
-                        }
+                    const original_url = self.url;
+                    const new_url_ = bun.jsc.URL.join(bun.String.fromBytes(original_url.href), bun.String.fromBytes(location));
+                    var _new_url_guard = DerefGuard(@TypeOf(new_url_)){ .val = new_url_ };
+                    _ = &_new_url_guard;
+                    var ___new_url_guard_moved = false; _ = &___new_url_guard_moved;
+                    defer if (!___new_url_guard_moved) { ___new_url_guard_moved = true; const __T = @TypeOf(_new_url_guard); if (@typeInfo(__T) == .optional) { if (_new_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _new_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _new_url_guard; _drop_val.__cp_deinit(); } };
+                    if (new_url_.isEmpty()) {
+                        return error.RedirectURLInvalid;
                     }
+                    if ((new_url_.length() > MAX_REDIRECT_URL_LENGTH)) {
+                        return error.RedirectURLTooLong;
+                    }
+                    const new_url = (blk_catch_28: { break :blk_catch_28 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_28| { _ = &__ce_28; return error.RedirectURLTooLong; }); });
+                    const parsed_url = URL.parse(new_url);
+                    if ((!parsed_url.hasHTTPLikeProtocol())) {
+                        _ = bun.default_allocator.free(new_url);
+                        return error.UnsupportedRedirectProtocol;
+                    }
+                    is_same_origin = isSameOriginUrl(parsed_url, original_url);
+                    const resolved_redirect = preserveUserinfoIfSameOrigin(original_url, parsed_url, new_url, is_same_origin);
+                    self.url = resolved_redirect.url;
+                    _ = bun.debugAssert((self.prev_redirect.len == 0));
+                    self.prev_redirect = self.redirect;
+                    self.redirect = resolved_redirect.owned_str;
                 }
                 if (((((status_code == 301) or (status_code == 302)) and (self.method == .POST)) or (((status_code == 303) and (self.method != .GET)) and (self.method != .HEAD)))) {
                     self.method = .GET;

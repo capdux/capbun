@@ -1755,7 +1755,7 @@ export function createTextStream(_highWaterMark: number) {
       }
 
       if (hasBuffer && !hasString) {
-        return new globalThis.TextDecoder("utf-8", { ignoreBOM: true }).decode(Bun.concatArrayBuffers(array));
+        return new globalThis.TextDecoder("utf-8", { ignoreBOM: false }).decode(Bun.concatArrayBuffers(array));
       }
 
       // worst case: mixed content
@@ -1770,16 +1770,12 @@ export function createTextStream(_highWaterMark: number) {
       }
       array.length = 0;
       if (rope.length > 0) {
-        if (rope.charCodeAt(0) === 0xfeff) {
-          rope = rope.slice(1);
-        }
-
         arrayBufferSink.write(rope);
         rope = "";
       }
 
       // TODO: use builtin
-      return new globalThis.TextDecoder("utf-8", { ignoreBOM: true }).decode(arrayBufferSink.end());
+      return new globalThis.TextDecoder("utf-8", { ignoreBOM: false }).decode(arrayBufferSink.end());
     },
 
     close() {

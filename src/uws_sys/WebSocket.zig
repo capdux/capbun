@@ -361,9 +361,6 @@ pub const WebSocketBehavior = extern struct {
     omitOOMCloseReason: bool = false,
     resetIdleTimeoutOnSend: bool = true,
     sendPingsAutomatically: bool = true,
-    autoPong: bool = true,
-    skipUtf8Validation: bool = false,
-    api: WebSocketApi = .bun_serve,
     maxLifetime: u16 = 0,
     upgrade: uws_websocket_upgrade_handler = null,
     open: uws_websocket_handler = null,
@@ -372,6 +369,9 @@ pub const WebSocketBehavior = extern struct {
     ping: uws_websocket_ping_pong_handler = null,
     pong: uws_websocket_ping_pong_handler = null,
     close: uws_websocket_close_handler = null,
+    autoPong: bool = true,
+    skipUtf8Validation: bool = false,
+    api: WebSocketApi = .bun_serve,
 
 pub fn forWsPackage(max_payload_length: u32, auto_pong: bool, skip_utf8_validation: bool, compression: bool) WebSocketBehavior {
             return WebSocketBehavior{ .compression = (if (compression) (SHARED_COMPRESSOR | SHARED_DECOMPRESSOR) else 0), .maxPayloadLength = (if ((max_payload_length == 0)) 4294967295 else max_payload_length), .idleTimeout = 0, .maxBackpressure = 0, .closeOnBackpressureLimit = false, .sendPingsAutomatically = false, .autoPong = auto_pong, .skipUtf8Validation = skip_utf8_validation, .api = .ws_package };

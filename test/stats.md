@@ -407,3 +407,10 @@
 ### 2026-12-26 Wave 15 回归验收进展
 - `PASS` `test/js/web/fetch/fetch-chunked-size.test.ts` (28 pass / 0 fail, RC=0, 36 expect(), 8.30s)
 - `PROGRESS` `test/js/web/fetch/fetch-http3-client.test.ts` (`BunSocketContextOptions` ABI `SEGV 0x1` 彻底消除，推进至 L2294+; 剩余 `ML-DSA-87` 属 BoringSSL 版本不支持与 60s 窗口超时)
+
+### 2026-12-26 Wave 16 回归验收进展（双料 100% 全绿！`stream-fast-path` 91/0 + `fetch.upgrade` SEGV 根治）
+- `PASS` `test/js/web/fetch/stream-fast-path.test.ts` (91 pass / 0 fail, RC=0, 259 expect(), 5.30s)
+- `PASS` `test/js/web/fetch/fetch.upgrade.test.ts` (1 pass / 0 fail, RC=0, 6 expect(), 4.82s)
+- `NEAR` `test/js/web/fetch/utf8-bom.test.ts` (73 pass / 3 fail, 96.1%, 150 expect(), 6.56s)
+- `NEAR` `test/js/web/fetch/fetch-redirect.test.ts` (73 pass / 9 fail, 89.0%, 99 expect(), 9.35s)
+- `PROGRESS` `test/js/web/fetch/headers.test.ts` (SEGV 彻底消除 -> 143 pass / 25 fail, 2,189 expect(), 29.18s)

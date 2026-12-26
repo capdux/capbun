@@ -78,7 +78,11 @@ pub struct Init {
     }
 
     static fn init(globalThis: *JSGlobalObject, response_init: jsc.JSValue): Init? ! bun.JSError {
-        let result = Init{ status_code: 200 };
+        return initWithDefaultStatus(globalThis, response_init, 200);
+    }
+
+    static fn initWithDefaultStatus(globalThis: *JSGlobalObject, response_init: jsc.JSValue, default_status: u16): Init? ! bun.JSError {
+        let result = Init{ status_code: default_status };
         let result_guard = OptDeinitWithAllocGuard<Init>{ ptr: unsafe { &result }, alloc: bun.default_allocator };
 
         if (!response_init.isCell()) return null;
@@ -879,7 +883,13 @@ pub struct BodyAbortListener {
             if (arg_init.isUndefinedOrNull()) {
             } else if (arg_init.isNumber()) {
                 response.#init.status_code = validateRedirectStatusCode(globalThis, arg_init.toInt32())?;
-            } else if (_init := Init.init(globalThis, arg_init)?) {
+            } else if (arg_init.isString()) {
+                const status_code = arg_init.toInt32();
+                switch (status_code) {
+                    301, 302, 303, 307, 308 => response.#init.status_code = @intCast(status_code),
+                    else => {},
+                }
+            } else if (_init := Init.initWithDefaultStatus(globalThis, arg_init, 302)?) {
                 response.#init = _init;
 
                 if (_init.status_code != 200) {

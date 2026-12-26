@@ -1719,7 +1719,8 @@ pub union(enum) BlobAny {
                 if (str.length() == 0) {
                     return JSValue.jsNull();
                 }
-                return str.toJSByParseJSON(global);
+                let trimmed = if (str.isUTF16() && str.length() > 0 && str.charAt(0) == 0xFEFF) str.substring(1) else str;
+                return trimmed.toJSByParseJSON(global);
             },
         }
     }
@@ -1739,7 +1740,8 @@ pub union(enum) BlobAny {
                 let str = String.init(_.WTFStringImpl);
                 const _guard_str = DerefGuard<String>{ ptr: &str };
                 _.* = BlobAny{ Blob: Blob{} };
-                return str.toJS(global);
+                const trimmed = if (str.isUTF16() && str.length() > 0 && str.charAt(0) == 0xFEFF) str.substring(1) else str;
+                return trimmed.toJS(global);
             },
         }
     }

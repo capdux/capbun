@@ -261,7 +261,7 @@ pub fn onEntry(self: *_MultipartWrapper, name: Semver.String, field: _Field, buf
                     return self.globalThis.throwOutOfMemory();
                 }
             } else {
-                var value = jsc.ZigString.initUTF8(strings.withoutUTF8BOM(value_str));
+                var value = jsc.ZigString.initUTF8(value_str);
                 _ = &value;
                 if ((!self.form.append((&key), (&value)))) {
                     return self.globalThis.throwOutOfMemory();

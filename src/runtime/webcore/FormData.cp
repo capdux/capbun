@@ -199,9 +199,7 @@ struct _MultipartWrapper {
                 return _.globalThis.throwOutOfMemory();
             }
         } else {
-            let value = jsc.ZigString.initUTF8(
-                strings.withoutUTF8BOM(value_str),
-            );
+            let value = jsc.ZigString.initUTF8(value_str);
             if (!_.form.append(&key, &value)) {
                 return _.globalThis.throwOutOfMemory();
             }

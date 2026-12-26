@@ -197,9 +197,6 @@ export @c struct WebSocketBehavior {
     omitOOMCloseReason: bool = false,
     resetIdleTimeoutOnSend: bool = true,
     sendPingsAutomatically: bool = true,
-    autoPong: bool = true,
-    skipUtf8Validation: bool = false,
-    api: WebSocketApi = .bun_serve,
     maxLifetime: u16 = 0,
     upgrade: uws_websocket_upgrade_handler = null,
     open: uws_websocket_handler = null,
@@ -208,6 +205,9 @@ export @c struct WebSocketBehavior {
     ping: uws_websocket_ping_pong_handler = null,
     pong: uws_websocket_ping_pong_handler = null,
     close: uws_websocket_close_handler = null,
+    autoPong: bool = true,
+    skipUtf8Validation: bool = false,
+    api: WebSocketApi = .bun_serve,
 
     static fn forWsPackage(max_payload_length: u32, auto_pong: bool, skip_utf8_validation: bool, compression: bool): WebSocketBehavior {
         return WebSocketBehavior{
