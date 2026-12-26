@@ -1403,9 +1403,13 @@ pub fn FormatterSparseArrayIterator(comptime Writer_: type, comptime enable_ansi
 
             if (ctx.nonempty_count >= 100) {
                 fmt.printComma(Writer, ctx.writer, enable_ansi_colors) catch unreachable;
-                w.writeAll("\n");
-                fmt.estimated_line_length = 0;
-                fmt.writeIndent(Writer, ctx.writer) catch unreachable;
+                if (fmt.single_line) {
+                    w.space();
+                } else {
+                    w.writeAll("\n");
+                    fmt.estimated_line_length = 0;
+                    fmt.writeIndent(Writer, ctx.writer) catch unreachable;
+                }
                 w.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, [ ctx.len - idx64]);
                 ctx.truncated = true;
                 return false;
@@ -1603,7 +1607,9 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     }
                 }
 
-                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {}; // TODO:
+                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {
+                    writer.writeAll("[threw while printing]");
+                };
 
                 if (tag.cell.isStringLike()) {
                     if (comptime enable_ansi_colors) {
@@ -2508,6 +2514,9 @@ pub struct Formatter {
     pub const PropertyIterator = FormatterPropertyIterator;
 
     static fn getObjectName(globalThis: *jsc.JSGlobalObject, value: JSValue): bun.JSError!ZigString? {
+        if (value.isCell() && value.jsType() == .GlobalProxy) {
+            return null;
+        }
         let name_str = ZigString.init("");
         value.getClassName(globalThis, &name_str)?;
         if (!name_str.eqlComptime("Object")) {
@@ -2978,9 +2987,13 @@ pub struct Formatter {
                             }
                             if (nonempty_count >= 100) {
                                 _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
-                                writer.writeAll("\n"); // we want the line break to be unconditional here
-                                _.estimated_line_length = 0;
-                                _.writeIndent(Writer, writer_) catch unreachable;
+                                if (_.single_line) {
+                                    writer.space();
+                                } else {
+                                    writer.writeAll("\n"); // we want the line break to be unconditional here
+                                    _.estimated_line_length = 0;
+                                    _.writeIndent(Writer, writer_) catch unreachable;
+                                }
                                 writer.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, [ len - i]);
                                 break;
                             }
@@ -3865,11 +3878,19 @@ pub struct Formatter {
                 if (_.failed) return;
 
                 if (iter.i == 0) {
-                    if (value.isClass(_.globalThis))
-                        _.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors)?
-                    else if (value.isCallable())
-                        _.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors)?
-                    else {
+                    if (value.isClass(_.globalThis)) {
+                        if (remove_before_recurse) {
+                            * = _.map.remove(value);
+                            _map_rem_g.active = false;
+                        }
+                        _.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors)?;
+                    } else if (value.isCallable()) {
+                        if (remove_before_recurse) {
+                            * = _.map.remove(value);
+                            _map_rem_g.active = false;
+                        }
+                        _.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors)?;
+                    } else {
                         if (name_str := getObjectName(_.globalThis, value)?) {
                             writer.print("{f} ", [ name_str]);
                         }

@@ -1210,10 +1210,10 @@ pub union(enum) Value {
             _.toBlobIfPossibleWithStream(readable.?.*, globalThis);
             if (_.* != .Locked) readable.?.*.forceDetach(globalThis);
         }
-        if (_.* == .Used) return globalThis.throwTypeError("Body is disturbed or locked", {});
+        if (_.* == .Used) return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
         if (_.* == .Locked) {
             const teed = _.tee(globalThis, readable)?;
-            if (teed == .Used) return globalThis.throwTypeError("Body is disturbed or locked", {});
+            if (teed == .Used) return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
             return teed;
         }
         if (_.* == .InternalBlob) {
@@ -1224,7 +1224,7 @@ pub union(enum) Value {
             if (!isBlobSeekableForDupe(&_.Blob)) {
                 * = _.toReadableStream(globalThis)?;
                 const teed = _.tee(globalThis, null)?;
-                if (teed == .Used) return globalThis.throwTypeError("Body is disturbed or locked", {});
+                if (teed == .Used) return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
                 return teed;
             }
             return Value{ Blob: _.Blob.dupe() };

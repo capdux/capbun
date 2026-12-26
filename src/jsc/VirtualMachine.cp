@@ -4369,14 +4369,18 @@ fn printErrorInstance(
             { disable_inspect_custom: true, hide_global: true },
         )?;
         if (tag.tag != .NativeCode) {
-            formatter.format(
+            const prev_disable_inspect_custom = formatter.disable_inspect_custom;
+            formatter.disable_inspect_custom = true;
+            const fmt_res = formatter.format(
                 tag,
                 Writer,
                 writer,
                 error_instance,
                 client.global,
                 allow_ansi_color,
-            )?;
+            );
+            formatter.disable_inspect_custom = prev_disable_inspect_custom;
+            fmt_res?;
 
             // Always include a newline in this case
             writer.writeAll("\n")?;

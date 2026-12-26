@@ -3745,10 +3745,36 @@ bool CipherCtxPointer::update(const Buffer<const unsigned char>& in,
     bool finalize)
 {
     if (!ctx_) return false;
-    if (!finalize) {
-        return EVP_CipherUpdate(ctx_.get(), out, out_len, in.data, in.len) == 1;
+    EVP_CIPHER_CTX* ctx = ctx_.get();
+    if (!ctx->encrypt && (ctx->flags & EVP_CIPH_NO_PADDING) && ctx->final_used) {
+        const int block_size = EVP_CIPHER_CTX_block_size(ctx);
+        if (!finalize) {
+            if (out && block_size > 0 && in.len > 0) {
+                memcpy(out, ctx->final, block_size);
+                ctx->final_used = 0;
+                int rest_len = 0;
+                if (EVP_CipherUpdate(ctx, out + block_size, &rest_len, in.data, in.len) != 1) {
+                    return false;
+                }
+                *out_len = block_size + rest_len;
+                return true;
+            }
+        } else {
+            if (EVP_CipherFinal_ex(ctx, out, out_len) != 1) {
+                return false;
+            }
+            if (out && block_size > 0) {
+                memcpy(out, ctx->final, block_size);
+                ctx->final_used = 0;
+                *out_len = block_size;
+            }
+            return true;
+        }
     }
-    return EVP_CipherFinal_ex(ctx_.get(), out, out_len) == 1;
+    if (!finalize) {
+        return EVP_CipherUpdate(ctx, out, out_len, in.data, in.len) == 1;
+    }
+    return EVP_CipherFinal_ex(ctx, out, out_len) == 1;
 }
 
 bool CipherCtxPointer::getAeadTag(size_t len, unsigned char* out)

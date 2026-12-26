@@ -1592,6 +1592,9 @@ pub fn forEach(_: *jsc.VM, globalObject: *JSGlobalObject, ctx: ?*anyopaque, next
     }
 
 pub fn getObjectName(globalThis: *jsc.JSGlobalObject, value: JSValue) bun.JSError!?ZigString {
+            if ((value.isCell() and (value.jsType() == .GlobalProxy))) {
+                return null;
+            }
             var name_str = ZigString.init("");
             _ = &name_str;
             _ = try value.getClassName(globalThis, (&name_str));
@@ -2020,9 +2023,13 @@ const len = try value.getLength(self.globalThis);
                         }
                         if ((nonempty_count >= 100)) {
                             _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
-                            _ = writer.writeAll("\n");
-                            self.estimated_line_length = 0;
-                            _ = (self.writeIndent(Writer, writer_)) catch unreachable;
+                            if (self.single_line) {
+                                _ = writer.space();
+                            } else {
+                                _ = writer.writeAll("\n");
+                                self.estimated_line_length = 0;
+                                _ = (self.writeIndent(Writer, writer_)) catch unreachable;
+                            }
                             _ = writer.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, .{ (len - i) });
                             break;
                         }
@@ -2882,9 +2889,17 @@ _ = bun.assert(value.isCell());
             }
             if ((iter.i == 0)) {
                 if (value.isClass(self.globalThis)) {
+                    if (remove_before_recurse) {
+                        _ = self.map.remove(value);
+                        _map_rem_g.active = false;
+                    }
                     _ = try self.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors);
                 } else {
                     if (value.isCallable()) {
+                        if (remove_before_recurse) {
+                            _ = self.map.remove(value);
+                            _map_rem_g.active = false;
+                        }
                         _ = try self.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors);
                     } else {
                         if (try Formatter.getObjectName(self.globalThis, value)) |name_str| {
@@ -3529,9 +3544,13 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, idx: u32, elem
             _ = &w;
             if ((ctx.nonempty_count >= 100)) {
                 _ = (fmt.printComma(Writer, ctx.writer, enable_ansi_colors)) catch unreachable;
-                _ = w.writeAll("\n");
-                fmt.estimated_line_length = 0;
-                _ = (fmt.writeIndent(Writer, ctx.writer)) catch unreachable;
+                if (fmt.single_line) {
+                    _ = w.space();
+                } else {
+                    _ = w.writeAll("\n");
+                    fmt.estimated_line_length = 0;
+                    _ = (fmt.writeIndent(Writer, ctx.writer)) catch unreachable;
+                }
                 _ = w.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, .{ (ctx.len - idx64) });
                 ctx.truncated = true;
                 return false;
@@ -3685,7 +3704,7 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
                     _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
                 }
             }
-            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_7| { _ = &__ce_7; _ = writer.writeAll("[threw while printing]"); }
             if (tag.cell.isStringLike()) {
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll((comptime Output.prettyFmt("<r>", true)));

@@ -634,15 +634,15 @@ pub struct BodyAbortListener {
 
     fn cloneValue(*_, globalThis: *JSGlobalObject): Response ! bun.JSError {
         if (_.#body.value == .Used) {
-            return globalThis.throwTypeError("Body is disturbed or locked", {});
+            return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
         }
         if (_.#body.value == .Locked && (_.#body.value.Locked.action != .none || _.#body.value.Locked.promise != null)) {
-            return globalThis.throwTypeError("Body is disturbed or locked", {});
+            return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
         }
         if (readable := _.getBodyReadableStream(globalThis)) {
             const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
             if (readable.isDisturbed(globalThis) || isLockedFn(readable, globalThis)) {
-                return globalThis.throwTypeError("Body is disturbed or locked", {});
+                return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
             }
             if (_.#init.headers == null) {
                 let content_type: []const u8 = "";

@@ -23,8 +23,13 @@ function checkIsHttpToken(val) {
   link-params separated by semicolons.
 */
 const linkValueRegExp = /^(?:<[^>]*>)(?:\s*;\s*[^;"=\s]+(?:=(")?[^;"\s]*\1)?)*$/;
+const linkCRorLFRegExp = /[\r\n]/;
 function validateLinkHeaderFormat(value, name) {
-  if (typeof value === "undefined" || !RegExpPrototypeExec.$call(linkValueRegExp, value)) {
+  if (
+    typeof value === "undefined" ||
+    !RegExpPrototypeExec.$call(linkValueRegExp, value) ||
+    RegExpPrototypeExec.$call(linkCRorLFRegExp, value) !== null
+  ) {
     throw $ERR_INVALID_ARG_VALUE(
       name,
       value,

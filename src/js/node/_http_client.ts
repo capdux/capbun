@@ -1183,6 +1183,9 @@ function ClientRequest(input, options, cb) {
       fetching = false;
       this[kFetchRequest] = null;
       this[kClearTimeout]?.();
+      if (this.socket instanceof FakeSocket) {
+        this.socket.connecting = false;
+      }
       process.nextTick(
         (self, err) => {
           publishRequestError(self, err);
@@ -1197,6 +1200,11 @@ function ClientRequest(input, options, cb) {
         err,
       );
     };
+
+    const lookupSocket = this.socket;
+    if (lookupSocket instanceof FakeSocket) {
+      lookupSocket.connecting = true;
+    }
 
     try {
       options.lookup(host, { all: true }, (err, results) => {
@@ -1242,6 +1250,9 @@ function ClientRequest(input, options, cb) {
             return;
           }
 
+          if (this.socket instanceof FakeSocket) {
+            this.socket.connecting = false;
+          }
           const [url, proxy] = getURL(candidates.shift().address);
           go(url, proxy, candidates.length > 0).catch(iterate);
         };

@@ -4164,7 +4164,11 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                 }
                 const tag = try jsc.Formatter.Tag.getAdvanced(error_instance, client.global, .{ .disable_inspect_custom = true, .hide_global = true });
                 if ((tag.tag != .NativeCode)) {
-                    _ = try formatter.format(tag, Writer, writer, error_instance, client.global, allow_ansi_color);
+                    const prev_disable_inspect_custom = formatter.disable_inspect_custom;
+                    formatter.disable_inspect_custom = true;
+                    const fmt_res = formatter.format(tag, Writer, writer, error_instance, client.global, allow_ansi_color);
+                    formatter.disable_inspect_custom = prev_disable_inspect_custom;
+                    _ = try fmt_res;
                     _ = try writer.writeAll("\n");
                 }
             }

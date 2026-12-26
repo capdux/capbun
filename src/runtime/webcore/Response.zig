@@ -692,16 +692,16 @@ pub fn makeMaybePooled(globalObject: *jsc.JSGlobalObject, resp_ptr: *Response) J
 
 pub fn cloneValue(self: *Response, globalThis: *JSGlobalObject) bun.JSError!Response {
         if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Used)) {
-            return globalThis.throwTypeError("Body is disturbed or locked", .{});
+            return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
         }
         if ((((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked) and (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.action != .none) or ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.promise != null)))) {
-            return globalThis.throwTypeError("Body is disturbed or locked", .{});
+            return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
         }
         if (self.getBodyReadableStream(globalThis)) |readable| {
             _ = &readable;
             const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
             if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
-                return globalThis.throwTypeError("Body is disturbed or locked", .{});
+                return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
             }
             if ((self.@"#init".headers == null)) {
                 var content_type: []const u8 = "";

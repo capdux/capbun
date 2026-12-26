@@ -1247,12 +1247,12 @@ pub fn cloneWithReadableStream(self: *Value, globalThis: *jsc.JSGlobalObject, re
                 }
             }
             if ((self.* == .Used)) {
-                return globalThis.throwTypeError("Body is disturbed or locked", .{});
+                return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
             }
             if ((self.* == .Locked)) {
                 const teed = try self.tee(globalThis, readable);
                 if ((teed == .Used)) {
-                    return globalThis.throwTypeError("Body is disturbed or locked", .{});
+                    return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
                 }
                 return teed;
             }
@@ -1266,7 +1266,7 @@ pub fn cloneWithReadableStream(self: *Value, globalThis: *jsc.JSGlobalObject, re
                     _ = try self.toReadableStream(globalThis);
                     const teed = try self.tee(globalThis, null);
                     if ((teed == .Used)) {
-                        return globalThis.throwTypeError("Body is disturbed or locked", .{});
+                        return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
                     }
                     return teed;
                 }

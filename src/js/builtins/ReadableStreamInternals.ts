@@ -882,7 +882,9 @@ export function assignStreamIntoResumableSink(stream, sink) {
       reader = undefined;
     }
     if (stream) {
-      stream.$bunNativePtr = -1;
+      if (!error) {
+        stream.$bunNativePtr = -1;
+      }
       stream.$disturbed = true;
     }
     sink = undefined;
