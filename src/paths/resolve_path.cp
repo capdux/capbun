@@ -1178,11 +1178,13 @@ pub fn normalizeStringBufT(
             );
         },
         .posix => {
-            return normalizeStringLooseBufT(
+            return normalizeStringGenericT(
                 T,
                 str,
                 buf,
                 allow_above_root,
+                std.fs.path.sep_posix,
+                isSepPosixT,
                 preserve_trailing_slash,
             );
         },

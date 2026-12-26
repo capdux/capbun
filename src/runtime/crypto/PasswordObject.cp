@@ -740,7 +740,7 @@ pub class JSPasswordObject {
         const arguments = arguments_.ptr[0..arguments_.len];
 
         if (arguments.len < 1 || arguments[0].isEmptyOrUndefinedOrNull()) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
 
         let algorithm = Algorithm_Value{ .argon2id = .{} };
@@ -749,7 +749,13 @@ pub class JSPasswordObject {
             algorithm = algorithmValueFromJS(globalObject, arguments[1])?;
         }
 
-        const password_to_hash = jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[0], bun.default_allocator)?;
+        let maybe_sob = jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0])?;
+        if (maybe_sob == null) {
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
+        }
+        let string_or_buffer = maybe_sob.?;
+        const _sob_guard = DeinitGuard<jsc.Node.StringOrBuffer>{ ptr: &string_or_buffer };
+        const password_to_hash = bun.handleOom(bun.default_allocator.dupe(u8, string_or_buffer.slice()));
         let _pw_guard = FreeGuard<u8>{ slice: password_to_hash };
 
         if (password_to_hash.len == 0) {
@@ -766,7 +772,7 @@ pub class JSPasswordObject {
         const arguments = arguments_.ptr[0..arguments_.len];
 
         if (arguments.len < 1 || arguments[0].isEmptyOrUndefinedOrNull()) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
 
         let algorithm = Algorithm_Value{ .argon2id = .{} };
@@ -777,7 +783,7 @@ pub class JSPasswordObject {
 
         let maybe_sob = jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0])?;
         if (maybe_sob == null) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
         let string_or_buffer = maybe_sob.?;
         const _sob_guard = DeinitGuard<jsc.Node.StringOrBuffer>{ ptr: &string_or_buffer };
@@ -794,10 +800,10 @@ pub class JSPasswordObject {
         const arguments = arguments_.ptr[0..arguments_.len];
 
         if (arguments.len < 1 || arguments[0].isEmptyOrUndefinedOrNull()) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
         if (arguments.len < 2 || arguments[1].isEmptyOrUndefinedOrNull()) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
 
         let algorithm: AlgorithmEnum? = null;
@@ -819,12 +825,25 @@ pub class JSPasswordObject {
             algorithm = maybe_alg;
         }
 
-        const owned_password = jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[0], bun.default_allocator)?;
+        let maybe_pw = jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0])?;
+        if (maybe_pw == null) {
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
+        }
+        let pw_sob = maybe_pw.?;
+        const _pw_sob_guard = DeinitGuard<jsc.Node.StringOrBuffer>{ ptr: &pw_sob };
+        const owned_password = bun.handleOom(bun.default_allocator.dupe(u8, pw_sob.slice()));
 
-        const owned_hash = jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[1], bun.default_allocator) catch e => {
+        let maybe_hash = jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[1]) catch e => {
             freeConstBytes(owned_password);
             return e;
         };
+        if (maybe_hash == null) {
+            freeConstBytes(owned_password);
+            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
+        }
+        let hash_sob = maybe_hash.?;
+        const _hash_sob_guard = DeinitGuard<jsc.Node.StringOrBuffer>{ ptr: &hash_sob };
+        const owned_hash = bun.handleOom(bun.default_allocator.dupe(u8, hash_sob.slice()));
 
         if (owned_hash.len == 0) {
             freeConstBytes(owned_password);
@@ -844,10 +863,10 @@ pub class JSPasswordObject {
         const arguments = arguments_.ptr[0..arguments_.len];
 
         if (arguments.len < 1 || arguments[0].isEmptyOrUndefinedOrNull()) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
         if (arguments.len < 2 || arguments[1].isEmptyOrUndefinedOrNull()) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
 
         let algorithm: AlgorithmEnum? = null;
@@ -871,14 +890,14 @@ pub class JSPasswordObject {
 
         let maybe_hash = jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[1])?;
         if (maybe_hash == null) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
         let hash_ = maybe_hash.?;
         const _hash_guard = DeinitGuard<jsc.Node.StringOrBuffer>{ ptr: &hash_ };
 
         let maybe_pw = jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0])?;
         if (maybe_pw == null) {
-            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+            return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
         }
         let password = maybe_pw.?;
         const _pw_guard = DeinitGuard<jsc.Node.StringOrBuffer>{ ptr: &password };

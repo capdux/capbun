@@ -269,3 +269,27 @@
 - `FROZEN` `test/js/bun/util/highway-strings.test.ts` (missing bun:internal-for-testing highwayStringsForTesting)
 - `FROZEN` `test/js/bun/util/bunstring-thread-shareable.test.ts` (missing bun:internal-for-testing)
 - `FROZEN` `test/js/bun/util/heap-snapshot-is-dropped.test.ts` (missing bun:internal-for-testing heapProfilerHasSnapshot)
+
+### 2026-12-26 Wave 9 bun/util 扫尾实名全绿清单 (+3 文件, +282 pass)
+- `PASS` `test/js/bun/util/which.test.ts` (8/0)
+- `PASS` `test/js/bun/util/wrapAnsi.npm.test.ts` (23/0)
+- `PASS` `test/js/bun/util/wrapAnsi.test.ts` (251/0)
+- `FROZEN_DEP` `test/js/bun/util/randomUUIDv5.test.ts` (missing test dep: uuid)
+- `FROZEN_DEP` `test/js/bun/util/stringWidth.test.ts` (missing test dep: string-width)
+- `FROZEN_DEP` `test/js/bun/util/stripANSI.test.ts` (missing test dep: strip-ansi)
+
+### 2026-12-26 Wave 9 node/fs + node/stream 扫绿实名全绿清单 (+9 文件, +68 pass)
+- `PASS` `test/js/node/fs/fs-stats-truncate.test.ts` (3/0)
+- `PASS` `test/js/node/fs/fs-write-offset-bound.test.ts` (7/0)
+- `PASS` `test/js/node/fs/glob.test.ts` (34/0)
+- `PASS` `test/js/node/fs/readdir-malformed-dirent.test.ts` (1/0)
+- `PASS` `test/js/node/fs/rm-windows-ntstatus.test.ts` (1/0)
+- `PASS` `test/js/node/stream/node-stream-chunk-whose-memory-went-away.test.ts` (4/0)
+- `PASS` `test/js/node/stream/node-stream-uint8array.test.ts` (5/0)
+- `PASS` `test/js/node/stream/stream-state-classes.test.ts` (11/0)
+- `PASS` `test/js/node/stream/stream-state-objects-print.test.ts` (2/0)
+
+### 2026-12-26 Wave 9 回归验收进展
+- `PASS` `test/js/bun/util/password.test.ts` (83 pass / 0 fail, RC=0, 13.61s)
+- `PASS` `test/js/bun/util/inspect-with-overwritten-globals.test.ts` (14 pass / 0 fail, 224 expect(), --timeout=60000)
+- `UNBLOCKED` `test/js/bun/util/inspect.test.js` (119 pass / 22 fail, 84.4%, 41.47s, zero alignment panic)

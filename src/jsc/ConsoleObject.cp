@@ -1510,6 +1510,7 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     hide_global: true,
                     disable_inspect_custom: fmt.disable_inspect_custom,
                 }) catch {
+                    fmt.failed = true;
                     return;
                 };
 
@@ -1664,10 +1665,7 @@ pub fn getAdvancedFormatterTag(value: JSValue, globalThis: *JSGlobalObject, opts
 
             if (js_type.canGet() && js_type != .ProxyObject && !opts.disable_inspect_custom) {
                 // Attempt to get custom formatter
-                const inspect_custom_opt = value.fastGet(globalThis, .inspectCustom) catch {
-                    * = globalThis.clearExceptionExceptTermination();
-                    return { tag: .RevokedProxy };
-                };
+                const inspect_custom_opt = value.fastGet(globalThis, .inspectCustom)?;
                 if (callback_value := inspect_custom_opt) {
                     if (callback_value.isCallable()) {
                         return {
@@ -3171,11 +3169,9 @@ pub struct Formatter {
                     }
 
                     if (value.isCallable()) {
-                        _map_rem_g.active = true;
                         return _.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors)?;
                     }
 
-                    _map_rem_g.active = true;
                     return _.printAs(.Object, Writer, writer_, value, jsType, enable_ansi_colors)?;
                 }
                 if (_map_rem_g.active) {
@@ -3183,7 +3179,6 @@ pub struct Formatter {
                     * = _.map.remove(value);
                 }
 
-                _map_rem_g.active = true;
                 return _.printAs(.Object, Writer, writer_, value, .Event, enable_ansi_colors)?;
             },
             .NativeCode => {
@@ -3465,11 +3460,10 @@ pub struct Formatter {
                     .MessageEvent, .ErrorEvent => |evt| evt,
                     else => {
                         if (_map_rem_g.active) {
+                            _map_rem_g.active = false;
                             * = _.map.remove(value);
                         }
 
-                        // We must potentially remove it again.
-                        _map_rem_g.active = true;
                         return _.printAs(.Object, Writer, writer_, value, .Event, enable_ansi_colors)?;
                     },
                 };
@@ -3846,7 +3840,6 @@ pub struct Formatter {
 
                 if (_.depth > _.max_depth) {
                     if (_.single_line) {
-                        writer.writeAll(" ");
                     } else if (_.always_newline_scope || _.goodTimeForANewLine()) {
                         writer.writeAll("\n");
                         _.writeIndent(Writer, writer_) catch {};
@@ -3930,78 +3923,16 @@ pub struct Formatter {
                 writer.print("({d}) [ ", [ arrayBuffer.len]);
 
                 switch (jsType) {
-                    .Int8Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        i8,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(i8, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Int16Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        i16,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(i16, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Uint16Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        u16,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(u16, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Int32Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        i32,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(i32, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Uint32Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        u32,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(u32, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Float16Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        f16,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(f16, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Float32Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        f32,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(f32, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .Float64Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        f64,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(f64, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .BigInt64Array => _.writeTypedArray(
-                        @TypeOf(&writer),
-                        &writer,
-                        i64,
-                        unsafe { @alignCast(std.mem.bytesAsSlice(i64, slice)) },
-                        enable_ansi_colors,
-                    ),
-                    .BigUint64Array => {
-                        _.writeTypedArray(
-                            @TypeOf(&writer),
-                            &writer,
-                            u64,
-                            unsafe { @as([]align(std.@"meta".alignment([]u64)) u64, @alignCast(std.mem.bytesAsSlice(u64, slice))) },
-                            enable_ansi_colors,
-                        );
-                    },
+                    .Int8Array => _.writeTypedArray(@TypeOf(&writer), &writer, i8, slice, enable_ansi_colors),
+                    .Int16Array => _.writeTypedArray(@TypeOf(&writer), &writer, i16, slice, enable_ansi_colors),
+                    .Uint16Array => _.writeTypedArray(@TypeOf(&writer), &writer, u16, slice, enable_ansi_colors),
+                    .Int32Array => _.writeTypedArray(@TypeOf(&writer), &writer, i32, slice, enable_ansi_colors),
+                    .Uint32Array => _.writeTypedArray(@TypeOf(&writer), &writer, u32, slice, enable_ansi_colors),
+                    .Float16Array => _.writeTypedArray(@TypeOf(&writer), &writer, f16, slice, enable_ansi_colors),
+                    .Float32Array => _.writeTypedArray(@TypeOf(&writer), &writer, f32, slice, enable_ansi_colors),
+                    .Float64Array => _.writeTypedArray(@TypeOf(&writer), &writer, f64, slice, enable_ansi_colors),
+                    .BigInt64Array => _.writeTypedArray(@TypeOf(&writer), &writer, i64, slice, enable_ansi_colors),
+                    .BigUint64Array => _.writeTypedArray(@TypeOf(&writer), &writer, u64, slice, enable_ansi_colors),
 
                     // Uint8Array, Uint8ClampedArray, DataView, ArrayBuffer
                     else => _.writeTypedArray(@TypeOf(&writer), &writer, u8, slice, enable_ansi_colors),
@@ -4040,7 +3971,7 @@ pub struct Formatter {
         }
     }
 
-    fn writeTypedArray(*_, comptime WriterWrapped: type, writer: WriterWrapped, comptime Number: type, slice: []const Number, comptime enable_ansi_colors: bool) {
+    fn writeTypedArray(*_, comptime WriterWrapped: type, writer: WriterWrapped, comptime Number: type, bytes: []const u8, comptime enable_ansi_colors: bool) {
         const fmt_ = if (Number == i64 || Number == u64)
             "<r><yellow>{d}n<r>"
         else if (@typeInfo(Number) == .float)
@@ -4052,23 +3983,32 @@ pub struct Formatter {
         else
             "<r><d>, ... {d} more<r>";
 
+        const elem_size = @sizeOf(Number);
+        const elem_count = bytes.len / elem_size;
+        if (elem_count == 0) return;
+
+        let first_val: Number = undefined;
+        unsafe { @memcpy(std.mem.asBytes(&first_val), bytes[0..elem_size]); }
         writer.print(comptime Output.prettyFmt(fmt_, enable_ansi_colors), [ 
-            if (@typeInfo(Number) == .float) bun.fmt.double(@floatCast(slice[0])) else slice[0],
+            if (@typeInfo(Number) == .float) bun.fmt.double(@floatCast(first_val)) else first_val,
         ]);
-        let leftover = slice[1..];
         const max = 512;
-        leftover = leftover[0..@min(leftover.len, max)];
-        for (el of leftover) {
+        const shown = @min(elem_count, max + 1);
+        let idx: usize = 1;
+        while (idx < shown) : (idx += 1) {
             _.printComma(@TypeOf(writer.ctx), writer.ctx, enable_ansi_colors) catch { return; };
             writer.space();
 
+            const off = idx * elem_size;
+            let el: Number = undefined;
+            unsafe { @memcpy(std.mem.asBytes(&el), bytes[off .. off + elem_size]); }
             writer.print(comptime Output.prettyFmt(fmt_, enable_ansi_colors), [ 
                 if (@typeInfo(Number) == .float) bun.fmt.double(@floatCast(el)) else el,
             ]);
         }
 
-        if (slice.len > max + 1) {
-            writer.print(comptime Output.prettyFmt(more, enable_ansi_colors), [ slice.len - max - 1]);
+        if (elem_count > max + 1) {
+            writer.print(comptime Output.prettyFmt(more, enable_ansi_colors), [ elem_count - max - 1]);
         }
     }
 

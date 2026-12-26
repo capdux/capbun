@@ -657,14 +657,25 @@ pub fn JSPasswordObject__hash(globalObject: *jsc.JSGlobalObject, callframe: *jsc
             const arguments_ = callframe.arguments_old(2);
             const arguments = arguments_.ptr[0..arguments_.len];
             if (((arguments.len < 1) or arguments[0].isEmptyOrUndefinedOrNull())) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var algorithm = Algorithm_Value{ .argon2id = .{} };
             _ = &algorithm;
             if (((arguments.len > 1) and (!arguments[1].isEmptyOrUndefinedOrNull()))) {
                 algorithm = try algorithmValueFromJS(globalObject, arguments[1]);
             }
-            const password_to_hash = try jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[0], bun.default_allocator);
+            var maybe_sob = try jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0]);
+            _ = &maybe_sob;
+            if ((maybe_sob == null)) {
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
+            }
+            var string_or_buffer = maybe_sob.?;
+            _ = &string_or_buffer;
+            var _sob_guard = DeinitGuard(jsc.Node.StringOrBuffer){ .ptr = (&string_or_buffer) };
+            _ = &_sob_guard;
+            var ___sob_guard_moved = false; _ = &___sob_guard_moved;
+            defer if (!___sob_guard_moved) { ___sob_guard_moved = true; const __T = @TypeOf(_sob_guard); if (@typeInfo(__T) == .optional) { if (_sob_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _sob_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _sob_guard; _drop_val.__cp_deinit(); } };
+            const password_to_hash = bun.handleOom(bun.default_allocator.dupe(u8, string_or_buffer.slice()));
             var _pw_guard = FreeGuard(u8){ .slice = password_to_hash };
             _ = &_pw_guard;
             var ___pw_guard_moved = false; _ = &___pw_guard_moved;
@@ -681,7 +692,7 @@ pub fn JSPasswordObject__hashSync(globalObject: *jsc.JSGlobalObject, callframe: 
             const arguments_ = callframe.arguments_old(2);
             const arguments = arguments_.ptr[0..arguments_.len];
             if (((arguments.len < 1) or arguments[0].isEmptyOrUndefinedOrNull())) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var algorithm = Algorithm_Value{ .argon2id = .{} };
             _ = &algorithm;
@@ -691,7 +702,7 @@ pub fn JSPasswordObject__hashSync(globalObject: *jsc.JSGlobalObject, callframe: 
             var maybe_sob = try jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0]);
             _ = &maybe_sob;
             if ((maybe_sob == null)) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var string_or_buffer = maybe_sob.?;
             _ = &string_or_buffer;
@@ -709,10 +720,10 @@ pub fn JSPasswordObject__verify(globalObject: *jsc.JSGlobalObject, callframe: *j
             const arguments_ = callframe.arguments_old(3);
             const arguments = arguments_.ptr[0..arguments_.len];
             if (((arguments.len < 1) or arguments[0].isEmptyOrUndefinedOrNull())) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             if (((arguments.len < 2) or arguments[1].isEmptyOrUndefinedOrNull())) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var algorithm: ?AlgorithmEnum = null;
             _ = &algorithm;
@@ -730,9 +741,32 @@ pub fn JSPasswordObject__verify(globalObject: *jsc.JSGlobalObject, callframe: *j
                 }
                 algorithm = maybe_alg;
             }
-            const owned_password = try jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[0], bun.default_allocator);
-            const owned_hash = (blk_catch_5: { break :blk_catch_5 ((jsc.Node.StringOrBuffer.fromJSToOwnedSlice(globalObject, arguments[1], bun.default_allocator)) catch |e| { _ = &e; _ = freeConstBytes(owned_password);
+            var maybe_pw = try jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0]);
+            _ = &maybe_pw;
+            if ((maybe_pw == null)) {
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
+            }
+            var pw_sob = maybe_pw.?;
+            _ = &pw_sob;
+            var _pw_sob_guard = DeinitGuard(jsc.Node.StringOrBuffer){ .ptr = (&pw_sob) };
+            _ = &_pw_sob_guard;
+            var ___pw_sob_guard_moved = false; _ = &___pw_sob_guard_moved;
+            defer if (!___pw_sob_guard_moved) { ___pw_sob_guard_moved = true; const __T = @TypeOf(_pw_sob_guard); if (@typeInfo(__T) == .optional) { if (_pw_sob_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _pw_sob_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _pw_sob_guard; _drop_val.__cp_deinit(); } };
+            const owned_password = bun.handleOom(bun.default_allocator.dupe(u8, pw_sob.slice()));
+            var maybe_hash = (blk_catch_5: { break :blk_catch_5 ((jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[1])) catch |e| { _ = &e; _ = freeConstBytes(owned_password);
             return e; }); });
+            _ = &maybe_hash;
+            if ((maybe_hash == null)) {
+                _ = freeConstBytes(owned_password);
+                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
+            }
+            var hash_sob = maybe_hash.?;
+            _ = &hash_sob;
+            var _hash_sob_guard = DeinitGuard(jsc.Node.StringOrBuffer){ .ptr = (&hash_sob) };
+            _ = &_hash_sob_guard;
+            var ___hash_sob_guard_moved = false; _ = &___hash_sob_guard_moved;
+            defer if (!___hash_sob_guard_moved) { ___hash_sob_guard_moved = true; const __T = @TypeOf(_hash_sob_guard); if (@typeInfo(__T) == .optional) { if (_hash_sob_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hash_sob_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hash_sob_guard; _drop_val.__cp_deinit(); } };
+            const owned_hash = bun.handleOom(bun.default_allocator.dupe(u8, hash_sob.slice()));
             if ((owned_hash.len == 0)) {
                 _ = freeConstBytes(owned_password);
                 return jsc.JSPromise.resolvedPromiseValue(globalObject, .false);
@@ -748,10 +782,10 @@ pub fn JSPasswordObject__verifySync(globalObject: *jsc.JSGlobalObject, callframe
             const arguments_ = callframe.arguments_old(3);
             const arguments = arguments_.ptr[0..arguments_.len];
             if (((arguments.len < 1) or arguments[0].isEmptyOrUndefinedOrNull())) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             if (((arguments.len < 2) or arguments[1].isEmptyOrUndefinedOrNull())) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var algorithm: ?AlgorithmEnum = null;
             _ = &algorithm;
@@ -772,7 +806,7 @@ pub fn JSPasswordObject__verifySync(globalObject: *jsc.JSGlobalObject, callframe
             var maybe_hash = try jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[1]);
             _ = &maybe_hash;
             if ((maybe_hash == null)) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "hash must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var hash_ = maybe_hash.?;
             _ = &hash_;
@@ -783,7 +817,7 @@ pub fn JSPasswordObject__verifySync(globalObject: *jsc.JSGlobalObject, callframe
             var maybe_pw = try jsc.Node.StringOrBuffer.fromJS(globalObject, bun.default_allocator, arguments[0]);
             _ = &maybe_pw;
             if ((maybe_pw == null)) {
-                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string or TypedArray", .{}).throw();
+                return globalObject.ERR(.INVALID_ARG_TYPE, "password must be a string, ArrayBuffer or ArrayBufferView", .{}).throw();
             }
             var password = maybe_pw.?;
             _ = &password;

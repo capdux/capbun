@@ -2411,3 +2411,7 @@
 - **[1.5.0-debug 批量修复与验收 Wave 7]** 合入 `Blob.cp`、`copy_file.cp`、`NativeZstd.cp` 3 个核心修复文件，单次 `bun bd` 1m3s 成功。`bun-file-slice.test.ts` 推进至 **9/5 (+5 pass)**，`unzstd.test.ts` **2/47 (+1 pass)**；另新扫绿实名入账 **18 个 100% 全绿文件 (+215 pass)**（`bun/util` 9、`node/fs` 9）。
 
 - **[1.5.0-debug 批量修复与验收 Wave 8 · 三料 100% 全绿！]** 合入 `copy_file.cp`、`stdio.cp`、`Blob.cp`、`BunObject.cpp`、`JSPerformanceEntry.cpp` 5 个修复文件，单次 `bun bd` 1m0s 成功。回归验收：**`bun-file-slice.test.ts` 14/0**、**`error-message-string-length-limit.test.ts` 2/0**、**`fs-stats-constructor.test.ts` 7/0**（三料 100% 全绿！）；扫绿 `bun/util (37..74)` 再入账 **10 个全绿文件 (+241 pass)**，合计 Wave 8 新增 **+13 全绿文件 (+264 pass)**。
+
+- **[Cross-AGY 变更广播接收与 ACK]** `syntax-cpc-20261226-inc-daemon-lazy-workers`：`cpc release` 已升级（线程池懒启动 + `CP_WORKER_COUNT` + 7 个大体积 threadlocal 堆懒分配、新增 `cpc check --incremental` / `cpc daemon` / `--emit-dir` 项级早停、新增 `E0198` 深度护栏默认 128）。已清理 `.cap/test-native` / `.cap/run-mod` 缓存并执行 `ack`。
+
+- **[1.5.0-debug 批量修复与验收 Wave 9 · 双料 100% 全绿！]** 合入 `ConsoleObject.cp`（净减 60 行）与 `PasswordObject.cp`，单次 `bun bd` 59s 成功。回归验收：**`password.test.ts` 83/0（100% 全绿！）**、**`inspect-with-overwritten-globals.test.ts` 14/0（224 expect()，100% 全绿！）**、`inspect.test.js` 从对齐 panic 推进至 **119/22（84.4%，零崩溃！）**；另扫绿 `bun/util`+`node/fs`+`node/stream` 新入账 **12 个全绿文件 (+350 pass)**。
