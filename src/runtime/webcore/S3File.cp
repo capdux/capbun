@@ -108,13 +108,13 @@ pub fn presign(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSVa
     let _guard_pob = PathOrBlobGuard{ ptr: &path_or_blob };
 
     if (path_or_blob == .blob && (path_or_blob.blob.store == null || path_or_blob.blob.store.?.data != .s3)) {
-        return globalThis.throwInvalidArguments("Expected a S3 or path to presign", .{});
+        return globalThis.throwInvalidArguments("Expected an S3 file or a path to presign", .{});
     }
 
     match (path_or_blob) {
         .path => |path| {
             if (path == .fd) {
-                return globalThis.throwInvalidArguments("Expected a S3 or path to presign", .{});
+                return globalThis.throwInvalidArguments("Expected an S3 file or a path to presign", .{});
             }
             const options = args.nextEat();
             let blob = constructS3FileInternalStore(globalThis, path.path, options)?;
@@ -134,13 +134,13 @@ pub fn unlink(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSVal
     let path_or_blob = PathOrBlob.fromJSNoCopy(globalThis, &args)?;
     let _guard_pob = PathOrBlobGuard{ ptr: &path_or_blob };
     if (path_or_blob == .blob && (path_or_blob.blob.store == null || path_or_blob.blob.store.?.data != .s3)) {
-        return globalThis.throwInvalidArguments("Expected a S3 or path to delete", .{});
+        return globalThis.throwInvalidArguments("Expected an S3 file or a path to delete", .{});
     }
 
     match (path_or_blob) {
         .path => |path| {
             if (path == .fd) {
-                return globalThis.throwInvalidArguments("Expected a S3 or path to delete", .{});
+                return globalThis.throwInvalidArguments("Expected an S3 file or a path to delete", .{});
             }
             const options = args.nextEat();
             let blob = constructS3FileInternalStore(globalThis, path.path, options)?;
@@ -163,12 +163,12 @@ pub fn write(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValu
     let _guard_pob = PathOrBlobGuard{ ptr: &path_or_blob };
 
     if (path_or_blob == .blob && (path_or_blob.blob.store == null || path_or_blob.blob.store.?.data != .s3)) {
-        return globalThis.throwInvalidArguments("Expected a S3 or path to upload", .{});
+        return globalThis.throwInvalidArguments("Expected an S3 file or a path to upload to", .{});
     }
 
     const data_opt = args.nextEat();
     if (data_opt == null) {
-        return globalThis.ERR(.MISSING_ARGS, "Expected a Blob-y thing to upload", .{}).throw();
+        return globalThis.ERR(.MISSING_ARGS, "Expected data to upload: a string, ArrayBuffer, TypedArray, Blob, Response or Request", .{}).throw();
     }
     const data = data_opt.?;
 
@@ -176,7 +176,7 @@ pub fn write(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValu
         .path => |path| {
             const options = args.nextEat();
             if (path == .fd) {
-                return globalThis.throwInvalidArguments("Expected a S3 or path to upload", .{});
+                return globalThis.throwInvalidArguments("Expected an S3 file or a path to upload to", .{});
             }
             let blob = constructS3FileInternalStore(globalThis, path.path, options)?;
             _guard_pob.disarm();
@@ -204,14 +204,14 @@ pub fn size(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValue
     let _guard_pob = PathOrBlobGuard{ ptr: &path_or_blob };
 
     if (path_or_blob == .blob && (path_or_blob.blob.store == null || path_or_blob.blob.store.?.data != .s3)) {
-        return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+        return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
     }
 
     match (path_or_blob) {
         .path => |path| {
             const options = args.nextEat();
             if (path == .fd) {
-                return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+                return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
             }
             let blob = constructS3FileInternalStore(globalThis, path.path, options)?;
             _guard_pob.disarm();
@@ -234,14 +234,14 @@ pub fn exists(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSVal
     let _guard_pob = PathOrBlobGuard{ ptr: &path_or_blob };
 
     if (path_or_blob == .blob && (path_or_blob.blob.store == null || path_or_blob.blob.store.?.data != .s3)) {
-        return globalThis.throwInvalidArguments("Expected a S3 or path to check if it exists", .{});
+        return globalThis.throwInvalidArguments("Expected an S3 file or a path to check if it exists", .{});
     }
 
     match (path_or_blob) {
         .path => |path| {
             const options = args.nextEat();
             if (path == .fd) {
-                return globalThis.throwInvalidArguments("Expected a S3 or path to check if it exists", .{});
+                return globalThis.throwInvalidArguments("Expected an S3 file or a path to check if it exists", .{});
             }
             let blob = constructS3FileInternalStore(globalThis, path.path, options)?;
             _guard_pob.disarm();
@@ -562,7 +562,7 @@ pub fn getPresignUrlFrom(*_: *Blob, globalThis: *JSGlobalObject, extra_options: 
                 }
             }
             if (expires_ := options.getOptional(globalThis, "expiresIn", i32)?) {
-                if (expires_ <= 0) return globalThis.throwInvalidArguments("expiresIn must be greather than 0", .{});
+                if (expires_ <= 0) return globalThis.throwInvalidArguments("expiresIn must be greater than 0", .{});
                 expires = @as(usize, expires_);
             }
         }
@@ -634,14 +634,14 @@ pub fn stat(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValue
     let _guard_pob = PathOrBlobGuard{ ptr: &path_or_blob };
 
     if (path_or_blob == .blob && (path_or_blob.blob.store == null || path_or_blob.blob.store.?.data != .s3)) {
-        return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+        return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
     }
 
     match (path_or_blob) {
         .path => |path| {
             const options = args.nextEat();
             if (path == .fd) {
-                return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+                return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
             }
             let blob = constructS3FileInternalStore(globalThis, path.path, options)?;
             _guard_pob.disarm();

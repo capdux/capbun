@@ -96,7 +96,7 @@ pub enum Tag {
     fn allowFakeTimers(): bool {
         return switch (_) {
             .WTFTimer, .BunTest, .EventLoopDelayMonitor,
-            .StatWatcherScheduler, .QuicEndpoint => false,
+            .StatWatcherScheduler, .QuicEndpoint, .DateHeaderTimer => false,
             else => true,
         };
     }

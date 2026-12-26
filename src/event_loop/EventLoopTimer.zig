@@ -182,7 +182,7 @@ else => false,
 
 pub fn allowFakeTimers(self: Tag) bool {
             return (switch (self) {
-.WTFTimer, .BunTest, .EventLoopDelayMonitor, .StatWatcherScheduler, .QuicEndpoint => false,
+.WTFTimer, .BunTest, .EventLoopDelayMonitor, .StatWatcherScheduler, .QuicEndpoint, .DateHeaderTimer => false,
 else => true,
 });
     }

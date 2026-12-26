@@ -992,6 +992,9 @@ _ = bun.assert(loader.shouldCopyForBundling());
 }
 }
 
+pub fn borrowedEntryNoOpFree(_: ?*anyopaque) callconv(.c) void {
+}
+
 pub fn getCodeForParseTaskWithoutPlugins(task: *ParseTask, log: *Logger.Log, transpiler: *Transpiler, resolver: *Resolver, allocator: std.mem.Allocator, file_path: *Fs.Path, loader: Loader) !CacheEntry {
         return (switch (task.contents_or_fd) {
 .fd => |contents| brk: {
@@ -1005,7 +1008,7 @@ pub fn getCodeForParseTaskWithoutPlugins(task: *ParseTask, log: *Logger.Log, tra
             _ = &file_map;
             if (file_map.get(file_path.text)) |file_contents| {
                 _ = &file_contents;
-                break :brk .{ .contents = file_contents, .fd = bun.invalid_fd };
+                break :brk .{ .contents = file_contents, .fd = bun.invalid_fd, .external_free_function = .{ .ctx = null, .function = borrowedEntryNoOpFree } };
             }
         }
         if (strings.eqlComptime(file_path.namespace, "node")) {

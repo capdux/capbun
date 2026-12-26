@@ -317,7 +317,7 @@ pub fn freeBytes(slice: []u8) void {
 pub fn readInput(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, name: []const u8, comptime too_long_msg: [:0]const u8, is_async: bool) bun.JSError!jsc.Node.StringOrBuffer {
         const maybe = try jsc.Node.StringOrBuffer.fromJSMaybeAsync(globalThis, bun.default_allocator, val, false, true);
         if ((maybe == null)) {
-            return globalThis.throwInvalidArgumentTypeValue(name, "string or buffer", val);
+            return globalThis.throwInvalidArgumentTypeValue(name, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", val);
         }
         var sob = maybe.?;
         _ = &sob;
@@ -356,7 +356,27 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
             return globalThis.throwRangeError(keylen_num, .{ .field_name = "keylen", .msg = "an integer" });
         }
         if (((keylen_num < 0) or (keylen_num > std.math.maxInt(i32)))) {
-            return globalThis.throwRangeError(keylen_num, .{ .field_name = "keylen", .min = 0, .max = std.math.maxInt(i32) });
+            if ((((keylen_num >= 1000000000000.0) and (keylen_num <= 9007199254740992.0)) and (@trunc(keylen_num) == keylen_num))) {
+                var raw_buf: [32]u8 = undefined;
+                _ = &raw_buf;
+                const raw = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&raw_buf), "{d}", .{ @as(u64, @intFromFloat(keylen_num)) })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
+                var sep_buf: [48]u8 = undefined;
+                _ = &sep_buf;
+                var out_len: usize = 0;
+                _ = &out_len;
+                var idx: usize = 0;
+                _ = &idx;
+                while ((idx < raw.len)) : (idx = (idx + 1)) {
+                    if (((idx > 0) and (@rem((raw.len - idx), 3) == 0))) {
+                        sep_buf[cp_cast_int(usize, out_len)] = 95;
+                        out_len = (out_len + 1);
+                    }
+                    sep_buf[cp_cast_int(usize, out_len)] = raw[@as(usize, @intCast(idx))];
+                    out_len = (out_len + 1);
+                }
+                return globalThis.ERR(.OUT_OF_RANGE, "The value of \"keylen\" is out of range. It must be >= 0 && <= 2147483647. Received {s}", .{ sep_buf[0..out_len] }).throw();
+            }
+            return globalThis.ERR(.OUT_OF_RANGE, "The value of \"keylen\" is out of range. It must be >= 0 && <= 2147483647. Received {f}", .{ bun.fmt.double(keylen_num) }).throw();
         }
         const keylen: i32 = @intFromFloat(keylen_num);
         if ((!arg2.isNumber())) {
@@ -372,6 +392,9 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
         const iteration_count: i64 = @intFromFloat(iterations_num);
         if ((!arg4.isString())) {
             return globalThis.throwInvalidArgumentTypeValue("digest", "string", arg4);
+        }
+        if ((is_async and (!arg5.isCallable()))) {
+            return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
         }
         const maybe_alg = try EVP.Algorithm.map.fromJSCaseInsensitive(globalThis, arg4);
         if ((maybe_alg == null)) {
@@ -425,13 +448,10 @@ else => {
         var ___out_guard_moved = false; _ = &___out_guard_moved;
         defer if (!___out_guard_moved) { ___out_guard_moved = true; const __T = @TypeOf(_out_guard); if (@typeInfo(__T) == .optional) { if (_out_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _out_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _out_guard; _drop_val.__cp_deinit(); } };
         out.password = try readInput(globalThis, arg0, "password", "password is too long", is_async);
-        out.salt = (blk_catch_2: { break :blk_catch_2 ((readInput(globalThis, arg1, "salt", "salt is too long", is_async)) catch |e| { _ = &e; if ((!globalThis.hasException())) {
+        out.salt = (blk_catch_3: { break :blk_catch_3 ((readInput(globalThis, arg1, "salt", "salt is too long", is_async)) catch |e| { _ = &e; if ((!globalThis.hasException())) {
             _ = out.deinit();
         }
         return e; }); });
-        if ((is_async and (!arg5.isCallable()))) {
-            return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
-        }
         return out;
 }
 

@@ -439,6 +439,9 @@ pub fn fromJS(global: *JSGlobalObject, callFrame: *jsc.CallFrame, comptime is_as
                     maybe_options_value = null;
                 }
             }
+            if ((!keylen_value.isNumber())) {
+                return global.throwInvalidArgumentTypeValue("keylen", "number", keylen_value);
+            }
             const keylen = try validators.validateInt32(global, keylen_value, "keylen", .{}, 0, null);
             var N: ?u32 = null;
             _ = &N;
@@ -454,6 +457,9 @@ pub fn fromJS(global: *JSGlobalObject, callFrame: *jsc.CallFrame, comptime is_as
                     _ = &options;
                     if (try options.get(global, "N")) |N_value| {
                         _ = &N_value;
+                        if ((!N_value.isNumber())) {
+                            return global.throwInvalidArgumentTypeValue("N", "number", N_value);
+                        }
                         N = try validators.validateUint32(global, N_value, "N", .{}, false);
                     }
                     if (try options.get(global, "cost")) |cost_value| {
@@ -461,10 +467,16 @@ pub fn fromJS(global: *JSGlobalObject, callFrame: *jsc.CallFrame, comptime is_as
                         if ((N != null)) {
                             return global.throwIncompatibleOptionPair("N", "cost");
                         }
+                        if ((!cost_value.isNumber())) {
+                            return global.throwInvalidArgumentTypeValue("cost", "number", cost_value);
+                        }
                         N = try validators.validateUint32(global, cost_value, "cost", .{}, false);
                     }
                     if (try options.get(global, "r")) |r_value| {
                         _ = &r_value;
+                        if ((!r_value.isNumber())) {
+                            return global.throwInvalidArgumentTypeValue("r", "number", r_value);
+                        }
                         r = try validators.validateUint32(global, r_value, "r", .{}, false);
                     }
                     if (try options.get(global, "blockSize")) |blocksize_value| {
@@ -472,16 +484,25 @@ pub fn fromJS(global: *JSGlobalObject, callFrame: *jsc.CallFrame, comptime is_as
                         if ((r != null)) {
                             return global.throwIncompatibleOptionPair("r", "blockSize");
                         }
+                        if ((!blocksize_value.isNumber())) {
+                            return global.throwInvalidArgumentTypeValue("blockSize", "number", blocksize_value);
+                        }
                         r = try validators.validateUint32(global, blocksize_value, "blockSize", .{}, false);
                     }
                     if (try options.get(global, "p")) |p_value| {
                         _ = &p_value;
+                        if ((!p_value.isNumber())) {
+                            return global.throwInvalidArgumentTypeValue("p", "number", p_value);
+                        }
                         p = try validators.validateUint32(global, p_value, "p", .{}, false);
                     }
                     if (try options.get(global, "parallelization")) |parallelization_value| {
                         _ = &parallelization_value;
                         if ((p != null)) {
                             return global.throwIncompatibleOptionPair("p", "parallelization");
+                        }
+                        if ((!parallelization_value.isNumber())) {
+                            return global.throwInvalidArgumentTypeValue("parallelization", "number", parallelization_value);
                         }
                         p = try validators.validateUint32(global, parallelization_value, "parallelization", .{}, false);
                     }
@@ -496,7 +517,7 @@ pub fn fromJS(global: *JSGlobalObject, callFrame: *jsc.CallFrame, comptime is_as
             }
             const password_opt = try Node.StringOrBuffer.fromJSMaybeAsync(global, bun.default_allocator, password_value, is_async, true);
             if ((password_opt == null)) {
-                return global.throwInvalidArgumentTypeValue("password", "string, ArrayBuffer, Buffer, TypedArray, or DataView", password_value);
+                return global.throwInvalidArgumentTypeValue("password", "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", password_value);
             }
             var password = password_opt.?;
             _ = &password;
@@ -517,7 +538,7 @@ pub fn fromJS(global: *JSGlobalObject, callFrame: *jsc.CallFrame, comptime is_as
             }
             const salt_opt = try Node.StringOrBuffer.fromJSMaybeAsync(global, bun.default_allocator, salt_value, is_async, true);
             if ((salt_opt == null)) {
-                return global.throwInvalidArgumentTypeValue("salt", "string, ArrayBuffer, Buffer, TypedArray, or DataView", salt_value);
+                return global.throwInvalidArgumentTypeValue("salt", "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", salt_value);
             }
             var salt = salt_opt.?;
             _ = &salt;

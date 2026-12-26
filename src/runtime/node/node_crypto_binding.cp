@@ -701,6 +701,9 @@ pub struct Scrypt {
             }
         }
 
+        if (!keylen_value.isNumber()) {
+            return global.throwInvalidArgumentTypeValue("keylen", "number", keylen_value);
+        }
         const keylen = validators.validateInt32(global, keylen_value, "keylen", .{}, 0, null)?;
 
         let N: u32? = null;
@@ -711,6 +714,9 @@ pub struct Scrypt {
         if (options_value := maybe_options_value) {
             if (options := options_value.getObject()) {
                 if (N_value := options.get(global, "N")?) {
+                    if (!N_value.isNumber()) {
+                        return global.throwInvalidArgumentTypeValue("N", "number", N_value);
+                    }
                     N = validators.validateUint32(global, N_value, "N", .{}, false)?;
                 }
 
@@ -719,10 +725,16 @@ pub struct Scrypt {
                         return global.throwIncompatibleOptionPair("N", "cost");
                     }
 
+                    if (!cost_value.isNumber()) {
+                        return global.throwInvalidArgumentTypeValue("cost", "number", cost_value);
+                    }
                     N = validators.validateUint32(global, cost_value, "cost", .{}, false)?;
                 }
 
                 if (r_value := options.get(global, "r")?) {
+                    if (!r_value.isNumber()) {
+                        return global.throwInvalidArgumentTypeValue("r", "number", r_value);
+                    }
                     r = validators.validateUint32(global, r_value, "r", .{}, false)?;
                 }
 
@@ -731,10 +743,16 @@ pub struct Scrypt {
                         return global.throwIncompatibleOptionPair("r", "blockSize");
                     }
 
+                    if (!blocksize_value.isNumber()) {
+                        return global.throwInvalidArgumentTypeValue("blockSize", "number", blocksize_value);
+                    }
                     r = validators.validateUint32(global, blocksize_value, "blockSize", .{}, false)?;
                 }
 
                 if (p_value := options.get(global, "p")?) {
+                    if (!p_value.isNumber()) {
+                        return global.throwInvalidArgumentTypeValue("p", "number", p_value);
+                    }
                     p = validators.validateUint32(global, p_value, "p", .{}, false)?;
                 }
 
@@ -743,6 +761,9 @@ pub struct Scrypt {
                         return global.throwIncompatibleOptionPair("p", "parallelization");
                     }
 
+                    if (!parallelization_value.isNumber()) {
+                        return global.throwInvalidArgumentTypeValue("parallelization", "number", parallelization_value);
+                    }
                     p = validators.validateUint32(global, parallelization_value, "parallelization", .{}, false)?;
                 }
 
@@ -758,7 +779,7 @@ pub struct Scrypt {
 
         const password_opt = Node.StringOrBuffer.fromJSMaybeAsync(global, bun.default_allocator, password_value, is_async, true)?;
         if (password_opt == null) {
-            return global.throwInvalidArgumentTypeValue("password", "string, ArrayBuffer, Buffer, TypedArray, or DataView", password_value);
+            return global.throwInvalidArgumentTypeValue("password", "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", password_value);
         }
         let password = password_opt.?;
         let _pw_guard = StringOrBufferGuard{ ptr: unsafe { &password }, is_async: is_async };
@@ -770,7 +791,7 @@ pub struct Scrypt {
 
         const salt_opt = Node.StringOrBuffer.fromJSMaybeAsync(global, bun.default_allocator, salt_value, is_async, true)?;
         if (salt_opt == null) {
-            return global.throwInvalidArgumentTypeValue("salt", "string, ArrayBuffer, Buffer, TypedArray, or DataView", salt_value);
+            return global.throwInvalidArgumentTypeValue("salt", "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", salt_value);
         }
         let salt = salt_opt.?;
         let _salt_guard = StringOrBufferGuard{ ptr: unsafe { &salt }, is_async: is_async };

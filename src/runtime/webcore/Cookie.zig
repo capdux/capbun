@@ -771,10 +771,12 @@ pub fn serialize(self: CookieRef) CookieError!OwnedBytes {
             _ = &date_len;
             if (flags.getExpires()) |exp| {
                 _ = &exp;
-                date_len = (blk_u_18: {
-                break :blk_u_18 Bun__Cookie__writeUtcString((&date_buf[0]), 32, exp);
+                if (((exp >= -8640000000000000) and (exp <= 8640000000000000))) {
+                    date_len = (blk_u_18: {
+                    break :blk_u_18 Bun__Cookie__writeUtcString((&date_buf[0]), 32, exp);
 
 });
+                }
             }
             var num_buf: [124]u8 = undefined;
             _ = &num_buf;
@@ -1983,7 +1985,14 @@ pub fn convertExpires(cx: JsScopeHandle, value: JSValue) CookieError!?i64 {
 
 })) {
             if (std.math.isFinite(num)) {
+                const max_date_ms: f64 = 8640000000000000.0;
                 const ms = (num * 1000.0);
+                if ((ms > max_date_ms)) {
+                    return (if (comptime @typeInfo(@TypeOf(8640000000000001)) == .@"enum") cp_cast_int(i64, @intFromEnum(8640000000000001)) else if (comptime @typeInfo(@TypeOf(8640000000000001)) == .pointer and @typeInfo(@TypeOf(8640000000000001)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(8640000000000001)) else cp_cast_int(i64, 8640000000000001));
+                }
+                if ((ms < (-max_date_ms))) {
+                    return (if (comptime @typeInfo(@TypeOf(-8640000000000001)) == .@"enum") cp_cast_int(i64, @intFromEnum(-8640000000000001)) else if (comptime @typeInfo(@TypeOf(-8640000000000001)) == .pointer and @typeInfo(@TypeOf(-8640000000000001)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(-8640000000000001)) else cp_cast_int(i64, -8640000000000001));
+                }
                 const out = @as(i64, @intFromFloat(ms));
                 return out;
             }

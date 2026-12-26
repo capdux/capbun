@@ -377,6 +377,15 @@ JSC_DEFINE_HOST_FUNCTION(constructHash, (JSC::JSGlobalObject * globalObject, JSC
     std::optional<unsigned int> xofLen = std::nullopt;
     JSValue optionsValue = callFrame->argument(1);
     if (optionsValue.isObject()) {
+        JSValue customizationValue = optionsValue.get(globalObject, Identifier::fromString(vm, "customization"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        JSValue functionNameValue = optionsValue.get(globalObject, Identifier::fromString(vm, "functionName"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (!customizationValue.isUndefined() || !functionNameValue.isUndefined()) {
+            throwCryptoError(globalObject, scope, 0, "Digest method not supported"_s);
+            return {};
+        }
+
         JSValue outputLengthValue = optionsValue.get(globalObject, Identifier::fromString(vm, "outputLength"_s));
         RETURN_IF_EXCEPTION(scope, {});
 

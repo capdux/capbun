@@ -407,17 +407,17 @@ fn ptr_(
             if (!off.isNumber()) {
                 return globalThis.toInvalidArguments("Expected number for byteOffset", {});
             }
-        }
 
-        const bytei64 = off.toInt64();
-        if (bytei64 < 0) {
-            addr = addr -| @as(usize, @intCast(bytei64 * -1));
-        } else {
-            addr += @as(usize, @intCast(bytei64));
-        }
+            const bytei64 = off.toInt64();
+            if (bytei64 < 0) {
+                addr = addr -| @as(usize, @intCast(bytei64 * -1));
+            } else {
+                addr += @as(usize, @intCast(bytei64));
+            }
 
-        if (addr > unsafe { @intFromPtr(array_buffer.ptr) } + @as(usize, array_buffer.byte_len)) {
-            return globalThis.toInvalidArguments("byteOffset out of bounds", {});
+            if (addr > unsafe { @intFromPtr(array_buffer.ptr) } + @as(usize, array_buffer.byte_len)) {
+                return globalThis.toInvalidArguments("byteOffset out of bounds", {});
+            }
         }
     }
 

@@ -395,12 +395,12 @@ pub fn presign(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSVal
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
         errdefer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_pob.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_pob; _drop_val.__cp_errdeinit(); } };
         if (((path_or_blob == .blob) and ((path_or_blob.blob.store == null) or (path_or_blob.blob.store.?.data != .s3)))) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to presign", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to presign", .{});
         }
         switch (path_or_blob) {
 .path => |path| {
 if ((path == .fd)) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to presign", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to presign", .{});
         }
         const options = args.nextEat();
         var blob = try constructS3FileInternalStore(globalThis, path.path, options);
@@ -433,12 +433,12 @@ pub fn unlink(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValu
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
         errdefer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_pob.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_pob; _drop_val.__cp_errdeinit(); } };
         if (((path_or_blob == .blob) and ((path_or_blob.blob.store == null) or (path_or_blob.blob.store.?.data != .s3)))) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to delete", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to delete", .{});
         }
         switch (path_or_blob) {
 .path => |path| {
 if ((path == .fd)) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to delete", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to delete", .{});
         }
         const options = args.nextEat();
         var blob = try constructS3FileInternalStore(globalThis, path.path, options);
@@ -471,18 +471,18 @@ pub fn write(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
         errdefer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_pob.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_pob; _drop_val.__cp_errdeinit(); } };
         if (((path_or_blob == .blob) and ((path_or_blob.blob.store == null) or (path_or_blob.blob.store.?.data != .s3)))) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to upload", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to upload to", .{});
         }
         const data_opt = args.nextEat();
         if ((data_opt == null)) {
-            return globalThis.ERR(.MISSING_ARGS, "Expected a Blob-y thing to upload", .{}).throw();
+            return globalThis.ERR(.MISSING_ARGS, "Expected data to upload: a string, ArrayBuffer, TypedArray, Blob, Response or Request", .{}).throw();
         }
         const data = data_opt.?;
         switch (path_or_blob) {
 .path => |path| {
 const options = args.nextEat();
         if ((path == .fd)) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to upload", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to upload to", .{});
         }
         var blob = try constructS3FileInternalStore(globalThis, path.path, options);
         _ = &blob;
@@ -516,13 +516,13 @@ pub fn size(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue 
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
         errdefer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_pob.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_pob; _drop_val.__cp_errdeinit(); } };
         if (((path_or_blob == .blob) and ((path_or_blob.blob.store == null) or (path_or_blob.blob.store.?.data != .s3)))) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
         }
         switch (path_or_blob) {
 .path => |path| {
 const options = args.nextEat();
         if ((path == .fd)) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
         }
         var blob = try constructS3FileInternalStore(globalThis, path.path, options);
         _ = &blob;
@@ -554,13 +554,13 @@ pub fn exists(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValu
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
         errdefer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_pob.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_pob; _drop_val.__cp_errdeinit(); } };
         if (((path_or_blob == .blob) and ((path_or_blob.blob.store == null) or (path_or_blob.blob.store.?.data != .s3)))) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to check if it exists", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to check if it exists", .{});
         }
         switch (path_or_blob) {
 .path => |path| {
 const options = args.nextEat();
         if ((path == .fd)) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to check if it exists", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to check if it exists", .{});
         }
         var blob = try constructS3FileInternalStore(globalThis, path.path, options);
         _ = &blob;
@@ -748,7 +748,7 @@ pub fn getPresignUrlFrom(self: *Blob, globalThis: *JSGlobalObject, extra_options
                 if (try options.getOptional(globalThis, "expiresIn", i32)) |expires_| {
                     _ = &expires_;
                     if ((expires_ <= 0)) {
-                        return globalThis.throwInvalidArguments("expiresIn must be greather than 0", .{});
+                        return globalThis.throwInvalidArguments("expiresIn must be greater than 0", .{});
                     }
                     expires = (if (comptime @typeInfo(@TypeOf(expires_)) == .@"enum") cp_cast_int(usize, @intFromEnum(expires_)) else if (comptime @typeInfo(@TypeOf(expires_)) == .pointer and @typeInfo(@TypeOf(expires_)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(expires_)) else cp_cast_int(usize, expires_));
                 }
@@ -828,13 +828,13 @@ pub fn stat(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue 
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
         errdefer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_pob.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_pob; _drop_val.__cp_errdeinit(); } };
         if (((path_or_blob == .blob) and ((path_or_blob.blob.store == null) or (path_or_blob.blob.store.?.data != .s3)))) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
         }
         switch (path_or_blob) {
 .path => |path| {
 const options = args.nextEat();
         if ((path == .fd)) {
-            return globalThis.throwInvalidArguments("Expected a S3 or path to get size", .{});
+            return globalThis.throwInvalidArguments("Expected an S3 file or a path to get the size of", .{});
         }
         var blob = try constructS3FileInternalStore(globalThis, path.path, options);
         _ = &blob;

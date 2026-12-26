@@ -30,7 +30,8 @@ struct DerefGuard<T> {
 
         while (item := iter.next()) {
             const arg = bun.sliceTo(item, 0);
-            * = _.print(bun.path.dirname(arg, .posix));
+            const dir = bun.path.dirname(arg, .posix);
+            * = _.print(if (dir.len == 0) "." else dir);
             * = _.print("\n");
         }
 

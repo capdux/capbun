@@ -32,7 +32,7 @@ export class DateHeaderTimer {
     pub fn run(*_, vm: *VirtualMachine) {
         _.event_loop_timer.state = .FIRED;
         const loop = vm.uwsLoop();
-        const now = bun.timespec.now(.allow_mocked_time);
+        const now = bun.timespec.now(.force_real_time);
 
         _.event_loop_timer.next = now;
         log("run", .{});

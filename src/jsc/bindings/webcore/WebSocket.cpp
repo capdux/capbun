@@ -1096,9 +1096,9 @@ ExceptionOr<void> WebSocket::close(std::optional<unsigned short> optionalCode, c
             return Exception { InvalidAccessError, makeString("Received "_s, codeValue, " as close code, but expected 1000, 1001-1003, 1007-1014, or 3000-4999."_s) };
     }
 
-    auto reasonUTF8 = reason.utf8();
-    if (reasonUTF8.length() > maxReasonSizeInBytes) {
-        return Exception { SyntaxError, makeString("WebSocket close message is too long ("_s, reasonUTF8.length(), " bytes, maximum is 123 UTF-8 bytes)."_s) };
+    const size_t reasonUTF8Length = BunString::utf8ByteLength(reason);
+    if (reasonUTF8Length > maxReasonSizeInBytes) {
+        return Exception { SyntaxError, makeString("The close reason must not be greater than 123 UTF-8 bytes. Received "_s, reasonUTF8Length, " bytes."_s) };
     }
 
     int code = optionalCode ? optionalCode.value() : (reason.isEmpty() ? 1005 : 1000);

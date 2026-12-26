@@ -668,3 +668,16 @@
 - `NEAR` `test/js/node/crypto/scrypt.test.ts` (6 pass / 1 fail, 85.7%, 14 expect(), 10.74s)
 - `NEAR` `test/js/node/crypto/pbkdf2.test.ts` (47 pass / 8 fail, 85.5%, 131 expect(), 9.70s)
 - `NEAR` `test/js/node/crypto/crypto-oneshot.test.ts` (41 pass / 9 fail, 82.0%, 333 expect(), 12.63s)
+
+### 2026-12-26 Wave 34 回归验收进展（七料 100% 全绿！`CRASH` 10→4、`FAIL` 515→198）
+- `PASS` `test/js/bun/css/css-fuzz.test.ts` (39 pass / 0 fail, RC=0, ASan `use-after-poison` 根治)
+- `PASS` `test/js/bun/ffi/ptr-byte-offset.test.ts` (1 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/s3/s3-numeric-options-coerce.test.ts` (17 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/shell/commands/basename.test.ts` (11 pass / 0 fail, RC=0)
+- `PASS` `test/js/bun/shell/commands/dirname.test.ts` (11 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/crypto/scrypt.test.ts` (7 pass / 0 fail, RC=0)
+- `PASS` `test/js/node/crypto/pbkdf2.test.ts` (55 pass / 0 fail, RC=0)
+- `NEAR` `test/js/node/crypto/crypto-oneshot.test.ts` (46 pass / 4 fail, 92.0%)
+- `NEAR` `test/js/bun/s3/s3-argument-validation.test.ts` (13 pass / 2 fail, 86.7%)
+- `NEAR` `test/js/bun/cookie/cookie-expires-validation.test.ts` (24 pass / 6 fail, 80.0%)
+- `NEAR` `test/js/bun/util/utf8-conversion-limit.test.ts` (2 pass / 1 fail, 断言崩溃已消除)

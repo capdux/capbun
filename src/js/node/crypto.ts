@@ -4,6 +4,43 @@ const LazyTransform = require("internal/streams/lazy_transform");
 const { defineCustomPromisifyArgs } = require("internal/promisify");
 const Writable = require("internal/streams/writable");
 const { CryptoHasher } = Bun;
+const StringPrototypeToLowerCase = String.prototype.toLowerCase;
+let shakeOutputLengthWarned = false;
+
+function maybeWarnShakeOutputLength(algorithm, hasOutputLength) {
+  if (hasOutputLength || shakeOutputLengthWarned || typeof algorithm !== "string") return;
+  const lower = StringPrototypeToLowerCase.$call(algorithm);
+  if (lower === "shake128" || lower === "shake256" || lower === "shake-128" || lower === "shake-256") {
+    shakeOutputLengthWarned = true;
+    process.emitWarning(
+      "Creating SHAKE128/256 digests without an explicit options.outputLength is deprecated.",
+      "DeprecationWarning",
+      "DEP0198",
+    );
+  }
+}
+
+function callCryptoHasherHash(algorithm, input, encoding) {
+  try {
+    return CryptoHasher.hash(algorithm, input, encoding);
+  } catch (err) {
+    if (err?.message === `Unsupported algorithm "${algorithm}"`) {
+      try {
+        const h = new Hash(algorithm);
+        const data =
+          input instanceof ArrayBuffer || input instanceof SharedArrayBuffer ? new Uint8Array(input) : input;
+        h.update(data);
+        return h.digest(encoding);
+      } catch (hashErr) {
+        if (hashErr?.message === "Digest method not supported") {
+          throw new Error(`Digest method ${algorithm} is not supported`);
+        }
+        throw hashErr;
+      }
+    }
+    throw err;
+  }
+}
 
 const {
   getCurves,
@@ -144,7 +181,8 @@ var _subtle = webcrypto.subtle;
 
 crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
   if (outputEncoding === undefined) {
-    return CryptoHasher.hash(algorithm, input, "hex");
+    maybeWarnShakeOutputLength(algorithm, false);
+    return callCryptoHasherHash(algorithm, input, "hex");
   }
   if (
     typeof outputEncoding === "object" &&
@@ -166,16 +204,25 @@ crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
       validateInteger(outputLength, "options.outputLength", 0);
       const data =
         input instanceof ArrayBuffer || input instanceof SharedArrayBuffer ? new Uint8Array(input) : input;
-      const h = new Hash(algorithm, { outputLength });
-      h.update(data);
-      return h.digest(encoding);
+      try {
+        const h = new Hash(algorithm, { outputLength });
+        h.update(data);
+        return h.digest(encoding);
+      } catch (err) {
+        if (err?.code === "ERR_OSSL_EVP_NOT_XOF_OR_INVALID_LENGTH") {
+          throw new Error(`Output length ${outputLength} is invalid for ${algorithm}, which does not support XOF`);
+        }
+        throw err;
+      }
     }
+    maybeWarnShakeOutputLength(algorithm, false);
     if (encoding === "buffer") {
-      return Buffer.from(CryptoHasher.hash(algorithm, input));
+      return Buffer.from(callCryptoHasherHash(algorithm, input, undefined));
     }
-    return CryptoHasher.hash(algorithm, input, encoding);
+    return callCryptoHasherHash(algorithm, input, encoding);
   }
-  return CryptoHasher.hash(algorithm, input, outputEncoding);
+  maybeWarnShakeOutputLength(algorithm, false);
+  return callCryptoHasherHash(algorithm, input, outputEncoding);
 };
 
 // TODO: move this to zig
@@ -280,6 +327,11 @@ crypto_exports.createVerify = createVerify;
 function Hash(algorithm, options?): void {
   if (!new.target) {
     return new Hash(algorithm, options);
+  }
+
+  if (typeof algorithm === "string") {
+    const hasOutputLength = options !== null && typeof options === "object" && options.outputLength !== undefined;
+    maybeWarnShakeOutputLength(algorithm, hasOutputLength);
   }
 
   const handle = new _Hash(algorithm, options);

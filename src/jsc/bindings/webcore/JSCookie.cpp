@@ -63,23 +63,24 @@ static int64_t getExpiresValue(JSGlobalObject* lexicalGlobalObject, JSC::ThrowSc
         }
 
         // expires can be a negative number. This is allowed because people do that to force cookie expiration.
-        return static_cast<int64_t>(expires * 1000);
+        // Clamp out-of-range timestamps outside ECMAScript Date limits (+/- 8.64e15 ms) to avoid signed int64 overflow UB.
+        constexpr double maxDateMs = 8.64e15;
+        double ms = expires * 1000.0;
+        if (ms > maxDateMs) return static_cast<int64_t>(maxDateMs) + 1;
+        if (ms < -maxDateMs) return -static_cast<int64_t>(maxDateMs) - 1;
+        return static_cast<int64_t>(ms);
     }
 
     if (expiresValue.isString()) {
         auto expiresStr = convert<IDLUSVString>(*lexicalGlobalObject, expiresValue);
         RETURN_IF_EXCEPTION(throwScope, Cookie::emptyExpiresAtValue);
         auto nullTerminatedSpan = expiresStr.utf8();
-        if (auto parsed = WTF::parseDate(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(nullTerminatedSpan.data()), nullTerminatedSpan.length()))) {
-            if (std::isnan(parsed)) {
-                throwVMError(lexicalGlobalObject, throwScope, createTypeError(lexicalGlobalObject, "Invalid cookie expiration date"_s));
-                return Cookie::emptyExpiresAtValue;
-            }
-            return static_cast<int64_t>(parsed);
-        } else {
+        double parsed = WTF::parseDate(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(nullTerminatedSpan.data()), nullTerminatedSpan.length()));
+        if (std::isnan(parsed)) {
             throwVMError(lexicalGlobalObject, throwScope, createTypeError(lexicalGlobalObject, "Invalid cookie expiration date"_s));
             return Cookie::emptyExpiresAtValue;
         }
+        return static_cast<int64_t>(parsed);
     }
 
     return Bun::ERR::INVALID_ARG_VALUE(throwScope, lexicalGlobalObject, "expires"_s, expiresValue, "Invalid expires value. Must be a Date or a number"_s);

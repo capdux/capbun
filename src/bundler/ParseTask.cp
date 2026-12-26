@@ -871,6 +871,8 @@ fn getAST(
     }
 }
 
+@callconv(.c) fn borrowedEntryNoOpFree(_: *!?) {}
+
 fn getCodeForParseTaskWithoutPlugins(
     task: *ParseTask,
     log: *Logger.Log,
@@ -891,6 +893,10 @@ fn getCodeForParseTaskWithoutPlugins(
                     break :brk {
                         contents: file_contents,
                         fd: bun.invalid_fd,
+                        external_free_function: {
+                            ctx: null,
+                            function: borrowedEntryNoOpFree,
+                        },
                     };
                 }
             }

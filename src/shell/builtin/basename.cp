@@ -17,6 +17,23 @@ struct DerefGuard<T> {
     ~init() { _.val.deref(); }
 }
 
+fn basenamePlatform(path: []const u8): []const u8 {
+    if (comptime bun.Environment.isWindows) return bun.path.basename(path);
+    if (path.len == 0) return "";
+    let end_index: usize = path.len - 1;
+    while (path[end_index] == '/') {
+        if (end_index == 0) return "/";
+        end_index -= 1;
+    }
+    let start_index: usize = end_index;
+    end_index += 1;
+    while (path[start_index] != '/') {
+        if (start_index == 0) return path[0..end_index];
+        start_index -= 1;
+    }
+    return path[start_index + 1 .. end_index];
+}
+
 @root struct Basename {
     state: State = .idle,
     buf: std.ArrayListUnmanaged(u8) = {},
@@ -29,7 +46,7 @@ struct DerefGuard<T> {
 
         while (item := iter.next()) {
             const arg = bun.sliceTo(item, 0);
-            _.print(bun.path.basename(arg));
+            _.print(basenamePlatform(arg));
             _.print("\n");
         }
 

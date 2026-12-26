@@ -30,7 +30,7 @@ pub fn enable(self: *DateHeaderTimer, vm: *VirtualMachine, now: *const bun.times
 pub fn run(self: *DateHeaderTimer, vm: *VirtualMachine) void {
         self.event_loop_timer.state = .FIRED;
         const loop = vm.uwsLoop();
-        const now = bun.timespec.now(.allow_mocked_time);
+        const now = bun.timespec.now(.force_real_time);
         self.event_loop_timer.next = now;
         _ = log("run", .{});
         _ = loop.updateDate();

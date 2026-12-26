@@ -189,6 +189,17 @@ fn setFakeTimerMarker(globalObject: *jsc.JSGlobalObject, enabled: bool) {
     }
 }
 
+/// Return the receiver when called as a method, or `undefined` when called bare
+/// (JSC passes the lexical/module scope object as `this` for bare bindings).
+fn receiverOrUndefined(callframe: *jsc.CallFrame): jsc.JSValue {
+    const receiver = callframe.this();
+    if (!receiver.isCell()) return receiver;
+    return switch (receiver.jsType()) {
+        .GlobalLexicalEnvironment, .LexicalEnvironment, .ModuleEnvironment, .WithScope => .js_undefined,
+        else => receiver,
+    };
+}
+
 pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const args = callframe.argumentsAsArray(1);
     const argument0 = if (args.len > 0) args[0] else .js_undefined;
@@ -197,7 +208,7 @@ pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
     if (argument0.isDate()) {
         const ts = argument0.getUnixTimestamp();
         if (std.math.isNan(ts)) {
-            return callframe.this();
+            return receiverOrUndefined(callframe);
         }
         js_time = ts;
     } else if (argument0.isNumber()) {
@@ -226,7 +237,7 @@ pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
         bun.cpp.JSMock__setOverridenDateNow(globalObject, -1);
     }
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 
 fn useFakeTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -262,7 +273,7 @@ fn useFakeTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): 
     // This is used by testing-library/react to detect if jest.advanceTimersByTime should be called.
     setFakeTimerMarker(globalObject, true);
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn useRealTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -274,7 +285,7 @@ fn useRealTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): 
     // Remove the setTimeout.clock marker when switching back to real timers.
     setFakeTimerMarker(globalObject, false);
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn advanceTimersToNextTimer(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -284,7 +295,7 @@ fn advanceTimersToNextTimer(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
 
     * = ft.executeNext(globalObject);
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -321,7 +332,7 @@ fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
         current_time.set(globalObject, .{ .offset = &target });
     }
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn runOnlyPendingTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -331,7 +342,7 @@ fn runOnlyPendingTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallF
 
     * = ft.executeOnlyPendingTimers(globalObject);
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn runAllTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -341,7 +352,7 @@ fn runAllTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): b
 
     * = ft.executeAllTimers(globalObject);
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn getTimerCount(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -361,7 +372,7 @@ fn clearAllTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame):
 
     ft.clear(vm);
 
-    return callframe.this();
+    return receiverOrUndefined(callframe);
 }
 fn isFakeTimers(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();

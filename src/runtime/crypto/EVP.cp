@@ -80,6 +80,7 @@ pub enum Algorithm {
         .{ "md5", .md5 },
         .{ "sha1", .sha1 },
         .{ "sha128", .sha1 },
+        .{ "rsa-sha1", .sha1 },
         .{ "sha224", .sha224 },
         .{ "sha256", .sha256 },
         .{ "sha384", .sha384 },

@@ -573,7 +573,10 @@ fn convertExpires(cx: JsScopeHandle, value: JSValue): (i64?)!CookieError {
     let num: f64 = 0.0;
     if (unsafe { Bun__Cookie__getNumber(value, &num) }) {
         if (std.math.isFinite(num)) {
+            const max_date_ms: f64 = 8_640_000_000_000_000.0;
             const ms = num * 1000.0;
+            if (ms > max_date_ms) return @as(i64, 8_640_000_000_000_001);
+            if (ms < -max_date_ms) return @as(i64, -8_640_000_000_000_001);
             const out = @as(i64, @intFromFloat(ms));
             return out;
         }
@@ -907,7 +910,9 @@ pub struct CookieRef {
         let date_buf: [32]u8 = undefined;
         let date_len: usize = 0;
         if (exp := flags.getExpires()) {
-            date_len = unsafe { Bun__Cookie__writeUtcString(&date_buf[0], 32, exp) };
+            if (exp >= -8_640_000_000_000_000 && exp <= 8_640_000_000_000_000) {
+                date_len = unsafe { Bun__Cookie__writeUtcString(&date_buf[0], 32, exp) };
+            }
         }
         let num_buf: [124]u8 = undefined;
         let num_len: usize = 0;

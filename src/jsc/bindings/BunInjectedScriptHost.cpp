@@ -105,12 +105,16 @@ static JSValue constructDataProperties(VM& vm, JSGlobalObject* exec, JSArray* ar
 
     auto* object = asObject(value);
     PropertyNameArrayBuilder propertyNames(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
-    object->getPropertyNames(exec, propertyNames, DontEnumPropertiesMode::Exclude);
+    object->getOwnPropertyNames(object, exec, propertyNames, DontEnumPropertiesMode::Exclude);
     RETURN_IF_EXCEPTION(scope, {});
     unsigned i = 0;
 
     for (auto& propertyName : propertyNames) {
-        auto propertyValue = object->getDirect(vm, propertyName);
+        PropertySlot slot(object, PropertySlot::InternalMethodType::GetOwnProperty);
+        if (!object->getOwnPropertySlot(object, exec, propertyName, slot) || !slot.isValue())
+            continue;
+        auto propertyValue = slot.getValue(exec, propertyName);
+        RETURN_IF_EXCEPTION(scope, {});
 
         array->putDirectIndex(exec, i++, constructInternalProperty(vm, exec, propertyName, propertyValue));
         RETURN_IF_EXCEPTION(scope, {});

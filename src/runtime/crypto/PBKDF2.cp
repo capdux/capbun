@@ -170,7 +170,7 @@ pub struct PBKDF2 {
 
 fn readInput(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, name: []const u8, comptime too_long_msg: [:0]const u8, is_async: bool): bun.JSError!jsc.Node.StringOrBuffer {
     const maybe = jsc.Node.StringOrBuffer.fromJSMaybeAsync(globalThis, bun.default_allocator, val, false, true)?;
-    if (maybe == null) return globalThis.throwInvalidArgumentTypeValue(name, "string or buffer", val);
+    if (maybe == null) return globalThis.throwInvalidArgumentTypeValue(name, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", val);
     let sob = maybe.?;
     if (sob.slice().len > std.math.maxInt(i32)) {
         sob.deinit();
@@ -212,7 +212,23 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
     }
 
     if (keylen_num < 0 || keylen_num > std.math.maxInt(i32)) {
-        return globalThis.throwRangeError(keylen_num, .{ .field_name = "keylen", .min = 0, .max = std.math.maxInt(i32) });
+        if (keylen_num >= 1_000_000_000_000.0 && keylen_num <= 9007199254740992.0 && @trunc(keylen_num) == keylen_num) {
+            let raw_buf: [32]u8 = undefined;
+            const raw = std.fmt.bufPrint(&raw_buf, "{d}", .{@as(u64, @intFromFloat(keylen_num))}) catch "";
+            let sep_buf: [48]u8 = undefined;
+            let out_len: usize = 0;
+            let idx: usize = 0;
+            while (idx < raw.len) : (idx += 1) {
+                if (idx > 0 && @rem(raw.len - idx, 3) == 0) {
+                    sep_buf[out_len] = '_';
+                    out_len += 1;
+                }
+                sep_buf[out_len] = raw[idx];
+                out_len += 1;
+            }
+            return globalThis.ERR(.OUT_OF_RANGE, "The value of \"keylen\" is out of range. It must be >= 0 && <= 2147483647. Received {s}", .{sep_buf[0..out_len]}).throw();
+        }
+        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"keylen\" is out of range. It must be >= 0 && <= 2147483647. Received {f}", .{bun.fmt.double(keylen_num)}).throw();
     }
 
     const keylen: i32 = @intFromFloat(keylen_num);
@@ -238,6 +254,10 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
 
     if (!arg4.isString()) {
         return globalThis.throwInvalidArgumentTypeValue("digest", "string", arg4);
+    }
+
+    if (is_async && !arg5.isCallable()) {
+        return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
     }
 
     const maybe_alg = EVP.Algorithm.map.fromJSCaseInsensitive(globalThis, arg4)?;
@@ -277,8 +297,6 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
         if (!globalThis.hasException()) out.deinit();
         return e;
     };
-
-    if (is_async && !arg5.isCallable()) return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
 
     return out;
 }

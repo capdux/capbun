@@ -433,18 +433,18 @@ pub fn ptr_(globalThis: *JSGlobalObject, value: JSValue, byteOffset: ?JSValue) J
                 if ((!off.isNumber())) {
                     return globalThis.toInvalidArguments("Expected number for byteOffset", .{});
                 }
-            }
-            const bytei64 = off.toInt64();
-            if ((bytei64 < 0)) {
-                addr = (addr -| @as(usize, @intCast((bytei64 * -1))));
-            } else {
-                addr = (addr + @as(usize, @intCast(bytei64)));
-            }
-            if ((addr > ((blk_u_26: {
-            break :blk_u_26 @intFromPtr(array_buffer.ptr);
+                const bytei64 = off.toInt64();
+                if ((bytei64 < 0)) {
+                    addr = (addr -| @as(usize, @intCast((bytei64 * -1))));
+                } else {
+                    addr = (addr + @as(usize, @intCast(bytei64)));
+                }
+                if ((addr > ((blk_u_26: {
+                break :blk_u_26 @intFromPtr(array_buffer.ptr);
 
 }) + (if (comptime @typeInfo(@TypeOf(array_buffer.byte_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(array_buffer.byte_len)) else if (comptime @typeInfo(@TypeOf(array_buffer.byte_len)) == .pointer and @typeInfo(@TypeOf(array_buffer.byte_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(array_buffer.byte_len)) else cp_cast_int(usize, array_buffer.byte_len))))) {
-                return globalThis.toInvalidArguments("byteOffset out of bounds", .{});
+                    return globalThis.toInvalidArguments("byteOffset out of bounds", .{});
+                }
             }
         }
         if ((addr > max_addressable_memory)) {
