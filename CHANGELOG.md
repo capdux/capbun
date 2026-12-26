@@ -3799,3 +3799,5 @@
 - **Test Wave 30 (`1.5.0-debug`)**: 修复 `bindings.cpp` (显式 `BigIntObject`/`SymbolObject` 替代 `dynamicDowncast<JSWrapperObject>`，消除 UBSan 空指针与嵌套 detached `ArrayBuffer` 误判)、`JSMockFunction.cpp` (创建 `.prototype` + `syncMockPrototype`)；`deep-equal.test.ts` **384/118 (+22 pass)**、`mock-fn.test.js` 零崩溃跑完 **509/335 (39,142 expect())**；`bun/spawn` 全目录扫测收官并新增 **10 个全绿文件 (+22 pass)**。
 
 - **Test Wave 31 (`1.5.0-debug`)**: 修复 `src/runtime/api/bun/js_bun_spawn_bindings.cp` (`timeout_int` 钳位 `std.math.maxInt(i32)`)；`spawnSync.test.ts` 14/0（含大超时与 `timeout=0`）；扫绿 `bun/spawn (60s)` **3 个全绿文件 (+24 pass)** + `node/crypto (1..20)` **8 个全绿文件 (+76 pass，含 `argon2` 36/0)**。
+
+- **Test Wave 32 (`1.5.0-debug`)**: 修复 `JSECDHConstructor.cpp` (hex 奇数长度/空 Buffer)、`types.cp` (`"utf-16le"`)、`crypto.ts` (`hash` 参数长度与选项对象)、`PBKDF2.cp`/`validators.cp` (`isCallable`)、`node_crypto_binding.cp` (`scrypt` `null` error)；`ecdh.test.ts` **16/0** 全绿、`scrypt` **6/1**、`pbkdf2` **47/8**、`crypto-oneshot` **41/9**，`node/crypto` 全目录收官并新增 `x509-subclass.test.ts` **13/0**；全量回填并同步 `test/stats.db`。

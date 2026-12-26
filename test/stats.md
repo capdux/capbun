@@ -659,3 +659,12 @@
 
 ### 2026-12-26 Wave 31 回归验收进展
 - `PROGRESS` `test/js/bun/spawn/spawnSync.test.ts` (已过 14/0，含 `timeout=2147483648`/`4294967297` 与全部 3 项 `timeout=0`；末尾 60s 超时)
+
+### 2026-12-26 Wave 32 node/crypto (21..23) 扫绿实名全绿清单 (+1 文件, +13 pass)
+- `PASS` `test/js/node/crypto/x509-subclass.test.ts` (13/0)
+
+### 2026-12-26 Wave 32 回归验收进展（`ecdh.test.ts` 16/0 全绿！已同步 `test/stats.db`）
+- `PASS` `test/js/node/crypto/ecdh.test.ts` (16 pass / 0 fail, RC=0, 54 expect(), 4.97s)
+- `NEAR` `test/js/node/crypto/scrypt.test.ts` (6 pass / 1 fail, 85.7%, 14 expect(), 10.74s)
+- `NEAR` `test/js/node/crypto/pbkdf2.test.ts` (47 pass / 8 fail, 85.5%, 131 expect(), 9.70s)
+- `NEAR` `test/js/node/crypto/crypto-oneshot.test.ts` (41 pass / 9 fail, 82.0%, 333 expect(), 12.63s)

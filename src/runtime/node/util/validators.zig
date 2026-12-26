@@ -343,7 +343,7 @@ pub fn validateBooleanArray(globalThis: *JSGlobalObject, value: JSValue, comptim
 }
 
 pub fn validateFunction(global: *JSGlobalObject, name: []const u8, value: JSValue) bun.JSError!JSValue {
-        if ((!value.isFunction())) {
+        if ((!value.isCallable())) {
             return global.throwInvalidArgumentTypeValue(name, "function", value);
         }
         return value;

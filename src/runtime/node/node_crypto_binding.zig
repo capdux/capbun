@@ -618,7 +618,7 @@ pub fn runFromJS(self: *Scrypt, global: *JSGlobalObject, callback: JSValue) void
                 return;
             }
             const buf = self.buf.swap();
-            _ = vm.eventLoop().runCallback(callback, global, .js_undefined, (&.{ .js_undefined, buf }));
+            _ = vm.eventLoop().runCallback(callback, global, .js_undefined, (&.{ .@"null", buf }));
     }
 
 pub fn deinit(self: *Scrypt) void {

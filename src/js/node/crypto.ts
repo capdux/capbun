@@ -142,7 +142,39 @@ crypto_exports.createPrivateKey = createPrivateKey;
 var webcrypto = crypto;
 var _subtle = webcrypto.subtle;
 
-crypto_exports.hash = function hash(algorithm, input, outputEncoding = "hex") {
+crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
+  if (outputEncoding === undefined) {
+    return CryptoHasher.hash(algorithm, input, "hex");
+  }
+  if (
+    typeof outputEncoding === "object" &&
+    outputEncoding !== null &&
+    !(outputEncoding instanceof String) &&
+    !ArrayBuffer.isView(outputEncoding) &&
+    !(outputEncoding instanceof ArrayBuffer) &&
+    !(outputEncoding instanceof SharedArrayBuffer)
+  ) {
+    if (outputEncoding.customization !== undefined || outputEncoding.functionName !== undefined) {
+      throw new Error("Digest options are not supported");
+    }
+    const encoding = outputEncoding.outputEncoding ?? "hex";
+    if (typeof encoding !== "string") {
+      validateString(encoding, "options.outputEncoding");
+    }
+    const outputLength = outputEncoding.outputLength;
+    if (outputLength !== undefined) {
+      validateInteger(outputLength, "options.outputLength", 0);
+      const data =
+        input instanceof ArrayBuffer || input instanceof SharedArrayBuffer ? new Uint8Array(input) : input;
+      const h = new Hash(algorithm, { outputLength });
+      h.update(data);
+      return h.digest(encoding);
+    }
+    if (encoding === "buffer") {
+      return Buffer.from(CryptoHasher.hash(algorithm, input));
+    }
+    return CryptoHasher.hash(algorithm, input, encoding);
+  }
   return CryptoHasher.hash(algorithm, input, outputEncoding);
 };
 

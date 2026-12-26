@@ -99,8 +99,40 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHConvertKey, (JSC::JSGlobalObject * lexicalGlobalO
 
     JSValue keyValue = callFrame->argument(0);
     JSValue inEncValue = callFrame->argument(2);
-    auto* keyView = getArrayBufferOrView(lexicalGlobalObject, scope, keyValue, "key"_s, inEncValue);
-    RETURN_IF_EXCEPTION(scope, {});
+    JSC::JSArrayBufferView* keyView = nullptr;
+    if (keyValue.isString()) {
+        auto maybeEncoding = inEncValue.pureToBoolean() == TriState::True
+            ? WebCore::parseEnumerationAllowBuffer(*lexicalGlobalObject, inEncValue)
+            : std::optional<BufferEncodingType> { BufferEncodingType::utf8 };
+        RETURN_IF_EXCEPTION(scope, {});
+
+        if (!maybeEncoding) {
+            ERR::UNKNOWN_ENCODING(scope, lexicalGlobalObject, inEncValue);
+            return {};
+        }
+
+        if (maybeEncoding.value() == BufferEncodingType::hex) {
+            JSString* dataString = keyValue.toString(lexicalGlobalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            auto dataView = dataString->view(lexicalGlobalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            JSValue buf = JSValue::decode(WebCore::constructFromEncoding(lexicalGlobalObject, dataView, BufferEncodingType::hex));
+            RETURN_IF_EXCEPTION(scope, {});
+            keyView = dynamicDowncast<JSC::JSArrayBufferView>(buf);
+            if (!keyView) {
+                ERR::INVALID_ARG_TYPE_INSTANCE(scope, lexicalGlobalObject, "key"_s, "string"_s, "Buffer, TypedArray, or DataView"_s, keyValue);
+                return {};
+            }
+            if (keyView->isDetached()) {
+                throwTypeError(lexicalGlobalObject, scope, "Buffer is detached"_s);
+                return {};
+            }
+        }
+    }
+    if (!keyView) {
+        keyView = getArrayBufferOrView(lexicalGlobalObject, scope, keyValue, "key"_s, inEncValue);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
 
     auto buffer = keyView->span();
 
@@ -129,6 +161,10 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHConvertKey, (JSC::JSGlobalObject * lexicalGlobalO
 
     const unsigned char* key_data = buffer.data();
     size_t key_length = buffer.size();
+
+    if (key_length == 0) {
+        return JSValue::encode(JSC::jsEmptyString(vm));
+    }
 
     if (!point.setFromBuffer({ key_data, key_length }, group)) {
         return Bun::ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "Failed to convert Buffer to EC_POINT"_s);

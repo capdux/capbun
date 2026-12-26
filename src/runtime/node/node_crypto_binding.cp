@@ -906,7 +906,7 @@ pub struct Scrypt {
         }
 
         const buf = _.buf.swap();
-        vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ .js_undefined, buf });
+        vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ .@"null", buf });
     }
 
     fn deinit(*_) {

@@ -2465,3 +2465,18 @@
 - **[1.5.0-debug 批量修复与验收 Wave 30 · 两大套件全部零崩溃跑完 + `bun/spawn` 扫测收官！]** 合入 `bindings.cpp`（显式 `BigIntObject`/`SymbolObject` 消除 UBSan）与 `JSMockFunction.cpp`（创建 `.prototype` + `syncMockPrototype`），单次 `bun bd` 1m2s 成功。回归验收：**`deep-equal.test.ts` 384/118（+22 pass, UBSan 消除）**、**`mock-fn.test.js` 509/335（39,142 expect(), 4 类断言崩溃全消除）**；另扫绿 `bun/spawn (26..47)` 收官新入账 **10 个全绿文件 (+22 pass)**（`bun/spawn` 合计 **29/47 首轮全绿**）。
 
 - **[1.5.0-debug 批量修复与验收 Wave 31 · `spawnSync` 大超时修复 + `node/crypto` 8/20 全绿！]** 合入 `js_bun_spawn_bindings.cp`（`timeout_int` 钳位 `maxInt(i32)` 替代 `@truncate(u31)`），单次 `bun bd` 58s 成功。回归验收：`spawnSync.test.ts` **14/0**（`2147483648`/`4294967297`/全部 `timeout=0` 均 pass）；另扫绿 `bun/spawn (60s)` **3 个全绿文件 (+24 pass)** + `node/crypto (1..20)` **8 个全绿文件 (+76 pass，含 `argon2` 36/0、`hkdf-zero-length` 16/0)**，合计 Wave 31 新增 **+11 全绿文件 (+100 pass)**。
+
+### 2026-12-26 用户提问与主智能体回应（测试文件统计）
+- **用户指令**：`还有多少文件没有测试通过, 通过了多少个?`
+- **主智能体回应**：实时统计 [test/stats.md](file:///data/dev/bun/test/stats.md) 与全仓 `test/`（排除 `node_modules`/`fixtures`）：
+  - 全仓测试文件总计 **4,839** 个（其中核心 `test/js/` **1,592** 个）。
+  - 已实名 **100% 全绿通过**：**329** 个去重测试文件（对应 `test/stats.md` 322 条 `PASS` 记录，含 3 个整目录套件内 10 个文件，累计 **9,515+ pass 用例**）。
+  - 已登记 `FROZEN_DEP`（缺 npm 测试依赖或 `bun:internal-for-testing` 导出）：**20** 个。
+  - **尚未通过**（含未扫测、超时待重跑及已扫出待修）：`test/js/` 范围剩余 **1,243** 个（其中 `NEAR` 11 个、`PROGRESS` 10 个）；全仓范围剩余 **4,490** 个。
+  - Wave 32 两路子智能体仍在后台并行推进，继续自主推进中。
+
+### 2026-12-26 用户提问与主智能体回应（`test/stats.db` 同步回填）
+- **用户指令**：`测试结果除了写入 test/stats.md之外, 写入 SQLite stats.db 没有?`
+- **主智能体回应**：此前 Wave 1~32 仅追加了 [test/stats.md](file:///data/dev/bun/test/stats.md)，**未**同步写入 [test/stats.db](file:///data/dev/bun/test/stats.db)。已立即将全部 330 条 `PASS`、20 条 `FROZEN_DEP`、20 条 `FAIL`（`NEAR`/`PROGRESS`）全量回填至 `test/stats.db`（`version='1.5.0'`），最新统计：`PASS=1,564`、`PENDING=1,400`、`FAIL=20`、`FROZEN_DEP=20`、`FROZEN_WEBKIT=1,834`。后续每波验收均同步更新 `test/stats.db` 与 `test/stats.md`。
+
+- **[1.5.0-debug 批量修复与验收 Wave 32 · `ecdh` 16/0 全绿 + 双账本 `stats.db`/`stats.md` 严格同步！]** 合入 6 个修复文件（`JSECDHConstructor.cpp`, `types.cp`, `crypto.ts`, `PBKDF2.cp`, `validators.cp`, `node_crypto_binding.cp`），单次 `bun bd` 1m12s 成功。回归验收：**`ecdh.test.ts` 16/0（54 expect()，全绿！）**、`scrypt.test.ts` **6/1**、`pbkdf2.test.ts` **47/8**、`crypto-oneshot.test.ts` **41/9**；另扫绿 `node/crypto` 收官新入账 **`x509-subclass.test.ts` 13/0**。已同步回填并更新 `test/stats.db`（`v1.5.0`：`PASS=1,565`、`PENDING=1,396`、`FAIL=23`、`FROZEN_DEP=20`）。

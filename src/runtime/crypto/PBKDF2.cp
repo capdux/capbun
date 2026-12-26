@@ -193,7 +193,7 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
     const arg3 = args[3];
     let arg4 = args[4];
     let arg5 = args[5];
-    if (is_async && arg4.isFunction()) {
+    if (is_async && arg4.isCallable()) {
         arg5 = arg4;
         arg4 = .js_undefined;
     }
@@ -278,7 +278,7 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
         return e;
     };
 
-    if (is_async && !arg5.isFunction()) return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
+    if (is_async && !arg5.isCallable()) return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
 
     return out;
 }
