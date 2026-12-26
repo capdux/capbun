@@ -3008,3 +3008,7 @@
 ### Wave 71 (2026-12-27): `shouldCompileSelectors` 全位掩码修复 + 30 个 `internal-for-testing` Debug 复扫（`PASS = 1,965`）
 - **重大根因**：`bun.bits.contains` 语义为 `(lhs & rhs) != 0` 而非 `(lhs & rhs) == rhs`，导致 `targets.cp:shouldCompileSelectors()` 对所有 `--css-target` 恒返回 `false` 跳过选择器降级；改为全位掩码比较后 `nested-vendor-prefix-duplication` 14/0 一次转绿。
 - **后续方向**：Wave 72 直接收割刚刚挖掘出的 `patch.test.ts` (96p/4f)、`shell/commands/cp` (11p/4f)、`websocket-server-backpressure-buffer` (20p/2f)、`bundler_minify_symbol_for` (8p/1f)、`the-first-pipe-makes-no-standard-stream` (4p/2f)。
+
+### Wave 72 (2026-12-27): 根除 WebKit `98ba5155` `process.nextTick` P0 回归 + 6/7 大满贯（`PASS = 1,970`）
+- **重大 P0 根因**：新版 WebKit `98ba5155` 的 `vm.requestMicrotaskTickCallback()` 为 one-shot 一次性消费，导致单独调度的 `process.nextTick` 在进程退出前未被 drain；在 `ZigGlobalObject.cpp` 持续重新请求回调后立刻恢复正常。
+- **其他亮点**：`uWS::HttpResponse::upgrade()` 异步升级在 `openHandler` 后主动 `uncork()` 并在 `isShuttingDown` 时发送 TCP FIN；`MetafileBuilder.cp` 新增 `visitMetafileInputs` 实现 entry-point + DFS 后序排列。

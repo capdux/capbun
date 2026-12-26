@@ -995,3 +995,14 @@
   - `test/js/node/path/characters-outside-ascii.test.ts` (2p/0f, Debug 解封 `internal-for-testing`)
 - **挖掘出一批高产 2–4 fail Debug 套件**：`websocket-server-backpressure-buffer` (20p/2f)、`fetch-http3-syscall-fault` (0p/2f)、`patch.test.ts` (96p/4f)、`shell/commands/cp` (11p/4f)、`websocket-server-fail-close-codes` (99p/8f)、`bad-workspace` (39p/9f)。
 - **当前统计**：`PASS=1,965` (40.66% / 可执行 83.02%) | `FAIL=246` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=157` | `FROZEN_ENV=8`。
+
+### Wave 72 (2026-12-27, Debug `bun bd`, 6/7 大满贯 + 根除 `process.nextTick` P0 回归)
+- **PASS +5 跃升至 `1,970`（`1,965 → 1,970`，全仓 `40.76%` / 可执行 `83.12%`）**：
+  - `test/js/node/stream/the-first-pipe-makes-no-standard-stream.test.ts` (6p/0f, 根除 WebKit `98ba5155` `requestMicrotaskTickCallback` one-shot 引发的 `process.nextTick` P0 回归!)
+  - `test/bundler/bundler_minify_symbol_for.test.ts` (9p/0f, `P.cp` + `SideEffects.cp` `.if_unused_and_toString_safe`)
+  - `test/js/bun/patch/patch.test.ts` (100p/0f/10s, `src/patch_jsc/testing.cp` 报错文案)
+  - `test/js/bun/shell/commands/cp.test.ts` (15p/0f/30s, 空操作数 `NOENT` 防护)
+  - `test/js/bun/websocket/websocket-server-backpressure-buffer.test.ts` (22p/0f/2s, `HttpResponse.h` async upgrade 补发 TCP FIN)
+  - `test/bundler/esbuild/metafile.test.ts` (13p/0f, `MetafileBuilder.cp` DFS 求值顺序)
+- **大幅收敛**：`html-import-manifest.test.ts` (`8p/2f → 13p/2f`)。
+- **当前统计**：`PASS=1,970` (40.76% / 可执行 83.12%) | `FAIL=243` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=154` | `FROZEN_ENV=8`。

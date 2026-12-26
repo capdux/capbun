@@ -336,6 +336,33 @@ pub fn generateChunkJson(allocator: std.mem.Allocator, c: *const LinkerContext, 
         return json.toOwnedSlice();
 }
 
+pub fn visitMetafileInputs(si: u32, sources_len: usize, seen_sources: *const std.DynamicBitSet, visited: *std.DynamicBitSet, emitted: *std.DynamicBitSet, import_records_list: anytype, ordered_sources: *std.array_list.Managed(u32)) !void {
+        if ((((si >= sources_len) or (si == Index.runtime.get())) or visited.isSet(si))) {
+            return;
+        }
+        _ = visited.set(si);
+        if ((si < import_records_list.len)) {
+            const import_records = import_records_list[@as(usize, @intCast(si))];
+            for (cp_iter_slice(import_records.slice())) |record| {
+                _ = &record;
+                if ((record.kind == .internal)) {
+                    continue;
+                }
+                if (((!record.source_index.isValid()) or record.source_index.isRuntime())) {
+                    continue;
+                }
+                const target = record.source_index.get();
+                if ((target < sources_len)) {
+                    _ = try visitMetafileInputs(target, sources_len, seen_sources, visited, emitted, import_records_list, ordered_sources);
+                }
+            }
+        }
+        if ((seen_sources.isSet(si) and (!emitted.isSet(si)))) {
+            _ = emitted.set(si);
+            _ = try ordered_sources.append(si);
+        }
+}
+
 pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk) ![]const u8 {
         var j = StringJoiner{ .allocator = allocator };
         _ = &j;
@@ -384,12 +411,45 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                 _ = try entry_of_chunk.put(chunk.unique_key, chunk.entry_point.source_index);
             }
         }
-        var source_index: u32 = 0;
-        _ = &source_index;
-        while ((source_index < sources.len)) : (source_index = (source_index + 1)) {
-            if ((!seen_sources.isSet(source_index))) {
-                continue;
+        var ordered_sources = std.array_list.Managed(u32).init(allocator);
+        _ = &ordered_sources;
+        defer {
+        _ = ordered_sources.deinit();
+        }
+        var emitted = try std.DynamicBitSet.initEmpty(allocator, sources.len);
+        _ = &emitted;
+        defer {
+        _ = emitted.deinit();
+        }
+        var visited = try std.DynamicBitSet.initEmpty(allocator, sources.len);
+        _ = &visited;
+        defer {
+        _ = visited.deinit();
+        }
+        const entry_source_indices = c.graph.entry_points.items(.source_index);
+        for (cp_iter_slice(entry_source_indices)) |si| {
+            _ = &si;
+            if (((((si < sources.len) and (si != Index.runtime.get())) and seen_sources.isSet(si)) and (!emitted.isSet(si)))) {
+                _ = emitted.set(si);
+                _ = try ordered_sources.append(si);
             }
+        }
+        for (cp_iter_slice(entry_source_indices)) |si| {
+            _ = &si;
+            if (((si < sources.len) and (si != Index.runtime.get()))) {
+                _ = try visitMetafileInputs(si, sources.len, (&seen_sources), (&visited), (&emitted), import_records_list, (&ordered_sources));
+            }
+        }
+        var rem_index: u32 = 0;
+        _ = &rem_index;
+        while ((rem_index < sources.len)) : (rem_index = (rem_index + 1)) {
+            if (((seen_sources.isSet(rem_index) and (rem_index != Index.runtime.get())) and (!emitted.isSet(rem_index)))) {
+                _ = emitted.set(rem_index);
+                _ = try ordered_sources.append(rem_index);
+            }
+        }
+        for (ordered_sources.items) |source_index| {
+            _ = &source_index;
             if ((source_index == Index.runtime.get())) {
                 continue;
             }

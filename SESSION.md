@@ -2633,3 +2633,7 @@
 ### 2026-12-27 10:16 | Wave 71 Debug 验收完成（`PASS = 1,965`, 40.66% / 可执行 83.02%）
 - **验收**：`bun bd` 一次编过，`nested-vendor-prefix-duplication` (**14/0**)、`characters-outside-ascii` (**2/0**) 全绿，总通过数 **`PASS = 1,965 / 4,833`（40.66% / 可执行 83.02%）**，距 `2,000` 仅差 35 个。
 - **复扫**：30 个 `internal-for-testing` 套件 Debug 复扫完成，精准更新 11 个套件真实 fail 数，挖掘出 `websocket-server-backpressure-buffer` (20p/2f)、`patch.test.ts` (96p/4f)、`shell/commands/cp` (11p/4f) 等高产目标。
+
+### 2026-12-27 10:25 | Wave 72 Debug 验收完成（6/7 大满贯，`PASS = 1,970`, 40.76% / 可执行 83.12%）
+- **P0 回归根除**：修复 WebKit `98ba5155` `requestMicrotaskTickCallback()` one-shot 机制导致的 `process.nextTick` 漏 drain 回归（`ZigGlobalObject.cpp` 持续重新请求回调），`NEXT_TICK_OK` 秒验通过。
+- **验收**：6/7 全部转绿（`the-first-pipe` 6/0、`bundler_minify_symbol_for` 9/0、`patch` 100/0、`shell/commands/cp` 15/0、`websocket-server-backpressure-buffer` 22/0、`esbuild/metafile` 13/0），总通过数达 **`PASS = 1,970 / 4,833`（40.76% / 可执行 83.12%）**，距 `2,000` 仅差 30 个。

@@ -33,6 +33,7 @@ struct WebSocketData : AsyncSocketData<false>, WebSocketState<true> {
     template <bool, typename> friend struct WebSocketContextData;
     template <bool, bool, typename> friend struct WebSocket;
     template <bool> friend struct HttpContext;
+    template <bool> friend struct HttpResponse;
 private:
     FallibleBuffer fragmentBuffer;
     unsigned int controlTipLength = 0;

@@ -3598,7 +3598,8 @@ if ((ex.can_be_unwrapped_if_unused != .never)) {
                     const __end_48 = args.len;
                     while (i < __end_48) : (i += 1) {
                         const arg = (&args[@as(usize, @intCast(i))]);
-                        if ((!(p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg) or ((ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe) and arg.data.isSafeToString())))) {
+                        const can_remove = (if ((ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe)) arg.data.isSafeToString() else p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg));
+                        if ((!can_remove)) {
                             return false;
                         }
                     }
@@ -3615,7 +3616,8 @@ if ((ex.can_be_unwrapped_if_unused != .never)) {
                     const __end_49 = args.len;
                     while (i < __end_49) : (i += 1) {
                         const arg = (&args[@as(usize, @intCast(i))]);
-                        if ((!(p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg) or ((ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe) and arg.data.isSafeToString())))) {
+                        const can_remove = (if ((ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe)) arg.data.isSafeToString() else p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg));
+                        if ((!can_remove)) {
                             return false;
                         }
                     }

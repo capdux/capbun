@@ -417,8 +417,9 @@ extern "C" JSC::EncodedJSValue BunObject__createBunStdout(JSC::JSGlobalObject*);
 static void checkIfNextTickWasCalledDuringMicrotask(JSC::VM& vm)
 {
     auto* globalObject = defaultGlobalObject();
-    if (auto queue = globalObject->m_nextTickQueue.get()) {
-        globalObject->resetOnEachMicrotaskTick();
+    auto queue = globalObject->m_nextTickQueue.get();
+    globalObject->resetOnEachMicrotaskTick();
+    if (queue) {
         queue->drain(vm, globalObject);
     }
 }
@@ -428,13 +429,9 @@ static void cleanupAsyncHooksData(JSC::VM& vm)
     auto* globalObject = defaultGlobalObject();
     globalObject->m_asyncContextData.get()->putInternalField(vm, 0, jsUndefined());
     globalObject->asyncHooksNeedsCleanup = false;
-    if (!globalObject->m_nextTickQueue) {
-        vm.requestMicrotaskTickCallback();
-        vm.setMicrotaskTickCallback(&checkIfNextTickWasCalledDuringMicrotask);
-        checkIfNextTickWasCalledDuringMicrotask(vm);
-    } else {
-        vm.setMicrotaskTickCallback(nullptr);
-    }
+    vm.requestMicrotaskTickCallback();
+    vm.setMicrotaskTickCallback(&checkIfNextTickWasCalledDuringMicrotask);
+    checkIfNextTickWasCalledDuringMicrotask(vm);
 }
 
 GlobalObject* GlobalObject::create(JSC::VM& vm, JSC::Structure* structure)
@@ -475,16 +472,11 @@ JSC::Structure* GlobalObject::createStructure(JSC::VM& vm)
 void Zig::GlobalObject::resetOnEachMicrotaskTick()
 {
     auto& vm = this->vm();
+    vm.requestMicrotaskTickCallback();
     if (this->asyncHooksNeedsCleanup) {
-        vm.requestMicrotaskTickCallback();
         vm.setMicrotaskTickCallback(&cleanupAsyncHooksData);
     } else {
-        if (this->m_nextTickQueue) {
-            vm.setMicrotaskTickCallback(nullptr);
-        } else {
-            vm.requestMicrotaskTickCallback();
-            vm.setMicrotaskTickCallback(&checkIfNextTickWasCalledDuringMicrotask);
-        }
+        vm.setMicrotaskTickCallback(&checkIfNextTickWasCalledDuringMicrotask);
     }
 }
 

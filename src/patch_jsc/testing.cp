@@ -111,8 +111,12 @@ pub struct TestingAPIs {
         let patchfile = parsePatchFile(patchfile_src.slice()) catch e => {
             if (e == error.hunk_header_integrity_check_failed) {
                 return globalThis.throwError(e, "this indicates either that the supplied patch file was incorrect, or there is a bug in Bun. Please check your .patch file, or open a GitHub issue :)");
+            } else if (e == error.no_path_given_for_hunk) {
+                return globalThis.throw("a hunk follows no file path", {});
+            } else if (e == error.git_binary_patch_not_supported) {
+                return globalThis.throw("binary patches (\"GIT binary patch\") are not supported", {});
             } else {
-                return globalThis.throwError(e, "failed to parse patch file");
+                return globalThis.throw("failed to parse patch file: {s}", [@errorName(e)]);
             }
         };
         const _g_patchfile = DeinitAllocGuard<PatchFile>{ ptr: &patchfile, allocator: bun.default_allocator };
@@ -160,7 +164,7 @@ pub struct TestingAPIs {
             }
 
             patchfile_src.deinit();
-            if (globalThis.throwError(e, "failed to parse patchfile") == error.JSError) {}
+            if (globalThis.throw("failed to parse patchfile: {s}", [@errorName(e)]) == error.JSError) {}
             return .initErr(.zero);
         };
 

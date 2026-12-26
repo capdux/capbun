@@ -970,18 +970,47 @@ pub struct BundleV2 {
         path.assertPrettyIsValid();
 
         path.assertFilePathIsAbsolute();
+        const record_for_loader: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+        const loader: Loader = brk: {
+            if (out_loader := record_for_loader.loader) {
+                break :brk out_loader;
+            }
+            break :brk path.loader(&transpiler.options.loaders) ?? options.Loader.file;
+            // HTML is only allowed at the entry point.
+        };
+        const is_html_entrypoint = loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
+
+        if (is_html_entrypoint) {
+            record_for_loader.loader = loader;
+            record_for_loader.kind = .html_manifest;
+            if (existing_id := _.pathToSourceIndexMap(target).get(path.text)) {
+                out_source_index = Index.init(existing_id);
+            } else {
+                _.ensureClientTranspiler();
+                const browser_entry = bun.handleOom(_.pathToSourceIndexMap(.browser).getOrPut(_.allocator(), path.text));
+                if (!browser_entry.found_existing) {
+                    path.* = bun.handleOom(_.pathWithPrettyInitialized(path.*, .browser));
+                    browser_entry.key_ptr.* = path.text;
+                    const browser_idx = _.enqueueParseTask(
+                        &resolve_result,
+                        &{
+                            path: path.*,
+                            contents: "",
+                        },
+                        loader,
+                        .browser,
+                    ) catch oom_err => bun.handleOom(oom_err);
+                    browser_entry.value_ptr.* = browser_idx;
+                    _.graph.entry_points.append(_.allocator(), Index.init(browser_idx)) catch unreachable;
+                }
+                _.generateServerHTMLModule(path, target, record_for_loader, path.text) catch unreachable;
+                out_source_index = record_for_loader.source_index;
+            }
+        } else {
         const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPut(_.allocator(), path.text));
         if (!entry.found_existing) {
             path.* = bun.handleOom(_.pathWithPrettyInitialized(path.*, target));
             entry.key_ptr.* = path.text;
-            const loader: Loader = brk: {
-                const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
-                if (out_loader := record.loader) {
-                    break :brk out_loader;
-                }
-                break :brk path.loader(&transpiler.options.loaders) ?? options.Loader.file;
-                // HTML is only allowed at the entry point.
-            };
             const idx = _.enqueueParseTask(
                 &resolve_result,
                 &{
@@ -1030,6 +1059,7 @@ pub struct BundleV2 {
             }
         } else {
             out_source_index = Index.init(entry.value_ptr.*);
+        }
         }
 
         if (source_index := out_source_index) {
@@ -2397,6 +2427,7 @@ pub struct BundleV2 {
             },
             .success result => {
                 let out_source_index: Index? = null;
+                let resolved_html_entrypoint = false;
                 if (!result.external) {
                     let path = Fs.Path.init(result.path);
                     if (result.namespace.len == 0 || strings.eqlComptime(result.namespace, "file")) {
@@ -2405,6 +2436,84 @@ pub struct BundleV2 {
                         path.namespace = result.namespace;
                     }
 
+                    // A file that a plugin resolved the record to instead keeps its own loader.
+                    const requested_loader: options.Loader? = if (resolve.import_record.kind != .entry_point_build &&
+                        bundle.graph.ast.items(.import_records)[resolve.import_record.importer_source_index].len > resolve.import_record.import_record_index)
+                        bundle.graph.ast.items(.import_records)[resolve.import_record.importer_source_index].slice()[resolve.import_record.import_record_index].loader
+                    else if (std.mem.eql(u8, path.text, resolve.import_record.specifier))
+                        resolve.import_record.loader
+                    else
+                        null;
+                    const loader = bundle.requestedFileLoader(&path, requested_loader);
+                    const is_html_entrypoint = loader == .html &&
+                        resolve.import_record.original_target.isServerSide() &&
+                        bundle.transpiler.options.dev_server == null &&
+                        resolve.import_record.kind != .entry_point_build;
+
+                    if (is_html_entrypoint) {
+                        resolved_html_entrypoint = true;
+                        const target = resolve.import_record.original_target;
+                        if (existing_id := bundle.pathToSourceIndexMap(target).getPath(&path)) {
+                            out_source_index = Index.init(existing_id);
+                            let mut_res = result;
+                            mut_res.deinit();
+                        } else {
+                            const free_items: [2][]const u8 = [result.namespace, result.path];
+                            bundle.free_list.appendSlice(&free_items) catch {};
+                            bundle.ensureClientTranspiler();
+                            path = bun.handleOom(bundle.pathWithPrettyInitialized(path, .browser));
+                            const browser_existing = bundle.pathToSourceIndexMap(.browser)
+                                .getOrPutPath(bundle.allocator(), &path) catch oom_err => bun.handleOom(oom_err);
+                            if (!browser_existing.found_existing) {
+                                browser_existing.key_ptr.* = path.text;
+                                const source_index = Index.init(@as(u32, i32(bundle.graph.ast.len)));
+                                browser_existing.value_ptr.* = source_index.get();
+                                bundle.graph.ast.append(bundle.allocator(), JSAst.empty) catch unreachable;
+                                bundle.graph.input_files.append(bundle.allocator(), {
+                                    source: {
+                                        path: path,
+                                        contents: "",
+                                        index: source_index,
+                                    },
+                                    loader: loader,
+                                    side_effects: .has_side_effects,
+                                }) catch unreachable;
+                                bundle.graph.entry_points.append(bundle.allocator(), source_index) catch oom_err => bun.handleOom(oom_err);
+                                let task = unsafe { bun.default_allocator.create(ParseTask) catch unreachable };
+                                task.* = ParseTask{
+                                    ctx: bundle,
+                                    path: path,
+                                    contents_or_fd: {
+                                        fd: {
+                                            dir: bun.invalid_fd,
+                                            file: bun.invalid_fd,
+                                        },
+                                    },
+                                    side_effects: .has_side_effects,
+                                    jsx: bundle.transpilerForTarget(.browser).options.jsx,
+                                    source_index: source_index,
+                                    module_type: .unknown,
+                                    loader: loader,
+                                    tree_shaking: bundle.linker.options.tree_shaking,
+                                    known_target: .browser,
+                                };
+                                task.task.node.next = null;
+                                task.io_task.node.next = null;
+                                bundle.incrementScanCounter();
+                                if (!bundle.enqueueOnLoadPluginIfNeeded(task)) {
+                                    bundle.graph.pool.schedule(task);
+                                }
+                            }
+                            let dummy_record: ImportRecord = {
+                                path: path,
+                                range: resolve.import_record.range,
+                                kind: .html_manifest,
+                                loader: loader,
+                            };
+                            bundle.generateServerHTMLModule(&path, target, &dummy_record, path.text) catch unreachable;
+                            out_source_index = dummy_record.source_index;
+                        }
+                    } else {
                     const existing = bundle.pathToSourceIndexMap(resolve.import_record.original_target)
                         .getOrPutPath(bundle.allocator(), &path) catch oom_err => bun.handleOom(oom_err);
                     if (!existing.found_existing) {
@@ -2418,11 +2527,6 @@ pub struct BundleV2 {
                         existing.value_ptr.* = source_index.get();
                         out_source_index = source_index;
                         bundle.graph.ast.append(bundle.allocator(), JSAst.empty) catch unreachable;
-                        // A file that a plugin resolved the record to instead keeps its own loader.
-                        const loader = bundle.requestedFileLoader(
-                            &path,
-                            if (std.mem.eql(u8, path.text, resolve.import_record.specifier)) resolve.import_record.loader else null,
-                        );
 
                         bundle.graph.input_files.append(bundle.allocator(), {
                             source: {
@@ -2470,6 +2574,7 @@ pub struct BundleV2 {
                         out_source_index = Index.init(existing.value_ptr.*);
                         let mut_res = result;
                         mut_res.deinit();
+                    }
                     }
                 } else if (resolve.import_record.kind == .entry_point_build) {
                     const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
@@ -2523,6 +2628,9 @@ pub struct BundleV2 {
                             const import_record: *ImportRecord = &source_import_records.slice()[resolve.import_record.import_record_index];
                             import_record.source_index = source_index;
                             import_record.path = bundle.graph.input_files.items(.source)[source_index.get()].path;
+                            if (resolved_html_entrypoint) {
+                                import_record.kind = .html_manifest;
+                            }
                             * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
                         }
                     }

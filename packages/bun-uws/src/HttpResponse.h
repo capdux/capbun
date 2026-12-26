@@ -439,7 +439,8 @@ public:
         }
 
         /* We should only mark this if inside the parser; if upgrading "async" we cannot set this */
-        if (httpContextData->flags.isParsingHttp && httpContextData->parsingSocket == (us_socket_t *) this) {
+        const bool isSyncUpgrade = httpContextData->flags.isParsingHttp && httpContextData->parsingSocket == (us_socket_t *) this;
+        if (isSyncUpgrade) {
             /* We need to tell the Http parser that we changed socket */
             httpContextData->upgradedWebSocket = webSocket;
             httpContextData->upgradedWebSocketHasBody = hasUnconsumedBody;
@@ -457,6 +458,17 @@ public:
         /* Emit open event and start the timeout */
         if (webSocketContextData->openHandler) {
             webSocketContextData->openHandler(webSocket);
+        }
+
+        /* On an async upgrade, the HTTP parser will not run its post-upgrade
+         * uncork/shutdown block in HttpContext.h. Uncork here and send the FIN
+         * if open() called end() with an empty buffer. */
+        if (!isSyncUpgrade && !us_socket_is_closed(usSocket) && webSocket->isCorked()) {
+            webSocket->uncork();
+            WebSocketData *webSocketData = (WebSocketData *) us_socket_ext(usSocket);
+            if (webSocketData->isShuttingDown && webSocket->getBufferedAmount() == 0 && !us_socket_is_closed(usSocket)) {
+                webSocket->shutdown();
+            }
         }
 
         return usSocket;

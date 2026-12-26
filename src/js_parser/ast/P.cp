@@ -4732,7 +4732,8 @@ pub fn NewParser_(
                         const args = ex.args.slice();
                         for (i of 0..args.len) {
                             const arg = &args[i];
-                            if (!(p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg) || (ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe && arg.data.isSafeToString()))) {
+                            const can_remove = if (ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe) arg.data.isSafeToString() else p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg);
+                            if (!can_remove) {
                                 return false;
                             }
                         }
@@ -4747,7 +4748,8 @@ pub fn NewParser_(
                         const args = ex.args.slice();
                         for (i of 0..args.len) {
                             const arg = &args[i];
-                            if (!(p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg) || (ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe && arg.data.isSafeToString()))) {
+                            const can_remove = if (ex.can_be_unwrapped_if_unused == .if_unused_and_toString_safe) arg.data.isSafeToString() else p.exprCanBeRemovedIfUnusedWithoutDCECheck(arg);
+                            if (!can_remove) {
                                 return false;
                             }
                         }

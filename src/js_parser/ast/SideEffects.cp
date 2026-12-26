@@ -186,15 +186,15 @@ pub enum SideEffects: u1 {
                 // can be removed. The annotation causes us to ignore the target.
                 if (call.can_be_unwrapped_if_unused != .never) {
                     if (call.args.len > 0) {
-                        const joined = Expr.joinAllWithCommaCallback(call.args.slice(), @TypeOf(p), p, comptime simplifyUnusedExpr, p.allocator);
-                        if (joined != null && call.can_be_unwrapped_if_unused == .if_unused_and_toString_safe) {
+                        if (call.can_be_unwrapped_if_unused == .if_unused_and_toString_safe) {
                             @branchHint(.unlikely);
                             // For now, only support this for 1 argument.
-                            if (joined.?.data.isSafeToString()) {
+                            if (call.args.len == 1 && call.args.slice()[0].data.isSafeToString()) {
                                 return null;
                             }
+                            return expr;
                         }
-                        return joined;
+                        return Expr.joinAllWithCommaCallback(call.args.slice(), @TypeOf(p), p, comptime simplifyUnusedExpr, p.allocator);
                     } else {
                         return null;
                     }

@@ -234,6 +234,36 @@ pub fn generateChunkJson(
     return json.toOwnedSlice();
 }
 
+fn visitMetafileInputs(
+    si: u32,
+    sources_len: usize,
+    seen_sources: *const std.DynamicBitSet,
+    visited: *std.DynamicBitSet,
+    emitted: *std.DynamicBitSet,
+    import_records_list: anytype,
+    ordered_sources: *std.array_list.Managed(u32),
+): !void {
+    if (si >= sources_len || si == Index.runtime.get() || visited.isSet(si)) return;
+    visited.set(si);
+
+    if (si < import_records_list.len) {
+        const import_records = import_records_list[si];
+        for (record of import_records.slice()) {
+            if (record.kind == .internal) continue;
+            if (!record.source_index.isValid() || record.source_index.isRuntime()) continue;
+            const target = record.source_index.get();
+            if (target < sources_len) {
+                visitMetafileInputs(target, sources_len, seen_sources, visited, emitted, import_records_list, ordered_sources)?;
+            }
+        }
+    }
+
+    if (seen_sources.isSet(si) && !emitted.isSet(si)) {
+        emitted.set(si);
+        ordered_sources.append(si)?;
+    }
+}
+
 /// Assembles the final metafile JSON from pre-built chunk fragments.
 /// Called after all chunks have been generated in parallel.
 /// Chunk references (unique_keys) are resolved to their final output paths.
@@ -289,11 +319,36 @@ pub fn generate(
         }
     }
 
-    // Write inputs
-    let source_index: u32 = 0;
-    while (source_index < sources.len) : (source_index += 1) {
-        if (!seen_sources.isSet(source_index)) continue;
+    // Order inputs: entry points first, then DFS post-order evaluation order, then any remaining.
+    let ordered_sources = std.array_list.Managed(u32).init(allocator);
+    defer ordered_sources.deinit();
+    let emitted = std.DynamicBitSet.initEmpty(allocator, sources.len)?;
+    defer emitted.deinit();
+    let visited = std.DynamicBitSet.initEmpty(allocator, sources.len)?;
+    defer visited.deinit();
 
+    const entry_source_indices = c.graph.entry_points.items(.source_index);
+    for (si of entry_source_indices) {
+        if (si < sources.len && si != Index.runtime.get() && seen_sources.isSet(si) && !emitted.isSet(si)) {
+            emitted.set(si);
+            ordered_sources.append(si)?;
+        }
+    }
+    for (si of entry_source_indices) {
+        if (si < sources.len && si != Index.runtime.get()) {
+            visitMetafileInputs(si, sources.len, &seen_sources, &visited, &emitted, import_records_list, &ordered_sources)?;
+        }
+    }
+    let rem_index: u32 = 0;
+    while (rem_index < sources.len) : (rem_index += 1) {
+        if (seen_sources.isSet(rem_index) && rem_index != Index.runtime.get() && !emitted.isSet(rem_index)) {
+            emitted.set(rem_index);
+            ordered_sources.append(rem_index)?;
+        }
+    }
+
+    // Write inputs
+    for (source_index of ordered_sources.items) {
         // Skip runtime && other special files
         if (source_index == Index.runtime.get()) continue;
 

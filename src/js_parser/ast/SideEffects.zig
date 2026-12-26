@@ -218,14 +218,14 @@ else => {
 inline .e_call, .e_new => |call| {
 if ((call.can_be_unwrapped_if_unused != .never)) {
                 if ((call.args.len > 0)) {
-                    const joined = Expr.joinAllWithCommaCallback(call.args.slice(), @TypeOf(p), p, (comptime simplifyUnusedExpr), p.allocator);
-                    if (((joined != null) and (call.can_be_unwrapped_if_unused == .if_unused_and_toString_safe))) {
+                    if ((call.can_be_unwrapped_if_unused == .if_unused_and_toString_safe)) {
                         @branchHint(.unlikely);
-                        if (joined.?.data.isSafeToString()) {
+                        if (((call.args.len == 1) and call.args.slice()[0].data.isSafeToString())) {
                             return null;
                         }
+                        return expr;
                     }
-                    return joined;
+                    return Expr.joinAllWithCommaCallback(call.args.slice(), @TypeOf(p), p, (comptime simplifyUnusedExpr), p.allocator);
                 } else {
                     return null;
                 }
@@ -581,6 +581,7 @@ return Result{ .ok = true, .value = false, .side_effects = SideEffects.could_hav
 },
 .bin_comma => {
 const res = SideEffects.toNullOrUndefined(p, e.right.data);
+            _ = &res;
             if (res.ok) {
                 return Result{ .ok = true, .value = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value), .side_effects = SideEffects.could_have_side_effects };
             }
@@ -643,6 +644,7 @@ return Result{ .ok = true, .value = true, .side_effects = .could_have_side_effec
 },
 .un_not => {
 const result = SideEffects.toBooleanWithoutDCECheck((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data);
+            _ = &result;
             if (result.ok) {
                 return .{ .ok = true, .value = (!(if (@typeInfo(@TypeOf(result)) == .@"enum") @intFromEnum(result) else result.value)), .side_effects = result.side_effects };
             }
@@ -656,12 +658,14 @@ else => {
 switch (e_.op) {
 .bin_logical_or => {
 const result = SideEffects.toBooleanWithoutDCECheck(e_.right.data);
+            _ = &result;
             if (((if (@typeInfo(@TypeOf(result)) == .@"enum") @intFromEnum(result) else result.value) and result.ok)) {
                 return Result{ .ok = true, .value = true, .side_effects = .could_have_side_effects };
             }
 },
 .bin_logical_and => {
 const result = SideEffects.toBooleanWithoutDCECheck(e_.right.data);
+            _ = &result;
             if (((!(if (@typeInfo(@TypeOf(result)) == .@"enum") @intFromEnum(result) else result.value)) and result.ok)) {
                 return Result{ .ok = true, .value = false, .side_effects = .could_have_side_effects };
             }

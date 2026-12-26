@@ -310,6 +310,10 @@ pub struct ShellCpTask {
     }
 
     fn runFromThreadPoolImpl(*_): bun.shell.ShellErr? {
+        if (_.src.len == 0 || _.tgt.len == 0) {
+            return bun.shell.ShellErr.newSys(Syscall.Error.fromCode(Syscall.E.NOENT, .lstat));
+        }
+
         let src_spill: std.ArrayListUnmanaged(u8) = {};
         defer src_spill.deinit(bun.default_allocator);
         let tgt_spill: std.ArrayListUnmanaged(u8) = {};
