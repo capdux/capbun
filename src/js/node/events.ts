@@ -100,15 +100,23 @@ function emitError(emitter, args) {
   if (events !== undefined) {
     const errorMonitor = events[kErrorMonitor];
     if (errorMonitor) {
-      for (const handler of ArrayPrototypeSlice.$call(errorMonitor)) {
-        handler.$apply(emitter, args);
+      if (typeof errorMonitor === "function") {
+        errorMonitor.$apply(emitter, args);
+      } else {
+        for (const handler of ArrayPrototypeSlice.$call(errorMonitor)) {
+          handler.$apply(emitter, args);
+        }
       }
     }
 
     const handlers = events.error;
     if (handlers) {
-      for (var handler of ArrayPrototypeSlice.$call(handlers)) {
-        handler.$apply(emitter, args);
+      if (typeof handlers === "function") {
+        handlers.$apply(emitter, args);
+      } else {
+        for (var handler of ArrayPrototypeSlice.$call(handlers)) {
+          handler.$apply(emitter, args);
+        }
       }
       return true;
     }
@@ -168,6 +176,26 @@ const emitWithoutRejectionCapture = function emit(type, ...args) {
   if (events === undefined) return false;
   var handlers = events[type];
   if (handlers === undefined) return false;
+  if (typeof handlers === "function") {
+    switch (args.length) {
+      case 0:
+        handlers.$call(this);
+        break;
+      case 1:
+        handlers.$call(this, args[0]);
+        break;
+      case 2:
+        handlers.$call(this, args[0], args[1]);
+        break;
+      case 3:
+        handlers.$call(this, args[0], args[1], args[2]);
+        break;
+      default:
+        handlers.$apply(this, args);
+        break;
+    }
+    return true;
+  }
   // Clone handlers array if necessary since handlers can be added/removed during the loop.
   // Cloning is skipped for performance reasons in the case of exactly one attached handler
   // since array length changes have no side-effects in a for-loop of length 1.
@@ -205,6 +233,30 @@ const emitWithRejectionCapture = function emit(type, ...args) {
   if (events === undefined) return false;
   var handlers = events[type];
   if (handlers === undefined) return false;
+  if (typeof handlers === "function") {
+    let result;
+    switch (args.length) {
+      case 0:
+        result = handlers.$call(this);
+        break;
+      case 1:
+        result = handlers.$call(this, args[0]);
+        break;
+      case 2:
+        result = handlers.$call(this, args[0], args[1]);
+        break;
+      case 3:
+        result = handlers.$call(this, args[0], args[1], args[2]);
+        break;
+      default:
+        result = handlers.$apply(this, args);
+        break;
+    }
+    if (result !== undefined && $isPromise(result)) {
+      addCatch(this, result, type, args);
+    }
+    return true;
+  }
   // Clone handlers array if necessary since handlers can be added/removed during the loop.
   // Cloning is skipped for performance reasons in the case of exactly one attached handler
   // since array length changes have no side-effects in a for-loop of length 1.
@@ -252,10 +304,14 @@ EventEmitterPrototype.addListener = function addListener(type, fn) {
   }
   var handlers = events[type];
   if (!handlers) {
-    events[type] = [fn];
+    events[type] = fn;
     this._eventsCount++;
   } else {
-    handlers.push(fn);
+    if (typeof handlers === "function") {
+      handlers = events[type] = [handlers, fn];
+    } else {
+      handlers.push(fn);
+    }
     var m = _getMaxListeners(this);
     if (m > 0 && handlers.length > m && !handlers.warned) {
       overflowWarning(this, type, handlers);
@@ -277,10 +333,14 @@ EventEmitterPrototype.prependListener = function prependListener(type, fn) {
   }
   var handlers = events[type];
   if (!handlers) {
-    events[type] = [fn];
+    events[type] = fn;
     this._eventsCount++;
   } else {
-    handlers.unshift(fn);
+    if (typeof handlers === "function") {
+      handlers = events[type] = [fn, handlers];
+    } else {
+      handlers.unshift(fn);
+    }
     var m = _getMaxListeners(this);
     if (m > 0 && handlers.length > m && !handlers.warned) {
       overflowWarning(this, type, handlers);
@@ -345,6 +405,14 @@ EventEmitterPrototype.removeListener = function removeListener(type, listener) {
   const list = events[type];
   if (list === undefined) return this;
 
+  if (list === listener || list.listener === listener) {
+    delete events[type];
+    this._eventsCount--;
+    if (events.removeListener !== undefined) this.emit("removeListener", type, listener.listener || listener);
+    return this;
+  }
+  if (typeof list === "function") return this;
+
   let position = -1;
   for (let i = list.length - 1; i >= 0; i--) {
     if (list[i] === listener || list[i].listener === listener) {
@@ -357,7 +425,9 @@ EventEmitterPrototype.removeListener = function removeListener(type, listener) {
   if (position === 0) list.shift();
   else ArrayPrototypeSplice.$call(list, position, 1);
 
-  if (list.length === 0) {
+  if (list.length === 1) {
+    events[type] = list[0];
+  } else if (list.length === 0) {
     delete events[type];
     this._eventsCount--;
   }
@@ -400,7 +470,11 @@ EventEmitterPrototype.removeAllListeners = function removeAllListeners(type) {
   // emit in LIFO order
   const listeners = events[type];
   if (listeners !== undefined) {
-    for (let i = listeners.length - 1; i >= 0; i--) this.removeListener(type, listeners[i]);
+    if (typeof listeners === "function") {
+      this.removeListener(type, listeners);
+    } else {
+      for (let i = listeners.length - 1; i >= 0; i--) this.removeListener(type, listeners[i]);
+    }
   }
   return this;
 };
@@ -410,6 +484,7 @@ EventEmitterPrototype.listeners = function listeners(type) {
   if (!events) return [];
   var handlers = events[type];
   if (!handlers) return [];
+  if (typeof handlers === "function") return [handlers.listener ?? handlers];
   return handlers.map(x => x.listener ?? x);
 };
 
@@ -418,6 +493,7 @@ EventEmitterPrototype.rawListeners = function rawListeners(type) {
   if (!_events) return [];
   var handlers = _events[type];
   if (!handlers) return [];
+  if (typeof handlers === "function") return [handlers];
   return handlers.slice();
 };
 

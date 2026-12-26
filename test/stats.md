@@ -158,3 +158,10 @@
 - `UNBLOCKED` `test/js/web/fetch/fetch.test.ts` (zero ASan, timeout 45s)
 - `UNBLOCKED` `test/js/bun/shell/bunshell.test.ts` (zero ASan, timeout 45s)
 - `UNBLOCKED` `test/js/bun/glob/match.test.ts` (zero SEGV, timeout 45s)
+
+### 2026-12-26 Wave 3 回归验收进展
+- `PASS` `test/js/node/events` (116 pass / 0 fail, 30.51s)
+- `NEAR` `test/js/node/url` (211 pass / 1 fail, 99.5%, 38.60s — 仅余 100k 循环 debug 超时)
+- `NEAR` `test/js/web/crypto` (197 pass / 8 fail, 96.1%, 19.28s)
+- `NEAR` `test/js/web/request` (115 pass / 10 fail across 5 files, 92.0%)
+- `NEAR` `test/js/node/fs/fs-promises-writeFile-async-iterator.test.ts` (59 pass / 7 fail, 89.4%, 16.89s)

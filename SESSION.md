@@ -2391,3 +2391,9 @@
 - **[1.5.0-debug 批量修复与验收 Wave 1]** 对齐 `JSType.cp` 64 处 WebKit 枚举值（解锁全部 535/535 测试 `harness.ts`）；清零 4 文件 6 处 `BabyList.assertOwned()` panic；合入 `Glob`/`Crypto`/`SQL`/`Events`/`URL`/`Path`/`URLPattern` 共 14 文件修复，单次 `bun bd` 构建成功。回归验收：`sqlite-sql.test.ts` **357/0**、`sqlite-url-parsing.test.ts` **349/0**（均 100% 全绿），`web/url` **578/2**（99.7%），`node/url` **210/2**（99.1%），`node/events` **112/4**（96.6%），`web/crypto` **185/20**（90.2%）。
 
 - **[1.5.0-debug 批量修复与验收 Wave 2]** 修复 `HTTPThread.cp` 按值拷贝 69KB 结构体触发的全局 ASan `use-after-poison`、`matcher.cp` 显式迭代栈 + 稀疏记忆化消除 SEGV，以及 `events.ts`/WebCrypto 4 文件共 7 文件，单次 `bun bd` 构建成功。回归验收 **6/6 目标全部零 ASan/SEGV/panic**：`node/events` **115/1**（99.1%），`web/crypto` **191/14**（93.2%），`web/request` 完整跑完 4 文件（55/70，零 ASan），`web/fetch`、`bun/shell`、`bun/glob/match` 均已彻底消除崩溃。
+
+### 2026-12-26 用户指令与主智能体回应（Wave 3 推进所有测试）
+- **用户指令**：`继续推进分批次/分阶段, 完成所有测试`
+- **主智能体回应**：启动 Wave 3 三方并行：`Wave3 WebCrypto & Request Fixer`（清零 `web/crypto` 14 fail + `web/request` 共性根因）、`Wave3 NodeCore Fixer`（清零 `node/events` 1 fail、`node/url` 1 fail + `node/fs`/`node/stream` 共性根因）、主智能体同步横扫未登记的新目录（`bun/{http,dns,cron,crypto,yaml,md}`, `node/buffer*`, `node/zlib`, `bundler/{css,transpiler}`），收齐后合并执行唯一 1 次 `bun bd` 回归验收。
+
+- **[1.5.0-debug 批量修复与验收 Wave 3]** 合入 12 文件修复（`Request.cp`, WebCrypto 7 文件, `events.ts`, `url.ts`, `fs.promises.ts`, `webstreams_adapters.ts`），单次 `bun bd` 构建成功。回归验收全面暴涨：`node/events` **116/0**（100% 全绿！），`node/url` **211/1**（99.5%），`web/crypto` **197/8**（96.1%），`web/request` **115/10**（92.0%，+60 pass！），`fs-promises-writeFile-async-iterator.test.ts` **59/7**（89.4%，+48 pass！）。

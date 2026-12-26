@@ -3741,3 +3741,5 @@
 - **Test Wave 1 (`1.5.0-debug`)**: 对齐 `src/jsc/JSType.cp` 枚举序号，修复 `BabyList` 借用释放（`Store`/`ByteBlobLoader`/`copy_file`/`encoding`），修复 `GlobWalker`/`matcher`/`CryptoKeyOKPOpenSSL`/`JSJsonWebKey`/`SubtleCrypto`/`JSDOMConvertSequences`/`URLPatternCanonical`/`URLPatternConstructorStringParser`/`ObjectURLRegistry`/`Path.cpp` 及 `src/js/` 内建模块；`sqlite-sql` (357/0)、`sqlite-url-parsing` (349/0) 全绿，`web/url` 99.7%、`node/url` 99.1%、`node/events` 96.6%、`web/crypto` 90.2%。
 
 - **Test Wave 2 (`1.5.0-debug`)**: 修复 `src/http/HTTPThread.cp` (`hasUnstartedTasks(*_)`) 消除全局 `use-after-poison`，重构 `src/glob/matcher.cp` 迭代栈 + 稀疏 `AutoHashMap` 消除 SEGV，修复 `events.ts`、`CryptoKeyRSAOpenSSL.cpp`、`SubtleCrypto.cpp`、`CryptoAlgorithmAES_CTR.cpp`、`CryptoAlgorithmRSA_PSSOpenSSL.cpp`；`node/events` 115/1、`web/crypto` 191/14，`web/request`/`web/fetch`/`bun/shell`/`bun/glob/match` 全部零崩溃。
+
+- **Test Wave 3 (`1.5.0-debug`)**: 修复 `Request.cp` 构造与 `RequestInit`、`SubtleCrypto`/`CryptoKey{EC,OKP,RSA}`、`events.ts` 单监听器语义、`url.ts` 文案、`fs.promises.ts` writeFile iterable、`webstreams_adapters.ts`；`node/events` 116/0 全绿，`web/request` 115/10，`web/crypto` 197/8，`fs-promises-writeFile-async-iterator` 59/7。

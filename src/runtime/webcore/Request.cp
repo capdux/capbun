@@ -762,9 +762,9 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
     }
 
     if (arguments.len == 0) {
-        return globalThis.throw("Failed to construct 'Request': 1 argument required, but only 0 present.", {});
+        return globalThis.throwTypeError("Failed to construct 'Request': 1 argument required, but only 0 present.", {});
     } else if (arguments[0].isEmptyOrUndefinedOrNull() || !arguments[0].isCell()) {
-        return globalThis.throw("Failed to construct 'Request': expected non-empty string or object, got undefined", {});
+        return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", {});
     }
 
     const url_or_object = arguments[0];
@@ -784,10 +784,11 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
         if (!req.url.isEmpty())
             fields.insert(.url);
     } else if (!url_or_object_type.isObject()) {
-        return globalThis.throw("Failed to construct 'Request': expected non-empty string or object", {});
+        return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object", {});
     }
 
-    const first_val: JSValue = if (arguments.len > 1 && arguments[1].isObject())
+    const has_init_object = arguments.len > 1 && arguments[1].isObject();
+    const first_val: JSValue = if (has_init_object)
         arguments[1]
     else if (is_first_argument_a_url)
         .js_undefined
@@ -796,12 +797,16 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
     const second_val: JSValue = if (is_first_argument_a_url) .js_undefined else url_or_object;
     const values_to_try_: [2]JSValue = [ first_val, second_val ];
     const values_to_try = values_to_try_[0 .. @as(usize, @intFromBool(!is_first_argument_a_url)) +
-        @as(usize, @intFromBool(arguments.len > 1 && arguments[1].isObject()))];
+        @as(usize, @intFromBool(has_init_object))];
+    let value_idx: usize = 0;
     for (value of values_to_try) {
+        const is_init = has_init_object && value_idx == 0;
+        value_idx += 1;
         const value_type = value.jsType();
-        const explicit_check = values_to_try.len == 2 && value_type == .FinalObject && values_to_try[1].jsType() == .DOMWrapper;
+        let is_direct_request_or_response = false;
         if (value_type == .DOMWrapper) {
             if (request := value.asDirect(Request)) {
+                is_direct_request_or_response = true;
                 if (values_to_try.len == 1) {
                     request.cloneInto(@as(*Request, &req), bun.default_allocator, globalThis, fields.contains(.url))?;
                     success = true;
@@ -836,8 +841,8 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                     }
                     if (headers := request.cloneHeaders(globalThis)?) {
                         req.#headers = headers;
-                        fields.insert(.headers);
                     }
+                    fields.insert(.headers);
 
                     if (globalThis.hasException()) return error.JSError;
                 }
@@ -870,7 +875,8 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
             }
 
             if (response := value.asDirect(Response)) {
-                if (!fields.contains(.method)) {
+                is_direct_request_or_response = true;
+                if (!is_init && !fields.contains(.method)) {
                     req.method = response.getMethod();
                     fields.insert(.method);
                 }
@@ -878,8 +884,8 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                 if (!fields.contains(.headers)) {
                     if (headers := response.getInitHeaders()) {
                         req.#headers = headers.cloneThis(globalThis)?;
-                        fields.insert(.headers);
                     }
+                    fields.insert(.headers);
                 }
 
                 if (!fields.contains(.url)) {
@@ -961,32 +967,32 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
             if (globalThis.hasException()) return error.JSError;
         }
 
-        if (!fields.contains(.method) || !fields.contains(.headers)) {
-            if (globalThis.hasException()) return error.JSError;
-            if (response_init := Response.Init.init(globalThis, value)?) {
-                if (!explicit_check || (explicit_check && (value.fastGet(globalThis, .headers)?) != null)) {
-                    if (headers := response_init.headers) {
-                        if (!fields.contains(.headers)) {
-                            req.#headers = headers;
-                            fields.insert(.headers);
-                        } else {
-                            headers.deref();
-                        }
-                    }
-                }
-
+        if (!is_direct_request_or_response) {
+            if (!fields.contains(.headers)) {
                 if (globalThis.hasException()) return error.JSError;
-
-                if (!explicit_check || (explicit_check && (value.fastGet(globalThis, .method)?) != null)) {
-                    if (!fields.contains(.method)) {
-                        req.method = response_init.method;
-                        fields.insert(.method);
+                if (headers_val := value.fastGet(globalThis, .headers)?) {
+                    fields.insert(.headers);
+                    if (orig := headers_val.as(FetchHeaders)) {
+                        if (!orig.isEmpty()) {
+                            req.#headers = orig.cloneThis(globalThis)?;
+                        }
+                    } else {
+                        req.#headers = FetchHeaders.createFromJS(globalThis, headers_val)?;
                     }
                 }
                 if (globalThis.hasException()) return error.JSError;
             }
 
-            if (globalThis.hasException()) return error.JSError;
+            if (!fields.contains(.method)) {
+                if (globalThis.hasException()) return error.JSError;
+                if (method_val := value.fastGet(globalThis, .method)?) {
+                    fields.insert(.method);
+                    if (m := Method.fromJS(globalThis, method_val)?) {
+                        req.method = m;
+                    }
+                }
+                if (globalThis.hasException()) return error.JSError;
+            }
         }
 
         // Extract redirect option
@@ -1019,7 +1025,7 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
     }
 
     if (req.url.isEmpty()) {
-        return globalThis.throw("Failed to construct 'Request': url is required.", {});
+        return globalThis.throwTypeError("Failed to construct 'Request': url is required.", {});
     }
 
     const href = jsc.URL.hrefFromString(req.url);

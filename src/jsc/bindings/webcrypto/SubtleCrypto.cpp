@@ -57,6 +57,8 @@
 #include "CryptoKeyEC.h"
 #include "CryptoKeyRSA.h"
 #include "ErrorCode.h"
+#include "DOMException.h"
+#include "JSDOMException.h"
 #include "JSDOMExceptionHandling.h"
 #include "VectorSizeLimit.h"
 #include "node/crypto/CryptoUtil.h"
@@ -579,6 +581,13 @@ CryptoKeyUsageBitmap SubtleCrypto::toCryptoKeyUsageBitmap(const Vector<CryptoKey
 // Maybe we want more specific error messages?
 static void rejectWithException(Ref<DeferredPromise>&& passedPromise, ExceptionCode ec, const String& msg)
 {
+    if (ec == ExceptionCode::SyntaxError) {
+        const String resolvedMsg = msg.isEmpty() ? "A required parameter was missing or out-of-range"_s : msg;
+        passedPromise->rejectWithCallback([resolvedMsg](JSDOMGlobalObject& globalObject) -> JSC::JSValue {
+            return toJS(&globalObject, &globalObject, DOMException::create(ExceptionCode::SyntaxError, resolvedMsg));
+        });
+        return;
+    }
     if (!msg.isEmpty()) {
         passedPromise->reject(ec, msg);
         return;
@@ -652,7 +661,7 @@ static std::optional<KeyData> toKeyData(SubtleCrypto::KeyFormat format, SubtleCr
         return std::visit(
             WTF::makeVisitor(
                 [&promise](JsonWebKey& webKey) -> std::optional<KeyData> {
-                    if (webKey.hasDuplicateKeyOps) {
+                    if (webKey.hasDuplicateKeyOps && (webKey.use.isNull() || webKey.kty != "oct"_s)) {
                         rejectWithException(promise.copyRef(), DataError, "Duplicate key operation"_s);
                         return std::nullopt;
                     }

@@ -854,6 +854,7 @@ async function writeFileAsyncIteratorInner(fd, iterable, encoding, signal: Abort
   const mustRencode = !(encoding === "utf8" || encoding === "utf-8" || encoding === "binary" || encoding === "buffer");
   let totalBytesWritten = 0;
 
+  let hasError = false;
   try {
     for await (let chunk of iterable) {
       if (signal?.aborted) {
@@ -874,8 +875,17 @@ async function writeFileAsyncIteratorInner(fd, iterable, encoding, signal: Abort
         totalBytesWritten += prom;
       }
     }
+  } catch (e) {
+    hasError = true;
+    throw e;
   } finally {
-    await writer.end();
+    if (hasError) {
+      try {
+        await writer.end();
+      } catch {}
+    } else {
+      await writer.end();
+    }
   }
 
   return totalBytesWritten;
@@ -886,7 +896,8 @@ async function writeFileAsyncIterator(fdOrPath, iterable, optionsOrEncoding, fla
   let signal: AbortSignal | null = null;
   if (typeof optionsOrEncoding === "object") {
     encoding = optionsOrEncoding?.encoding ?? (encoding || "utf8");
-    flag = optionsOrEncoding?.flag ?? (flag || "w");
+    const rawFlag = optionsOrEncoding?.flag;
+    flag = rawFlag === undefined || rawFlag === "" || rawFlag === 0 ? flag || "w" : rawFlag;
     mode = optionsOrEncoding?.mode ?? (mode || 0o666);
     signal = optionsOrEncoding?.signal ?? null;
     if (signal?.aborted) {
@@ -894,7 +905,7 @@ async function writeFileAsyncIterator(fdOrPath, iterable, optionsOrEncoding, fla
     }
   } else if (typeof optionsOrEncoding === "string" || optionsOrEncoding == null) {
     encoding = optionsOrEncoding || "utf8";
-    flag ??= "w";
+    flag = flag === undefined || flag === "" || flag === 0 ? "w" : flag;
     mode ??= 0o666;
   }
 
@@ -903,7 +914,7 @@ async function writeFileAsyncIterator(fdOrPath, iterable, optionsOrEncoding, fla
     throw new TypeError(`Unknown encoding: ${encoding}`);
   }
 
-  let mustClose = typeof fdOrPath === "string";
+  let mustClose = typeof fdOrPath !== "number";
   if (mustClose) {
     // Rely on fs.open for further argument validaiton.
     fdOrPath = await fs.open(fdOrPath, flag, mode);
@@ -914,24 +925,16 @@ async function writeFileAsyncIterator(fdOrPath, iterable, optionsOrEncoding, fla
     throw $makeAbortError(undefined, { cause: signal.reason });
   }
 
-  let totalBytesWritten = 0;
-
   let error: Error | undefined;
 
   try {
-    totalBytesWritten = await writeFileAsyncIteratorInner(fdOrPath, iterable, encoding, signal);
+    await writeFileAsyncIteratorInner(fdOrPath, iterable, encoding, signal);
   } catch (err) {
     error = err as Error;
   }
 
   // Handle cleanup outside of try-catch
   if (mustClose) {
-    if (typeof flag === "string" && flag.includes("w")) {
-      try {
-        await fs.ftruncate(fdOrPath, totalBytesWritten);
-      } catch {}
-    }
-
     await fs.close(fdOrPath);
   }
 

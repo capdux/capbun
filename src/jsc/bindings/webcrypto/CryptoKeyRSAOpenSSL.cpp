@@ -113,6 +113,11 @@ RefPtr<CryptoKeyRSA> CryptoKeyRSA::create(CryptoAlgorithmIdentifier identifier, 
         if (!p || !q)
             return nullptr;
 
+        auto ctx = BNCtxPtr(BN_CTX_new());
+        auto pq = BIGNUMPtr(BN_new());
+        if (!ctx || !pq || BN_mul(pq.get(), p.get(), q.get(), ctx.get()) != 1 || BN_cmp(pq.get(), RSA_get0_n(rsa.get())) != 0)
+            return nullptr;
+
         if (!RSA_set0_factors(rsa.get(), p.get(), q.get()))
             return nullptr;
 

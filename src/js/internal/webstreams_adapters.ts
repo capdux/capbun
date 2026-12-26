@@ -562,20 +562,15 @@ function newStreamReadableFromReadableStream(readableStream, options: Record<str
     throw $ERR_INVALID_ARG_VALUE("options.encoding", encoding);
   validateBoolean(objectMode, "options.objectMode");
 
-  const nativeStream = tryTransferToNativeReadable(readableStream, options);
+  const normalizedOptions = {
+    highWaterMark,
+    encoding,
+    objectMode,
+    signal,
+  };
+  const nativeStream = tryTransferToNativeReadable(readableStream, normalizedOptions);
 
-  return (
-    nativeStream ||
-    new ReadableFromWeb(
-      {
-        highWaterMark,
-        encoding,
-        objectMode,
-        signal,
-      },
-      readableStream,
-    )
-  );
+  return nativeStream || new ReadableFromWeb(normalizedOptions, readableStream);
 }
 
 function newReadableWritablePairFromDuplex(duplex, options = kEmptyObject) {

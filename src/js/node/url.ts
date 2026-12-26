@@ -1034,7 +1034,7 @@ function fileURLToPathBuffer(path: string | URL, options?: { windows?: boolean }
   ) {
     urlObj = path;
   } else {
-    throw $ERR_INVALID_ARG_TYPE("path", ["string", "URL"], path);
+    throw $ERR_INVALID_ARG_TYPE("path", ["string", "an instance of URL"], path);
   }
 
   if (urlObj.protocol !== "file:") {
@@ -1085,7 +1085,7 @@ function fileURLToPath(path: string | URL, options?: { windows?: boolean }): str
       return Bun.fileURLToPath(path);
     }
   } else if (!isURLInstance(path)) {
-    throw $ERR_INVALID_ARG_TYPE("path", ["string", "URL"], path);
+    throw $ERR_INVALID_ARG_TYPE("path", ["string", "an instance of URL"], path);
   }
 
   const urlObj: any = typeof path === "string" ? new URL(path) : path;

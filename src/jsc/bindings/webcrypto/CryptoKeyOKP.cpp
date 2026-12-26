@@ -31,6 +31,7 @@
 #include "CryptoAlgorithmRegistry.h"
 #include "JsonWebKey.h"
 #include <wtf/text/Base64.h>
+#include <wtf/text/StringBuilder.h>
 
 namespace WebCore {
 
@@ -126,6 +127,23 @@ RefPtr<CryptoKeyOKP> CryptoKeyOKP::importRaw(CryptoAlgorithmIdentifier identifie
     return create(identifier, namedCurve, usages & CryptoKeyUsageSign ? CryptoKeyType::Private : CryptoKeyType::Public, WTF::move(keyData), extractable, usages);
 }
 
+static std::optional<Vector<uint8_t>> decodeNodeBase64(const String& encoded)
+{
+    // Node decodes JWK OKP x/d like Buffer.from(encoded, "base64"): accepts both
+    // standard and base64url alphabets, ignoring whitespace and non-alphabet chars.
+    StringBuilder cleaned;
+    for (unsigned i = 0; i < encoded.length(); ++i) {
+        UChar ch = encoded[i];
+        if (ch == '+')
+            cleaned.append('-');
+        else if (ch == '/')
+            cleaned.append('_');
+        else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')
+            cleaned.append(ch);
+    }
+    return base64URLDecode(cleaned.toString());
+}
+
 RefPtr<CryptoKeyOKP> CryptoKeyOKP::importJwkInternal(CryptoAlgorithmIdentifier identifier, NamedCurve namedCurve, JsonWebKey&& keyData, bool extractable, CryptoKeyUsageBitmap usages, bool onlyPublic)
 {
     if (!isPlatformSupportedCurve(namedCurve))
@@ -167,9 +185,16 @@ RefPtr<CryptoKeyOKP> CryptoKeyOKP::importJwkInternal(CryptoAlgorithmIdentifier i
 
     if (!onlyPublic) {
         if (!keyData.d.isNull()) {
-            // FIXME: Validate keyData.x is paired with keyData.d
-            auto d = base64URLDecode(keyData.d);
-            if (!d)
+            if (keyData.x.isNull())
+                return nullptr;
+            auto d = decodeNodeBase64(keyData.d);
+            auto x = decodeNodeBase64(keyData.x);
+            if (!d || !x || d->size() != 32 || x->size() != 32)
+                return nullptr;
+            auto expectedX = namedCurve == NamedCurve::Ed25519
+                ? ed25519PublicFromPrivate(*d)
+                : x25519PublicFromPrivate(*d);
+            if (expectedX != *x)
                 return nullptr;
             return create(identifier, namedCurve, CryptoKeyType::Private, WTF::move(*d), extractable, usages);
         }

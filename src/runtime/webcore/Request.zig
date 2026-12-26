@@ -742,10 +742,10 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
         }
         }
         if ((arguments.len == 0)) {
-            return globalThis.throw("Failed to construct 'Request': 1 argument required, but only 0 present.", .{});
+            return globalThis.throwTypeError("Failed to construct 'Request': 1 argument required, but only 0 present.", .{});
         } else {
             if ((arguments[0].isEmptyOrUndefinedOrNull() or (!arguments[0].isCell()))) {
-                return globalThis.throw("Failed to construct 'Request': expected non-empty string or object, got undefined", .{});
+                return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", .{});
             }
         }
         const url_or_object = arguments[0];
@@ -761,20 +761,27 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
             }
         } else {
             if ((!url_or_object_type.isObject())) {
-                return globalThis.throw("Failed to construct 'Request': expected non-empty string or object", .{});
+                return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object", .{});
             }
         }
-        const first_val: JSValue = (if (((arguments.len > 1) and arguments[1].isObject())) arguments[1] else (if (is_first_argument_a_url) .js_undefined else url_or_object));
+        const has_init_object = ((arguments.len > 1) and arguments[1].isObject());
+        const first_val: JSValue = (if (has_init_object) arguments[1] else (if (is_first_argument_a_url) .js_undefined else url_or_object));
         const second_val: JSValue = (if (is_first_argument_a_url) .js_undefined else url_or_object);
         const values_to_try_: [2]JSValue = [2]JSValue{ first_val, second_val };
-        const values_to_try = values_to_try_[0..((if (comptime @typeInfo(@TypeOf(@intFromBool((!is_first_argument_a_url)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((!is_first_argument_a_url)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!is_first_argument_a_url)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!is_first_argument_a_url)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((!is_first_argument_a_url)))) else cp_cast_int(usize, @intFromBool((!is_first_argument_a_url)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(((arguments.len > 1) and arguments[1].isObject())))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(((arguments.len > 1) and arguments[1].isObject())))) else if (comptime @typeInfo(@TypeOf(@intFromBool(((arguments.len > 1) and arguments[1].isObject())))) == .pointer and @typeInfo(@TypeOf(@intFromBool(((arguments.len > 1) and arguments[1].isObject())))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(((arguments.len > 1) and arguments[1].isObject())))) else cp_cast_int(usize, @intFromBool(((arguments.len > 1) and arguments[1].isObject())))))];
+        const values_to_try = values_to_try_[0..((if (comptime @typeInfo(@TypeOf(@intFromBool((!is_first_argument_a_url)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((!is_first_argument_a_url)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!is_first_argument_a_url)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!is_first_argument_a_url)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((!is_first_argument_a_url)))) else cp_cast_int(usize, @intFromBool((!is_first_argument_a_url)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(has_init_object))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(has_init_object))) else if (comptime @typeInfo(@TypeOf(@intFromBool(has_init_object))) == .pointer and @typeInfo(@TypeOf(@intFromBool(has_init_object))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(has_init_object))) else cp_cast_int(usize, @intFromBool(has_init_object))))];
+        var value_idx: usize = 0;
+        _ = &value_idx;
         for (cp_iter_slice(values_to_try)) |value| {
             _ = &value;
+            const is_init = (has_init_object and (value_idx == 0));
+            value_idx = (value_idx + 1);
             const value_type = value.jsType();
-            const explicit_check = (((values_to_try.len == 2) and (value_type == .FinalObject)) and (values_to_try[1].jsType() == .DOMWrapper));
+            var is_direct_request_or_response = false;
+            _ = &is_direct_request_or_response;
             if ((value_type == .DOMWrapper)) {
                 if (value.asDirect(Request)) |request| {
                     _ = &request;
+                    is_direct_request_or_response = true;
                     if ((values_to_try.len == 1)) {
                         _ = try request.cloneInto(@as(*Request, @ptrCast(@alignCast(&(req)))), bun.default_allocator, globalThis, fields.contains(.url));
                         success = true;
@@ -806,8 +813,8 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
                         if (try request.cloneHeaders(globalThis)) |headers| {
                             _ = &headers;
                             req.@"#headers" = headers;
-                            _ = fields.insert(.headers);
                         }
+                        _ = fields.insert(.headers);
                         if (globalThis.hasException()) {
                             return error.JSError;
                         }
@@ -846,7 +853,8 @@ if (request.getBodyReadableStream(globalThis)) |src_stream| {
                 }
                 if (value.asDirect(Response)) |response| {
                     _ = &response;
-                    if ((!fields.contains(.method))) {
+                    is_direct_request_or_response = true;
+                    if (((!is_init) and (!fields.contains(.method)))) {
                         req.method = response.getMethod();
                         _ = fields.insert(.method);
                     }
@@ -854,8 +862,8 @@ if (request.getBodyReadableStream(globalThis)) |src_stream| {
                         if (response.getInitHeaders()) |headers| {
                             _ = &headers;
                             req.@"#headers" = try headers.cloneThis(globalThis);
-                            _ = fields.insert(.headers);
                         }
+                        _ = fields.insert(.headers);
                     }
                     if ((!fields.contains(.url))) {
                         const url = response.getUrl();
@@ -942,38 +950,42 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                     return error.JSError;
                 }
             }
-            if (((!fields.contains(.method)) or (!fields.contains(.headers)))) {
-                if (globalThis.hasException()) {
-                    return error.JSError;
-                }
-                if (try Response.Init.init(globalThis, value)) |response_init| {
-                    _ = &response_init;
-                    if (((!explicit_check) or (explicit_check and (try value.fastGet(globalThis, .headers) != null)))) {
-                        if (response_init.headers) |headers| {
-                            _ = &headers;
-                            if ((!fields.contains(.headers))) {
-                                req.@"#headers" = headers;
-                                _ = fields.insert(.headers);
-                            } else {
-                                _ = headers.deref();
+            if ((!is_direct_request_or_response)) {
+                if ((!fields.contains(.headers))) {
+                    if (globalThis.hasException()) {
+                        return error.JSError;
+                    }
+                    if (try value.fastGet(globalThis, .headers)) |headers_val| {
+                        _ = &headers_val;
+                        _ = fields.insert(.headers);
+                        if (headers_val.as(FetchHeaders)) |orig| {
+                            _ = &orig;
+                            if ((!orig.isEmpty())) {
+                                req.@"#headers" = try orig.cloneThis(globalThis);
                             }
-                        }
-                    }
-                    if (globalThis.hasException()) {
-                        return error.JSError;
-                    }
-                    if (((!explicit_check) or (explicit_check and (try value.fastGet(globalThis, .method) != null)))) {
-                        if ((!fields.contains(.method))) {
-                            req.method = response_init.method;
-                            _ = fields.insert(.method);
+                        } else {
+                            req.@"#headers" = try FetchHeaders.createFromJS(globalThis, headers_val);
                         }
                     }
                     if (globalThis.hasException()) {
                         return error.JSError;
                     }
                 }
-                if (globalThis.hasException()) {
-                    return error.JSError;
+                if ((!fields.contains(.method))) {
+                    if (globalThis.hasException()) {
+                        return error.JSError;
+                    }
+                    if (try value.fastGet(globalThis, .method)) |method_val| {
+                        _ = &method_val;
+                        _ = fields.insert(.method);
+                        if (try Method.fromJS(globalThis, method_val)) |m| {
+                            _ = &m;
+                            req.method = m;
+                        }
+                    }
+                    if (globalThis.hasException()) {
+                        return error.JSError;
+                    }
                 }
             }
             if ((!fields.contains(.redirect))) {
@@ -1002,7 +1014,7 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
             return error.JSError;
         }
         if (req.url.isEmpty()) {
-            return globalThis.throw("Failed to construct 'Request': url is required.", .{});
+            return globalThis.throwTypeError("Failed to construct 'Request': url is required.", .{});
         }
         const href = jsc.URL.hrefFromString(req.url);
         if (href.isEmpty()) {
