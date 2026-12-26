@@ -3785,3 +3785,5 @@
 - **Test Wave 23 (`1.5.0-debug`)**: 修复 `NodeHTTPParser.cpp:190` (安全判断冒号消除断言崩溃)、`src/js/internal/validators.ts` (跨 realm `isUint8Array`)、`src/runtime/socket/socket.cp` (`HandlersScopeGuard` 提前至 `closeAndDetach(.failure)` 前消除 `use-after-poison`)、`src/js/node/net.ts` (`wasConnecting` 守卫)；`socket-reconnect-live.test.ts` **6/0** 全绿、`node-http-primoridals` **3/1**，`node/http` 全目录扫测收官并新增 5 个全绿文件 (+14 pass)。
 
 - **Test Wave 24 (`1.5.0-debug`)**: 修复 `src/js/internal/url.ts`/`_http_client.ts`/`https.ts` (`isURLInstance` 鸭子类型检查)、`_http_incoming.ts` (`kAbortController` 与懒创建 `signal` getter)、`_http_server.ts` (`writeHead` 直接检查 `headerStateSymbol`)；双料全绿：`node-http-primoridals.test.ts` **4/0**、`node-http-request-abort-controller-key.test.ts` **3/0**；并扫绿 `bun/shell (1..25)` 新增 **13 个全绿文件 (+153 pass)**。
+
+- **Test Wave 25 (`1.5.0-debug`)**: 修复纯 CP `src/shell/states/Cmd.cp` (`spawnAsync` 后立即释放 `redirection_fd` + 2 处 `std.mem.span`)、`src/shell/shell.cp` (`invalid js obj` 文案、`ASTSimpleAtom.jsonStringify`、`Lexer.lex` 未闭合单/双引号)；双料全绿：`file-io.test.ts` **28/0 (2 skip)**、`lex.test.ts` **83/0**；`parse.test.ts` **19/1 (4 todo)**，`bun/shell` 全目录扫测收官并新增 8 个全绿文件 (+20 pass)。

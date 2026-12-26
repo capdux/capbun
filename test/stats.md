@@ -531,3 +531,18 @@
 ### 2026-12-26 Wave 24 回归验收进展（双料 100% 全绿！）
 - `PASS` `test/js/node/http/node-http-primoridals.test.ts` (4 pass / 0 fail, RC=0, 5 expect(), 7.39s)
 - `PASS` `test/js/node/http/node-http-request-abort-controller-key.test.ts` (3 pass / 0 fail, RC=0, 12 expect(), 5.40s)
+
+### 2026-12-26 Wave 25 bun/shell (26..28) + bun/test (1..15) 扫绿实名全绿清单 (+8 文件, +20 pass)
+- `PASS` `test/js/bun/shell/throw.test.ts` (4/0)
+- `PASS` `test/js/bun/test/bun-jest-arguments.test.ts` (3/0)
+- `PASS` `test/js/bun/test/concurrent.test.ts` (6/0)
+- `PASS` `test/js/bun/test/done-async.test.ts` (1/0)
+- `PASS` `test/js/bun/test/dots.test.ts` (3/0)
+- `PASS` `test/js/bun/test/expect-extend-asymmetric-match-throw.test.ts` (1/0)
+- `PASS` `test/js/bun/test/expect-extend-matcher-utils-throw.test.ts` (1/0)
+- `PASS` `test/js/bun/test/expect-extend-preload.test.ts` (1/0)
+
+### 2026-12-26 Wave 25 回归验收进展（纯 CP Shell 双料 100% 全绿！+111 pass）
+- `PASS` `test/js/bun/shell/file-io.test.ts` (28 pass / 2 skip / 0 fail, RC=0, 98 expect(), 9.94s)
+- `PASS` `test/js/bun/shell/lex.test.ts` (83 pass / 0 fail, RC=0, 121 expect(), 5.42s)
+- `NEAR` `test/js/bun/shell/parse.test.ts` (19 pass / 4 todo / 1 fail, 95.0%, 25 expect(), 13.29s)

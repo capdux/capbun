@@ -547,7 +547,7 @@ pub struct ShellAsyncSubprocessDone {
         {
             bun.handleOom(_.args.append(null));
 
-            log("Cmd(0x{x}, {s}) IO: {f}", .{ unsafe { @intFromPtr(_) }, if (_.args.items.len > 0) _.args.items[0] ?? "<no args>" else "<no args>", _.io });
+            log("Cmd(0x{x}, {s}) IO: {f}", .{ unsafe { @intFromPtr(_) }, if (_.args.items.len > 0) (if (a := _.args.items[0]) std.mem.span(a) else "<no args>") else "<no args>", _.io });
             if (bun.Environment.isDebug) {
                 for (maybe_arg of _.args.items) {
                     if (arg := maybe_arg) {
@@ -646,6 +646,12 @@ pub struct ShellAsyncSubprocessDone {
         } };
         let did_exit_immediately = false;
         const spawn_res = Subprocess.spawnAsync(_.base.eventLoop(), &shellio, spawn_args, &_.exec.subproc.child, &did_exit_immediately);
+        // The child process now holds its own duplicated descriptor for the redirect;
+        // release the parent's copy so readers (e.g. FIFOs) observe EOF when the child closes it.
+        if (redirfd := _.redirection_fd) {
+            _.redirection_fd = null;
+            redirfd.deref();
+        }
         const subproc = switch (spawn_res) {
             .result => _.exec.subproc.child,
             .err *e => {
@@ -753,7 +759,7 @@ pub struct ShellAsyncSubprocessDone {
                 },
                 .atom => {
                     if (_.redirection_file.items.len == 0) {
-                        return _.writeFailingError("bun: ambiguous redirect: at `{s}`\n", .{spawn_args.cmd_parent.args.items[0] ?? "<unknown>"});
+                        return _.writeFailingError("bun: ambiguous redirect: at `{s}`\n", .{if (a := spawn_args.cmd_parent.args.items[0]) std.mem.span(a) else "<unknown>"});
                     }
                     const path = _.redirection_file.items[0.._.redirection_file.items.len -| 1 :0];
                     log("Expanded Redirect: {s}\n", .{_.redirection_file.items[0..]});

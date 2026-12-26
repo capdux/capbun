@@ -996,6 +996,68 @@ pub union(enum) ASTSimpleAtom {
             else => 0,
         } + @sizeOf(ASTSimpleAtom);
     }
+
+    pub fn jsonStringify(writer: auto)! {
+        writer.beginObject()?;
+        switch (_) {
+            .Var v => {
+                writer.objectField("Var")?;
+                writer.write(v)?;
+            },
+            .VarArgv v => {
+                writer.objectField("VarArgv")?;
+                writer.write(v)?;
+            },
+            .Text v => {
+                writer.objectField("Text")?;
+                writer.write(v)?;
+            },
+            .QuotedText v => {
+                writer.objectField("Text")?;
+                writer.write(v)?;
+            },
+            .quoted_empty => {
+                writer.objectField("quoted_empty")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .asterisk => {
+                writer.objectField("asterisk")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .double_asterisk => {
+                writer.objectField("double_asterisk")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .brace_begin => {
+                writer.objectField("brace_begin")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .brace_end => {
+                writer.objectField("brace_end")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .comma => {
+                writer.objectField("comma")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .tilde => {
+                writer.objectField("tilde")?;
+                writer.beginObject()?;
+                writer.endObject()?;
+            },
+            .cmd_subst v => {
+                writer.objectField("cmd_subst")?;
+                writer.write(v)?;
+            },
+        }
+        writer.endObject()?;
+    }
 }
 
 pub struct ASTCompoundAtom {
@@ -1632,7 +1694,12 @@ pub struct Parser {
         const name_opt = _.parse_atom()?;
         if (name_opt == null) {
             if (assigns.items.len == 0) {
-                _.add_error("expected a command or assignment but got: \"{s}\"", .{@tagName(_.peek())})?;
+                const tok = _.peek();
+                if (tok == .JSObjRef) {
+                    _.add_error("expected a command or assignment but got: a JavaScript object", {})?;
+                } else {
+                    _.add_error("expected a command or assignment but got: \"{s}\"", .{@tagName(tok)})?;
+                }
                 return ParseError.Expected;
             }
             return { assigns: assigns.items[0..] };
@@ -2659,6 +2726,9 @@ pub fn NewLexer(comptime encoding: StringEncoding): type {
 
                             if (_.chars.state == .Single) break :escaped;
                             if (_.in_subshell == .backtick) {
+                                if (_.chars.state == .Double && _.errors.items.len == 0) {
+                                    _.add_error("Unclosed double quote");
+                                }
                                 _.break_word_operator()?;
                                 if (toktag := _.last_tok_tag()) {
                                     if (toktag != .Delimit) _.tokens.append(.Delimit)?;
@@ -2903,6 +2973,20 @@ pub fn NewLexer(comptime encoding: StringEncoding): type {
                     .normal => _.add_error("Unclosed subshell"),
                 }
                 return;
+            }
+
+            if (_.errors.items.len == 0) {
+                switch (_.chars.state) {
+                    .Single => {
+                        _.add_error("Unclosed single quote");
+                        return;
+                    },
+                    .Double => {
+                        _.add_error("Unclosed double quote");
+                        return;
+                    },
+                    .Normal => {},
+                }
             }
 
             _.tokens.append(.Eof)?;
