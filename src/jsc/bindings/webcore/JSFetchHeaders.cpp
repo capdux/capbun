@@ -224,7 +224,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFetchHeadersPrototypeFunction_getAll, (JSGlobalObject
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSFetchHeaders* castedThis = dynamicDowncast<JSFetchHeaders>(callFrame->thisValue());
     if (!castedThis) [[unlikely]] {
-        return JSValue::encode(jsUndefined());
+        return throwThisTypeError(*lexicalGlobalObject, scope, "Headers"_s, "getAll"_s);
     }
 
     if (!callFrame->argumentCount()) [[unlikely]] {
@@ -313,12 +313,13 @@ JSC::EncodedJSValue fetchHeadersGetSetCookie(JSC::JSGlobalObject* lexicalGlobalO
 JSC_DEFINE_HOST_FUNCTION(jsFetchHeadersPrototypeFunction_getSetCookie, (JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
     JSFetchHeaders* castedThis = dynamicDowncast<JSFetchHeaders>(callFrame->thisValue());
     if (!castedThis) [[unlikely]] {
-        return JSValue::encode(jsUndefined());
+        return throwThisTypeError(*lexicalGlobalObject, scope, "Headers"_s, "getSetCookie"_s);
     }
     auto& impl = castedThis->wrapped();
-    return fetchHeadersGetSetCookie(lexicalGlobalObject, vm, &impl);
+    RELEASE_AND_RETURN(scope, fetchHeadersGetSetCookie(lexicalGlobalObject, vm, &impl));
 }
 
 /* Hash table for prototype */

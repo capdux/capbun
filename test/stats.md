@@ -792,3 +792,9 @@
 - `PASS` `test/cli/install/GHSA-pfwx-36v6-832x.test.ts` (**10 pass / 0 fail**, RC=0; 修复多块缓存 tarball 首块清空 `ZlibError`!)
 - `FROZEN_WEBKIT` (2): `stack-bounds-large-environment`, `import-cycle-closure-var-watchpoint`
 - `FROZEN_UNIMPLEMENTED` (4): `fake-timers` (`bun:test/vitest`), `compiler-docs-links`, `compile-library-javascript` (`--library`), `compile-asset-streams` (`--asset`)
+
+### Wave 49 (`1.5.0-debug`, `sealed-global-object-error-message` 全绿 + `headers` **148p/20f** + `FAIL` **93→87** (-83.1% vs 峰值 515))
+- `PASS` `test/js/bun/jsc/sealed-global-object-error-message.test.ts` (**1 pass / 0 fail**, RC=0)
+- `PROGRESS` `test/js/web/fetch/headers.test.ts` (143p/25f → **148p/20f**, +5 pass)
+- `FROZEN_WEBKIT` (4): `uint8array-base64`, `regexp-unicode-surrogate-mask`, `loads-read-twice`, `language-semantics`
+- `FROZEN_UNIMPLEMENTED` (1): `postgres-copy` (`copyStream` 未实现)

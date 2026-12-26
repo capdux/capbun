@@ -3833,3 +3833,5 @@
 - **Test Wave 47 (`1.5.0-debug`, 三大套件 100% 全绿 + `FAIL` 108→105)**: 合入 `types.cp`、`libuwsockets.cpp`、`ncrypto.cpp`、`CryptoUtil.cpp`、`bun_test.cp`、`h2_frame_parser.cp`、`http2.ts`、`tls.ts`、`dns.cp`；**`invalid-arg-type-received` 28/0 PASS**、**`bun-serve-static` 66/0 PASS**、**`node-http2-invalid-padding` 22/0 PASS**；`dns-resolver-class` **10p/6f**、`test-error-code-done-callback` **2p/1f**。
 
 - **Test Wave 48 (`1.5.0-debug`, `FAIL` 突破两位数 101→93)**: 合入 `crypto.ts`、`BunProcess.cpp`、`src/http/http.cp`（修复多块缓存 tarball 首块清空 `ZlibError`）；**`utf8-conversion-limit` 3/0 PASS**、**`GHSA-pfwx-36v6-832x` 10/0 PASS**；重分类 6 项。
+
+- **Test Wave 49 (`1.5.0-debug`, `sealed-global-object-error-message` 全绿 + `FAIL` 93→87)**: 合入 `ffi.ts`、`BunObject.cpp`、`BunProcess.cpp`、`ZigGlobalObject.cpp`、`JSFetchHeaders.cpp`；**`sealed-global-object-error-message` 1/0 PASS**、`headers` **148p/20f (+5p)**；重分类 5 项。

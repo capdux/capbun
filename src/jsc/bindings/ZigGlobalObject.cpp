@@ -1102,8 +1102,10 @@ void GlobalObject::promiseRejectionTracker(JSGlobalObject* obj, JSC::JSPromise* 
     // Zig__GlobalObject__promiseRejectionTracker(
     //     obj, prom, reject == JSC::JSPromiseRejectionOperation::Reject ? 0 : 1);
 
-    // Do this in C++ for now
-    auto* globalObj = static_cast<GlobalObject*>(obj);
+    // Do this in C++ for now. Route ShadowRealm/non-default realms through the
+    // host defaultGlobalObject so unhandledRejection and GC cleanup run on the
+    // shared event loop.
+    auto* globalObj = defaultGlobalObject(obj);
 
     switch (operation) {
     case JSPromiseRejectionOperation::Reject:

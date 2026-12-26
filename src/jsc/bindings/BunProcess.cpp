@@ -4683,12 +4683,13 @@ static JSValue constructMainModuleProperty(VM& vm, JSObject* processObject)
 
 JSValue Process::constructNextTickFn(JSC::VM& vm, Zig::GlobalObject* globalObject)
 {
+    auto* hostGlobal = defaultGlobalObject(globalObject);
     JSNextTickQueue* nextTickQueueObject;
-    if (!globalObject->m_nextTickQueue) {
-        nextTickQueueObject = JSNextTickQueue::create(globalObject);
-        globalObject->m_nextTickQueue.set(vm, globalObject, nextTickQueueObject);
+    if (!hostGlobal->m_nextTickQueue) {
+        nextTickQueueObject = JSNextTickQueue::create(hostGlobal);
+        hostGlobal->m_nextTickQueue.set(vm, hostGlobal, nextTickQueueObject);
     } else {
-        nextTickQueueObject = globalObject->m_nextTickQueue.get();
+        nextTickQueueObject = hostGlobal->m_nextTickQueue.get();
     }
 
     JSC::JSFunction* initializer = JSC::JSFunction::create(vm, globalObject, processObjectInternalsInitializeNextTickQueueCodeGenerator(vm), globalObject);

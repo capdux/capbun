@@ -307,7 +307,7 @@ static JSValue constructBunVersionWithSha(VM& vm, JSObject*)
 
 static JSValue constructIsMainThread(VM&, JSObject* object)
 {
-    return jsBoolean(uncheckedDowncast<Zig::GlobalObject>(object->globalObject())->scriptExecutionContext()->isMainThread());
+    return jsBoolean(defaultGlobalObject(object->globalObject())->scriptExecutionContext()->isMainThread());
 }
 
 static JSValue constructPluginObject(VM& vm, JSObject* bunObject)

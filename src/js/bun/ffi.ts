@@ -279,19 +279,11 @@ ffiWrappers[FFIType.bool] = `{
   return !!val;
 }`;
 
-// This prevents an extra property getter in potentially hot code
-Object.defineProperty(globalThis, "__GlobalBunFFIPtrFunctionForWrapper", {
-  value: ptr,
-  enumerable: false,
-  configurable: true,
-});
-Object.defineProperty(globalThis, "__GlobalBunFFIPtrArrayBufferViewFn", {
-  value: function isTypedArrayView(val) {
-    return $isTypedArrayView(val);
-  },
-  enumerable: false,
-  configurable: true,
-});
+// Passed into generated FFI wrappers directly rather than defined on globalThis
+// (defining them on globalThis throws when bun:ffi is materialized during Object.seal(globalThis)).
+function isTypedArrayView(val) {
+  return $isTypedArrayView(val);
+}
 
 ffiWrappers[FFIType.cstring] = ffiWrappers[FFIType.pointer] = `{
   if (typeof val === "number") return val;
@@ -344,10 +336,15 @@ function FFIBuilder(params, returnType, functionToCall, name) {
   const hasReturnType = typeof FFIType[returnType] === "number" && FFIType[returnType as string] !== FFIType.void;
   var paramNames = new Array(params.length);
   var args = new Array(params.length);
+  var needsPtrHelpers = false;
   for (let i = 0; i < params.length; i++) {
     paramNames[i] = `p${i}`;
-    const wrapper = ffiWrappers[FFIType[params[i]]];
+    const type = FFIType[params[i]];
+    const wrapper = ffiWrappers[type];
     if (wrapper) {
+      if (type === FFIType.cstring || type === FFIType.pointer || type === FFIType.buffer) {
+        needsPtrHelpers = true;
+      }
       // doing this inline benchmarked about 4x faster than referencing
       args[i] = `(val=>${wrapper})(p${i})`;
     } else {
@@ -366,9 +363,15 @@ function FFIBuilder(params, returnType, functionToCall, name) {
     }
   }
 
-  var func = isCString
-    ? new Function("__GlobalBunCString", `return function(functionToCall${paramNames.length ? ", " + paramNames.join(", ") : ""}) { ${code} }`)(CString)
-    : new Function("functionToCall", ...paramNames, code);
+  var func =
+    isCString || needsPtrHelpers
+      ? new Function(
+          "__GlobalBunCString",
+          "__GlobalBunFFIPtrFunctionForWrapper",
+          "__GlobalBunFFIPtrArrayBufferViewFn",
+          `return function(functionToCall${paramNames.length ? ", " + paramNames.join(", ") : ""}) { ${code} }`,
+        )(CString, ptr, isTypedArrayView)
+      : new Function("functionToCall", ...paramNames, code);
   Object.defineProperty(func, "name", {
     value: name,
   });
