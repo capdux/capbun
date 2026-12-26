@@ -879,3 +879,12 @@
 - `PASS` `test/js/bun/util/bun-stdin-slice.test.ts` (**11 pass / 0 fail**, 0.88s)
 - `PASS` `test/js/web/workers/worker_blob.test.ts` (**7 pass / 0 fail**, 0.56s)
 - `PASS` `test/js/bun/websocket/websocket-server-reload-leak.test.ts` (**6 pass / 0 fail**, 0.65s)
+
+### Wave 61 (`1.5.0` Release，**5/6 全绿（19 秒）！`PASS` 达 1,875，`CRASH=0`**)
+- `PASS` `test/js/bun/test/expect/huge-failure-message.test.ts` (**1 pass / 0 fail**, 9.13s)
+- `PASS` `test/js/valkey/valkey-gc.test.ts` (**20 pass / 0 fail / 8 skip**, 3.55s)
+- `PASS` `test/cli/install/bun-install-hardlink-fallback.test.ts` (**12 pass / 0 fail**, 1.16s)
+- `PASS` `test/bundler/bundler_project_paths.test.ts` (**8 pass / 0 fail**, 0.97s)
+- `PASS` `test/regression/issue/29585.test.ts` (**2 pass / 0 fail**, 2.39s)
+- `FROZEN_WEBKIT` (1): `wasm-memory-buffer-after-grow`
+- `FROZEN_UNIMPLEMENTED` (2): `vi-utils`, `worker-set-up-by-the-first-to-ask`

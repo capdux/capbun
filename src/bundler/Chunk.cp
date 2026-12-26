@@ -587,7 +587,7 @@ pub union(enum) ChunkIntermediateOutput {
                             defer if (hb := heap_rel_buf) unsafe { bun.default_allocator.free(hb); }
                             const cheap_normalizer = cheapPrefixNormalizer(
                                 import_prefix,
-                                if (from_chunk_dir.len == 0 || force_absolute_path)
+                                if (from_chunk_dir.len == 0 || force_absolute_path || import_prefix.len > 0)
                                     file_path
                                 else
                                     relativePlatformWithFallback(relative_platform_buf, &heap_rel_buf, from_chunk_dir, file_path),
@@ -712,7 +712,7 @@ pub union(enum) ChunkIntermediateOutput {
                             defer if (hb := heap_rel_buf) unsafe { bun.default_allocator.free(hb); }
                             const cheap_normalizer = cheapPrefixNormalizer(
                                 import_prefix,
-                                if (from_chunk_dir.len == 0 || force_absolute_path)
+                                if (from_chunk_dir.len == 0 || force_absolute_path || import_prefix.len > 0)
                                     file_path
                                 else
                                     relativePlatformWithFallback(relative_platform_buf, &heap_rel_buf, from_chunk_dir, file_path),

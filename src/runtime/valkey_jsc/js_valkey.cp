@@ -1839,6 +1839,11 @@ pub fn SocketHandler(comptime ssl: bool): type {
 
             client.ref();
             const _deref_guard = DerefGuard<@TypeOf(client)>{ val: client };
+            let strong_this = if (this_val := client.this_value.tryGet())
+                jsc.Strong.Optional.create(this_val, client.globalObject)
+            else
+                jsc.Strong.Optional.empty;
+            defer strong_this.deinit();
             client.client.onData(data) catch {}; // TODO: properly propagate exception upwards
             client.updatePollRef();
         }

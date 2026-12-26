@@ -153,13 +153,29 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
         // TODO: use /proc/fd/12346 instead! Avoid the copy!
     }
 
-    const tmpdir: bun.FD = .fromStdDir(bun.fs.FileSystem.instance.tmpdir() catch return null);
+    const raw_tmpdir_path = bun.fs.FileSystem.RealFS.tmpdirPath();
+    let tmpdir_path = raw_tmpdir_path;
+    let fallback_dir: (std.fs.Dir)? = null;
+    defer if (*d := fallback_dir) d.close();
+    const tmpdir: bun.FD = if (std.fs.path.isAbsolute(raw_tmpdir_path))
+        bun.FD.fromStdDir(bun.fs.FileSystem.instance.tmpdir() catch return null)
+    else brk: {
+        const default_tmp: []const u8 = switch (Environment.os) {
+            .mac => "/private/tmp",
+            .windows => return null,
+            else => if (comptime Environment.isAndroid) "/data/local/tmp" else "/tmp",
+        };
+        tmpdir_path = default_tmp;
+        const d = bun.openDirAbsolute(default_tmp) catch return null;
+        fallback_dir = d;
+        break :brk bun.FD.fromStdDir(d);
+    };
 
     const content_hash = bun.hash(file.contents);
     let final_name_buf: [64]u8 = undefined;
     const final_name = std.fmt.bufPrintZ(&final_name_buf, ".bun-{x}.{s}", .{ content_hash, extname }) catch return null;
     if (bun.sys.existsAt(tmpdir, final_name)) {
-        return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, &[final_name], .auto);
+        return bun.path.joinAbsStringBuf(tmpdir_path, path_buf, &[final_name], .auto);
     }
 
     // atomically write to a tmpfile and then move it to the final destination
@@ -193,7 +209,7 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
     } else {
         * = bun.sys.renameat(tmpdir, tmpfilename, tmpdir, final_name);
     }
-    return bun.path.joinAbsStringBuf(bun.fs.FileSystem.RealFS.tmpdirPath(), path_buf, &[final_name], .auto);
+    return bun.path.joinAbsStringBuf(tmpdir_path, path_buf, &[final_name], .auto);
 }
 
 @export @c fn Bun__getDefaultLoader(global: *JSGlobalObject, str: *const bun.String): api.Loader {

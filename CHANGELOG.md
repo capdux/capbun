@@ -3859,3 +3859,5 @@
 - **Test Wave 59 (`1.5.0` Release, 10/10 满贯全绿 +1,913 pass)**: 合入 `BunProcess.cpp`（`threadCpuUsage`）、`ZigGlobalObject.cpp`（`JSC_*` 环境变量过滤）、`node_zlib_binding.cp`、`xml_scanner.cp`、`JSHash.cpp`、`RequestContext.cp`、`run_command.cp`、`Coordinator.cp`、`BunHeapProfiler.cp`、`rm.cp`；**10/10 巨无霸套件全部 100% 全绿**（`yaml` 1,463/0、`env` 108/0、`zlib-rules-deflate` 101/0、`xml` 63/0、`bucket` 57/0、`run_command` 34/0、`test-shard` 30/0、`hash-and-buffer-short-roads` 24/0、`heap-prof` 17/0、`rm` 16/0），`PASS` 追平 `FROZEN_WEBKIT`（1,861）。
 
 - **Test Wave 60 (`1.5.0` Release, 9/9 满贯全绿 + `PASS` 1,870 登顶全仓第一)**: 合入 `PostgresRequest.cp`、`VirtualMachine.cp`、`options.cp`、`Arguments.cp`、`InternalForTesting.cpp`、`internal-for-testing.ts`、`Blob.cp`、`read_file.cp`、`transpiler.cp`、`App.h`、`libuwsockets.cpp`；**9/9 套件全部 100% 全绿**（+177 pass），`PASS=1,870` 正式超越 `FROZEN_WEBKIT=1,861`。
+
+- **Test Wave 61 (`1.5.0` Release, 5/6 全绿 + `PASS` 1,875)**: 合入 `expect.cp`、`js_valkey.cp`、`PackageInstall.cp`、`ModuleLoader.cpp`、`Chunk.cp`、`ModuleLoader.cp`；**`valkey-gc` 20/0**、**`bun-install-hardlink-fallback` 12/0**、**`bundler_project_paths` 8/0**、**`29585` 2/0**、**`huge-failure-message` 1/0** 全绿；重分类 3 项。

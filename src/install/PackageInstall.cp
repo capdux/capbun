@@ -233,23 +233,31 @@ fn copyFilesHardlink(
                     bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path) catch {};
                 },
                 .file => {
-                    std.posix.linkatZ(entry.dir.cast(), entry.basename, destination_dir.fd, entry.path, 0) catch e => {
-                        if (e == error.AccessDenied || e == error.PermissionDenied) {
-                            // EACCES/EPERM: FUSE (e.g. Android SDCARD) does not support hardlinks
-                            return error.NotSameFileSystem;
-                        }
-                        if (e != error.PathAlreadyExists) {
-                            return e;
-                        }
-
-                        std.posix.unlinkatZ(destination_dir.fd, entry.path, 0) catch {};
-                        std.posix.linkatZ(entry.dir.cast(), entry.basename, destination_dir.fd, entry.path, 0) catch e2 => {
-                            if (e2 == error.AccessDenied || e2 == error.PermissionDenied) {
+                    switch (bun.sys.linkatZ(entry.dir, entry.basename, bun.FD.fromStdDir(destination_dir), entry.path)) {
+                        .result => {},
+                        .err e => {
+                            const errno_val = e.getErrno();
+                            if (errno_val == .ACCES || errno_val == .PERM || errno_val == .OPNOTSUPP || errno_val == .XDEV) {
+                                // EACCES/EPERM/EOPNOTSUPP: FUSE (e.g. Android SDCARD) / filesystems without hardlink support
                                 return error.NotSameFileSystem;
                             }
-                            return e2;
-                        };
-                    };
+                            if (errno_val != .EXIST) {
+                                return e.toZigErr();
+                            }
+
+                            std.posix.unlinkatZ(destination_dir.fd, entry.path, 0) catch {};
+                            switch (bun.sys.linkatZ(entry.dir, entry.basename, bun.FD.fromStdDir(destination_dir), entry.path)) {
+                                .result => {},
+                                .err e2 => {
+                                    const errno2 = e2.getErrno();
+                                    if (errno2 == .ACCES || errno2 == .PERM || errno2 == .OPNOTSUPP || errno2 == .XDEV) {
+                                        return error.NotSameFileSystem;
+                                    }
+                                    return e2.toZigErr();
+                                },
+                            }
+                        },
+                    }
 
                     real_file_count += 1;
                 },

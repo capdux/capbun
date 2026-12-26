@@ -670,6 +670,30 @@ static RefPtr<JSC::SourceProvider> commonJSProviderOfPluginContents(Zig::GlobalO
     return RefPtr<JSC::SourceProvider>(WTF::move(provider));
 }
 
+template<typename Source>
+static void provideFetchForSyncRequire(Zig::GlobalObject* globalObject, const WTF::String& keyString, Source&& source)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto key = JSC::Identifier::fromString(vm, keyString);
+    auto* loader = globalObject->moduleLoader();
+    JSC::VM::SynchronousModuleQueue queue;
+    queue.prev = vm.m_synchronousModuleQueue;
+    vm.m_synchronousModuleQueue = &queue;
+    if (auto* entry = loader->registryEntry(key); entry && entry->status() == JSC::ModuleRegistryEntry::Status::Fetching) {
+        // An in-flight static `import` already created this entry in Fetching
+        // state, so JSModuleLoader::provideFetch() would return early. Resolve
+        // the entry's existing fetch promise directly so both require() and
+        // the pending importer share the same module record.
+        entry->provideFetch(globalObject, std::forward<Source>(source));
+    } else {
+        loader->provideFetch(globalObject, key, JSC::ScriptFetchParameters::Type::JavaScript, std::forward<Source>(source));
+    }
+    if (!scope.exception())
+        JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
+    vm.m_synchronousModuleQueue = queue.prev;
+}
+
 static JSValue requireFromIsolatedModuleCache(Zig::GlobalObject* globalObject, JSCommonJSModule* target, const String& key, const BunString* typeAttribute, const CodeString* pluginContents)
 {
     auto& vm = JSC::getVM(globalObject);
@@ -688,12 +712,7 @@ static JSValue requireFromIsolatedModuleCache(Zig::GlobalObject* globalObject, J
         RETURN_IF_EXCEPTION(scope, {});
         return target;
     }
-    JSC::VM::SynchronousModuleQueue queue;
-    queue.prev = vm.m_synchronousModuleQueue;
-    vm.m_synchronousModuleQueue = &queue;
-    globalObject->moduleLoader()->provideFetch(globalObject, JSC::Identifier::fromString(vm, key), JSC::ScriptFetchParameters::Type::JavaScript, JSC::SourceCode(Ref(*cached)));
-    if (!scope.exception()) JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
-    vm.m_synchronousModuleQueue = queue.prev;
+    provideFetchForSyncRequire(globalObject, key, JSC::SourceCode(Ref(*cached)));
     RETURN_IF_EXCEPTION(scope, {});
     return jsNumber(-1);
 }
@@ -753,12 +772,7 @@ JSValue fetchCommonJSModule(
                 }
                 if (!wasModuleMock) {
                     auto* jsSourceCode = uncheckedDowncast<JSSourceCode>(promise->result());
-                    JSC::VM::SynchronousModuleQueue queue;
-                    queue.prev = vm.m_synchronousModuleQueue;
-                    vm.m_synchronousModuleQueue = &queue;
-                    globalObject->moduleLoader()->provideFetch(globalObject, JSC::Identifier::fromString(vm, specifierWtfString), JSC::ScriptFetchParameters::Type::JavaScript, jsSourceCode);
-                    if (!scope.exception()) JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
-                    vm.m_synchronousModuleQueue = queue.prev;
+                    provideFetchForSyncRequire(globalObject, specifierWtfString, jsSourceCode);
                     RETURN_IF_EXCEPTION(scope, {});
                 }
                 RELEASE_AND_RETURN(scope, jsNumber(-1));
@@ -820,12 +834,7 @@ JSValue fetchCommonJSModule(
                 }
                 if (!wasModuleMock) {
                     auto* jsSourceCode = uncheckedDowncast<JSSourceCode>(promise->result());
-                    JSC::VM::SynchronousModuleQueue queue;
-                    queue.prev = vm.m_synchronousModuleQueue;
-                    vm.m_synchronousModuleQueue = &queue;
-                    globalObject->moduleLoader()->provideFetch(globalObject, JSC::Identifier::fromString(vm, specifierWtfString), JSC::ScriptFetchParameters::Type::JavaScript, jsSourceCode);
-                    if (!scope.exception()) JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
-                    vm.m_synchronousModuleQueue = queue.prev;
+                    provideFetchForSyncRequire(globalObject, specifierWtfString, jsSourceCode);
                     RETURN_IF_EXCEPTION(scope, {});
                 }
                 RELEASE_AND_RETURN(scope, jsNumber(-1));
@@ -941,14 +950,7 @@ JSValue fetchCommonJSModuleNonBuiltin(
     // synchronous load path, so run those reactions through the loader's
     // private queue instead of leaving them on the user microtask queue we're
     // currently inside of.
-    {
-        JSC::VM::SynchronousModuleQueue queue;
-        queue.prev = vm.m_synchronousModuleQueue;
-        vm.m_synchronousModuleQueue = &queue;
-        globalObject->moduleLoader()->provideFetch(globalObject, JSC::Identifier::fromString(vm, specifierWtfString), JSC::ScriptFetchParameters::Type::JavaScript, JSC::SourceCode(provider));
-        if (!scope.exception()) JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
-        vm.m_synchronousModuleQueue = queue.prev;
-    }
+    provideFetchForSyncRequire(globalObject, specifierWtfString, JSC::SourceCode(provider));
     RETURN_IF_EXCEPTION(scope, {});
     RELEASE_AND_RETURN(scope, jsNumber(-1));
 }

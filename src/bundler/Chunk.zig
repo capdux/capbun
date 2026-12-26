@@ -509,7 +509,7 @@ count = (count + std.fmt.count("{f}", .{ HTMLImportManifest.formatEscapedJSON(.{
                     }
                 }
                 }
-                const cheap_normalizer = cheapPrefixNormalizer(import_prefix, (if (((from_chunk_dir.len == 0) or force_absolute_path)) file_path else relativePlatformWithFallback(relative_platform_buf, (&heap_rel_buf), from_chunk_dir, file_path)));
+                const cheap_normalizer = cheapPrefixNormalizer(import_prefix, (if ((((from_chunk_dir.len == 0) or force_absolute_path) or (import_prefix.len > 0))) file_path else relativePlatformWithFallback(relative_platform_buf, (&heap_rel_buf), from_chunk_dir, file_path)));
                 count = (count + (cheap_normalizer[0].len + cheap_normalizer[1].len));
 },
 .none, .chunk_id, .module_source => {
@@ -631,7 +631,7 @@ else => unreachable,
                     }
                 }
                 }
-                const cheap_normalizer = cheapPrefixNormalizer(import_prefix, (if (((from_chunk_dir.len == 0) or force_absolute_path)) file_path else relativePlatformWithFallback(relative_platform_buf, (&heap_rel_buf), from_chunk_dir, file_path)));
+                const cheap_normalizer = cheapPrefixNormalizer(import_prefix, (if ((((from_chunk_dir.len == 0) or force_absolute_path) or (import_prefix.len > 0))) file_path else relativePlatformWithFallback(relative_platform_buf, (&heap_rel_buf), from_chunk_dir, file_path)));
                 if ((cheap_normalizer[0].len > 0)) {
                     _ = @memcpy(remain[0..cheap_normalizer[0].len], cheap_normalizer[0]);
                     remain = remain[cheap_normalizer[0].len..];

@@ -1482,8 +1482,7 @@ _ = jsc.VirtualMachine.get().runErrorHandler(result, null);
                     message_text.val = try bun.String.fromJS(message_result, globalThis);
                 }
             }
-            const matcher_params = CustomMatcherParamsFormatter{ .colors = Output.enable_ansi_colors_stderr, .globalThis = globalThis, .matcher_fn = matcher_fn };
-            return throwPrettyMatcherError(globalThis, bun.String.empty, matcher_name, matcher_params, .{}, "{f}", .{ message_text.val });
+            return globalThis.throw("{f}", .{ message_text.val });
     }
 
 pub fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame) bun.JSError!jsc.JSValue {
