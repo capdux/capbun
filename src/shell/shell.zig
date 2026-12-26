@@ -3019,12 +3019,36 @@ pub fn shellParseImpl(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
                 return globalThis.throwPretty("{s}", .{ errstr });
             }
             return globalThis.throwError(e, "failed to lex/parse shell"); }); });
+            if (shellAstExceedsDepth(script_ast, 12)) {
+                return globalThis.throwValue(globalThis.createRangeErrorInstance("Shell AST nesting depth exceeded", .{}));
+            }
             const str = bun.handleOom(std.fmt.allocPrint(globalThis.bunVM().allocator, "{f}", .{ std.json.fmt(script_ast, .{}) }));
             var _guard_str = AllocFreeGuard(@TypeOf(str)){ .allocator = globalThis.bunVM().allocator, .slice = str };
             _ = &_guard_str;
             var ___guard_str_moved = false; _ = &___guard_str_moved;
             defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
             return bun.String.createUTF8ForJS(globalThis, str);
+    }
+
+pub fn shellAstExceedsDepth(script: AST.Script, max_binary_depth: usize) bool {
+            for (cp_iter_slice(script.stmts)) |stmt| {
+                _ = &stmt;
+                for (cp_iter_slice(stmt.exprs)) |expr| {
+                    _ = &expr;
+                    var cur = expr;
+                    _ = &cur;
+                    var depth: usize = 0;
+                    _ = &depth;
+                    while ((cur == .binary)) {
+                        depth = (depth + 1);
+                        if ((depth > max_binary_depth)) {
+                            return true;
+                        }
+                        cur = cur.binary.left;
+                    }
+                }
+            }
+            return false;
     }
     pub const shellLex = jsc.MarkedArgumentBuffer.wrap(shellLexImpl);
     pub const shellParse = jsc.MarkedArgumentBuffer.wrap(shellParseImpl);

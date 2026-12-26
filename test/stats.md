@@ -740,3 +740,9 @@
 - `PASS` `test/js/bun/cookie/cookie-map.test.ts` (**64 pass / 0 fail**, RC=0)
 - `PASS` `test/js/bun/console/console-write.test.ts` (**5 pass / 0 fail / 2 todo**, RC=0)
 - `PROGRESS` `test/js/web/fetch/fetch.brotli.test.ts` (已触发 `FORMAT_WINDOW_BITS (-13)` 拒绝)
+
+### Wave 42 (`1.5.0-debug`, 连中帽子戏法！3/3 全部 100% 全绿 + `FAIL` 137→133)
+- `PASS` `test/js/bun/shell/parse.test.ts` (**20 pass / 0 fail / 4 todo**, RC=0)
+- `PASS` `test/js/web/fetch/fetch.brotli.test.ts` (**8 pass / 0 fail**, RC=0)
+- `PASS` `test/internal/int_from_float.test.ts` (**4 pass / 0 fail**, RC=0)
+- `FROZEN_WEBKIT`: `test/js/bun/util/inspect-strings-parsed-from-json.test.ts` (预编译 WebKit `5488984d` `JSON.parse` 16 字符 UTF-16 未窄化)

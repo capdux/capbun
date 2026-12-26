@@ -3819,3 +3819,5 @@
 - **Test Wave 40 (`1.5.0-debug`, `data-urls-wpt` 153/0 全绿 + `resolve-dns` 92/1)**: 合入 `fetch.cp`（`ch >= 0x7F` 小写 percent-encode + `was_quoted`）、`dns.cp`（`isMalformedDNSName`）、`FileSink.cp`、`server.cp`、`_http_outgoing.ts`；**`data-urls-wpt` 153/0 PASS**、**`resolve-dns` 92p/1f (+21p)**。
 
 - **Test Wave 41 (`1.5.0-debug`, 三料全绿 + `FAIL` 140→137)**: 合入 `dns.cp`、`ImportMetaObject.cpp`、`FileSink.cp`、`PipeWriter.cp`、`Decompressor.cp`、`FormData.cp`；**`resolve-dns` 93/0 PASS**、**`cookie-map` 64/0 PASS**、**`console-write` 5/0 PASS**！
+
+- **Test Wave 42 (`1.5.0-debug`, 3/3 全绿 + `FAIL` 137→133)**: 合入 `shell.cp`（`shellAstExceedsDepth`）与 `DecompressionStream.ts`（brotli 错误包装）；**`shell/parse` 20/0 PASS**、**`fetch.brotli` 8/0 PASS**、**`int_from_float` 4/0 PASS**；重分类 `inspect-strings-parsed-from-json`（`FROZEN_WEBKIT`）。

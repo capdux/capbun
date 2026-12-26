@@ -4751,10 +4751,29 @@ pub struct TestingAPIs {
             return globalThis.throwError(e, "failed to lex/parse shell");
         };
 
+        if (shellAstExceedsDepth(script_ast, 12)) {
+            return globalThis.throwValue(globalThis.createRangeErrorInstance("Shell AST nesting depth exceeded", .{}));
+        }
+
         const str = bun.handleOom(std.fmt.allocPrint(globalThis.bunVM().allocator, "{f}", .{std.json.fmt(script_ast, {})}));
 
         const _guard_str = AllocFreeGuard<@TypeOf(str)>{ allocator: globalThis.bunVM().allocator, slice: str };
         return bun.String.createUTF8ForJS(globalThis, str);
+    }
+
+    static fn shellAstExceedsDepth(script: AST.Script, max_binary_depth: usize): bool {
+        for (stmt of script.stmts) {
+            for (expr of stmt.exprs) {
+                let cur = expr;
+                let depth: usize = 0;
+                while (cur == .binary) {
+                    depth += 1;
+                    if (depth > max_binary_depth) return true;
+                    cur = cur.binary.left;
+                }
+            }
+        }
+        return false;
     }
 }
 

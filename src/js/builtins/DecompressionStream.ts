@@ -66,11 +66,16 @@ export function initializeDecompressionStream(this, format) {
     if (err) {
       if (isBrotli) {
         let code = err.code;
+        let msg = err.message;
         if (typeof code === "string" && code.startsWith("ERR_BROTLI_DECODER_")) {
-          code = (code.startsWith("ERR_BROTLI_DECODER_ERROR_") ? "ERR__" : "ERR_") + code.slice("ERR_BROTLI_DECODER_".length);
+          const suffix = code.slice("ERR_BROTLI_DECODER_".length);
+          const shortCode = code.startsWith("ERR_BROTLI_DECODER_ERROR_") ? `_${suffix}` : suffix;
+          code = `ERR_${shortCode}`;
           err.code = code;
+          err.message = shortCode;
+          msg = "brotli decode failed";
         }
-        const typeErr = new TypeError(err.message);
+        const typeErr = new TypeError(msg);
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
         if (code !== undefined) typeErr.code = code;
         err = typeErr;
