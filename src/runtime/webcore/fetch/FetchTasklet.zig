@@ -892,12 +892,15 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
             _ = log("onBodyReceived success={} has_more={}", .{ success, self.result.has_more });
             if ((!success)) {
                 _guard_buf.active = false;
+                var flushed_bytes = false;
+                _ = &flushed_bytes;
                 if ((self.scheduled_response_buffer.list.items.len > 0)) {
                     const bs_opt_err: ?*jsc.WebCore.ByteStream = (if (self.getReadableStream(globalThis)) |readable| (if ((readable.ptr == .Bytes)) readable.ptr.Bytes else null) else self.byte_stream_ptr);
                     if (bs_opt_err) |bs| {
                         _ = &bs;
                         const chunk = self.scheduled_response_buffer.list.items;
                         _ = try bs.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
+                        flushed_bytes = true;
                     }
                 }
                 if ((self.scheduled_response_buffer.list.capacity > 0)) {
@@ -930,13 +933,23 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                         _ = &readable;
                         js_err = err.toJS(globalThis);
                         _ = js_err.ensureStillAlive();
-                        if ((readable.ptr == .Bytes)) {
+                        if ((flushed_bytes and (readable.ptr == .Bytes))) {
+                            var bs = readable.ptr.Bytes;
+                            _ = &bs;
+                            bs.has_received_last_chunk = true;
+                            _ = bs.clearPendingErr();
                             _ = js_err.protect();
-                            if (readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator)) |_| {} else |e| { _ = &e; _ = js_err.unprotect();
-                            return e; }
+                            bs.pending_err = .{ .JSValue = js_err };
+                            _ = self.clearStreamCancelHandler();
+                        } else {
+                            if ((readable.ptr == .Bytes)) {
+                                _ = js_err.protect();
+                                if (readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator)) |_| {} else |e| { _ = &e; _ = js_err.unprotect();
+                                return e; }
+                            }
+                            _ = self.clearStreamCancelHandler();
+                            _ = readable.@"error"(globalThis, js_err);
                         }
-                        _ = self.clearStreamCancelHandler();
-                        _ = readable.@"error"(globalThis, js_err);
                     }
                 } else {
                     _ = self.clearStreamCancelHandler();

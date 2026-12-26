@@ -403,7 +403,7 @@ pub struct TestingAPIs {
                 _.offset += to_write;
             }
 
-            if (_.has_received_last_chunk && remaining_in_buffer.len == 0) {
+            if (_.has_received_last_chunk && remaining_in_buffer.len == 0 && _.pending_err == null) {
                 _.buffer.clearAndFree();
                 _.done = true;
 

@@ -31,8 +31,6 @@ export @extern @value class BunSocketContextOptions {
     ca: OptCstrArr? = null,
     ca_count: u32 = 0,
     secure_options: u32 = 0,
-    ssl_min_version: i32 = 0,
-    ssl_max_version: i32 = 0,
     reject_unauthorized: i32 = 0,
     request_cert: i32 = 0,
     client_renegotiation_limit: u32 = 3,
@@ -43,7 +41,6 @@ export @extern @value class BunSocketContextOptions {
     sigalgs: cstr? = null,
     ecdh_curve: cstr? = null,
     session_timeout: u32 = 0,
-    ca_is_default: i32 = 0,
 
     pub type SSLCtxPtr = *bun.BoringSSL.c.SSL_CTX;
     pub type OptCstr = cstr?;
@@ -122,8 +119,6 @@ export @extern @value class BunSocketContextOptions {
         feedArr(&h, _.cert, _.cert_count);
         feedArr(&h, _.ca, _.ca_count);
         h.update(std.mem.asBytes(&_.secure_options));
-        h.update(std.mem.asBytes(&_.ssl_min_version));
-        h.update(std.mem.asBytes(&_.ssl_max_version));
         h.update(std.mem.asBytes(&_.reject_unauthorized));
         h.update(std.mem.asBytes(&_.request_cert));
         h.update(std.mem.asBytes(&_.client_renegotiation_limit));
@@ -131,7 +126,6 @@ export @extern @value class BunSocketContextOptions {
         h.update(std.mem.asBytes(&_.session_timeout));
         feedArr(&h, _.crl, _.crl_count);
         h.update(std.mem.asBytes(&_.allow_partial_trust_chain));
-        h.update(std.mem.asBytes(&_.ca_is_default));
         feedZ(&h, _.sigalgs);
         feedZ(&h, _.ecdh_curve);
         let out: [32]u8 = undefined;

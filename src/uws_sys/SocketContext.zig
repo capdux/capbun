@@ -107,8 +107,6 @@ pub const BunSocketContextOptions = extern struct {
     ca: ?OptCstrArr = null,
     ca_count: u32 = 0,
     secure_options: u32 = 0,
-    ssl_min_version: i32 = 0,
-    ssl_max_version: i32 = 0,
     reject_unauthorized: i32 = 0,
     request_cert: i32 = 0,
     client_renegotiation_limit: u32 = 3,
@@ -119,7 +117,6 @@ pub const BunSocketContextOptions = extern struct {
     sigalgs: ?[*:0]const u8 = null,
     ecdh_curve: ?[*:0]const u8 = null,
     session_timeout: u32 = 0,
-    ca_is_default: i32 = 0,
 
 pub fn createSSLContext(options: BunSocketContextOptions, err: anytype) ?SSLCtxPtr {
             return us_ssl_ctx_from_options(options, err);
@@ -222,8 +219,6 @@ pub fn digest(self: BunSocketContextOptions) [32]u8 {
             _ = BunSocketContextOptions.feedArr((&h), self.cert, self.cert_count);
             _ = BunSocketContextOptions.feedArr((&h), self.ca, self.ca_count);
             _ = h.update(std.mem.asBytes((&self.secure_options)));
-            _ = h.update(std.mem.asBytes((&self.ssl_min_version)));
-            _ = h.update(std.mem.asBytes((&self.ssl_max_version)));
             _ = h.update(std.mem.asBytes((&self.reject_unauthorized)));
             _ = h.update(std.mem.asBytes((&self.request_cert)));
             _ = h.update(std.mem.asBytes((&self.client_renegotiation_limit)));
@@ -231,7 +226,6 @@ pub fn digest(self: BunSocketContextOptions) [32]u8 {
             _ = h.update(std.mem.asBytes((&self.session_timeout)));
             _ = BunSocketContextOptions.feedArr((&h), self.crl, self.crl_count);
             _ = h.update(std.mem.asBytes((&self.allow_partial_trust_chain)));
-            _ = h.update(std.mem.asBytes((&self.ca_is_default)));
             _ = BunSocketContextOptions.feedZ((&h), self.sigalgs);
             _ = BunSocketContextOptions.feedZ((&h), self.ecdh_curve);
             var out: [32]u8 = undefined;

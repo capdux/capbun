@@ -390,3 +390,20 @@
 - `PASS` `test/js/bun/md/md-render-callback.test.ts` (47 pass / 0 fail, RC=0, 61 expect(), 6.02s)
 - `NEAR` `test/js/web/fetch/fetch-http3-adversarial.test.ts` (26 pass / 1 fail, 96.3%, 164 expect(), 10.86s, SIGILL 已消除)
 - `NEAR` `test/js/web/fetch/fetch-chunked-size.test.ts` (26 pass / 2 fail, 92.9%, 6.79s)
+
+### 2026-12-26 Wave 15 web/fetch (46..75) 扫绿实名全绿清单 (+11 新唯一全绿文件, +121 pass)
+- `PASS` `test/js/web/fetch/fetch-stream-cancel-leak.test.ts` (11/0)
+- `PASS` `test/js/web/fetch/fetch-tcp-keepalive.test.ts` (7/0)
+- `PASS` `test/js/web/fetch/fetch-tls-abortsignal-timeout.test.ts` (6/0)
+- `PASS` `test/js/web/fetch/fetch.tls.ipv6.test.ts` (1/0)
+- `PASS` `test/js/web/fetch/fetch-url-after-redirect.test.ts` (2/0)
+- `PASS` `test/js/web/fetch/form-data-boundary-crash.test.ts` (5/0)
+- `PASS` `test/js/web/fetch/headers.undici.test.ts` (51/0)
+- `PASS` `test/js/web/fetch/latin1-text-as-utf8.test.ts` (1/0, 1 skip)
+- `PASS` `test/js/web/fetch/request-cyclic-reference.test.ts` (2/0)
+- `PASS` `test/js/web/fetch/response-cyclic-reference.test.ts` (2/0)
+- `PASS` `test/js/web/fetch/wasm-streaming.test.ts` (33/0)
+
+### 2026-12-26 Wave 15 回归验收进展
+- `PASS` `test/js/web/fetch/fetch-chunked-size.test.ts` (28 pass / 0 fail, RC=0, 36 expect(), 8.30s)
+- `PROGRESS` `test/js/web/fetch/fetch-http3-client.test.ts` (`BunSocketContextOptions` ABI `SEGV 0x1` 彻底消除，推进至 L2294+; 剩余 `ML-DSA-87` 属 BoringSSL 版本不支持与 60s 窗口超时)

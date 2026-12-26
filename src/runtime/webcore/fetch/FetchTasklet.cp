@@ -525,6 +525,7 @@ export class FetchTasklet {
         log("onBodyReceived success={} has_more={}", .{ success, _.result.has_more });
         if (!success) {
             _guard_buf.active = false;
+            let flushed_bytes = false;
             if (_.scheduled_response_buffer.list.items.len > 0) {
                 const bs_opt_err: (*jsc.WebCore.ByteStream)? = if (readable := _.getReadableStream(globalThis))
                     (if (readable.ptr == .Bytes) readable.ptr.Bytes else null)
@@ -538,6 +539,7 @@ export class FetchTasklet {
                         },
                         default_allocator,
                     )?;
+                    flushed_bytes = true;
                 }
             }
             if (_.scheduled_response_buffer.list.capacity > 0) {
@@ -573,12 +575,24 @@ export class FetchTasklet {
                 if (readable := _.getReadableStream(globalThis) ?? (if (response := current_response) response.getBodyReadableStream(globalThis) else null)) {
                     js_err = err.toJS(globalThis);
                     js_err.ensureStillAlive();
-                    if (readable.ptr == .Bytes) {
+                    if (flushed_bytes && readable.ptr == .Bytes) {
+                        // Body bytes were just delivered to the pending read via a
+                        // microtask promise; defer the terminal error until the next
+                        // pull so readable.error() does not discard those bytes.
+                        let bs = readable.ptr.Bytes;
+                        bs.has_received_last_chunk = true;
+                        bs.clearPendingErr();
                         js_err.protect();
-                        readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator) catch e => { js_err.unprotect(); return e; };
+                        bs.pending_err = .{ .JSValue = js_err };
+                        _.clearStreamCancelHandler();
+                    } else {
+                        if (readable.ptr == .Bytes) {
+                            js_err.protect();
+                            readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator) catch e => { js_err.unprotect(); return e; };
+                        }
+                        _.clearStreamCancelHandler();
+                        readable.@"error"(globalThis, js_err);
                     }
-                    _.clearStreamCancelHandler();
-                    readable.@"error"(globalThis, js_err);
                 }
             } else _.clearStreamCancelHandler();
             if (response := current_response) {
