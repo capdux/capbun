@@ -3853,3 +3853,5 @@
 - **Test Wave 56 (`1.5.0` Release, `CRASH` 8→4 + `TIMEOUT` 169→151)**: 合入 `libarchive_sys/bindings.cp`、`resolver/fs.cp`、`install/PackageManager.cp`、`sys/File.cp`；`archive-golden` SEGV 清零（27p/25f）、`bun-add` +11p（138p/86f）；重分类 34 项 `FROZEN_UNIMPLEMENTED` 与 3 项假 `CRASH_PANIC`。
 
 - **Test Wave 57 (`1.5.0` Release, `CRASH` 4→2)**: 合入 `resolver/{fs,dir_info,resolver}.cp`、`add_remove_with_filter.cp`、`WorkspaceMap.cp`、`PackageInstaller.cp`、`folder_resolver.cp`、`PackageManagerEnqueue.cp`、`bun.lockb.cp`；`bun-add` 与 `bun-link` SEGV 彻底清零，`bun-lockb` +4p（22p/54f）。
+
+- **Test Wave 58 (`1.5.0` Release, 全仓 `CRASH=0` + `resolve-from-many-threads` 3/0 PASS)**: 合入 `resolver/{fs,resolver}.cp`（`Entry.getAbsPath/setAbsPath` 根除 `PathString` 撕裂竞态）与 `lockfile/Package.cp`（`PackageDiff.generate` 边界检查）；**`resolve-from-many-threads` 3/0 PASS**、`bun-lockb` SEGV 清零（23p/53f），全仓 **`CRASH = 0`**！

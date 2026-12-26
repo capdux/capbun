@@ -852,3 +852,7 @@
 - `FIXED CRASH` `test/cli/install/bun-add.test.ts` (`138p/86f CRASH` → **139p/85f**, 0 crash)
 - `FIXED CRASH` `test/cli/install/bun-link.test.ts` (`28p/34f CRASH` → **31p/31f/2sk**, 0 crash; 修复 `WorkspaceMap` Arena 踩踏与超长 `link:` 栈溢出)
 - `PROGRESS` `test/cli/install/bun-lockb.test.ts` (`18p/58f` → **22p/54f**, +4p)
+
+### Wave 58 (`1.5.0` Release，**全仓 `CRASH` 再度彻底清零 2→0！** `resolve-from-many-threads` **3/0 PASS** + `bun-lockb` SEGV 清零)
+- `PASS` `test/js/bun/resolve/resolve-from-many-threads.test.ts` (**3 pass / 0 fail**, 2.28s, RC=0; 根除 x64 `PathString` 撕裂写入竞态!)
+- `FIXED CRASH` `test/cli/install/bun-lockb.test.ts` (`22p/54f CRASH` → **23p/53f**, 3.46s, 0 crash; `PackageDiff.generate` `0xffffffff` 越界防护)

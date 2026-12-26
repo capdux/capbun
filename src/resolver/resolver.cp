@@ -3317,14 +3317,11 @@ pub struct Resolver {
                     return null;
                 }
 
-                const absolute_out_path = brk: {
-                    if (entry_query.entry.abs_path.isEmpty()) {
-                        const abs_parts = [entry_query.entry.dir, entry_query.entry.base()];
-                        const actual_abs = r.fs.absBufChecked(&abs_parts, bufs(.load_as_file)) ?? abs_esm_path;
-                        entry_query.entry.abs_path =
-                            PathString.init(r.fs.dirname_store.append(@TypeOf(actual_abs), actual_abs) catch unreachable);
-                    }
-                    break :brk entry_query.entry.abs_path.slice();
+                const absolute_out_path = entry_query.entry.getAbsPath() ?? brk: {
+                    const abs_parts = [entry_query.entry.dir, entry_query.entry.base()];
+                    const actual_abs = r.fs.absBufChecked(&abs_parts, bufs(.load_as_file)) ?? abs_esm_path;
+                    const stored = r.fs.dirname_store.append(@TypeOf(actual_abs), actual_abs) catch unreachable;
+                    break :brk entry_query.entry.setAbsPath(stored);
                 };
                 let module_type = options.ModuleType.unknown;
                 if (pkg := resolved_dir_info.package_json) {
@@ -3598,8 +3595,9 @@ pub struct Resolver {
             if (top_entry := rfs.entries.get(top)) {
                 switch (top_entry.*) {
                     .entries => {
-                        bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].safe_path = top_entry.entries.dir;
-                        bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].fd = top_entry.entries.fd;
+                        const top_entries = @atomicLoad(*Fs.FileSystem.DirEntry, &top_entry.entries, .acquire);
+                        bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].safe_path = top_entries.dir;
+                        bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].fd = top_entries.fd;
                     },
                     .err => |e| {
                         debuglog("Failed to load DirEntry {s}  {s} - {s}", .{ top, @errorName(e.original_err), @errorName(e.canonical_error) });
@@ -3624,8 +3622,9 @@ pub struct Resolver {
                 if (top_entry := rfs.entries.get(top)) {
                     switch (top_entry.*) {
                         .entries => {
-                            bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].safe_path = top_entry.entries.dir;
-                            bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].fd = top_entry.entries.fd;
+                            const top_entries = @atomicLoad(*Fs.FileSystem.DirEntry, &top_entry.entries, .acquire);
+                            bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].safe_path = top_entries.dir;
+                            bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))].fd = top_entries.fd;
                         },
                         .err => |e| {
                             debuglog("Failed to load DirEntry {s}  {s} - {s}", .{ top, @errorName(e.original_err), @errorName(e.canonical_error) });
@@ -4261,17 +4260,14 @@ pub struct Resolver {
         if (entries := dir_info.getEntries(r.generation)) {
             if (lookup := entries.get(base)) {
                 if (lookup.entry.kind(rfs, r.store_fd) == .file) {
-                    const out_buf = brk: {
-                        if (lookup.entry.abs_path.isEmpty()) {
-                            const parts = [dir_info.abs_path, base];
-                            if (out_buf_ := r.fs.absBufChecked(&parts, bufs(.index))) {
-                                lookup.entry.abs_path =
-                                    PathString.init(r.fs.dirname_store.append(@TypeOf(out_buf_), out_buf_) catch unreachable);
-                            } else {
-                                return null;
-                            }
+                    const out_buf = lookup.entry.getAbsPath() ?? brk: {
+                        const parts = [dir_info.abs_path, base];
+                        if (out_buf_ := r.fs.absBufChecked(&parts, bufs(.index))) {
+                            const stored = r.fs.dirname_store.append(@TypeOf(out_buf_), out_buf_) catch unreachable;
+                            break :brk lookup.entry.setAbsPath(stored);
+                        } else {
+                            return null;
                         }
-                        break :brk lookup.entry.abs_path.slice();
                     };
 
                     if (*debug := r.debug_logs) {
@@ -4584,7 +4580,7 @@ pub struct Resolver {
             return null;
         }
 
-        const entries = dir_entry.entries;
+        const entries = @atomicLoad(*Fs.FileSystem.DirEntry, &dir_entry.entries, .acquire);
 
         const base = std.fs.path.basename(path);
 
@@ -4599,17 +4595,14 @@ pub struct Resolver {
                     debug.addNoteFmt("Found file \"{s}\" ", .{base});
                 }
 
-                const abs_path = brk: {
-                    if (query.entry.abs_path.isEmpty()) {
-                        const abs_path_parts = [query.entry.dir, query.entry.base()];
-                        if (abs_buf := ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.load_as_file), &abs_path_parts, .auto)) {
-                            query.entry.abs_path = PathString.init(r.fs.dirname_store.append(string, abs_buf) catch unreachable);
-                        } else {
-                            return null;
-                        }
+                const abs_path = query.entry.getAbsPath() ?? brk: {
+                    const abs_path_parts = [query.entry.dir, query.entry.base()];
+                    if (abs_buf := ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.load_as_file), &abs_path_parts, .auto)) {
+                        const stored = r.fs.dirname_store.append(string, abs_buf) catch unreachable;
+                        break :brk query.entry.setAbsPath(stored);
+                    } else {
+                        return null;
                     }
-
-                    break :brk query.entry.abs_path.slice();
                 };
 
                 return LoadResult{
@@ -4671,19 +4664,17 @@ pub struct Resolver {
                             }
 
                             return LoadResult{
-                                path: brk: {
-                                    if (query.entry.abs_path.isEmpty()) {
-                                        if (query.entry.dir.len > 0 && query.entry.dir[query.entry.dir.len - 1] == std.fs.path.sep) {
-                                            const parts: [2]string = [query.entry.dir, @as(string, buffer)];
-                                            query.entry.abs_path = PathString.init(r.fs.filename_store.append(@TypeOf(parts), parts) catch unreachable);
-                                            // the trailing path CAN be missing here
-                                        } else {
-                                            const parts: [3]string = [query.entry.dir, std.fs.path.sep_str, @as(string, buffer)];
-                                            query.entry.abs_path = PathString.init(r.fs.filename_store.append(@TypeOf(parts), parts) catch unreachable);
-                                        }
+                                path: query.entry.getAbsPath() ?? brk: {
+                                    if (query.entry.dir.len > 0 && query.entry.dir[query.entry.dir.len - 1] == std.fs.path.sep) {
+                                        const parts: [2]string = [query.entry.dir, @as(string, buffer)];
+                                        const stored = r.fs.filename_store.append(@TypeOf(parts), parts) catch unreachable;
+                                        break :brk query.entry.setAbsPath(stored);
+                                        // the trailing path CAN be missing here
+                                    } else {
+                                        const parts: [3]string = [query.entry.dir, std.fs.path.sep_str, @as(string, buffer)];
+                                        const stored = r.fs.filename_store.append(@TypeOf(parts), parts) catch unreachable;
+                                        break :brk query.entry.setAbsPath(stored);
                                     }
-
-                                    break :brk query.entry.abs_path.slice();
                                 },
                                 diff_case: query.diff_case,
                                 dirname_fd: entries.fd,
@@ -4731,13 +4722,9 @@ pub struct Resolver {
 
                 // now that we've found it, we allocate it.
                 return {
-                    path: brk: {
-                        query.entry.abs_path = if (query.entry.abs_path.isEmpty())
-                            PathString.init(r.fs.dirname_store.append(@TypeOf(buffer), buffer) catch unreachable)
-                        else
-                            query.entry.abs_path;
-
-                        break :brk query.entry.abs_path.slice();
+                    path: query.entry.getAbsPath() ?? brk: {
+                        const stored = r.fs.dirname_store.append(@TypeOf(buffer), buffer) catch unreachable;
+                        break :brk query.entry.setAbsPath(stored);
                     },
                     diff_case: query.diff_case,
                     dirname_fd: entries.fd,
@@ -4764,7 +4751,7 @@ pub struct Resolver {
         const result = _result;
 
         const rfs: *Fs.FileSystem.RealFS = &r.fs.fs;
-        let entries = _entries.entries;
+        let entries = @atomicLoad(*Fs.FileSystem.DirEntry, &_entries.entries, .acquire);
 
         if (comptime Environment.allow_assert) {
             // `path` is stored in the permanent `dir_cache` as `DirInfo.abs_path`. It must not

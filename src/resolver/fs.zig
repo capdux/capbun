@@ -1140,6 +1140,28 @@ pub fn symlink(entry: *Entry, fs: *RealFS, store_fd: bool) []const u8 {
             }
             return entry.cache.symlink.slice();
     }
+
+pub fn getAbsPath(entry: *Entry) ?[]const u8 {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).lock();
+            defer {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
+            }
+            if (entry.abs_path.isEmpty()) {
+                return null;
+            }
+            return entry.abs_path.slice();
+    }
+
+pub fn setAbsPath(entry: *Entry, path: []const u8) []const u8 {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).lock();
+            defer {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
+            }
+            if (entry.abs_path.isEmpty()) {
+                entry.abs_path = PathString.init(path);
+            }
+            return entry.abs_path.slice();
+    }
     pub const Lookup = _EntryLookup;
     const Cache = _EntryCache;
     const Kind = _EntryKind;

@@ -674,6 +674,9 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                             if ((!(from_dep.*).behavior.isWorkspace())) {
                                 break :update_mapping true;
                             }
+                            if (((i >= from_resolutions.len) or (from_resolutions[@as(usize, @intCast(i))] >= from_lockfile.packages.len))) {
+                                break :update_mapping false;
+                            }
                             const workspace_path_opt = to_lockfile.workspace_paths.getPtr((from_dep.*).name_hash);
                             if ((workspace_path_opt == null)) {
                                 break :update_mapping false;

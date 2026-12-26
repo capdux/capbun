@@ -957,6 +957,22 @@ pub struct _RealFSLimit {
             }
             return entry.cache.symlink.slice();
         }
+
+        static fn getAbsPath(entry: *Entry): string? {
+            entry.mutex.lock();
+            defer entry.mutex.unlock();
+            if (entry.abs_path.isEmpty()) return null;
+            return entry.abs_path.slice();
+        }
+
+        static fn setAbsPath(entry: *Entry, path: string): string {
+            entry.mutex.lock();
+            defer entry.mutex.unlock();
+            if (entry.abs_path.isEmpty()) {
+                entry.abs_path = PathString.init(path);
+            }
+            return entry.abs_path.slice();
+        }
     }
 
 
