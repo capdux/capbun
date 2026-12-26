@@ -1082,30 +1082,28 @@ pub fn deinit(e: *Entry, allocator: std.mem.Allocator) void {
     }
 
 pub fn kind(entry: *Entry, fs: *RealFS, store_fd: bool) Kind {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).lock();
+            defer {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
+            }
             if (entry.need_stat) {
-                _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).lock();
-                defer {
-                _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
-                }
-                if (entry.need_stat) {
-                    entry.need_stat = false;
-                    entry.cache = (blk_catch_0: { break :blk_catch_0 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_0| { _ = &__ce_0; entry.cache.kind = .missing;
-                    return .missing; }); });
-                }
+                entry.cache = (blk_catch_0: { break :blk_catch_0 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_0| { _ = &__ce_0; entry.cache.kind = .missing;
+                entry.need_stat = false;
+                return .missing; }); });
+                entry.need_stat = false;
             }
             return entry.cache.kind;
     }
 
 pub fn symlink(entry: *Entry, fs: *RealFS, store_fd: bool) []const u8 {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).lock();
+            defer {
+            _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
+            }
             if (entry.need_stat) {
-                _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).lock();
-                defer {
-                _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
-                }
-                if (entry.need_stat) {
-                    entry.need_stat = false;
-                    entry.cache = (blk_catch_1: { break :blk_catch_1 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_1| { _ = &__ce_1; return ""; }); });
-                }
+                entry.cache = (blk_catch_1: { break :blk_catch_1 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_1| { _ = &__ce_1; entry.need_stat = false;
+                return ""; }); });
+                entry.need_stat = false;
             }
             return entry.cache.symlink.slice();
     }
@@ -1664,14 +1662,15 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                     break :blk_u_7 allocator.dupeZ(u8, buf[0..read_count]);
 
 });
-                    file_contents = allocation[0..read_count];
-                    if (strings.BOM.detect(file_contents)) |bom| {
+                    var local_contents: []u8 = allocation[0..read_count];
+                    _ = &local_contents;
+                    if (strings.BOM.detect(local_contents)) |bom| {
                         _ = &bom;
                         const bom_val: strings.BOM = bom;
                         _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
-                        file_contents = try bom.removeAndConvertToUTF8AndFree(allocator, file_contents);
+                        local_contents = try bom.removeAndConvertToUTF8AndFree(allocator, local_contents);
                     }
-                    return PathContentsPair{ .path = Path.init(path), .contents = file_contents };
+                    return PathContentsPair{ .path = Path.init(path), .contents = local_contents };
                 }
                 break :brk buf[0..read_count];
 } else initial_buf[0..0]);
@@ -1695,14 +1694,16 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 buf[cp_cast_int(usize, size)] = 0;
                 const read_count = (blk_catch_18: { break :blk_catch_18 ((file.readAll(buf[initial_read.len..]).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
-                file_contents = buf[0..(read_count + initial_read.len)];
+                var final_contents: []u8 = buf[0..(read_count + initial_read.len)];
+                _ = &final_contents;
                 _ = debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
-                if (strings.BOM.detect(file_contents)) |bom| {
+                if (strings.BOM.detect(final_contents)) |bom| {
                     _ = &bom;
                     const bom_val: strings.BOM = bom;
                     _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
-                    file_contents = try bom.removeAndConvertToUTF8AndFree(allocator, file_contents);
+                    final_contents = try bom.removeAndConvertToUTF8AndFree(allocator, final_contents);
                 }
+                return PathContentsPair{ .path = Path.init(path), .contents = final_contents };
             }
             return PathContentsPair{ .path = Path.init(path), .contents = file_contents };
     }

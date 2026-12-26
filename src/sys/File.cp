@@ -411,9 +411,13 @@ pub struct _ToSourceOptions {
     /// 3. Return the File handle and the buffer
     static fn readFromUserInput(dir_fd: auto, input_path: auto, allocator: std.mem.Allocator): Maybe([]u8) {
         let buf: bun.PathBuffer = undefined;
+        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
+        if (input_path.len >= buf.len || top_level_dir.len + 1 + input_path.len >= buf.len) {
+            return .initErr(Error.fromCode(.NAMETOOLONG, .open));
+        }
         const paths: [1]@TypeOf(input_path) = [input_path];
         const normalized = bun.path.joinAbsStringBufZ(
-            bun.fs.FileSystem.instance.top_level_dir,
+            top_level_dir,
             &buf,
             &paths,
             .loose,

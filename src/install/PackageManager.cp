@@ -1032,6 +1032,7 @@ fn isSharedDirectory(dir: []const u8): bool {
     manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(&manager.event_loop));
     manager.event_loop.loop().internal_loop_data.jsc_vm = null;
     manager.lockfile = unsafe { ctx.allocator.create(Lockfile) }?;
+    manager.lockfile.initEmpty(ctx.allocator);
 
     {
         // make sure folder packages can find the root package without creating a new one
@@ -1515,6 +1516,7 @@ pub fn initWithRuntimeOnce(
     manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(&manager.event_loop));
     manager.event_loop.loop().internal_loop_data.jsc_vm = null;
     manager.lockfile = bun.handleOom(unsafe { allocator.create(Lockfile) });
+    manager.lockfile.initEmpty(allocator);
 
     if (Output.enable_ansi_colors_stderr) {
         manager.progress = Progress{};

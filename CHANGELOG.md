@@ -3849,3 +3849,5 @@
 - **Test Wave 55 (`1.5.0-debug`, 三大套件 100% 全绿 + `FAIL` 49→46)**: 合入 `cluster.ts`、`run_command.cp`、`interpreter.cp`、`SerializedScriptValue.cpp`、`Http3Response.h`、`_http_incoming.ts`、`shared.ts`、`readable.ts`、`FakeSocket.ts`、`fast_sweep.py`；**`own-keys-of-bun-behind-modules` 2/0 PASS**、**`structuredClone-classes` 59/0 PASS**、**`node-http-req-complete` 32/0 PASS**；`run-shell` **7p/1f**、`node-http-inspect-response` **10p/2f**。
 
 - **Release TIMEOUT Sweep (`1.5.0`, +94 PASS + `TIMEOUT` 609→169)**: 为 `scripts/fast_sweep.py` 新增 `--bin` 参数，基于 `build/release/bun` 完成全部 609 个 `TIMEOUT` 文件 2 路分片重扫；**`PASS` 1,756 → 1,850 (+94)**、**`TIMEOUT` 609 → 169 (-72.2%)**，暴露 8 个 Release `CRASH` 与 318 个隐藏 `FAIL`（全部落库 `test/stats.db`）。
+
+- **Test Wave 56 (`1.5.0` Release, `CRASH` 8→4 + `TIMEOUT` 169→151)**: 合入 `libarchive_sys/bindings.cp`、`resolver/fs.cp`、`install/PackageManager.cp`、`sys/File.cp`；`archive-golden` SEGV 清零（27p/25f）、`bun-add` +11p（138p/86f）；重分类 34 项 `FROZEN_UNIMPLEMENTED` 与 3 项假 `CRASH_PANIC`。

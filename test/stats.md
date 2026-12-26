@@ -841,3 +841,9 @@
 ### Release TIMEOUT 重扫（`1.5.0` Release，609 个 `TIMEOUT` 全量 2 路重扫，**+94 套全绿！** `TIMEOUT` **609→169 (-72.2%)**）
 - 新增 **`PASS` +94**（`1,756 → 1,850`），`TIMEOUT` 骤降 **-440**（`609 → 169`），`FROZEN_DEP` +20（`136 → 156`）
 - 揭开原本被 Debug+ASan 超时掩盖的真实 `FAIL`（`46 → 364`）与 `CRASH`（`0 → 8`），全部落库 `test/stats.db`（含 `error_category` / `error_sig`）
+
+### Wave 56 (`1.5.0` Release，**`CRASH` 8→4 (-50%)** + `archive-golden` SEGV 清零 + `bun-add` +11p + `TIMEOUT` **169→151**)
+- `FIXED CRASH` `test/js/bun/archive-golden/archive-golden.test.ts` (`0/0 SEGV` → **27p/25f**, 1.4s)
+- `PROGRESS` `test/cli/install/bun-add.test.ts` (127p/97f → **138p/86f**, +11p, 7.3s)
+- `FROZEN_UNIMPLEMENTED` (34): `cli/lint` (17), `cli/format` (7), `module-graph` (6), `source-lints/builtin-module-constants` (1), `node-tls-duplex-close-throw-uaf` (1), `what-a-worker-wrote-before-it-exits-is-read` (1)
+- `RECLASS` (3): `bun-{audit,install-patch,publish}` 消除 `test/harness.ts:1997` 源码打印 `panic:");` 误判 (`CRASH → FAIL`)

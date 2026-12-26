@@ -429,7 +429,11 @@ pub @opaque struct ArchiveEntry {
         unsafe { return archive_entry_clear(_); }
     }
     pub fn pathname(*_): [:0]const u8 {
-        unsafe { return bun.sliceTo(archive_entry_pathname(_), 0); }
+        unsafe {
+            const p = archive_entry_pathname(_);
+            if (p != null) return bun.sliceTo(p, 0);
+            return "";
+        }
     }
     pub fn pathnameUtf8(*_): [:0]const u8 {
         unsafe {
@@ -441,7 +445,11 @@ pub @opaque struct ArchiveEntry {
         }
     }
     pub fn pathnameW(*_): [:0]const u16 {
-        unsafe { return bun.sliceTo(archive_entry_pathname_w(_), 0); }
+        unsafe {
+            const p = archive_entry_pathname_w(_);
+            if (p != null) return bun.sliceTo(p, 0);
+            return std.unicode.utf8ToUtf16LeStringLiteral("");
+        }
     }
     pub fn filetype(*_): bun.Mode {
         unsafe { return archive_entry_filetype(_); }
@@ -456,16 +464,30 @@ pub @opaque struct ArchiveEntry {
         unsafe { return i64(archive_entry_mtime(_ as *struct_archive_entry!)); }
     }
     pub fn symlink(*_): [:0]const u8 {
-        unsafe { return bun.sliceTo(archive_entry_symlink(_), 0); }
+        unsafe {
+            const p = archive_entry_symlink(_);
+            if (p != null) return bun.sliceTo(p, 0);
+            return "";
+        }
     }
     pub fn symlinkUtf8(*_): [:0]const u8 {
-        unsafe { return bun.sliceTo(archive_entry_symlink_utf8(_), 0); }
+        unsafe {
+            const p = archive_entry_symlink_utf8(_);
+            if (p != null) return bun.sliceTo(p, 0);
+            const fallback = archive_entry_symlink(_);
+            if (fallback != null) return bun.sliceTo(fallback, 0);
+            return "";
+        }
     }
     pub fn symlinkType(*_): SymlinkType {
         unsafe { return archive_entry_symlink_type(_); }
     }
     pub fn symlinkW(*_): [:0]const u16 {
-        unsafe { return bun.sliceTo(archive_entry_symlink_w(_), 0); }
+        unsafe {
+            const p = archive_entry_symlink_w(_);
+            if (p != null) return bun.sliceTo(p, 0);
+            return std.unicode.utf8ToUtf16LeStringLiteral("");
+        }
     }
 }
 

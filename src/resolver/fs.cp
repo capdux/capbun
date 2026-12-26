@@ -903,30 +903,30 @@ pub struct _RealFSLimit {
         const Kind = _EntryKind;
 
         static fn kind(entry: *Entry, fs: *RealFS, store_fd: bool): Kind {
+            entry.mutex.lock();
+            defer entry.mutex.unlock();
             if (entry.need_stat) {
-                entry.mutex.lock();
-                defer entry.mutex.unlock();
-                if (entry.need_stat) {
+                entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch {
+                    entry.cache.kind = .missing;
                     entry.need_stat = false;
-                    entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch {
-                        entry.cache.kind = .missing;
-                        return .missing;
-                    };
-                }
+                    return .missing;
+                };
+                entry.need_stat = false;
             }
             return entry.cache.kind;
         }
 
         static fn symlink(entry: *Entry, fs: *RealFS, store_fd: bool): string {
+            entry.mutex.lock();
+            defer entry.mutex.unlock();
             if (entry.need_stat) {
-                entry.mutex.lock();
-                defer entry.mutex.unlock();
-                if (entry.need_stat) {
+                // It is technically incorrect, but we are choosing not to handle errors here
+                // It error can happen if the file was deleted between the time the directory was scanned and the time it was read
+                entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch {
                     entry.need_stat = false;
-                    // It is technically incorrect, but we are choosing not to handle errors here
-                    // It error can happen if the file was deleted between the time the directory was scanned and the time it was read
-                    entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch return "";
-                }
+                    return "";
+                };
+                entry.need_stat = false;
             }
             return entry.cache.symlink.slice();
         }
@@ -1709,15 +1709,15 @@ pub struct RealFS {
                     };
                     if (read_count + 1 < buf.len) {
                         const allocation = unsafe { allocator.dupeZ(u8, buf[0..read_count]) }?;
-                        file_contents = allocation[0..read_count];
+                        let local_contents: []u8 = allocation[0..read_count];
 
-                        if (bom := strings.BOM.detect(file_contents)) {
+                        if (bom := strings.BOM.detect(local_contents)) {
                             const bom_val: strings.BOM = bom;
                             debug("Convert {s} BOM", .{@tagName(bom_val)});
-                            file_contents = bom.removeAndConvertToUTF8AndFree(allocator, file_contents)?;
+                            local_contents = bom.removeAndConvertToUTF8AndFree(allocator, local_contents)?;
                         }
 
-                        return PathContentsPair{ .path = Path.init(path), .contents = file_contents };
+                        return PathContentsPair{ .path = Path.init(path), .contents = local_contents };
                     }
 
                     break :brk buf[0..read_count];
@@ -1745,14 +1745,15 @@ pub struct RealFS {
                     RealFS.readFileError(fs, path, e);
                     return e;
                 };
-                file_contents = buf[0 .. read_count + initial_read.len];
+                let final_contents: []u8 = buf[0 .. read_count + initial_read.len];
                 debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
 
-                if (bom := strings.BOM.detect(file_contents)) {
+                if (bom := strings.BOM.detect(final_contents)) {
                     const bom_val: strings.BOM = bom;
                     debug("Convert {s} BOM", .{@tagName(bom_val)});
-                    file_contents = bom.removeAndConvertToUTF8AndFree(allocator, file_contents)?;
+                    final_contents = bom.removeAndConvertToUTF8AndFree(allocator, final_contents)?;
                 }
+                return PathContentsPair{ .path = Path.init(path), .contents = final_contents };
             }
 
             return PathContentsPair{ .path = Path.init(path), .contents = file_contents };

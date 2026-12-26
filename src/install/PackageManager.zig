@@ -1295,6 +1295,7 @@ else => null,
         break :blk_u_15 ctx.allocator.create(Lockfile);
 
 });
+        _ = manager.lockfile.initEmpty(ctx.allocator);
         {
             var normalized = PosixAbsPath.@"from"(root_package_json_path);
             _ = &normalized;
@@ -1821,6 +1822,7 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         break :blk_u_28 allocator.create(Lockfile);
 
 }));
+        _ = manager.lockfile.initEmpty(allocator);
         if (Output.enable_ansi_colors_stderr) {
             manager.progress = Progress{  };
             manager.progress.supports_ansi_escape_codes = Output.enable_ansi_colors_stderr;
