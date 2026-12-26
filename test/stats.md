@@ -642,3 +642,20 @@
 ### 2026-12-26 Wave 30 回归验收进展（两大套件全部零崩溃跑完！）
 - `PROGRESS` `test/js/node/assert/deep-equal.test.ts` (UBSan 崩溃消除 -> **384 pass / 118 fail**, +22 pass, 767 expect(), 8.52s)
 - `PROGRESS` `test/js/bun/test/mock-fn.test.js` (4 类断言崩溃全消除 -> **509 pass / 335 fail**, 39,142 expect(), 33.78s)
+
+### 2026-12-26 Wave 31 bun/spawn (60s) + node/crypto (1..20) 扫绿实名全绿清单 (+11 文件, +100 pass)
+- `PASS` `test/js/bun/spawn/spawn-stdin-readable-stream-edge-cases.test.ts` (18/0)
+- `PASS` `test/js/bun/spawn/spawn-stdin-readable-stream-integration.test.ts` (5/0)
+- `PASS` `test/js/bun/spawn/spawn-unread-stdout-gc.test.ts` (1/0)
+- `PASS` `test/js/node/crypto/argon2.test.ts` (36/0)
+- `PASS` `test/js/node/crypto/crypto-extra-memory.test.ts` (8/0)
+- `PASS` `test/js/node/crypto/crypto-hmac-algorithm.test.ts` (5/0)
+- `PASS` `test/js/node/crypto/crypto-invalid-this.test.ts` (3/0)
+- `PASS` `test/js/node/crypto/crypto-lazyhash.test.ts` (4/0)
+- `PASS` `test/js/node/crypto/crypto-sign-regression.test.ts` (1/0)
+- `PASS` `test/js/node/crypto/hkdf-callback-null.test.ts` (3/0)
+- `PASS` `test/js/node/crypto/hkdf-zero-length.test.ts` (16/0)
+- `FROZEN_DEP` `test/js/node/crypto/node-crypto.test.js` (missing bun:internal-for-testing export: takeBoringSSLErrorQueueForTesting)
+
+### 2026-12-26 Wave 31 回归验收进展
+- `PROGRESS` `test/js/bun/spawn/spawnSync.test.ts` (已过 14/0，含 `timeout=2147483648`/`4294967297` 与全部 3 项 `timeout=0`；末尾 60s 超时)

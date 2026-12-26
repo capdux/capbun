@@ -407,7 +407,7 @@ pub fn spawnMaybeSync(
                     }
                     const timeout_int = globalThis.validateIntegerRange(timeout_value, u64, 0, .{ .min = 0, .field_name = "timeout" })?;
                     if (timeout_int > 0)
-                        timeout = i32(@as(u31, @truncate(timeout_int)));
+                        timeout = i32(@min(timeout_int, @as(u64, std.math.maxInt(i32))));
                 }
             }
             if (val := args.get(globalThis, "killSignal")?) {

@@ -3797,3 +3797,5 @@
 - **Test Wave 29 (`1.5.0-debug`)**: 修复 `util.ts` (`skipPrototype` 透传)、`bindings.cpp` (`deepEquals` 严格原型/`SymbolObject`/`BigIntObject`/`StringObject`/`RegExp.lastIndex`/`Promise`/`WeakMap`/`WeakSet`)、`JSMockFunction.cpp` (`jsMockFunctionConstruct` 消除 `cell->isObjectSlow()` 崩溃)；新增 `node/child_process` **6 个全绿文件 (+45 pass)** 与 `bun/spawn (1..25)` **19 个全绿文件 (+144 pass)**。
 
 - **Test Wave 30 (`1.5.0-debug`)**: 修复 `bindings.cpp` (显式 `BigIntObject`/`SymbolObject` 替代 `dynamicDowncast<JSWrapperObject>`，消除 UBSan 空指针与嵌套 detached `ArrayBuffer` 误判)、`JSMockFunction.cpp` (创建 `.prototype` + `syncMockPrototype`)；`deep-equal.test.ts` **384/118 (+22 pass)**、`mock-fn.test.js` 零崩溃跑完 **509/335 (39,142 expect())**；`bun/spawn` 全目录扫测收官并新增 **10 个全绿文件 (+22 pass)**。
+
+- **Test Wave 31 (`1.5.0-debug`)**: 修复 `src/runtime/api/bun/js_bun_spawn_bindings.cp` (`timeout_int` 钳位 `std.math.maxInt(i32)`)；`spawnSync.test.ts` 14/0（含大超时与 `timeout=0`）；扫绿 `bun/spawn (60s)` **3 个全绿文件 (+24 pass)** + `node/crypto (1..20)` **8 个全绿文件 (+76 pass，含 `argon2` 36/0)**。
