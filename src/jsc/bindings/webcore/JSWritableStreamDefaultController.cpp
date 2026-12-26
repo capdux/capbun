@@ -101,7 +101,7 @@ template<> void JSWritableStreamDefaultControllerDOMConstructor::initializePrope
 
 template<> FunctionExecutable* JSWritableStreamDefaultControllerDOMConstructor::initializeExecutable(VM& vm)
 {
-    return writableStreamDefaultControllerInitializeWritableStreamDefaultControllerCodeGenerator(vm);
+    return writableStreamDefaultControllerInitializeWritableStreamDefaultControllerCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

@@ -102,7 +102,7 @@ template<> void JSTransformStreamDefaultControllerDOMConstructor::initializeProp
 
 template<> FunctionExecutable* JSTransformStreamDefaultControllerDOMConstructor::initializeExecutable(VM& vm)
 {
-    return transformStreamDefaultControllerInitializeTransformStreamDefaultControllerCodeGenerator(vm);
+    return transformStreamDefaultControllerInitializeTransformStreamDefaultControllerCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

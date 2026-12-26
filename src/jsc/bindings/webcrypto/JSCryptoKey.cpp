@@ -365,11 +365,12 @@ bool JSCryptoKeyOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> hand
     return visitor.containsOpaqueRoot(context);
 }
 
-void JSCryptoKeyOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSCryptoKeyOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsCryptoKey = static_cast<JSCryptoKey*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsCryptoKey->wrapped(), jsCryptoKey);
+    return FinalizeResult::KeepImpl;
 }
 
 JSC::JSValue toJSNewlyCreated(JSC::JSGlobalObject*, JSDOMGlobalObject* globalObject, Ref<CryptoKey>&& impl)

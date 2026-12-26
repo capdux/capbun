@@ -404,13 +404,14 @@ void JSAbortSignal::analyzeHeap(JSCell* cell, HeapAnalyzer& analyzer)
     Base::analyzeHeap(cell, analyzer);
 }
 
-void JSAbortSignalOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSAbortSignalOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsAbortSignal = static_cast<JSAbortSignal*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     auto wrapped = jsAbortSignal->protectedWrapped();
     uncacheWrapper(world, wrapped.ptr(), jsAbortSignal);
     wrapped->releaseTimeoutIfUnobserved();
+    return FinalizeResult::KeepImpl;
 }
 
 #if ENABLE(BINDING_INTEGRITY)

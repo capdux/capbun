@@ -145,13 +145,14 @@ extern "C" [[ZIG_EXPORT(zero_is_throw)]] JSC::EncodedJSValue BunString__transfer
 
     if (bunString->tag == BunStringTag::WTFStringImpl) [[likely]] {
 #if ASSERT_ENABLED
+        bool isStatic = bunString->impl.wtf->isStatic();
         unsigned refCount = bunString->impl.wtf->refCount();
-        ASSERT(refCount > 0 && !bunString->impl.wtf->isEmpty());
+        ASSERT((isStatic || refCount > 0) && !bunString->impl.wtf->isEmpty());
 #endif
         auto str = bunString->toWTFString();
 #if ASSERT_ENABLED
         unsigned newRefCount = bunString->impl.wtf->refCount();
-        ASSERT(newRefCount == refCount + 1);
+        ASSERT(isStatic || newRefCount == refCount + 1);
 #endif
         bunString->impl.wtf->deref();
         *bunString = { .tag = BunStringTag::Dead };
@@ -830,7 +831,7 @@ WTF::String BunString::toWTFString(ZeroCopyTag) const
     } else if (this->tag == BunStringTag::StaticZigString) {
         return Zig::toStringStatic(this->impl.zig);
     } else if (this->tag == BunStringTag::WTFStringImpl) {
-        ASSERT(this->impl.wtf->refCount() > 0 && !this->impl.wtf->isEmpty());
+        ASSERT((this->impl.wtf->isStatic() || this->impl.wtf->refCount() > 0) && !this->impl.wtf->isEmpty());
         return WTF::String(this->impl.wtf);
     }
 
@@ -865,7 +866,7 @@ WTF::String BunString::transferToWTFString()
         *this = Zig::BunStringEmpty;
         return str;
     } else if (this->tag == BunStringTag::WTFStringImpl) {
-        ASSERT(this->impl.wtf->refCount() > 0 && !this->impl.wtf->isEmpty());
+        ASSERT((this->impl.wtf->isStatic() || this->impl.wtf->refCount() > 0) && !this->impl.wtf->isEmpty());
 
         auto str = WTF::String(this->impl.wtf);
         this->impl.wtf->deref();

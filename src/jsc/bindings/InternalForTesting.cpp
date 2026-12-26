@@ -147,7 +147,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_memoryPressurePsiFilter, (JSC::JSGlobalObjec
     {
         auto armed = callFrame->argument(0).toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        auto utf8 = armed.utf8();
+        auto utf8 = makeUTF8CString(armed);
         Bun__MemoryPressure__psiShouldEmit(&lastTotal, &hasBaseline, reinterpret_cast<const uint8_t*>(utf8.data()), utf8.length());
     }
     JSC::JSArray* out = JSC::constructEmptyArray(globalObject, nullptr, argc - 1);
@@ -155,7 +155,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_memoryPressurePsiFilter, (JSC::JSGlobalObjec
     for (size_t i = 1; i < argc; i++) {
         auto s = callFrame->argument(i).toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        auto utf8 = s.utf8();
+        auto utf8 = makeUTF8CString(s);
         bool emitted = Bun__MemoryPressure__psiShouldEmit(&lastTotal, &hasBaseline, reinterpret_cast<const uint8_t*>(utf8.data()), utf8.length());
         out->putDirectIndex(globalObject, static_cast<unsigned>(i - 1), jsBoolean(emitted));
         RETURN_IF_EXCEPTION(scope, {});

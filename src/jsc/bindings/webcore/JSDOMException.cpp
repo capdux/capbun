@@ -342,11 +342,12 @@ bool JSDOMExceptionOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> h
     return false;
 }
 
-void JSDOMExceptionOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSDOMExceptionOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsDOMException = static_cast<JSDOMException*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsDOMException->wrapped(), jsDOMException);
+    return FinalizeResult::KeepImpl;
 }
 
 // #if ENABLE(BINDING_INTEGRITY)

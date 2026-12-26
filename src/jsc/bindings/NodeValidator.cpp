@@ -806,7 +806,7 @@ extern "C" bool Bun__validateObject(JSC::JSGlobalObject* globalObject, JSC::Enco
 {
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
-    auto name = WTF::String(std::span<const Latin1Character>(namePtr, nameLen));
+    auto name = WTF::String(std::span<const Latin1Character>(byteCast<Latin1Character>(namePtr), nameLen));
     auto value = JSC::JSValue::decode(encodedValue);
     if (value.isNull() || value.isCallable() || !value.isObject()) {
         Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, name, "object"_s, value);

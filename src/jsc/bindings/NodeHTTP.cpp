@@ -570,7 +570,7 @@ static bool hasConnectionCloseToken(const WTF::StringView& value)
 template<bool isSSL>
 static void writeResponseHeader(uWS::HttpResponse<isSSL>* res, const WTF::StringView& name, const WTF::StringView& value)
 {
-    WTF::CString nameStr;
+    WTF::UTF8CString nameStr;
     WTF::Vector<char, 256> valueBuf;
 
     std::string_view nameView;
@@ -580,8 +580,8 @@ static void writeResponseHeader(uWS::HttpResponse<isSSL>* res, const WTF::String
         ASSERT(name.containsOnlyASCII());
         nameView = std::string_view(reinterpret_cast<const char*>(nameSpan.data()), nameSpan.size());
     } else {
-        nameStr = name.utf8();
-        nameView = std::string_view(nameStr.data(), nameStr.length());
+        nameStr = WTF::makeUTF8CString(name);
+        nameView = std::string_view(nameStr.legacyCStringPointer(), nameStr.length());
     }
 
     std::string_view valueView = headerValueIsomorphicView(value, valueBuf);
@@ -1212,15 +1212,15 @@ static void writeFetchHeadersToH3Response(WebCore::FetchHeaders& headers, uWS::H
     auto* data = res->getHttpResponseData();
 
     auto writeOne = [&](const WTF::StringView& name, const WTF::StringView& value) {
-        WTF::CString nameStr;
+        WTF::UTF8CString nameStr;
         WTF::Vector<char, 256> valueBuf;
         std::string_view nameView;
         if (name.is8Bit()) {
             const auto s = name.span8();
             nameView = std::string_view(reinterpret_cast<const char*>(s.data()), s.size());
         } else {
-            nameStr = name.utf8();
-            nameView = std::string_view(nameStr.data(), nameStr.length());
+            nameStr = WTF::makeUTF8CString(name);
+            nameView = std::string_view(nameStr.legacyCStringPointer(), nameStr.length());
         }
         res->writeHeader(nameView, headerValueIsomorphicView(value, valueBuf));
     };

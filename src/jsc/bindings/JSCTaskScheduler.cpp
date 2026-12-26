@@ -10,7 +10,6 @@
 
 using Ticket = JSC::DeferredWorkTimer::Ticket;
 using Task = JSC::DeferredWorkTimer::Task;
-using TicketData = JSC::DeferredWorkTimer::TicketData;
 
 namespace Bun {
 using namespace JSC;
@@ -20,7 +19,7 @@ extern "C" void Bun__eventLoop__incrementRefConcurrently(void* bunVM, int delta)
 
 class JSCDeferredWorkTask {
 public:
-    JSCDeferredWorkTask(WebCore::JSVMClientData* clientData, Ref<TicketData> ticket, Task&& task)
+    JSCDeferredWorkTask(WebCore::JSVMClientData* clientData, Ref<Ticket> ticket, Task&& task)
         : clientData(clientData)
         , ticket(WTF::move(ticket))
         , task(WTF::move(task))
@@ -29,7 +28,7 @@ public:
 
     // Not reached through the ticket: a cancelled one's cells may be freed.
     WebCore::JSVMClientData* clientData;
-    Ref<TicketData> ticket;
+    Ref<Ticket> ticket;
     Task task;
     ~JSCDeferredWorkTask()
     {
@@ -40,10 +39,10 @@ public:
 
 static JSC::VM& getVM(Ticket& ticket)
 {
-    return ticket->scriptExecutionOwner()->vm();
+    return ticket.scriptExecutionOwner()->vm();
 }
 
-void JSCTaskScheduler::onAddPendingWork(WebCore::JSVMClientData* clientData, Ref<TicketData>&& ticket, JSC::DeferredWorkTimer::WorkType kind)
+void JSCTaskScheduler::onAddPendingWork(WebCore::JSVMClientData* clientData, Ref<Ticket>&& ticket, JSC::DeferredWorkTimer::WorkType kind)
 {
     auto& scheduler = clientData->deferredWorkTimer;
     Locker<Lock> holder { scheduler.m_lock };
@@ -54,20 +53,20 @@ void JSCTaskScheduler::onAddPendingWork(WebCore::JSVMClientData* clientData, Ref
         scheduler.m_pendingTicketsOther.add(WTF::move(ticket));
     }
 }
-void JSCTaskScheduler::onScheduleWorkSoon(WebCore::JSVMClientData* clientData, Ticket ticket, Task&& task)
+void JSCTaskScheduler::onScheduleWorkSoon(WebCore::JSVMClientData* clientData, Ref<Ticket>&& ticket, Task&& task)
 {
-    auto* job = new JSCDeferredWorkTask(clientData, *ticket, WTF::move(task));
+    auto* job = new JSCDeferredWorkTask(clientData, WTF::move(ticket), WTF::move(task));
     Bun__queueJSCDeferredWorkTaskConcurrently(clientData->bunVM, job);
 }
 
-void JSCTaskScheduler::onCancelPendingWork(WebCore::JSVMClientData* clientData, Ticket ticket)
+void JSCTaskScheduler::onCancelPendingWork(WebCore::JSVMClientData* clientData, Ticket& ticket)
 {
     auto* bunVM = clientData->bunVM;
     auto& scheduler = clientData->deferredWorkTimer;
 
     Locker<Lock> holder { scheduler.m_lock };
-    bool isKeepingEventLoopAlive = scheduler.m_pendingTicketsKeepingEventLoopAlive.removeIf([ticket](auto pendingTicket) {
-        return pendingTicket.ptr() == ticket;
+    bool isKeepingEventLoopAlive = scheduler.m_pendingTicketsKeepingEventLoopAlive.removeIf([&ticket](auto& pendingTicket) {
+        return pendingTicket.ptr() == &ticket;
     });
     // -- At this point, ticket may be an invalid pointer.
 
@@ -75,8 +74,8 @@ void JSCTaskScheduler::onCancelPendingWork(WebCore::JSVMClientData* clientData, 
         holder.unlockEarly();
         Bun__eventLoop__incrementRefConcurrently(bunVM, -1);
     } else {
-        scheduler.m_pendingTicketsOther.removeIf([ticket](auto pendingTicket) {
-            return pendingTicket.ptr() == ticket;
+        scheduler.m_pendingTicketsOther.removeIf([&ticket](auto& pendingTicket) {
+            return pendingTicket.ptr() == &ticket;
         });
     }
 }
@@ -84,7 +83,7 @@ void JSCTaskScheduler::onCancelPendingWork(WebCore::JSVMClientData* clientData, 
 void JSCTaskScheduler::cancelWorkOfDeadRealms(WebCore::JSVMClientData* clientData, JSC::VM& vm)
 {
     auto& scheduler = clientData->deferredWorkTimer;
-    UncheckedKeyHashSet<JSGlobalObject*> deadRealms;
+    HashSet<JSGlobalObject*> deadRealms;
     {
         Locker<Lock> holder { scheduler.m_lock };
         auto collect = [&](auto& pendingTickets) {
@@ -125,7 +124,7 @@ static void runPendingWork(void* bunVM, Bun::JSCTaskScheduler& scheduler, JSCDef
         ASSERT(status != ScriptExecutionStatus::Suspended);
         if (status == ScriptExecutionStatus::Running) {
             auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
-            job->task(job->ticket.ptr());
+            job->task(job->ticket.get());
             if (auto* exception = scope.exception(); exception && !vm.hasPendingTerminationException()) {
                 scope.clearException();
                 Zig::GlobalObject::reportUncaughtExceptionAtEventLoop(globalObject, exception);

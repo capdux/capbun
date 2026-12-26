@@ -2609,3 +2609,11 @@
 ### 2026-12-27 08:16 | Wave 67 Debug 验收完成（`PASS = 1,922`, 可执行 82.45%）& WebKit `98ba5155` 双版就位
 - **验收**：`bun bd` (`1.5.0-debug`) 编过并验收 **+5 完整 PASS**（`test-changed` 27/0、`require-bun-test-ignores-bun-jest` 1/0、`names-from-variables` 3/0、`valkey-incremental-scan` 42/0、`postgres-auth` 50/0），`FAIL 260 → 254`。
 - **WebKit 就位**：`98ba5155` Debug+ASan & Release 均已落盘 `/data/bun-webkit-cache/` 并软链到 `/root/.bun/build-cache/`；创建 `/data/bun-tmp` 彻底规避 `/` 分区空间不足。紧接启动 **Wave 68（5 路并行 WebKit `98ba5155` 第一阶段升级）**。
+
+### 2026-12-27 08:30 | 用户询问 WebKit 升级进度
+- **用户指令**：`webkit 更新好了吗?`
+- **主智能体回应**：WebKit `98ba5155` Debug+ASan（723 MB）与 Release（421 MB）双预编译包均已下载解压就位；Wave 68 五路并行升级中 4 路（A 构建/Codegen/JSType/JSBuiltins/桩文件、C WebCore/WebCrypto 73 文件、D Node/SQLite/V8/Modules 20 文件、E SQL/BigInt/bun-create 4 项）已全部交付，仅剩最后 1 路 **W68-B (`CoreBindings`)** 收尾中，交付后即刻执行 `bun bd` 编译链接。
+
+### 2026-12-27 09:16 | Wave 68 历史性里程碑：WebKit `98ba5155` 升级成功 +28 PASS（`PASS = 1,950`, 40.35%）
+- **WebKit 升级**：从 `5488984d` 跨 26 次上游提交成功升级至 `98ba5155977261a0fdb17431816ab17b7fff031b`，5 路并行适配 ~170 个文件，`bun bd` 零报错编译链接并零断言启动 `1.5.0-debug`。
+- **验收丰收**：首轮验收 44 套件收获 **+28 完整 PASS**（含 26 个旧 WebKit 冻结套件直接转绿 + 2 个 SQL 套件），总通过数跃升至 **`PASS = 1,950 / 4,833`（40.35% / 可执行 82.73%）**，`CRASH = 0`。

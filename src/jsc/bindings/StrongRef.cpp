@@ -163,7 +163,7 @@ class StrongRootBlockConstraint final : public JSC::MarkingConstraint {
 
 public:
     StrongRootBlockConstraint(WebCore::JSVMClientData& clientData)
-        : MarkingConstraint("Srb", "StrongRootBlock", JSC::ConstraintVolatility::GreyedByExecution, JSC::ConstraintConcurrency::Sequential, JSC::ConstraintParallelism::Sequential)
+        : MarkingConstraint("Srb"_s, "StrongRootBlock"_s, JSC::ConstraintVolatility::GreyedByExecution, JSC::ConstraintConcurrency::Sequential, JSC::ConstraintParallelism::Sequential)
         , m_clientData(clientData)
     {
     }

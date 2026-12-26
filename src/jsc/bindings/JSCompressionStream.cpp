@@ -68,7 +68,7 @@ template<> void JSCompressionStreamDOMConstructor::initializeProperties(VM& vm, 
 
 template<> FunctionExecutable* JSCompressionStreamDOMConstructor::initializeExecutable(VM& vm)
 {
-    return compressionStreamInitializeCompressionStreamCodeGenerator(vm);
+    return compressionStreamInitializeCompressionStreamCodeGenerator(vm).executable;
 }
 
 static const HashTableValue JSCompressionStreamPrototypeTableValues[] = {

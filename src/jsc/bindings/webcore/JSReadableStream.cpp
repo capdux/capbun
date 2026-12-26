@@ -159,7 +159,7 @@ template<> void JSReadableStreamDOMConstructor::initializeProperties(VM& vm, JSD
 
 template<> FunctionExecutable* JSReadableStreamDOMConstructor::initializeExecutable(VM& vm)
 {
-    return readableStreamInitializeReadableStreamCodeGenerator(vm);
+    return readableStreamInitializeReadableStreamCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

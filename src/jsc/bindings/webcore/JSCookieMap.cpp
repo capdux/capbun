@@ -674,11 +674,12 @@ bool JSCookieMapOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> hand
     return false;
 }
 
-void JSCookieMapOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSCookieMapOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsCookieMap = static_cast<JSCookieMap*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsCookieMap->wrapped(), jsCookieMap);
+    return FinalizeResult::KeepImpl;
 }
 
 JSC::JSValue toJSNewlyCreated(JSC::JSGlobalObject*, JSDOMGlobalObject* globalObject, Ref<CookieMap>&& impl)

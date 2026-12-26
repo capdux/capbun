@@ -636,7 +636,7 @@ const ClassInfo JSMockFunction::s_info = { "Mock"_s, &Base::s_info, nullptr, nul
 
 class SpyWeakHandleOwner final : public JSC::WeakHandleOwner {
 public:
-    void finalize(JSC::Handle<JSC::Unknown>, void* context) final {}
+    FinalizeResult finalize(JSC::Handle<JSC::Unknown>, void* context) final { return FinalizeResult::KeepImpl; }
 };
 
 static SpyWeakHandleOwner& weakValueHandleOwner()
@@ -1671,7 +1671,7 @@ using namespace JSC;
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsUseRealTimers, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    globalObject->overridenDateNow = -1;
+    globalObject->overridenDateNow = PNaN;
     return JSValue::encode(callframe->thisValue());
 }
 
@@ -1702,7 +1702,7 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSetSystemTime, (JSC::JSGlobalObject * globalO
         return JSValue::encode(callframe->thisValue());
     }
     // number > 0 is a valid date otherwise it's invalid and we should reset the time (set to -1)
-    globalObject->overridenDateNow = (argument0.isNumber() && argument0.asNumber() >= 0) ? argument0.asNumber() : -1;
+    globalObject->overridenDateNow = (argument0.isNumber() && argument0.asNumber() >= 0) ? argument0.asNumber() : PNaN;
 
     return JSValue::encode(callframe->thisValue());
 }

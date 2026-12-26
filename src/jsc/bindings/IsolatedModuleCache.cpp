@@ -1,6 +1,7 @@
 #include "IsolatedModuleCache.h"
 #include "BunClientData.h"
 #include "ModuleLoader.h"
+#include "ZigGlobalObject.h"
 #include "ZigSourceProvider.h"
 #include "helpers.h"
 

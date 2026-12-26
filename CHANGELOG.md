@@ -3883,3 +3883,9 @@
 - **CLI Test / ModuleLoader / Transpiler**：`src/cli/test/ChangedFilesFilter.cp`、`src/bundler/bundle_v2.cp`、`src/jsc/hot_reloader.cp`、`src/jsc/ModuleLoader.cp`、`src/js_parser/ast/visitExpr.cp` (+`.zig`)、`src/js/builtins/CommonJS.ts`、`src/js/node/test.ts`。
 - **Valkey / SQL / Install**：`src/runtime/valkey_jsc/{protocol_jsc,js_valkey,valkey}.cp`、`src/sql_jsc/mysql/MySQLConnection.cp`、`src/install/PackageManager/{security_scanner,install_with_manager}.cp`、`src/install/{bin,patch_install}.cp` (+`.zig`)。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 68 (2026-12-27) — WebKit `5488984d → 98ba5155` Upgrade +28 PASS (`PASS = 1,950`, 40.35%)
+- **WebKit 构建与 Codegen**：`scripts/build/deps/webkit.ts`、`scripts/build/{flags,unified}.ts`、`src/codegen/{create_hash_table,bundle-functions.ts,replacements.ts,generate-classes.ts}`、`src/jsc/JSType.{cp,zig}`、新增 `src/jsc/bindings/{RemovedFeature.cpp,bun_icu_decompress.cpp}`。
+- **C++ 绑定全量适配**：`src/jsc/bindings/` 核心、`webcore/` (73 文件)、`webcrypto/`、`node/`、`sqlite/`、`v8/`、`src/jsc/modules/`、`src/bake/`、`src/runtime/webview/`、`packages/bun-uws/src/App.h`。
+- **JS 内置与业务修复**：`src/js/builtins/`（移除废弃私有符号与 `$getPromiseInternalField`/`$newPromiseCapability`/`$isView`/`$isAsyncGenerator`）、`src/js/node/{events,util,dgram,readline,_http_server,tls}.ts`、`src/js/internal/sql/{postgres,mysql}.ts`、`src/cli/create_command.{cp,zig}`、`src/jsc/bindings/JSBigIntBinding.cpp`。
+- **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

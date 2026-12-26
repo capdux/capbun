@@ -75,8 +75,8 @@ static int64_t getExpiresValue(JSGlobalObject* lexicalGlobalObject, JSC::ThrowSc
     if (expiresValue.isString()) {
         auto expiresStr = convert<IDLUSVString>(*lexicalGlobalObject, expiresValue);
         RETURN_IF_EXCEPTION(throwScope, Cookie::emptyExpiresAtValue);
-        auto nullTerminatedSpan = expiresStr.utf8();
-        double parsed = WTF::parseDate(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(nullTerminatedSpan.data()), nullTerminatedSpan.length()));
+        auto nullTerminatedSpan = WTF::makeUTF8CString(expiresStr);
+        double parsed = WTF::parseDate(byteCast<Latin1Character>(nullTerminatedSpan.span()));
         if (std::isnan(parsed)) {
             throwVMError(lexicalGlobalObject, throwScope, createTypeError(lexicalGlobalObject, "Invalid cookie expiration date"_s));
             return Cookie::emptyExpiresAtValue;
@@ -974,11 +974,12 @@ void JSCookie::visitChildrenImpl(JSCell* cell, Visitor& visitor)
     visitor.append(thisObject->m_expires);
 }
 
-void JSCookieOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSCookieOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsCookie = static_cast<JSCookie*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsCookie->wrapped(), jsCookie);
+    return FinalizeResult::KeepImpl;
 }
 
 JSC::JSValue toJSNewlyCreated(JSC::JSGlobalObject*, JSDOMGlobalObject* globalObject, Ref<Cookie>&& impl)

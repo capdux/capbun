@@ -569,6 +569,32 @@ class PooledPostgresConnection {
         onClose(err);
       };
 
+      let resolvedTls: any = tls || null;
+      if (normalizedSslMode !== 0) {
+        const defaultCA: string[] | undefined = (require("node:tls") as any)[
+          Symbol.for("::bunDefaultCACertificatesOverride::")
+        ];
+        if (defaultCA !== undefined) {
+          const caToUse =
+            defaultCA.length > 0
+              ? defaultCA
+              : normalizedSslMode >= 3 || (typeof resolvedTls === "object" && resolvedTls !== null && resolvedTls.rejectUnauthorized === true)
+                ? [""]
+                : undefined;
+          if (caToUse !== undefined) {
+            if (resolvedTls === true || resolvedTls === null) {
+              resolvedTls = { ca: caToUse };
+            } else if (
+              typeof resolvedTls === "object" &&
+              resolvedTls.ca === undefined &&
+              resolvedTls.caFile === undefined
+            ) {
+              resolvedTls = { ...resolvedTls, ca: caToUse };
+            }
+          }
+        }
+      }
+
       return createPostgresConnection(
         hostname,
         Number(port),
@@ -580,7 +606,7 @@ class PooledPostgresConnection {
         // performance overhead if possible. It is only provided as the default for
         // backward compatibility, and is not recommended in secure deployments.
         normalizedSslMode as SSLMode,
-        tls || null,
+        resolvedTls,
         query || "",
         path || "",
         nativeOnConnected,
@@ -1351,6 +1377,10 @@ class PostgresAdapter
   getTransactionCommands(options?: string): import("./shared").TransactionCommands {
     let BEGIN = "BEGIN";
     if (options) {
+      const validation = this.validateTransactionOptions(options);
+      if (!validation.valid) {
+        throw new Error(validation.error);
+      }
       BEGIN = `BEGIN ${options}`;
     }
 
@@ -1365,8 +1395,9 @@ class PostgresAdapter
   }
 
   getDistributedTransactionCommands(name: string): import("./shared").TransactionCommands | null {
-    if (!this.validateDistributedTransactionName(name).valid) {
-      return null;
+    const validation = this.validateDistributedTransactionName(name);
+    if (!validation.valid) {
+      throw new Error(validation.error);
     }
 
     return {

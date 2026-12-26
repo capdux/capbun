@@ -50,7 +50,7 @@ protected:
 
 private:
     JSC::VM& m_vm;
-    UncheckedKeyHashSet<WindowProxy*> m_jsWindowProxies;
+    HashSet<WindowProxy*> m_jsWindowProxies;
     DOMObjectWrapperMap m_wrappers;
 
     String m_name;

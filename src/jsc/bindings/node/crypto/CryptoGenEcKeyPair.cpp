@@ -128,13 +128,13 @@ std::optional<EcKeyPairJobCtx> EcKeyPairJobCtx::fromJS(JSGlobalObject* globalObj
     GCOwnedDataScope<WTF::StringView> namedCurveView = namedCurveString->view(globalObject);
     RETURN_IF_EXCEPTION(scope, std::nullopt);
 
-    auto curveName = namedCurveView->tryGetUTF8();
+    auto curveName = WTF::tryMakeUTF8CString(namedCurveView.data);
     if (!curveName) {
         ERR::CRYPTO_INVALID_CURVE(scope, globalObject);
         return std::nullopt;
     }
 
-    int curveNid = ncrypto::Ec::GetCurveIdFromName(curveName->data());
+    int curveNid = ncrypto::Ec::GetCurveIdFromName(curveName->legacyCStringPointer());
     if (curveNid == NID_undef) {
         ERR::CRYPTO_INVALID_CURVE(scope, globalObject);
         return std::nullopt;

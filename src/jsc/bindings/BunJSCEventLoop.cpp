@@ -15,7 +15,7 @@ extern "C" void Bun__noteIdleGCRequested()
 extern "C" void Bun__JSC_onBeforeWait(JSC::VM* _Nonnull vm)
 {
     ASSERT(vm);
-    const bool previouslyHadAccess = vm->heap.hasHeapAccess();
+    const bool previouslyHadAccess = vm->heap.hasAccess();
     // sanity check for debug builds to ensure we're not doing a
     // use-after-free here
     ASSERT(vm->refCount() > 0);

@@ -102,7 +102,7 @@ template<> void JSReadableByteStreamControllerDOMConstructor::initializeProperti
 
 template<> FunctionExecutable* JSReadableByteStreamControllerDOMConstructor::initializeExecutable(VM& vm)
 {
-    return readableByteStreamControllerInitializeReadableByteStreamControllerCodeGenerator(vm);
+    return readableByteStreamControllerInitializeReadableByteStreamControllerCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

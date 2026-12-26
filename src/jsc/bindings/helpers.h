@@ -141,7 +141,7 @@ static const WTF::String toString(ZigString str)
         }
 
         return !isTaggedUTF16Ptr(str.ptr)
-            ? WTF::String(WTF::ExternalStringImpl::create({ untag(str.ptr), str.len }, untagVoid(str.ptr), free_global_string))
+            ? WTF::String(WTF::ExternalStringImpl::create({ byteCast<Latin1Character>(untag(str.ptr)), str.len }, untagVoid(str.ptr), free_global_string))
             : WTF::String(WTF::ExternalStringImpl::create({ reinterpret_cast<const char16_t*>(untag(str.ptr)), str.len }, untagVoid(str.ptr), free_global_string));
     }
 
@@ -151,7 +151,7 @@ static const WTF::String toString(ZigString str)
     }
 
     return !isTaggedUTF16Ptr(str.ptr)
-        ? WTF::String(WTF::StringImpl::createWithoutCopying({ untag(str.ptr), str.len }))
+        ? WTF::String(WTF::StringImpl::createWithoutCopying({ byteCast<Latin1Character>(untag(str.ptr)), str.len }))
         : WTF::String(WTF::StringImpl::createWithoutCopying(
               { reinterpret_cast<const char16_t*>(untag(str.ptr)), str.len }));
 }
@@ -160,7 +160,7 @@ static WTF::AtomString toAtomString(ZigString str)
 {
 
     if (!isTaggedUTF16Ptr(str.ptr)) {
-        return makeAtomString(std::span<const Latin1Character>(untag(str.ptr), str.len));
+        return makeAtomString(std::span<const Latin1Character>(byteCast<Latin1Character>(untag(str.ptr)), str.len));
     } else {
         return makeAtomString(std::span<const char16_t>(reinterpret_cast<const char16_t*>(untag(str.ptr)), str.len));
     }
@@ -189,7 +189,7 @@ static const WTF::String toString(ZigString str, StringPointer ptr)
     }
 
     return !isTaggedUTF16Ptr(str.ptr)
-        ? WTF::String(WTF::StringImpl::createWithoutCopying({ &untag(str.ptr)[ptr.off], ptr.len }))
+        ? WTF::String(WTF::StringImpl::createWithoutCopying({ byteCast<Latin1Character>(&untag(str.ptr)[ptr.off]), ptr.len }))
         : WTF::String(WTF::StringImpl::createWithoutCopying(
               { &reinterpret_cast<const char16_t*>(untag(str.ptr))[ptr.off], ptr.len }));
 }
@@ -217,7 +217,7 @@ static const WTF::String toStringCopy(ZigString str, StringPointer ptr)
     }
 
     return !isTaggedUTF16Ptr(str.ptr)
-        ? WTF::String(WTF::StringImpl::create(std::span { &untag(str.ptr)[ptr.off], ptr.len }))
+        ? WTF::String(WTF::StringImpl::create(std::span { byteCast<Latin1Character>(&untag(str.ptr)[ptr.off]), ptr.len }))
         : WTF::String(WTF::StringImpl::create(
               std::span { &reinterpret_cast<const char16_t*>(untag(str.ptr))[ptr.off], ptr.len }));
 }
@@ -286,7 +286,7 @@ static void appendToBuilder(ZigString str, WTF::StringBuilder& builder)
         return;
     }
 
-    builder.append({ untag(str.ptr), str.len });
+    builder.append({ byteCast<Latin1Character>(untag(str.ptr)), str.len });
 }
 
 static WTF::String toStringNotConst(ZigString str) { return toString(str); }
@@ -316,7 +316,7 @@ static ZigString toZigString(WTF::String* str)
 {
     return str->isEmpty()
         ? ZigStringEmpty
-        : ZigString { str->is8Bit() ? str->span8().data() : taggedUTF16Ptr(str->span16().data()),
+        : ZigString { str->is8Bit() ? byteCast<uint8_t>(str->span8().data()) : taggedUTF16Ptr(str->span16().data()),
               str->length() };
 }
 
@@ -324,7 +324,7 @@ static ZigString toZigString(WTF::StringImpl& str)
 {
     return str.isEmpty()
         ? ZigStringEmpty
-        : ZigString { str.is8Bit() ? str.span8().data() : taggedUTF16Ptr(str.span16().data()),
+        : ZigString { str.is8Bit() ? byteCast<uint8_t>(str.span8().data()) : taggedUTF16Ptr(str.span16().data()),
               str.length() };
 }
 
@@ -332,7 +332,7 @@ static ZigString toZigString(WTF::StringView& str)
 {
     return str.isEmpty()
         ? ZigStringEmpty
-        : ZigString { str.is8Bit() ? str.span8().data() : taggedUTF16Ptr(str.span16().data()),
+        : ZigString { str.is8Bit() ? byteCast<uint8_t>(str.span8().data()) : taggedUTF16Ptr(str.span16().data()),
               str.length() };
 }
 
@@ -340,7 +340,7 @@ static ZigString toZigString(const WTF::StringView& str)
 {
     return str.isEmpty()
         ? ZigStringEmpty
-        : ZigString { str.is8Bit() ? str.span8().data() : taggedUTF16Ptr(str.span16().data()),
+        : ZigString { str.is8Bit() ? byteCast<uint8_t>(str.span8().data()) : taggedUTF16Ptr(str.span16().data()),
               str.length() };
 }
 
@@ -373,7 +373,7 @@ static ZigString toZigString(JSC::Identifier* str, JSC::JSGlobalObject* global)
 
 static WTF::StringView toStringView(ZigString str)
 {
-    return WTF::StringView(std::span { untag(str.ptr), str.len });
+    return WTF::StringView(std::span { byteCast<Latin1Character>(untag(str.ptr)), str.len });
 }
 
 static void throwException(JSC::ThrowScope& scope, ZigErrorType err, JSC::JSGlobalObject* global)

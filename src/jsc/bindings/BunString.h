@@ -20,7 +20,7 @@ public:
         if (view.is8Bit() && view.containsOnlyASCII()) {
             m_view = view;
         } else {
-            if (auto expected = view.tryGetUTF8()) {
+            if (auto expected = tryMakeUTF8CString(view)) {
                 m_underlying = WTF::move(expected.value());
             }
             m_isCString = true;
@@ -31,14 +31,14 @@ public:
         if (str.is8Bit() && str.containsOnlyASCII()) {
             m_view = str;
         } else {
-            if (auto expected = str.tryGetUTF8()) {
+            if (auto expected = tryMakeUTF8CString(str)) {
                 m_underlying = WTF::move(expected.value());
             }
             m_isCString = true;
         }
     }
 
-    WTF::CString m_underlying {};
+    WTF::UTF8CString m_underlying {};
     WTF::StringView m_view {};
     bool m_isCString { false };
 

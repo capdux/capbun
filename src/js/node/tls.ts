@@ -1613,4 +1613,12 @@ Object.defineProperty(tlsExports, "rootCertificates", {
   },
 });
 
+Object.defineProperty(tlsExports, Symbol.for("::bunDefaultCACertificatesOverride::"), {
+  enumerable: false,
+  configurable: false,
+  get() {
+    return defaultCACertificatesOverride;
+  },
+});
+
 export default tlsExports;

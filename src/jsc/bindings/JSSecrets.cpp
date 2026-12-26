@@ -75,9 +75,9 @@ struct SecretsJobOptions {
     };
 
     Operation op;
-    CString service; // UTF-8 encoded, thread-safe
-    CString name; // UTF-8 encoded, thread-safe
-    CString password; // UTF-8 encoded, thread-safe (only for SET)
+    UTF8CString service; // UTF-8 encoded, thread-safe
+    UTF8CString name; // UTF-8 encoded, thread-safe
+    UTF8CString password; // UTF-8 encoded, thread-safe (only for SET)
     bool allowUnrestrictedAccess = false; // Controls security vs headless access (only for SET)
 
     // Results (filled in by threadpool)
@@ -85,7 +85,7 @@ struct SecretsJobOptions {
     std::optional<WTF::Vector<uint8_t>> resultPassword;
     bool deleted = false;
 
-    SecretsJobOptions(Operation op, CString&& service, CString&& name, CString&& password, bool allowUnrestrictedAccess = false)
+    SecretsJobOptions(Operation op, UTF8CString&& service, UTF8CString&& name, UTF8CString&& password, bool allowUnrestrictedAccess = false)
         : op(op)
         , service(service)
         , name(name)
@@ -254,7 +254,7 @@ struct SecretsJobOptions {
             RELEASE_AND_RETURN(scope, nullptr);
         }
 
-        RELEASE_AND_RETURN(scope, new SecretsJobOptions(operation, service.utf8(), name.utf8(), password.utf8(), allowUnrestrictedAccess));
+        RELEASE_AND_RETURN(scope, new SecretsJobOptions(operation, makeUTF8CString(service), makeUTF8CString(name), makeUTF8CString(password), allowUnrestrictedAccess));
     }
 };
 
@@ -305,7 +305,7 @@ void Bun__SecretsJobOptions__runFromJS(SecretsJobOptions* opts, JSGlobalObject* 
         }
         JSValue error = opts->error.toJS(vm, global);
         RETURN_IF_EXCEPTION(scope, );
-        RELEASE_AND_RETURN(scope, promise->reject(vm, global, error));
+        RELEASE_AND_RETURN(scope, promise->reject(vm, error));
     } else {
         // Success cases
         JSValue result;

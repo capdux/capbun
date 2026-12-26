@@ -30,19 +30,19 @@ static void CookieMap__writeFetchHeadersToUWSResponse(CookieMap* cookie_map, JSC
             }
             WTF::String msg = errVal.toWTFString(global_this);
             (void)scope.tryClearException();
-            fprintf(stderr, "%s\n", msg.utf8().data());
+            fprintf(stderr, "%s\n", makeUTF8CString(msg).legacyCStringPointer());
             continue;
         }
-        auto utf8 = cookieStr.releaseReturnValue().utf8();
+        auto utf8 = makeUTF8CString(cookieStr.releaseReturnValue());
         if (auto* exception = scope.exception()) [[unlikely]] {
             JSC::JSValue errVal = exception->value();
             (void)scope.tryClearException();
             WTF::String msg = errVal.toWTFString(global_this);
             (void)scope.tryClearException();
-            fprintf(stderr, "%s\n", msg.utf8().data());
+            fprintf(stderr, "%s\n", makeUTF8CString(msg).legacyCStringPointer());
             continue;
         }
-        res->writeHeader("Set-Cookie", utf8.data());
+        res->writeHeader("Set-Cookie", utf8.legacyCStringPointer());
     }
 }
 extern "C" void CookieMap__write(CookieMap* cookie_map, JSC::JSGlobalObject* global_this, UWSResponseKind kind, void* arg2)

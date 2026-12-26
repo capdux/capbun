@@ -59,30 +59,30 @@ void ConsoleObject::messageWithTypeAndLevel(MessageType type, MessageLevel level
 }
 void ConsoleObject::count(JSGlobalObject* globalObject, const String& label)
 {
-    auto input = label.tryGetUTF8().value();
+    auto input = tryMakeUTF8CString(label).value();
     Bun__ConsoleObject__count(this->m_client, globalObject, reinterpret_cast<const unsigned char*>(input.data()), input.length());
 }
 
 void ConsoleObject::countReset(JSGlobalObject* globalObject, const String& label)
 {
-    auto input = label.tryGetUTF8().value();
+    auto input = tryMakeUTF8CString(label).value();
     Bun__ConsoleObject__countReset(this->m_client, globalObject, reinterpret_cast<const unsigned char*>(input.data()), input.length());
 }
 
 void ConsoleObject::takeHeapSnapshot(JSC::JSGlobalObject* globalObject, const String& label)
 {
-    auto input = label.tryGetUTF8().value();
+    auto input = tryMakeUTF8CString(label).value();
     Bun__ConsoleObject__takeHeapSnapshot(this->m_client, globalObject, reinterpret_cast<const unsigned char*>(input.data()), input.length());
 }
 void ConsoleObject::time(JSGlobalObject* globalObject, const String& label)
 {
-    auto input = label.tryGetUTF8().value();
+    auto input = tryMakeUTF8CString(label).value();
     Bun__ConsoleObject__time(this->m_client, globalObject, reinterpret_cast<const unsigned char*>(input.data()), input.length());
 }
 void ConsoleObject::timeLog(JSGlobalObject* globalObject, const String& label,
     Ref<ScriptArguments>&& arguments)
 {
-    auto input = label.tryGetUTF8().value();
+    auto input = tryMakeUTF8CString(label).value();
 
     auto args = arguments.ptr();
     JSC::EncodedJSValue jsArgs[255];
@@ -96,7 +96,7 @@ void ConsoleObject::timeLog(JSGlobalObject* globalObject, const String& label,
 }
 void ConsoleObject::timeEnd(JSGlobalObject* globalObject, const String& label)
 {
-    auto input = label.tryGetUTF8().value();
+    auto input = tryMakeUTF8CString(label).value();
     Bun__ConsoleObject__timeEnd(this->m_client, globalObject, reinterpret_cast<const unsigned char*>(input.data()), input.length());
 }
 void ConsoleObject::timeStamp(JSGlobalObject* globalObject, Ref<ScriptArguments>&& args)

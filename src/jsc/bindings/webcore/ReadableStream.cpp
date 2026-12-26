@@ -666,7 +666,7 @@ static inline JSC::EncodedJSValue ZigGlobalObject__readableStreamToArrayBufferBo
 
     auto* function = globalObject->m_readableStreamToArrayBuffer.get();
     if (!function) {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToArrayBufferCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToArrayBufferCodeGenerator(vm).executable, globalObject);
         globalObject->m_readableStreamToArrayBuffer.set(vm, globalObject, function);
     }
 
@@ -709,7 +709,7 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBytes(Zig::Globa
 
     auto* function = globalObject->m_readableStreamToBytes.get();
     if (!function) {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToBytesCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToBytesCodeGenerator(vm).executable, globalObject);
         globalObject->m_readableStreamToBytes.set(vm, globalObject, function);
     }
 
@@ -748,7 +748,7 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToText(Zig::Global
     if (auto readableStreamToText = globalObject->m_readableStreamToText.get()) {
         function = readableStreamToText;
     } else {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToTextCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToTextCodeGenerator(vm).executable, globalObject);
 
         globalObject->m_readableStreamToText.set(vm, globalObject, function);
     }
@@ -771,7 +771,7 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToFormData(Zig::Gl
     if (auto readableStreamToFormData = globalObject->m_readableStreamToFormData.get()) {
         function = readableStreamToFormData;
     } else {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToFormDataCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToFormDataCodeGenerator(vm).executable, globalObject);
 
         globalObject->m_readableStreamToFormData.set(vm, globalObject, function);
     }
@@ -795,7 +795,7 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToJSON(Zig::Global
     if (auto readableStreamToJSON = globalObject->m_readableStreamToJSON.get()) {
         function = readableStreamToJSON;
     } else {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToJSONCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToJSONCodeGenerator(vm).executable, globalObject);
 
         globalObject->m_readableStreamToJSON.set(vm, globalObject, function);
     }
@@ -818,7 +818,7 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBlob(Zig::Global
     if (auto readableStreamToBlob = globalObject->m_readableStreamToBlob.get()) {
         function = readableStreamToBlob;
     } else {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToBlobCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToBlobCodeGenerator(vm).executable, globalObject);
 
         globalObject->m_readableStreamToBlob.set(vm, globalObject, function);
     }
@@ -841,7 +841,7 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBlobWithType(Zig
     if (auto readableStreamToBlobWithType = globalObject->m_readableStreamToBlobWithType.get()) {
         function = readableStreamToBlobWithType;
     } else {
-        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToBlobWithTypeCodeGenerator(vm)), globalObject);
+        function = JSFunction::create(vm, globalObject, readableStreamReadableStreamToBlobWithTypeCodeGenerator(vm).executable, globalObject);
 
         globalObject->m_readableStreamToBlobWithType.set(vm, globalObject, function);
     }

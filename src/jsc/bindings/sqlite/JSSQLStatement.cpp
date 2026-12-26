@@ -430,7 +430,7 @@ public:
             name += prefixOffset;
             size_t namelen = strlen(reinterpret_cast<const char*>(name));
             if (prefixOffset == 1 && name[0] >= '0' && name[0] <= '9') {
-                auto integer = WTF::parseInteger<uint64_t>(StringView({ name, namelen }), 10);
+                auto integer = WTF::parseInteger<uint64_t>(StringView(std::span<const Latin1Character>(byteCast<Latin1Character>(name), namelen)), 10);
                 if (integer.has_value()) {
                     hasOutOfOrderNames = true;
                     bindingNames.clear();
@@ -1214,10 +1214,10 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementSetCustomSQLite, (JSC::JSGlobalObject * l
     }
 
     // Use a static CString to keep the string alive for the lifetime of the process
-    static CString sqlite3_lib_path_storage;
+    static UTF8CString sqlite3_lib_path_storage;
     sqlite3_lib_path_storage = sqliteStrValue.toWTFString(lexicalGlobalObject).utf8();
     RETURN_IF_EXCEPTION(scope, {});
-    sqlite3_lib_path = sqlite3_lib_path_storage.data();
+    sqlite3_lib_path = sqlite3_lib_path_storage.legacyCStringPointer();
 
     if (lazyLoadSQLite() == -1) {
         sqlite3_handle = nullptr;
@@ -1385,7 +1385,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementSerialize, (JSC::JSGlobalObject * lexical
         return {};
     }
     sqlite3_int64 length = -1;
-    unsigned char* data = sqlite3_serialize(db, attachedName.utf8().data(), &length, 0);
+    unsigned char* data = sqlite3_serialize(db, WTF::makeUTF8CString(attachedName).legacyCStringPointer(), &length, 0);
     if (data == nullptr && length) [[unlikely]] {
         throwException(lexicalGlobalObject, scope, createError(lexicalGlobalObject, "Out of memory"_s));
         return {};
@@ -1434,11 +1434,11 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementLoadExtensionFunction, (JSC::JSGlobalObje
 
     auto entryPointStr = callFrame->argumentCount() > 2 && callFrame->argument(2).isString() ? callFrame->argument(2).toWTFString(lexicalGlobalObject) : String();
     RETURN_IF_EXCEPTION(scope, {});
-    auto entryPointUtf8 = entryPointStr.utf8();
-    const char* entryPoint = entryPointStr.length() == 0 ? NULL : entryPointUtf8.data();
-    auto extensionStringUtf8 = extensionString.utf8();
+    auto entryPointUtf8 = WTF::makeUTF8CString(entryPointStr);
+    const char* entryPoint = entryPointStr.length() == 0 ? NULL : entryPointUtf8.legacyCStringPointer();
+    auto extensionStringUtf8 = WTF::makeUTF8CString(extensionString);
     char* error;
-    int rc = sqlite3_load_extension(db, extensionStringUtf8.data(), entryPoint, &error);
+    int rc = sqlite3_load_extension(db, extensionStringUtf8.legacyCStringPointer(), entryPoint, &error);
 
     // TODO: can we disable loading extensions after this?
     if (rc != SQLITE_OK) {
@@ -1757,7 +1757,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementPrepareStatementFunction, (JSC::JSGlobalO
 
 JSSQLStatementConstructor* JSSQLStatementConstructor::create(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::Structure* structure)
 {
-    NativeExecutable* executable = vm.getHostFunction(jsSQLStatementPrepareStatementFunction, ImplementationVisibility::Private, callHostFunctionAsConstructor, String("SQLStatement"_s));
+    NativeExecutable* executable = vm.getHostFunction(jsSQLStatementPrepareStatementFunction, ImplementationVisibility::Private, callHostFunctionAsConstructor, 0, String("SQLStatement"_s));
     JSSQLStatementConstructor* ptr = new (NotNull, JSC::allocateCell<JSSQLStatementConstructor>(vm)) JSSQLStatementConstructor(vm, executable, globalObject, structure);
     ptr->finishCreation(vm);
 
@@ -1814,7 +1814,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementOpenStatementFunction, (JSC::JSGlobalObje
     JSValue finalizationTarget = callFrame->argument(2);
 
     sqlite3* db = nullptr;
-    int statusCode = sqlite3_open_v2(path.utf8().data(), &db, openFlags, nullptr);
+    int statusCode = sqlite3_open_v2(WTF::makeUTF8CString(path).legacyCStringPointer(), &db, openFlags, nullptr);
 
     if (statusCode != SQLITE_OK) {
         throwException(lexicalGlobalObject, scope, createSQLiteError(lexicalGlobalObject, db));
@@ -1962,10 +1962,10 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementFcntlFunction, (JSC::JSGlobalObject * lex
         return JSValue::encode(jsUndefined());
     }
 
-    CString fileNameStr;
+    UTF8CString fileNameStr;
 
     if (databaseFileName.isString()) {
-        fileNameStr = databaseFileName.toWTFString(lexicalGlobalObject).utf8();
+        fileNameStr = WTF::makeUTF8CString(databaseFileName.toWTFString(lexicalGlobalObject));
         RETURN_IF_EXCEPTION(scope, {});
     }
 
@@ -2011,7 +2011,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementFcntlFunction, (JSC::JSGlobalObject * lex
         return {};
     }
 
-    int statusCode = sqlite3_file_control(db, fileNameStr.isNull() ? nullptr : fileNameStr.data(), op, resultPtr);
+    int statusCode = sqlite3_file_control(db, fileNameStr.isNull() ? nullptr : fileNameStr.legacyCStringPointer(), op, resultPtr);
 
     if (resultPtr == &resultStorage && (op == SQLITE_FCNTL_VFSNAME || op == SQLITE_FCNTL_TEMPFILENAME) && statusCode == SQLITE_OK && resultStorage.ptr) {
         sqlite3_free(resultStorage.ptr);
@@ -2994,9 +2994,9 @@ public:
                 m_text = m_ascii.span().subspan(0, characters.size());
                 return true;
             }
-        } else if (auto expected = view->tryGetUTF8()) {
+        } else if (auto expected = WTF::tryMakeUTF8CString(view.data)) {
             m_converted = WTF::move(expected.value());
-            m_text = std::span<const char>(m_converted.data(), m_converted.length());
+            m_text = byteCast<char>(m_converted.span());
             return true;
         }
         JSC::throwOutOfMemoryError(globalObject, scope);
@@ -3010,7 +3010,7 @@ public:
 private:
     // One lookaside slot: what SQLite copied without a malloc is copied here without one.
     WTF::Vector<char, 1200> m_ascii;
-    WTF::CString m_converted;
+    WTF::UTF8CString m_converted;
     std::span<const char> m_text;
 };
 

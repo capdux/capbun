@@ -305,7 +305,7 @@ static JSValue constructProcessReleaseObject(VM& vm, JSObject* processObject)
     auto* release = JSC::constructEmptyObject(globalObject);
 
     release->putDirect(vm, vm.propertyNames->name, jsOwnedString(vm, String("node"_s)), 0); // maybe this should be 'bun' eventually
-    release->putDirect(vm, Identifier::fromString(vm, "sourceUrl"_s), jsOwnedString(vm, WTF::String(std::span { Bun__githubURL, strlen(Bun__githubURL) })), 0);
+    release->putDirect(vm, Identifier::fromString(vm, "sourceUrl"_s), jsOwnedString(vm, WTF::String::fromLatin1(Bun__githubURL)), 0);
     release->putDirect(vm, Identifier::fromString(vm, "headersUrl"_s), jsOwnedString(vm, String("https://nodejs.org/download/release/v" REPORTED_NODEJS_VERSION "/node-v" REPORTED_NODEJS_VERSION "-headers.tar.gz"_s)), 0);
 
     return release;
@@ -485,7 +485,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
         filename = fileURL.fileSystemPath();
     }
 
-    CString utf8;
+    UTF8CString utf8;
 
     // Support embedded .node files
     // See StandaloneModuleGraph.zig for what this "$bunfs" thing is
@@ -538,7 +538,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
 #else
         if (deleteAfter) {
             deleteAfter = false;
-            Bun__unlink(utf8.data(), utf8.length());
+            Bun__unlink(utf8.legacyCStringPointer(), utf8.length());
         }
 #endif
     };
@@ -554,7 +554,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
     }
 
     {
-        auto utf8_filename = filename.tryGetUTF8(ConversionMode::LenientConversion);
+        auto utf8_filename = tryMakeUTF8CString(filename, ConversionMode::Lenient);
         if (!utf8_filename) [[unlikely]] {
             JSC::throwTypeError(globalObject, scope, "process.dlopen requires a valid UTF-8 string for the filename"_s);
             return {};
@@ -587,7 +587,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
     // See https://github.com/oven-sh/bun/issues/15753.
     if (!fromEmbedded) {
         char soname[64] = { 0 };
-        if (Bun__addonNeedsGlibcOnMusl(utf8.data(), utf8.length(), soname, sizeof(soname))) [[unlikely]] {
+        if (Bun__addonNeedsGlibcOnMusl(utf8.legacyCStringPointer(), utf8.length(), soname, sizeof(soname))) [[unlikely]] {
             WTF::StringBuilder msg;
             msg.append(filename);
             msg.append(" is linked against glibc (DT_NEEDED "_s);
@@ -597,8 +597,8 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
         }
     }
 #endif
-    CrashHandler__setDlOpenAction(utf8.data());
-    void* handle = dlopen(utf8.data(), RTLD_LAZY);
+    CrashHandler__setDlOpenAction(utf8.legacyCStringPointer());
+    void* handle = dlopen(utf8.legacyCStringPointer(), RTLD_LAZY);
     CrashHandler__setDlOpenAction(nullptr);
 
     tryToDeleteIfNecessary();
@@ -797,7 +797,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
 
     EncodedJSValue exportsValue = JSC::JSValue::encode(exports);
 
-    char* filename_cstr = toFileURI(utf8.span());
+    char* filename_cstr = toFileURI(byteCast<char>(utf8.span()));
 
     napi_module nmodule {
         .nm_version = module_version,
@@ -871,7 +871,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionUmask, (JSGlobalObject * globalObject, 
         auto str = value.getString(globalObject);
         RETURN_IF_EXCEPTION(throwScope, {});
         auto policy = WTF::TrailingJunkPolicy::Disallow;
-        auto opt = str.is8Bit() ? WTF::parseInteger<mode_t, uint8_t>(str.span8(), 8, policy) : WTF::parseInteger<mode_t, char16_t>(str.span16(), 8, policy);
+        auto opt = str.is8Bit() ? WTF::parseInteger<mode_t>(str.span8(), 8, policy) : WTF::parseInteger<mode_t>(str.span16(), 8, policy);
         if (!opt.has_value()) return Bun::ERR::INVALID_ARG_VALUE(throwScope, globalObject, "mask"_s, value, "must be a 32-bit unsigned integer or an octal string"_s);
         newUmask = opt.value();
     } else {
@@ -1832,11 +1832,11 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_onWarning, (JSC::JSGlobalObject * lexicalGlo
     }
 
     {
-        auto nameUtf8 = nameStr.utf8();
-        auto codeUtf8 = codeStr.utf8();
+        auto nameUtf8 = makeUTF8CString(nameStr);
+        auto codeUtf8 = makeUTF8CString(codeStr);
         if (Bun__Node__isWarningDisabled(
-                nameUtf8.length() ? nameUtf8.data() : "", nameUtf8.length(),
-                codeUtf8.length() ? codeUtf8.data() : "", codeUtf8.length()))
+                nameUtf8.length() ? nameUtf8.legacyCStringPointer() : "", nameUtf8.length(),
+                codeUtf8.length() ? codeUtf8.legacyCStringPointer() : "", codeUtf8.length()))
             return JSValue::encode(jsUndefined());
     }
 
@@ -1980,7 +1980,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExecve, (JSGlobalObject * lexicalGlobal
             execPathValue, "must be a string without null bytes"_s);
     }
 
-    Vector<CString> argvStorage;
+    Vector<UTF8CString> argvStorage;
     if (!argsValue.isUndefined()) {
         Bun::V::validateArray(scope, globalObject, argsValue, "args"_s, jsUndefined());
         RETURN_IF_EXCEPTION(scope, {});
@@ -2005,11 +2005,11 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExecve, (JSGlobalObject * lexicalGlobal
                 return Bun::ERR::INVALID_ARG_VALUE(scope, globalObject, makeString("args["_s, i, "]"_s),
                     item, "must be a string without null bytes"_s);
             }
-            argvStorage.append(str.utf8());
+            argvStorage.append(makeUTF8CString(str));
         }
     }
 
-    Vector<CString> envStorage;
+    Vector<UTF8CString> envStorage;
     bool envOmitted = envValue.isUndefined();
     JSObject* envObject = nullptr;
     if (envOmitted) {
@@ -2043,10 +2043,10 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExecve, (JSGlobalObject * lexicalGlobal
             return Bun::ERR::INVALID_ARG_VALUE(scope, globalObject, "env"_s,
                 envValue, "must be an object with string keys and values without null bytes"_s);
         }
-        envStorage.append(makeString(keyStr, '=', valueStr).utf8());
+        envStorage.append(makeUTF8CString(makeString(keyStr, '=', valueStr)));
     }
 
-    CString execPathUtf8 = execPath.utf8();
+    UTF8CString execPathUtf8 = makeUTF8CString(execPath);
 
     // Build the null-terminated argv/envp pointer arrays only after the
     // backing storage is fully populated so there is no risk of pointers
@@ -2054,13 +2054,13 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExecve, (JSGlobalObject * lexicalGlobal
     Vector<char*> argv;
     argv.reserveInitialCapacity(argvStorage.size() + 1);
     for (auto& s : argvStorage)
-        argv.append(const_cast<char*>(s.data()));
+        argv.append(const_cast<char*>(s.legacyCStringPointer()));
     argv.append(nullptr);
 
     Vector<char*> envp;
     envp.reserveInitialCapacity(envStorage.size() + 1);
     for (auto& s : envStorage)
-        envp.append(const_cast<char*>(s.data()));
+        envp.append(const_cast<char*>(s.legacyCStringPointer()));
     envp.append(nullptr);
 
     // Set stdin, stdout and stderr to be non-close-on-exec so that the new
@@ -2135,7 +2135,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExecve, (JSGlobalObject * lexicalGlobal
     sigemptyset(&emptyMask);
     pthread_sigmask(SIG_SETMASK, &emptyMask, nullptr);
 
-    ::execve(execPathUtf8.data(), argv.begin(), envp.begin());
+    ::execve(execPathUtf8.legacyCStringPointer(), argv.begin(), envp.begin());
     savedErrno = errno;
 #endif
 
@@ -3345,13 +3345,13 @@ static JSValue maybe_uid_by_name(JSC::ThrowScope& throwScope, JSGlobalObject* gl
 
     auto str = value.getString(globalObject);
     RETURN_IF_EXCEPTION(throwScope, {});
-    auto utf8 = str.tryGetUTF8();
+    auto utf8 = tryMakeUTF8CString(str);
     if (!utf8) {
         auto message = makeString("User identifier does not exist: "_s, str);
         throwScope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_UNKNOWN_CREDENTIAL, message));
         return {};
     }
-    auto name = utf8->data();
+    auto name = utf8->legacyCStringPointer();
     struct passwd pwd;
     struct passwd* pp = nullptr;
     char buf[8192];
@@ -3372,13 +3372,13 @@ static JSValue maybe_gid_by_name(JSC::ThrowScope& throwScope, JSGlobalObject* gl
 
     auto str = value.getString(globalObject);
     RETURN_IF_EXCEPTION(throwScope, {});
-    auto utf8 = str.tryGetUTF8();
+    auto utf8 = tryMakeUTF8CString(str);
     if (!utf8) {
         auto message = makeString("Group identifier does not exist: "_s, str);
         throwScope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_UNKNOWN_CREDENTIAL, message));
         return {};
     }
-    auto name = utf8->data();
+    auto name = utf8->legacyCStringPointer();
     struct group pwd;
     struct group* pp = nullptr;
     char buf[8192];
@@ -3525,7 +3525,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functioninitgroups, (JSGlobalObject * globalObj
     auto extraGroup = callFrame->argument(1);
 
     const char* userName = nullptr;
-    CString userUtf8;
+    UTF8CString userUtf8;
     struct passwd pwd;
     struct passwd* pp = nullptr;
     char buf[8192];
@@ -3543,13 +3543,13 @@ JSC_DEFINE_HOST_FUNCTION(Process_functioninitgroups, (JSGlobalObject * globalObj
     } else if (user.isString()) {
         auto str = user.getString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        auto utf8 = str.tryGetUTF8();
+        auto utf8 = tryMakeUTF8CString(str);
         if (!utf8) {
             JSC::throwOutOfMemoryError(globalObject, scope);
             return {};
         }
         userUtf8 = WTF::move(*utf8);
-        userName = userUtf8.data();
+        userName = userUtf8.legacyCStringPointer();
     } else {
         return Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, "user"_s, "number or string"_s, user);
     }
@@ -4882,8 +4882,8 @@ JSC_DEFINE_CUSTOM_SETTER(setProcessTitle, (JSC::JSGlobalObject * globalObject, J
 #else
     WTF::String str = jsString->value(globalObject);
     RETURN_IF_EXCEPTION(scope, false);
-    CString cstr = str.utf8();
-    return uv_set_process_title(cstr.data()) == 0;
+    UTF8CString cstr = makeUTF8CString(str);
+    return uv_set_process_title(cstr.legacyCStringPointer()) == 0;
 #endif
 }
 

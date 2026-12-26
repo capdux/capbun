@@ -961,3 +961,10 @@
 - **大幅削减**：`rerun-each` (`8p/2f → 9p/1f`)、`sql-handles` (`250p/16f → 255p/11f`)、`bun-install-native-binlink` (`15p/16f → 22p/9f`)、`bun-install-patch` (`23p/30f → 26p/27f`)。
 - **WebKit 升级就绪**：`autobuild-98ba5155977261a0fdb17431816ab17b7fff031b` Debug+ASan (723 MB) 与 Release (421 MB) 均已下载解压至 `/data/bun-webkit-cache/` 并软链就位，适配方案已齐备，下一波次（Wave 68）立即进入 5 路并行 WebKit 升级！
 - **当前统计**：`PASS=1,922` (39.77% / 可执行 82.45%) | `FAIL=254` | `TIMEOUT=155` | `CRASH=0` | `FROZEN_WEBKIT=1,867` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=163` | `FROZEN_ENV=8`。
+
+### Wave 68 (2026-12-27, WebKit `5488984d → 98ba5155` 第一阶段全量升级 + 5-way parallel)
+- **历史性里程碑：WebKit 跨 26 次上游提交直达 `98ba5155977261a0fdb17431816ab17b7fff031b`，`bun bd` 编译链接并零断言启动 `1.5.0-debug`！**
+- **PASS +28 飙升至 `1,950`（`1,922 → 1,950`，全仓突破 `40.35%`，可执行通过率 `82.73%`）**：
+  - Wave 68-E：`sql-default-ca` (7/0)、`sql-pool-transaction-isolation` (18/0)
+  - WebKit `98ba5155` 解冻收割（26 套件）：`inspect-strings-parsed-from-json` (51/0)、`uint8array-base64` (29/0)、`atomics` (29/0/2s)、`webkit-upgrade-cf1b36ec8703` (26/0)、`webkit-upgrade-8156ba68ef` (21/0)、`v8-date-parser` (10/0)、`language-semantics` (9/0)、`reportError` (8/0)、`exception-checks` (5/0)、`webkit-upgrade-f59345e04a` (5/0)、`webkit-upgrade-23d7f1dcef` (3/0)、`webkit-upgrade-982277c9dd` (3/0)、`loads-read-twice` (3/0)、`regexp-unicode-surrogate-mask` (3/0)、`wasm/helper-thread-pool` (3/0)、`replace-messages` (2/0)、`import-cycle-closure-var-watchpoint` (2/0)、`vm-context-variables` (2/0)、`wasm/{conversions,relaxed-simd,trapping-loads}` (3 套件全绿)、`wasm-memory-buffer-after-grow` (1/0)、`gc-inside-host-function-hook` (1/0)、`holes-before-spreads` (1/0)、`regexp-legacy-static-properties` (1/0)、`string-replace-answers-that-turned-wide` (1/0)。
+- **当前统计**：`PASS=1,950` (40.35% / 可执行 82.73%) | `FAIL=252` | `TIMEOUT=155` | `CRASH=0` | `FROZEN_WEBKIT=1,841` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=163` | `FROZEN_ENV=8`。

@@ -298,13 +298,14 @@ JSC::SourceCode generateSourceCode(WTF::String keyString, JSC::VM& vm, JSC::JSOb
     return JSC::makeSource(sourceCodeBuilder.toString(), JSC::SourceOrigin(), JSC::SourceTaintedOrigin::Untainted, keyString, WTF::TextPosition(), JSC::SourceProviderSourceType::Module);
 }
 
-void Napi::NapiRefWeakHandleOwner::finalize(JSC::Handle<JSC::Unknown>, void* context)
+JSC::WeakHandleOwner::FinalizeResult Napi::NapiRefWeakHandleOwner::finalize(JSC::Handle<JSC::Unknown>, void* context)
 {
     auto* weakValue = reinterpret_cast<NapiRef*>(context);
     weakValue->callFinalizer();
+    return FinalizeResult::KeepImpl;
 }
 
-void Napi::NapiRefSelfDeletingWeakHandleOwner::finalize(JSC::Handle<JSC::Unknown>, void* context)
+JSC::WeakHandleOwner::FinalizeResult Napi::NapiRefSelfDeletingWeakHandleOwner::finalize(JSC::Handle<JSC::Unknown>, void* context)
 {
     auto* weakValue = reinterpret_cast<NapiRef*>(context);
     weakValue->callFinalizer();
@@ -313,6 +314,7 @@ void Napi::NapiRefSelfDeletingWeakHandleOwner::finalize(JSC::Handle<JSC::Unknown
         weakValue->queuedFinalizerTask = nullptr;
     }
     delete weakValue;
+    return FinalizeResult::KeepImpl;
 }
 
 static uint32_t getPropertyAttributes(const napi_property_descriptor& prop)
@@ -3045,9 +3047,6 @@ extern "C" napi_status napi_typeof(napi_env env, napi_value val,
 }
 
 static_assert(std::is_same_v<JSBigInt::Digit, uint64_t>, "All NAPI bigint functions assume that bigint words are 64 bits");
-#if USE(BIGINT32)
-#error All NAPI bigint functions assume that BIGINT32 is disabled
-#endif
 
 extern "C" napi_status napi_get_value_bigint_int64(napi_env env, napi_value value, int64_t* result, bool* lossless)
 {

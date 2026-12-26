@@ -563,7 +563,7 @@ export const bunOnlyFlags: Flag[] = [
   },
   {
     // Debug adds -Werror=unused; release omits it (vars used only in ASSERT)
-    flag: ["-Werror=unused", "-Wno-unused-function"],
+    flag: ["-Werror=unused", "-Wno-unused-function", "-Wno-unused-lambda-capture"],
     when: c => c.unix && c.debug,
     desc: "Warn on unused vars in debug (catches dead code)",
   },

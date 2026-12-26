@@ -102,7 +102,7 @@ template<> void JSWritableStreamDefaultWriterDOMConstructor::initializePropertie
 
 template<> FunctionExecutable* JSWritableStreamDefaultWriterDOMConstructor::initializeExecutable(VM& vm)
 {
-    return writableStreamDefaultWriterInitializeWritableStreamDefaultWriterCodeGenerator(vm);
+    return writableStreamDefaultWriterInitializeWritableStreamDefaultWriterCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

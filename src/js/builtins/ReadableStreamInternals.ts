@@ -194,7 +194,10 @@ export function createReadableStreamController(stream, underlyingSource, strateg
       underlyingSource.pull,
       underlyingSource.cancel,
     );
-  } else throw new RangeError(`'${typeString}' is not a valid underlying source 'type'; expected "bytes", "direct", or undefined`);
+  } else
+    throw new RangeError(
+      `'${typeString}' is not a valid underlying source 'type'; expected "bytes", "direct", or undefined`,
+    );
 }
 
 export function readableStreamDefaultControllerStart(controller) {
@@ -645,7 +648,7 @@ export function readableStreamTeePullFunction(teeState, reader, shouldClone) {
         teeState.flags &= ~TeeStateFlags.reading;
 
         Promise.$resolve().$then(() => {
-          if (!(teeState.flags & TeeStateFlags.closedOrErrored) && (teeState.flags & TeeStateFlags.readAgain))
+          if (!(teeState.flags & TeeStateFlags.closedOrErrored) && teeState.flags & TeeStateFlags.readAgain)
             pullAlgorithm();
         });
       },
@@ -726,7 +729,10 @@ export function readDirectStream(stream, sink, underlyingSource) {
           $markPromiseAsHandled(prom);
         }
         if (prom && typeof prom.then === "function") {
-          prom.then(() => {}, () => {});
+          prom.then(
+            () => {},
+            () => {},
+          );
         }
       } catch {}
     } else if (isAbort) {
@@ -738,7 +744,10 @@ export function readDirectStream(stream, sink, underlyingSource) {
             $markPromiseAsHandled(prom);
           }
           if (prom && typeof prom.then === "function") {
-            prom.then(() => {}, () => {});
+            prom.then(
+              () => {},
+              () => {},
+            );
           }
         } catch {}
       }
@@ -1020,7 +1029,10 @@ export function assignStreamIntoResumableSink(stream, sink) {
               const cancelPromise = cancelFn.$call(underlyingSource, reason);
               if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
               if (cancelPromise && typeof cancelPromise.then === "function") {
-                cancelPromise.then(() => {}, () => {});
+                cancelPromise.then(
+                  () => {},
+                  () => {},
+                );
               }
             } catch {}
           }
@@ -1246,7 +1258,8 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative,
             $putByIdDirectPrivate(readableStreamController, "controlledReadableStream", null);
 
           $putByIdDirectPrivate(stream, "readableStreamController", null);
-          if ($getByIdDirectPrivate(stream, "underlyingSource")) $putByIdDirectPrivate(stream, "underlyingSource", null);
+          if ($getByIdDirectPrivate(stream, "underlyingSource"))
+            $putByIdDirectPrivate(stream, "underlyingSource", null);
           readableStreamController = undefined;
         }
 
@@ -1703,7 +1716,7 @@ export function createTextStream(_highWaterMark: number) {
         return chunkLength;
       }
 
-      if (!chunk || !($ArrayBuffer.$isView(chunk) || chunk instanceof $ArrayBuffer)) {
+      if (!chunk || !(ArrayBuffer.isView(chunk) || chunk instanceof $ArrayBuffer)) {
         $throwTypeError("Expected text, ArrayBuffer or ArrayBufferView");
       }
 
@@ -2141,19 +2154,13 @@ export function readableStreamDefaultControllerCallPullIfNeeded(controller) {
   ) {
     $enqueueJob($onRSDefaultControllerPullFulfilled, controller);
   } else if ($isPromise(result)) {
-    result.$then(
-      function () {
-        $onRSDefaultControllerPullFulfilled(controller);
-      },
-      onRejected,
-    );
+    result.$then(function () {
+      $onRSDefaultControllerPullFulfilled(controller);
+    }, onRejected);
   } else {
-    Promise.$resolve(result).$then(
-      function () {
-        $onRSDefaultControllerPullFulfilled(controller);
-      },
-      onRejected,
-    );
+    Promise.$resolve(result).$then(function () {
+      $onRSDefaultControllerPullFulfilled(controller);
+    }, onRejected);
   }
 }
 
@@ -2437,13 +2444,17 @@ export function readableStreamFromAsyncIterator(target, fn) {
   iter = fn.$call(target);
   fn = target = undefined;
 
-  if (!$isAsyncGenerator(iter) && typeof iter.next !== "function") {
+  if (!iter || typeof iter.next !== "function") {
     throw new TypeError("Expected an async generator");
   }
 
   var runningAsyncIteratorPromise;
   async function runAsyncIterator(controller) {
-    var closingError: Error | undefined, shouldThrowToIter = false, value, done, immediateTask;
+    var closingError: Error | undefined,
+      shouldThrowToIter = false,
+      value,
+      done,
+      immediateTask;
 
     try {
       while (!cancelled && !done) {
@@ -2456,7 +2467,7 @@ export function readableStreamFromAsyncIterator(target, fn) {
 
         if ($isPromise(promise) && $isPromiseFulfilled(promise)) {
           clearImmediate(immediateTask);
-          const result = $getPromiseInternalField(promise, $promiseFieldReactionsOrResult);
+          const result = $peekPromiseSettledValue(promise);
           if (!$isObject(result)) throw new TypeError("Iterator result is not an object");
           ({ value, done } = result);
           $assert(!$isPromise(value), "Expected a value, not a promise");
@@ -2748,7 +2759,7 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
         let toEnqueue = view;
 
         if (remaining > 0) {
-          if (result <= (view.length >> 1)) {
+          if (result <= view.length >> 1) {
             toEnqueue = view.slice(0, result);
           } else {
             toEnqueue = view.subarray(0, result);

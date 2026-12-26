@@ -68,7 +68,7 @@ template<> void JSDecompressionStreamDOMConstructor::initializeProperties(VM& vm
 
 template<> FunctionExecutable* JSDecompressionStreamDOMConstructor::initializeExecutable(VM& vm)
 {
-    return decompressionStreamInitializeDecompressionStreamCodeGenerator(vm);
+    return decompressionStreamInitializeDecompressionStreamCodeGenerator(vm).executable;
 }
 
 static const HashTableValue JSDecompressionStreamPrototypeTableValues[] = {

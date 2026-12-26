@@ -29,9 +29,9 @@ Hasher* getByName(Zig::GlobalObject* globalObject, const StringView& name)
     if (name.isEmpty() || name.length() > 256) [[unlikely]] {
         return nullptr;
     }
-    auto utf8 = name.tryGetUTF8();
+    auto utf8 = WTF::tryMakeUTF8CString(name);
     if (!utf8) return nullptr;
-    return Bun__CryptoHasherExtern__getByName(globalObject, utf8->data(), utf8->length());
+    return Bun__CryptoHasherExtern__getByName(globalObject, utf8->legacyCStringPointer(), utf8->length());
 }
 
 extern "C" Hasher* Bun__CryptoHasherExtern__getFromOther(Zig::GlobalObject* global, Hasher* hasher);
@@ -788,10 +788,12 @@ std::optional<EVPKeyPointer::PKEncodingType> parseKeyType(JSGlobalObject* global
         return std::nullopt;
     }
 
+    WTF::String keyTypeStr;
     WTF::StringView keyTypeView = WTF::nullStringView();
     if (!keyTypeValue.isUndefined()) {
-        keyTypeView = keyTypeValue.toWTFString(globalObject);
+        keyTypeStr = keyTypeValue.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, std::nullopt);
+        keyTypeView = keyTypeStr;
     }
 
     if (typeValue.isString()) {

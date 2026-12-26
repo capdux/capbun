@@ -486,11 +486,12 @@ bool JSTextEncoderOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> ha
     return false;
 }
 
-void JSTextEncoderOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSTextEncoderOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsTextEncoder = static_cast<JSTextEncoder*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsTextEncoder->wrapped(), jsTextEncoder);
+    return FinalizeResult::KeepImpl;
 }
 
 #if ENABLE(BINDING_INTEGRITY)

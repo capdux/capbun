@@ -1531,8 +1531,8 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
             // The handler should write the raw response
             socket[kUpgraded] = true;
             socket[kEnableStreaming](true);
-            const { promise, resolve } = $newPromiseCapability(Promise);
-            socket.once("close", resolve);
+            const promise = $newPromise();
+            socket.once("close", () => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, undefined));
             // Pass the pipelined data (head buffer) if any was received with the CONNECT request
             const head = connectHead ? connectHead : kEmptyBuffer;
             if (http_req[noBodySymbol]) {
@@ -3314,8 +3314,8 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     }
   }
 
-  const { resolve, promise } = $newPromiseCapability(Promise);
-  resolveFunction = resolve;
+  const promise = $newPromise();
+  resolveFunction = () => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, undefined);
 
   return promise;
 }
@@ -3882,8 +3882,8 @@ function ensureReadableStreamController(run) {
             run(controller);
           }
           if (!this.finished) {
-            const { promise, resolve } = $newPromiseCapability(GlobalPromise);
-            this[deferredSymbol] = resolve;
+            const promise = $newPromise();
+            this[deferredSymbol] = () => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, undefined);
             return promise;
           }
         },

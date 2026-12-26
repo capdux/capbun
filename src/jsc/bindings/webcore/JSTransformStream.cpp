@@ -99,7 +99,7 @@ template<> void JSTransformStreamDOMConstructor::initializeProperties(VM& vm, JS
 
 template<> FunctionExecutable* JSTransformStreamDOMConstructor::initializeExecutable(VM& vm)
 {
-    return transformStreamInitializeTransformStreamCodeGenerator(vm);
+    return transformStreamInitializeTransformStreamCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

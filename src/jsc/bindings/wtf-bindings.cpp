@@ -64,7 +64,7 @@ extern "C" int uv_tty_reset_mode(void)
 
 static void uv__tty_make_raw(struct termios* tio)
 {
-    assert(tio != NULL);
+    ASSERT(tio != NULL);
 
 #if defined __sun || defined __MVS__
     /*
@@ -102,6 +102,8 @@ static void uv__tty_make_raw(struct termios* tio)
 #endif
 
 extern "C" void Bun__atexit(void (*func)(void));
+
+extern "C" void WTF__releaseFastMallocFreeMemoryForThisThread() {}
 
 #if !OS(WINDOWS)
 extern "C" volatile sig_atomic_t bun_stdio_modified[3];
@@ -240,8 +242,7 @@ size_t toISOString(JSC::VM& vm, double date, char in[64])
     if (!std::isfinite(date))
         return 0;
 
-    GregorianDateTime gregorianDateTime;
-    vm.dateCache.msToGregorianDateTime(date, WTF::TimeType::UTCTime, gregorianDateTime);
+    auto gregorianDateTime = vm.dateCache.msToGregorianDateTime(date, WTF::TimeType::UTCTime);
 
     // Maximum amount of space we need in buffer: 8 (max. digits in year) + 2 * 5 (2 characters each for month, day, hour, minute, second) + 4 (. + 3 digits for milliseconds)
     // 6 for formatting and one for null termination = 29.
@@ -270,7 +271,9 @@ static thread_local WTF::StackBounds stackBoundsForCurrentThread = WTF::StackBou
 
 extern "C" [[ZIG_EXPORT(nothrow)]] void Bun__StackCheck__initialize()
 {
-    stackBoundsForCurrentThread = WTF::StackBounds::currentThreadStackBounds();
+    if (!stackBoundsForCurrentThread.isEmpty())
+        return;
+    stackBoundsForCurrentThread = WTF::StackBounds::currentThreadStackBoundsForEmbedder();
 }
 
 extern "C" [[ZIG_EXPORT(nothrow)]] void* Bun__StackCheck__getMaxStack()
@@ -286,11 +289,6 @@ extern "C" void WTF__DumpStackTrace(void** stack, size_t stack_count)
 extern "C" int WTF__numberOfProcessorCores()
 {
     return WTF::numberOfProcessorCores();
-}
-
-extern "C" void WTF__releaseFastMallocFreeMemoryForThisThread()
-{
-    WTF::releaseFastMallocFreeMemoryForThisThread();
 }
 
 }

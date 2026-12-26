@@ -102,7 +102,7 @@ template<> void JSReadableStreamDefaultReaderDOMConstructor::initializePropertie
 
 template<> FunctionExecutable* JSReadableStreamDefaultReaderDOMConstructor::initializeExecutable(VM& vm)
 {
-    return readableStreamDefaultReaderInitializeReadableStreamDefaultReaderCodeGenerator(vm);
+    return readableStreamDefaultReaderInitializeReadableStreamDefaultReaderCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

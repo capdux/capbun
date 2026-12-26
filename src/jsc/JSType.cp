@@ -115,19 +115,13 @@ pub enum JSType: u8 {
     /// ```
     HeapBigInt = 3,
 
-    /// Heap-allocated double values (new in recent WebKit).
-    HeapDouble = 4,
-
-    /// Heap-allocated int32 values (new in recent WebKit).
-    HeapInt32 = 5,
-
     /// JavaScript Symbol primitive - unique identifiers.
     /// ```js
     /// Symbol()
     /// Symbol('description')
     /// Symbol.for('key')
     /// ```
-    Symbol = 6,
+    Symbol = 4,
 
     /// Accessor property descriptor containing getter and/or setter functions.
     /// ```js
@@ -136,7 +130,7 @@ pub enum JSType: u8 {
     ///   set(v) { this._value = v; }
     /// })
     /// ```
-    GetterSetter = 7,
+    GetterSetter = 5,
 
     /// Custom native getter/setter implementation for built-in properties.
     /// ```js
@@ -144,10 +138,10 @@ pub enum JSType: u8 {
     /// const arr = [1, 2, 3];
     /// arr.length; // uses CustomGetterSetter
     /// ```
-    CustomGetterSetter = 8,
+    CustomGetterSetter = 6,
 
     /// Wrapper for native API values exposed to JavaScript.
-    APIValueWrapper = 9,
+    APIValueWrapper = 7,
 
     /// Compiled native code executable for built-in functions.
     /// ```js
@@ -155,89 +149,94 @@ pub enum JSType: u8 {
     /// parseInt("42")
     /// Array.from([1, 2, 3])
     /// ```
-    NativeExecutable = 10,
+    NativeExecutable = 8,
 
     /// Compiled executable for top-level program code.
-    ProgramExecutable = 11,
+    ProgramExecutable = 9,
 
     /// Compiled executable for ES6 module code.
-    ModuleProgramExecutable = 12,
+    ModuleProgramExecutable = 10,
 
     /// Compiled executable for eval() expressions.
     /// ```js
     /// eval('var x = 42; console.log(x);')
     /// ```
-    EvalExecutable = 13,
+    EvalExecutable = 11,
 
     /// Compiled executable for function bodies.
     /// ```js
     /// function foo() { return 42; }
     /// const bar = () => 123
     /// ```
-    FunctionExecutable = 14,
+    FunctionExecutable = 12,
 
-    UnlinkedFunctionExecutable = 15,
-    UnlinkedProgramCodeBlock = 16,
-    UnlinkedModuleProgramCodeBlock = 17,
-    UnlinkedEvalCodeBlock = 18,
-    UnlinkedFunctionCodeBlock = 19,
+    UnlinkedFunctionExecutable = 13,
+    UnlinkedProgramCodeBlock = 14,
+    UnlinkedModuleProgramCodeBlock = 15,
+    UnlinkedEvalCodeBlock = 16,
+    UnlinkedFunctionCodeBlock = 17,
 
     /// Compiled bytecode block ready for execution.
-    CodeBlock = 20,
+    CodeBlock = 18,
 
-    JSCellButterfly = 21,
-    JSSourceCode = 22,
+    JSCellButterfly = 19,
+    JSSourceCode = 20,
 
     /// Slim promise reaction (no rejection handler / context payload).
     /// Internal object used in the promise resolution mechanism.
-    SlimPromiseReaction = 23,
+    SlimPromiseReaction = 21,
 
     /// Full promise reaction (carries onFulfilled/onRejected and async context).
     /// Internal object used in the promise resolution mechanism.
-    FullPromiseReaction = 24,
+    FullPromiseReaction = 22,
 
     /// Context object for Promise.all() operations.
     /// Internal object used to track the state of Promise.all() resolution.
     /// Note: Moved before ObjectType in recent WebKit.
-    PromiseAllContext = 25,
+    PromiseAllContext = 23,
 
     /// Global context for Promise.all() (new in recent WebKit).
-    PromiseAllGlobalContext = 26,
+    PromiseAllGlobalContext = 24,
+
+    /// WebAssembly streaming compilation context.
+    JSWebAssemblyStreamingContext = 25,
 
     /// Microtask dispatcher for promise/microtask queue management.
-    JSMicrotaskDispatcher = 27,
+    JSMicrotaskDispatcher = 26,
 
     /// Module loader registry entry (new C++ module loader).
-    ModuleRegistryEntry = 28,
+    ModuleRegistryEntry = 27,
 
     /// Module loading context (new C++ module loader).
-    ModuleLoadingContext = 29,
+    ModuleLoadingContext = 28,
 
     /// Module loader payload (new C++ module loader).
-    ModuleLoaderPayload = 30,
+    ModuleLoaderPayload = 29,
 
     /// Module graph loading state (new C++ module loader).
-    ModuleGraphLoadingState = 31,
+    ModuleGraphLoadingState = 30,
 
     /// JSModuleLoader cell type (new C++ module loader).
-    JSModuleLoader = 32,
+    JSModuleLoader = 31,
 
-    CompiledEnvironment = 249,
+    Sentinel = 32,
+
+    CompiledEnvironment = 33,
 
     /// Base JavaScript object type.
     /// ```js
     /// {}
     /// new Object()
     /// ```
-    Object = 33,
+    Object = 34,
 
     /// Optimized object type for object literals with fixed properties.
     /// ```js
     /// { a: 1, b: 2 }
     /// ```
-    FinalObject = 34,
+    FinalObject = 35,
 
-    JSCallee = 35,
+    JSCallee = 36,
 
     /// JavaScript function object created from JavaScript source code.
     /// ```js
@@ -247,9 +246,9 @@ pub enum JSType: u8 {
     ///   method() {}
     /// }
     /// ```
-    JSFunction = 36,
+    JSFunction = 37,
 
-    CompiledClosure = 250,
+    CompiledClosure = 38,
 
     /// Built-in function implemented in native code.
     /// ```js
@@ -258,23 +257,23 @@ pub enum JSType: u8 {
     /// parseInt
     /// console.log
     /// ```
-    InternalFunction = 37,
+    InternalFunction = 39,
 
-    NullSetterFunction = 38,
+    NullSetterFunction = 40,
 
     /// Boxed Boolean object.
     /// ```js
     /// new Boolean(true)
     /// new Boolean(false)
     /// ```
-    BooleanObject = 39,
+    BooleanObject = 41,
 
     /// Boxed Number object.
     /// ```js
     /// new Number(42)
     /// new Number(3.14)
     /// ```
-    NumberObject = 40,
+    NumberObject = 42,
 
     /// JavaScript Error object and its subclasses.
     /// ```js
@@ -282,9 +281,9 @@ pub enum JSType: u8 {
     /// new TypeError()
     /// throw new RangeError()
     /// ```
-    ErrorInstance = 41,
+    ErrorInstance = 43,
 
-    GlobalProxy = 42,
+    GlobalProxy = 44,
 
     /// Arguments object for function parameters.
     /// ```js
@@ -293,10 +292,10 @@ pub enum JSType: u8 {
     ///   console.log(arguments.length);
     /// }
     /// ```
-    DirectArguments = 43,
+    DirectArguments = 45,
 
-    ScopedArguments = 44,
-    ClonedArguments = 45,
+    ScopedArguments = 46,
+    ClonedArguments = 47,
 
     /// JavaScript Array object.
     /// ```js
@@ -305,94 +304,94 @@ pub enum JSType: u8 {
     /// new Array(10)
     /// Array.from(iterable)
     /// ```
-    Array = 46,
+    Array = 48,
 
     /// Array subclass created through class extension.
     /// ```js
     /// class MyArray extends Array {}
     /// const arr = new MyArray();
     /// ```
-    DerivedArray = 47,
+    DerivedArray = 49,
 
     /// ArrayBuffer for binary data storage.
     /// ```js
     /// new ArrayBuffer(1024)
     /// ```
-    ArrayBuffer = 48,
+    ArrayBuffer = 50,
 
     /// Typed array for 8-bit signed integers.
     /// ```js
     /// new Int8Array(buffer)
     /// new Int8Array([1, -1, 127])
     /// ```
-    Int8Array = 49,
+    Int8Array = 51,
 
     /// Typed array for 8-bit unsigned integers.
     /// ```js
     /// new Uint8Array(buffer)
     /// new Uint8Array([0, 255])
     /// ```
-    Uint8Array = 50,
+    Uint8Array = 52,
 
     /// Typed array for 8-bit unsigned integers with clamping.
     /// ```js
     /// new Uint8ClampedArray([0, 300]) // 300 becomes 255
     /// ```
-    Uint8ClampedArray = 51,
+    Uint8ClampedArray = 53,
 
     /// Typed array for 16-bit signed integers.
     /// ```js
     /// new Int16Array(buffer)
     /// ```
-    Int16Array = 52,
+    Int16Array = 54,
 
     /// Typed array for 16-bit unsigned integers.
     /// ```js
     /// new Uint16Array(buffer)
     /// ```
-    Uint16Array = 53,
+    Uint16Array = 55,
 
     /// Typed array for 32-bit signed integers.
     /// ```js
     /// new Int32Array(buffer)
     /// ```
-    Int32Array = 54,
+    Int32Array = 56,
 
     /// Typed array for 32-bit unsigned integers.
     /// ```js
     /// new Uint32Array(buffer)
     /// ```
-    Uint32Array = 55,
+    Uint32Array = 57,
 
     /// Typed array for 16-bit floating point numbers.
     /// ```js
     /// new Float16Array(buffer)
     /// ```
-    Float16Array = 56,
+    Float16Array = 58,
 
     /// Typed array for 32-bit floating point numbers.
     /// ```js
     /// new Float32Array(buffer)
     /// ```
-    Float32Array = 57,
+    Float32Array = 59,
 
     /// Typed array for 64-bit floating point numbers.
     /// ```js
     /// new Float64Array(buffer)
     /// ```
-    Float64Array = 58,
+    Float64Array = 60,
 
     /// Typed array for 64-bit signed BigInt values.
     /// ```js
     /// new BigInt64Array([123n, -456n])
     /// ```
-    BigInt64Array = 59,
+    BigInt64Array = 61,
 
     /// Typed array for 64-bit unsigned BigInt values.
     /// ```js
     /// new BigUint64Array([123n, 456n])
     /// ```
-    BigUint64Array = 60,
+    BigUint64Array = 62,
 
     /// DataView for flexible binary data access.
     /// ```js
@@ -400,7 +399,7 @@ pub enum JSType: u8 {
     /// view.getInt32(0)
     /// view.setFloat64(8, 3.14)
     /// ```
-    DataView = 61,
+    DataView = 63,
 
     /// Global object containing all global variables and functions.
     /// ```js
@@ -408,12 +407,12 @@ pub enum JSType: u8 {
     /// window // in browsers
     /// global // in Node.js
     /// ```
-    GlobalObject = 62,
+    GlobalObject = 64,
 
-    GlobalLexicalEnvironment = 63,
-    LexicalEnvironment = 64,
-    ModuleEnvironment = 65,
-    StrictEvalActivation = 66,
+    GlobalLexicalEnvironment = 65,
+    LexicalEnvironment = 66,
+    ModuleEnvironment = 67,
+    StrictEvalActivation = 68,
 
     /// Scope object for with statements.
     /// ```js
@@ -421,19 +420,19 @@ pub enum JSType: u8 {
     ///   prop; // looks up prop in obj first
     /// }
     /// ```
-    WithScope = 67,
+    WithScope = 69,
 
-    AsyncDisposableStack = 68,
-    DisposableStack = 69,
+    AsyncDisposableStack = 70,
+    DisposableStack = 71,
 
     /// Namespace object for ES6 modules.
     /// ```js
     /// import * as ns from 'module';
     /// ns.exportedFunction()
     /// ```
-    ModuleNamespaceObject = 70,
+    ModuleNamespaceObject = 72,
 
-    ShadowRealm = 71,
+    ShadowRealm = 73,
 
     /// Regular expression object.
     /// ```js
@@ -441,7 +440,7 @@ pub enum JSType: u8 {
     /// new RegExp('pattern', 'flags')
     /// /abc/gi
     /// ```
-    RegExpObject = 72,
+    RegExpObject = 74,
 
     /// JavaScript Date object for date/time operations.
     /// ```js
@@ -449,7 +448,7 @@ pub enum JSType: u8 {
     /// new Date('2023-01-01')
     /// Date.now()
     /// ```
-    JSDate = 73,
+    JSDate = 75,
 
     /// Proxy object that intercepts operations on another object.
     /// ```js
@@ -457,7 +456,7 @@ pub enum JSType: u8 {
     ///   get(obj, prop) { return obj[prop]; }
     /// })
     /// ```
-    ProxyObject = 74,
+    ProxyObject = 76,
 
     /// Generator object created by generator functions.
     /// ```js
@@ -465,7 +464,10 @@ pub enum JSType: u8 {
     /// const g = gen();
     /// g.next()
     /// ```
-    Generator = 75,
+    Generator = 77,
+
+    /// Async function generator object.
+    AsyncFunctionGenerator = 78,
 
     /// Async generator object for asynchronous iteration.
     /// ```js
@@ -473,17 +475,17 @@ pub enum JSType: u8 {
     ///   yield await promise;
     /// }
     /// ```
-    AsyncGenerator = 76,
+    AsyncGenerator = 79,
 
     /// Iterator for Array objects.
     /// ```js
     /// [1,2,3][Symbol.iterator]()
     /// for (const x of array) {}
     /// ```
-    JSArrayIterator = 77,
+    JSArrayIterator = 80,
 
-    Iterator = 78,
-    IteratorHelper = 79,
+    Iterator = 81,
+    IteratorHelper = 82,
 
     /// Iterator for Map objects.
     /// ```js
@@ -492,32 +494,32 @@ pub enum JSType: u8 {
     /// map.entries()
     /// for (const [k,v] of map) {}
     /// ```
-    MapIterator = 80,
+    MapIterator = 83,
 
     /// Iterator for Set objects.
     /// ```js
     /// set.values()
     /// for (const value of set) {}
     /// ```
-    SetIterator = 81,
+    SetIterator = 84,
 
     /// Iterator for String objects.
     /// ```js
     /// 'hello'[Symbol.iterator]()
     /// for (const char of string) {}
     /// ```
-    StringIterator = 82,
+    StringIterator = 85,
 
-    WrapForValidIterator = 83,
+    WrapForValidIterator = 86,
 
     /// Iterator for RegExp string matching.
     /// ```js
     /// 'abc'.matchAll(/./g)
     /// for (const match of string.matchAll(regex)) {}
     /// ```
-    RegExpStringIterator = 84,
+    RegExpStringIterator = 87,
 
-    AsyncFromSyncIterator = 85,
+    AsyncFromSyncIterator = 88,
 
     /// JavaScript Promise object for asynchronous operations.
     /// ```js
@@ -525,7 +527,7 @@ pub enum JSType: u8 {
     /// Promise.resolve(42)
     /// async function foo() { await promise; }
     /// ```
-    JSPromise = 86,
+    JSPromise = 89,
 
     /// JavaScript Map object for key-value storage.
     /// ```js
@@ -533,7 +535,7 @@ pub enum JSType: u8 {
     /// map.set(key, value)
     /// map.get(key)
     /// ```
-    Map = 87,
+    Map = 90,
 
     /// JavaScript Set object for unique value storage.
     /// ```js
@@ -541,38 +543,38 @@ pub enum JSType: u8 {
     /// set.add(value)
     /// set.has(value)
     /// ```
-    Set = 88,
+    Set = 91,
 
     /// WeakMap for weak key-value references.
     /// ```js
     /// new WeakMap()
     /// weakMap.set(object, value)
     /// ```
-    WeakMap = 89,
+    WeakMap = 92,
 
     /// WeakSet for weak value references.
     /// ```js
     /// new WeakSet()
     /// weakSet.add(object)
     /// ```
-    WeakSet = 90,
+    WeakSet = 93,
 
-    WebAssemblyModule = 91,
-    WebAssemblyInstance = 92,
-    WebAssemblyGCObject = 93,
+    WebAssemblyModule = 94,
+    WebAssemblyInstance = 95,
+    WebAssemblyGCObject = 96,
 
-    CompiledObject = 251,
-    SlimClosure = 252,
-    SlimClosureWithProperties = 253,
+    CompiledObject = 97,
+    SlimClosure = 98,
+    SlimClosureWithProperties = 99,
 
     /// Boxed String object.
     /// ```js
     /// new String("hello")
     /// ```
-    StringObject = 94,
+    StringObject = 100,
 
-    DerivedStringObject = 95,
-    InternalFieldTuple = 96,
+    DerivedStringObject = 101,
+    InternalFieldTuple = 102,
 
     MaxJS = 0b11111111,
     Event = 0b11101111,
@@ -610,6 +612,7 @@ pub enum JSType: u8 {
             .Int8Array,
             .InternalFunction,
             .JSArrayIterator,
+            .AsyncFunctionGenerator,
             .AsyncGenerator,
             .JSDate,
             .JSFunction,
@@ -739,6 +742,8 @@ pub enum JSType: u8 {
             .FullPromiseReaction,
             .PromiseAllContext,
             .PromiseAllGlobalContext,
+            .JSWebAssemblyStreamingContext,
+            .Sentinel,
             .CompiledEnvironment
             => true,
             else => false,

@@ -536,7 +536,7 @@ static JSC::EncodedJSValue constructBufferEmpty(JSGlobalObject* lexicalGlobalObj
 
 JSC::EncodedJSValue constructFromEncoding(JSGlobalObject* lexicalGlobalObject, std::span<const uint8_t> bytes, WebCore::BufferEncodingType encoding)
 {
-    WTF::StringView view(bytes);
+    WTF::StringView view(byteCast<Latin1Character>(bytes));
     return constructFromEncoding(lexicalGlobalObject, view, encoding);
 }
 
@@ -558,12 +558,12 @@ JSC::EncodedJSValue constructFromEncoding(JSGlobalObject* lexicalGlobalObject, W
         case WebCore::BufferEncodingType::base64url:
         case WebCore::BufferEncodingType::hex: {
 
-            result = Bun__encoding__constructFromLatin1(lexicalGlobalObject, span.data(), span.size(), static_cast<uint8_t>(encoding));
+            result = Bun__encoding__constructFromLatin1(lexicalGlobalObject, byteCast<uint8_t>(span.data()), span.size(), static_cast<uint8_t>(encoding));
             break;
         }
         case WebCore::BufferEncodingType::ascii: // ascii is a noop for latin1
         case WebCore::BufferEncodingType::latin1: { // The native encoding is latin1, so we don't need to do any conversion.
-            result = JSValue::encode(createBuffer(lexicalGlobalObject, span.data(), span.size()));
+            result = JSValue::encode(createBuffer(lexicalGlobalObject, byteCast<uint8_t>(span.data()), span.size()));
             break;
         }
         default: {
@@ -1726,7 +1726,7 @@ static int64_t indexOfString(JSC::JSGlobalObject* lexicalGlobalObject, bool last
         auto span8 = view->span8();
         if (encoding == BufferEncodingType::latin1
             || ((encoding == BufferEncodingType::utf8 || encoding == BufferEncodingType::ascii) && WTF::charactersAreAllASCII(span8))) {
-            typedVectorValue = span8.data();
+            typedVectorValue = byteCast<uint8_t>(span8.data());
             lengthValue = static_cast<int64_t>(span8.size());
         }
     } else if (isUTF16Encoding(encoding)) {
@@ -2141,7 +2141,7 @@ JSC::EncodedJSValue jsBufferToStringFromBytes(JSGlobalObject* lexicalGlobalObjec
         if (str.isNull()) [[unlikely]] {
             return Bun::throwError(lexicalGlobalObject, scope, Bun::ErrorCode::ERR_MEMORY_ALLOCATION_FAILED, "Failed to allocate memory"_s);
         }
-        Bun__encoding__writeLatin1(bytes.data(), bytes.size(), data.data(), data.size(), static_cast<uint8_t>(encoding));
+        Bun__encoding__writeLatin1(byteCast<Latin1Character>(bytes.data()), bytes.size(), byteCast<uint8_t>(data.data()), data.size(), static_cast<uint8_t>(encoding));
         return JSValue::encode(jsString(vm, WTF::move(str)));
     }
 

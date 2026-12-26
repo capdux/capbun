@@ -129,7 +129,7 @@ pub struct ProgressBuf {
     }
 
     static fn pretty(comptime fmt: string, args: auto): !string {
-        if (Output.enable_ansi_colors_stdout) {
+        if (Output.enable_ansi_colors_stderr) {
             return ProgressBuf.print(comptime Output.prettyFmt(fmt, true), args);
         } else {
             return ProgressBuf.print(comptime Output.prettyFmt(fmt, false), args);
@@ -1105,7 +1105,7 @@ pub struct CreateCommand {
                 if (create_options.overwrite && !template_has_dot_gitignore) {
                     parent_dir.rename("gitignore", ".gitignore") catch e => {
                         if (e != error.FileNotFound) {
-                            Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
+                            Output.prettyErrorln("<r><red>error:<r> could not rename gitignore to .gitignore: {s}", .{ @errorName(e) });
                             rename_err = true;
                         }
                     };
@@ -1115,12 +1115,12 @@ pub struct CreateCommand {
                             if (e == error.PathAlreadyExists) {
                                 if (stat := parent_dir.statFile(".gitignore") catch null) {
                                     if (stat.kind == .directory) {
-                                        Output.prettyErrorln("<r><red>IsDir<r>: renaming gitignore to .gitignore", .{});
+                                        Output.prettyErrorln("<r><red>error:<r> could not rename gitignore to .gitignore: IsDir", .{});
                                         rename_err = true;
                                     }
                                 }
                             } else if (e != error.FileNotFound) {
-                                Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
+                                Output.prettyErrorln("<r><red>error:<r> could not rename gitignore to .gitignore: {s}", .{ @errorName(e) });
                                 rename_err = true;
                             }
                         };
@@ -1129,12 +1129,12 @@ pub struct CreateCommand {
                             if (e == error.PathAlreadyExists) {
                                 if (stat := parent_dir.statFile(".gitignore") catch null) {
                                     if (stat.kind == .directory) {
-                                        Output.prettyErrorln("<r><red>IsDir<r>: renaming gitignore to .gitignore", .{});
+                                        Output.prettyErrorln("<r><red>error:<r> could not rename gitignore to .gitignore: IsDir", .{});
                                         rename_err = true;
                                     }
                                 }
                             } else if (e != error.FileNotFound) {
-                                Output.prettyErrorln("<r><red>{s}<r>: renaming gitignore to .gitignore", .{ @errorName(e) });
+                                Output.prettyErrorln("<r><red>error:<r> could not rename gitignore to .gitignore: {s}", .{ @errorName(e) });
                                 rename_err = true;
                             }
                         };
@@ -1383,8 +1383,6 @@ pub struct CreateCommand {
                 // if (new_properties_count != 0) {
                 //     try properties_list.ensureUnusedCapacity(new_properties_count);
                 // }
-
-                const E = js_ast.E;
 
                 prefill_bun_macro_relay_object.properties = js_ast.G.Property.List
                     .fromBorrowedSliceDangerous(prefill_bun_macro_relay_properties[0..]);
@@ -2092,9 +2090,65 @@ pub struct CreateCommand {
                     }
                 }
 
+                if (comptime Environment.isPosix) {
+                    if (std.mem.indexOfScalar(u8, positional, '\\') != null) {
+                        outer: {
+                            if (home_dir := env_loader.map.get("BUN_CREATE_DIR")) {
+                                let parts: [2]string = [ home_dir, positional ];
+                                const outdir_path = bun.path.joinAbsStringBufChecked(filesystem.top_level_dir, &home_dir_buf, &parts, .auto) ?? break :outer;
+                                if (outdir_path.len >= home_dir_buf.len) break :outer;
+                                home_dir_buf[outdir_path.len] = 0;
+                                const outdir_path_ = home_dir_buf[0..outdir_path.len :0];
+                                if (bun.FD.cwd().directoryExistsAt(outdir_path_).isTrue()) {
+                                    example_tag = Example.Tag.local_folder;
+                                    break :brk outdir_path;
+                                }
+                            }
+                        }
+
+                        outer: {
+                            let parts: [3]string = [ filesystem.top_level_dir, BUN_CREATE_DIR, positional ];
+                            const outdir_path = bun.path.joinAbsStringBufChecked(filesystem.top_level_dir, &home_dir_buf, &parts, .auto) ?? break :outer;
+                            if (outdir_path.len >= home_dir_buf.len) break :outer;
+                            home_dir_buf[outdir_path.len] = 0;
+                            const outdir_path_ = home_dir_buf[0..outdir_path.len :0];
+                            if (bun.FD.cwd().directoryExistsAt(outdir_path_).isTrue()) {
+                                example_tag = Example.Tag.local_folder;
+                                break :brk outdir_path;
+                            }
+                        }
+
+                        outer: {
+                            if (home_dir := env_loader.map.get("HOME")) {
+                                let parts: [3]string = [ home_dir, BUN_CREATE_DIR, positional ];
+                                const outdir_path = bun.path.joinAbsStringBufChecked(filesystem.top_level_dir, &home_dir_buf, &parts, .auto) ?? break :outer;
+                                if (outdir_path.len >= home_dir_buf.len) break :outer;
+                                home_dir_buf[outdir_path.len] = 0;
+                                const outdir_path_ = home_dir_buf[0..outdir_path.len :0];
+                                if (bun.FD.cwd().directoryExistsAt(outdir_path_).isTrue()) {
+                                    example_tag = Example.Tag.local_folder;
+                                    break :brk outdir_path;
+                                }
+                            }
+                        }
+                    }
+                }
+
             }
 
             if (std.fs.path.isAbsolute(positional)) {
+                outer: {
+                    let parts: [1]string = [ positional ];
+                    const outdir_path = filesystem.absBufChecked(&parts, &home_dir_buf) ?? break :outer;
+                    if (outdir_path.len >= home_dir_buf.len) break :outer;
+                    home_dir_buf[outdir_path.len] = 0;
+                    const outdir_path_ = home_dir_buf[0..outdir_path.len :0];
+                    if (bun.path.hasAnyIllegalChars(outdir_path_)) break :outer;
+                    if (bun.FD.cwd().directoryExistsAt(outdir_path_).isTrue()) {
+                        example_tag = Example.Tag.local_folder;
+                        break :brk outdir_path;
+                    }
+                }
                 if (bun.FD.cwd().directoryExistsAt(positional).isTrue()) {
                     example_tag = Example.Tag.local_folder;
                     break :brk positional;
@@ -2566,7 +2620,7 @@ pub struct Example {
         );
         async_http.client.flags.reject_unauthorized = env_loader.getTLSRejectUnauthorized();
 
-        if (Output.enable_ansi_colors_stdout) {
+        if (Output.enable_ansi_colors_stderr) {
             async_http.client.progress_node = progress_node;
         }
 

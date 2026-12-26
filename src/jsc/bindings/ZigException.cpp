@@ -176,7 +176,7 @@ static void populateStackFramePosition(const JSC::StackFrame& stackFrame, BunStr
             lineEnd++;
         }
 
-        const unsigned char* bytes = sourceString.span8().data();
+        const unsigned char* bytes = byteCast<uint8_t>(sourceString.span8().data());
 
         // Most of the time, when you look at a stack trace, you want a couple lines above.
 
@@ -809,10 +809,11 @@ void exceptionFromString(ZigException& except, JSC::JSValue value, JSC::JSGlobal
         switch (type) {
         case JSC::SymbolType: {
             auto* symbol = asSymbol(cell);
-            if (symbol->description().isEmpty()) {
+            auto& uid = symbol->uid();
+            if (uid.isNullSymbol() || uid.isEmpty()) {
                 except.message = BunStringEmpty;
             } else {
-                except.message = Bun::toStringRef(symbol->description());
+                except.message = Bun::toStringRef(WTF::String(static_cast<WTF::StringImpl&>(uid)));
             }
             return;
         }

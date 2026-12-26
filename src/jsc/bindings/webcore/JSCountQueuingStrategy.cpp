@@ -102,7 +102,7 @@ template<> void JSCountQueuingStrategyDOMConstructor::initializeProperties(VM& v
 
 template<> FunctionExecutable* JSCountQueuingStrategyDOMConstructor::initializeExecutable(VM& vm)
 {
-    return countQueuingStrategyInitializeCountQueuingStrategyCodeGenerator(vm);
+    return countQueuingStrategyInitializeCountQueuingStrategyCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

@@ -102,7 +102,7 @@ template<> void JSByteLengthQueuingStrategyDOMConstructor::initializeProperties(
 
 template<> FunctionExecutable* JSByteLengthQueuingStrategyDOMConstructor::initializeExecutable(VM& vm)
 {
-    return byteLengthQueuingStrategyInitializeByteLengthQueuingStrategyCodeGenerator(vm);
+    return byteLengthQueuingStrategyInitializeByteLengthQueuingStrategyCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

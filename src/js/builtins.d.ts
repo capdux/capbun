@@ -129,19 +129,20 @@ declare function $getByValWithThis(target: any, receiver: any, propertyKey: stri
 /** gets the prototype of an object */
 declare function $getPrototypeOf(value: any): any;
 /**
- * Gets an internal property on a promise
- *
- *  You can pass
- *  - {@link $promiseFieldFlags} - get a number with flags
- *  - {@link $promiseFieldReactionsOrResult} - get the result (like {@link Bun.peek})
- *
- * @param promise the promise to get the field from
- * @param key an internal field id.
+ * Returns the internal Promise state as a small integer:
+ * `0` = pending, `1` = fulfilled, `2` = rejected.
  */
-declare function $getPromiseInternalField<K extends PromiseFieldType, V>(
-  promise: Promise<V>,
-  key: K,
-): PromiseFieldToValue<K, V>;
+declare function $peekPromiseStatus(promise: Promise<any>): number;
+/**
+ * Returns the settlement value of a settled Promise (the fulfillment value
+ * or the rejection reason). Returns `undefined` for a pending promise.
+ */
+declare function $peekPromiseSettledValue<V>(promise: Promise<V>): V | undefined;
+/**
+ * Marks a promise as handled so it doesn't fire the unhandled-rejection
+ * tracker. Equivalent to JSC's `JSPromise::markAsHandled()`.
+ */
+declare function $pokePromiseAsHandled(promise: Promise<any>): void;
 declare function $getInternalField<Fields extends any[], N extends keyof Fields>(
   base: InternalFieldObject<Fields>,
   number: N,
@@ -174,6 +175,9 @@ declare function $resolvePromise<T>(promise: Promise<T>, value: NoInfer<T>): voi
  * Reject a promise with a value
  */
 declare function $rejectPromise(promise: Promise<unknown>, value: unknown): void;
+/** Like the resolving functions of a Promise executor: calls after the first one are ignored. */
+declare function $resolvePromiseWithFirstResolvingFunctionCallCheck<T>(promise: Promise<T>, value: NoInfer<T>): void;
+declare function $rejectPromiseWithFirstResolvingFunctionCallCheck(promise: Promise<unknown>, value: unknown): void;
 
 declare function $loadEsmIntoCjs(...args: any[]): TODO;
 declare function $getGeneratorInternalField(): TODO;
@@ -214,8 +218,6 @@ declare function $isSet<V>(obj: unknown): obj is Set<V>;
 declare function $isShadowRealm(obj: unknown): obj is ShadowRealm;
 declare function $isStringIterator(obj: unknown): obj is Iterator<string>;
 declare function $isArrayIterator(obj: unknown): obj is Iterator<any>;
-declare function $isMapIterator(obj: unknown): obj is Iterator<any>;
-declare function $isSetIterator(obj: unknown): obj is Iterator<any>;
 declare function $isUndefinedOrNull(obj: unknown): obj is null | undefined;
 declare function $tailCallForwardArguments(fn: CallableFunction, thisValue: ThisType): any;
 /**
@@ -233,8 +235,6 @@ declare function $throwRangeError(message: string): never;
  * @deprecated
  */
 declare function $throwOutOfMemoryError(): never;
-declare function $tryGetById(): TODO;
-declare function $tryGetByIdWithWellKnownSymbol(obj: any, key: WellKnownSymbol): any;
 declare function $putByIdDirect(obj: any, key: PropertyKey, value: any): void;
 
 /**
@@ -258,11 +258,6 @@ declare function $putInternalField<Fields extends any[], N extends keyof Fields>
   base: InternalFieldObject<Fields>,
   number: N,
   value: Fields[N],
-): void;
-declare function $putPromiseInternalField<T extends PromiseFieldType, P extends Promise<any>>(
-  promise: P,
-  key: T,
-  value: PromiseFieldToValue<T, P>,
 ): void;
 declare function $putGeneratorInternalField(): TODO;
 declare function $putAsyncGeneratorInternalField(): TODO;
@@ -300,7 +295,7 @@ declare function $newArrayWithSize<T>(size: number): T[];
  * - [WebKit Bugzilla - Related Issue/Ticket](https://bugs.webkit.org/show_bug.cgi?id=245797)
  */
 declare function $newArrayWithSpecies<T>(size: number, array: T[]): T[];
-declare function $newPromise(): TODO;
+declare function $newPromise<T = unknown>(): Promise<T>;
 declare function $createPromise(): TODO;
 declare const $iterationKindKey: TODO;
 declare const $iterationKindValue: TODO;
@@ -316,14 +311,6 @@ declare const $ModuleLink: number;
 declare const $ModuleReady: number;
 declare const $promiseRejectionReject: TODO;
 declare const $promiseRejectionHandle: TODO;
-declare const $promiseStatePending: number;
-declare const $promiseStateFulfilled: number;
-declare const $promiseStateRejected: number;
-declare const $promiseStateMask: number;
-declare const $promiseFlagsIsHandled: number;
-declare const $promiseFlagsIsFirstResolvingFunctionCalled: number;
-declare const $promiseFieldFlags: 0;
-declare const $promiseFieldReactionsOrResult: 1;
 declare const $proxyFieldTarget: TODO;
 declare const $proxyFieldHandler: TODO;
 declare const $generatorFieldState: TODO;
@@ -551,15 +538,6 @@ declare const __internal: unique symbol;
 interface InternalFieldObject<T extends any[]> {
   [__internal]: T;
 }
-
-// Types used in the above functions
-type PromiseFieldType = typeof $promiseFieldFlags | typeof $promiseFieldReactionsOrResult;
-type PromiseFieldToValue<X extends PromiseFieldType, V> = X extends typeof $promiseFieldFlags
-  ? number
-  : X extends typeof $promiseFieldReactionsOrResult
-    ? V | any
-    : any;
-type WellKnownSymbol = keyof { [K in keyof SymbolConstructor as SymbolConstructor[K] extends symbol ? K : never]: K };
 
 // You can also `@` on any method on a classes to avoid prototype pollution and secret internals
 type ClassWithIntrinsics<T> = { [K in keyof T as T[K] extends Function ? `$${K}` : never]: T[K] };

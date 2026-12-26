@@ -185,7 +185,7 @@ static String encodeProtocolString(const String& protocol)
 
 static void appendPercentDecodedBytes(Vector<uint8_t, 128>& out, StringView view)
 {
-    auto utf8 = view.utf8();
+    auto utf8 = WTF::makeUTF8CString(view);
     const uint8_t* data = reinterpret_cast<const uint8_t*>(utf8.data());
     size_t len = utf8.length();
     for (size_t i = 0; i < len; ++i) {
@@ -739,9 +739,9 @@ ExceptionOr<void> WebSocket::connect(const String& url, const Vector<String>& pr
     if (hasProxy) {
         auto hostStr = m_url.host().toString();
         auto hostWithPort = hostName(m_url, is_secure);
-        auto hostUtf8 = hostStr.utf8();
-        auto hostWithPortUtf8 = hostWithPort.utf8();
-        if (Bun__isNoProxy(hostUtf8.data(), hostUtf8.length(), hostWithPortUtf8.data(), hostWithPortUtf8.length())) {
+        auto hostUtf8 = WTF::makeUTF8CString(hostStr);
+        auto hostWithPortUtf8 = WTF::makeUTF8CString(hostWithPort);
+        if (Bun__isNoProxy(hostUtf8.legacyCStringPointer(), hostUtf8.length(), hostWithPortUtf8.legacyCStringPointer(), hostWithPortUtf8.length())) {
             proxyConfig = std::nullopt;
             hasProxy = false;
         }
@@ -872,7 +872,7 @@ ExceptionOr<void> WebSocket::send(const String& message)
         return Exception { InvalidStateError };
     // No exception is raised if the connection was once established but has subsequently been closed.
     if (m_state == CLOSING || m_state == CLOSED) {
-        auto utf8 = message.utf8(StrictConversionReplacingUnpairedSurrogatesWithFFFD);
+        auto utf8 = WTF::makeUTF8CString(message, WTF::ConversionMode::Lenient);
         size_t payloadSize = utf8.length();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
         return {};
@@ -1351,7 +1351,7 @@ ExceptionOr<void> WebSocket::pong(const String& message)
 
     // No exception is raised if the connection was once established but has subsequently been closed.
     if (m_state == CLOSING || m_state == CLOSED) {
-        auto utf8 = message.utf8(StrictConversionReplacingUnpairedSurrogatesWithFFFD);
+        auto utf8 = WTF::makeUTF8CString(message, WTF::ConversionMode::Lenient);
         size_t payloadSize = utf8.length();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
         return {};
@@ -2208,7 +2208,7 @@ extern "C" void WebSocket__didAbruptClose(WebCore::WebSocket* webSocket, Bun::We
 }
 extern "C" void WebSocket__didAbruptCloseWithReason(WebCore::WebSocket* webSocket, Bun::WebSocketErrorCode errorCode, const uint8_t* reasonPtr, size_t reasonLen)
 {
-    webSocket->didFailWithErrorCode(errorCode, WTF::String::fromUTF8({ reasonPtr, reasonLen }));
+    webSocket->didFailWithErrorCode(errorCode, WTF::String::fromUTF8(std::span { reasonPtr, reasonLen }));
 }
 extern "C" void WebSocket__didStartClosingHandshake(WebCore::WebSocket* webSocket)
 {
@@ -2246,7 +2246,7 @@ extern "C" void WebSocket__didReceiveHandshake(
 
     JSC::JSObject* obj = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype(), 4);
     obj->putDirect(vm, JSC::Identifier::fromString(vm, "statusCode"_s), JSC::jsNumber(statusCode));
-    obj->putDirect(vm, JSC::Identifier::fromString(vm, "statusMessage"_s), JSC::jsString(vm, WTF::String::fromUTF8({ statusMsgPtr, statusMsgLen })));
+    obj->putDirect(vm, JSC::Identifier::fromString(vm, "statusMessage"_s), JSC::jsString(vm, WTF::String::fromUTF8(std::span { statusMsgPtr, statusMsgLen })));
 
     JSC::JSArray* rawHeaders = JSC::constructEmptyArray(globalObject, nullptr, headerCount * 2);
     if (scope.exception()) [[unlikely]] {
@@ -2254,8 +2254,8 @@ extern "C" void WebSocket__didReceiveHandshake(
         return;
     }
     for (size_t i = 0; i < headerCount; ++i) {
-        rawHeaders->putDirectIndex(globalObject, i * 2, JSC::jsString(vm, WTF::String::fromUTF8({ headersPtr[i].name_ptr, headersPtr[i].name_len })));
-        rawHeaders->putDirectIndex(globalObject, i * 2 + 1, JSC::jsString(vm, WTF::String::fromUTF8({ headersPtr[i].value_ptr, headersPtr[i].value_len })));
+        rawHeaders->putDirectIndex(globalObject, i * 2, JSC::jsString(vm, WTF::String::fromUTF8(std::span { headersPtr[i].name_ptr, headersPtr[i].name_len })));
+        rawHeaders->putDirectIndex(globalObject, i * 2 + 1, JSC::jsString(vm, WTF::String::fromUTF8(std::span { headersPtr[i].value_ptr, headersPtr[i].value_len })));
     }
     obj->putDirect(vm, JSC::Identifier::fromString(vm, "rawHeaders"_s), rawHeaders);
 

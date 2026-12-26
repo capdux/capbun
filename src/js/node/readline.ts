@@ -2668,14 +2668,14 @@ class Readline {
    * flushed to the associated `stream`.
    */
   commit() {
-    const { resolve, reject, promise } = $newPromiseCapability(Promise);
+    const promise = $newPromise();
 
     try {
       const data = ArrayPrototypeJoin.$call(this.#todo, "");
-      this.#stream.write(data, resolve);
+      this.#stream.write(data, () => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, undefined));
       this.#todo = [];
     } catch (err) {
-      reject(err);
+      $rejectPromiseWithFirstResolvingFunctionCallCheck(promise, err);
     } finally {
       return promise;
     }
@@ -2705,17 +2705,20 @@ var PromisesInterface = class Interface extends _Interface {
         return PromiseReject($makeAbortError(undefined, { cause: signal.reason }));
       }
     }
-    const { promise, resolve, reject } = $newPromiseCapability(Promise);
-    var cb = resolve;
+    const promise = $newPromise();
+    var cb = answer => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, answer);
     if (options?.signal) {
       var onAbort = () => {
         this[kQuestionCancel]();
-        reject($makeAbortError(undefined, { cause: signal.reason }));
+        $rejectPromiseWithFirstResolvingFunctionCallCheck(
+          promise,
+          $makeAbortError(undefined, { cause: signal.reason }),
+        );
       };
       signal.addEventListener("abort", onAbort, { once: true });
       cb = answer => {
         signal.removeEventListener("abort", onAbort);
-        resolve(answer);
+        $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, answer);
       };
     }
     this[kQuestion](query, cb);

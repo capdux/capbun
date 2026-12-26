@@ -7,6 +7,7 @@
 #include "_libusockets.h"
 #include "BunClientData.h"
 #include "EventLoopTask.h"
+#include "ZigGlobalObject.h"
 extern "C" void Bun__startLoop(us_loop_t* loop);
 
 namespace WebCore {
@@ -38,7 +39,6 @@ ScriptExecutionContext::ScriptExecutionContext(JSC::VM* vm, JSC::JSGlobalObject*
     , m_globalObject(globalObject)
     , m_identifier(initialIdentifier())
 {
-    relaxAdoptionRequirement();
     addToContextsMap();
 }
 
@@ -47,7 +47,6 @@ ScriptExecutionContext::ScriptExecutionContext(JSC::VM* vm, JSC::JSGlobalObject*
     , m_globalObject(globalObject)
     , m_identifier(identifier == std::numeric_limits<int32_t>::max() ? ++lastUniqueIdentifier : identifier)
 {
-    relaxAdoptionRequirement();
     addToContextsMap();
 }
 

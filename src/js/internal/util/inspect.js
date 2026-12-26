@@ -1526,7 +1526,9 @@ function formatRaw(ctx, value, recurseTimes, typedArray) {
       if (typedArray === undefined) {
         formatter = formatArrayBuffer;
       } else if (keys.length === 0 && protoProps === undefined) {
-        return prefix + `{ [${ctx.stylize("byteLength", "name")}]: ${formatNumber(ctx.stylize, value.byteLength, false)} }`;
+        return (
+          prefix + `{ [${ctx.stylize("byteLength", "name")}]: ${formatNumber(ctx.stylize, value.byteLength, false)} }`
+        );
       } else {
         formatter = formatArrayBufferByteLength;
       }
@@ -2853,12 +2855,9 @@ function stripVTControlCharacters(str) {
 // utils
 const getOwnNonIndexProperties = $newCppFunction("UtilInspect.cpp", "jsFunctionGetOwnNonIndexProperties", 2);
 function getPromiseDetails(promise) {
-  const state = $getPromiseInternalField(promise, $promiseFieldFlags) & $promiseStateMask;
-  if (state !== $promiseStatePending) {
-    return [
-      state === $promiseStateRejected ? kRejected : kFulfilled,
-      $getPromiseInternalField(promise, $promiseFieldReactionsOrResult),
-    ];
+  const state = $peekPromiseStatus(promise);
+  if (state !== 0) {
+    return [state === 2 ? kRejected : kFulfilled, $peekPromiseSettledValue(promise)];
   }
   return [kPending, undefined];
 }

@@ -197,9 +197,9 @@ public:
             auto s = m_sb.span8();
             // OR-accumulate: all bytes < 0x80 → no high bit → valid ASCII.
             // One pass, no branching. Commands are typically <512B.
-            Latin1Character acc = 0;
+            uint8_t acc = 0;
             for (auto c : s)
-                acc |= c;
+                acc |= static_cast<uint8_t>(c);
             if (!(acc & 0x80)) [[likely]] {
                 sink(reinterpret_cast<const char*>(s.data()), s.size());
                 sink("\0", 1);
@@ -208,8 +208,8 @@ public:
         }
         // Non-ASCII path: transcode. The CString has its own NUL terminator
         // at data()[length()], so length()+1 covers the frame delimiter.
-        auto utf8 = m_sb.toString().utf8();
-        sink(utf8.data(), utf8.length() + 1);
+        auto utf8 = WTF::makeUTF8CString(m_sb.toString());
+        sink(utf8.legacyCStringPointer(), utf8.length() + 1);
     }
 
 private:

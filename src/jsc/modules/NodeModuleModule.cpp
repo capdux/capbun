@@ -510,8 +510,8 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionResolveLookupPaths,
     String request = callFrame->argument(0).toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
 
-    auto utf8 = request.tryGetUTF8();
-    if (utf8 && ModuleLoader__isBuiltin(utf8->data(), utf8->length())) {
+    auto utf8 = WTF::tryMakeUTF8CString(request);
+    if (utf8 && ModuleLoader__isBuiltin(utf8->legacyCStringPointer(), utf8->length())) {
         return JSC::JSValue::encode(JSC::jsNull());
     }
 
@@ -1129,7 +1129,7 @@ void addNodeModuleConstructorProperties(JSC::VM& vm,
             JSC::VM& vm = init.vm;
             JSC::JSGlobalObject* globalObject = init.owner;
 
-            auto* function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(commonJSCreateRequireCacheCodeGenerator(vm)), globalObject);
+            auto* function = JSFunction::create(vm, globalObject, commonJSCreateRequireCacheCodeGenerator(vm).executable, globalObject);
 
             NakedPtr<JSC::Exception> returnedException = nullptr;
             auto result = JSC::profiledCall(globalObject, ProfilingReason::API, function, JSC::getCallData(function), globalObject, ArgList(), returnedException);

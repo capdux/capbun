@@ -69,7 +69,7 @@ JSC::JSValue generateModule(JSC::JSGlobalObject* globalObject, JSC::VM& vm, cons
     ASSERT(
         result && result.isCell() && dynamicDowncast<JSObject>(result),
         "Expected \"%s\" to export a JSObject. Bun is going to crash.",
-        moduleName.utf8().span().data());
+        makeUTF8CString(moduleName).legacyCStringPointer());
     return result;
 }
 
@@ -107,7 +107,7 @@ JSValue initializeInternalModuleFromDisk(JSGlobalObject* globalObject, VM& vm, c
     } else {
         printf("\nFATAL: bun-debug failed to load bundled version of \"%s\" at \"%s\" (was it deleted?)\n"
                "Please re-compile Bun to continue.\n\n",
-            moduleName.utf8().span().data(), file.utf8().span().data());
+            makeUTF8CString(moduleName).legacyCStringPointer(), makeUTF8CString(file).legacyCStringPointer());
         CRASH();
     }
 }

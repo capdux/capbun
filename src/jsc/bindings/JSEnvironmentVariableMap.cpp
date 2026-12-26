@@ -36,17 +36,19 @@ using namespace WebCore;
 
 void invalidateLiveDateInstanceCaches(JSC::VM& vm)
 {
-    JSC::HeapIterationScope iterationScope(vm.heap);
-    vm.heap.dateInstanceSpace.forEachLiveCell([&](JSC::HeapCell* cell, JSC::HeapCell::Kind) {
-        auto* data = reinterpret_cast<RefPtr<JSC::DateInstanceData>*>(reinterpret_cast<uint8_t*>(cell) + JSC::DateInstance::offsetOfData());
-        *data = nullptr;
+    auto& space = vm.heap.dateInstanceSpace;
+    space.forEachDirectory([](JSC::BlockDirectory& directory) { directory.stopAllocating(); });
+    space.forEachLiveCell([](JSC::HeapCell* cell, JSC::HeapCell::Kind) -> IterationStatus {
+        static_cast<JSC::DateInstance*>(static_cast<JSC::JSCell*>(cell))->invalidateCachedLocalGregorianDateTime();
+        return IterationStatus::Continue;
     });
+    space.forEachDirectory([](JSC::BlockDirectory& directory) { directory.resumeAllocating(); });
 }
 
 void resetDateCachesAfterTimeZoneChange(JSC::VM& vm)
 {
-    tzset();
-    vm.dateCache.resetIfNecessarySlow();
+    WTF::timeZoneDidChange();
+    vm.dateCache.clearForTimeZoneChange();
     invalidateLiveDateInstanceCaches(vm);
 }
 

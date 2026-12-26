@@ -1,4 +1,5 @@
 #include <root.h>
+#include <JavaScriptCore/TopExceptionScope.h>
 
 using JSC::TopExceptionScope;
 

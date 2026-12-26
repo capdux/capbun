@@ -330,15 +330,16 @@ static const size_t maxInputSampleSize = 128;
 template<typename CharType>
 static String trimInputSample(CharType* p, size_t length)
 {
+    auto span = std::span<const Latin1Character>(byteCast<Latin1Character>(p), length);
     if (length <= maxInputSampleSize)
-        return String({ p, length });
-    return makeString(StringView(std::span { p, length }).left(maxInputSampleSize), horizontalEllipsis);
+        return String(span);
+    return makeString(StringView(span).left(maxInputSampleSize), horizontalEllipsis);
 }
 
 std::optional<WallTime> parseHTTPDate(const String& value)
 {
-    auto utf8Data = value.utf8();
-    double dateInMillisecondsSinceEpoch = parseDate({ reinterpret_cast<const Latin1Character*>(utf8Data.data()), utf8Data.length() });
+    auto utf8Data = WTF::makeUTF8CString(value);
+    double dateInMillisecondsSinceEpoch = parseDate(byteCast<Latin1Character>(utf8Data.span()));
     if (!std::isfinite(dateInMillisecondsSinceEpoch))
         return std::nullopt;
     // This assumes system_clock epoch equals Unix epoch which is true for all implementations but unspecified.
@@ -771,7 +772,7 @@ size_t parseHTTPHeader(const uint8_t* start, size_t length, String& failureReaso
     }
 
     nameSize = name.size();
-    nameStr = StringView(std::span { namePtr, nameSize });
+    nameStr = StringView(std::span<const Latin1Character>(byteCast<Latin1Character>(namePtr), nameSize));
 
     for (; p < end && *p == 0x20; p++) {
     }
@@ -798,7 +799,7 @@ size_t parseHTTPHeader(const uint8_t* start, size_t length, String& failureReaso
         failureReason = makeString("CR doesn't follow LF after header value at "_s, trimInputSample(p, end - p));
         return 0;
     }
-    valueStr = String::fromUTF8({ value.begin(), value.size() });
+    valueStr = String::fromUTF8(std::span { value.begin(), value.size() });
     if (valueStr.isNull()) {
         failureReason = "Invalid UTF-8 sequence in header value"_s;
         return 0;

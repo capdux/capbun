@@ -92,7 +92,7 @@ NapiClass* NapiClass::create(VM& vm, napi_env env, WTF::String name,
         NapiClass_ConstructorFunction<false>,
         ImplementationVisibility::Public,
         // for constructor call
-        NapiClass_ConstructorFunction<true>, name);
+        NapiClass_ConstructorFunction<true>, 0, name);
     Structure* structure = env->globalObject()->NapiClassStructure();
     NapiClass* napiClass = new (NotNull, allocateCell<NapiClass>(vm)) NapiClass(vm, executable, env, structure, data);
     napiClass->finishCreation(vm, executable, name, constructor, data, property_count, properties);
@@ -104,7 +104,7 @@ void NapiClass::finishCreation(VM& vm, NativeExecutable* executable, const Strin
     size_t property_count,
     const napi_property_descriptor* properties)
 {
-    Base::finishCreation(vm, executable, 0, name);
+    Base::finishCreation(vm);
     ASSERT(inherits(info()));
     this->m_constructor = constructor;
     auto globalObject = static_cast<Zig::GlobalObject*>(this->globalObject());

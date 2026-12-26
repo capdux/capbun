@@ -223,11 +223,12 @@ bool JSWritableStreamSinkOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unkn
     return false;
 }
 
-void JSWritableStreamSinkOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSWritableStreamSinkOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsWritableStreamSink = static_cast<JSWritableStreamSink*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsWritableStreamSink->wrapped(), jsWritableStreamSink);
+    return FinalizeResult::KeepImpl;
 }
 
 JSC::JSValue toJSNewlyCreated(JSC::JSGlobalObject*, JSDOMGlobalObject* globalObject, Ref<WritableStreamSink>&& impl)

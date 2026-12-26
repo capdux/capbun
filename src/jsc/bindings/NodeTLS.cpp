@@ -225,7 +225,7 @@ JSC_DEFINE_HOST_FUNCTION(parsePFX, (JSC::JSGlobalObject * globalObject, JSC::Cal
     JSValue passVal = callFrame->argument(1);
 
     std::span<const uint8_t> bytes;
-    CString strStorage;
+    UTF8CString strStorage;
     if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(pfxVal)) {
         if (view->isDetached()) {
             return ERR::INVALID_ARG_TYPE(scope, globalObject, "pfx buffer is detached"_s);
@@ -238,19 +238,21 @@ JSC_DEFINE_HOST_FUNCTION(parsePFX, (JSC::JSGlobalObject * globalObject, JSC::Cal
         }
         bytes = std::span { static_cast<const uint8_t*>(impl->data()), impl->byteLength() };
     } else if (pfxVal.isString()) {
-        strStorage = pfxVal.toWTFString(globalObject).utf8();
+        auto pfxStr = pfxVal.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
+        strStorage = WTF::makeUTF8CString(pfxStr);
         bytes = std::span { reinterpret_cast<const uint8_t*>(strStorage.data()), strStorage.length() };
     } else {
         return ERR::INVALID_ARG_TYPE(scope, globalObject, "pfx must be a Buffer, TypedArray, ArrayBuffer, or string"_s);
     }
 
-    CString passStorage;
+    UTF8CString passStorage;
     const char* password = nullptr;
     if (!passVal.isUndefinedOrNull()) {
-        passStorage = passVal.toWTFString(globalObject).utf8();
+        auto passStr = passVal.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        password = passStorage.data();
+        passStorage = WTF::makeUTF8CString(passStr);
+        password = passStorage.legacyCStringPointer();
     }
 
     const uint8_t* ptr = bytes.data();

@@ -676,11 +676,12 @@ bool JSURLSearchParamsOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown
     return false;
 }
 
-void JSURLSearchParamsOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSURLSearchParamsOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsURLSearchParams = static_cast<JSURLSearchParams*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsURLSearchParams->wrapped(), jsURLSearchParams);
+    return FinalizeResult::KeepImpl;
 }
 
 // #if ENABLE(BINDING_INTEGRITY)

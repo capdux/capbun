@@ -864,11 +864,12 @@ bool JSSubtleCryptoOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> h
     return visitor.containsOpaqueRoot(context);
 }
 
-void JSSubtleCryptoOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSSubtleCryptoOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsSubtleCrypto = static_cast<JSSubtleCrypto*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsSubtleCrypto->wrapped(), jsSubtleCrypto);
+    return FinalizeResult::KeepImpl;
 }
 
 #if ENABLE(BINDING_INTEGRITY)

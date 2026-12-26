@@ -28,11 +28,16 @@
 
 export function markPromiseAsHandled(promise: Promise<unknown>) {
   $assert($isPromise(promise));
-  $putPromiseInternalField(
+  $pokePromiseAsHandled(promise);
+}
+
+export function newPromiseCapability(C) {
+  const promise = $newPromise();
+  return {
     promise,
-    $promiseFieldFlags,
-    $getPromiseInternalField(promise, $promiseFieldFlags) | $promiseFlagsIsHandled,
-  );
+    resolve: value => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, value),
+    reject: reason => $rejectPromiseWithFirstResolvingFunctionCallCheck(promise, reason),
+  };
 }
 
 export function shieldingPromiseResolve(result) {
@@ -295,28 +300,14 @@ export function inspectReadableStreamDefaultController(this: any, depth, options
   if (!$isObject(this)) return undefined;
   const stream = $getByIdDirectPrivate(this, "controlledReadableStream");
   if (stream === undefined) return this;
-  return $inspectWebStream(
-    this,
-    "ReadableStreamDefaultController",
-    {},
-    depth,
-    options,
-    inspectFn,
-  );
+  return $inspectWebStream(this, "ReadableStreamDefaultController", {}, depth, options, inspectFn);
 }
 
 export function inspectReadableByteStreamController(this: any, depth, options, inspectFn) {
   if (!$isObject(this)) return undefined;
   const stream = $getByIdDirectPrivate(this, "controlledReadableStream");
   if (stream === undefined) return this;
-  return $inspectWebStream(
-    this,
-    "ReadableByteStreamController",
-    {},
-    depth,
-    options,
-    inspectFn,
-  );
+  return $inspectWebStream(this, "ReadableByteStreamController", {}, depth, options, inspectFn);
 }
 
 export function wrapInspectableWritableStream(stream) {
@@ -339,7 +330,9 @@ export function inspectWritableStreamDefaultWriter(this: any, depth, options, in
     {
       stream: $wrapInspectableWritableStream(stream),
       close: closedPromise.promise,
-      ready: stream ? $writableStreamDefaultWriterGetReadyPromise(this) : $getByIdDirectPrivate(this, "readyPromise")?.promise,
+      ready: stream
+        ? $writableStreamDefaultWriterGetReadyPromise(this)
+        : $getByIdDirectPrivate(this, "readyPromise")?.promise,
       desiredSize: stream ? this.desiredSize : null,
     },
     depth,
@@ -366,42 +359,21 @@ export function inspectTransformStreamDefaultController(this: any, depth, option
   if (!$isObject(this)) return undefined;
   const stream = $getByIdDirectPrivate(this, "stream");
   if (stream === undefined) return this;
-  return $inspectWebStream(
-    this,
-    "TransformStreamDefaultController",
-    { stream },
-    depth,
-    options,
-    inspectFn,
-  );
+  return $inspectWebStream(this, "TransformStreamDefaultController", { stream }, depth, options, inspectFn);
 }
 
 export function inspectByteLengthQueuingStrategy(this: any, depth, options, inspectFn) {
   if (!$isObject(this)) return undefined;
   const highWaterMark = $getByIdDirectPrivate(this, "highWaterMark");
   if (highWaterMark === undefined) return this;
-  return $inspectWebStream(
-    this,
-    "ByteLengthQueuingStrategy",
-    { highWaterMark },
-    depth,
-    options,
-    inspectFn,
-  );
+  return $inspectWebStream(this, "ByteLengthQueuingStrategy", { highWaterMark }, depth, options, inspectFn);
 }
 
 export function inspectCountQueuingStrategy(this: any, depth, options, inspectFn) {
   if (!$isObject(this)) return undefined;
   const highWaterMark = $getByIdDirectPrivate(this, "highWaterMark");
   if (highWaterMark === undefined) return this;
-  return $inspectWebStream(
-    this,
-    "CountQueuingStrategy",
-    { highWaterMark },
-    depth,
-    options,
-    inspectFn,
-  );
+  return $inspectWebStream(this, "CountQueuingStrategy", { highWaterMark }, depth, options, inspectFn);
 }
 
 export function inspectTextEncoderStream(this: any, depth, options, inspectFn) {

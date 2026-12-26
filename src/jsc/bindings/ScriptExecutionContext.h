@@ -149,7 +149,7 @@ private:
     ScriptExecutionContextIdentifier m_identifier;
     std::atomic<bool> m_isTerminating { false };
 
-    UncheckedKeyHashSet<ContextDestructionObserver*> m_destructionObservers;
+    HashSet<ContextDestructionObserver*> m_destructionObservers;
 
 public:
 #if ASSERT_ENABLED

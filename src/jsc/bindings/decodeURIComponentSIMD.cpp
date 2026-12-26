@@ -78,7 +78,7 @@ slow_path:
             // Start of UTF-8 sequence
             if ((byte & 0x80) == 0) {
                 // ASCII
-                result.append(byte);
+                result.append(static_cast<Latin1Character>(byte));
                 cursor += 3;
             } else if ((byte & 0xE0) == 0xC0) {
                 // 2-byte sequence
@@ -282,7 +282,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionDecodeURIComponentSIMD, (JSC::JSGlobalObject 
         RETURN_IF_EXCEPTION(scope, {});
 
         if (string.is8Bit() && string.containsOnlyASCII()) {
-            auto&& output = decodeURIComponentSIMD(string.span8());
+            auto&& output = decodeURIComponentSIMD(byteCast<uint8_t>(string.span8()));
             if (output.isNull() && !string.isEmpty()) [[unlikely]] {
                 throwVMError(globalObject, scope, createOutOfMemoryError(globalObject));
                 return {};

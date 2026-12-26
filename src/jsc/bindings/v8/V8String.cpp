@@ -67,7 +67,7 @@ MaybeLocal<String> String::NewFromOneByte(Isolate* isolate, const uint8_t* data,
     }
 
     auto& vm = isolate->vm();
-    std::span<const unsigned char> span(data, length);
+    std::span<const Latin1Character> span(byteCast<Latin1Character>(data), length);
     JSString* jsString = nullptr;
     switch (type) {
     case NewStringType::kNormal: {

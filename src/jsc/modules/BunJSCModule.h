@@ -86,13 +86,13 @@ JSC_DEFINE_HOST_FUNCTION(functionStartRemoteDebugger,
     JSC::JSValue hostValue = callFrame->argument(0);
     JSC::JSValue portValue = callFrame->argument(1);
     const char* host = defaultHost;
-    WTF::CString hostCString;
+    WTF::UTF8CString hostCString;
     if (hostValue.isString()) {
 
         auto str = hostValue.toWTFString(globalObject);
-        hostCString = toCString(str);
+        hostCString = toUTF8CString(str);
         if (!str.isEmpty())
-            host = hostCString.span().data();
+            host = hostCString.legacyCStringPointer();
     } else if (!hostValue.isUndefined()) {
         throwVMError(globalObject, scope,
             createTypeError(globalObject, "host must be a string"_s));
@@ -119,7 +119,7 @@ JSC_DEFINE_HOST_FUNCTION(functionStartRemoteDebugger,
 
     globalObject->setInspectable(true);
     auto& server = Inspector::RemoteInspectorServer::singleton();
-    if (!server.start(reinterpret_cast<const char*>(host), port)) {
+    if (!server.start(WTF::UTF8CStringView::unsafeFromUTF8(host), port)) {
         throwVMError(
             globalObject, scope,
             createError(globalObject,
@@ -486,15 +486,15 @@ JSC_DEFINE_HOST_FUNCTION(functionStartSamplingProfiler,
         auto path = directoryValue.toWTFString(globalObject);
         if (!path.isEmpty()) {
             StringPrintStream pathOut;
-            auto pathCString = toCString(String(path));
-            if (!Bun__mkdirp(globalObject, pathCString.span().data())) {
+            auto pathCString = toUTF8CString(String(path));
+            if (!Bun__mkdirp(globalObject, pathCString.legacyCStringPointer())) {
                 throwVMError(
                     globalObject, scope,
                     createTypeError(globalObject, "directory couldn't be created"_s));
                 return {};
             }
 
-            Options::samplingProfilerPath() = pathCString.span().data();
+            Options::samplingProfilerPath() = pathCString.data();
             samplingProfiler.registerForReportAtExit();
         }
     }
@@ -689,7 +689,7 @@ JSC_DEFINE_HOST_FUNCTION(functionSetTimeZone, (JSGlobalObject * globalObject, Ca
             makeString("Invalid timezone: \""_s, timeZoneName, "\""_s));
         return {};
     }
-    vm.dateCache.resetIfNecessarySlow();
+    vm.dateCache.clearForTimeZoneChange();
     WTF::Vector<char16_t, 32> buffer;
     WTF::getTimeZoneOverride(buffer);
     WTF::String timeZoneString(buffer.span());
@@ -944,7 +944,7 @@ JSC_DEFINE_HOST_FUNCTION(functionCodeCoverageForFile,
 
     size_t functionStartOffset = basicBlocks.size();
 
-    const Vector<std::tuple<bool, unsigned, unsigned>>& functionRanges = vm.functionHasExecutedCache()->getFunctionRanges(sourceID);
+    const auto functionRanges = vm.functionHasExecutedCache()->getFunctionRanges(sourceID);
 
     basicBlocks.reserveCapacity(functionRanges.size() + basicBlocks.size());
 

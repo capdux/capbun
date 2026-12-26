@@ -101,7 +101,7 @@ NodeVMSourceTextModule* NodeVMSourceTextModule::create(VM& vm, JSGlobalObject* g
     Ref<StringSourceProvider> sourceProvider = StringSourceProvider::create(WTF::move(sourceText), sourceOrigin, String {}, SourceTaintedOrigin::Untainted,
         TextPosition { OrdinalNumber::fromZeroBasedInt(lineOffset), OrdinalNumber::fromZeroBasedInt(columnOffset) }, SourceProviderSourceType::Module);
 
-    SourceCode sourceCode(WTF::move(sourceProvider), lineOffset, columnOffset);
+    SourceCode sourceCode(WTF::move(sourceProvider));
 
     auto* zigGlobalObject = defaultGlobalObject(globalObject);
     WTF::String identifier = identifierValue.toWTFString(globalObject);
@@ -187,7 +187,7 @@ JSValue NodeVMSourceTextModule::createModuleRecord(JSGlobalObject* globalObject)
         return {};
     }
 
-    ModuleAnalyzer analyzer(globalObject, Identifier::fromString(vm, m_identifier), m_sourceCode, node->varDeclarations(), node->lexicalVariables(), AllFeatures);
+    ModuleAnalyzer analyzer(globalObject, globalObject->moduleLoader(), Identifier::fromString(vm, m_identifier), m_sourceCode, AllFeatures);
 
     RETURN_IF_EXCEPTION(scope, {});
     ASSERT(node != nullptr);
@@ -229,7 +229,7 @@ JSValue NodeVMSourceTextModule::createModuleRecord(JSGlobalObject* globalObject)
             if (moduleDeclaration->isImportDeclarationNode()) {
                 ImportDeclarationNode* importDeclaration = static_cast<ImportDeclarationNode*>(moduleDeclaration);
                 if (ImportAttributesListNode* attrs = importDeclaration->attributesList()) {
-                    const auto& specifier = importDeclaration->moduleName()->moduleName().string();
+                    const String specifier(importDeclaration->moduleName()->moduleName());
                     for (size_t idx = 0; idx < requests.size(); ++idx) {
                         if (!attributesNodes[idx] && requests[idx].m_specifier.string() == specifier) {
                             attributesNodes[idx] = attrs;
@@ -292,8 +292,9 @@ JSValue NodeVMSourceTextModule::createModuleRecord(JSGlobalObject* globalObject)
         if (ImportAttributesListNode* attributesNode = attributesNodes.at(i)) {
             for (auto [key, value] : attributesNode->attributes()) {
                 if (!key || !value) continue;
-                attributeMap.set(key->string(), value->string());
-                attributesObject->putDirectMayBeIndex(globalObject, *key, JSC::jsString(vm, value->string()));
+                attributeMap.set(String(key), String(value));
+                attributesObject->putDirectMayBeIndex(globalObject, Identifier::fromUid(vm, key), JSC::jsString(vm, String(value)));
+                RETURN_IF_EXCEPTION(scope, {});
             }
         }
 

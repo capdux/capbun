@@ -68,6 +68,7 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <JavaScriptCore/ObjectConstructor.h>
+#include <expected>
 #include <functional>
 #include "JSRsaHashedImportParams.h"
 #include "JSRsaHashedKeyGenParams.h"
@@ -1498,15 +1499,15 @@ void SubtleCrypto::wrapKey(JSC::JSGlobalObject& state, KeyFormat format, CryptoK
                     // AES-KW (RFC 3394) can only wrap plaintext whose length is a multiple of
                     // 8 bytes. A serialized JWK usually isn't, so pad it with trailing spaces,
                     // which JSON.parse ignores when the key is unwrapped. This matches Node.js.
-                    Expected<WTF::CString, WTF::UTF8ConversionError> converted;
+                    std::expected<WTF::UTF8CString, WTF::UTF8ConversionError> converted;
                     std::span<const uint8_t> jwkBytes;
                     bool utf8Ok = true;
                     if (jwkString.is8Bit() && jwkString.containsOnlyASCII()) {
-                        jwkBytes = std::span(reinterpret_cast<const uint8_t*>(jwkString.span8().data()), jwkString.length());
+                        jwkBytes = byteCast<uint8_t>(jwkString.span8());
                     } else {
-                        converted = jwkString.tryGetUTF8();
+                        converted = WTF::tryMakeUTF8CString(jwkString);
                         if (converted.has_value())
-                            jwkBytes = std::span(reinterpret_cast<const uint8_t*>(converted->data()), converted->length());
+                            jwkBytes = byteCast<uint8_t>(converted->span());
                         else
                             utf8Ok = false;
                     }
@@ -1637,7 +1638,7 @@ void SubtleCrypto::unwrapKey(JSC::JSGlobalObject& state, KeyFormat format, Buffe
                     keyData = bytes;
                     break;
                 case SubtleCrypto::KeyFormat::Jwk: {
-                    String jwkString(bytes.span());
+                    String jwkString(byteCast<Latin1Character>(bytes.span()));
                     auto jwkObject = JSONParse(&state, jwkString);
                     if (scope.exception()) [[unlikely]] {
                         weakThis->m_pendingPromises.remove(index);

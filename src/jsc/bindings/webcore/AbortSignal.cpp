@@ -139,7 +139,7 @@ void AbortSignal::addSourceSignal(AbortSignal& signal)
         return;
     }
     ASSERT(!signal.aborted());
-    ASSERT(signal.sourceSignals().isEmptyIgnoringNullReferences());
+    ASSERT(signal.sourceSignals().computeIsEmpty());
     m_sourceSignals.add(signal);
     signal.addDependentSignal(*this);
 }
@@ -298,7 +298,7 @@ void AbortSignal::releaseTimeoutIfUnobserved()
         return;
     if (!m_native_callbacks.isEmpty() || !m_algorithms.isEmpty() || hasPendingActivity())
         return;
-    if (!m_dependentSignals.isEmptyIgnoringNullReferences())
+    if (!m_dependentSignals.computeIsEmpty())
         return;
 
     bool shouldDeref = false;

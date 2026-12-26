@@ -345,11 +345,12 @@ bool JSWritableStreamOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown>
     return false;
 }
 
-void JSWritableStreamOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSWritableStreamOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsWritableStream = static_cast<JSWritableStream*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsWritableStream->wrapped(), jsWritableStream);
+    return FinalizeResult::KeepImpl;
 }
 
 JSC::JSValue toJSNewlyCreated(JSC::JSGlobalObject*, JSDOMGlobalObject* globalObject, Ref<WritableStream>&& impl)

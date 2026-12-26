@@ -2992,3 +2992,7 @@
 ### Wave 67 (2026-12-27): Debug 验收 +5 PASS（`PASS = 1,922`）并锁死 WebKit 升级前基线
 - **亮点**：`ChangedFilesFilter` 停止折叠 `NODE_ENV` + `BundleV2` 失败关池 + `hot_reloader` 批量 flush 使 `test-changed` 27/0 全绿；`valkey_jsc` 修复 BigNumber 符号与 460KB CRLF $O(N^2)$ 扫描使 `valkey-incremental-scan` 42/0 全绿；`visitExpr.cp` `is_revisit_for_substitution` 防护使 `names-from-variables` 3/0 全绿。
 - **基础设施**：建立 `/data/bun-tmp`（4.6T 分区、仓库外）替代 `/` 下空间见底的 `/tmp`；完成 WebKit `98ba5155` Debug+ASan 与 Release 双版下载软链，下一波次（Wave 68）正式执行 WebKit 升级。
+
+### Wave 68 (2026-12-27): WebKit `5488984d → 98ba5155` 跨 26 版全量升级闭环（`PASS = 1,950`, 40.35%）
+- **关键技术突破**：(1) RapidHash `create_hash_table` + `JSType.cp` 103 项 1-to-1 对齐；(2) `RemovedFeature.cpp` + `bun_icu_decompress.cpp` (zstd) 补齐链接与 Linux ICU 数据解压；(3) 全仓 C++ 迁移 `UTF8CString`/`Latin1Character` `byteCast`、`WeakHandleOwner::FinalizeResult`、`JSPromise` 去 `globalObject`、`std::expected`、`DateCache`、`BIGINT32` 移除、`SourceCode` 去行列号；(4) 扫描 404KB 内置源码一举清零所有被新版 WebKit 移除的私有符号。
+- **首轮红利**：仅非-AOT `FROZEN_WEBKIT` 复测即一次性收获 **+26 PASS**（加上 W68-E SQL 2 套件共 **+28 PASS**），全仓突破 40% 大关。下一步立即推进 **5 路并行冲刺 `PASS >= 2,000`**（含解冻 `FROZEN_DEP` 缺测试依赖项、扫荡剩余 `FAIL` 与推进 AOT 第二阶段接线）。

@@ -100,7 +100,7 @@ template<> void JSTextEncoderStreamDOMConstructor::initializeProperties(VM& vm, 
 
 template<> FunctionExecutable* JSTextEncoderStreamDOMConstructor::initializeExecutable(VM& vm)
 {
-    return textEncoderStreamInitializeTextEncoderStreamCodeGenerator(vm);
+    return textEncoderStreamInitializeTextEncoderStreamCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

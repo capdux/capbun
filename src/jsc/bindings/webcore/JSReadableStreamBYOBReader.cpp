@@ -102,7 +102,7 @@ template<> void JSReadableStreamBYOBReaderDOMConstructor::initializeProperties(V
 
 template<> FunctionExecutable* JSReadableStreamBYOBReaderDOMConstructor::initializeExecutable(VM& vm)
 {
-    return readableStreamBYOBReaderInitializeReadableStreamBYOBReaderCodeGenerator(vm);
+    return readableStreamBYOBReaderInitializeReadableStreamBYOBReaderCodeGenerator(vm).executable;
 }
 
 /* Hash table for prototype */

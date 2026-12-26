@@ -157,8 +157,8 @@ ExceptionOr<Ref<Cookie>> Cookie::parse(StringView cookieString)
                 if (!attributeValue.isEmpty() && attributeValue.startsWith('/'))
                     path = attributeValue;
             } else if (attributeName == "expires"_s && !attributeValue.isEmpty()) {
-                auto nullTerminated = attributeValue.utf8();
-                double parsed = WTF::parseDate(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(nullTerminated.data()), nullTerminated.length()));
+                auto nullTerminated = makeUTF8CString(attributeValue);
+                double parsed = WTF::parseDate(std::span<const Latin1Character>(byteCast<Latin1Character>(nullTerminated.span().data()), nullTerminated.length()));
                 if (std::isfinite(parsed)) {
                     expires = static_cast<int64_t>(parsed);
                 }
@@ -299,8 +299,7 @@ void Cookie::appendTo(JSC::VM& vm, StringBuilder& builder) const
         builder.append("; Expires="_s);
         // RFC 6265 wants an IMF-fixdate ("Thu, 01 Jan 1970 00:00:00 GMT"). Reuse the
         // Date.prototype.toUTCString() formatter, which emits exactly that.
-        WTF::GregorianDateTime dateTime;
-        vm.dateCache.msToGregorianDateTime(m_expires, WTF::TimeType::UTCTime, dateTime);
+        auto dateTime = vm.dateCache.msToGregorianDateTime(m_expires, WTF::TimeType::UTCTime);
         builder.append(JSC::formatDateTime(dateTime, JSC::DateTimeFormat::DateAndTime, /* asUTCVariant */ true, vm.dateCache));
     }
 

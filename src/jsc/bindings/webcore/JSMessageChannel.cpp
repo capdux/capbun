@@ -262,11 +262,12 @@ bool JSMessageChannelOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown>
     return false;
 }
 
-void JSMessageChannelOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
+JSC::WeakHandleOwner::FinalizeResult JSMessageChannelOwner::finalize(JSC::Handle<JSC::Unknown> handle, void* context)
 {
     auto* jsMessageChannel = static_cast<JSMessageChannel*>(handle.slot()->asCell());
     auto& world = *static_cast<DOMWrapperWorld*>(context);
     uncacheWrapper(world, &jsMessageChannel->wrapped(), jsMessageChannel);
+    return FinalizeResult::KeepImpl;
 }
 
 #if ENABLE(BINDING_INTEGRITY)

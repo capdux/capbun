@@ -214,9 +214,9 @@ JSC_DEFINE_HOST_FUNCTION(jsHashProtoFuncUpdate, (JSC::JSGlobalObject * globalObj
             bool ok = true;
             if (inputView->is8Bit() && inputView->containsOnlyASCII()) {
                 auto span = inputView->span8();
-                ok = hash->update(std::span<const uint8_t> { span.data(), span.size() });
+                ok = hash->update(byteCast<uint8_t>(span));
             } else {
-                auto utf8 = inputView->tryGetUTF8(WTF::ConversionMode::LenientConversion);
+                auto utf8 = WTF::tryMakeUTF8CString(inputView.data, WTF::ConversionMode::Lenient);
                 if (!utf8) [[unlikely]] {
                     throwOutOfMemoryError(globalObject, scope);
                     return {};

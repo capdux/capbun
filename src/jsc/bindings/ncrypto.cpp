@@ -1825,9 +1825,9 @@ BIOPointer BIOPointer::New(const void* data, size_t len)
 BIOPointer BIOPointer::NewFile(WTF::StringView filename,
     WTF::StringView mode)
 {
-    auto filenameUtf8 = filename.utf8();
-    auto modeUtf8 = mode.utf8();
-    return BIOPointer(BIO_new_file(filenameUtf8.data(), modeUtf8.data()));
+    auto filenameUtf8 = makeUTF8CString(filename);
+    auto modeUtf8 = makeUTF8CString(mode);
+    return BIOPointer(BIO_new_file(filenameUtf8.legacyCStringPointer(), modeUtf8.legacyCStringPointer()));
 }
 
 BIOPointer BIOPointer::NewFp(FILE* fd, int close_flag)
@@ -1845,8 +1845,8 @@ BIOPointer BIOPointer::New(const BIGNUM* bn)
 int BIOPointer::Write(BIOPointer* bio, WTF::StringView message)
 {
     if (bio == nullptr || !*bio) return 0;
-    auto messageUtf8 = message.utf8();
-    return BIO_write(bio->get(), messageUtf8.data(), messageUtf8.length());
+    auto messageUtf8 = makeUTF8CString(message);
+    return BIO_write(bio->get(), messageUtf8.legacyCStringPointer(), messageUtf8.length());
 }
 
 // ============================================================================
@@ -2220,9 +2220,9 @@ const EVP_MD* getDigestByName(const WTF::StringView name)
     //     return EVP_ripemd160();
     // }
 
-    auto nameUtf8 = name.tryGetUTF8();
+    auto nameUtf8 = tryMakeUTF8CString(name);
     if (!nameUtf8) return nullptr;
-    return EVP_get_digestbyname(nameUtf8->data());
+    return EVP_get_digestbyname(nameUtf8->legacyCStringPointer());
 }
 
 const EVP_CIPHER* getCipherByName(const WTF::StringView name)
@@ -2230,9 +2230,9 @@ const EVP_CIPHER* getCipherByName(const WTF::StringView name)
     if (name.isEmpty() || name.length() > 256) [[unlikely]] {
         return nullptr;
     }
-    auto nameUtf8 = name.tryGetUTF8();
+    auto nameUtf8 = tryMakeUTF8CString(name);
     if (!nameUtf8) return nullptr;
-    return EVP_get_cipherbyname(nameUtf8->data());
+    return EVP_get_cipherbyname(nameUtf8->legacyCStringPointer());
 }
 
 bool checkHkdfLength(const Digest& md, size_t length)
@@ -3398,9 +3398,9 @@ const Cipher Cipher::FromName(WTF::StringView name)
         if (remain == "256"_s) return Cipher::AES_256_CBC();
     }
 
-    auto nameUtf8 = name.tryGetUTF8();
+    auto nameUtf8 = tryMakeUTF8CString(name);
     if (!nameUtf8) return Cipher();
-    return Cipher(EVP_get_cipherbyname(nameUtf8->data()));
+    return Cipher(EVP_get_cipherbyname(nameUtf8->legacyCStringPointer()));
 }
 
 const Cipher Cipher::FromNid(int nid)

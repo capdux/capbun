@@ -51,7 +51,7 @@ export function read(this, view: DataView) {
 
   if (!$isObject(view)) return Promise.$reject($ERR_INVALID_ARG_TYPE("view", "Buffer, TypedArray, or DataView", view));
 
-  if (!ArrayBuffer.$isView(view))
+  if (!ArrayBuffer.isView(view))
     return Promise.$reject($ERR_INVALID_ARG_TYPE("view", "Buffer, TypedArray, or DataView", view));
 
   if (view.byteLength === 0) return Promise.$reject($makeTypeError("Provided view cannot have a 0 byteLength"));

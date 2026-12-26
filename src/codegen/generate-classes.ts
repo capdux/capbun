@@ -1305,8 +1305,8 @@ JSC_DEFINE_HOST_FUNCTION(${symbolName(typeName, name)}Callback, (JSGlobalObject 
     /** View the file name of the JS file that called this function
      * from a debugger */
     SourceOrigin sourceOrigin = callFrame->callerSourceOrigin(vm);
-    auto fileNameUTF8 = sourceOrigin.string().utf8();
-    const char* fileName = fileNameUTF8.data();
+    auto fileNameUTF8 = WTF::makeUTF8CString(sourceOrigin.string());
+    const char* fileName = fileNameUTF8.legacyCStringPointer();
     static const char* lastFileName = nullptr;
     if (lastFileName != fileName) {
       lastFileName = fileName;
@@ -1435,7 +1435,7 @@ function generateClassHeader(typeName, obj: ClassDefinition) {
 
               return false;
           }
-          void finalize(JSC::Handle<JSC::Unknown>, void* context) final {}
+          JSC::WeakHandleOwner::FinalizeResult finalize(JSC::Handle<JSC::Unknown>, void* context) final { return JSC::WeakHandleOwner::FinalizeResult::KeepImpl; }
       };
 
       static JSC::WeakHandleOwner* getOwner()

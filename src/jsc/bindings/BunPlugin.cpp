@@ -625,7 +625,7 @@ BUN_DEFINE_HOST_FUNCTION(jsFunctionModuleMockResolve, (JSC::JSGlobalObject * lex
     if (!exportsValue.isObject()) {
         removeModuleMockIfCurrent(globalObject, specifier, mock);
         scope.release();
-        resultPromise->reject(vm, lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "mock(module, fn) requires a function that returns an object"_s));
+        resultPromise->reject(vm, JSC::createTypeError(lexicalGlobalObject, "mock(module, fn) requires a function that returns an object"_s));
         return JSValue::encode(JSC::jsUndefined());
     }
 
@@ -636,10 +636,10 @@ BUN_DEFINE_HOST_FUNCTION(jsFunctionModuleMockResolve, (JSC::JSGlobalObject * lex
     if (!applyModuleMockToLoadedModules(globalObject, vm, specifierIdent, specifierString, specifier, mock, exportsValue)) {
         removeModuleMockIfCurrent(globalObject, specifier, mock);
         if (scope.exception()) {
-            (void)resultPromise->rejectWithCaughtException(lexicalGlobalObject, scope);
+            (void)resultPromise->rejectWithCaughtException(vm, scope);
         } else {
             scope.release();
-            resultPromise->reject(vm, lexicalGlobalObject, JSC::jsUndefined());
+            resultPromise->reject(vm, JSC::jsUndefined());
         }
         return JSValue::encode(JSC::jsUndefined());
     }
@@ -675,7 +675,7 @@ BUN_DEFINE_HOST_FUNCTION(jsFunctionModuleMockReject, (JSC::JSGlobalObject * lexi
 
     removeModuleMockIfCurrent(globalObject, specifier, mock);
     scope.release();
-    resultPromise->reject(vm, lexicalGlobalObject, reason);
+    resultPromise->reject(vm, reason);
     return JSValue::encode(JSC::jsUndefined());
 }
 
@@ -1038,7 +1038,7 @@ EncodedJSValue BunPlugin::OnResolve::run(JSC::JSGlobalObject* globalObject, BunS
                 return {};
             }
             case JSPromise::Status::Rejected: {
-                promise->internalField(JSC::JSPromise::Field::Flags).set(vm, promise, jsNumber(static_cast<unsigned>(JSC::JSPromise::Status::Fulfilled)));
+                promise->setFlags(static_cast<uint16_t>(JSC::JSPromise::Status::Fulfilled));
                 result = promise->result();
                 return JSValue::encode(result);
             }
