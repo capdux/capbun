@@ -125,6 +125,14 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
   this.complete = false;
   this._closed = false;
   this[kAbortController] = null;
+  if (req !== kHandle) {
+    Object.defineProperty(this, "rawTrailers", {
+      value: [],
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
 
   // (url, method, headers, rawHeaders, handle, hasBody)
   if (req === kHandle) {
@@ -173,11 +181,39 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
       }
       this.socket = new FakeSocket(this);
     } else {
+      this.socket = req;
+      Object.defineProperty(this, "httpVersionMajor", {
+        value: null,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      Object.defineProperty(this, "httpVersionMinor", {
+        value: null,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      this.httpVersion = null;
+      this.joinDuplicateHeaders = options?.joinDuplicateHeaders;
+      this.upgrade = null;
       // Node defaults url and method to null.
       this.url = "";
       this.method = null;
+      Object.defineProperty(this, "statusCode", {
+        value: this[statusCodeSymbol],
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      Object.defineProperty(this, "statusMessage", {
+        value: this[statusMessageSymbol],
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      this.client = req;
       this.rawHeaders = [];
-      this.socket = req;
     }
 
     this[noBodySymbol] =

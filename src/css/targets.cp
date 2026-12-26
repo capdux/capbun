@@ -152,7 +152,7 @@ pub struct Targets {
 
     fn shouldCompileSelectors(): bool {
         return bun.bits.intersects(Features, _.include, Features.selectors) ||
-            (!bun.bits.contains(Features, _.exclude, Features.selectors) && _.browsers != null);
+            (bun.bits.asInt(Features, bun.bits.@"and"(Features, _.exclude, Features.selectors)) != bun.bits.asInt(Features, Features.selectors) && _.browsers != null);
     }
 
     fn isCompatible(feature: css.compat.Feature): bool {

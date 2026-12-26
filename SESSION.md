@@ -2629,3 +2629,7 @@
 ### 2026-12-27 10:02 | Wave 70 Debug 验收完成（`PASS = 1,963`, 40.62% / 可执行 82.93%）
 - **验收**：`bun bd` 一次编过，`filesink.test.ts` **102p/0f** 全绿，加上解冻 `FROZEN_DEP` 新增 +4，总通过数跃升至 **`PASS = 1,963 / 4,833`（40.62% / 可执行 82.93%）**，`CRASH = 0`，距 **`2,000`** 仅差 37 个。
 - **基础设施**：`--css-target` CLI→Bundler→LinkerContext 全链路已接线；AOT Phase 2A 纯 TS/def codegen 基础设施（`collect-declarations`、`collect-syntax-uses` 均 EXIT 0）已入库（门控 `BUN_ENABLE_AOT_CODEGEN=1`）。
+
+### 2026-12-27 10:16 | Wave 71 Debug 验收完成（`PASS = 1,965`, 40.66% / 可执行 83.02%）
+- **验收**：`bun bd` 一次编过，`nested-vendor-prefix-duplication` (**14/0**)、`characters-outside-ascii` (**2/0**) 全绿，总通过数 **`PASS = 1,965 / 4,833`（40.66% / 可执行 83.02%）**，距 `2,000` 仅差 35 个。
+- **复扫**：30 个 `internal-for-testing` 套件 Debug 复扫完成，精准更新 11 个套件真实 fail 数，挖掘出 `websocket-server-backpressure-buffer` (20p/2f)、`patch.test.ts` (96p/4f)、`shell/commands/cp` (11p/4f) 等高产目标。

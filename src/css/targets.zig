@@ -262,7 +262,7 @@ pub fn shouldCompileSame(self: Targets, comptime compat_feature: css.compat.Feat
     }
 
 pub fn shouldCompileSelectors(self: Targets) bool {
-            return (bun.bits.intersects(Features, self.include, Features.selectors) or ((!bun.bits.contains(Features, self.exclude, Features.selectors)) and (self.browsers != null)));
+            return (bun.bits.intersects(Features, self.include, Features.selectors) or ((bun.bits.asInt(Features, bun.bits.@"and"(Features, self.exclude, Features.selectors)) != bun.bits.asInt(Features, Features.selectors)) and (self.browsers != null)));
     }
 
 pub fn isCompatible(self: Targets, feature: css.compat.Feature) bool {

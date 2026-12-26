@@ -3004,3 +3004,7 @@
 ### Wave 70 (2026-12-27): `filesink` 102/0 根除 fd 泄漏 + `--css-target` 接线 + AOT Phase 2A 落盘（`PASS = 1,963`）
 - **亮点**：`FileSink.setup` 在 `start({ path })` 切换到 pollable FIFO 时关闭旧 `.fd` 句柄根除泄漏；`targets.cp` 改用 `BrowserSlot` 枚举 `switch` 规避 `cpc` `(*u32?)?` 指针 lowering 缺陷。
 - **AOT 进度**：`collect-declarations.ts` 与 `collect-syntax-uses.ts` 均已跑通（EXIT 0），`AOTBuiltinTable*.cpp` 还需引入 `bun-ref` 174 个 `*.bind.ts` schema；暂以 `BUN_ENABLE_AOT_CODEGEN=1` 隔离门控。
+
+### Wave 71 (2026-12-27): `shouldCompileSelectors` 全位掩码修复 + 30 个 `internal-for-testing` Debug 复扫（`PASS = 1,965`）
+- **重大根因**：`bun.bits.contains` 语义为 `(lhs & rhs) != 0` 而非 `(lhs & rhs) == rhs`，导致 `targets.cp:shouldCompileSelectors()` 对所有 `--css-target` 恒返回 `false` 跳过选择器降级；改为全位掩码比较后 `nested-vendor-prefix-duplication` 14/0 一次转绿。
+- **后续方向**：Wave 72 直接收割刚刚挖掘出的 `patch.test.ts` (96p/4f)、`shell/commands/cp` (11p/4f)、`websocket-server-backpressure-buffer` (20p/2f)、`bundler_minify_symbol_for` (8p/1f)、`the-first-pipe-makes-no-standard-stream` (4p/2f)。

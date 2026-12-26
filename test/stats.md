@@ -988,3 +988,10 @@
 - **大幅收敛**：`visible-shape-follows-node` (`2p/2f → 3p/1f`)、`bun-install-patch` (`26p/27f → 27p/26f`)。
 - **AOT Phase 2A 基建落盘**：`src/codegen/builtins/` (88 文件)、`src/trim/features/*.def` (8 文件)、`scripts/build/{aot,aot-paths}.ts`、`collect-declarations.ts` 与 `collect-syntax-uses.ts` 均实测 EXIT 0（门控 `BUN_ENABLE_AOT_CODEGEN=1` 保留随时重启）。
 - **当前统计**：`PASS=1,963` (40.62% / 可执行 82.93%) | `FAIL=247` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=157` | `FROZEN_ENV=8`。
+
+### Wave 71 (2026-12-27, Debug `bun bd`, CSS `shouldCompileSelectors` 重大修复 + 30 个 `internal-for-testing` 复扫)
+- **PASS +2 跃升至 `1,965`（`1,963 → 1,965`，全仓 `40.66%` / 可执行 `83.02%`）**：
+  - `test/js/bun/css/nested-vendor-prefix-duplication.test.ts` (14p/0f, 修复 `targets.cp` `shouldCompileSelectors()` 掩码全包含判定)
+  - `test/js/node/path/characters-outside-ascii.test.ts` (2p/0f, Debug 解封 `internal-for-testing`)
+- **挖掘出一批高产 2–4 fail Debug 套件**：`websocket-server-backpressure-buffer` (20p/2f)、`fetch-http3-syscall-fault` (0p/2f)、`patch.test.ts` (96p/4f)、`shell/commands/cp` (11p/4f)、`websocket-server-fail-close-codes` (99p/8f)、`bad-workspace` (39p/9f)。
+- **当前统计**：`PASS=1,965` (40.66% / 可执行 83.02%) | `FAIL=246` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=157` | `FROZEN_ENV=8`。

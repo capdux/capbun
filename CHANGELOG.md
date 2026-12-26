@@ -3900,3 +3900,7 @@
 - **`--css-target` 全链路接线**：`src/options_types/Context.cp`、`src/cli/{Arguments,build_command}.cp`、`src/bundler/{options,ParseTask,transpiler,bundle_v2,LinkerContext}.cp`、`src/bundler/linker_context/{generateCompileResultForCssChunk,prepareCssAstsForChunk}.cp`、`src/css/targets.cp` (+`.zig`)。
 - **AOT Phase 2A 隔离基础设施**：`src/codegen/builtins/` (88)、`src/aot/prelude/*.ts` (9)、`src/trim/features/*.def` (8)、`scripts/build/{aot,aot-paths,trim/*,bun,deps/webkit}.ts`、`scripts/glob-sources.ts`（门控 `BUN_ENABLE_AOT_CODEGEN=1`）。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 71 (2026-12-27) — +2 Debug PASS (`PASS = 1,965`, 40.66% / 可执行 83.02%)
+- **CSS / Node HTTP**：`src/css/targets.{cp,zig}`（`shouldCompileSelectors` 全位掩码判定）、`src/js/node/_http_incoming.ts`（自有属性顺序对齐）。
+- **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
