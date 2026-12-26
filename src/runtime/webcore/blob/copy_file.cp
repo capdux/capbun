@@ -293,7 +293,14 @@ export class CopyFile {
         let bun_opened_dest = _.destination_file_store.pathlike == .path;
 
         let has_unset_append = false;
+        let in_off: i64 = @intCast(_.offset);
+        let in_off_ptr: (*i64)? = if (_.offset > 0) &in_off else null;
         if (!canUseCopyFileRangeSyscall()) {
+            if (_.offset > 0) {
+                switch (sys.setFileOffset(src_fd, _.offset)) {
+                    .err, .result => {},
+                }
+            }
             switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain)), unsafe { &len_guard.total_written })) {
                 .err => |err| {
                     _.system_error = err.toSystemError();
@@ -305,14 +312,19 @@ export class CopyFile {
 
         while (true) {
             let written = switch (use) {
-                .copy_file_range => std.os.linux.copy_file_range(src_fd.cast(), null, dest_fd.cast(), null, remain, 0),
-                .sendfile => std.os.linux.sendfile(dest_fd.cast(), src_fd.cast(), null, remain),
-                .splice => bun.linux.splice(src_fd.cast(), null, dest_fd.cast(), null, remain, 0),
+                .copy_file_range => std.os.linux.copy_file_range(src_fd.cast(), in_off_ptr, dest_fd.cast(), null, remain, 0),
+                .sendfile => std.os.linux.sendfile(dest_fd.cast(), src_fd.cast(), in_off_ptr, remain),
+                .splice => bun.linux.splice(src_fd.cast(), in_off_ptr, dest_fd.cast(), null, remain, 0),
             };
 
             switch (sys.getErrno(written)) {
                 .SUCCESS => {},
                 .NOSYS, .XDEV, .OPNOTSUPP => {
+                    if (_.offset > 0) {
+                        switch (sys.setFileOffset(src_fd, _.offset)) {
+                            .err, .result => {},
+                        }
+                    }
                     switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain)), unsafe { &len_guard.total_written })) {
                         .err => |err| {
                             _.system_error = err.toSystemError();
@@ -333,6 +345,11 @@ export class CopyFile {
                         }
                     }
                     if (len_guard.total_written == 0) {
+                        if (_.offset > 0) {
+                            switch (sys.setFileOffset(src_fd, _.offset)) {
+                                .err, .result => {},
+                            }
+                        }
                         switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain)), unsafe { &len_guard.total_written })) {
                             .err => |err| {
                                 _.system_error = err.toSystemError();

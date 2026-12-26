@@ -3749,3 +3749,5 @@
 - **Test Wave 5 (`1.5.0-debug`)**: 修复 `src/io/PipeWriter.cp` 部分写入推进、`SubtleCrypto.cpp`+`KeyObject.cpp` SyntaxError DOMException、`Store.cp` 残留 `BabyList` panic；`web/crypto` 205/0 全绿、`fs-promises-writeFile-async-iterator` 66/0 全绿，并新增 27 个实名扫绿全绿文件（+533 pass）。
 
 - **Test Wave 6 (`1.5.0-debug`)**: 修复 `CryptoHasher.cp` (`digestToBytes`)、`Performance*`（稳定排序与 GC opaque root）、`Blob.cp` (`getSliceFrom`/`getSize`)、`TimerObjectInternals.cp`（GC roots 与 Immediate 泄漏）；`bun-cryptohasher` 144/0、`performance-entries` 5/0 全绿，`timer-gc-roots` 16/2，新增 7 个 `node/zlib` 全绿文件。
+
+- **Test Wave 7 (`1.5.0-debug`)**: 修复 `Blob.cp` (`getLastModified`/`getSize`/`getSlice` 负索引与 `writeFileWithSourceDestination`)、`copy_file.cp` (`doCopyFileRange` 偏移)、`NativeZstd.cp` (跨 chunk magic 前缀)；`bun-file-slice` 9/5，新增 18 个实名全绿文件 (+215 pass)。

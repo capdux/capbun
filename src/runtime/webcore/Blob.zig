@@ -1418,14 +1418,30 @@ pub fn getContentType(self: *Blob) ?ZigString.Slice {
 }
 
 pub fn getSizeForBindings(self: *Blob) usize {
-        if (((self.size == Blob.max_size) or (((self.store != null) and (self.store.?.data == .file)) and (self.store.?.data.file.seekable == null)))) {
-            _ = self.resolveSize();
-        }
         if (self.store) |store| {
             _ = &store;
-            if (((store.data == .file) and (!((store.data.file.seekable) orelse (false))))) {
+            if ((store.data == .file)) {
+                if ((store.data.file.seekable == null)) {
+                    _ = Blob.resolveFileStat(store);
+                }
+                if ((!((store.data.file.seekable) orelse (false)))) {
+                    return std.math.maxInt(u64);
+                }
+                if ((store.data.file.max_size != Blob.max_size)) {
+                    const store_size = store.data.file.max_size;
+                    const clamped_offset = @min(store_size, self.offset);
+                    const available = (store_size - clamped_offset);
+                    const effective = Blob.windowSize(self.size, available);
+                    if ((effective == Blob.max_size)) {
+                        return std.math.maxInt(u64);
+                    }
+                    return @as(usize, @intCast(effective));
+                }
                 return std.math.maxInt(u64);
             }
+        }
+        if ((self.size == Blob.max_size)) {
+            _ = self.resolveSize();
         }
         if ((self.size == Blob.max_size)) {
             return std.math.maxInt(u64);
@@ -1470,6 +1486,32 @@ size = (size + store.data.s3.estimatedSize());
 }
         }
         self.reported_estimated_size = ((size + (self.content_type.len * @intFromBool(self.content_type_allocated))) + self.name.byteSlice().len);
+}
+
+pub fn resolveFileLastModified(store: *BlobStore) void {
+        if ((store.data.file.pathlike == .path)) {
+            var buffer: bun.PathBuffer = undefined;
+            _ = &buffer;
+            switch (bun.sys.stat(store.data.file.pathlike.path.sliceZ((&buffer)))) {
+.result => |stat| {
+store.data.file.last_modified = jsc.toJSTime(stat.mtime().sec, stat.mtime().nsec);
+},
+else => {
+
+},
+}
+        } else {
+            if ((store.data.file.pathlike == .fd)) {
+                switch (bun.sys.fstat(store.data.file.pathlike.fd)) {
+.result => |stat| {
+store.data.file.last_modified = jsc.toJSTime(stat.mtime().sec, stat.mtime().nsec);
+},
+else => {
+
+},
+}
+            }
+        }
 }
 
 pub fn resolveFileStat(store: *BlobStore) void {
@@ -2386,7 +2428,7 @@ pub fn getLastModified(self: *Blob, _: *JSGlobalObject) JSValue {
             _ = &store;
             if ((store.data == .file)) {
                 if (((store.data.file.last_modified == jsc.init_timestamp) and (!self.isS3()))) {
-                    _ = Blob.resolveFileStat(store);
+                    _ = Blob.resolveFileLastModified(store);
                 }
                 return JSValue.jsNumber(store.data.file.last_modified);
             }
@@ -2443,6 +2485,24 @@ pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
             if (self.isS3()) {
                 return JSValue.jsNumber(std.math.nan(f64));
             }
+            if (self.store) |store| {
+                _ = &store;
+                if ((store.data == .file)) {
+                    if ((store.data.file.seekable == null)) {
+                        _ = Blob.resolveFileStat(store);
+                    }
+                    if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
+                        const store_size = store.data.file.max_size;
+                        const clamped_offset = @min(store_size, self.offset);
+                        const available = (store_size - clamped_offset);
+                        return JSValue.jsNumber(Blob.windowSize(self.size, available));
+                    }
+                    if (((store.data.file.seekable == null) or (!store.data.file.seekable.?))) {
+                        return .jsNumber(std.math.inf(f64));
+                    }
+                    return JSValue.jsNumber(0);
+                }
+            }
             _ = self.resolveSize();
             if (((self.size == Blob.max_size) and (self.store != null))) {
                 return .jsNumber(std.math.inf(f64));
@@ -2472,10 +2532,16 @@ pub fn getSlice(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame)
             _ = &slice_blob;
             return slice_blob.toJS(globalThis);
         }
-        var relativeStart: i64 = 0;
-        _ = &relativeStart;
-        var relativeEnd: i64 = @as(i64, @intCast(self.size));
-        _ = &relativeEnd;
+        var current_size: SizeType = self.size;
+        _ = &current_size;
+        if (self.store) |store| {
+            _ = &store;
+            if (((store.data == .file) and (store.data.file.max_size != Blob.max_size))) {
+                const clamped_offset = @min(store.data.file.max_size, self.offset);
+                const available = (store.data.file.max_size - clamped_offset);
+                current_size = Blob.windowSize(current_size, available);
+            }
+        }
         {
             if (args.ptr[0].isString()) {
                 args.ptr[cp_cast_int(usize, 2)] = args.ptr[0];
@@ -2492,33 +2558,54 @@ pub fn getSlice(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame)
         }
         var args_iter = CallFrame.ArgumentsSlice.init(globalThis.bunVM(), args);
         _ = &args_iter;
-        if (args_iter.nextEat()) |start_| {
-            _ = &start_;
-            if (start_.isNumber()) {
-                const start = start_.toInt64();
-                if ((start < 0)) {
-                    relativeStart = @as(i64, @intCast(@max((start +% @as(i64, @intCast(self.size))), 0)));
-                } else {
-                    relativeStart = @min(@as(i64, @intCast(start)), @as(i64, @intCast(self.size)));
+        const start_arg = args_iter.nextEat();
+        const end_arg = args_iter.nextEat();
+        const content_type_arg = args_iter.nextEat();
+        const start_is_num = ((start_arg != null) and start_arg.?.isNumber());
+        const end_is_num = ((end_arg != null) and end_arg.?.isNumber());
+        const start_val: i64 = (if (start_is_num) start_arg.?.toInt64() else 0);
+        const end_val: i64 = (if (end_is_num) end_arg.?.toInt64() else 0);
+        if (((start_is_num and (start_val < 0)) or (end_is_num and (end_val < 0)))) {
+            if ((current_size == Blob.max_size)) {
+                if (self.store) |store| {
+                    _ = &store;
+                    if ((store.data == .file)) {
+                        _ = Blob.resolveFileStat(store);
+                        if ((store.data.file.max_size != Blob.max_size)) {
+                            const clamped_offset = @min(store.data.file.max_size, self.offset);
+                            const available = (store.data.file.max_size - clamped_offset);
+                            current_size = Blob.windowSize(current_size, available);
+                        }
+                    }
                 }
             }
         }
-        if (args_iter.nextEat()) |end_| {
-            _ = &end_;
-            if (end_.isNumber()) {
-                const end = end_.toInt64();
-                if ((end < 0)) {
-                    relativeEnd = @as(i64, @intCast(@max((end +% @as(i64, @intCast(self.size))), 0)));
-                } else {
-                    relativeEnd = @min(@as(i64, @intCast(end)), @as(i64, @intCast(self.size)));
-                }
+        const max_i64: i64 = std.math.maxInt(i64);
+        _ = &max_i64;
+        const size_i64: i64 = @as(i64, @intCast(current_size));
+        var relativeStart: i64 = 0;
+        _ = &relativeStart;
+        var relativeEnd: i64 = size_i64;
+        _ = &relativeEnd;
+        if (start_is_num) {
+            if ((start_val < 0)) {
+                relativeStart = @max((start_val +| size_i64), 0);
+            } else {
+                relativeStart = @min(start_val, size_i64);
+            }
+        }
+        if (end_is_num) {
+            if ((end_val < 0)) {
+                relativeEnd = @max((end_val +| size_i64), 0);
+            } else {
+                relativeEnd = @min(end_val, size_i64);
             }
         }
         var content_type: []const u8 = "";
         _ = &content_type;
         var content_type_was_allocated = false;
         _ = &content_type_was_allocated;
-        if (args_iter.nextEat()) |content_type_| {
+        if (content_type_arg) |content_type_| {
             _ = &content_type_;
             if (content_type_.isString()) {
                 var zig_str = try content_type_.getZigString(globalThis);
@@ -3193,7 +3280,8 @@ var sliced = try current.toSlice(global, bun.default_allocator);
 
 pub fn getSliceFrom(self: *Blob, globalThis: *JSGlobalObject, relativeStart: i64, relativeEnd: i64, content_type: []const u8, content_type_was_allocated: bool) JSValue {
         const offset = (self.offset +| @as(SizeType, @intCast(relativeStart)));
-        const len: SizeType = (if (((self.size == Blob.max_size) and (relativeEnd >= @as(i64, @intCast(Blob.max_size))))) Blob.max_size else @as(SizeType, @intCast(@max((relativeEnd -| relativeStart), 0))));
+        const max_i64: i64 = std.math.maxInt(i64);
+        const len: SizeType = (if (((self.size == Blob.max_size) and (relativeEnd >= max_i64))) Blob.max_size else @as(SizeType, @intCast(@max((relativeEnd -| relativeStart), 0))));
         var blob = self.dupe();
         _ = &blob;
         blob.offset = offset;
@@ -3827,9 +3915,9 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
         } else {
             if (((destination_type == .file) and (source_type == .file))) {
                 if (comptime Environment.isWindows) {
-                    return copy_file_mod.CopyFileWindows.init(destination_store, source_store, ctx.bunVM().eventLoop(), ((options.mkdirp_if_not_exists) orelse (true)), destination_blob.size, options.mode);
+                    return copy_file_mod.CopyFileWindows.init(destination_store, source_store, ctx.bunVM().eventLoop(), ((options.mkdirp_if_not_exists) orelse (true)), source_blob.size, options.mode);
                 }
-                var file_copier = copy_file_mod.CopyFile.create(bun.default_allocator, destination_store, source_store, destination_blob.offset, destination_blob.size, ctx, ((options.mkdirp_if_not_exists) orelse (true)), options.mode);
+                var file_copier = copy_file_mod.CopyFile.create(bun.default_allocator, destination_store, source_store, source_blob.offset, source_blob.size, ctx, ((options.mkdirp_if_not_exists) orelse (true)), options.mode);
                 _ = &file_copier;
                 _ = file_copier.schedule();
                 return file_copier.promise.value();

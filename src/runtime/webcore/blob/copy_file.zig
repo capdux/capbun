@@ -420,7 +420,18 @@ pub fn doCopyFileRange(self: *CopyFile, use: TryWith, clear_append_if_invalid: b
             _ = &bun_opened_dest;
             var has_unset_append = false;
             _ = &has_unset_append;
+            var in_off: i64 = @intCast(self.offset);
+            _ = &in_off;
+            var in_off_ptr: ?*i64 = (if ((self.offset > 0)) (&in_off) else null);
+            _ = &in_off_ptr;
             if ((!canUseCopyFileRangeSyscall())) {
+                if ((self.offset > 0)) {
+                    switch (sys.setFileOffset(src_fd, self.offset)) {
+.err, .result => {
+
+},
+}
+                }
                 switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_0: {
                 break :blk_u_0 (&len_guard.total_written);
 
@@ -436,9 +447,9 @@ return;
             }
             while (true) {
                 var written = (switch (use) {
-.copy_file_range => std.os.linux.copy_file_range(src_fd.cast(), null, dest_fd.cast(), null, remain, 0),
-.sendfile => std.os.linux.sendfile(dest_fd.cast(), src_fd.cast(), null, remain),
-.splice => bun.linux.splice(src_fd.cast(), null, dest_fd.cast(), null, remain, 0),
+.copy_file_range => std.os.linux.copy_file_range(src_fd.cast(), in_off_ptr, dest_fd.cast(), null, remain, 0),
+.sendfile => std.os.linux.sendfile(dest_fd.cast(), src_fd.cast(), in_off_ptr, remain),
+.splice => bun.linux.splice(src_fd.cast(), in_off_ptr, dest_fd.cast(), null, remain, 0),
 });
                 _ = &written;
                 switch (sys.getErrno(written)) {
@@ -446,7 +457,14 @@ return;
 
 },
 .NOSYS, .XDEV, .OPNOTSUPP => {
-switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_1: {
+if ((self.offset > 0)) {
+                    switch (sys.setFileOffset(src_fd, self.offset)) {
+.err, .result => {
+
+},
+}
+                }
+                switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_1: {
                 break :blk_u_1 (&len_guard.total_written);
 
 }))) {
@@ -472,6 +490,13 @@ if (clear_append_if_invalid) {
                     }
                 }
                 if ((len_guard.total_written == 0)) {
+                    if ((self.offset > 0)) {
+                        switch (sys.setFileOffset(src_fd, self.offset)) {
+.err, .result => {
+
+},
+}
+                    }
                     switch (readWriteFallback(src_fd, dest_fd, bun_opened_dest, (if (unknown_size) Blob.max_size else @as(SizeType, @intCast(remain))), (blk_u_2: {
                     break :blk_u_2 (&len_guard.total_written);
 

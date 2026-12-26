@@ -226,12 +226,16 @@ pub fn flushValueIsValid(flush: u32) bool {
     }
 
 pub fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize) bool {
-            if (((pos + 4) > size)) {
-                return false;
-            }
+            const rem = (size - pos);
             {
-                const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
-                return ((magic == 4247762216) or ((magic >= 407710288) and (magic <= 407710303)));
+                if ((rem >= 4)) {
+                    const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
+                    return ((magic == 4247762216) or ((magic >= 407710288) and (magic <= 407710303)));
+                }
+                const b0 = src[@as(usize, @intCast(pos))];
+                const is_zstd = (((b0 == 40) and ((rem < 2) or (src[@as(usize, @intCast((pos + 1)))] == 181))) and ((rem < 3) or (src[@as(usize, @intCast((pos + 2)))] == 47)));
+                const is_skip = ((((b0 >= 80) and (b0 <= 95)) and ((rem < 2) or (src[@as(usize, @intCast((pos + 1)))] == 42))) and ((rem < 3) or (src[@as(usize, @intCast((pos + 2)))] == 77)));
+                return (is_zstd or is_skip);
             }
     }
 

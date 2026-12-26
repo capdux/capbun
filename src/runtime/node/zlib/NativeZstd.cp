@@ -99,10 +99,16 @@ pub struct Context {
     static fn flushValueIsValid(flush: u32): bool { return flush <= 2; }
 
     static fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize): bool {
-        if (pos + 4 > size) return false;
+        const rem = size - pos;
         unsafe {
-            const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
-            return magic == 0xFD2FB528 || (magic >= 0x184D2A50 && magic <= 0x184D2A5F);
+            if (rem >= 4) {
+                const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
+                return magic == 0xFD2FB528 || (magic >= 0x184D2A50 && magic <= 0x184D2A5F);
+            }
+            const b0 = src[pos];
+            const is_zstd = b0 == 0x28 && (rem < 2 || src[pos + 1] == 0xB5) && (rem < 3 || src[pos + 2] == 0x2F);
+            const is_skip = (b0 >= 0x50 && b0 <= 0x5F) && (rem < 2 || src[pos + 1] == 0x2A) && (rem < 3 || src[pos + 2] == 0x4D);
+            return is_zstd || is_skip;
         }
     }
 
