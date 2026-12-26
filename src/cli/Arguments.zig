@@ -184,6 +184,20 @@ const debug_flags = CLI.debug_flags;
 const printRevisionAndExit = CLI.printRevisionAndExit;
 const printVersionAndExit = CLI.printVersionAndExit;
 
+pub fn hasDotDotBackslash(s: []const u8) bool {
+        var i: usize = 0;
+        _ = &i;
+        while (((i + 2) < s.len)) {
+            if ((((s[@as(usize, @intCast(i))] == 46) and (s[@as(usize, @intCast((i + 1)))] == 46)) and (s[@as(usize, @intCast((i + 2)))] == 92))) {
+                if ((((i == 0) or (s[@as(usize, @intCast((i - 1)))] == 47)) or (s[@as(usize, @intCast((i - 1)))] == 92))) {
+                    return true;
+                }
+            }
+            i = (i + 1);
+        }
+        return false;
+}
+
 pub fn loader_resolver(input: []const u8) !Api.Loader {
         if (options.Loader.fromString(input)) |option_loader| {
             _ = &option_loader;
@@ -421,7 +435,28 @@ else => 0,
             cwd = brk: {
             var outbuf: bun.PathBuffer = undefined;
             _ = &outbuf;
-            const out = bun.path.joinAbs(try bun.getcwd((&outbuf)), .loose, cwd_arg);
+            const current_cwd = try bun.getcwd((&outbuf));
+            if ((!bun.Environment.isWindows)) {
+                const suffix = (if ((std.mem.startsWith(u8, cwd_arg, current_cwd) and ((cwd_arg.len == current_cwd.len) or (cwd_arg[@as(usize, @intCast(current_cwd.len))] == 47)))) cwd_arg[current_cwd.len..] else cwd_arg);
+                const allow_literal = (!hasDotDotBackslash(suffix));
+                if (((allow_literal and (cwd_arg.len > 0)) and (cwd_arg[0] == 47))) {
+                    const posix_out = bun.path.joinAbs(current_cwd, .posix, cwd_arg);
+                    if ((bun.sys.chdir("", posix_out) == .result)) {
+                        break :brk try allocator.dupeZ(u8, posix_out);
+                    }
+                }
+                const out = bun.path.joinAbs(current_cwd, .loose, cwd_arg);
+                if (bun.sys.chdir("", out).unwrap()) |_| {} else |e| { _ = &e; if ((allow_literal and (std.mem.indexOfScalar(u8, cwd_arg, 92) != null))) {
+                    const posix_out = bun.path.joinAbs(current_cwd, .posix, cwd_arg);
+                    if ((bun.sys.chdir("", posix_out) == .result)) {
+                        break :brk try allocator.dupeZ(u8, posix_out);
+                    }
+                }
+                _ = Output.err(e, "Could not change directory to \"{s}\"\n", .{ cwd_arg });
+                _ = Global.exit(1); }
+                break :brk try allocator.dupeZ(u8, out);
+            }
+            const out = bun.path.joinAbs(current_cwd, .loose, cwd_arg);
             if (bun.sys.chdir("", out).unwrap()) |_| {} else |e| { _ = &e; _ = Output.err(e, "Could not change directory to \"{s}\"\n", .{ cwd_arg });
             _ = Global.exit(1); }
             break :brk try allocator.dupeZ(u8, out);
@@ -444,8 +479,8 @@ else => 0,
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_199: { break :blk_catch_199 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_199| { _ = &__ce_199; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
-                    break :blk_catch_199 Global.exit(1); }); });
+                    ctx.bundler_options.elide_lines = (blk_catch_200: { break :blk_catch_200 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_200| { _ = &__ce_200; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    break :blk_catch_200 Global.exit(1); }); });
                 }
             }
         }
@@ -453,16 +488,16 @@ else => 0,
             if (args.option("--timeout")) |timeout_ms| {
                 _ = &timeout_ms;
                 if ((timeout_ms.len > 0)) {
-                    ctx.test_options.default_timeout_ms = (blk_catch_200: { break :blk_catch_200 ((std.fmt.parseInt(u32, timeout_ms, 10)) catch |__ce_200| { _ = &__ce_200; _ = Output.prettyErrorln("<r><red>error<r>: Invalid timeout: \"{s}\"", .{ timeout_ms });
+                    ctx.test_options.default_timeout_ms = (blk_catch_201: { break :blk_catch_201 ((std.fmt.parseInt(u32, timeout_ms, 10)) catch |__ce_201| { _ = &__ce_201; _ = Output.prettyErrorln("<r><red>error<r>: Invalid timeout: \"{s}\"", .{ timeout_ms });
                     _ = Output.flush();
-                    break :blk_catch_200 Global.exit(1); }); });
+                    break :blk_catch_201 Global.exit(1); }); });
                 }
             }
             if (args.option("--max-concurrency")) |max_concurrency| {
                 _ = &max_concurrency;
                 if ((max_concurrency.len > 0)) {
-                    ctx.test_options.max_concurrency = (blk_catch_201: { break :blk_catch_201 ((std.fmt.parseInt(u32, max_concurrency, 10)) catch |__ce_201| { _ = &__ce_201; _ = Output.prettyErrorln("<r><red>error<r>: Invalid max-concurrency: \"{s}\"", .{ max_concurrency });
-                    break :blk_catch_201 Global.exit(1); }); });
+                    ctx.test_options.max_concurrency = (blk_catch_202: { break :blk_catch_202 ((std.fmt.parseInt(u32, max_concurrency, 10)) catch |__ce_202| { _ = &__ce_202; _ = Output.prettyErrorln("<r><red>error<r>: Invalid max-concurrency: \"{s}\"", .{ max_concurrency });
+                    break :blk_catch_202 Global.exit(1); }); });
                 }
             }
             if ((!ctx.test_options.coverage.enabled)) {
@@ -523,9 +558,9 @@ else => 0,
             if (args.option("--bail")) |bail| {
                 _ = &bail;
                 if ((bail.len > 0)) {
-                    ctx.test_options.bail = (blk_catch_202: { break :blk_catch_202 ((std.fmt.parseInt(u32, bail, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --bail expects a number: {s}", .{ @errorName(e) });
+                    ctx.test_options.bail = (blk_catch_203: { break :blk_catch_203 ((std.fmt.parseInt(u32, bail, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --bail expects a number: {s}", .{ @errorName(e) });
                     _ = Output.flush();
-                    break :blk_catch_202 Global.exit(1); }); });
+                    break :blk_catch_203 Global.exit(1); }); });
                     if ((ctx.test_options.bail == 0)) {
                         _ = Output.prettyErrorln("<r><red>error<r>: --bail expects a number greater than 0", .{});
                         _ = Output.flush();
@@ -538,15 +573,15 @@ else => 0,
             if (args.option("--rerun-each")) |repeat_count| {
                 _ = &repeat_count;
                 if ((repeat_count.len > 0)) {
-                    ctx.test_options.repeat_count = (blk_catch_203: { break :blk_catch_203 ((std.fmt.parseInt(u32, repeat_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --rerun-each expects a number: {s}", .{ @errorName(e) });
-                    break :blk_catch_203 Global.exit(1); }); });
+                    ctx.test_options.repeat_count = (blk_catch_204: { break :blk_catch_204 ((std.fmt.parseInt(u32, repeat_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --rerun-each expects a number: {s}", .{ @errorName(e) });
+                    break :blk_catch_204 Global.exit(1); }); });
                 }
             }
             if (args.option("--retry")) |retry_count| {
                 _ = &retry_count;
                 if ((retry_count.len > 0)) {
-                    ctx.test_options.retry = (blk_catch_204: { break :blk_catch_204 ((std.fmt.parseInt(u32, retry_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --retry expects a number: {s}", .{ @errorName(e) });
-                    break :blk_catch_204 Global.exit(1); }); });
+                    ctx.test_options.retry = (blk_catch_205: { break :blk_catch_205 ((std.fmt.parseInt(u32, retry_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --retry expects a number: {s}", .{ @errorName(e) });
+                    break :blk_catch_205 Global.exit(1); }); });
                 }
             }
             if (((ctx.test_options.retry != 0) and (ctx.test_options.repeat_count != 0))) {
@@ -556,8 +591,8 @@ else => 0,
             if (args.option("--test-name-pattern")) |namePattern| {
                 _ = &namePattern;
                 ctx.test_options.test_filter_pattern = namePattern;
-                const regex = (blk_catch_205: { break :blk_catch_205 ((RegularExpression.init(bun.String.fromBytes(namePattern), RegularExpression.Flags.none)) catch |__ce_205| { _ = &__ce_205; _ = Output.prettyErrorln("<r><red>error<r>: --test-name-pattern expects a valid regular expression but received {f}", .{ bun.fmt.QuotedFormatter{ .text = namePattern } });
-                break :blk_catch_205 Global.exit(1); }); });
+                const regex = (blk_catch_206: { break :blk_catch_206 ((RegularExpression.init(bun.String.fromBytes(namePattern), RegularExpression.Flags.none)) catch |__ce_206| { _ = &__ce_206; _ = Output.prettyErrorln("<r><red>error<r>: --test-name-pattern expects a valid regular expression but received {f}", .{ bun.fmt.QuotedFormatter{ .text = namePattern } });
+                break :blk_catch_206 Global.exit(1); }); });
                 {
                     ctx.test_options.test_filter_regex = @ptrCast(regex);
                 }
@@ -576,10 +611,10 @@ else => 0,
                 const sep = sep_opt.?;
                 const index_str = shard[0..sep];
                 const count_str = shard[(sep + 1)..];
-                const index = (blk_catch_206: { break :blk_catch_206 ((std.fmt.parseInt(u32, index_str, 10)) catch |__ce_206| { _ = &__ce_206; _ = Output.prettyErrorln("<r><red>error<r>: --shard index must be a positive integer, got \"{s}\"", .{ index_str });
-                break :blk_catch_206 Global.exit(1); }); });
-                const count = (blk_catch_207: { break :blk_catch_207 ((std.fmt.parseInt(u32, count_str, 10)) catch |__ce_207| { _ = &__ce_207; _ = Output.prettyErrorln("<r><red>error<r>: --shard count must be a positive integer, got \"{s}\"", .{ count_str });
+                const index = (blk_catch_207: { break :blk_catch_207 ((std.fmt.parseInt(u32, index_str, 10)) catch |__ce_207| { _ = &__ce_207; _ = Output.prettyErrorln("<r><red>error<r>: --shard index must be a positive integer, got \"{s}\"", .{ index_str });
                 break :blk_catch_207 Global.exit(1); }); });
+                const count = (blk_catch_208: { break :blk_catch_208 ((std.fmt.parseInt(u32, count_str, 10)) catch |__ce_208| { _ = &__ce_208; _ = Output.prettyErrorln("<r><red>error<r>: --shard count must be a positive integer, got \"{s}\"", .{ count_str });
+                break :blk_catch_208 Global.exit(1); }); });
                 if ((count == 0)) {
                     _ = Output.prettyErrorln("<r><red>error<r>: --shard count must be greater than 0", .{});
                     _ = Global.exit(1);
@@ -610,7 +645,7 @@ else => 0,
                         }
                     }
                     if ((!dup)) {
-                        if (list.append(p)) |_| {} else |__ce_208| { _ = &__ce_208; _ = bun.outOfMemory(); }
+                        if (list.append(p)) |_| {} else |__ce_209| { _ = &__ce_209; _ = bun.outOfMemory(); }
                     }
                 }
                 ctx.test_options.timings_files = list.items;
@@ -631,8 +666,8 @@ else => 0,
             ctx.test_options.test_worker = args.flag("--test-worker");
             if (args.option("--parallel")) |parallel_str| {
                 _ = &parallel_str;
-                const parsed: u32 = (if ((parallel_str.len > 0)) (blk_catch_209: { break :blk_catch_209 ((std.fmt.parseInt(u32, parallel_str, 10)) catch |__ce_209| { _ = &__ce_209; _ = Output.prettyErrorln("<red>error<r>: --parallel expects a positive integer, received \"{s}\"", .{ parallel_str });
-                break :blk_catch_209 Global.exit(1); }); }) else @max(bun.getThreadCount(), 1));
+                const parsed: u32 = (if ((parallel_str.len > 0)) (blk_catch_210: { break :blk_catch_210 ((std.fmt.parseInt(u32, parallel_str, 10)) catch |__ce_210| { _ = &__ce_210; _ = Output.prettyErrorln("<red>error<r>: --parallel expects a positive integer, received \"{s}\"", .{ parallel_str });
+                break :blk_catch_210 Global.exit(1); }); }) else @max(bun.getThreadCount(), 1));
                 if ((parsed == 0)) {
                     _ = Output.prettyErrorln("<red>error<r>: --parallel expects a positive integer, received \"0\"", .{});
                     _ = Global.exit(1);
@@ -642,14 +677,14 @@ else => 0,
             }
             if (args.option("--parallel-delay")) |delay_str| {
                 _ = &delay_str;
-                ctx.test_options.parallel_delay_ms = (blk_catch_210: { break :blk_catch_210 ((std.fmt.parseInt(u32, delay_str, 10)) catch |__ce_210| { _ = &__ce_210; _ = Output.prettyErrorln("<red>error<r>: --parallel-delay expects a non-negative integer (milliseconds), received \"{s}\"", .{ delay_str });
-                break :blk_catch_210 Global.exit(1); }); });
+                ctx.test_options.parallel_delay_ms = (blk_catch_211: { break :blk_catch_211 ((std.fmt.parseInt(u32, delay_str, 10)) catch |__ce_211| { _ = &__ce_211; _ = Output.prettyErrorln("<red>error<r>: --parallel-delay expects a non-negative integer (milliseconds), received \"{s}\"", .{ delay_str });
+                break :blk_catch_211 Global.exit(1); }); });
             }
             if (args.option("--seed")) |seed_str| {
                 _ = &seed_str;
                 ctx.test_options.randomize = true;
-                ctx.test_options.seed = (blk_catch_211: { break :blk_catch_211 ((std.fmt.parseInt(u32, seed_str, 10)) catch |__ce_211| { _ = &__ce_211; _ = Output.prettyErrorln("<red>error<r>: Invalid seed value: {s}", .{ seed_str });
-                break :blk_catch_211 std.process.exit(1); }); });
+                ctx.test_options.seed = (blk_catch_212: { break :blk_catch_212 ((std.fmt.parseInt(u32, seed_str, 10)) catch |__ce_212| { _ = &__ce_212; _ = Output.prettyErrorln("<red>error<r>: Invalid seed value: {s}", .{ seed_str });
+                break :blk_catch_212 std.process.exit(1); }); });
             }
         }
         ctx.args.absolute_working_dir = cwd;
@@ -686,7 +721,7 @@ else => 0,
                             use_loose = true;
                         }
                     } else {
-                        const buf = (blk_catch_212: { break :blk_catch_212 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_212| { _ = &__ce_212; break :blk_catch_212 bun.outOfMemory(); }); });
+                        const buf = (blk_catch_213: { break :blk_catch_213 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_213| { _ = &__ce_213; break :blk_catch_213 bun.outOfMemory(); }); });
                         const joined_loose = resolve_path.joinAbsStringBuf(cwd, buf, (&ts_arr), .loose);
                         if (bun.sys.exists(joined_loose)) {
                             opts.tsconfig_override = joined_loose;
@@ -700,7 +735,7 @@ else => 0,
                     _ = &joined;
                     opts.tsconfig_override = joined;
                 } else {
-                    const buf = (blk_catch_213: { break :blk_catch_213 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_213| { _ = &__ce_213; break :blk_catch_213 bun.outOfMemory(); }); });
+                    const buf = (blk_catch_214: { break :blk_catch_214 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_214| { _ = &__ce_214; break :blk_catch_214 bun.outOfMemory(); }); });
                     opts.tsconfig_override = resolve_path.joinAbsStringBuf(cwd, buf, (&ts_arr), .auto);
                 }
             }
@@ -799,15 +834,15 @@ else => 0,
                     ctx.runtime_options.eval.script = port_str;
                     ctx.runtime_options.eval.eval_and_print = true;
                 } else {
-                    opts.port = (blk_catch_215: { break :blk_catch_215 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_215| { _ = &__ce_215; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
+                    opts.port = (blk_catch_216: { break :blk_catch_216 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_216| { _ = &__ce_216; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
                     _ = Output.note("To evaluate TypeScript here, use 'bun --print'", .{});
-                    break :blk_catch_215 Global.exit(1); }); });
+                    break :blk_catch_216 Global.exit(1); }); });
                 }
             }
             if (args.option("--max-http-header-size")) |size_str| {
                 _ = &size_str;
-                const size = (blk_catch_216: { break :blk_catch_216 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_216| { _ = &__ce_216; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
-                break :blk_catch_216 Global.exit(1); }); });
+                const size = (blk_catch_217: { break :blk_catch_217 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_217| { _ = &__ce_217; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
+                break :blk_catch_217 Global.exit(1); }); });
                 if ((size == 0)) {
                     bun.http.max_http_header_size = ((1024 * 1024) * 1024);
                 } else {
@@ -890,8 +925,8 @@ else => 0,
             }
             if (args.option("--console-depth")) |depth_str| {
                 _ = &depth_str;
-                const depth = (blk_catch_217: { break :blk_catch_217 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_217| { _ = &__ce_217; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
-                break :blk_catch_217 Global.exit(1); }); });
+                const depth = (blk_catch_218: { break :blk_catch_218 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_218| { _ = &__ce_218; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
+                break :blk_catch_218 Global.exit(1); }); });
                 ctx.runtime_options.console_depth = (if ((depth == 0)) std.math.maxInt(u16) else depth);
             }
             if (args.option("--dns-result-order")) |order| {
@@ -946,7 +981,7 @@ else => 0,
                 ctx.runtime_options.cpu_prof.json_format = cpu_prof_flag;
                 if (args.option("--cpu-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.cpu_prof.interval = (blk_catch_218: { break :blk_catch_218 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_218| { _ = &__ce_218; break :blk_catch_218 1000; }); });
+                    ctx.runtime_options.cpu_prof.interval = (blk_catch_219: { break :blk_catch_219 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_219| { _ = &__ce_219; break :blk_catch_219 1000; }); });
                 }
             } else {
                 if (args.option("--cpu-prof-name")) |_| {
@@ -975,7 +1010,7 @@ else => 0,
                 }
                 if (args.option("--heap-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.heap_prof.interval = (blk_catch_219: { break :blk_catch_219 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_219| { _ = &__ce_219; break :blk_catch_219 524288; }); });
+                    ctx.runtime_options.heap_prof.interval = (blk_catch_220: { break :blk_catch_220 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_220| { _ = &__ce_220; break :blk_catch_220 524288; }); });
                 }
             } else {
                 if ((heap_prof_v8 or heap_prof_md)) {
@@ -991,7 +1026,7 @@ else => 0,
                     }
                     if (args.option("--heap-prof-interval")) |interval_str| {
                         _ = &interval_str;
-                        ctx.runtime_options.heap_prof.interval = (blk_catch_220: { break :blk_catch_220 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_220| { _ = &__ce_220; break :blk_catch_220 524288; }); });
+                        ctx.runtime_options.heap_prof.interval = (blk_catch_221: { break :blk_catch_221 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_221| { _ = &__ce_221; break :blk_catch_221 524288; }); });
                     }
                 } else {
                     const exe = (if ((bun.argv.len > 0)) bun.argv[0] else "bun");
@@ -1042,7 +1077,7 @@ else => 0,
                     _ = &it;
                     while (it.next()) |part| {
                         if ((part.len > 0)) {
-                            if (disabled_warnings.append(bun.default_allocator, part)) |_| {} else |__ce_221| { _ = &__ce_221; _ = bun.outOfMemory(); }
+                            if (disabled_warnings.append(bun.default_allocator, part)) |_| {} else |__ce_222| { _ = &__ce_222; _ = bun.outOfMemory(); }
                         }
                     }
                 }
@@ -1089,8 +1124,8 @@ else => 0,
             ctx.bundler_options.bytecode = args.flag("--bytecode");
             if (args.option("--bytecode-depth")) |depth_str| {
                 _ = &depth_str;
-                ctx.bundler_options.bytecode_depth = (blk_catch_222: { break :blk_catch_222 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_222| { _ = &__ce_222; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
-                break :blk_catch_222 Global.exit(1); }); });
+                ctx.bundler_options.bytecode_depth = (blk_catch_223: { break :blk_catch_223 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_223| { _ = &__ce_223; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
+                break :blk_catch_223 Global.exit(1); }); });
             }
             const production = args.flag("--production");
             if (args.flag("--app")) {
@@ -1615,8 +1650,8 @@ else => {
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_223: { break :blk_catch_223 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_223| { _ = &__ce_223; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
-                    break :blk_catch_223 Global.exit(1); }); });
+                    ctx.bundler_options.elide_lines = (blk_catch_224: { break :blk_catch_224 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_224| { _ = &__ce_224; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    break :blk_catch_224 Global.exit(1); }); });
                 }
             }
         }

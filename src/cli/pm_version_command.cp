@@ -142,7 +142,7 @@ pub struct PmVersionCommand {
 
         if (version := current_version) {
             if (!pm.options.allow_same_version && strings.eql(version, new_version_str)) {
-                Output.errGeneric("Version not changed", .{});
+                Output.errGeneric("version not changed: package.json is already at {s}", .{ version });
                 Global.exit(1);
             }
         }

@@ -801,3 +801,22 @@ extern "C" bool Bun__validatePort(JSC::JSGlobalObject* globalObject, JSC::Encode
     *out = static_cast<uint16_t>(port);
     return true;
 }
+
+extern "C" bool Bun__validateObject(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue encodedValue, const uint8_t* namePtr, size_t nameLen)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto name = WTF::String(std::span<const Latin1Character>(namePtr, nameLen));
+    auto value = JSC::JSValue::decode(encodedValue);
+    if (value.isNull() || value.isCallable() || !value.isObject()) {
+        Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, name, "object"_s, value);
+        return false;
+    }
+    bool isArr = JSC::isArray(globalObject, value);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (isArr) {
+        Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, name, "object"_s, value);
+        return false;
+    }
+    return true;
+}

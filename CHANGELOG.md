@@ -3861,3 +3861,5 @@
 - **Test Wave 60 (`1.5.0` Release, 9/9 满贯全绿 + `PASS` 1,870 登顶全仓第一)**: 合入 `PostgresRequest.cp`、`VirtualMachine.cp`、`options.cp`、`Arguments.cp`、`InternalForTesting.cpp`、`internal-for-testing.ts`、`Blob.cp`、`read_file.cp`、`transpiler.cp`、`App.h`、`libuwsockets.cpp`；**9/9 套件全部 100% 全绿**（+177 pass），`PASS=1,870` 正式超越 `FROZEN_WEBKIT=1,861`。
 
 - **Test Wave 61 (`1.5.0` Release, 5/6 全绿 + `PASS` 1,875)**: 合入 `expect.cp`、`js_valkey.cp`、`PackageInstall.cp`、`ModuleLoader.cpp`、`Chunk.cp`、`ModuleLoader.cp`；**`valkey-gc` 20/0**、**`bun-install-hardlink-fallback` 12/0**、**`bundler_project_paths` 8/0**、**`29585` 2/0**、**`huge-failure-message` 1/0** 全绿；重分类 3 项。
+
+- **Test Wave 62 (`1.5.0` Release, 五大巨无霸全绿 +1,236 pass)**: 合入 `JSBuffer.cpp`、`NodeValidator.cpp`、`node_crypto_binding.cp`、`ArrayBufferSink.cp`、`Arguments.cp`、`postgres.ts`、`mysql.ts`、`pm_version_command.cp`、`RequestContext.cp`；**`node/buffer` 724/0**、**`bun-run` 321/0**、**`bun-pm-version` 114/0**、**`s3-server/versioning` 50/0**、**`crypto-random` 27/0** 全绿。

@@ -2229,6 +2229,12 @@ _ = req_ctx.renderMetadata();
 },
 .Used, .Null, .Error => {
 _ = req_ctx.renderMetadata();
+            if (comptime (!http3)) {
+                const has_conn = (if (response.getFetchHeaders()) |h| h.fastHas(.Connection) else false);
+                if (((!req_ctx.shouldCloseConnection()) and (!has_conn))) {
+                    _ = App.Response.writeHeader(resp, "connection", "keep-alive");
+                }
+            }
             _ = App.Response.writeMark(resp);
             _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
 },

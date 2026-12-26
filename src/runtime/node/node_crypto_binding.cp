@@ -4,6 +4,7 @@ import bun from "bun";
 import Argon2 from "../crypto/Argon2.zig";
 
 extern fn JSC__JSValue__isWasmMemory(v: jsc.JSValue): bool;
+extern fn Bun__validateObject(global: *JSGlobalObject, value: JSValue, name_ptr: [*]const u8, name_len: usize): bool;
 
 const Async = bun.Async;
 const JSError = bun.JSError;
@@ -369,9 +370,14 @@ pub struct random {
         if (args.len > 0) {
             const options = args[0];
             if (!options.isUndefined()) {
-                validators.validateObject(global, options, "options", .{}, .{})?;
+                if (!Bun__validateObject(global, options, "options".ptr, "options".len)) {
+                    return error.JSError;
+                }
                 if (disable_entropy_cache_value := options.get(global, "disableEntropyCache")?) {
-                    disable_entropy_cache = validators.validateBoolean(global, disable_entropy_cache_value, "options.disableEntropyCache", .{})?;
+                    if (!disable_entropy_cache_value.isBoolean()) {
+                        return global.throwInvalidArgumentTypeValue("options.disableEntropyCache", "boolean", disable_entropy_cache_value);
+                    }
+                    disable_entropy_cache = disable_entropy_cache_value.asBoolean();
                 }
             }
         }
@@ -396,9 +402,14 @@ pub struct random {
         if (args.len > 0) {
             const options = args[0];
             if (!options.isUndefined()) {
-                validators.validateObject(global, options, "options", .{}, .{})?;
+                if (!Bun__validateObject(global, options, "options".ptr, "options".len)) {
+                    return error.JSError;
+                }
                 if (disable_entropy_cache_value := options.get(global, "disableEntropyCache")?) {
-                    disable_entropy_cache = validators.validateBoolean(global, disable_entropy_cache_value, "options.disableEntropyCache", .{})?;
+                    if (!disable_entropy_cache_value.isBoolean()) {
+                        return global.throwInvalidArgumentTypeValue("options.disableEntropyCache", "boolean", disable_entropy_cache_value);
+                    }
+                    disable_entropy_cache = disable_entropy_cache_value.asBoolean();
                 }
             }
         }
@@ -488,7 +499,7 @@ pub struct random {
 
         const buf_opt = buf_value.asArrayBuffer(global);
         if (buf_opt == null) {
-            return global.throwInvalidArgumentTypeValue("buf", "ArrayBuffer or ArrayBufferView", buf_value);
+            return global.throwInvalidArgumentTypeValue2("buf", "an instance of ArrayBuffer or ArrayBufferView", buf_value);
         }
         const buf = buf_opt.?;
 
@@ -524,7 +535,7 @@ pub struct random {
 
         const buf_opt = buf_value.asArrayBuffer(global);
         if (buf_opt == null) {
-            return global.throwInvalidArgumentTypeValue("buf", "ArrayBuffer or ArrayBufferView", buf_value);
+            return global.throwInvalidArgumentTypeValue2("buf", "an instance of ArrayBuffer or ArrayBufferView", buf_value);
         }
         const buf = buf_opt.?;
 

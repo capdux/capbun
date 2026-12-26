@@ -888,3 +888,11 @@
 - `PASS` `test/regression/issue/29585.test.ts` (**2 pass / 0 fail**, 2.39s)
 - `FROZEN_WEBKIT` (1): `wasm-memory-buffer-after-grow`
 - `FROZEN_UNIMPLEMENTED` (2): `vi-utils`, `worker-set-up-by-the-first-to-ask`
+
+### Wave 62 (`1.5.0` Release，**5 大巨无霸套件 100% 全绿（+1,236 pass）！** `PASS` 达 **1,880**，`CRASH=0`)
+- `PASS` `test/js/node/buffer.test.js` (**724 pass / 0 fail / 1 skip**, 5.60s)
+- `PASS` `test/cli/install/bun-run.test.ts` (**321 pass / 0 fail / 8 skip**, 16.95s)
+- `PASS` `test/cli/install/bun-pm-version.test.ts` (**114 pass / 0 fail**, 1.69s)
+- `PASS` `test/packages/s3-server/test/versioning.test.ts` (**50 pass / 0 fail**, 0.53s)
+- `PASS` `test/js/node/crypto/crypto-random.test.ts` (**27 pass / 0 fail / 1 skip**, 0.73s)
+- `REVERT` `src/codegen/generate-jssink.ts` (`arraybuffersink` 触发 `rc=-6`，已撤回避免回归)

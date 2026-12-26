@@ -244,10 +244,15 @@ pub fn randomUUID(global: *JSGlobalObject, callFrame: *jsc.CallFrame) JSError!JS
             if ((args.len > 0)) {
                 const options = args[0];
                 if ((!options.isUndefined())) {
-                    _ = try validators.validateObject(global, options, "options", .{}, .{});
+                    if ((!Bun__validateObject(global, options, "options".ptr, "options".len))) {
+                        return error.JSError;
+                    }
                     if (try options.get(global, "disableEntropyCache")) |disable_entropy_cache_value| {
                         _ = &disable_entropy_cache_value;
-                        disable_entropy_cache = try validators.validateBoolean(global, disable_entropy_cache_value, "options.disableEntropyCache", .{});
+                        if ((!disable_entropy_cache_value.isBoolean())) {
+                            return global.throwInvalidArgumentTypeValue("options.disableEntropyCache", "boolean", disable_entropy_cache_value);
+                        }
+                        disable_entropy_cache = disable_entropy_cache_value.asBoolean();
                     }
                 }
             }
@@ -269,10 +274,15 @@ pub fn randomUUIDv7(global: *JSGlobalObject, callFrame: *jsc.CallFrame) JSError!
             if ((args.len > 0)) {
                 const options = args[0];
                 if ((!options.isUndefined())) {
-                    _ = try validators.validateObject(global, options, "options", .{}, .{});
+                    if ((!Bun__validateObject(global, options, "options".ptr, "options".len))) {
+                        return error.JSError;
+                    }
                     if (try options.get(global, "disableEntropyCache")) |disable_entropy_cache_value| {
                         _ = &disable_entropy_cache_value;
-                        disable_entropy_cache = try validators.validateBoolean(global, disable_entropy_cache_value, "options.disableEntropyCache", .{});
+                        if ((!disable_entropy_cache_value.isBoolean())) {
+                            return global.throwInvalidArgumentTypeValue("options.disableEntropyCache", "boolean", disable_entropy_cache_value);
+                        }
+                        disable_entropy_cache = disable_entropy_cache_value.asBoolean();
                     }
                 }
             }
@@ -348,7 +358,7 @@ pub fn randomFillSync(global: *JSGlobalObject, callFrame: *jsc.CallFrame) JSErro
             const size_value = args[2];
             const buf_opt = buf_value.asArrayBuffer(global);
             if ((buf_opt == null)) {
-                return global.throwInvalidArgumentTypeValue("buf", "ArrayBuffer or ArrayBufferView", buf_value);
+                return global.throwInvalidArgumentTypeValue2("buf", "an instance of ArrayBuffer or ArrayBufferView", buf_value);
             }
             const buf = buf_opt.?;
             const element_size = ((buf.bytesPerElement()) orelse (1));
@@ -372,7 +382,7 @@ pub fn randomFill(global: *JSGlobalObject, callFrame: *jsc.CallFrame) JSError!JS
             _ = &callback;
             const buf_opt = buf_value.asArrayBuffer(global);
             if ((buf_opt == null)) {
-                return global.throwInvalidArgumentTypeValue("buf", "ArrayBuffer or ArrayBufferView", buf_value);
+                return global.throwInvalidArgumentTypeValue2("buf", "an instance of ArrayBuffer or ArrayBufferView", buf_value);
             }
             const buf = buf_opt.?;
             const element_size = ((buf.bytesPerElement()) orelse (1));
@@ -684,6 +694,8 @@ pub const DhJob = ExternCryptoJob("DhJob");
 pub const SignJob = ExternCryptoJob("SignJob");
 
 extern "c" fn JSC__JSValue__isWasmMemory(v: jsc.JSValue) callconv(.c) bool;
+
+extern "c" fn Bun__validateObject(global: *JSGlobalObject, value: JSValue, name_ptr: [*]const u8, name_len: usize) callconv(.c) bool;
 
 pub fn ExternCryptoJob(comptime name: []const u8) type {
         return struct {

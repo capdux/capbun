@@ -116,7 +116,9 @@ pub fn start(self: *ArrayBufferSink, stream_start: streams.Start) sys.Maybe(void
         switch (stream_start) {
 .ArrayBufferSink => |config| {
 if ((config.chunk_size > 0)) {
-            if (self.bytes.ensureTotalCapacityPrecise(self.allocator, config.chunk_size)) |_| {} else |__ce_0| { _ = &__ce_0; return .{ .err = Syscall.Error.oom }; }
+            const max_prealloc: usize = ((64 * 1024) * 1024);
+            const cap = @min((if (comptime @typeInfo(@TypeOf(config.chunk_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(config.chunk_size)) else if (comptime @typeInfo(@TypeOf(config.chunk_size)) == .pointer and @typeInfo(@TypeOf(config.chunk_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(config.chunk_size)) else cp_cast_int(usize, config.chunk_size)), max_prealloc);
+            if (self.bytes.ensureTotalCapacityPrecise(self.allocator, cap)) |_| {} else |__ce_0| { _ = &__ce_0;  }
         }
         self.as_uint8array = config.as_uint8array;
         self.streaming = config.stream;

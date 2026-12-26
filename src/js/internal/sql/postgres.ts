@@ -35,6 +35,7 @@ function isTypedArray(value: any) {
 }
 
 const { PostgresError } = require("internal/sql/errors");
+const { describeAddress } = require("internal/sql/options");
 
 const {
   createConnection: createPostgresConnection,
@@ -495,6 +496,7 @@ class PooledPostgresConnection {
     onConnected: (err: Error | null, connection: $ZigGeneratedClasses.PostgresSQLConnection) => void,
     onClose: (err: Error | null) => void,
     login: { saslprep: boolean; otherPassword?: boolean },
+    addressInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions = options,
   ): Promise<$ZigGeneratedClasses.PostgresSQLConnection | null> {
     const ownOptions = { __proto__: null, ...options } as unknown as typeof options;
     const {
@@ -549,6 +551,24 @@ class PooledPostgresConnection {
       const channelBindingMode =
         ownOptions.channelBinding === "disable" ? 0 : ownOptions.channelBinding === "require" ? 2 : 1;
 
+      let connected = false;
+      const nativeOnConnected = (err: Error | null, conn: $ZigGeneratedClasses.PostgresSQLConnection) => {
+        if (err) {
+          if (err instanceof PostgresError && (err as any).code === "ERR_POSTGRES_CONNECTION_REFUSED") {
+            err.message = `Failed to connect to ${describeAddress(addressInfo)}`;
+          }
+        } else {
+          connected = true;
+        }
+        onConnected(err, conn);
+      };
+      const nativeOnClose = (err: Error | null) => {
+        if (!connected && err instanceof PostgresError && (err as any).code === "ERR_POSTGRES_CONNECTION_REFUSED") {
+          err.message = `Failed to connect to ${describeAddress(addressInfo)}`;
+        }
+        onClose(err);
+      };
+
       return createPostgresConnection(
         hostname,
         Number(port),
@@ -563,8 +583,8 @@ class PooledPostgresConnection {
         tls || null,
         query || "",
         path || "",
-        onConnected,
-        onClose,
+        nativeOnConnected,
+        nativeOnClose,
         normalizedIdleTimeout,
         normalizedConnectionTimeout,
         normalizedMaxLifetime,
@@ -985,6 +1005,7 @@ class PostgresListener {
         }, delay);
       },
       { saslprep: this.adapter.saslprep ?? false },
+      this.adapter.connectionInfo,
     ).catch(e => {
       clearConnectKeepAlive();
       if (this.connectPromise === promise) {

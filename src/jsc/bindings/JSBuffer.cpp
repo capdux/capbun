@@ -1718,17 +1718,36 @@ static int64_t indexOfString(JSC::JSGlobalObject* lexicalGlobalObject, bool last
 
     auto view = str->view(lexicalGlobalObject);
     RETURN_IF_EXCEPTION(scope, -1);
-    JSC::EncodedJSValue encodedBuffer = constructFromEncoding(lexicalGlobalObject, view, encoding);
-    RETURN_IF_EXCEPTION(scope, -1);
 
-    auto* arrayValue = uncheckedDowncast<JSC::JSUint8Array>(JSC::JSValue::decode(encodedBuffer));
-    auto lengthValue = static_cast<int64_t>(arrayValue->byteLength());
+    const uint8_t* typedVectorValue = nullptr;
+    int64_t lengthValue = 0;
+
+    if (view->is8Bit()) {
+        auto span8 = view->span8();
+        if (encoding == BufferEncodingType::latin1
+            || ((encoding == BufferEncodingType::utf8 || encoding == BufferEncodingType::ascii) && WTF::charactersAreAllASCII(span8))) {
+            typedVectorValue = span8.data();
+            lengthValue = static_cast<int64_t>(span8.size());
+        }
+    } else if (isUTF16Encoding(encoding)) {
+        auto span16 = view->span16();
+        typedVectorValue = reinterpret_cast<const uint8_t*>(span16.data());
+        lengthValue = static_cast<int64_t>(span16.size_bytes());
+    }
+
+    if (!typedVectorValue) {
+        JSC::EncodedJSValue encodedBuffer = constructFromEncoding(lexicalGlobalObject, view, encoding);
+        RETURN_IF_EXCEPTION(scope, -1);
+
+        auto* arrayValue = uncheckedDowncast<JSC::JSUint8Array>(JSC::JSValue::decode(encodedBuffer));
+        lengthValue = static_cast<int64_t>(arrayValue->byteLength());
+        typedVectorValue = arrayValue->typedVector();
+    }
 
     ssize_t byteOffset = indexOfOffset(searchLength, byteOffsetD, lengthValue, !last);
     if (byteOffset == -1) return -1;
     if (lengthValue == 0) return byteOffset;
 
-    const uint8_t* typedVectorValue = arrayValue->typedVector();
     if (last) {
         if (isUTF16Encoding(encoding)) {
             return lastIndexOf16(typedVector, byteLength, typedVectorValue, lengthValue, byteOffset);

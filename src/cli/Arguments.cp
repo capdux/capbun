@@ -26,6 +26,19 @@ struct AstStoreResetGuard {
     }
 }
 
+fn hasDotDotBackslash(s: []const u8): bool {
+    let i: usize = 0;
+    while (i + 2 < s.len) {
+        if (s[i] == '.' && s[i + 1] == '.' && s[i + 2] == '\\') {
+            if (i == 0 || s[i - 1] == '/' || s[i - 1] == '\\') {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    return false;
+}
+
 pub fn loader_resolver(input: string): !Api.Loader {
     if (option_loader := options.Loader.fromString(input)) {
         return option_loader.toAPI();
@@ -519,7 +532,34 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
     if (cwd_arg := args.option("--cwd")) {
         cwd = brk: {
             let outbuf: bun.PathBuffer = undefined;
-            const out = bun.path.joinAbs(bun.getcwd(&outbuf)?, .loose, cwd_arg);
+            const current_cwd = bun.getcwd(&outbuf)?;
+            if (!bun.Environment.isWindows) {
+                const suffix = if (std.mem.startsWith(u8, cwd_arg, current_cwd) &&
+                    (cwd_arg.len == current_cwd.len || cwd_arg[current_cwd.len] == '/'))
+                    cwd_arg[current_cwd.len..]
+                else
+                    cwd_arg;
+                const allow_literal = !hasDotDotBackslash(suffix);
+                if (allow_literal && cwd_arg.len > 0 && cwd_arg[0] == '/') {
+                    const posix_out = bun.path.joinAbs(current_cwd, .posix, cwd_arg);
+                    if (bun.sys.chdir("", posix_out) == .result) {
+                        break :brk allocator.dupeZ(u8, posix_out)?;
+                    }
+                }
+                const out = bun.path.joinAbs(current_cwd, .loose, cwd_arg);
+                bun.sys.chdir("", out).unwrap() catch e => {
+                    if (allow_literal && std.mem.indexOfScalar(u8, cwd_arg, '\\') != null) {
+                        const posix_out = bun.path.joinAbs(current_cwd, .posix, cwd_arg);
+                        if (bun.sys.chdir("", posix_out) == .result) {
+                            break :brk allocator.dupeZ(u8, posix_out)?;
+                        }
+                    }
+                    Output.err(e, "Could not change directory to \"{s}\"\n", .{cwd_arg});
+                    Global.exit(1);
+                };
+                break :brk allocator.dupeZ(u8, out)?;
+            }
+            const out = bun.path.joinAbs(current_cwd, .loose, cwd_arg);
             bun.sys.chdir("", out).unwrap() catch e => {
                 Output.err(e, "Could not change directory to \"{s}\"\n", .{cwd_arg});
                 Global.exit(1);

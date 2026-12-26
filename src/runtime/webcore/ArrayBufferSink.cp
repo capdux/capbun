@@ -42,9 +42,9 @@ const Signal = webcore.streams.Signal;
         switch (stream_start) {
             .ArrayBufferSink config => {
                 if (config.chunk_size > 0) {
-                    _.bytes.ensureTotalCapacityPrecise(_.allocator, config.chunk_size) catch {
-                        return .{ .err = Syscall.Error.oom };
-                    };
+                    const max_prealloc: usize = 64 * 1024 * 1024;
+                    const cap = @min(@as(usize, config.chunk_size), max_prealloc);
+                    _.bytes.ensureTotalCapacityPrecise(_.allocator, cap) catch {};
                 }
 
                 _.as_uint8array = config.as_uint8array;
