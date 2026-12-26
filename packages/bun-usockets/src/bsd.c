@@ -1099,6 +1099,12 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_listen_socket(const char *host, int port, int
             }
 
             bsd_close_socket(listenFd);
+#if !defined(_WIN32)
+            if (host != NULL && error != NULL && (*error == EADDRINUSE || *error == EACCES)) {
+                freeaddrinfo(result);
+                return LIBUS_SOCKET_ERROR;
+            }
+#endif
         }
     }
 
@@ -1116,6 +1122,12 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_listen_socket(const char *host, int port, int
             }
 
             bsd_close_socket(listenFd);
+#if !defined(_WIN32)
+            if (host != NULL && error != NULL && (*error == EADDRINUSE || *error == EACCES)) {
+                freeaddrinfo(result);
+                return LIBUS_SOCKET_ERROR;
+            }
+#endif
         }
     }
 

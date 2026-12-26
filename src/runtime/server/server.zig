@@ -3258,18 +3258,20 @@ pub noinline fn onListenFailed(self: @This()) void {
                 switch (self.config.address) {
 .tcp => |tcp| {
 _ = error_set: {
+                const host_str: []const u8 = (if (tcp.hostname) |h| std.mem.span(h) else "0.0.0.0");
                 if (comptime Environment.isLinux) {
                     const rc: i32 = -1;
                     const code = Sys.getErrno(rc);
                     if ((code == bun.sys.E.ACCES)) {
-                        const host_str: []const u8 = (if (tcp.hostname) |h| std.mem.span(h) else "0.0.0.0");
                         var eacces_msg: []const u8 = "Failed to start server";
                         _ = &eacces_msg;
                         if (((std.fmt.bufPrint((&output_buf), "permission denied {s}:{d}", .{ host_str, tcp.port })) catch null)) |s| {
                             _ = &s;
                             eacces_msg = s;
                         }
-                        error_instance = (jsc.SystemError{ .message = bun.String.init(eacces_msg), .code = bun.String.static("EACCES"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                        error_instance = (jsc.SystemError{ .errno = (-@as(c_int, @intCast(@intFromEnum(bun.sys.E.ACCES)))), .message = bun.String.init(eacces_msg), .code = bun.String.static("EACCES"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                        _ = error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));
+                        _ = error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                         break :error_set;
                     }
                     if ((code == bun.sys.E.NOSPC)) {
@@ -3284,7 +3286,10 @@ _ = error_set: {
                     _ = &s;
                     addr_msg = s;
                 }
-                error_instance = (jsc.SystemError{ .message = bun.String.init(addr_msg), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                error_instance = (jsc.SystemError{ .errno = (-@as(c_int, @intCast(@intFromEnum(bun.sys.E.ADDRINUSE)))), .message = bun.String.init(addr_msg), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                _ = error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));
+                break :error_set error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
+
 };
 },
 .unix => |unix| {
@@ -3296,13 +3301,15 @@ var unix_msg: []const u8 = "Failed to start server";
                     _ = &s;
                     unix_msg = s;
                 }
-                error_instance = (jsc.SystemError{ .message = bun.String.init(unix_msg), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                error_instance = (jsc.SystemError{ .errno = (-@as(c_int, @intCast(@intFromEnum(bun.sys.E.ADDRINUSE)))), .message = bun.String.init(unix_msg), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen"), .path = bun.String.init(unix) }).toErrorInstance(globalThis);
+                _ = error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(unix).toJS(globalThis));
 },
 else => |e| {
 var sys_err = bun.sys.Error.fromCode(e, .listen);
                 _ = &sys_err;
                 sys_err.path = unix;
                 error_instance = (blk_catch_16: { break :blk_catch_16 ((sys_err.toJS(globalThis)) catch |__ce_16| { _ = &__ce_16; return; }); });
+                _ = error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(unix).toJS(globalThis));
 },
 }
 },
@@ -4705,6 +4712,7 @@ else => {
 },
 }
                         }
+                        _ = self.stopListening(true);
                         _ = self.deinit();
                         return .zero;
                     }
@@ -4715,7 +4723,23 @@ else => {
             }
 },
 .unix => |unix| {
-if (comptime has_h3) {
+if ((std.mem.indexOfScalar(u8, unix, 0) != null)) {
+                var sys_err = bun.sys.Error.fromCode(bun.sys.E.INVAL, .listen);
+                _ = &sys_err;
+                sys_err.path = unix;
+                if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
+                    _ = &err_val;
+                    _ = err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(unix).toJS(globalThis));
+                    switch (globalThis.throwValue(err_val)) {
+else => {
+
+},
+}
+                }
+                _ = self.deinit();
+                return .zero;
+            }
+            if (comptime has_h3) {
                 if (self.h3_app) |h3a| {
                     _ = &h3a;
                     _ = bun.Output.warn("http3: true with a unix socket — HTTP/3 listener skipped", .{});
@@ -4744,12 +4768,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             if (self.on_clienterror.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_42: { break :blk_catch_42 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_42| { _ = &__ce_42; return; }); });
+                const node_socket = (blk_catch_43: { break :blk_catch_43 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_43| { _ = &__ce_43; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
                 const error_code_value = JSValue.jsNumber(error_code);
-                const raw_packet_value = (blk_catch_43: { break :blk_catch_43 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_43| { _ = &__ce_43; return; }); });
+                const raw_packet_value = (blk_catch_44: { break :blk_catch_44 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_44| { _ = &__ce_44; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4762,12 +4786,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
 pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []const u8, message: []const u8) void {
             if (self.on_tls_clienterror.get()) |callback| {
                 _ = &callback;
-                const node_socket = (blk_catch_45: { break :blk_catch_45 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_45| { _ = &__ce_45; return; }); });
+                const node_socket = (blk_catch_46: { break :blk_catch_46 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_46| { _ = &__ce_46; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
-                const code_str = (blk_catch_46: { break :blk_catch_46 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_46| { _ = &__ce_46; return; }); });
-                const msg_str = (blk_catch_47: { break :blk_catch_47 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_47| { _ = &__ce_47; return; }); });
+                const code_str = (blk_catch_47: { break :blk_catch_47 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_47| { _ = &__ce_47; return; }); });
+                const msg_str = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_48| { _ = &__ce_48; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4801,10 +4825,10 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_49: { break :blk_catch_49 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_54: {
+                const node_socket = (blk_catch_50: { break :blk_catch_50 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_54: {
                 break :blk_u_54 @ptrCast(res);
 
-}), srv.globalThis })) catch |__ce_49| { _ = &__ce_49; return; }); });
+}), srv.globalThis })) catch |__ce_50| { _ = &__ce_50; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }

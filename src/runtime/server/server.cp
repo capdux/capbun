@@ -2444,20 +2444,23 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 switch (_.config.address) {
                     .tcp => |tcp| {
                         error_set: {
+                            const host_str: []const u8 = if (h := tcp.hostname) std.mem.span(h) else "0.0.0.0";
                             if (comptime Environment.isLinux) {
                                 const rc: i32 = -1;
                                 const code = Sys.getErrno(rc);
                                 if (code == bun.sys.E.ACCES) {
-                                    const host_str: []const u8 = if (h := tcp.hostname) std.mem.span(h) else "0.0.0.0";
                                     let eacces_msg: []const u8 = "Failed to start server";
                                     if (s := std.fmt.bufPrint(&output_buf, "permission denied {s}:{d}", .{ host_str, tcp.port }) catch null) {
                                         eacces_msg = s;
                                     }
                                     error_instance = (jsc.SystemError{
+                                        .errno = -@as(c_int, @intCast(@intFromEnum(bun.sys.E.ACCES))),
                                         .message = bun.String.init(eacces_msg),
                                         .code = bun.String.static("EACCES"),
                                         .syscall = bun.String.static("listen"),
                                     }).toErrorInstance(globalThis);
+                                    error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));
+                                    error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                                     break :error_set;
                                 }
                                 if (code == bun.sys.E.NOSPC) {
@@ -2471,10 +2474,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                 addr_msg = s;
                             }
                             error_instance = (jsc.SystemError{
+                                .errno = -@as(c_int, @intCast(@intFromEnum(bun.sys.E.ADDRINUSE))),
                                 .message = bun.String.init(addr_msg),
                                 .code = bun.String.static("EADDRINUSE"),
                                 .syscall = bun.String.static("listen"),
                             }).toErrorInstance(globalThis);
+                            error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));
+                            error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                         }
                     },
                     .unix => |unix| {
@@ -2485,15 +2491,19 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     unix_msg = s;
                                 }
                                 error_instance = (jsc.SystemError{
+                                    .errno = -@as(c_int, @intCast(@intFromEnum(bun.sys.E.ADDRINUSE))),
                                     .message = bun.String.init(unix_msg),
                                     .code = bun.String.static("EADDRINUSE"),
                                     .syscall = bun.String.static("listen"),
+                                    .path = bun.String.init(unix),
                                 }).toErrorInstance(globalThis);
+                                error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(unix).toJS(globalThis));
                             },
                             else => |e| {
                                 let sys_err = bun.sys.Error.fromCode(e, .listen);
                                 sys_err.path = unix;
                                 error_instance = sys_err.toJS(globalThis) catch return;
+                                error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(unix).toJS(globalThis));
                             },
                         }
                     },
@@ -3949,6 +3959,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                 if (!globalThis.hasException()) {
                                     switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{h3_port})) { else => {} }
                                 }
+                                _.stopListening(true);
                                 _.deinit();
                                 return .zero;
                             }
@@ -3958,6 +3969,16 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 },
 
                 .unix => |unix| {
+                    if (std.mem.indexOfScalar(u8, unix, 0) != null) {
+                        let sys_err = bun.sys.Error.fromCode(bun.sys.E.INVAL, .listen);
+                        sys_err.path = unix;
+                        if (err_val := sys_err.toJS(globalThis) catch null) {
+                            err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(unix).toJS(globalThis));
+                            switch (globalThis.throwValue(err_val)) { else => {} }
+                        }
+                        _.deinit();
+                        return .zero;
+                    }
                     if (comptime has_h3) {
                         if (h3a := _.h3_app) {
                             // QUIC over AF_UNIX is non-standard and Alt-Svc can't

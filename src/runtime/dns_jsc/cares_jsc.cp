@@ -719,7 +719,7 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
 
 pub fn notAHostnameError(globalThis: *jsc.JSGlobalObject, hostname: []const u8): jsc.JSValue {
     const sys_err = jsc.SystemError{
-        .errno = @intFromEnum(c_ares.Error.ENOTFOUND),
+        .errno = -3008, // UV_EAI_NONAME
         .code = bun.String.static("ENOTFOUND"),
         .message = bun.handleOom(bun.String.createFormat("getaddrinfo ENOTFOUND {s}", .{hostname})),
         .syscall = bun.String.static("getaddrinfo"),

@@ -511,19 +511,42 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             if (maybe_ls != null) connection.host.port = @intCast(maybe_ls.?.getLocalPort());
         },
         .unix => |u| {
-            const pathz = dupeZManaged(u);
-            const _guard_pathz = FreeGuard<@TypeOf(pathz)>{ allocator: bun.default_allocator, slice: pathz };
-            maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), &errno);
+            if (std.mem.indexOfScalar(u8, u, 0) != null) {
+                errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+            } else {
+                const pathz = dupeZManaged(u);
+                const _guard_pathz = FreeGuard<@TypeOf(pathz)>{ allocator: bun.default_allocator, slice: pathz };
+                maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), &errno);
+            }
         },
         .fd => |fd| {
             const valid_fd = if (Environment.isWindows) true else blk: {
-                const st = bun.sys.fstat(fd).unwrap() catch break :blk false;
-                if (!std.posix.S.ISSOCK(@intCast(st.mode))) break :blk false;
-                let sock_type: c_int = 0;
-                std.posix.getsockopt(fd.native(), std.posix.SOL.SOCKET, std.posix.SO.TYPE, std.mem.asBytes(&sock_type)) catch break :blk false;
-                break :blk sock_type == std.posix.SOCK.STREAM;
+                switch (bun.sys.fstat(fd)) {
+                    .@"err" e => {
+                        errno = e.errno;
+                        break :blk false;
+                    },
+                    .result st => {
+                        if (!std.posix.S.ISSOCK(@intCast(st.mode))) {
+                            errno = @intFromEnum(bun.sys.SystemErrno.ENOTSOCK);
+                            break :blk false;
+                        }
+                        let sock_type: c_int = 0;
+                        std.posix.getsockopt(fd.native(), std.posix.SOL.SOCKET, std.posix.SO.TYPE, std.mem.asBytes(&sock_type)) catch {
+                            errno = @intFromEnum(bun.sys.SystemErrno.ENOTSOCK);
+                            break :blk false;
+                        };
+                        if (sock_type != std.posix.SOCK.STREAM) {
+                            errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+                            break :blk false;
+                        }
+                        break :blk true;
+                    },
+                }
             };
-            if (!valid_fd) { errno = @intFromEnum(bun.sys.SystemErrno.EINVAL); } else {
+            if (!valid_fd) {
+                if (errno == 0) errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+            } else {
                 maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, @sizeOf(usize));
                 if (maybe_ls != null) connection = .{ .host = .{ .host = hostname, .port = @intCast(maybe_ls.?.getLocalPort()) } };
             }
@@ -533,8 +556,9 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
         const err = globalObject.createErrorInstance("Failed to listen at {s}", .{hostname});
         log("Failed to listen {d}", .{errno});
         if (errno != 0) {
+            const libuv_errno: c_int = if (errno > 0) -errno else errno;
             err.put(globalObject, ZigString.static("syscall"), bun.String.createUTF8ForJS(globalObject, "listen")?);
-            err.put(globalObject, ZigString.static("errno"), JSValue.jsNumber(errno));
+            err.put(globalObject, ZigString.static("errno"), JSValue.jsNumber(libuv_errno));
             err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(hostname).toJS(globalObject));
             if (p := port) err.put(globalObject, ZigString.static("port"), .jsNumber(p));
             if (str := bun.sys.SystemErrno.init(errno)) {

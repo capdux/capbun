@@ -35,7 +35,7 @@ static const std::string_view httpErrorResponses[] = {
     "HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n",
     "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n",
     "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n",
-    "HTTP/1.1 413 Content Too Large\r\nConnection: close\r\n\r\n"
+    "HTTP/1.1 413 Payload Too Large\r\nConnection: close\r\n\r\n"
 };
 
 

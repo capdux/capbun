@@ -977,26 +977,46 @@ const hostz = dupeZManaged(host.host);
         }
 },
 .unix => |u| {
-const pathz = dupeZManaged(u);
-        var _guard_pathz = FreeGuard(@TypeOf(pathz)){ .allocator = bun.default_allocator, .slice = pathz };
-        _ = &_guard_pathz;
-        var ___guard_pathz_moved = false; _ = &___guard_pathz_moved;
-        defer if (!___guard_pathz_moved) { ___guard_pathz_moved = true; const __T = @TypeOf(_guard_pathz); if (@typeInfo(__T) == .optional) { if (_guard_pathz) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pathz.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pathz; _drop_val.__cp_deinit(); } };
-        maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), (&errno));
+if ((std.mem.indexOfScalar(u8, u, 0) != null)) {
+            errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+        } else {
+            const pathz = dupeZManaged(u);
+            var _guard_pathz = FreeGuard(@TypeOf(pathz)){ .allocator = bun.default_allocator, .slice = pathz };
+            _ = &_guard_pathz;
+            var ___guard_pathz_moved = false; _ = &___guard_pathz_moved;
+            defer if (!___guard_pathz_moved) { ___guard_pathz_moved = true; const __T = @TypeOf(_guard_pathz); if (@typeInfo(__T) == .optional) { if (_guard_pathz) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pathz.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pathz; _drop_val.__cp_deinit(); } };
+            maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), (&errno));
+        }
 },
 .fd => |fd| {
 const valid_fd = (if (Environment.isWindows) true else blk: {
-        const st = (blk_catch_10: { break :blk_catch_10 ((bun.sys.fstat(fd).unwrap()) catch |__ce_10| { _ = &__ce_10; break :blk false; }); });
-        if ((!std.posix.S.ISSOCK(@intCast(st.mode)))) {
+        break :blk (switch (bun.sys.fstat(fd)) {
+.@"err" => |e| {
+errno = e.errno;
+        break :blk false;
+},
+.result => |st| {
+if ((!std.posix.S.ISSOCK(@intCast(st.mode)))) {
+            errno = @intFromEnum(bun.sys.SystemErrno.ENOTSOCK);
             break :blk false;
         }
         var sock_type: c_int = 0;
         _ = &sock_type;
-        if (std.posix.getsockopt(fd.native(), std.posix.SOL.SOCKET, std.posix.SO.TYPE, std.mem.asBytes((&sock_type)))) |_| {} else |__ce_11| { _ = &__ce_11; break :blk false; }
-        break :blk (sock_type == std.posix.SOCK.STREAM);
+        if (std.posix.getsockopt(fd.native(), std.posix.SOL.SOCKET, std.posix.SO.TYPE, std.mem.asBytes((&sock_type)))) |_| {} else |__ce_10| { _ = &__ce_10; errno = @intFromEnum(bun.sys.SystemErrno.ENOTSOCK);
+        break :blk false; }
+        if ((sock_type != std.posix.SOCK.STREAM)) {
+            errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+            break :blk false;
+        }
+        break :blk true;
+},
+});
+
 });
         if ((!valid_fd)) {
-            errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+            if ((errno == 0)) {
+                errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
+            }
         } else {
             maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, @sizeOf(usize));
             if ((maybe_ls != null)) {
@@ -1009,8 +1029,9 @@ const valid_fd = (if (Environment.isWindows) true else blk: {
             const err = globalObject.createErrorInstance("Failed to listen at {s}", .{ hostname });
             _ = log("Failed to listen {d}", .{ errno });
             if ((errno != 0)) {
+                const libuv_errno: c_int = (if ((errno > 0)) (-errno) else errno);
                 _ = err.put(globalObject, ZigString.static("syscall"), try bun.String.createUTF8ForJS(globalObject, "listen"));
-                _ = err.put(globalObject, ZigString.static("errno"), JSValue.jsNumber(errno));
+                _ = err.put(globalObject, ZigString.static("errno"), JSValue.jsNumber(libuv_errno));
                 _ = err.put(globalObject, ZigString.static("address"), ZigString.initUTF8(hostname).toJS(globalObject));
                 if (port) |p| {
                     _ = &p;
@@ -1082,7 +1103,7 @@ pub fn onServerNameCallback(raw_s: *uws.us_socket_t, hostname: [*:0]const u8) ca
         }
         const globalObject = listener.handlers.globalObject;
         const this_value = ((listener.strong_data.get()) orelse (JSValue.js_undefined));
-        const js_name = (blk_catch_12: { break :blk_catch_12 ((bun.String.createUTF8ForJS(globalObject, std.mem.span(hostname))) catch |__ce_12| { _ = &__ce_12; _ = raw_s.resolveSNI(null, false);
+        const js_name = (blk_catch_11: { break :blk_catch_11 ((bun.String.createUTF8ForJS(globalObject, std.mem.span(hostname))) catch |__ce_11| { _ = &__ce_11; _ = raw_s.resolveSNI(null, false);
         return; }); });
         const args = .{ this_value, js_name, this_socket.getThisValue(globalObject) };
         if (callback.call(globalObject, this_value, (&args))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e);
@@ -1249,7 +1270,7 @@ const uvfd = fd.uv();
 
 });
                     if ((bun.windows.GetFileType(osfd) == bun.windows.FILE_TYPE_PIPE)) {
-                        connection.fd = (blk_catch_15: { break :blk_catch_15 ((bun.FD.fromNative(osfd).makeLibUVOwned()) catch |__ce_15| { _ = &__ce_15; @panic("failed to allocate file descriptor"); }); });
+                        connection.fd = (blk_catch_14: { break :blk_catch_14 ((bun.FD.fromNative(osfd).makeLibUVOwned()) catch |__ce_14| { _ = &__ce_14; @panic("failed to allocate file descriptor"); }); });
                         isNamedPipe = true;
                     }
                 }
@@ -1322,11 +1343,11 @@ else => {
                     _guard_connection.armed = false;
                     _guard_ssl_ctx.armed = false;
                     const named_pipe = (switch (connection) {
-.unix => (blk_catch_16: { break :blk_catch_16 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_16| { _ = &__ce_16; _ = tls.this_value.downgrade();
+.unix => (blk_catch_15: { break :blk_catch_15 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_15| { _ = &__ce_15; _ = tls.this_value.downgrade();
                     _ = tls.poll_ref.unref(handlers.vm);
                     _ = tls.deref();
                     return promise_value; }); }),
-.fd => |fd| (blk_catch_17: { break :blk_catch_17 ((WindowsNamedPipeContext.open(globalObject, fd, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_17| { _ = &__ce_17; _ = tls.this_value.downgrade();
+.fd => |fd| (blk_catch_16: { break :blk_catch_16 ((WindowsNamedPipeContext.open(globalObject, fd, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_16| { _ = &__ce_16; _ = tls.this_value.downgrade();
                     _ = tls.poll_ref.unref(handlers.vm);
                     _ = tls.deref();
                     return promise_value; }); }),
@@ -1375,11 +1396,11 @@ else => unreachable,
                     _guard_connection.armed = false;
                     _guard_ssl_ctx.armed = false;
                     const named_pipe = (switch (connection) {
-.unix => (blk_catch_18: { break :blk_catch_18 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, null, null, .{ .tcp = tcp })) catch |__ce_18| { _ = &__ce_18; _ = tcp.this_value.downgrade();
+.unix => (blk_catch_17: { break :blk_catch_17 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, null, null, .{ .tcp = tcp })) catch |__ce_17| { _ = &__ce_17; _ = tcp.this_value.downgrade();
                     _ = tcp.poll_ref.unref(handlers.vm);
                     _ = tcp.deref();
                     return promise_value; }); }),
-.fd => |fd| (blk_catch_19: { break :blk_catch_19 ((WindowsNamedPipeContext.open(globalObject, fd, null, null, .{ .tcp = tcp })) catch |__ce_19| { _ = &__ce_19; _ = tcp.this_value.downgrade();
+.fd => |fd| (blk_catch_18: { break :blk_catch_18 ((WindowsNamedPipeContext.open(globalObject, fd, null, null, .{ .tcp = tcp })) catch |__ce_18| { _ = &__ce_18; _ = tcp.this_value.downgrade();
                     _ = tcp.poll_ref.unref(handlers.vm);
                     _ = tcp.deref();
                     return promise_value; }); }),
@@ -1424,7 +1445,7 @@ else => unreachable,
                     return globalObject.throwValue(create_err.toJS(globalObject));
                 }
                 if (has_ecdh_curve) {
-                    if ((!(blk_catch_20: { break :blk_catch_20 ((applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?)) catch |e| { _ = &e; _ = BoringSSL.SSL_CTX_free(maybe_ctx.?);
+                    if ((!(blk_catch_19: { break :blk_catch_19 ((applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?)) catch |e| { _ = &e; _ = BoringSSL.SSL_CTX_free(maybe_ctx.?);
                     return e; }); }))) {
                         _ = BoringSSL.SSL_CTX_free(maybe_ctx.?);
                         return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
@@ -1506,7 +1527,7 @@ else => unreachable,
                 _ = SocketType.js.dataSetCached(this_value, globalObject, default_data);
                 socket.flags.allow_half_open = socket_config.allowHalfOpen;
                 _ = socket.poll_ref.ref(handlers.vm);
-                if (socket.doConnect(connection)) |_| {} else |__ce_21| { _ = &__ce_21; var connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
+                if (socket.doConnect(connection)) |_| {} else |__ce_20| { _ = &__ce_20; var connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
                 _ = &connect_err;
                 if (Environment.isWindows) {
                     var os_err: c_int = (if (bun.windows.WSAGetLastError()) |wsa| @intFromEnum(wsa) else 0);
@@ -1525,7 +1546,7 @@ else => unreachable,
                         connect_err = os_err;
                     }
                 }
-                if (socket.handleConnectError(connect_err)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                if (socket.handleConnectError(connect_err)) |_| {} else |__ce_21| { _ = &__ce_21;  }
                 _ = socket.deref();
                 return promise_value; }
                 return promise_value;

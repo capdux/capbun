@@ -452,3 +452,15 @@
 - `PASS` `test/js/web/fetch/response.test.ts` (45 pass / 0 fail, RC=0, 1 snapshot, 134 expect(), 5.62s)
 - `PASS` `test/js/bun/http/bun-serve-ssl.test.ts` (58 pass / 0 fail, RC=0, 106 expect(), 37.01s)
 - `PASS` `test/js/bun/http/fetch-header-count-limit.test.ts` (10 pass / 0 fail, RC=0, 13 expect(), 7.29s)
+
+### 2026-12-26 Wave 20 bun/http (66..74) + toml/json5/ini 扫绿实名全绿清单 (+4 文件, +119 pass)
+- `PASS` `test/js/bun/http/serve-stream-reject-flush-leak.test.ts` (1/0)
+- `PASS` `test/js/bun/http/tls-bunfile-leak.test.ts` (1/0)
+- `PASS` `test/js/bun/http/tls-keepalive.test.ts` (4/0, 2 skip)
+- `PASS` `test/js/bun/json5/json5-test-suite.test.ts` (113/0)
+- `FROZEN_DEP` `test/js/bun/http/serve.test.ts` (missing bun:internal-for-testing export: sweepSocketTimers)
+
+### 2026-12-26 Wave 20 回归验收进展
+- `PASS` `test/js/bun/http/http-server-chunking.test.ts` (25 pass / 0 fail, RC=0, 25 expect(), 7.83s)
+- `NEAR` `test/js/bun/http/serve-listen.test.ts` (44 pass / 3 fail, 93.6%, 86 expect(), 8.39s)
+- `PROGRESS` `test/js/bun/http/serve-http3.test.ts` (`us_socket_group_deinit` C 断言彻底消除，推进至 L3251+)
