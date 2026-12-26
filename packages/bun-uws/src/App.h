@@ -128,6 +128,7 @@ private:
     /* WebSocketContexts are of differing type, but we as owners and creators must delete them correctly */
     std::vector<MoveOnlyFunction<void()>> webSocketContextDeleters;
     std::vector<us_socket_group_t *> webSocketGroups;
+    std::vector<std::pair<const void *, us_socket_group_t *>> webSocketContextsByKey;
 
 public:
 
@@ -364,6 +365,8 @@ public:
         bool sendPingsAutomatically = true;
         /* Maximum socket lifetime in minutes before forced closure (defaults to disabled) */
         unsigned short maxLifetime = 0;
+        /* Optional key for reusing a single WebSocketContext across routes and reloads */
+        const void *contextKey = nullptr;
         MoveOnlyFunction<void(HttpResponse<SSL> *, HttpRequest *, WebSocketContext<SSL, true, UserData> *)> upgrade = nullptr;
         MoveOnlyFunction<void(WebSocket<SSL, true, UserData> *)> open = nullptr;
         MoveOnlyFunction<void(WebSocket<SSL, true, UserData> *, std::string_view, OpCode)> message = nullptr;
@@ -516,16 +519,31 @@ public:
             });
         }
 
-        /* Every route has its own websocket context with its own behavior and user data type */
-        auto *webSocketContext = WebSocketContext<SSL, true, UserData>::create(Loop::get(), topicTree);
+        /* Reuse an existing WebSocketContext when contextKey matches (avoids leaking one per route on reload) */
+        WebSocketContext<SSL, true, UserData> *webSocketContext = nullptr;
+        if (behavior.contextKey) {
+            for (auto &entry : webSocketContextsByKey) {
+                if (entry.first == behavior.contextKey) {
+                    webSocketContext = (WebSocketContext<SSL, true, UserData> *) us_socket_group_ext(entry.second);
+                    break;
+                }
+            }
+        }
+        if (!webSocketContext) {
+            webSocketContext = WebSocketContext<SSL, true, UserData>::create(Loop::get(), topicTree);
 
-        /* We need to clear this later on */
-        webSocketContextDeleters.push_back([webSocketContext]() {
-            webSocketContext->free();
-        });
+            /* We need to clear this later on */
+            webSocketContextDeleters.push_back([webSocketContext]() {
+                webSocketContext->free();
+            });
 
-        /* We also keep this list for easy closing */
-        webSocketGroups.push_back(webSocketContext->getSocketGroup());
+            /* We also keep this list for easy closing */
+            webSocketGroups.push_back(webSocketContext->getSocketGroup());
+
+            if (behavior.contextKey) {
+                webSocketContextsByKey.push_back({behavior.contextKey, webSocketContext->getSocketGroup()});
+            }
+        }
 
         /* Quick fix to disable any compression if set */
 #ifdef UWS_NO_ZLIB

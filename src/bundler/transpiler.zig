@@ -330,7 +330,11 @@ pub fn resolveEntryPoint(transpiler: *Transpiler, entry_point: []const u8) !_res
                     return rejectDisabledEntryPoint(transpiler, result, entry_point);
                 }
             }
-            _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} resolving \"{s}\" (entry point)", .{ @errorName(e), entry_point }));
+            if ((e == error.ModuleNotFound)) {
+                _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Could not find the entry point \"{s}\"", .{ entry_point }));
+            } else {
+                _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} resolving \"{s}\" (entry point)", .{ @errorName(e), entry_point }));
+            }
             return e; }); });
             return rejectDisabledEntryPoint(transpiler, res, entry_point);
     }

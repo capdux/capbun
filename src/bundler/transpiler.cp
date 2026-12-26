@@ -274,7 +274,11 @@ pub struct Transpiler {
                 }
             }
 
-            bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} resolving \"{s}\" (entry point)", .{ @errorName(e), entry_point }));
+            if (e == error.ModuleNotFound) {
+                bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Could not find the entry point \"{s}\"", .{ entry_point }));
+            } else {
+                bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} resolving \"{s}\" (entry point)", .{ @errorName(e), entry_point }));
+            }
             return e;
         };
         return rejectDisabledEntryPoint(transpiler, res, entry_point);

@@ -576,6 +576,7 @@ pub fn doReadLoop(self: *ReadFile) void {
                     } else {
                         self.buffer.items.len = (self.buffer.items.len + read.len);
                     }
+                    self.read_off = (self.read_off + @as(SizeType, @truncate(read.len)));
                     if (((!self.read_eof) and (self.buffer.items.len >= self.max_length))) {
                         break;
                     }

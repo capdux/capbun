@@ -191,13 +191,14 @@ pub fn writeBind(
         const is_custom_type = std.math.maxInt(short) < parameter_field;
         const tag: types.Tag = if (is_custom_type) .text else @enumFromInt(@as(short, @intCast(parameter_field)));
 
+        iter.to(@intCast(i));
+        const val_opt = iter.next()?;
+        if (val_opt == null && iter.anyFailed()) {
+            return err.InvalidQueryBinding;
+        }
         const force_text = is_custom_type || (tag.isParamBinarySupported() && brk: {
-            iter.to(@intCast(i));
-            if (value := iter.next()?) {
+            if (value := val_opt) {
                 break :brk shouldForceText(tag, value);
-            }
-            if (iter.anyFailed()) {
-                return err.InvalidQueryBinding;
             }
             break :brk false;
         });

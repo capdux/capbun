@@ -2718,9 +2718,19 @@ fn loadPreloads(client: *VirtualMachine): !(*JSInternalPromise)? {
             ) catch unreachable;
             return error.ModuleNotFound;
         } else blk: {
+            const normalized_src = normalizeSource(preload);
+            let preload_slash_buf: bun.PathBuffer = undefined;
+            const preload_to_resolve: []const u8 = if (comptime !Environment.isWindows) brk_norm: {
+                if (!strings.hasPrefixComptime(normalized_src, "data:") && (normalized_src.len == 0 || normalized_src[0] != '#') && std.mem.indexOfScalar(u8, normalized_src, '\\') != null && normalized_src.len <= preload_slash_buf.len) {
+                    bun.copy(u8, preload_slash_buf[0..normalized_src.len], normalized_src);
+                    std.mem.replaceScalar(u8, preload_slash_buf[0..normalized_src.len], '\\', '/');
+                    break :brk_norm preload_slash_buf[0..normalized_src.len];
+                }
+                break :brk_norm normalized_src;
+            } else normalized_src;
             let result = switch (client.transpiler.resolver.resolveAndAutoInstall(
                 client.transpiler.fs.top_level_dir,
-                normalizeSource(preload),
+                preload_to_resolve,
                 .stmt,
                 if (client.standalone_module_graph == null) .read_only else .disable,
             )) {

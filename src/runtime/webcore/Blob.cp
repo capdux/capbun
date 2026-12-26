@@ -1118,8 +1118,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                         return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
                     }
                     if (destination_blob.isS3()) {
-                        const s3 = &destination_blob.store.?.data.s3;
-                        let aws_options = s3.getCredentialsWithOptions(options.extra_options, globalThis)?;
+                        let aws_options = (&destination_blob.store.?.data.s3).getCredentialsWithOptions(options.extra_options, globalThis)?;
                         const _guard_aws = DeinitGuard<S3.S3CredentialsWithOptions>{ ptr: &aws_options };
                         * = bodyValue.toReadableStream(globalThis)?;
 
@@ -1132,7 +1131,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                             if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
                                 proxy_url = p.href;
                             }
-
+                            const s3 = &destination_blob.store.?.data.s3;
                             return S3.uploadStream(
                                 (if (options.extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),
                                 s3.path(),
@@ -1225,8 +1224,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                         return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
                     }
                     if (destination_blob.isS3()) {
-                        const s3 = &destination_blob.store.?.data.s3;
-                        let aws_options = s3.getCredentialsWithOptions(options.extra_options, globalThis)?;
+                        let aws_options = (&destination_blob.store.?.data.s3).getCredentialsWithOptions(options.extra_options, globalThis)?;
                         const _guard_aws = DeinitGuard<S3.S3CredentialsWithOptions>{ ptr: &aws_options };
                         * = bodyValue.toReadableStream(globalThis)?;
                         if (readable := request.getBodyReadableStream(globalThis) ?? locked.readable.get(globalThis)) {
@@ -1238,6 +1236,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                             if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
                                 proxy_url = p.href;
                             }
+                            const s3 = &destination_blob.store.?.data.s3;
                             return S3.uploadStream(
                                 (if (options.extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),
                                 s3.path(),
@@ -4845,7 +4844,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                 if (!last_modified.isUndefined()) {
                     set_last_modified = true;
                     const num = last_modified.coerce(f64, globalThis)?;
-                    blob.last_modified = if (std.math.isFinite(num)) (if (num == 0) 0 else @trunc(num)) else 0;
+                    blob.last_modified = if (std.math.isNan(num)) 0 else num;
                 }
             }
         }

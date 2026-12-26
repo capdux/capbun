@@ -2336,7 +2336,7 @@ pub fn toUint8Array(self: *Blob, global: *JSGlobalObject, comptime lifetime: web
 }
 
 pub fn toArrayBufferView(self: *Blob, global: *JSGlobalObject, comptime lifetime: webcore.Lifetime, comptime TypedArrayView: JSValue.JSType) JSError!JSValue {
-        const WithBytesFn = (comptime (if ((TypedArrayView == .Uint8Array)) toUint8ArrayWithBytes else toArrayBufferWithBytes));
+        const WithBytesFn = (if (comptime (TypedArrayView == .Uint8Array)) toUint8ArrayWithBytes else toArrayBufferWithBytes);
         if (self.needsToReadFile()) {
             return self.doReadFile(WithBytesFn, global);
         }
@@ -4251,8 +4251,7 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                 return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
             }
             if (destination_blob.isS3()) {
-                const s3 = (&destination_blob.store.?.data.s3);
-                var aws_options = try s3.getCredentialsWithOptions(options.extra_options, globalThis);
+                var aws_options = try (&destination_blob.store.?.data.s3).getCredentialsWithOptions(options.extra_options, globalThis);
                 _ = &aws_options;
                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                 _ = &_guard_aws;
@@ -4271,6 +4270,7 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                         _ = &p;
                         proxy_url = p.href;
                     }
+                    const s3 = (&destination_blob.store.?.data.s3);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
                 _ = destination_blob.detach();
@@ -4333,8 +4333,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
                 return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
             }
             if (destination_blob.isS3()) {
-                const s3 = (&destination_blob.store.?.data.s3);
-                var aws_options = try s3.getCredentialsWithOptions(options.extra_options, globalThis);
+                var aws_options = try (&destination_blob.store.?.data.s3).getCredentialsWithOptions(options.extra_options, globalThis);
                 _ = &aws_options;
                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                 _ = &_guard_aws;
@@ -4353,6 +4352,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
                         _ = &p;
                         proxy_url = p.href;
                     }
+                    const s3 = (&destination_blob.store.?.data.s3);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
                 _ = destination_blob.detach();
@@ -5064,7 +5064,7 @@ blob.name = name_value_str.dupeRef();
                     if ((!last_modified.isUndefined())) {
                         set_last_modified = true;
                         const num = try last_modified.coerce(f64, globalThis);
-                        blob.last_modified = (if (std.math.isFinite(num)) (if ((num == 0)) 0 else @trunc(num)) else 0);
+                        blob.last_modified = (if (std.math.isNan(num)) 0 else num);
                     }
                 }
             }

@@ -1263,6 +1263,18 @@ pub fn getLoaderAndVirtualSource(
         }
     }
 
+    if (strings.hasPrefixComptime(specifier, "data:")) {
+        if (data_url := resolver.DataURL.parseWithoutCheck(specifier) catch null) {
+            const mime = data_url.decodeMimeType();
+            loader = switch (mime.category) {
+                .javascript => .js,
+                .css => .css,
+                .json => .json,
+                else => Loader.fromMimeType(mime),
+            };
+        }
+    }
+
     if (strings.eqlComptime(query, "?raw")) {
         loader = .text;
     }

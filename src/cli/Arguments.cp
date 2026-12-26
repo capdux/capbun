@@ -823,11 +823,31 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
     if (ts := args.option("--tsconfig-override")) {
         let ts_arr: [1]string = [ts];
-        if (joined := resolve_path.joinAbsStringBufChecked(cwd, &tsconfig_override_buf, &ts_arr, .auto)) {
-            opts.tsconfig_override = joined;
-        } else {
-            const buf = allocator.alloc(u8, cwd.len + ts.len + 4) catch bun.outOfMemory();
-            opts.tsconfig_override = resolve_path.joinAbsStringBuf(cwd, buf, &ts_arr, .auto);
+        let use_loose = false;
+        if (comptime !Environment.isWindows) {
+            if (std.mem.indexOfScalar(u8, ts, '\\') != null) {
+                if (joined_loose := resolve_path.joinAbsStringBufChecked(cwd, &tsconfig_override_buf, &ts_arr, .loose)) {
+                    if (bun.sys.exists(joined_loose)) {
+                        opts.tsconfig_override = joined_loose;
+                        use_loose = true;
+                    }
+                } else {
+                    const buf = allocator.alloc(u8, cwd.len + ts.len + 4) catch bun.outOfMemory();
+                    const joined_loose = resolve_path.joinAbsStringBuf(cwd, buf, &ts_arr, .loose);
+                    if (bun.sys.exists(joined_loose)) {
+                        opts.tsconfig_override = joined_loose;
+                        use_loose = true;
+                    }
+                }
+            }
+        }
+        if (!use_loose) {
+            if (joined := resolve_path.joinAbsStringBufChecked(cwd, &tsconfig_override_buf, &ts_arr, .auto)) {
+                opts.tsconfig_override = joined;
+            } else {
+                const buf = allocator.alloc(u8, cwd.len + ts.len + 4) catch bun.outOfMemory();
+                opts.tsconfig_override = resolve_path.joinAbsStringBuf(cwd, buf, &ts_arr, .auto);
+            }
         }
     } else {
         opts.tsconfig_override = null;
@@ -1693,9 +1713,10 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
         if (args.flag("--server-components")) {
             ctx.bundler_options.server_components = true;
-            if (target := opts.target) {
-                if (!bun.options.Target.@"from"(target).isServerSide()) {
-                    bun.Output.errGeneric("Cannot use client-side --target={s} with --server-components", .{@tagName(target)});
+            if (opts.target != null) {
+                const target_val = opts.target.?;
+                if (!bun.options.Target.@"from"(target_val).isServerSide()) {
+                    bun.Output.errGeneric("Cannot use client-side --target={s} with --server-components", .{@tagName(opts.target.?)});
                     Global.crash();
                 } else {
                     opts.target = .bun;

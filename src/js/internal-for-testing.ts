@@ -428,3 +428,14 @@ export const napiThreadsafeFunctionLiveCount: () => number = $newZigFunction(
   "ThreadSafeFunction.napiThreadsafeFunctionLiveCount",
   0,
 );
+
+export const spawnThreadsForTesting: (
+  iterations: number,
+  fd: number,
+  threads: number,
+  background?: boolean,
+) => number = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_spawnThreadsForTesting",
+  4,
+);

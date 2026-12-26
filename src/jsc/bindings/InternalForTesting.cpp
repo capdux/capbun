@@ -8,6 +8,12 @@
 #include "webcore/HTTPHeaderMap.h"
 #include <wtf/text/StringImpl.h>
 #include <wtf/text/WTFString.h>
+#if OS(LINUX)
+#include <atomic>
+#include <cstdio>
+#include <pthread.h>
+#include <unistd.h>
+#endif
 
 #if ASAN_ENABLED
 #include <sanitizer/lsan_interface.h>
@@ -155,6 +161,119 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_memoryPressurePsiFilter, (JSC::JSGlobalObjec
         RETURN_IF_EXCEPTION(scope, {});
     }
     return JSValue::encode(out);
+}
+
+#if OS(LINUX)
+static void* noopThreadForTesting(void*)
+{
+    return nullptr;
+}
+
+struct SpawnThreadsShared {
+    int iterations;
+    int fd;
+    bool background;
+    std::atomic<int> ready { 0 };
+    std::atomic<int> remaining { 0 };
+    std::atomic<int> firstError { 0 };
+};
+
+static void* spinnerThreadForTesting(void* arg)
+{
+    auto* shared = static_cast<SpawnThreadsShared*>(arg);
+    shared->ready.fetch_add(1, std::memory_order_release);
+    for (int i = 0; i < shared->iterations; i++) {
+        pthread_t child;
+        int rc = pthread_create(&child, nullptr, noopThreadForTesting, nullptr);
+        if (rc != 0) {
+            int expected = 0;
+            shared->firstError.compare_exchange_strong(expected, rc, std::memory_order_relaxed);
+            if (shared->fd >= 0) {
+                char buf[64];
+                int n = snprintf(buf, sizeof(buf), "pthread_create failed: %d\n", rc);
+                if (n > 0) {
+                    ssize_t ignored = ::write(shared->fd, buf, static_cast<size_t>(n));
+                    (void)ignored;
+                }
+            }
+            break;
+        }
+        pthread_join(child, nullptr);
+    }
+    if (shared->background && shared->firstError.load(std::memory_order_relaxed) == 0) {
+        if (shared->fd >= 0) {
+            static constexpr const char msg[] = "exhausted\n";
+            ssize_t ignored = ::write(shared->fd, msg, sizeof(msg) - 1);
+            (void)ignored;
+        }
+    }
+    if (shared->background && shared->remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        delete shared;
+    }
+    return nullptr;
+}
+#endif
+
+JSC_DEFINE_HOST_FUNCTION(jsFunction_spawnThreadsForTesting, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+#if OS(LINUX)
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    int iterations = callFrame->argument(0).toInt32(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    int fd = callFrame->argument(1).toInt32(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    int threadCount = callFrame->argument(2).toInt32(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    bool background = callFrame->argumentCount() >= 4 ? callFrame->argument(3).toBoolean(globalObject) : false;
+    RETURN_IF_EXCEPTION(scope, {});
+    if (threadCount <= 0)
+        return JSValue::encode(jsNumber(0));
+
+    auto* shared = new SpawnThreadsShared { iterations, fd, background };
+    shared->remaining.store(background ? threadCount + 1 : threadCount, std::memory_order_relaxed);
+
+    pthread_t* handles = background ? nullptr : new pthread_t[static_cast<size_t>(threadCount)];
+    int started = 0;
+    int startErr = 0;
+    for (int i = 0; i < threadCount; i++) {
+        pthread_t t;
+        int rc = pthread_create(&t, nullptr, spinnerThreadForTesting, shared);
+        if (rc != 0) {
+            startErr = rc;
+            break;
+        }
+        started++;
+        if (background) {
+            pthread_detach(t);
+        } else {
+            handles[i] = t;
+        }
+    }
+
+    if (background) {
+        while (shared->ready.load(std::memory_order_acquire) < started) {
+            usleep(100);
+        }
+        int drop = (threadCount - started) + 1;
+        if (shared->remaining.fetch_sub(drop, std::memory_order_acq_rel) == drop) {
+            delete shared;
+        }
+        return JSValue::encode(jsNumber(startErr));
+    }
+
+    for (int i = 0; i < started; i++) {
+        pthread_join(handles[i], nullptr);
+    }
+    delete[] handles;
+    int err = startErr != 0 ? startErr : shared->firstError.load(std::memory_order_relaxed);
+    delete shared;
+    return JSValue::encode(jsNumber(err));
+#else
+    (void)globalObject;
+    (void)callFrame;
+    return JSValue::encode(jsNumber(0));
+#endif
 }
 
 }

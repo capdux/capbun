@@ -483,6 +483,7 @@ export class ReadFile {
                 } else {
                     _.buffer.items.len += read.len;
                 }
+                _.read_off += @as(SizeType, @truncate(read.len));
 
                 if (!_.read_eof && _.buffer.items.len >= _.max_length) {
                     break;

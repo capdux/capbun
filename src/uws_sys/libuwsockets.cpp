@@ -754,6 +754,8 @@ extern "C"
           .resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend,
           .sendPingsAutomatically = behavior.sendPingsAutomatically,
           .maxLifetime = behavior.maxLifetime,
+          .contextKey = behavior.message ? (const void *)behavior.message
+                      : (behavior.open ? (const void *)behavior.open : (const void *)behavior.close),
       };
 
       if (behavior.upgrade)
@@ -813,6 +815,8 @@ extern "C"
           .resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend,
           .sendPingsAutomatically = behavior.sendPingsAutomatically,
           .maxLifetime = behavior.maxLifetime,
+          .contextKey = behavior.message ? (const void *)behavior.message
+                      : (behavior.open ? (const void *)behavior.open : (const void *)behavior.close),
       };
 
       if (behavior.upgrade)

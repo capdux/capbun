@@ -2327,6 +2327,18 @@ pub fn getLoaderAndVirtualSource(specifier_str: []const u8, jsc_vm: *jsc.Virtual
                 return error.BlobNotFound;
             }
         }
+        if (strings.hasPrefixComptime(specifier, "data:")) {
+            if (((resolver.DataURL.parseWithoutCheck(specifier)) catch null)) |data_url| {
+                _ = &data_url;
+                const mime = data_url.decodeMimeType();
+                loader = (switch (mime.category) {
+.javascript => .js,
+.css => .css,
+.json => .json,
+else => Loader.fromMimeType(mime),
+});
+            }
+        }
         if (strings.eqlComptime(query, "?raw")) {
             loader = .text;
         }
@@ -2493,11 +2505,11 @@ pub fn loadersFromTransformOptions(allocator: std.mem.Allocator, _loaders: ?api.
 }
 
 pub fn openOutputDir(output_dir: []const u8) !std.fs.Dir {
-        return (blk_catch_21: { break :blk_catch_21 ((std.fs.cwd().openDir(output_dir, .{})) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 brk: {
+        return (blk_catch_22: { break :blk_catch_22 ((std.fs.cwd().openDir(output_dir, .{})) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 brk: {
         if (std.fs.cwd().makeDir(output_dir)) |_| {} else |e| { _ = &e; _ = Output.printErrorln("error: Unable to mkdir \"{s}\": \"{s}\"", .{ output_dir, @errorName(e) });
         _ = Global.crash(); }
-        const handle = (blk_catch_23: { break :blk_catch_23 ((std.fs.cwd().openDir(output_dir, .{})) catch |err2| { _ = &err2; _ = Output.printErrorln("error: Unable to open \"{s}\": \"{s}\"", .{ output_dir, @errorName(err2) });
-        break :blk_catch_23 Global.crash(); }); });
+        const handle = (blk_catch_24: { break :blk_catch_24 ((std.fs.cwd().openDir(output_dir, .{})) catch |err2| { _ = &err2; _ = Output.printErrorln("error: Unable to open \"{s}\": \"{s}\"", .{ output_dir, @errorName(err2) });
+        break :blk_catch_24 Global.crash(); }); });
         break :brk handle;
 }; }); });
 }

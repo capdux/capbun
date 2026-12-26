@@ -305,14 +305,15 @@ pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.J
                 const parameter_field = parameter_fields[@as(usize, @intCast(i))];
                 const is_custom_type = (std.math.maxInt(short) < parameter_field);
                 const tag: types.Tag = (if (is_custom_type) .text else @enumFromInt(@as(short, @intCast(parameter_field))));
-                const force_text = (is_custom_type or (tag.isParamBinarySupported() and brk: {
                 _ = iter.to(@intCast(i));
-                if (try iter.next()) |value| {
+                const val_opt = try iter.next();
+                if (((val_opt == null) and iter.anyFailed())) {
+                    return error.InvalidQueryBinding;
+                }
+                const force_text = (is_custom_type or (tag.isParamBinarySupported() and brk: {
+                if (val_opt) |value| {
                     _ = &value;
                     break :brk shouldForceText(tag, value);
-                }
-                if (iter.anyFailed()) {
-                    return error.InvalidQueryBinding;
                 }
                 break :brk false;
 }));

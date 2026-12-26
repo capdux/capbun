@@ -2811,7 +2811,18 @@ pub fn loadPreloads(client: *VirtualMachine) !?*JSInternalPromise {
             _ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "No such built-in module: {s}", .{ preload })) catch unreachable;
             return error.ModuleNotFound;
 }) else blk: {
-            var result = (switch (client.transpiler.resolver.resolveAndAutoInstall(client.transpiler.fs.top_level_dir, normalizeSource(preload), .stmt, (if ((client.standalone_module_graph == null)) .read_only else .disable))) {
+            const normalized_src = normalizeSource(preload);
+            var preload_slash_buf: bun.PathBuffer = undefined;
+            _ = &preload_slash_buf;
+            const preload_to_resolve: []const u8 = (if (comptime (!Environment.isWindows)) brk_norm: {
+            if (((((!strings.hasPrefixComptime(normalized_src, "data:")) and ((normalized_src.len == 0) or (normalized_src[0] != 35))) and (std.mem.indexOfScalar(u8, normalized_src, 92) != null)) and (normalized_src.len <= preload_slash_buf.len))) {
+                _ = bun.copy(u8, preload_slash_buf[0..normalized_src.len], normalized_src);
+                _ = std.mem.replaceScalar(u8, preload_slash_buf[0..normalized_src.len], 92, 47);
+                break :brk_norm preload_slash_buf[0..normalized_src.len];
+            }
+            break :brk_norm normalized_src;
+} else normalized_src);
+            var result = (switch (client.transpiler.resolver.resolveAndAutoInstall(client.transpiler.fs.top_level_dir, preload_to_resolve, .stmt, (if ((client.standalone_module_graph == null)) .read_only else .disable))) {
 .success => |r| r,
 .failure => |e| {
 _ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} resolving preload {f}", .{ @errorName(e), bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable;
