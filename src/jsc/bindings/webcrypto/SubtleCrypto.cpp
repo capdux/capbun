@@ -584,7 +584,7 @@ static void rejectWithException(Ref<DeferredPromise>&& passedPromise, ExceptionC
     if (ec == ExceptionCode::SyntaxError) {
         const String resolvedMsg = msg.isEmpty() ? "A required parameter was missing or out-of-range"_s : msg;
         passedPromise->rejectWithCallback([resolvedMsg](JSDOMGlobalObject& globalObject) -> JSC::JSValue {
-            return toJS(&globalObject, &globalObject, DOMException::create(ExceptionCode::SyntaxError, resolvedMsg));
+            return createDOMException(&globalObject, ExceptionCode::SyntaxError, resolvedMsg);
         });
         return;
     }

@@ -2855,3 +2855,5 @@
 - **Test Wave 2 (`1.5.0-debug` 零崩溃里程碑)**: 根治 `HTTPThread.hasUnstartedTasks` 69,504B 按值拷贝引发的跨目录 ASan `use-after-poison`，以及 `matcher.cp` 万级分组栈溢出 SEGV；全仓测试集进入稳定断言级收尾期。
 
 - **Test Wave 3 (`1.5.0-debug` 收割 +118 pass)**: 集中清零 `node/events` (116/0)，单轮拉升 `web/request` (+60 pass -> 92.0%)、`fs-promises-writeFile-async-iterator` (+48 pass -> 89.4%)、`web/crypto` (+6 pass -> 96.1%)。
+
+- **Test Wave 4 (`1.5.0-debug` 收割)**: `web/request` 从 ASan crash 推进至 **125/0 全绿**；`web/crypto` 推进至 **204/1 (99.5%)**；`fs-promises-writeFile-async-iterator` 推进至 **64/2 (97.0%)**；累计已全绿闭环 `sqlite-sql` (357/0)、`sqlite-url-parsing` (349/0)、`node/events` (116/0)、`web/request` (125/0)。

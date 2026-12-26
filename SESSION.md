@@ -2397,3 +2397,5 @@
 - **主智能体回应**：启动 Wave 3 三方并行：`Wave3 WebCrypto & Request Fixer`（清零 `web/crypto` 14 fail + `web/request` 共性根因）、`Wave3 NodeCore Fixer`（清零 `node/events` 1 fail、`node/url` 1 fail + `node/fs`/`node/stream` 共性根因）、主智能体同步横扫未登记的新目录（`bun/{http,dns,cron,crypto,yaml,md}`, `node/buffer*`, `node/zlib`, `bundler/{css,transpiler}`），收齐后合并执行唯一 1 次 `bun bd` 回归验收。
 
 - **[1.5.0-debug 批量修复与验收 Wave 3]** 合入 12 文件修复（`Request.cp`, WebCrypto 7 文件, `events.ts`, `url.ts`, `fs.promises.ts`, `webstreams_adapters.ts`），单次 `bun bd` 构建成功。回归验收全面暴涨：`node/events` **116/0**（100% 全绿！），`node/url` **211/1**（99.5%），`web/crypto` **197/8**（96.1%），`web/request` **115/10**（92.0%，+60 pass！），`fs-promises-writeFile-async-iterator.test.ts` **59/7**（89.4%，+48 pass！）。
+
+- **[1.5.0-debug 批量修复与验收 Wave 4]** 合入 6 文件修复（`Crypto.cp`, `Request.cp`, `SubtleCrypto.cpp`, `CryptoKeyOKP.cpp`, `CryptoKeyECOpenSSL.cpp`, `fs.promises.ts`），单次 `bun bd` 构建成功（59s）。回归验收：**`web/request` 125/0（100% 全绿通关！）**，`web/crypto` **204/1（99.5%，仅剩 1 fail！）**，`fs-promises-writeFile-async-iterator.test.ts` **64/2（97.0%，仅剩 2 fail！）**；确认 `test/bundler/css` 8 fail 均为缺失 `test/node_modules/filenamify`。

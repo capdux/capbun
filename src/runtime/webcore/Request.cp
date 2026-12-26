@@ -5,7 +5,7 @@ import bun from "bun";
 import { FetchCacheMode } from "../../http_types/FetchCacheMode.zig";
 import { FetchRedirect } from "../../http_types/FetchRedirect.zig";
 import { FetchRequestMode } from "../../http_types/FetchRequestMode.zig";
-import { Method } from "../../http_types/Method.zig";
+import { Method, isToken } from "../../http_types/Method.zig";
 
 type string = []const u8;
 
@@ -134,6 +134,7 @@ signal: (*AbortSignal)? = null,
 #body: *Body.Value.HiveRef,
 #js_ref: jsc.JSRef = .empty(),
 method: Method = Method.GET,
+#custom_method: bun.String = bun.String.empty,
 flags: Flags = {},
 request_context: jsc.API.AnyRequestContext = jsc.API.AnyRequestContext.Null,
 weak_ptr_data: WeakRef.Data = .empty,
@@ -378,7 +379,11 @@ pub static fn writeFormat(client: *Request, this_value: JSValue, comptime Format
         formatter.writeIndent(Writer, writer)?;
         writer.writeAll(comptime Output.prettyFmt("<r>method<d>:<r> \"", enable_ansi_colors))?;
 
-        writer.writeAll(bun.asByteSlice(@tagName(client.method)))?;
+        if (!client.#custom_method.isEmpty()) {
+            writer.print("{f}", .{client.#custom_method})?;
+        } else {
+            writer.writeAll(bun.asByteSlice(@tagName(client.method)))?;
+        }
         writer.writeAll("\"")?;
         formatter.printComma(Writer, writer, enable_ansi_colors) catch unreachable;
         writer.writeAll("\n")?;
@@ -496,6 +501,9 @@ pub fn getMethod(
     *_,
     globalThis: *jsc.JSGlobalObject,
 ): jsc.JSValue {
+    if (!_.#custom_method.isEmpty()) {
+        return _.#custom_method.toJS(globalThis) catch return .js_undefined;
+    }
     return _.method.toJS(globalThis);
 }
 
@@ -514,6 +522,9 @@ pub static fn finalizeWithoutDeinit(client: *Request) {
 
     client.url.deref();
     client.url = bun.String.empty;
+
+    client.#custom_method.deref();
+    client.#custom_method = bun.String.empty;
 
     if (signal := client.signal) {
         signal.releaseTimeoutIfUnobserved();
@@ -761,9 +772,16 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
         }
     }
 
-    if (arguments.len == 0) {
-        return globalThis.throwTypeError("Failed to construct 'Request': 1 argument required, but only 0 present.", {});
-    } else if (arguments[0].isEmptyOrUndefinedOrNull() || !arguments[0].isCell()) {
+    if (arguments.len == 0 || arguments[0] == .zero || arguments[0].isUndefined()) {
+        return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", {});
+    } else if (arguments[0].isNull()) {
+        return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got null", {});
+    } else if (!arguments[0].isCell()) {
+        if (arguments[0].isBoolean()) {
+            return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got boolean", {});
+        } else if (arguments[0].isNumber()) {
+            return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got number", {});
+        }
         return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", {});
     }
 
@@ -815,6 +833,8 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
 
                 if (!fields.contains(.method)) {
                     req.method = request.method;
+                    req.#custom_method.deref();
+                    req.#custom_method = request.#custom_method.dupeRef();
                     fields.insert(.method);
                 }
 
@@ -989,6 +1009,31 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                     fields.insert(.method);
                     if (m := Method.fromJS(globalThis, method_val)?) {
                         req.method = m;
+                        req.#custom_method.deref();
+                        req.#custom_method = bun.String.empty;
+                    } else if (method_val.isString()) {
+                        let method_str = method_val.toBunString(globalThis)?;
+                        let method_str_guard = DerefGuard<bun.String>{ val: method_str };
+                        const utf8 = method_str.toUTF8(default_allocator);
+                        let utf8_guard = DeinitGuard<jsc.ZigString.Slice>{ val: utf8 };
+                        const bytes = utf8.slice();
+                        const normalized: [6]Method = [ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT ];
+                        let matched: Method? = null;
+                        for (nm of normalized) {
+                            if (strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(nm))) {
+                                matched = nm;
+                                break;
+                            }
+                        }
+                        if (nm := matched) {
+                            req.method = nm;
+                            req.#custom_method.deref();
+                            req.#custom_method = bun.String.empty;
+                        } else if (isToken(bytes)) {
+                            req.#custom_method.deref();
+                            req.#custom_method = method_str;
+                            method_str_guard.val = null;
+                        }
                     }
                 }
                 if (globalThis.hasException()) return error.JSError;
@@ -1285,6 +1330,8 @@ pub fn cloneInto(
     const body = vm.initRequestBodyValue(body_)?;
     const url = if (preserve_url) req.url else _.url.dupeRef();
     let _url_guard = DerefGuard<@TypeOf(url)>{ val: if (preserve_url) null else url };
+    const custom_method = _.#custom_method.dupeRef();
+    let _custom_method_guard = DerefGuard<bun.String>{ val: if (custom_method.isEmpty()) null else custom_method };
     const headers = _.cloneHeaders(globalThis)?;
     let _headers_guard = DerefGuard<@TypeOf(headers.?)>{ val: headers };
 
@@ -1292,6 +1339,7 @@ pub fn cloneInto(
         .#body = body,
         url: url,
         method: _.method,
+        .#custom_method = custom_method,
         flags: _.flags,
         .#headers = headers,
     };
@@ -1301,6 +1349,7 @@ pub fn cloneInto(
     }
     _body_guard.val = null;
     _url_guard.val = null;
+    _custom_method_guard.val = null;
     _headers_guard.val = null;
 
     if (js_ref := _.#js_ref.tryGet()) {

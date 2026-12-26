@@ -165,3 +165,9 @@
 - `NEAR` `test/js/web/crypto` (197 pass / 8 fail, 96.1%, 19.28s)
 - `NEAR` `test/js/web/request` (115 pass / 10 fail across 5 files, 92.0%)
 - `NEAR` `test/js/node/fs/fs-promises-writeFile-async-iterator.test.ts` (59 pass / 7 fail, 89.4%, 16.89s)
+
+### 2026-12-26 Wave 4 回归验收进展
+- `PASS` `test/js/web/request` (125 pass / 0 fail across 5 files, RC=0)
+- `NEAR` `test/js/web/crypto` (204 pass / 1 fail, 99.5%, 20.10s)
+- `NEAR` `test/js/node/fs/fs-promises-writeFile-async-iterator.test.ts` (64 pass / 2 fail, 97.0%, 17.12s)
+- `BLOCKED_DEP` `test/bundler/css` (8 fail 均因缺少 `test/node_modules/filenamify`; 1 文件 2/2 PASS)

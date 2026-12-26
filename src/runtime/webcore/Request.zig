@@ -88,6 +88,7 @@ const FetchCacheMode = @import("../../http_types/FetchCacheMode.zig").FetchCache
 const FetchRedirect = @import("../../http_types/FetchRedirect.zig").FetchRedirect;
 const FetchRequestMode = @import("../../http_types/FetchRequestMode.zig").FetchRequestMode;
 const Method = @import("../../http_types/Method.zig").Method;
+const isToken = @import("../../http_types/Method.zig").isToken;
 pub const Fields = enum {
     method,
     headers,
@@ -213,6 +214,7 @@ signal: ?*AbortSignal = null,
 @"#body": *Body.Value.HiveRef,
 @"#js_ref": jsc.JSRef = .empty(),
 method: Method = Method.GET,
+@"#custom_method": bun.String = bun.String.empty,
 flags: Flags = .{},
 request_context: jsc.API.AnyRequestContext = jsc.API.AnyRequestContext.Null,
 weak_ptr_data: WeakRef.Data = .empty,
@@ -396,7 +398,11 @@ else => "BunRequest",
             }
             _ = try formatter.writeIndent(Writer, writer);
             _ = try writer.writeAll((comptime Output.prettyFmt("<r>method<d>:<r> \"", enable_ansi_colors)));
-            _ = try writer.writeAll(bun.asByteSlice(@tagName(if (comptime @typeInfo(@TypeOf(client.method)) == .pointer) client.method.* else client.method)));
+            if ((!client.@"#custom_method".isEmpty())) {
+                _ = try writer.print("{f}", .{ client.@"#custom_method" });
+            } else {
+                _ = try writer.writeAll(bun.asByteSlice(@tagName(if (comptime @typeInfo(@TypeOf(client.method)) == .pointer) client.method.* else client.method)));
+            }
             _ = try writer.writeAll("\"");
             _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
             _ = try writer.writeAll("\n");
@@ -511,6 +517,9 @@ pub fn getSignal(client: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue 
 }
 
 pub fn getMethod(self: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
+        if ((!self.@"#custom_method".isEmpty())) {
+            return (blk_catch_6: { break :blk_catch_6 ((self.@"#custom_method".toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; return .js_undefined; }); });
+        }
         return self.method.toJS(globalThis);
 }
 
@@ -526,6 +535,8 @@ pub fn finalizeWithoutDeinit(client: *Request) void {
         }
         _ = client.url.deref();
         client.url = bun.String.empty;
+        _ = client.@"#custom_method".deref();
+        client.@"#custom_method" = bun.String.empty;
         if (client.signal) |signal| {
             _ = &signal;
             _ = signal.releaseTimeoutIfUnobserved();
@@ -651,7 +662,7 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
                         if ((url_bytelength < 128)) {
                             var buffer: [128]u8 = undefined;
                             _ = &buffer;
-                            const url = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint((&buffer), "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) catch |__ce_6| { _ = &__ce_6; @panic("Unexpected error while printing URL"); }); });
+                            const url = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint((&buffer), "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) catch |__ce_7| { _ = &__ce_7; @panic("Unexpected error while printing URL"); }); });
                             if (comptime Environment.allow_assert) {
                                 _ = bun.assert((client.sizeOfURL() == url.len));
                             }
@@ -741,11 +752,22 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
             }
         }
         }
-        if ((arguments.len == 0)) {
-            return globalThis.throwTypeError("Failed to construct 'Request': 1 argument required, but only 0 present.", .{});
+        if ((((arguments.len == 0) or (arguments[0] == .zero)) or arguments[0].isUndefined())) {
+            return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", .{});
         } else {
-            if ((arguments[0].isEmptyOrUndefinedOrNull() or (!arguments[0].isCell()))) {
-                return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", .{});
+            if (arguments[0].isNull()) {
+                return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got null", .{});
+            } else {
+                if ((!arguments[0].isCell())) {
+                    if (arguments[0].isBoolean()) {
+                        return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got boolean", .{});
+                    } else {
+                        if (arguments[0].isNumber()) {
+                            return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got number", .{});
+                        }
+                    }
+                    return globalThis.throwTypeError("Failed to construct 'Request': expected non-empty string or object, got undefined", .{});
+                }
             }
         }
         const url_or_object = arguments[0];
@@ -789,6 +811,8 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
                     }
                     if ((!fields.contains(.method))) {
                         req.method = request.method;
+                        _ = req.@"#custom_method".deref();
+                        req.@"#custom_method" = request.@"#custom_method".dupeRef();
                         _ = fields.insert(.method);
                     }
                     if ((!fields.contains(.redirect))) {
@@ -981,6 +1005,45 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                         if (try Method.fromJS(globalThis, method_val)) |m| {
                             _ = &m;
                             req.method = m;
+                            _ = req.@"#custom_method".deref();
+                            req.@"#custom_method" = bun.String.empty;
+                        } else {
+                            if (method_val.isString()) {
+                                var method_str = try method_val.toBunString(globalThis);
+                                _ = &method_str;
+                                var method_str_guard = DerefGuard(bun.String){ .val = method_str };
+                                _ = &method_str_guard;
+                                var __method_str_guard_moved = false; _ = &__method_str_guard_moved;
+                                defer if (!__method_str_guard_moved) { __method_str_guard_moved = true; const __T = @TypeOf(method_str_guard); if (@typeInfo(__T) == .optional) { if (method_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { method_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = method_str_guard; _drop_val.__cp_deinit(); } };
+                                const utf8 = method_str.toUTF8(default_allocator);
+                                var utf8_guard = DeinitGuard(jsc.ZigString.Slice){ .val = utf8 };
+                                _ = &utf8_guard;
+                                var __utf8_guard_moved = false; _ = &__utf8_guard_moved;
+                                defer if (!__utf8_guard_moved) { __utf8_guard_moved = true; const __T = @TypeOf(utf8_guard); if (@typeInfo(__T) == .optional) { if (utf8_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { utf8_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = utf8_guard; _drop_val.__cp_deinit(); } };
+                                const bytes = utf8.slice();
+                                const normalized: [6]Method = [6]Method{ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT };
+                                var matched: ?Method = null;
+                                _ = &matched;
+                                for (cp_iter_slice(normalized)) |nm| {
+                                    _ = &nm;
+                                    if (strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(if (comptime @typeInfo(@TypeOf(nm)) == .pointer) nm.* else nm))) {
+                                        matched = nm;
+                                        break;
+                                    }
+                                }
+                                if (matched) |nm| {
+                                    _ = &nm;
+                                    req.method = nm;
+                                    _ = req.@"#custom_method".deref();
+                                    req.@"#custom_method" = bun.String.empty;
+                                } else {
+                                    if (isToken(bytes)) {
+                                        _ = req.@"#custom_method".deref();
+                                        req.@"#custom_method" = method_str;
+                                        method_str_guard.val = null;
+                                    }
+                                }
+                            }
                         }
                     }
                     if (globalThis.hasException()) {
@@ -1206,7 +1269,7 @@ pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, re
 
 pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject, preserve_url: bool) bun.JSError!void {
         _ = &allocator;
-        if (self.ensureURL()) |_| {} else |__ce_8| { _ = &__ce_8;  }
+        if (self.ensureURL()) |_| {} else |__ce_9| { _ = &__ce_9;  }
         const vm = globalThis.bunVM();
         var body_ = brk: {
         if (self.@"#js_ref".tryGet()) |js_ref| {
@@ -1234,18 +1297,24 @@ pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, gl
         _ = &_url_guard;
         var ___url_guard_moved = false; _ = &___url_guard_moved;
         defer if (!___url_guard_moved) { ___url_guard_moved = true; const __T = @TypeOf(_url_guard); if (@typeInfo(__T) == .optional) { if (_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _url_guard; _drop_val.__cp_deinit(); } };
+        const custom_method = self.@"#custom_method".dupeRef();
+        var _custom_method_guard = DerefGuard(bun.String){ .val = (if (custom_method.isEmpty()) null else custom_method) };
+        _ = &_custom_method_guard;
+        var ___custom_method_guard_moved = false; _ = &___custom_method_guard_moved;
+        defer if (!___custom_method_guard_moved) { ___custom_method_guard_moved = true; const __T = @TypeOf(_custom_method_guard); if (@typeInfo(__T) == .optional) { if (_custom_method_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _custom_method_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _custom_method_guard; _drop_val.__cp_deinit(); } };
         const headers = try self.cloneHeaders(globalThis);
         var _headers_guard = DerefGuard(@TypeOf(headers.?)){ .val = headers };
         _ = &_headers_guard;
         var ___headers_guard_moved = false; _ = &___headers_guard_moved;
         defer if (!___headers_guard_moved) { ___headers_guard_moved = true; const __T = @TypeOf(_headers_guard); if (@typeInfo(__T) == .optional) { if (_headers_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _headers_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _headers_guard; _drop_val.__cp_deinit(); } };
-        req.* = Request{ .@"#body" = body, .url = url, .method = self.method, .flags = self.flags, .@"#headers" = headers };
+        req.* = Request{ .@"#body" = body, .url = url, .method = self.method, .@"#custom_method" = custom_method, .flags = self.flags, .@"#headers" = headers };
         if (self.signal) |signal| {
             _ = &signal;
             req.signal = signal.ref();
         }
         _body_guard.val = null;
         _url_guard.val = null;
+        _custom_method_guard.val = null;
         _headers_guard.val = null;
         if (self.@"#js_ref".tryGet()) |js_ref| {
             _ = &js_ref;

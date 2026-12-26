@@ -398,17 +398,6 @@ RefPtr<CryptoKeyEC> CryptoKeyEC::platformImportPkcs8(CryptoAlgorithmIdentifier i
 
     EC_KEY_set_asn1_flag(ecKey, OPENSSL_EC_NAMED_CURVE);
     EC_KEY_set_conv_form(ecKey, POINT_CONVERSION_UNCOMPRESSED);
-    EC_KEY_set_enc_flags(ecKey, EC_KEY_get_enc_flags(ecKey) & ~EC_PKEY_NO_PUBKEY);
-
-    if (!EC_KEY_get0_public_key(ecKey)) {
-        const EC_GROUP* group = EC_KEY_get0_group(ecKey);
-        const BIGNUM* priv = EC_KEY_get0_private_key(ecKey);
-        if (group && priv) {
-            auto pub = ECPointPtr(EC_POINT_new(group));
-            if (!pub || EC_POINT_mul(group, pub.get(), priv, nullptr, nullptr, nullptr) != 1 || EC_KEY_set_public_key(ecKey, pub.get()) != 1)
-                return nullptr;
-        }
-    }
 
     return adoptRef(new CryptoKeyEC(identifier, curve, CryptoKeyType::Private, WTF::move(pkey), extractable, usages));
 }
@@ -481,21 +470,32 @@ Vector<uint8_t> CryptoKeyEC::platformExportPkcs8() const
     if (type() != CryptoKeyType::Private)
         return {};
 
-    if (EC_KEY* ecKey = EVP_PKEY_get0_EC_KEY(platformKey())) {
-        EC_KEY_set_conv_form(ecKey, POINT_CONVERSION_UNCOMPRESSED);
-        EC_KEY_set_enc_flags(ecKey, EC_KEY_get_enc_flags(ecKey) & ~EC_PKEY_NO_PUBKEY);
-        if (!EC_KEY_get0_public_key(ecKey)) {
-            const EC_GROUP* group = EC_KEY_get0_group(ecKey);
-            const BIGNUM* priv = EC_KEY_get0_private_key(ecKey);
-            if (group && priv) {
-                auto pub = ECPointPtr(EC_POINT_new(group));
-                if (pub && EC_POINT_mul(group, pub.get(), priv, nullptr, nullptr, nullptr) == 1)
-                    EC_KEY_set_public_key(ecKey, pub.get());
+    EVP_PKEY* exportKey = platformKey();
+    EvpPKeyPtr exportKeyCopy;
+    if (EC_KEY* ecKey = EVP_PKEY_get0_EC_KEY(exportKey)) {
+        if ((EC_KEY_get_enc_flags(ecKey) & EC_PKEY_NO_PUBKEY) || !EC_KEY_get0_public_key(ecKey)) {
+            auto dupEC = ECKeyPtr(EC_KEY_dup(ecKey));
+            if (!dupEC)
+                return {};
+            EC_KEY_set_conv_form(dupEC.get(), POINT_CONVERSION_UNCOMPRESSED);
+            EC_KEY_set_enc_flags(dupEC.get(), EC_KEY_get_enc_flags(dupEC.get()) & ~EC_PKEY_NO_PUBKEY);
+            if (!EC_KEY_get0_public_key(dupEC.get())) {
+                const EC_GROUP* group = EC_KEY_get0_group(dupEC.get());
+                const BIGNUM* priv = EC_KEY_get0_private_key(dupEC.get());
+                if (group && priv) {
+                    auto pub = ECPointPtr(EC_POINT_new(group));
+                    if (pub && EC_POINT_mul(group, pub.get(), priv, nullptr, nullptr, nullptr) == 1)
+                        EC_KEY_set_public_key(dupEC.get(), pub.get());
+                }
             }
+            exportKeyCopy = EvpPKeyPtr(EVP_PKEY_new());
+            if (!exportKeyCopy || EVP_PKEY_set1_EC_KEY(exportKeyCopy.get(), dupEC.get()) != 1)
+                return {};
+            exportKey = exportKeyCopy.get();
         }
     }
 
-    auto p8inf = PKCS8PrivKeyInfoPtr(EVP_PKEY2PKCS8(platformKey()));
+    auto p8inf = PKCS8PrivKeyInfoPtr(EVP_PKEY2PKCS8(exportKey));
     if (!p8inf)
         return {};
 

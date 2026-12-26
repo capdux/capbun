@@ -925,12 +925,14 @@ async function writeFileAsyncIterator(fdOrPath, iterable, optionsOrEncoding, fla
     throw $makeAbortError(undefined, { cause: signal.reason });
   }
 
-  let error: Error | undefined;
+  let hasError = false;
+  let error: any;
 
   try {
     await writeFileAsyncIteratorInner(fdOrPath, iterable, encoding, signal);
   } catch (err) {
-    error = err as Error;
+    hasError = true;
+    error = err;
   }
 
   // Handle cleanup outside of try-catch
@@ -940,10 +942,11 @@ async function writeFileAsyncIterator(fdOrPath, iterable, optionsOrEncoding, fla
 
   // Abort signal shadows other errors
   if (signal?.aborted) {
+    hasError = true;
     error = $makeAbortError(undefined, { cause: signal.reason });
   }
 
-  if (error) {
+  if (hasError) {
     throw error;
   }
 }

@@ -92,10 +92,18 @@ fn randomData(
     ): JSError!JSValue {
         const arguments = callframe.arguments();
         if (arguments.len == 0) {
-            return globalThis.throwDOMException(.TypeMismatchError, "The data argument must be an integer-type TypedArray", .{});
+            return globalThis.ERR(.MISSING_ARGS, "The \"array\" argument must be specified", .{}).throw();
         }
 
         const js_type = arguments[0].jsType();
+        const is_array_buffer_view = switch (js_type) {
+            .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .BigInt64Array, .BigUint64Array, .Float16Array, .Float32Array, .Float64Array, .DataView => true,
+            else => false,
+        };
+        if (!is_array_buffer_view) {
+            return globalThis.ERR(.INVALID_ARG_TYPE, "Failed to execute 'getRandomValues' on 'Crypto': 1st argument is not an ArrayBufferView.", .{}).throw();
+        }
+
         const is_integer_view = switch (js_type) {
             .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .BigInt64Array, .BigUint64Array => true,
             else => false,

@@ -189,11 +189,22 @@ RefPtr<CryptoKeyOKP> CryptoKeyOKP::importJwkInternal(CryptoAlgorithmIdentifier i
                 return nullptr;
             auto d = decodeNodeBase64(keyData.d);
             auto x = decodeNodeBase64(keyData.x);
-            if (!d || !x || d->size() != 32 || x->size() != 32)
+            if (!d || !x || x->size() != 32)
                 return nullptr;
-            auto expectedX = namedCurve == NamedCurve::Ed25519
-                ? ed25519PublicFromPrivate(*d)
-                : x25519PublicFromPrivate(*d);
+            if (namedCurve == NamedCurve::Ed25519) {
+                if (d->size() != 32 && d->size() != 64)
+                    return nullptr;
+                KeyMaterial seed(std::span { d->begin(), 32 });
+                auto expectedX = ed25519PublicFromPrivate(seed);
+                if (expectedX != *x)
+                    return nullptr;
+                if (d->size() == 64 && memcmp(d->begin() + 32, expectedX.begin(), 32) != 0)
+                    return nullptr;
+                return create(identifier, namedCurve, CryptoKeyType::Private, WTF::move(*d), extractable, usages);
+            }
+            if (d->size() != 32)
+                return nullptr;
+            auto expectedX = x25519PublicFromPrivate(*d);
             if (expectedX != *x)
                 return nullptr;
             return create(identifier, namedCurve, CryptoKeyType::Private, WTF::move(*d), extractable, usages);
