@@ -771,3 +771,11 @@
 - `PROGRESS` `test/js/node/v8/v8-module.test.ts` (8p/3f → **9p/2f**)
 - `PROGRESS` `test/napi/napi-value-ffi.test.ts` (0p/2f → **1p/1f/5td**)
 - `FROZEN_ENV` (3): `create-jsx`, `napi/uv`, `napi/uv_stub` (tarball integrity check failure)
+
+### Wave 46 (`1.5.0-debug`, 单波 **+54 pass**！`FAIL` **110→108** (-79.0% vs 峰值 515))
+- `PROGRESS` `test/js/node/errors/invalid-arg-type-received.test.ts` (0p/28f → **27p/1f**, +27 pass, **96.4%**)
+- `PROGRESS` `test/js/bun/http/bun-serve-static.test.ts` (47p/19f → **62p/4f**, +15 pass, **93.9%**)
+- `PROGRESS` `test/js/node/crypto/crypto-rsa.test.js` (22p/23f → **29p/16f**, +7 pass)
+- `PROGRESS` `test/js/node/crypto/x509.test.ts` (32p/30f → **37p/25f**, +5 pass)
+- `FROZEN_WEBKIT` (1): `vm-proxy-in-global-prototype`
+- `FROZEN_UNIMPLEMENTED` (1): `bun-serve-date` (服务端 HTTP/2 ALPN 未实现)

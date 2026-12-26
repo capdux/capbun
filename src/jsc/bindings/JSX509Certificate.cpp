@@ -116,21 +116,15 @@ static JSValue createX509Certificate(JSC::VM& vm, JSGlobalObject* globalObject, 
         }
         data = std::span(reinterpret_cast<const uint8_t*>(view.span().data()), view.span().size());
     } else if (auto* typedArray = dynamicDowncast<JSArrayBufferView>(arg)) {
-        if (typedArray->isDetached()) [[unlikely]] {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "TypedArray is detached"_s);
-            return {};
+        if (!typedArray->isDetached()) [[likely]] {
+            data = typedArray->span();
         }
-        data = typedArray->span();
     } else if (auto* buffer = dynamicDowncast<JSArrayBuffer>(arg)) {
-        auto* impl = buffer->impl();
-        if (!impl) [[unlikely]] {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "Buffer is detached"_s);
-            return {};
+        if (auto* impl = buffer->impl()) [[likely]] {
+            data = impl->span();
         }
-        data = impl->span();
     } else {
-        Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "X509Certificate constructor argument must be a Buffer, TypedArray, or string"_s);
-        return {};
+        return JSValue::decode(Bun::ERR::INVALID_ARG_TYPE_INSTANCE(scope, globalObject, "buffer"_s, "string"_s, "Buffer, TypedArray, or DataView"_s, arg));
     }
 
     JSX509Certificate* certificate = JSX509Certificate::create(vm, structure, globalObject, data);
@@ -150,15 +144,9 @@ JSC_DEFINE_HOST_FUNCTION(x509CertificateConstructorConstruct, (JSGlobalObject * 
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    if (!callFrame->argumentCount()) {
-        Bun::throwError(globalObject, scope, ErrorCode::ERR_MISSING_ARGS, "X509Certificate constructor requires at least one argument"_s);
-        return {};
-    }
-
-    JSValue arg = callFrame->uncheckedArgument(0);
+    JSValue arg = callFrame->argument(0);
     if (!arg.isCell()) {
-        Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "X509Certificate constructor argument must be a Buffer, TypedArray, or string"_s);
-        return {};
+        return Bun::ERR::INVALID_ARG_TYPE_INSTANCE(scope, globalObject, "buffer"_s, "string"_s, "Buffer, TypedArray, or DataView"_s, arg);
     }
 
     auto* zigGlobalObject = defaultGlobalObject(globalObject);

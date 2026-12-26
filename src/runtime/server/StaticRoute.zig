@@ -119,10 +119,23 @@ status_code: u16,
 blob: AnyBlob,
 cached_blob_size: u64,
 has_content_disposition: bool = false,
+connection_close: bool = false,
 headers: Headers = .{ .allocator = bun.default_allocator },
 
+pub fn computeConnectionClose(headers: *const Headers) bool {
+        if (headers.get("connection")) |v| {
+            _ = &v;
+            return (bun.http.HeaderValueIterator.connectionPersistence(v) == .close);
+        }
+        return false;
+}
+
+pub fn shouldClose(self: *StaticRoute, resp: AnyResponse) bool {
+        return (resp.shouldCloseConnection() or self.connection_close);
+}
+
 pub fn initFromAnyBlob(blob: *const AnyBlob, options: InitFromBytesOptions) *StaticRoute {
-        var headers = bun.handleOom(Headers.from(options.headers, bun.default_allocator, .{ .body = blob }));
+        var headers = bun.handleOom(Headers.from(options.headers, bun.default_allocator, .{}));
         _ = &headers;
         if ((headers.getContentType() == null)) {
             if (options.mime_type) |mime_type| {
@@ -130,7 +143,9 @@ pub fn initFromAnyBlob(blob: *const AnyBlob, options: InitFromBytesOptions) *Sta
                 _ = bun.handleOom(headers.append("Content-Type", (if (@typeInfo(@TypeOf(mime_type)) == .@"enum") @intFromEnum(mime_type) else mime_type.value)));
             } else {
                 if (blob.hasContentTypeFromUser()) {
-                    _ = bun.handleOom(headers.append("Content-Type", blob.contentType()));
+                    const raw_ct = blob.contentType();
+                    const ct = (if (bun.jsc.VirtualMachine.get().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
+                    _ = bun.handleOom(headers.append("Content-Type", ct));
                 }
             }
         }
@@ -139,7 +154,7 @@ pub fn initFromAnyBlob(blob: *const AnyBlob, options: InitFromBytesOptions) *Sta
                 _ = bun.handleOom(ETag.appendToHeaders(blob.slice(), (&headers)));
             }
         }
-        return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob.*, .cached_blob_size = blob.size(), .has_content_disposition = false, .headers = headers, .server = options.server, .status_code = options.status_code });
+        return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob.*, .cached_blob_size = blob.size(), .has_content_disposition = false, .connection_close = StaticRoute.computeConnectionClose((&headers)), .headers = headers, .server = options.server, .status_code = options.status_code });
 }
 
 pub fn sendBlobThenDeinit(resp: AnyResponse, blob: *const AnyBlob, options: InitFromBytesOptions) void {
@@ -161,7 +176,7 @@ pub fn clone(self: *StaticRoute, globalThis: *jsc.JSGlobalObject) !*StaticRoute 
         var blob = self.blob.toBlob(globalThis);
         _ = &blob;
         self.blob = .{ .Blob = blob };
-        return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = .{ .Blob = blob.dupe() }, .cached_blob_size = self.cached_blob_size, .has_content_disposition = self.has_content_disposition, .headers = try self.headers.clone(), .server = self.server, .status_code = self.status_code });
+        return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = .{ .Blob = blob.dupe() }, .cached_blob_size = self.cached_blob_size, .has_content_disposition = self.has_content_disposition, .connection_close = self.connection_close, .headers = try self.headers.clone(), .server = self.server, .status_code = self.status_code });
 }
 
 pub fn memoryCost(self: StaticRoute) usize {
@@ -215,17 +230,18 @@ return globalThis.throwInvalidArguments("Body must be fully buffered before it c
             _ = &headers;
             if (response.getInitHeaders()) |h| {
                 _ = &h;
-                headers = (blk_catch_0: { break :blk_catch_0 ((Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{ .body = (&blob) })) catch |e| { _ = &e; var mut_blob = blob;
+                headers = (blk_catch_0: { break :blk_catch_0 ((Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{})) catch |e| { _ = &e; var mut_blob = blob;
                 _ = &mut_blob;
                 _ = mut_blob.detach();
                 return e; }); });
             }
             if ((headers.getContentType() == null)) {
-                const ct = (switch (blob) {
+                const raw_ct = (switch (blob) {
 .Blob => |b| b.content_type,
 else => "",
 });
-                if ((ct.len > 0)) {
+                if ((raw_ct.len > 0)) {
+                    const ct = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
                     _ = bun.handleOom(headers.append("Content-Type", ct));
                 }
             }
@@ -234,7 +250,7 @@ else => "",
                     _ = try ETag.appendToHeaders(blob.slice(), (&headers));
                 }
             }
-            return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob, .cached_blob_size = blob.size(), .has_content_disposition = has_content_disposition, .headers = headers, .server = null, .status_code = response.statusCode() });
+            return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob, .cached_blob_size = blob.size(), .has_content_disposition = has_content_disposition, .connection_close = StaticRoute.computeConnectionClose((&headers)), .headers = headers, .server = null, .status_code = response.statusCode() });
         }
         if (argument.as(jsc.WebCore.Blob)) |blob| {
             _ = &blob;
@@ -272,7 +288,7 @@ pub fn renderMetadataAndEnd(self: *StaticRoute, resp: AnyResponse) void {
             const size = (if (HTTPStatusText.isNullBody(self.status_code)) 0 else self.blob.slice().len);
             _ = resp.writeHeaderInt("Content-Length", size);
         }
-        _ = resp.endWithoutBody(resp.shouldCloseConnection());
+        _ = resp.endWithoutBody(self.shouldClose(resp));
 }
 
 pub fn onRequest(self: *StaticRoute, req: uws.AnyRequest, resp: AnyResponse) void {
@@ -348,10 +364,10 @@ pub fn doRenderBlobCorked(self: *StaticRoute, resp: AnyResponse, did_finish: *bo
         if (HTTPStatusText.isNullBody(self.status_code)) {
             if ((self.status_code == 304)) {
                 _ = resp.writeMark();
-                _ = resp.endWithoutBody(resp.shouldCloseConnection());
+                _ = resp.endWithoutBody(self.shouldClose(resp));
                 did_finish.* = true;
             } else {
-                did_finish.* = resp.tryEnd("", 0, resp.shouldCloseConnection());
+                did_finish.* = resp.tryEnd("", 0, self.shouldClose(resp));
             }
             return;
         }
@@ -374,7 +390,7 @@ pub fn onWritableBytes(self: *StaticRoute, write_offset: u64, resp: AnyResponse)
         const blob = self.blob;
         const all_bytes = blob.slice();
         const bytes = all_bytes[@min(all_bytes.len, write_offset)..];
-        return resp.tryEnd(bytes, all_bytes.len, resp.shouldCloseConnection());
+        return resp.tryEnd(bytes, all_bytes.len, self.shouldClose(resp));
 }
 
 pub fn doWriteStatus(self: *StaticRoute, status: u16, resp: AnyResponse) void {
@@ -456,7 +472,7 @@ else => {
 _ = self.doWriteStatus(405, resp);
         _ = resp.writeHeader("Allow", "GET, HEAD");
         _ = resp.writeHeaderInt("Content-Length", 0);
-        _ = resp.endWithoutBody(resp.shouldCloseConnection());
+        _ = resp.endWithoutBody(self.shouldClose(resp));
 },
 }
 }
@@ -498,7 +514,7 @@ pub fn render304NotModifiedIfNoneMatch(self: *StaticRoute, req: uws.AnyRequest, 
         }
         _ = self.doWriteStatus(304, resp);
         _ = self.doWriteHeaders(resp);
-        _ = resp.endWithoutBody(resp.shouldCloseConnection());
+        _ = resp.endWithoutBody(self.shouldClose(resp));
         _ = self.onResponseComplete(resp);
         return true;
 }
@@ -557,7 +573,7 @@ pub fn render412IfPreconditionFailed(self: *StaticRoute, req: uws.AnyRequest, re
         _ = self.doWriteStatus(412, resp);
         _ = self.doWriteHeaders(resp);
         _ = resp.writeHeaderInt("Content-Length", 0);
-        _ = resp.endWithoutBody(resp.shouldCloseConnection());
+        _ = resp.endWithoutBody(self.shouldClose(resp));
         _ = self.onResponseComplete(resp);
         return true;
 }

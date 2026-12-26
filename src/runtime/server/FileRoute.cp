@@ -71,6 +71,18 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
     has_last_modified_header: bool,
     has_content_length_header: bool,
     has_content_range_header: bool,
+    connection_close: bool = false,
+
+    static fn computeConnectionClose(headers: *const Headers): bool {
+        if (v := headers.get("connection")) {
+            return bun.http.HeaderValueIterator.connectionPersistence(v) == .close;
+        }
+        return false;
+    }
+
+    fn shouldClose(*_, resp: AnyResponse): bool {
+        return resp.shouldCloseConnection() || _.connection_close;
+    }
 
     pub const InitOptions = FileRouteInitOptions;
 
@@ -98,6 +110,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
             has_last_modified_header: headers.get("last-modified") != null,
             has_content_length_header: headers.get("content-length") != null,
             has_content_range_header: headers.get("content-range") != null,
+            connection_close: FileRoute.computeConnectionClose(&headers),
             status_code: opts.status_code,
         });
     }
@@ -143,6 +156,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
                     has_last_modified_header: headers.get("last-modified") != null,
                     has_content_length_header: headers.get("content-length") != null,
                     has_content_range_header: headers.get("content-range") != null,
+                    connection_close: FileRoute.computeConnectionClose(&headers),
                     status_code: response.statusCode(),
                 });
             }
@@ -309,11 +323,11 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
                 resp.writeHeaderInt("content-length", 0);
                 resp.markWroteContentLengthHeader();
             }
-            resp.endWithoutBody(resp.shouldCloseConnection());
+            resp.endWithoutBody(_.shouldClose(resp));
             return;
         }
         if (HTTPStatusText.isNullBody(status_code) || status_code == 307 || status_code == 308) {
-            resp.endWithoutBody(resp.shouldCloseConnection());
+            resp.endWithoutBody(_.shouldClose(resp));
             return;
         }
 
@@ -331,7 +345,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
                 let crbuf: [64]u8 = undefined;
                 resp.writeHeader("content-range", std.fmt.bufPrint(&crbuf, "bytes */{d}", .{size}) catch unreachable);
                 resp.writeHeader("accept-ranges", "bytes");
-                resp.end("", resp.shouldCloseConnection());
+                resp.end("", _.shouldClose(resp));
                 return;
             },
             .none => {
@@ -352,11 +366,11 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
             }
         }
         if (method == .HEAD) {
-            resp.endWithoutBody(resp.shouldCloseConnection());
+            resp.endWithoutBody(_.shouldClose(resp));
             return;
         }
         if (body_len != null && body_len.? == 0) {
-            resp.end("", resp.shouldCloseConnection());
+            resp.end("", _.shouldClose(resp));
             return;
         }
 
@@ -371,6 +385,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
             .offset = body_offset,
             .length = body_len,
             .idle_timeout = _.server.?.config().idleTimeout,
+            .close_connection = _.connection_close,
             .ctx = _,
             .on_complete = onStreamComplete,
             .on_error = onStreamError,

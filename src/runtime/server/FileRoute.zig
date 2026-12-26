@@ -136,6 +136,19 @@ stat_hash: bun.fs.StatHash = .{},
 has_last_modified_header: bool,
 has_content_length_header: bool,
 has_content_range_header: bool,
+connection_close: bool = false,
+
+pub fn computeConnectionClose(headers: *const Headers) bool {
+        if (headers.get("connection")) |v| {
+            _ = &v;
+            return (bun.http.HeaderValueIterator.connectionPersistence(v) == .close);
+        }
+        return false;
+}
+
+pub fn shouldClose(self: *FileRoute, resp: AnyResponse) bool {
+        return (resp.shouldCloseConnection() or self.connection_close);
+}
 
 pub fn lastModifiedDate(self: FileRoute) bun.JSError!?u64 {
         if (self.has_last_modified_header) {
@@ -159,7 +172,7 @@ pub fn lastModifiedDate(self: FileRoute) bun.JSError!?u64 {
 
 pub fn initFromBlob(blob: Blob, opts: InitOptions) *FileRoute {
         const headers = bun.handleOom(Headers.from(opts.headers, bun.default_allocator, .{ .body = (&.{ .Blob = blob }) }));
-        return bun.new(FileRoute, FileRoute{ .ref_count = .init(), .server = opts.server, .blob = blob, .headers = headers, .has_last_modified_header = (headers.get("last-modified") != null), .has_content_length_header = (headers.get("content-length") != null), .has_content_range_header = (headers.get("content-range") != null), .status_code = opts.status_code });
+        return bun.new(FileRoute, FileRoute{ .ref_count = .init(), .server = opts.server, .blob = blob, .headers = headers, .has_last_modified_header = (headers.get("last-modified") != null), .has_content_length_header = (headers.get("content-length") != null), .has_content_range_header = (headers.get("content-range") != null), .connection_close = FileRoute.computeConnectionClose((&headers)), .status_code = opts.status_code });
 }
 
 pub fn deinit(self: *FileRoute) void {
@@ -197,7 +210,7 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, argument: jsc.JSValue) bun.JSErro
                 bodyValue.* = .{ .Blob = blob.dupe() };
                 const headers = (blk_catch_0: { break :blk_catch_0 ((Headers.fromFetchHeaders(globalThis, response.getInitHeaders(), bun.default_allocator, .{ .body = (&.{ .Blob = blob }) })) catch |e| { _ = &e; _ = blob.deinit();
                 return e; }); });
-                return bun.new(FileRoute, FileRoute{ .ref_count = .init(), .server = null, .blob = blob, .headers = headers, .has_last_modified_header = (headers.get("last-modified") != null), .has_content_length_header = (headers.get("content-length") != null), .has_content_range_header = (headers.get("content-range") != null), .status_code = response.statusCode() });
+                return bun.new(FileRoute, FileRoute{ .ref_count = .init(), .server = null, .blob = blob, .headers = headers, .has_last_modified_header = (headers.get("last-modified") != null), .has_content_length_header = (headers.get("content-length") != null), .has_content_range_header = (headers.get("content-range") != null), .connection_close = FileRoute.computeConnectionClose((&headers)), .status_code = response.statusCode() });
             }
         }
         if (argument.as(Blob)) |blob| {
@@ -391,11 +404,11 @@ const stat_size: u64 = @intCast(@max(stat.size, 0));
                 _ = resp.writeHeaderInt("content-length", 0);
                 _ = resp.markWroteContentLengthHeader();
             }
-            _ = resp.endWithoutBody(resp.shouldCloseConnection());
+            _ = resp.endWithoutBody(self.shouldClose(resp));
             return;
         }
         if (((HTTPStatusText.isNullBody(status_code) or (status_code == 307)) or (status_code == 308))) {
-            _ = resp.endWithoutBody(resp.shouldCloseConnection());
+            _ = resp.endWithoutBody(self.shouldClose(resp));
             return;
         }
         var body_offset: u64 = 0;
@@ -416,7 +429,7 @@ var crbuf: [64]u8 = undefined;
         _ = &crbuf;
         _ = resp.writeHeader("content-range", ((std.fmt.bufPrint((&crbuf), "bytes */{d}", .{ size })) catch unreachable));
         _ = resp.writeHeader("accept-ranges", "bytes");
-        _ = resp.end("", resp.shouldCloseConnection());
+        _ = resp.end("", self.shouldClose(resp));
         return;
 },
 .none => {
@@ -437,15 +450,15 @@ if ((file_type == .file)) {
             }
         }
         if ((method == .HEAD)) {
-            _ = resp.endWithoutBody(resp.shouldCloseConnection());
+            _ = resp.endWithoutBody(self.shouldClose(resp));
             return;
         }
         if (((body_len != null) and (body_len.? == 0))) {
-            _ = resp.end("", resp.shouldCloseConnection());
+            _ = resp.end("", self.shouldClose(resp));
             return;
         }
         fd_guard.armed = false;
-        _ = FileResponseStream.start(.{ .fd = fd, .auto_close = true, .resp = resp, .vm = self.server.?.vm(), .file_type = file_type, .pollable = pollable, .offset = body_offset, .length = body_len, .idle_timeout = self.server.?.config().idleTimeout, .ctx = self, .on_complete = onStreamComplete, .on_error = onStreamError });
+        _ = FileResponseStream.start(.{ .fd = fd, .auto_close = true, .resp = resp, .vm = self.server.?.vm(), .file_type = file_type, .pollable = pollable, .offset = body_offset, .length = body_len, .idle_timeout = self.server.?.config().idleTimeout, .close_connection = self.connection_close, .ctx = self, .on_complete = onStreamComplete, .on_error = onStreamError });
 }
 
 pub fn onStreamComplete(ctx: *anyopaque, resp: AnyResponse) void {

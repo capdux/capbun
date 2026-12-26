@@ -37,18 +37,32 @@ pub struct InitFromBytesOptions {
     blob: AnyBlob,
     cached_blob_size: u64,
     has_content_disposition: bool = false,
+    connection_close: bool = false,
     headers: Headers = .{
         .allocator = bun.default_allocator,
     },
 
+    static fn computeConnectionClose(headers: *const Headers): bool {
+        if (v := headers.get("connection")) {
+            return bun.http.HeaderValueIterator.connectionPersistence(v) == .close;
+        }
+        return false;
+    }
+
+    fn shouldClose(*_, resp: AnyResponse): bool {
+        return resp.shouldCloseConnection() || _.connection_close;
+    }
+
     /// Ownership of `blob` is transferred to this function.
     static fn initFromAnyBlob(blob: *const AnyBlob, options: InitFromBytesOptions): *StaticRoute {
-        let headers = bun.handleOom(Headers.from(options.headers, bun.default_allocator, .{ .body = blob }));
+        let headers = bun.handleOom(Headers.from(options.headers, bun.default_allocator, .{}));
         if (headers.getContentType() == null) {
             if (mime_type := options.mime_type) {
                 bun.handleOom(headers.append("Content-Type", mime_type.value));
             } else if (blob.hasContentTypeFromUser()) {
-                bun.handleOom(headers.append("Content-Type", blob.contentType()));
+                const raw_ct = blob.contentType();
+                const ct = if (mime := bun.jsc.VirtualMachine.get().mimeType(raw_ct)) mime.value else raw_ct;
+                bun.handleOom(headers.append("Content-Type", ct));
             }
         }
 
@@ -64,6 +78,7 @@ pub struct InitFromBytesOptions {
             .blob = blob.*,
             .cached_blob_size = blob.size(),
             .has_content_disposition = false,
+            .connection_close = StaticRoute.computeConnectionClose(&headers),
             .headers = headers,
             .server = options.server,
             .status_code = options.status_code,
@@ -92,6 +107,7 @@ pub struct InitFromBytesOptions {
             .blob = .{ .Blob = blob.dupe() },
             .cached_blob_size = _.cached_blob_size,
             .has_content_disposition = _.has_content_disposition,
+            .connection_close = _.connection_close,
             .headers = _.headers.clone()?,
             .server = _.server,
             .status_code = _.status_code,
@@ -147,9 +163,7 @@ pub struct InitFromBytesOptions {
 
             let headers: Headers = .{ .allocator = bun.default_allocator };
             if (h := response.getInitHeaders()) {
-                headers = Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{
-                    .body = &blob,
-                }) catch e => {
+                headers = Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{}) catch e => {
                     let mut_blob = blob;
                     mut_blob.detach();
                     return e;
@@ -157,11 +171,12 @@ pub struct InitFromBytesOptions {
             }
 
             if (headers.getContentType() == null) {
-                const ct = switch (blob) {
+                const raw_ct = switch (blob) {
                     .Blob => |b| b.content_type,
                     else => "",
                 };
-                if (ct.len > 0) {
+                if (raw_ct.len > 0) {
+                    const ct = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
                     bun.handleOom(headers.append("Content-Type", ct));
                 }
             }
@@ -178,6 +193,7 @@ pub struct InitFromBytesOptions {
                 .blob = blob,
                 .cached_blob_size = blob.size(),
                 .has_content_disposition = has_content_disposition,
+                .connection_close = StaticRoute.computeConnectionClose(&headers),
                 .headers = headers,
                 .server = null,
                 .status_code = response.statusCode(),
@@ -221,7 +237,7 @@ pub struct InitFromBytesOptions {
             const size = if (HTTPStatusText.isNullBody(_.status_code)) 0 else _.blob.slice().len;
             resp.writeHeaderInt("Content-Length", size);
         }
-        resp.endWithoutBody(resp.shouldCloseConnection());
+        resp.endWithoutBody(_.shouldClose(resp));
     }
 
     fn onRequest(*_, req: uws.AnyRequest, resp: AnyResponse) {
@@ -299,10 +315,10 @@ pub struct InitFromBytesOptions {
             // any but the 200's length); writeMark keeps Date.
             if (_.status_code == 304) {
                 resp.writeMark();
-                resp.endWithoutBody(resp.shouldCloseConnection());
+                resp.endWithoutBody(_.shouldClose(resp));
                 did_finish.* = true;
             } else {
-                did_finish.* = resp.tryEnd("", 0, resp.shouldCloseConnection());
+                did_finish.* = resp.tryEnd("", 0, _.shouldClose(resp));
             }
             return;
         }
@@ -328,7 +344,7 @@ pub struct InitFromBytesOptions {
 
         const bytes = all_bytes[@min(all_bytes.len, write_offset)..];
 
-        return resp.tryEnd(bytes, all_bytes.len, resp.shouldCloseConnection());
+        return resp.tryEnd(bytes, all_bytes.len, _.shouldClose(resp));
     }
 
     fn doWriteStatus(*_, status: u16, resp: AnyResponse) {
@@ -393,7 +409,7 @@ pub struct InitFromBytesOptions {
                 _.doWriteStatus(405, resp); // Method not allowed
                 resp.writeHeader("Allow", "GET, HEAD");
                 resp.writeHeaderInt("Content-Length", 0);
-                resp.endWithoutBody(resp.shouldCloseConnection());
+                resp.endWithoutBody(_.shouldClose(resp));
             },
         }
     }
@@ -430,7 +446,7 @@ pub struct InitFromBytesOptions {
         }
         _.doWriteStatus(304, resp);
         _.doWriteHeaders(resp);
-        resp.endWithoutBody(resp.shouldCloseConnection());
+        resp.endWithoutBody(_.shouldClose(resp));
         _.onResponseComplete(resp);
         return true;
     }
@@ -471,7 +487,7 @@ pub struct InitFromBytesOptions {
         _.doWriteStatus(412, resp);
         _.doWriteHeaders(resp);
         resp.writeHeaderInt("Content-Length", 0);
-        resp.endWithoutBody(resp.shouldCloseConnection());
+        resp.endWithoutBody(_.shouldClose(resp));
         _.onResponseComplete(resp);
         return true;
     }

@@ -214,6 +214,7 @@ pub const _StartOptions = struct {
     offset: u64 = 0,
     length: ?u64 = null,
     idle_timeout: u8,
+    close_connection: bool = false,
     ctx: *anyopaque,
     on_complete: *const fn (*anyopaque, AnyResponse) void,
     on_abort: ?AbortFn = null,
@@ -229,6 +230,7 @@ vm: *jsc.VirtualMachine,
 fd: bun.FD,
 auto_close: bool,
 idle_timeout: u8,
+close_connection: bool = false,
 ctx: *anyopaque,
 on_complete: *const fn (*anyopaque, AnyResponse) void,
 on_abort: ?AbortFn,
@@ -244,7 +246,7 @@ state: State = .{},
 
 pub fn start(opts: StartOptions) void {
         const use_sendfile = canSendfile(opts.resp, opts.file_type, opts.length);
-        var stream = bun.new(FileResponseStream, .{ .ref_count = .init(), .resp = opts.resp, .vm = opts.vm, .fd = opts.fd, .auto_close = opts.auto_close, .idle_timeout = opts.idle_timeout, .ctx = opts.ctx, .on_complete = opts.on_complete, .on_abort = opts.on_abort, .on_error = opts.on_error, .slot = opts.slot, .mode = (if (use_sendfile) .sendfile else .reader) });
+        var stream = bun.new(FileResponseStream, .{ .ref_count = .init(), .resp = opts.resp, .vm = opts.vm, .fd = opts.fd, .auto_close = opts.auto_close, .idle_timeout = opts.idle_timeout, .close_connection = opts.close_connection, .ctx = opts.ctx, .on_complete = opts.on_complete, .on_abort = opts.on_abort, .on_error = opts.on_error, .slot = opts.slot, .mode = (if (use_sendfile) .sendfile else .reader) });
         _ = &stream;
         if (opts.slot) |s| {
             _ = &s;
@@ -354,7 +356,7 @@ pub fn onReadChunk(self: *FileResponseStream, chunk_: []const u8, state_: bun.io
         if ((state == .eof)) {
             self.state.response_done = true;
             _ = self.detachResp();
-            _ = self.resp.end(chunk, self.resp.shouldCloseConnection());
+            _ = self.resp.end(chunk, (self.resp.shouldCloseConnection() or self.close_connection));
             _ = self.on_complete(self.ctx, self.resp);
             return false;
         }
@@ -530,7 +532,7 @@ pub fn endSendfile(self: *FileResponseStream) void {
         }
         self.state.response_done = true;
         _ = self.detachResp();
-        _ = self.resp.endSendFile(self.sendfile.offset, self.resp.shouldCloseConnection());
+        _ = self.resp.endSendFile(self.sendfile.offset, (self.resp.shouldCloseConnection() or self.close_connection));
         _ = self.on_complete(self.ctx, self.resp);
         _ = self.finish();
 }
@@ -597,7 +599,7 @@ pub fn finish(self: *FileResponseStream) void {
         if ((!self.state.response_done)) {
             self.state.response_done = true;
             _ = self.detachResp();
-            _ = self.resp.end("", self.resp.shouldCloseConnection());
+            _ = self.resp.end("", (self.resp.shouldCloseConnection() or self.close_connection));
             _ = self.on_complete(self.ctx, self.resp);
         }
         _ = self.deref();

@@ -48,6 +48,7 @@ pub struct _StartOptions {
     offset: u64 = 0,
     length: u64? = null,
     idle_timeout: u8,
+    close_connection: bool = false,
     ctx: *!,
     on_complete: *const fn (*!, AnyResponse) void,
     on_abort: AbortFn? = null,
@@ -62,6 +63,7 @@ vm: *jsc.VirtualMachine,
 fd: bun.FD,
 auto_close: bool,
 idle_timeout: u8,
+close_connection: bool = false,
 
 ctx: *!,
 on_complete: *const fn (*!, AnyResponse) void,
@@ -96,6 +98,7 @@ pub static fn start(opts: StartOptions) {
         .fd = opts.fd,
         .auto_close = opts.auto_close,
         .idle_timeout = opts.idle_timeout,
+        .close_connection = opts.close_connection,
         .ctx = opts.ctx,
         .on_complete = opts.on_complete,
         .on_abort = opts.on_abort,
@@ -205,7 +208,7 @@ pub fn onReadChunk(_: *FileResponseStream, chunk_: []const u8, state_: bun.io.Re
     if (state == .eof) {
         _.state.response_done = true;
         _.detachResp();
-        _.resp.end(chunk, _.resp.shouldCloseConnection());
+        _.resp.end(chunk, _.resp.shouldCloseConnection() || _.close_connection);
         _.on_complete(_.ctx, _.resp);
         return false;
     }
@@ -369,7 +372,7 @@ fn endSendfile(_: *FileResponseStream) {
     if (_.state.response_done) return;
     _.state.response_done = true;
     _.detachResp();
-    _.resp.endSendFile(_.sendfile.offset, _.resp.shouldCloseConnection());
+    _.resp.endSendFile(_.sendfile.offset, _.resp.shouldCloseConnection() || _.close_connection);
     _.on_complete(_.ctx, _.resp);
     _.finish();
 }
@@ -434,7 +437,7 @@ fn finish(_: *FileResponseStream) {
     if (!_.state.response_done) {
         _.state.response_done = true;
         _.detachResp();
-        _.resp.end("", _.resp.shouldCloseConnection());
+        _.resp.end("", _.resp.shouldCloseConnection() || _.close_connection);
         _.on_complete(_.ctx, _.resp);
     }
 
