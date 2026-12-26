@@ -364,9 +364,26 @@ function getCallSites(frameCountOrOptions?: number | { sourceMap?: boolean }, op
   return result;
 }
 
+function _errnoException(err: number, syscall?: string, original?: string) {
+  let errname = "";
+  try {
+    errname = internalErrorName(err);
+  } catch {
+    errname = `Unknown system error ${err}`;
+  }
+  if (!errname) errname = `Unknown system error ${err}`;
+  let message = `${syscall} ${errname}`;
+  if (original) message += ` ${original}`;
+  const e: any = new Error(message);
+  e.errno = err;
+  e.code = errname;
+  e.syscall = syscall;
+  return e;
+}
+
 cjs_exports = {
   // This is in order of `node --print 'Object.keys(util)'`
-  // _errnoException,
+  _errnoException,
   // _exceptionWithHostPort,
   _extend,
   callbackify,

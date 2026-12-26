@@ -300,8 +300,8 @@ pub fn ParseProperty(
                                             }
                                         },
                                         .p_accessor => {
-                                            // "accessor" keyword for auto-accessor fields (TC39 standard decorators)
-                                            if (opts.is_class && p.options.features.standard_decorators &&
+                                            // "accessor" keyword for auto-accessor fields (TC39 standard decorators & TypeScript)
+                                            if (opts.is_class && (p.options.features.standard_decorators || is_typescript_enabled) &&
                                                 (js_lexer.PropertyModifierKeyword.List.get(raw) ?? .p_static) == .p_accessor)
                                             {
                                                 kind = .auto_accessor;

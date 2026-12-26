@@ -2870,7 +2870,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         }
 
         static fn onTimeoutForIdleWarn(_: *void, _: (*void)?) {
-            if (debug_mode && !did_send_idletimeout_warning_once) {
+            if (!did_send_idletimeout_warning_once) {
                 if (!bun.cli.Command.get().debug.silent) {
                     did_send_idletimeout_warning_once = true;
                     Output.prettyErrorln("<r><yellow>warn:<r> Bun.serve() timed out a request after 10 seconds. Pass <d><cyan>`idleTimeout`<r> to configure.", .{});
@@ -2880,10 +2880,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         }
 
         static fn shouldAddTimeoutHandlerForWarning(server: *ThisServer): bool {
-            if (comptime debug_mode) {
-                if (!did_send_idletimeout_warning_once && !bun.cli.Command.get().debug.silent) {
-                    return !server.config.has_idleTimeout;
-                }
+            if (!did_send_idletimeout_warning_once && !bun.cli.Command.get().debug.silent) {
+                return !server.config.has_idleTimeout;
             }
 
             return false;

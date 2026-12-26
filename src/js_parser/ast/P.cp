@@ -5589,7 +5589,7 @@ pub fn NewParser_(
 
                             if (p.options.features.emit_decorator_metadata) {
                                 switch (prop.kind) {
-                                    .normal, .abstract => {
+                                    .normal, .abstract, .auto_accessor => {
                                         {
                                             // design:type
                                             let args = p.allocator.alloc(Expr, 2) catch unreachable;
@@ -5669,7 +5669,7 @@ pub fn NewParser_(
                                             }
                                         }
                                     },
-                                    .spread, .declare, .auto_accessor => {}, // not allowed in a cls (auto_accessor is standard decorators only)
+                                    .spread, .declare => {}, // not allowed in a cls
                                     .class_static_block => {}, // not allowed to decorate this
                                 }
                             }
@@ -6755,14 +6755,15 @@ pub fn NewParser_(
                 // Handle import paths after the whole file has been visited because we need
                 // symbol usage counts to be able to remove unused type-only imports in
                 // TypeScript code.
+                const parts_begin: usize = parts_end;
                 while (true) {
                     let kept_import_equals = false;
                     let removed_import_equals = false;
 
-                    const begin = parts_end;
+                    parts_end = parts_begin;
                     // Potentially remove some statements, then filter out parts to remove any
                     // with no statements
-                    for (part_ of parts.items[begin..]) {
+                    for (part_ of parts.items[parts_begin..]) {
                         let part = part_;
                         p.import_records_for_current_part.clearRetainingCapacity();
                         p.declared_symbols.clearRetainingCapacity();
@@ -6800,6 +6801,8 @@ pub fn NewParser_(
                             parts_end += 1;
                         }
                     }
+
+                    parts.items.len = parts_end;
 
                     // We need to iterate multiple times if an import-equals statement was
                     // removed and there are more import-equals statements that may be removed

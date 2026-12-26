@@ -427,8 +427,9 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
             }
             var read_ok = true;
             _ = &read_ok;
-            if (self.decompressor.readBounded(self.isDone(), max_out)) |_| {} else |e| { _ = &e; read_ok = false;
-            if ((self.isDone() or (error.ShortRead != e))) {
+            const strict_eof = (self.isDone() and self.was_cut_short);
+            if (self.decompressor.readBounded(strict_eof, max_out)) |_| {} else |e| { _ = &e; read_ok = false;
+            if ((strict_eof or (error.ShortRead != e))) {
                 _ = bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", .{ bun.asByteSlice(@errorName(e)) });
                 _ = bun.Output.flush();
                 return e;

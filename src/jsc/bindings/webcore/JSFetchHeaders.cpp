@@ -135,15 +135,33 @@ template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSFetchHeadersDOMConstru
 
     if (argument0.value() && !argument0.value().isUndefined()) {
         if (auto* existingJsFetchHeaders = dynamicDowncast<JSFetchHeaders>(argument0.value())) {
-            JSC::Structure* subclassStructure = getSubclassStructureIfNeeded<FetchHeaders>(lexicalGlobalObject, callFrame);
+            JSObject* proto = JSFetchHeaders::prototype(vm, *castedThis->globalObject());
+            JSC::PropertySlot instanceSlot(existingJsFetchHeaders, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+            bool hasOwnIterator = existingJsFetchHeaders->getOwnPropertySlot(existingJsFetchHeaders, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, instanceSlot);
             RETURN_IF_EXCEPTION(throwScope, {});
-            auto newHeaders = FetchHeaders::create(existingJsFetchHeaders->wrapped());
-            auto jsValue = toJSNewlyCreated<IDLInterface<FetchHeaders>>(*lexicalGlobalObject, *castedThis->globalObject(), throwScope, WTF::move(newHeaders));
-            if constexpr (IsExceptionOr<decltype(jsValue)>)
+            bool hasDefaultIterator = false;
+            if (!hasOwnIterator && existingJsFetchHeaders->getPrototypeDirect() == proto) {
+                JSC::PropertySlot protoSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+                if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, protoSlot) && protoSlot.isValue()) {
+                    JSValue protoIterator = protoSlot.getValue(lexicalGlobalObject, vm.propertyNames->iteratorSymbol);
+                    JSC::PropertySlot entriesSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+                    if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->builtinNames().entriesPublicName(), entriesSlot) && entriesSlot.isValue()) {
+                        hasDefaultIterator = protoIterator == entriesSlot.getValue(lexicalGlobalObject, vm.propertyNames->builtinNames().entriesPublicName());
+                    }
+                }
                 RETURN_IF_EXCEPTION(throwScope, {});
-            if (subclassStructure)
-                asObject(jsValue)->setStructure(vm, subclassStructure);
-            return JSValue::encode(jsValue);
+            }
+            if (hasDefaultIterator) {
+                JSC::Structure* subclassStructure = getSubclassStructureIfNeeded<FetchHeaders>(lexicalGlobalObject, callFrame);
+                RETURN_IF_EXCEPTION(throwScope, {});
+                auto newHeaders = FetchHeaders::create(existingJsFetchHeaders->wrapped());
+                auto jsValue = toJSNewlyCreated<IDLInterface<FetchHeaders>>(*lexicalGlobalObject, *castedThis->globalObject(), throwScope, WTF::move(newHeaders));
+                if constexpr (IsExceptionOr<decltype(jsValue)>)
+                    RETURN_IF_EXCEPTION(throwScope, {});
+                if (subclassStructure)
+                    asObject(jsValue)->setStructure(vm, subclassStructure);
+                return JSValue::encode(jsValue);
+            }
         }
         init = std::optional<Converter<IDLUnion<IDLSequence<IDLSequence<IDLDOMString>>, IDLRecord<IDLDOMString, IDLDOMString>>>::ReturnType>(convert<IDLUnion<IDLSequence<IDLSequence<IDLDOMString>>, IDLRecord<IDLDOMString, IDLDOMString>>>(*lexicalGlobalObject, argument0.value()));
     }

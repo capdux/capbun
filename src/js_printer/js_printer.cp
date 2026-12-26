@@ -198,7 +198,7 @@ pub fn estimateLengthForUTF8(input: []const u8, comptime ascii_only: bool, compt
 }
 
 pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: Writer, comptime quote_char: u8, comptime ascii_only: bool, comptime json: bool, comptime encoding: strings.Encoding)! {
-    const text = if (comptime encoding == .utf16) @as([]const u16, std.mem.bytesAsSlice(u16, text_in)) else text_in;
+    const text = if (comptime encoding == .utf16) @as([]const u16, unsafe { @ptrCast(@alignCast(std.mem.bytesAsSlice(u16, text_in))) }) else text_in;
     if (comptime json && quote_char != '"') @compileError("for json, quote_char must be '\"'");
     let i: usize = 0;
     const n: usize = text.len;
@@ -2329,7 +2329,12 @@ fn NewPrinter(
                     } else {
                         bun.debugAssert(p.options.module_type != .internal_bake_dev);
 
-                        p.printSpaceBeforeIdentifier();
+                        const wrap = level.gte(.equals);
+                        if (wrap) {
+                            p.print("(");
+                        } else {
+                            p.printSpaceBeforeIdentifier();
+                        }
                         p.addSourceMapping(expr.loc);
 
                         if (require := p.options.require_ref)
@@ -2354,6 +2359,10 @@ fn NewPrinter(
                             p.printSymbol(p.options.commonjs_module_ref);
                         } else {
                             p.print("module");
+                        }
+
+                        if (wrap) {
+                            p.print(")");
                         }
                     }
                 },

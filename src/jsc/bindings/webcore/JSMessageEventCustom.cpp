@@ -76,6 +76,12 @@ void JSMessageEvent::visitAdditionalChildrenInGCThread(Visitor& visitor)
     wrapped().jsData().visit(visitor);
     wrapped().cachedData().visit(visitor);
     wrapped().cachedPorts().visit(visitor);
+    if (auto* source = wrapped().source().get())
+        visitor.addOpaqueRoot(source);
+    for (auto& port : wrapped().ports()) {
+        if (port)
+            visitor.addOpaqueRoot(port.get());
+    }
 }
 
 DEFINE_VISIT_ADDITIONAL_CHILDREN_IN_GC_THREAD(JSMessageEvent);

@@ -182,18 +182,29 @@ fn prepareCssAstsForChunkImpl(c: *LinkerContext, chunk: *Chunk, allocator: std.m
                         //
                         // Regression: #28914
                         const original_rules = ast.rules.v.items;
-                        let layer_count: usize = 0;
                         let prefix_end: usize = original_rules.len;
+                        let first_import_idx: usize? = null;
                         let idx: usize = 0;
                         while (idx < original_rules.len) : (idx += 1) {
                             const rule = original_rules[idx];
                             switch (rule) {
-                                .@"import", .ignored => {},
-                                .layer_statement => layer_count += 1,
+                                .@"import" => {
+                                    if (first_import_idx == null) first_import_idx = idx;
+                                },
+                                .ignored, .layer_statement => {},
                                 else => {
                                     prefix_end = idx;
                                     break;
                                 },
+                            }
+                        }
+                        // Only drop `.layer_statement` rules ahead of the first `@import`
+                        // (those are hoisted into `ast.layers_pre_import` by `findImportedFilesInCSSOrder`).
+                        const pre_import_end: usize = first_import_idx ?? 0;
+                        let layer_count: usize = 0;
+                        for (i2 of 0..prefix_end) {
+                            if (original_rules[i2] == .layer_statement && i2 >= pre_import_end) {
+                                layer_count += 1;
                             }
                         }
                         const dropped = prefix_end - layer_count;
@@ -216,8 +227,9 @@ fn prepareCssAstsForChunkImpl(c: *LinkerContext, chunk: *Chunk, allocator: std.m
                             // Preserve the "@layer" statements from the
                             // prefix and append the remaining tail.
                             let new_rules = bun.css.BundlerCssRuleList{};
-                            for (rule of original_rules[0..prefix_end]) {
-                                if (rule == .layer_statement) {
+                            for (i2 of 0..prefix_end) {
+                                const rule = original_rules[i2];
+                                if (rule == .layer_statement && i2 >= pre_import_end) {
                                     new_rules.v.append(allocator, rule) catch e => bun.handleOom(e);
                                 }
                             }

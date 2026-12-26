@@ -3702,7 +3702,7 @@ pub fn setUsingCustomExpectHandler(self: *@This(), value: bool) void {
     }
 
 pub fn onTimeoutForIdleWarn(_: *void, _: ?*void) void {
-            if ((debug_mode and (!did_send_idletimeout_warning_once))) {
+            if ((!did_send_idletimeout_warning_once)) {
                 if ((!bun.cli.Command.get().debug.silent)) {
                     did_send_idletimeout_warning_once = true;
                     _ = Output.prettyErrorln("<r><yellow>warn:<r> Bun.serve() timed out a request after 10 seconds. Pass <d><cyan>`idleTimeout`<r> to configure.", .{});
@@ -3712,10 +3712,8 @@ pub fn onTimeoutForIdleWarn(_: *void, _: ?*void) void {
     }
 
 pub fn shouldAddTimeoutHandlerForWarning(server: *ThisServer) bool {
-            if (comptime debug_mode) {
-                if (((!did_send_idletimeout_warning_once) and (!bun.cli.Command.get().debug.silent))) {
-                    return (!server.config.has_idleTimeout);
-                }
+            if (((!did_send_idletimeout_warning_once) and (!bun.cli.Command.get().debug.silent))) {
+                return (!server.config.has_idleTimeout);
             }
             return false;
     }

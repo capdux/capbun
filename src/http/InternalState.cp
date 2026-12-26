@@ -344,9 +344,10 @@ export @root @value struct InternalState {
             }
 
             let read_ok = true;
-            _.decompressor.readBounded(_.isDone(), max_out) catch (e) {
+            const strict_eof = _.isDone() && _.was_cut_short;
+            _.decompressor.readBounded(strict_eof, max_out) catch (e) {
                 read_ok = false;
-                if (_.isDone() || error.ShortRead != e) {
+                if (strict_eof || error.ShortRead != e) {
                     bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", [bun.asByteSlice(@errorName(e))]);
                     bun.Output.flush();
                     return e;

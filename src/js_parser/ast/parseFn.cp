@@ -189,6 +189,9 @@ pub fn ParseFn(
 
                 let ts_decorators: []ExprNodeIndex = [];
                 if (opts.allow_ts_decorators) {
+                    const saved_in_args = p.fn_or_arrow_data_parse;
+                    p.fn_or_arrow_data_parse = std.mem.bytesToValue(@TypeOf(p.fn_or_arrow_data_parse), &old_fn_or_arrow_data);
+                    defer p.fn_or_arrow_data_parse = saved_in_args;
                     ts_decorators = p.parseTypeScriptDecorators()?;
                     if (ts_decorators.len > 0) {
                         arg_has_decorators = true;

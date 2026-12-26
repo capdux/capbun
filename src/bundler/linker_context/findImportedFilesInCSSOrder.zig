@@ -166,6 +166,10 @@ pub fn visit(self: *Visitor, start_source_index: Index, start_wrapping_condition
                     }
                     if (self.visited.append(self.temp_allocator, source_index)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     frame.entered = true;
+                    const repr_init: *const bun.css.BundlerStyleSheet = (self.css_asts[@as(usize, @intCast(source_index.get()))]).?;
+                    if ((repr_init.layers_pre_import.len > 0)) {
+                        if (self.order.append(self.allocator, Chunk.CssImportOrder{ .kind = .{ .layers = Chunk.CssImportOrder.Layers.borrow((&repr_init.layers_pre_import)) }, .conditions = frame.wrapping_conditions.*, .condition_import_records = frame.wrapping_import_records.* })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    }
                 }
                 const repr: *const bun.css.BundlerStyleSheet = (self.css_asts[@as(usize, @intCast(source_index.get()))]).?;
                 const top_level_rules = (&repr.rules);

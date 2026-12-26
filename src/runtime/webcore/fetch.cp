@@ -186,6 +186,98 @@ pub const fetch_type_error_strings: JSTypeErrorEnum = brk: {
     break :brk errors;
 };
 
+fn isAsciiWhitespace(c: u8): bool {
+    return c == '\t' || c == '\n' || c == 0x0C || c == '\r' || c == ' ';
+}
+
+fn hexDigitValue(c: u8): u8? {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return null;
+}
+
+fn base64CharValue(c: u8): u8? {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return null;
+}
+
+/// WHATWG Infra forgiving-base64 decode (after percent-decoding).
+fn decodeDataURLBase64(allocator: std.mem.Allocator, raw_data: []const u8): []u8! {
+    let cleaned = unsafe { allocator.alloc(u8, raw_data.len) }?;
+    defer unsafe { allocator.free(cleaned); }
+    let n: usize = 0;
+    let i: usize = 0;
+    while (i < raw_data.len) : (i += 1) {
+        let b = raw_data[i];
+        if (b == '%' && i + 2 < raw_data.len) {
+            if (hi := hexDigitValue(raw_data[i + 1])) {
+                if (lo := hexDigitValue(raw_data[i + 2])) {
+                    b = (hi << 4) | lo;
+                    i += 2;
+                }
+            }
+        }
+        if (isAsciiWhitespace(b)) continue;
+        cleaned[n] = b;
+        n += 1;
+    }
+
+    let input = cleaned[0..n];
+    if (input.len % 4 == 0) {
+        if (input.len >= 2 && input[input.len - 1] == '=' && input[input.len - 2] == '=') {
+            input = input[0 .. input.len - 2];
+        } else if (input.len >= 1 && input[input.len - 1] == '=') {
+            input = input[0 .. input.len - 1];
+        }
+    }
+
+    if (input.len % 4 == 1) {
+        return err.Base64DecodeError;
+    }
+
+    const full_quads = input.len / 4;
+    const rem = input.len % 4;
+    const out_len = full_quads * 3 + (if (rem == 2) @as(usize, 1) else if (rem == 3) @as(usize, 2) else @as(usize, 0));
+    let out = unsafe { allocator.alloc(u8, out_len) }?;
+    let ok = false;
+    defer {
+        if (!ok) unsafe { allocator.free(out); }
+    }
+
+    let in_idx: usize = 0;
+    let out_idx: usize = 0;
+    while (in_idx + 4 <= input.len) : (in_idx += 4) {
+        const v0 = base64CharValue(input[in_idx]) ?? return err.Base64DecodeError;
+        const v1 = base64CharValue(input[in_idx + 1]) ?? return err.Base64DecodeError;
+        const v2 = base64CharValue(input[in_idx + 2]) ?? return err.Base64DecodeError;
+        const v3 = base64CharValue(input[in_idx + 3]) ?? return err.Base64DecodeError;
+        out[out_idx] = (v0 << 2) | (v1 >> 4);
+        out[out_idx + 1] = ((v1 & 0x0F) << 4) | (v2 >> 2);
+        out[out_idx + 2] = ((v2 & 0x03) << 6) | v3;
+        out_idx += 3;
+    }
+
+    if (rem == 2) {
+        const v0 = base64CharValue(input[in_idx]) ?? return err.Base64DecodeError;
+        const v1 = base64CharValue(input[in_idx + 1]) ?? return err.Base64DecodeError;
+        out[out_idx] = (v0 << 2) | (v1 >> 4);
+    } else if (rem == 3) {
+        const v0 = base64CharValue(input[in_idx]) ?? return err.Base64DecodeError;
+        const v1 = base64CharValue(input[in_idx + 1]) ?? return err.Base64DecodeError;
+        const v2 = base64CharValue(input[in_idx + 2]) ?? return err.Base64DecodeError;
+        out[out_idx] = (v0 << 2) | (v1 >> 4);
+        out[out_idx + 1] = ((v1 & 0x0F) << 4) | (v2 >> 2);
+    }
+
+    ok = true;
+    return out;
+}
+
 fn dataURLResponse(
     _data_url: DataURL,
     globalThis: *JSGlobalObject,
@@ -193,10 +285,16 @@ fn dataURLResponse(
 ): JSValue {
     let data_url = _data_url;
 
-    let data = data_url.decodeData(allocator) catch {
-        let err = globalThis.createError("failed to fetch the data URL", .{});
-        return JSPromise.rejectedPromise(globalThis, err).toJS();
-    };
+    let data = if (data_url.is_base64)
+        decodeDataURLBase64(allocator, data_url.data) catch {
+            let err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
+        }
+    else
+        data_url.decodeData(allocator) catch {
+            let err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
+        };
     let blob = Blob.init(data, allocator, globalThis);
 
     let allocated = false;
@@ -467,7 +565,7 @@ fn fetchImpl(
         }
 
         let data_url = DataURL.parseWithoutCheck(raw_slice) catch {
-            let err = globalThis.createError("failed to fetch the data URL", .{});
+            let err = globalThis.toTypeError(.INVALID_URL, "failed to fetch the data URL", .{});
             return JSPromise.rejectedPromise(globalThis, err).toJS();
         };
         let stripped_url = DerefGuard<bun.String>{ val: bun.String.empty };

@@ -169,6 +169,38 @@ class ActiveChannel {
 
     return run();
   }
+
+  withStoreScope(data) {
+    const saved: Array<[any, any]> = [];
+    for (const entry of this._stores.entries()) {
+      const store = entry[0];
+      const transform = entry[1] ?? defaultTransform;
+      const prev = store.getStore();
+      let context;
+      let shouldEnter = true;
+      try {
+        context = transform(data);
+      } catch (err) {
+        shouldEnter = false;
+        process.nextTick(() => reportError(err));
+      }
+      if (shouldEnter) {
+        saved.push([store, prev]);
+        store.enterWith(context);
+      }
+    }
+    let disposed = false;
+    return {
+      [Symbol.dispose]() {
+        if (disposed) return;
+        disposed = true;
+        for (let i = saved.length - 1; i >= 0; i--) {
+          const [store, prev] = saved[i];
+          store.enterWith(prev);
+        }
+      },
+    };
+  }
 }
 
 class Channel {
@@ -215,6 +247,12 @@ class Channel {
 
   runStores(data, fn, thisArg, ...args) {
     return fn.$apply(thisArg, args);
+  }
+
+  withStoreScope() {
+    return {
+      [Symbol.dispose]() {},
+    };
   }
 }
 
@@ -410,11 +448,86 @@ function tracingChannel(nameOrChannels) {
   return new TracingChannel(nameOrChannels);
 }
 
+class BoundedChannel {
+  start;
+  end;
+
+  constructor(nameOrChannels) {
+    if (typeof nameOrChannels === "string") {
+      this.start = channel(`bounded:${nameOrChannels}:start`);
+      this.end = channel(`bounded:${nameOrChannels}:end`);
+    } else if (typeof nameOrChannels === "object" && nameOrChannels !== null) {
+      const { start, end } = nameOrChannels;
+
+      assertChannel(start, "nameOrChannels.start");
+      assertChannel(end, "nameOrChannels.end");
+
+      this.start = start;
+      this.end = end;
+    } else {
+      throw $ERR_INVALID_ARG_TYPE("nameOrChannels", ["string, object, or Channel"], nameOrChannels);
+    }
+  }
+
+  subscribe(handlers) {
+    if (handlers?.start) this.start.subscribe(handlers.start);
+    if (handlers?.end) this.end.subscribe(handlers.end);
+  }
+
+  unsubscribe(handlers) {
+    let done = true;
+    if (handlers?.start && !this.start.unsubscribe(handlers.start)) {
+      done = false;
+    }
+    if (handlers?.end && !this.end.unsubscribe(handlers.end)) {
+      done = false;
+    }
+    return done;
+  }
+
+  get hasSubscribers() {
+    return this.start.hasSubscribers || this.end.hasSubscribers;
+  }
+
+  withScope(context = {}) {
+    const { start, end } = this;
+    const storeScope = start.withStoreScope(context);
+    start.publish(context);
+    let disposed = false;
+    return {
+      [Symbol.dispose]() {
+        if (disposed) return;
+        disposed = true;
+        try {
+          end.publish(context);
+        } finally {
+          storeScope[Symbol.dispose]();
+        }
+      },
+    };
+  }
+
+  run(context = {}, fn, thisArg, ...args) {
+    const scope = this.withScope(context);
+    try {
+      return fn.$apply(thisArg, args);
+    } finally {
+      scope[Symbol.dispose]();
+    }
+  }
+}
+
+function boundedChannel(nameOrChannels) {
+  return new BoundedChannel(nameOrChannels);
+}
+
 export default {
+  boundedChannel,
   channel,
   hasSubscribers,
   subscribe,
   tracingChannel,
   unsubscribe,
+  BoundedChannel,
   Channel,
 };

@@ -84,6 +84,14 @@ pub struct Visitor {
                 }
                 _.visited.append(_.temp_allocator, source_index) catch e => bun.handleOom(e);
                 frame.entered = true;
+                const repr_init: *const bun.css.BundlerStyleSheet = _.css_asts[source_index.get()].?;
+                if (repr_init.layers_pre_import.len > 0) {
+                    _.order.append(_.allocator, Chunk.CssImportOrder{
+                        kind: .{ layers: Chunk.CssImportOrder.Layers.borrow(&repr_init.layers_pre_import) },
+                        conditions: frame.wrapping_conditions.*,
+                        condition_import_records: frame.wrapping_import_records.*,
+                    }) catch e => bun.handleOom(e);
+                }
             }
 
             const repr: *const bun.css.BundlerStyleSheet = _.css_asts[source_index.get()].?;
