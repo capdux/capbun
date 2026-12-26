@@ -2826,6 +2826,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     } else {
                         readable.@"error"(globalThis, err_msg.toErrorInstance(globalThis));
                     }
+                    if (signal := _.signal) {
+                        _.signal = null;
+                        const _guard_sig = SignalUnrefGuard<@TypeOf(signal)>{ signal: signal };
+                        if (!signal.aborted()) {
+                            signal.signal(globalThis, .ConnectionClosed);
+                        }
+                    }
                     if (_.resp != null && !resp.hasResponded()) {
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
@@ -2883,6 +2890,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     body.value.toErrorInstance(.{
                         .Message = bun.String.static("Request body exceeded maxRequestBodySize"),
                     }, globalThis) catch {};
+                    if (signal := _.signal) {
+                        _.signal = null;
+                        const _guard_sig = SignalUnrefGuard<@TypeOf(signal)>{ signal: signal };
+                        if (!signal.aborted()) {
+                            signal.signal(globalThis, .ConnectionClosed);
+                        }
+                    }
                     if (_.resp != null && !resp.hasResponded()) {
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");

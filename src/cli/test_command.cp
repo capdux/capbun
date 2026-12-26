@@ -707,6 +707,37 @@ pub struct JunitReporter {
         }
     }
 
+    fn writeRetryFailure(
+        *_,
+        indent: []const u8,
+        element: []const u8,
+        attempt_result: bun.jsc.Jest.bun_test.Execution.Result,
+    )! {
+        _.contents.appendSlice(bun.default_allocator, indent)?;
+        _.contents.appendSlice(bun.default_allocator, "  <")?;
+        _.contents.appendSlice(bun.default_allocator, element)?;
+        switch (attempt_result) {
+            .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+                _.contents.appendSlice(bun.default_allocator, " type=\"TimeoutError\" message=\"test timed out\" />\n")?;
+            },
+            .fail_because_failing_test_passed => {
+                _.contents.appendSlice(bun.default_allocator, " message=\"test marked with .failing() did not throw\" type=\"AssertionError\" />\n")?;
+            },
+            .fail_because_expected_assertion_count => {
+                _.contents.appendSlice(bun.default_allocator, " message=\"Expected more assertions\" type=\"AssertionError\" />\n")?;
+            },
+            .fail_because_todo_passed => {
+                _.contents.appendSlice(bun.default_allocator, " message=\"TODO passed\" type=\"AssertionError\" />\n")?;
+            },
+            .fail_because_expected_has_assertions => {
+                _.contents.appendSlice(bun.default_allocator, " message=\"Expected to have assertions, but none were run\" type=\"AssertionError\" />\n")?;
+            },
+            else => {
+                _.contents.appendSlice(bun.default_allocator, " type=\"Error\" />\n")?;
+            },
+        }
+    }
+
     fn writeTestCase(
         *_,
         status: bun.jsc.Jest.bun_test.Execution.Result,
@@ -716,6 +747,7 @@ pub struct JunitReporter {
         assertions: u32,
         elapsed_ns: u64,
         line_number: u32,
+        flaky_attempts: []const bun.jsc.Jest.bun_test.Execution.ExecutionSequence.FlakyAttempt,
     )! {
         const elapsed_ns_f64: f64 = @floatFromInt(elapsed_ns);
         const elapsed_ms = elapsed_ns_f64 / std.time.ns_per_ms;
@@ -751,7 +783,16 @@ pub struct JunitReporter {
 
         switch (status) {
             .pass => {
-                _.contents.appendSlice(bun.default_allocator, " />\n")?;
+                if (flaky_attempts.len == 0) {
+                    _.contents.appendSlice(bun.default_allocator, " />\n")?;
+                } else {
+                    _.contents.appendSlice(bun.default_allocator, ">\n")?;
+                    for (attempt of flaky_attempts) {
+                        _.writeRetryFailure(indent, "flakyFailure", attempt.result)?;
+                    }
+                    _.contents.appendSlice(bun.default_allocator, indent)?;
+                    _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
+                }
             },
             .fail => {
                 if (_.suite_stack.items.len > 0) {
@@ -787,6 +828,9 @@ pub struct JunitReporter {
                 if (!has_body) {
                     _.contents.appendSlice(bun.default_allocator, " />\n")?;
                 }
+                for (attempt of flaky_attempts) {
+                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                }
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
@@ -799,6 +843,9 @@ pub struct JunitReporter {
                 _.contents.writer(bun.default_allocator).writeAll(
                     "  <failure message=\"test marked with .failing() did not throw\" type=\"AssertionError\"/>\n"
                 )?;
+                for (attempt of flaky_attempts) {
+                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                }
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
@@ -812,6 +859,9 @@ pub struct JunitReporter {
                     "  <failure message=\"Expected more assertions, but only received {d}\" type=\"AssertionError\"/>\n",
                     .{assertions},
                 )?;
+                for (attempt of flaky_attempts) {
+                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                }
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
@@ -825,6 +875,9 @@ pub struct JunitReporter {
                     "  <failure message=\"TODO passed\" type=\"AssertionError\"/>\n",
                     .{},
                 )?;
+                for (attempt of flaky_attempts) {
+                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                }
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
@@ -838,6 +891,9 @@ pub struct JunitReporter {
                     bun.default_allocator,
                     "  <failure message=\"Expected to have assertions, but none were run\" type=\"AssertionError\"/>\n",
                 )?;
+                for (attempt of flaky_attempts) {
+                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                }
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
@@ -868,6 +924,9 @@ pub struct JunitReporter {
                 _.contents.appendSlice(bun.default_allocator, ">\n")?;
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "  <failure type=\"TimeoutError\" message=\"test timed out\" />\n")?;
+                for (attempt of flaky_attempts) {
+                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                }
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
@@ -1225,10 +1284,7 @@ pub struct CommandLineReporter {
                         }
                     }
 
-                    for (attempt of sequence.flakyAttempts()) {
-                        bun.handleOom(junit.writeTestCase(attempt.result, filename, display_label, concatenated_describe_scopes.items, 0, attempt.elapsed_ns, line_number));
-                    }
-                    bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number));
+                    bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
                 }
             }
         }

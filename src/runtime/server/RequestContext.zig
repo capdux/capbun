@@ -3566,6 +3566,17 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     } else {
                         _ = readable.@"error"(globalThis, err_msg.toErrorInstance(globalThis));
                     }
+                    if (self.signal) |signal| {
+                        _ = &signal;
+                        self.signal = null;
+                        var _guard_sig = SignalUnrefGuard(@TypeOf(signal)){ .signal = signal };
+                        _ = &_guard_sig;
+                        var ___guard_sig_moved = false; _ = &___guard_sig_moved;
+                        defer if (!___guard_sig_moved) { ___guard_sig_moved = true; const __T = @TypeOf(_guard_sig); if (@typeInfo(__T) == .optional) { if (_guard_sig) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_sig.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_sig; _drop_val.__cp_deinit(); } };
+                        if ((!signal.aborted())) {
+                            _ = signal.signal(globalThis, .ConnectionClosed);
+                        }
+                    }
                     if (((self.resp != null) and (!resp.hasResponded()))) {
                         self.flags.has_written_status = true;
                         _ = resp.writeStatus("413 Payload Too Large");
@@ -3626,6 +3637,17 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     var ___guard_el_moved = false; _ = &___guard_el_moved;
                     defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
                     if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .Message = bun.String.static("Request body exceeded maxRequestBodySize") }, globalThis)) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                    if (self.signal) |signal| {
+                        _ = &signal;
+                        self.signal = null;
+                        var _guard_sig = SignalUnrefGuard(@TypeOf(signal)){ .signal = signal };
+                        _ = &_guard_sig;
+                        var ___guard_sig_moved = false; _ = &___guard_sig_moved;
+                        defer if (!___guard_sig_moved) { ___guard_sig_moved = true; const __T = @TypeOf(_guard_sig); if (@typeInfo(__T) == .optional) { if (_guard_sig) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_sig.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_sig; _drop_val.__cp_deinit(); } };
+                        if ((!signal.aborted())) {
+                            _ = signal.signal(globalThis, .ConnectionClosed);
+                        }
+                    }
                     if (((self.resp != null) and (!resp.hasResponded()))) {
                         self.flags.has_written_status = true;
                         _ = resp.writeStatus("413 Payload Too Large");

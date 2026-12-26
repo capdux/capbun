@@ -137,7 +137,12 @@ function ClientRequest(input, options, cb) {
   let resolveNextChunk: ((end: boolean) => void) | undefined = _end => {};
 
   const getStrictContentLength = (): number | undefined => {
-    if (!this.strictContentLength || this._removedContLen || this.chunkedEncoding || this.hasHeader("transfer-encoding")) {
+    if (
+      !this.strictContentLength ||
+      this._removedContLen ||
+      this.chunkedEncoding ||
+      this.hasHeader("transfer-encoding")
+    ) {
       return undefined;
     }
     let contentLength = this._contentLength ?? this.getHeader("content-length");
@@ -239,7 +244,11 @@ function ClientRequest(input, options, cb) {
       callback = undefined;
     }
 
-    if (!this.finished && (this._trailer || this.hasHeader("trailer")) && (this.chunkedEncoding !== true || this.hasHeader("content-length"))) {
+    if (
+      !this.finished &&
+      (this._trailer || this.hasHeader("trailer")) &&
+      (this.chunkedEncoding !== true || this.hasHeader("content-length"))
+    ) {
       throw $ERR_HTTP_TRAILER_INVALID("Trailers are invalid with this transfer encoding");
     }
 
@@ -311,6 +320,10 @@ function ClientRequest(input, options, cb) {
       this[kAbortController]?.abort?.();
     }
     this.socket.destroy(err);
+
+    if (!err && !res && !this[abortedSymbol] && fetching && this.listenerCount("error") > 0) {
+      emitErrorEventNT(this, new ConnResetException("socket hang up"));
+    }
 
     return this;
   };
@@ -392,8 +405,7 @@ function ClientRequest(input, options, cb) {
       return;
     }
     const connectionHeader = this.res?.headers?.connection;
-    const serverClose =
-      typeof connectionHeader === "string" && connectionHeader.toLowerCase() === "close";
+    const serverClose = typeof connectionHeader === "string" && connectionHeader.toLowerCase() === "close";
     if (this[kAgent]?.keepAlive && this.shouldKeepAlive && !serverClose && !this.destroyed) {
       s.emit("free");
       if (s.destroyed) {
@@ -473,6 +485,81 @@ function ClientRequest(input, options, cb) {
     const path = this[kPath];
     let host = this[kHost];
 
+    if (method === "CONNECT") {
+      this[kUpgradeOrConnect] = true;
+      const net = require("node:net");
+      const port = Number(this[kPort]) || (protocol === "https:" ? 443 : 80);
+      const socket =
+        protocol === "https:"
+          ? tlsModule().connect({ ...this[kTls], host, port })
+          : net.connect({ host, port });
+      this.socket = socket;
+      const rawHeaders = this.getHeaders();
+      let headStr = `CONNECT ${path} HTTP/1.1\r\n`;
+      if (!this.hasHeader("host")) {
+        headStr += `Host: ${path}\r\n`;
+      }
+      for (const k in rawHeaders) {
+        const v = rawHeaders[k];
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          for (let i = 0; i < v.length; i++) headStr += `${k}: ${v[i]}\r\n`;
+        } else {
+          headStr += `${k}: ${v}\r\n`;
+        }
+      }
+      headStr += "\r\n";
+
+      let buf = Buffer.alloc(0);
+      const onError = (err: Error) => {
+        if (!this.destroyed) {
+          this.destroyed = true;
+          publishRequestError(this, err);
+          this.emit("error", err);
+          maybeEmitClose();
+        }
+      };
+      const onData = (chunk: Buffer) => {
+        buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+        const idx = buf.indexOf("\r\n\r\n");
+        if (idx === -1) return;
+        socket.removeListener("data", onData);
+        socket.removeListener("error", onError);
+        const headerPart = buf.subarray(0, idx).toString("latin1");
+        const head = buf.subarray(idx + 4);
+        const lines = headerPart.split("\r\n");
+        const statusMatch = /^HTTP\/(\d+\.\d+)\s+(\d+)(?:\s+(.*))?$/.exec(lines[0] || "");
+        const res = new IncomingMessage(socket, {
+          [reqSymbol]: this,
+        });
+        res.httpVersion = statusMatch ? statusMatch[1] : "1.1";
+        res.statusCode = statusMatch ? Number(statusMatch[2]) : 200;
+        res.statusMessage = statusMatch?.[3] || "";
+        res.headers = Object.create(null);
+        res.rawHeaders = [];
+        for (let i = 1; i < lines.length; i++) {
+          const colon = lines[i].indexOf(":");
+          if (colon > 0) {
+            const name = lines[i].slice(0, colon).trim();
+            const val = lines[i].slice(colon + 1).trim();
+            res.rawHeaders.push(name, val);
+            res.headers[name.toLowerCase()] = val;
+          }
+        }
+        this.res = res;
+        this[kClearTimeout]();
+        if (this.listenerCount("connect") > 0) {
+          this.emit("connect", res, socket, head);
+        } else {
+          socket.destroy();
+        }
+      };
+      socket.on("error", onError);
+      socket.on("data", onData);
+      socket.write(headStr);
+      return true;
+    }
+
     const getURL = host => {
       if (isIPv6(host)) {
         host = `[${host}]`;
@@ -492,7 +579,10 @@ function ClientRequest(input, options, cb) {
         } catch {}
         if (!proxy) {
           const proxyConfig = this[kAgent]?.[kProxyConfig];
-          if (proxyConfig && checkShouldUseProxy(proxyConfig, { host, port: this[kPort], socketPath: this[kSocketPath] })) {
+          if (
+            proxyConfig &&
+            checkShouldUseProxy(proxyConfig, { host, port: this[kPort], socketPath: this[kSocketPath] })
+          ) {
             proxy = proxyConfig.href;
           }
         }
@@ -635,7 +725,11 @@ function ClientRequest(input, options, cb) {
             [reqSymbol]: this,
           }));
           setIsNextIncomingMessageHTTPS(prevIsHTTPS);
-          if (typeof this.maxHeadersCount === "number" && Number.isFinite(this.maxHeadersCount) && this.maxHeadersCount > 0) {
+          if (
+            typeof this.maxHeadersCount === "number" &&
+            Number.isFinite(this.maxHeadersCount) &&
+            this.maxHeadersCount > 0
+          ) {
             const maxPairs = this.maxHeadersCount << 1;
             if (Array.isArray(res.rawHeaders) && res.rawHeaders.length > maxPairs) {
               const truncated = res.rawHeaders.slice(0, maxPairs);
@@ -853,8 +947,7 @@ function ClientRequest(input, options, cb) {
     };
 
     const customAddRequest =
-      typeof this[kAgent]?.addRequest === "function" &&
-      this[kAgent].addRequest !== Agent.prototype.addRequest;
+      typeof this[kAgent]?.addRequest === "function" && this[kAgent].addRequest !== Agent.prototype.addRequest;
 
     if (customAddRequest) {
       const [url, proxy] = getURL(host);
@@ -906,8 +999,7 @@ function ClientRequest(input, options, cb) {
     }
 
     const customCreateSocket =
-      typeof this[kAgent]?.createSocket === "function" &&
-      this[kAgent].createSocket !== Agent.prototype.createSocket;
+      typeof this[kAgent]?.createSocket === "function" && this[kAgent].createSocket !== Agent.prototype.createSocket;
 
     if (customCreateSocket) {
       const agent = this[kAgent];
@@ -1639,7 +1731,7 @@ function ClientRequest(input, options, cb) {
       if (length % 2 !== 0) {
         throw $ERR_INVALID_ARG_VALUE("options.headers", "expected [key, value, key, value, ...]");
       }
-      for (let i = 0; i < length; ) {
+      for (let i = 0; i < length;) {
         this.appendHeader(headers[i++], headers[i++]);
       }
     }

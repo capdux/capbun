@@ -589,12 +589,28 @@ pub fn transpile(self: *RuntimeTranspilerStore, vm: *VirtualMachine, globalObjec
             const promise = jsc.JSInternalPromise.create(globalObject);
             var resolved_source = ResolvedSource{  };
             _ = &resolved_source;
-            if (package_json) |pkg| {
-                _ = &pkg;
-                switch (pkg.module_type) {
+            const ext = (if (@typeInfo(@TypeOf(path)) == .@"enum" or @typeInfo(@TypeOf(path)) == .@"union") @tagName(path) else if (@typeInfo(@TypeOf(path)) == .pointer and @typeInfo(@TypeOf(path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"union")) @tagName(path.*) else path.name).ext;
+            var effective_module_type: options.ModuleType = .unknown;
+            _ = &effective_module_type;
+            if ((ext.len == 4)) {
+                if ((strings.eqlComptimeIgnoreLen(ext, ".mjs") or strings.eqlComptimeIgnoreLen(ext, ".mts"))) {
+                    effective_module_type = .esm;
+                } else {
+                    if ((strings.eqlComptimeIgnoreLen(ext, ".cjs") or strings.eqlComptimeIgnoreLen(ext, ".cts"))) {
+                        effective_module_type = .cjs;
+                    }
+                }
+            }
+            if ((effective_module_type == .unknown)) {
+                if (package_json) |pkg| {
+                    _ = &pkg;
+                    effective_module_type = pkg.module_type;
+                }
+            }
+            switch (effective_module_type) {
 .cjs => {
 resolved_source.tag = .package_json_type_commonjs;
-                resolved_source.is_commonjs_module = true;
+            resolved_source.is_commonjs_module = true;
 },
 .esm => {
 resolved_source.tag = .package_json_type_module;
@@ -603,7 +619,6 @@ resolved_source.tag = .package_json_type_module;
 
 },
 }
-            }
             job.* = TranspilerJobInternal{ .non_threadsafe_input_specifier = input_specifier, .path = owned_path, .globalThis = globalObject, .non_threadsafe_referrer = referrer, .vm = vm, .log = logger.Log.init(bun.default_allocator), .loader = loader, .promise = .create(JSValue.fromCell(promise), globalObject), .poll_ref = .{}, .fetcher = TranspilerJobInternal.Fetcher{ .file = undefined }, .resolved_source = resolved_source, .generation_number = self.generation_number.load(.seq_cst) };
             if (comptime Environment.allow_assert) {
                 _ = debug("transpile({s}, {s}, async)", .{ path.text, @tagName(if (comptime @typeInfo(@TypeOf(job.loader)) == .pointer) job.loader.* else job.loader) });

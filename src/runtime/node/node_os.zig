@@ -851,10 +851,10 @@ pub fn networkInterfacesPosix(globalThis: *jsc.JSGlobalObject) bun.JSError!jsc.J
             break :blk_u_8 std.net.Address.initPosix(@alignCast(@ptrCast(iface.ifa_addr)));
 
 });
-            const netmask = (blk_u_9: {
-            break :blk_u_9 std.net.Address.initPosix(@alignCast(@ptrCast(iface.ifa_netmask)));
+            const netmask: std.net.Address = (if (iface.ifa_netmask) |nm| (blk_u_9: {
+            break :blk_u_9 std.net.Address.initPosix(@alignCast(@ptrCast(nm)));
 
-});
+}) else (if ((addr.any.family == std.posix.AF.INET6)) std.net.Address.initIp6(.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, 0, 0, 0) else std.net.Address.initIp4(.{ 0, 0, 0, 0 }, 0)));
             var iface_obj = jsc.JSValue.createEmptyObject(globalThis, 0);
             _ = &iface_obj;
             {
@@ -1270,24 +1270,76 @@ _ = @compileError("unsupported os");
 pub fn userInfo(globalThis: *jsc.JSGlobalObject, options: gen.UserInfoOptions) bun.JSError!jsc.JSValue {
         _ = &options;
         const result = jsc.JSValue.createEmptyObject(globalThis, 5);
-        var home = try homedir(globalThis);
-        _ = &home;
-        var _guard_home = DerefGuard(bun.String){ .ptr = (&home) };
-        _ = &_guard_home;
-        var ___guard_home_moved = false; _ = &___guard_home_moved;
-        defer if (!___guard_home_moved) { ___guard_home_moved = true; const __T = @TypeOf(_guard_home); if (@typeInfo(__T) == .optional) { if (_guard_home) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_home.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_home; _drop_val.__cp_deinit(); } };
-        _ = result.put(globalThis, jsc.ZigString.static("homedir"), try home.toJS(globalThis));
         if (comptime Environment.isWindows) {
+            var home = try homedir(globalThis);
+            _ = &home;
+            var _guard_home = DerefGuard(bun.String){ .ptr = (&home) };
+            _ = &_guard_home;
+            var ___guard_home_moved = false; _ = &___guard_home_moved;
+            defer if (!___guard_home_moved) { ___guard_home_moved = true; const __T = @TypeOf(_guard_home); if (@typeInfo(__T) == .optional) { if (_guard_home) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_home.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_home; _drop_val.__cp_deinit(); } };
+            _ = result.put(globalThis, jsc.ZigString.static("homedir"), try home.toJS(globalThis));
             _ = result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(((bun.env_var.USER.get()) orelse (@as([]const u8, "unknown")))).withEncoding().toJS(globalThis));
             _ = result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(-1));
             _ = result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(-1));
             _ = result.put(globalThis, jsc.ZigString.static("shell"), jsc.JSValue.jsNull());
         } else {
-            const username = ((bun.env_var.USER.get()) orelse (@as([]const u8, "unknown")));
-            _ = result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(username).withEncoding().toJS(globalThis));
-            _ = result.put(globalThis, jsc.ZigString.static("shell"), jsc.ZigString.init(((bun.env_var.SHELL.get()) orelse (@as([]const u8, "unknown")))).withEncoding().toJS(globalThis));
-            _ = result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(c.getuid()));
-            _ = result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(c.getgid()));
+            var stack_string_bytes: [4096]u8 = undefined;
+            _ = &stack_string_bytes;
+            var string_bytes: []u8 = (&stack_string_bytes);
+            _ = &string_bytes;
+            var _guard_string_bytes = FallbackFreeGuard{ .slice_ptr = (&string_bytes), .stack_ptr = (&stack_string_bytes) };
+            _ = &_guard_string_bytes;
+            var ___guard_string_bytes_moved = false; _ = &___guard_string_bytes_moved;
+            defer if (!___guard_string_bytes_moved) { ___guard_string_bytes_moved = true; const __T = @TypeOf(_guard_string_bytes); if (@typeInfo(__T) == .optional) { if (_guard_string_bytes) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_string_bytes.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_string_bytes; _drop_val.__cp_deinit(); } };
+            var pw: bun.c.passwd = undefined;
+            _ = &pw;
+            var pw_result: ?*bun.c.passwd = null;
+            _ = &pw_result;
+            var ret: c_int = 0;
+            _ = &ret;
+            while (true) {
+                ret = bun.c.getpwuid_r(bun.c.geteuid(), (&pw), string_bytes.ptr, string_bytes.len, (&pw_result));
+                if ((ret == @intFromEnum(bun.sys.E.INTR))) {
+                    continue;
+                }
+                if ((ret == @intFromEnum(bun.sys.E.RANGE))) {
+                    const len = string_bytes.len;
+                    if ((string_bytes.ptr != (&stack_string_bytes))) {
+                        {
+                            _ = bun.default_allocator.free(string_bytes);
+                        }
+                    }
+                    string_bytes = &.{};
+                    string_bytes = try (blk_u_18: {
+                    break :blk_u_18 bun.default_allocator.alloc(u8, (len * 2));
+
+});
+                    continue;
+                }
+                break;
+            }
+            if (((ret == 0) and (pw_result != null))) {
+                const username = (if (pw.pw_name) |name| bun.span(name) else "");
+                const dir = (if (pw.pw_dir) |d| bun.span(d) else "");
+                const shell_val = (if (pw.pw_shell) |sh| jsc.ZigString.init(bun.span(sh)).withEncoding().toJS(globalThis) else jsc.JSValue.jsNull());
+                _ = result.put(globalThis, jsc.ZigString.static("homedir"), jsc.ZigString.init(dir).withEncoding().toJS(globalThis));
+                _ = result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(username).withEncoding().toJS(globalThis));
+                _ = result.put(globalThis, jsc.ZigString.static("shell"), shell_val);
+                _ = result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(pw.pw_uid));
+                _ = result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(pw.pw_gid));
+            } else {
+                var home = try homedir(globalThis);
+                _ = &home;
+                var _guard_home = DerefGuard(bun.String){ .ptr = (&home) };
+                _ = &_guard_home;
+                var ___guard_home_moved = false; _ = &___guard_home_moved;
+                defer if (!___guard_home_moved) { ___guard_home_moved = true; const __T = @TypeOf(_guard_home); if (@typeInfo(__T) == .optional) { if (_guard_home) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_home.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_home; _drop_val.__cp_deinit(); } };
+                _ = result.put(globalThis, jsc.ZigString.static("homedir"), try home.toJS(globalThis));
+                _ = result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(((bun.env_var.USER.get()) orelse (@as([]const u8, "unknown")))).withEncoding().toJS(globalThis));
+                _ = result.put(globalThis, jsc.ZigString.static("shell"), jsc.ZigString.init(((bun.env_var.SHELL.get()) orelse (@as([]const u8, "unknown")))).withEncoding().toJS(globalThis));
+                _ = result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(c.getuid()));
+                _ = result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(c.getgid()));
+            }
         }
         return result;
 }

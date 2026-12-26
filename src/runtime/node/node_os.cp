@@ -739,7 +739,12 @@ fn networkInterfacesPosix(globalThis: *jsc.JSGlobalObject): bun.JSError!jsc.JSVa
 
         const interface_name = std.mem.sliceTo(iface.ifa_name, 0);
         const addr = unsafe { std.net.Address.initPosix(@alignCast(@ptrCast(iface.ifa_addr))) };
-        const netmask = unsafe { std.net.Address.initPosix(@alignCast(@ptrCast(iface.ifa_netmask))) };
+        const netmask: std.net.Address = if (nm := iface.ifa_netmask)
+            unsafe { std.net.Address.initPosix(@alignCast(@ptrCast(nm))) }
+        else if (addr.any.family == std.posix.AF.INET6)
+            std.net.Address.initIp6(.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, 0, 0, 0)
+        else
+            std.net.Address.initIp4(.{ 0, 0, 0, 0 }, 0);
 
         let iface_obj = jsc.JSValue.createEmptyObject(globalThis, 0);
 
@@ -1210,23 +1215,69 @@ pub fn userInfo(globalThis: *jsc.JSGlobalObject, options: gen.UserInfoOptions): 
 
     const result = jsc.JSValue.createEmptyObject(globalThis, 5);
 
-    let home = homedir(globalThis)?;
-    const _guard_home = DerefGuard<bun.String>{ ptr: &home };
-
-    result.put(globalThis, jsc.ZigString.static("homedir"), home.toJS(globalThis)?);
-
     if (comptime Environment.isWindows) {
+        let home = homedir(globalThis)?;
+        const _guard_home = DerefGuard<bun.String>{ ptr: &home };
+
+        result.put(globalThis, jsc.ZigString.static("homedir"), home.toJS(globalThis)?);
         result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(bun.env_var.USER.get() ?? "unknown").withEncoding().toJS(globalThis));
         result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(-1));
         result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(-1));
         result.put(globalThis, jsc.ZigString.static("shell"), jsc.JSValue.jsNull());
     } else {
-        const username = bun.env_var.USER.get() ?? "unknown";
+        let stack_string_bytes: [4096]u8 = undefined;
+        let string_bytes: []u8 = &stack_string_bytes;
+        const _guard_string_bytes = FallbackFreeGuard{ slice_ptr: &string_bytes, stack_ptr: &stack_string_bytes };
 
-        result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(username).withEncoding().toJS(globalThis));
-        result.put(globalThis, jsc.ZigString.static("shell"), jsc.ZigString.init(bun.env_var.SHELL.get() ?? "unknown").withEncoding().toJS(globalThis));
-        result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(c.getuid()));
-        result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(c.getgid()));
+        let pw: bun.c.passwd = undefined;
+        let pw_result: (*bun.c.passwd)? = null;
+
+        let ret: c_int = 0;
+        while (true) {
+            ret = bun.c.getpwuid_r(
+                bun.c.geteuid(),
+                &pw,
+                string_bytes.ptr,
+                string_bytes.len,
+                &pw_result,
+            );
+
+            if (ret == @intFromEnum(bun.sys.E.INTR))
+                continue;
+
+            if (ret == @intFromEnum(bun.sys.E.RANGE)) {
+                const len = string_bytes.len;
+                if (string_bytes.ptr != &stack_string_bytes) {
+                    unsafe { bun.default_allocator.free(string_bytes); }
+                }
+                string_bytes = [];
+                string_bytes = unsafe { bun.default_allocator.alloc(u8, len * 2) }?;
+                continue;
+            }
+
+            break;
+        }
+
+        if (ret == 0 && pw_result != null) {
+            const username = if (name := pw.pw_name) bun.span(name) else "";
+            const dir = if (d := pw.pw_dir) bun.span(d) else "";
+            const shell_val = if (sh := pw.pw_shell) jsc.ZigString.init(bun.span(sh)).withEncoding().toJS(globalThis) else jsc.JSValue.jsNull();
+
+            result.put(globalThis, jsc.ZigString.static("homedir"), jsc.ZigString.init(dir).withEncoding().toJS(globalThis));
+            result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(username).withEncoding().toJS(globalThis));
+            result.put(globalThis, jsc.ZigString.static("shell"), shell_val);
+            result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(pw.pw_uid));
+            result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(pw.pw_gid));
+        } else {
+            let home = homedir(globalThis)?;
+            const _guard_home = DerefGuard<bun.String>{ ptr: &home };
+
+            result.put(globalThis, jsc.ZigString.static("homedir"), home.toJS(globalThis)?);
+            result.put(globalThis, jsc.ZigString.static("username"), jsc.ZigString.init(bun.env_var.USER.get() ?? "unknown").withEncoding().toJS(globalThis));
+            result.put(globalThis, jsc.ZigString.static("shell"), jsc.ZigString.init(bun.env_var.SHELL.get() ?? "unknown").withEncoding().toJS(globalThis));
+            result.put(globalThis, jsc.ZigString.static("uid"), jsc.JSValue.jsNumber(c.getuid()));
+            result.put(globalThis, jsc.ZigString.static("gid"), jsc.JSValue.jsNumber(c.getgid()));
+        }
     }
 
     return result;

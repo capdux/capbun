@@ -235,6 +235,11 @@ pub struct Opts {
                     }
                     return _.bltn().done(_.state.exec_stdin.errno);
                 }
+                if (!_.state.exec_stdin.in_done && (_.state.exec_stdin.chunks_done >= _.state.exec_stdin.chunks_queued)) {
+                    if (_.bltn().stdin.needsIO()) {
+                        return _.bltn().stdin.fd.resumeReading();
+                    }
+                }
                 return .suspended;
             },
             .exec_filepath_args => {
@@ -245,11 +250,24 @@ pub struct Opts {
                 if (_.state.exec_filepath_args.in_done && _.state.exec_filepath_args.out_done) {
                     return _.next();
                 }
+                if (!_.state.exec_filepath_args.in_done && _.state.exec_filepath_args.out_done) {
+                    if (r := _.state.exec_filepath_args.reader) {
+                        return r.resumeReading();
+                    }
+                }
                 return .suspended;
             },
             .waiting_write_err => return _.bltn().done(1),
             else => @panic("Invalid state"),
         }
+    }
+
+    pub fn awaitsWrite(*_): bool {
+        return switch (_.state) {
+            .exec_stdin => |s| s.chunks_queued > s.chunks_done,
+            .exec_filepath_args => |s| s.chunks_queued > s.chunks_done,
+            else => false,
+        };
     }
 
     pub fn onIOReaderChunk(*_, chunk: []const u8, remove: *bool): Yield {

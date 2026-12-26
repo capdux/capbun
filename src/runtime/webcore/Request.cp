@@ -869,11 +869,21 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
 
                 if (!fields.contains(.body)) {
                     switch (request.#body.value) {
-                        .Null, .Empty, .Used => {},
+                        .Null, .Used => {
+                            fields.insert(.body);
+                        },
+                        .Empty => {
+                            req.#body.value = .Empty;
+                            fields.insert(.body);
+                        },
                         else => {
                             if (src_stream := request.getBodyReadableStream(globalThis)) {
-                                let readable = src_stream;
-                                req.#body.value = request.#body.value.cloneWithReadableStream(globalThis, &readable)?;
+                                if (src_stream.isLocked(globalThis)) {
+                                    req.#body.value = .Used;
+                                } else {
+                                    let readable = src_stream;
+                                    req.#body.value = request.#body.value.cloneWithReadableStream(globalThis, &readable)?;
+                                }
                             } else {
                                 req.#body.value = request.#body.value.clone(globalThis)?;
                             }
@@ -919,7 +929,13 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                 if (!fields.contains(.body)) {
                     const bodyValue = response.getBodyValue();
                     switch (bodyValue.*) {
-                        .Null, .Empty, .Used => {},
+                        .Null, .Used => {
+                            fields.insert(.body);
+                        },
+                        .Empty => {
+                            req.#body.value = .Empty;
+                            fields.insert(.body);
+                        },
                         else => {
                             if (src_stream := response.getBodyReadableStream(globalThis)) {
                                 let readable = src_stream;
@@ -1313,14 +1329,31 @@ pub fn cloneInto(
     globalThis: *JSGlobalObject,
     preserve_url: bool,
 ): bun.JSError!void {
+    return _.cloneIntoWithMode(req, allocator, globalThis, preserve_url, true);
+}
+
+fn cloneIntoWithMode(
+    *_,
+    req: *Request,
+    allocator: std.mem.Allocator,
+    globalThis: *JSGlobalObject,
+    preserve_url: bool,
+    allow_used_or_locked: bool,
+): bun.JSError!void {
     * = allocator;
     _.ensureURL() catch {};
     const vm = globalThis.bunVM();
     let body_ = brk: {
+        if (allow_used_or_locked && _.#body.value == .Used) {
+            break :brk Body.Value.Null;
+        }
         if (js_ref := _.#js_ref.tryGet()) {
             if (stream := js.gc.stream.get(js_ref)) {
                 let readable = jsc.WebCore.ReadableStream.fromJS(stream, globalThis)?;
                 if (readable != null) {
+                    if (allow_used_or_locked && readable.?.isLocked(globalThis)) {
+                        break :brk Body.Value.Used;
+                    }
                     _.preserveStreamContentType(globalThis, readable.?)?;
                     break :brk _.#body.value.cloneWithReadableStream(globalThis, &readable.?)?;
                 }
@@ -1371,7 +1404,7 @@ pub fn cloneInto(
 pub static fn clone(client: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject): bun.JSError!*Request {
     const req = Request.new(undefined);
     let _req_guard = DestroyGuard<Request>{ ptr: req };
-    client.cloneInto(req, allocator, globalThis, false)?;
+    client.cloneIntoWithMode(req, allocator, globalThis, false, false)?;
     _req_guard.ptr = null;
     return req;
 }

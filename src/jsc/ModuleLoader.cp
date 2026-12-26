@@ -736,8 +736,10 @@ pub fn transpileSourceCode(
                 .json, .jsonc => .json_for_object_loader,
                 .js, .jsx, .ts, .tsx => brk: {
                     let module_type_ = module_type;
-                    if (pkg := package_json) {
-                        module_type_ = pkg.module_type;
+                    if (module_type_ == .unknown) {
+                        if (pkg := package_json) {
+                            module_type_ = pkg.module_type;
+                        }
                     }
 
                     break :brk switch (module_type_) {

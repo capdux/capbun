@@ -762,7 +762,33 @@ pub fn endTestSuite(self: *JunitReporter) !void {
             }
     }
 
-pub fn writeTestCase(self: *JunitReporter, status: bun.jsc.Jest.bun_test.Execution.Result, file: []const u8, name: []const u8, class_name: []const u8, assertions: u32, elapsed_ns: u64, line_number: u32) !void {
+pub fn writeRetryFailure(self: *JunitReporter, indent: []const u8, element: []const u8, attempt_result: bun.jsc.Jest.bun_test.Execution.Result) !void {
+            _ = try self.contents.appendSlice(bun.default_allocator, indent);
+            _ = try self.contents.appendSlice(bun.default_allocator, "  <");
+            _ = try self.contents.appendSlice(bun.default_allocator, element);
+            switch (attempt_result) {
+.fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+_ = try self.contents.appendSlice(bun.default_allocator, " type=\"TimeoutError\" message=\"test timed out\" />\n");
+},
+.fail_because_failing_test_passed => {
+_ = try self.contents.appendSlice(bun.default_allocator, " message=\"test marked with .failing() did not throw\" type=\"AssertionError\" />\n");
+},
+.fail_because_expected_assertion_count => {
+_ = try self.contents.appendSlice(bun.default_allocator, " message=\"Expected more assertions\" type=\"AssertionError\" />\n");
+},
+.fail_because_todo_passed => {
+_ = try self.contents.appendSlice(bun.default_allocator, " message=\"TODO passed\" type=\"AssertionError\" />\n");
+},
+.fail_because_expected_has_assertions => {
+_ = try self.contents.appendSlice(bun.default_allocator, " message=\"Expected to have assertions, but none were run\" type=\"AssertionError\" />\n");
+},
+else => {
+_ = try self.contents.appendSlice(bun.default_allocator, " type=\"Error\" />\n");
+},
+}
+    }
+
+pub fn writeTestCase(self: *JunitReporter, status: bun.jsc.Jest.bun_test.Execution.Result, file: []const u8, name: []const u8, class_name: []const u8, assertions: u32, elapsed_ns: u64, line_number: u32, flaky_attempts: []const bun.jsc.Jest.bun_test.Execution.ExecutionSequence.FlakyAttempt) !void {
             const elapsed_ns_f64: f64 = @floatFromInt(elapsed_ns);
             const elapsed_ms = (elapsed_ns_f64 / std.time.ns_per_ms);
             if ((self.suite_stack.items.len > 0)) {
@@ -791,7 +817,17 @@ pub fn writeTestCase(self: *JunitReporter, status: bun.jsc.Jest.bun_test.Executi
             _ = try self.contents.writer(bun.default_allocator).print(" assertions=\"{d}\"", .{ assertions });
             switch (status) {
 .pass => {
-_ = try self.contents.appendSlice(bun.default_allocator, " />\n");
+if ((flaky_attempts.len == 0)) {
+                _ = try self.contents.appendSlice(bun.default_allocator, " />\n");
+            } else {
+                _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
+                for (cp_iter_slice(flaky_attempts)) |attempt| {
+                    _ = &attempt;
+                    _ = try self.writeRetryFailure(indent, "flakyFailure", attempt.result);
+                }
+                _ = try self.contents.appendSlice(bun.default_allocator, indent);
+                _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
+            }
 },
 .fail => {
 if ((self.suite_stack.items.len > 0)) {
@@ -832,6 +868,10 @@ if ((self.suite_stack.items.len > 0)) {
             if ((!has_body)) {
                 _ = try self.contents.appendSlice(bun.default_allocator, " />\n");
             }
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -842,6 +882,10 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.writer(bun.default_allocator).writeAll("  <failure message=\"test marked with .failing() did not throw\" type=\"AssertionError\"/>\n");
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -852,6 +896,10 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.writer(bun.default_allocator).print("  <failure message=\"Expected more assertions, but only received {d}\" type=\"AssertionError\"/>\n", .{ assertions });
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -862,6 +910,10 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.writer(bun.default_allocator).print("  <failure message=\"TODO passed\" type=\"AssertionError\"/>\n", .{});
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -872,6 +924,10 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "  <failure message=\"Expected to have assertions, but none were run\" type=\"AssertionError\"/>\n");
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -902,6 +958,10 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "  <failure type=\"TimeoutError\" message=\"test timed out\" />\n");
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -1260,11 +1320,7 @@ pub fn maybePrintJunitLine(comptime status: bun_test.Execution.Result, buntest: 
                                 }
                             }
                         }
-                        for (cp_iter_slice(sequence.flakyAttempts())) |attempt| {
-                            _ = &attempt;
-                            _ = bun.handleOom(junit.writeTestCase(attempt.result, filename, display_label, concatenated_describe_scopes.items, 0, attempt.elapsed_ns, line_number));
-                        }
-                        _ = bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number));
+                        _ = bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
                     }
                 }
             }
@@ -1948,8 +2004,8 @@ pub fn exec(ctx: Command.Context) !void {
                 {
                     var ni: usize = 0;
                     _ = &ni;
-                    const __end_17 = filter_args.items.len;
-                    while (ni < __end_17) : (ni += 1) {
+                    const __end_23 = filter_args.items.len;
+                    while (ni < __end_23) : (ni += 1) {
                         const to_normalize = try ctx.allocator.dupe(u8, filter_args.items[@as(usize, @intCast(ni))]);
                         _ = bun.path.posixToPlatformInPlace(u8, to_normalize);
                         normalized[cp_cast_int(usize, ni)] = to_normalize;
@@ -1990,8 +2046,8 @@ pub fn exec(ctx: Command.Context) !void {
                 {
                     var ni: usize = 0;
                     _ = &ni;
-                    const __end_19 = filter_names.len;
-                    while (ni < __end_19) : (ni += 1) {
+                    const __end_25 = filter_names.len;
+                    while (ni < __end_25) : (ni += 1) {
                         const to_normalize = try ctx.allocator.dupe(u8, filter_names[@as(usize, @intCast(ni))]);
                         _ = bun.path.posixToPlatformInPlace(u8, to_normalize);
                         normalized[cp_cast_int(usize, ni)] = to_normalize;

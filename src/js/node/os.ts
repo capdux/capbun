@@ -92,7 +92,7 @@ function lazyCpus({ cpus, hostCpuCount }) {
 function bound(binding) {
   return {
     availableParallelism: function () {
-      return navigator.hardwareConcurrency;
+      return binding.hostCpuCount;
     },
     arch: function () {
       return process.arch;

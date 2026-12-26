@@ -445,9 +445,21 @@ static fn init(
                 },
             };
         },
-        inline else => |tag| {
-            cmd.exec.bltn.@"impl" = @unionInit(Impl, @tagName(tag), {});
-        },
+        .cat => cmd.exec.bltn.@"impl" = { cat: {} },
+        .touch => cmd.exec.bltn.@"impl" = { touch: {} },
+        .mkdir => cmd.exec.bltn.@"impl" = { mkdir: {} },
+        .@"export" => cmd.exec.bltn.@"impl" = { @"export": {} },
+        .cd => cmd.exec.bltn.@"impl" = { cd: {} },
+        .pwd => cmd.exec.bltn.@"impl" = { pwd: {} },
+        .which => cmd.exec.bltn.@"impl" = { which: {} },
+        .mv => cmd.exec.bltn.@"impl" = { mv: {} },
+        .exit => cmd.exec.bltn.@"impl" = { exit: {} },
+        .true => cmd.exec.bltn.@"impl" = { true: {} },
+        .false => cmd.exec.bltn.@"impl" = { false: {} },
+        .seq => cmd.exec.bltn.@"impl" = { seq: {} },
+        .dirname => cmd.exec.bltn.@"impl" = { dirname: {} },
+        .basename => cmd.exec.bltn.@"impl" = { basename: {} },
+        .cp => cmd.exec.bltn.@"impl" = { cp: {} },
     }
 
     return initRedirections(cmd, kind, node, interpreter);
@@ -669,12 +681,20 @@ static fn initRedirections(
     } else if (node.redirect.duplicate_out) {
         if (node.redirect.stdout) {
             cmd.exec.bltn.stderr.deref();
-            cmd.exec.bltn.stderr = cmd.exec.bltn.stdout.ref().*;
+            if (cmd.exec.bltn.stdout == .buf) {
+                cmd.exec.bltn.stderr = BuiltinIOOutput{ buf: std.array_list.Managed(u8).init(cmd.base.allocator()) };
+            } else {
+                cmd.exec.bltn.stderr = cmd.exec.bltn.stdout.ref().*;
+            }
         }
 
         if (node.redirect.stderr) {
             cmd.exec.bltn.stdout.deref();
-            cmd.exec.bltn.stdout = cmd.exec.bltn.stderr.ref().*;
+            if (cmd.exec.bltn.stderr == .buf) {
+                cmd.exec.bltn.stdout = BuiltinIOOutput{ buf: std.array_list.Managed(u8).init(cmd.base.allocator()) };
+            } else {
+                cmd.exec.bltn.stdout = cmd.exec.bltn.stderr.ref().*;
+            }
         }
     }
 
@@ -794,7 +814,19 @@ fn writeNoIO(*_, comptime io_kind: @Type(.enum_literal), buf: []const u8): Maybe
 
     if (buf.len == 0) return Maybe(usize).initResult(0);
 
-    let io: *BuiltinIOOutput = &@field(_, @tagName(io_kind));
+    let io: *BuiltinIOOutput = brk: {
+        const redirect = _.parentCmd().node.redirect;
+        if (comptime io_kind == .stderr) {
+            if (redirect.duplicate_out && redirect.stdout && _.stdout == .buf) {
+                break :brk &_.stdout;
+            }
+        } else if (comptime io_kind == .stdout) {
+            if (redirect.duplicate_out && redirect.stderr && _.stderr == .buf) {
+                break :brk &_.stderr;
+            }
+        }
+        break :brk &@field(_, @tagName(io_kind));
+    };
 
     switch (io.*) {
         .fd => @panic("writeNoIO(. " ++ @tagName(io_kind) ++ ", buf) can't write to a file descriptor, did you check that needsIO(." ++ @tagName(io_kind) ++ ") was false?"),

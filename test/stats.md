@@ -906,3 +906,14 @@
 - `PASS` `test/js/node/zlib/leak.test.ts` (**10 pass / 0 fail**, 8.48s)
 - `PROGRESS` `test/cli/test/retry-flag.test.ts` (9p/2f → **10p/1f**)
 - `FROZEN_WEBKIT` (1): `test/js/web/atomics.test.ts`
+
+### Wave 64 (`1.5.0` Release，**7 料 100% 全绿（33 秒，+153 pass）！** `PASS` 逼近 1,900 达 **1,893**，`CRASH=0`)
+- `PASS` `test/js/node/os/os.test.js` (**61 pass / 0 fail / 9 skip**, 0.50s)
+- `PASS` `test/regression/issue/invalid-escape-sequences.test.ts` (**37 pass / 0 fail**, 2.09s)
+- `PASS` `test/js/bun/shell/commands/cat.test.ts` (**13 pass / 0 fail / 1 skip**, 1.31s)
+- `PASS` `test/bundler/bundler_top_level_await_export_star.test.ts` (**12 pass / 0 fail**, 1.38s)
+- `PASS` `test/js/bun/http/serve-async-stream-client-abort.test.ts` (**12 pass / 0 fail**, 1.29s)
+- `PASS` `test/cli/test/retry-flag.test.ts` (**11 pass / 0 fail**, 2.13s)
+- `PASS` `test/js/bun/resolve/module-type-by-extension.test.ts` (**7 pass / 0 fail**, 0.68s)
+- `PROGRESS` `test/js/web/fetch/body-clone.test.ts` (108p/3f → **110p/1f**), `test/js/node/http/node-http-connection-lifecycle.test.ts` (12p/2f → **13p/1f**)
+- `REVERT` `filesystem_router` 相关 5 文件改动（55p/3f → 53p/5f 已撤回保持零回归）

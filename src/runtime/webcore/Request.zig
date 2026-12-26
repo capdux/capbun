@@ -845,15 +845,23 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
                     }
                     if ((!fields.contains(.body))) {
                         switch ((if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value)) {
-.Null, .Empty, .Used => {
-
+.Null, .Used => {
+_ = fields.insert(.body);
+},
+.Empty => {
+(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Empty;
+                        _ = fields.insert(.body);
 },
 else => {
 if (request.getBodyReadableStream(globalThis)) |src_stream| {
                             _ = &src_stream;
-                            var readable = src_stream;
-                            _ = &readable;
-                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).cloneWithReadableStream(globalThis, (&readable));
+                            if (src_stream.isLocked(globalThis)) {
+                                (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Used;
+                            } else {
+                                var readable = src_stream;
+                                _ = &readable;
+                                (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).cloneWithReadableStream(globalThis, (&readable));
+                            }
                         } else {
                             (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).clone(globalThis);
                         }
@@ -899,8 +907,12 @@ if (request.getBodyReadableStream(globalThis)) |src_stream| {
                     if ((!fields.contains(.body))) {
                         const bodyValue = response.getBodyValue();
                         switch (bodyValue.*) {
-.Null, .Empty, .Used => {
-
+.Null, .Used => {
+_ = fields.insert(.body);
+},
+.Empty => {
+(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Empty;
+                        _ = fields.insert(.body);
 },
 else => {
 if (response.getBodyReadableStream(globalThis)) |src_stream| {
@@ -1271,10 +1283,17 @@ pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, re
 }
 
 pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject, preserve_url: bool) bun.JSError!void {
+        return self.cloneIntoWithMode(req, allocator, globalThis, preserve_url, true);
+}
+
+pub fn cloneIntoWithMode(self: *Request, req: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject, preserve_url: bool, allow_used_or_locked: bool) bun.JSError!void {
         _ = &allocator;
         if (self.ensureURL()) |_| {} else |__ce_9| { _ = &__ce_9;  }
         const vm = globalThis.bunVM();
         var body_ = brk: {
+        if ((allow_used_or_locked and ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Used))) {
+            break :brk Body.Value.Null;
+        }
         if (self.@"#js_ref".tryGet()) |js_ref| {
             _ = &js_ref;
             if (js.gc.stream.get(js_ref)) |stream| {
@@ -1282,6 +1301,9 @@ pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, gl
                 var readable = try jsc.WebCore.ReadableStream.fromJS(stream, globalThis);
                 _ = &readable;
                 if ((readable != null)) {
+                    if ((allow_used_or_locked and readable.?.isLocked(globalThis))) {
+                        break :brk Body.Value.Used;
+                    }
                     _ = try self.preserveStreamContentType(globalThis, readable.?);
                     break :brk try (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).cloneWithReadableStream(globalThis, (&readable.?));
                 }
@@ -1340,7 +1362,7 @@ pub fn clone(client: *Request, allocator: std.mem.Allocator, globalThis: *JSGlob
         _ = &_req_guard;
         var ___req_guard_moved = false; _ = &___req_guard_moved;
         defer if (!___req_guard_moved) { ___req_guard_moved = true; const __T = @TypeOf(_req_guard); if (@typeInfo(__T) == .optional) { if (_req_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _req_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _req_guard; _drop_val.__cp_deinit(); } };
-        _ = try client.cloneInto(req, allocator, globalThis, false);
+        _ = try client.cloneIntoWithMode(req, allocator, globalThis, false, false);
         _req_guard.ptr = null;
         return req;
 }

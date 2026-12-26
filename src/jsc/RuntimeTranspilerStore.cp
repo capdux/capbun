@@ -703,15 +703,27 @@ pub struct RuntimeTranspilerStore {
         const promise = jsc.JSInternalPromise.create(globalObject);
 
         let resolved_source = ResolvedSource{};
-        if (pkg := package_json) {
-            switch (pkg.module_type) {
-                .cjs => {
-                    resolved_source.tag = .package_json_type_commonjs;
-                    resolved_source.is_commonjs_module = true;
-                },
-                .esm => resolved_source.tag = .package_json_type_module,
-                .unknown => {},
+        const ext = path.name.ext;
+        let effective_module_type: options.ModuleType = .unknown;
+        if (ext.len == 4) {
+            if (strings.eqlComptimeIgnoreLen(ext, ".mjs") || strings.eqlComptimeIgnoreLen(ext, ".mts")) {
+                effective_module_type = .esm;
+            } else if (strings.eqlComptimeIgnoreLen(ext, ".cjs") || strings.eqlComptimeIgnoreLen(ext, ".cts")) {
+                effective_module_type = .cjs;
             }
+        }
+        if (effective_module_type == .unknown) {
+            if (pkg := package_json) {
+                effective_module_type = pkg.module_type;
+            }
+        }
+        switch (effective_module_type) {
+            .cjs => {
+                resolved_source.tag = .package_json_type_commonjs;
+                resolved_source.is_commonjs_module = true;
+            },
+            .esm => resolved_source.tag = .package_json_type_module,
+            .unknown => {},
         }
 
         job.* = TranspilerJobInternal{

@@ -2977,3 +2977,5 @@
 - **Test Wave 62 (`1.5.0` Release, 五大巨无霸全绿)**: `PASS=1,880`（+5 大全绿套件，+1,236 pass）、`CRASH=0`、`FAIL=324`、`TIMEOUT=151`、`FROZEN_UNIMPLEMENTED=453`、`FROZEN_WEBKIT=1,862`、`FROZEN_DEP=155`、`FROZEN_ENV=8`。
 
 - **Test Wave 63 (`1.5.0` Release, 六料全绿)**: `PASS=1,886`（+6 全绿套件，+382 pass；切换 Release 后已累计 **+130 套全绿**！）、`CRASH=0`、`FAIL=317`、`TIMEOUT=151`、`FROZEN_UNIMPLEMENTED=453`、`FROZEN_WEBKIT=1,863`、`FROZEN_DEP=155`、`FROZEN_ENV=8`。
+
+- **Test Wave 64 (`1.5.0` Release, 七料全绿)**: `PASS=1,893`（+7 全绿套件，切换 Release 后已累计 **+137 套全绿**，距 1,900 仅差 7 套！）、`CRASH=0`、`FAIL=310`、`TIMEOUT=151`、`FROZEN_UNIMPLEMENTED=453`、`FROZEN_WEBKIT=1,863`、`FROZEN_DEP=155`、`FROZEN_ENV=8`。

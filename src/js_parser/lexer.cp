@@ -467,7 +467,7 @@ fn NewLexer_(
                                 if (is_bad) {
                                     lexer.addRangeError(
                                         logger.Range{ loc: { start: @as(i32, i32(start + octal_start)) }, len: @as(i32, i32(iter.i - octal_start)) },
-                                        "Invalid legacy octal literal",
+                                        "Legacy octal escape sequences cannot be used in strict mode",
                                         {},
                                         false,
                                     ) catch unreachable;

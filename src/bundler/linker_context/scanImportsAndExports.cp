@@ -904,6 +904,10 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                         )?;
                         client.graph.ast.items(.flags)[id].uses_exports_ref = true;
                         record.flags.calls_runtime_re_export_fn = true;
+                        // "import * as ns from 'path'; __reExport(exports, ns)"
+                        if (record.source_index.isInvalid() && output_format.keepES6ImportExportSyntax()) {
+                            record.flags.contains_import_star = true;
+                        }
                         re_export_uses += 1;
                     }
                 }

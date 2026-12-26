@@ -52,6 +52,10 @@ pub struct IOReaderChildPtr {
     fn onReaderDone(e: jsc.SystemError?): Yield {
         return _.ptr.call("onIOReaderDone", .{e}, Yield);
     }
+
+    fn awaitsWrite(): bool {
+        return _.ptr.call("awaitsWrite", .{}, bool);
+    }
 }
 
 pub struct AsyncDeinitReader {
@@ -102,6 +106,7 @@ async_deinit: AsyncDeinitReader,
 is_reading: if (bun.Environment.isWindows) bool else u0 = if (bun.Environment.isWindows) false else 0,
 started: bool = false,
 done: bool = false,
+paused: bool = false,
 in_start: bool = false,
 sync_done_pending: bool = false,
 
@@ -273,6 +278,20 @@ pub static fn onReadChunk(ptr: *!, chunk: []const u8, has_more: bun.io.ReadState
     const should_continue = has_more != .eof;
     if (should_continue) {
         if (client.readers.len() > 0) {
+            let all_awaiting = true;
+            for (r of client.readers.slice()) {
+                if (!r.awaitsWrite()) {
+                    all_awaiting = false;
+                    break;
+                }
+            }
+            if (all_awaiting) {
+                client.paused = true;
+                if (bun.Environment.isPosix) {
+                    client.reader.pause();
+                }
+                return false;
+            }
             client.setReading(true);
             if (bun.Environment.isPosix)
                 client.reader.registerPoll()
@@ -287,6 +306,29 @@ pub static fn onReadChunk(ptr: *!, chunk: []const u8, has_more: bun.io.ReadState
     }
 
     return should_continue;
+}
+
+pub fn resumeReading(*_): Yield {
+    if (!_.paused || _.done) return .suspended;
+    if (_.readers.len() == 0) return .suspended;
+    _.paused = false;
+    _.setReading(true);
+    if (bun.Environment.isPosix) {
+        _.reader.unpause();
+        if (_.reader.flags.pollable) {
+            _.reader.registerPoll();
+        } else {
+            _.reader.read();
+        }
+    } else {
+        switch (_.reader.startWithCurrentPipe()) {
+            .err e => {
+                _.onReaderError(e);
+            },
+            else => {},
+        }
+    }
+    return .suspended;
 }
 
 fn dispatchReaderDone(*_) {

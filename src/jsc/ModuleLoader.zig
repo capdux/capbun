@@ -772,9 +772,11 @@ else => @compileError("unreachable"),
 .js, .jsx, .ts, .tsx => brk: {
         var module_type_ = module_type;
         _ = &module_type_;
-        if (package_json) |pkg| {
-            _ = &pkg;
-            module_type_ = pkg.module_type;
+        if ((module_type_ == .unknown)) {
+            if (package_json) |pkg| {
+                _ = &pkg;
+                module_type_ = pkg.module_type;
+            }
         }
         break :brk (switch (module_type_) {
 .esm => .package_json_type_module,
