@@ -2409,3 +2409,5 @@
 - **主智能体回应**：保持两路互斥并行子智能体 + 主智能体持续推进，立即启动 Wave 7（`timer-gc-roots` 2 fail + `bun-file-slice` 10 fail、`zlib-golden-rare`/`unzstd` 共性根因、主扫测 `bun/util` 与 `node/fs` 其余文件），每波合并执行唯一 1 次 `bun bd`、实名更新 `test/stats.md` 并原子提交推送，持续不停顿推进。
 
 - **[1.5.0-debug 批量修复与验收 Wave 7]** 合入 `Blob.cp`、`copy_file.cp`、`NativeZstd.cp` 3 个核心修复文件，单次 `bun bd` 1m3s 成功。`bun-file-slice.test.ts` 推进至 **9/5 (+5 pass)**，`unzstd.test.ts` **2/47 (+1 pass)**；另新扫绿实名入账 **18 个 100% 全绿文件 (+215 pass)**（`bun/util` 9、`node/fs` 9）。
+
+- **[1.5.0-debug 批量修复与验收 Wave 8 · 三料 100% 全绿！]** 合入 `copy_file.cp`、`stdio.cp`、`Blob.cp`、`BunObject.cpp`、`JSPerformanceEntry.cpp` 5 个修复文件，单次 `bun bd` 1m0s 成功。回归验收：**`bun-file-slice.test.ts` 14/0**、**`error-message-string-length-limit.test.ts` 2/0**、**`fs-stats-constructor.test.ts` 7/0**（三料 100% 全绿！）；扫绿 `bun/util (37..74)` 再入账 **10 个全绿文件 (+241 pass)**，合计 Wave 8 新增 **+13 全绿文件 (+264 pass)**。

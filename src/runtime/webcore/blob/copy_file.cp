@@ -511,7 +511,9 @@ export class CopyFile {
         }
 
         if (stat.size != 0 && posix.S.ISREG(stat.mode)) {
-            _.max_length = @max(@min(@as(SizeType, @intCast(stat.size)), _.max_length), _.offset) - _.offset;
+            const file_size: SizeType = if (stat.size > 0) @intCast(stat.size) else 0;
+            const available: SizeType = if (file_size > _.offset) file_size - _.offset else 0;
+            _.max_length = @min(available, _.max_length);
             if (_.max_length == 0) {
                 _.doClose();
                 return;

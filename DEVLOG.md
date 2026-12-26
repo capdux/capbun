@@ -2863,3 +2863,5 @@
 - **Test Wave 6 (`1.5.0-debug` 累计实名全绿 1,950+ 用例)**: 已 100% 全绿闭环 **8 个核心套件**（`sqlite-sql` 357/0、`sqlite-url-parsing` 349/0、`node/events` 116/0、`web/request` 125/0、`web/crypto` 205/0、`fs-promises-writeFile-async-iterator` 66/0、`bun-cryptohasher` 144/0、`performance-entries` 5/0），外加 **34 个实名扫绿全绿文件（+579 pass）**！
 
 - **Test Wave 7 (`1.5.0-debug` 累计实名全绿 2,160+ 用例)**: 累计 8 个 100% 全绿核心套件 + **52 个实名扫绿全绿文件 (+794 pass)**！
+
+- **Test Wave 8 (`1.5.0-debug` 累计实名全绿 2,420+ 用例)**: 累计 11 个 100% 全绿修复套件 + **62 个实名扫绿全绿文件**！

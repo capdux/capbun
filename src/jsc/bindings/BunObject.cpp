@@ -831,7 +831,23 @@ JSC_DEFINE_HOST_FUNCTION(functionPathToFileURL, (JSC::JSGlobalObject * lexicalGl
         RETURN_IF_EXCEPTION(throwScope, {});
         pathString = pathResolveWTFString(lexicalGlobalObject, pathString);
 
+#if !OS(WINDOWS)
+        WTF::URL fileURL;
+        if (pathString.contains('\\')) {
+            // On POSIX, '\' is a valid filename character, not a path separator.
+            // Pre-encode characters that WHATWG URL parsing would otherwise
+            // reinterpret ('%', '?', '#', and '\') before constructing the file URL.
+            auto encoded = makeStringByReplacingAll(pathString, '%', "%25"_s);
+            encoded = makeStringByReplacingAll(encoded, '?', "%3F"_s);
+            encoded = makeStringByReplacingAll(encoded, '#', "%23"_s);
+            encoded = makeStringByReplacingAll(encoded, '\\', "%5C"_s);
+            fileURL = WTF::URL(makeString("file://"_s, encoded));
+        } else {
+            fileURL = WTF::URL::fileURLWithFileSystemPath(pathString);
+        }
+#else
         auto fileURL = WTF::URL::fileURLWithFileSystemPath(pathString);
+#endif
         auto object = WebCore::DOMURL::create(fileURL.string(), String());
         jsValue = WebCore::toJSNewlyCreated<IDLInterface<DOMURL>>(*lexicalGlobalObject, globalObject, throwScope, WTF::move(object));
     }

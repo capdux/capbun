@@ -348,7 +348,12 @@ JSC_DEFINE_HOST_FUNCTION(jsPerformanceEntryPrototype_inspectCustom, (JSGlobalObj
     RETURN_IF_EXCEPTION(throwScope, {});
     String inspectedStr = inspected.toWTFString(lexicalGlobalObject);
     RETURN_IF_EXCEPTION(throwScope, {});
-    return JSValue::encode(jsString(vm, makeString(ctorName, ' ', inspectedStr)));
+    auto result = tryMakeString(ctorName, ' ', inspectedStr);
+    if (result.isNull()) [[unlikely]] {
+        JSC::throwOutOfMemoryError(lexicalGlobalObject, throwScope);
+        return {};
+    }
+    return JSValue::encode(jsString(vm, WTF::move(result)));
 }
 
 JSC::GCClient::IsoSubspace* JSPerformanceEntry::subspaceForImpl(JSC::VM& vm)

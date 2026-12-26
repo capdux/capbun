@@ -610,9 +610,6 @@ _ = joiner.pushStatic("\"; filename=\"");
             _ = joiner.pushStatic("\r\n\r\n");
             if (blob.store) |store| {
                 _ = &store;
-                if ((blob.size == Blob.max_size)) {
-                    _ = blob.resolveSize();
-                }
                 switch (store.data) {
 .s3 => {
 
@@ -1564,7 +1561,7 @@ pub fn resolveSize(self: *Blob) void {
                 return;
             } else {
                 if ((store.data == .file)) {
-                    if ((store.data.file.seekable == null)) {
+                    if (((store.data.file.seekable == null) or (self.size == Blob.max_size))) {
                         _ = Blob.resolveFileStat(store);
                     }
                     if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {

@@ -3751,3 +3751,5 @@
 - **Test Wave 6 (`1.5.0-debug`)**: 修复 `CryptoHasher.cp` (`digestToBytes`)、`Performance*`（稳定排序与 GC opaque root）、`Blob.cp` (`getSliceFrom`/`getSize`)、`TimerObjectInternals.cp`（GC roots 与 Immediate 泄漏）；`bun-cryptohasher` 144/0、`performance-entries` 5/0 全绿，`timer-gc-roots` 16/2，新增 7 个 `node/zlib` 全绿文件。
 
 - **Test Wave 7 (`1.5.0-debug`)**: 修复 `Blob.cp` (`getLastModified`/`getSize`/`getSlice` 负索引与 `writeFileWithSourceDestination`)、`copy_file.cp` (`doCopyFileRange` 偏移)、`NativeZstd.cp` (跨 chunk magic 前缀)；`bun-file-slice` 9/5，新增 18 个实名全绿文件 (+215 pass)。
+
+- **Test Wave 8 (`1.5.0-debug`)**: 修复 `copy_file.cp`、`stdio.cp`、`Blob.cp`、`BunObject.cpp`、`JSPerformanceEntry.cpp`；`bun-file-slice` 14/0、`error-message-string-length-limit` 2/0、`fs-stats-constructor` 7/0 全绿，并新增 10 个 `bun/util` 实名全绿文件（含 `sliceAnsi` 168/0）。

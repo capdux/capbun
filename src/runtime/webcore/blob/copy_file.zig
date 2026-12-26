@@ -686,7 +686,9 @@ _ = self.doClose();
                 return;
             }
             if (((stat.size != 0) and posix.S.ISREG(stat.mode))) {
-                self.max_length = (@max(@min(@as(SizeType, @intCast(stat.size)), self.max_length), self.offset) - self.offset);
+                const file_size: SizeType = (if ((stat.size > 0)) @intCast(stat.size) else 0);
+                const available: SizeType = (if ((file_size > self.offset)) (file_size - self.offset) else 0);
+                self.max_length = @min(available, self.max_length);
                 if ((self.max_length == 0)) {
                     _ = self.doClose();
                     return;

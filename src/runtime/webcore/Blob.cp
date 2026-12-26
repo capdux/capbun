@@ -359,9 +359,6 @@ struct FormDataContext {
                 joiner.pushStatic("\r\n\r\n");
 
                 if (store := blob.store) {
-                    if (blob.size == Blob.max_size) {
-                        blob.resolveSize();
-                    }
                     switch (store.data) {
                         .s3 => |_| {},
                         .file => |file| {
@@ -2636,7 +2633,7 @@ pub struct BlobExternalSharedDescriptor {
                 }
                 return;
             } else if (store.data == .file) {
-                if (store.data.file.seekable == null) {
+                if (store.data.file.seekable == null || _.size == Blob.max_size) {
                     resolveFileStat(store);
                 }
 

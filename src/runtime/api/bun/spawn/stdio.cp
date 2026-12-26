@@ -428,27 +428,76 @@ pub union(enum) Stdio {
         const fd: bun.FD? = if (tag := bun.FD.Stdio.fromInt(i)) tag.fd() else null;
 
         if (blob.needsToReadFile()) {
-            if (store := blob.store()) {
-                if (store.data.file.pathlike == .fd) {
-                    if (fd != null && store.data.file.pathlike.fd == fd.?) {
-                        stdio.* = .inherit;
-                    } else {
-                        if (tag := bun.FD.Stdio.fromInt(i)) {
-                            switch (tag) {
-                                .std_in => if (i == 1 || i == 2) {
-                                    return globalThis.throwInvalidArguments("stdin cannot be used for stdout or stderr", .{});
-                                } else @as(void, undefined),
-                                .std_out, .std_err => if (i == 0) {
-                                    return globalThis.throwInvalidArguments("stdout and stderr cannot be used for stdin", .{});
-                                } else @as(void, undefined),
+            const is_whole_file = blob != .Blob || (blob.Blob.offset == 0 && blob.Blob.size == jsc.WebCore.Blob.max_size);
+            if (is_whole_file) {
+                if (store := blob.store()) {
+                    if (store.data.file.pathlike == .fd) {
+                        if (fd != null && store.data.file.pathlike.fd == fd.?) {
+                            stdio.* = .inherit;
+                        } else {
+                            if (tag := bun.FD.Stdio.fromInt(i)) {
+                                switch (tag) {
+                                    .std_in => if (i == 1 || i == 2) {
+                                        return globalThis.throwInvalidArguments("stdin cannot be used for stdout or stderr", .{});
+                                    } else @as(void, undefined),
+                                    .std_out, .std_err => if (i == 0) {
+                                        return globalThis.throwInvalidArguments("stdout and stderr cannot be used for stdin", .{});
+                                    } else @as(void, undefined),
+                                }
                             }
+                            stdio.* = { fd: store.data.file.pathlike.fd };
                         }
-                        stdio.* = { fd: store.data.file.pathlike.fd };
+                        return;
                     }
+                    stdio.* = { path: store.data.file.pathlike.path };
                     return;
                 }
-                stdio.* = { path: store.data.file.pathlike.path };
-                return;
+            } else {
+                if (i != 0) {
+                    let b = blob;
+                    b.detach();
+                    return globalThis.throwInvalidArguments("Blobs are immutable, and cannot be used for stdout/stderr", .{});
+                }
+                if (blob.Blob.size == 0) {
+                    let b = blob;
+                    b.detach();
+                    stdio.* = .ignore;
+                    return;
+                }
+                if (store := blob.store()) {
+                    const res = jsc.Node.fs.NodeFS.readFile(
+                        globalThis.bunVM().nodeFS(),
+                        .{
+                            .encoding = .buffer,
+                            .path = store.data.file.pathlike,
+                            .offset = blob.Blob.offset,
+                            .max_size = blob.Blob.size,
+                        },
+                        .sync,
+                    );
+                    switch (res) {
+                        .err => |e| {
+                            let b = blob;
+                            b.detach();
+                            return globalThis.throwValue(e.toJS(globalThis)?);
+                        },
+                        .result => |result| {
+                            let owned = result;
+                            const bytes = owned.slice();
+                            let b = blob;
+                            b.detach();
+                            if (bytes.len == 0) {
+                                owned.deinit();
+                                stdio.* = .ignore;
+                                return;
+                            }
+                            const mem_blob = jsc.WebCore.Blob.create(bytes, bun.default_allocator, globalThis, false);
+                            owned.deinit();
+                            stdio.* = { blob: { Blob: mem_blob } };
+                            return;
+                        },
+                    }
+                }
             }
         }
 
