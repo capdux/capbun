@@ -2889,10 +2889,44 @@ pub fn globalLookup(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return resolver.doLookup(name.slice(), port, lookup_options, globalThis);
     }
 
+pub fn isMalformedDNSName(name: []const u8) bool {
+            if ((name.len == 0)) {
+                return false;
+            }
+            if (strings.isIPV6Address(name)) {
+                return false;
+            }
+            var s = name;
+            _ = &s;
+            if ((s[@as(usize, @intCast((s.len - 1)))] == 46)) {
+                s = s[0..(s.len - 1)];
+            }
+            if (((s.len == 0) or (s[0] == 46))) {
+                return true;
+            }
+            var prev_dot = false;
+            _ = &prev_dot;
+            for (cp_iter_slice(s)) |c| {
+                _ = &c;
+                if ((c == 46)) {
+                    if (prev_dot) {
+                        return true;
+                    }
+                    prev_dot = true;
+                    continue;
+                }
+                prev_dot = false;
+                if ((((c <= 32) or (c == 127)) or (c == 58))) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
 pub fn doLookup(self: *Resolver, name: []const u8, port: u16, options_: GetAddrInfo.Options, globalThis: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue {
             var options = options_;
             _ = &options;
-            if ((name.len >= bun.MAX_PATH_BYTES)) {
+            if (((name.len >= bun.MAX_PATH_BYTES) or Resolver.isMalformedDNSName(name))) {
                 var promise = jsc.JSPromise.Strong.init(globalThis);
                 _ = &promise;
                 const promise_value = promise.value();
@@ -3225,11 +3259,11 @@ pub fn getChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObje
                 var buf: [128]u8 = undefined;
                 _ = &buf;
                 const family = current.family;
-                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_33: {
-                break :blk_u_33 @ptrCast((&current.addr.addr6));
+                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_34: {
+                break :blk_u_34 @ptrCast((&current.addr.addr6));
 
-}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_34: {
-                break :blk_u_34 @ptrCast((&current.addr.addr4));
+}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_35: {
+                break :blk_u_35 @ptrCast((&current.addr.addr4));
 
 }), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)));
                 if ((ip == null)) {
@@ -3458,23 +3492,23 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             const port: u16 = try port_value.toPortNumber(globalThis);
             var sa: std.posix.sockaddr.storage = std.mem.zeroes(std.posix.sockaddr.storage);
             _ = &sa;
-            if ((c_ares.getSockaddr(addr_s, port, (blk_u_35: {
-            break :blk_u_35 @ptrCast((&sa));
+            if ((c_ares.getSockaddr(addr_s, port, (blk_u_36: {
+            break :blk_u_36 @ptrCast((&sa));
 
 })) != 0)) {
                 return globalThis.throwInvalidArgumentValue("address", addr_value);
             }
             if ((sa.family == std.posix.AF.INET6)) {
-                const in6: *const std.posix.sockaddr.in6 = (blk_u_36: {
-                break :blk_u_36 @ptrCast(@alignCast((&sa)));
+                const in6: *const std.posix.sockaddr.in6 = (blk_u_37: {
+                break :blk_u_37 @ptrCast(@alignCast((&sa)));
 
 });
                 const v4_mapped_prefix: [12]u8 = [12]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255 };
                 if (std.mem.eql(u8, in6.addr[0..12], (&v4_mapped_prefix))) {
                     const v4_bytes: [4]u8 = (in6.addr[12..16]).*;
                     sa = std.mem.zeroes(std.posix.sockaddr.storage);
-                    var in4: *std.posix.sockaddr.in = (blk_u_37: {
-                    break :blk_u_37 @ptrCast(@alignCast((&sa)));
+                    var in4: *std.posix.sockaddr.in = (blk_u_38: {
+                    break :blk_u_38 @ptrCast(@alignCast((&sa)));
 
 });
                     _ = &in4;
@@ -3505,8 +3539,8 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             if ((!request.cache.pending_cache)) {
                 resolver.untracked_requests = (resolver.untracked_requests + 1);
             }
-            _ = name_chan.getNameInfo((blk_u_38: {
-            break :blk_u_38 @ptrCast((&sa));
+            _ = name_chan.getNameInfo((blk_u_39: {
+            break :blk_u_39 @ptrCast((&sa));
 
 }), GetNameInfoRequest, request, GetNameInfoRequest.onCaresComplete);
             _ = resolver.requestSent(globalThis.bunVM());
@@ -3681,8 +3715,8 @@ pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                 infos[@as(usize, @intCast(idx))].family = addrs[@as(usize, @intCast(idx))].family;
                 infos[@as(usize, @intCast(idx))].socktype = std.c.SOCK.STREAM;
                 infos[@as(usize, @intCast(idx))].addrlen = (if ((addrs[@as(usize, @intCast(idx))].family == std.c.AF.INET6)) @sizeOf(std.c.sockaddr.in6) else @sizeOf(std.c.sockaddr.in));
-                infos[@as(usize, @intCast(idx))].addr = (blk_u_39: {
-                break :blk_u_39 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
+                infos[@as(usize, @intCast(idx))].addr = (blk_u_40: {
+                break :blk_u_40 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
 
 });
                 infos[@as(usize, @intCast(idx))].next = (if (((idx + 1) < count)) (&infos[@as(usize, @intCast((idx + 1)))]) else null);
@@ -3751,15 +3785,15 @@ pub const InternalDNSRequest = internal.Request;
 extern "c" fn Bun__validatePort(globalObject: *jsc.JSGlobalObject, value: jsc.JSValue, out: *u16) callconv(.c) bool;
 
 pub fn freeBytes(alloc: Allocator, slice: []const u8) void {
-        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_40: {
-        break :blk_u_40 @constCast(slice);
+        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_41: {
+        break :blk_u_41 @constCast(slice);
 
 })).deinit();
 }
 
 pub fn freeBytesZ(alloc: Allocator, slice: [:0]const u8) void {
-        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_42: {
-        break :blk_u_42 @constCast(slice.ptr[0..(slice.len + 1)]);
+        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_43: {
+        break :blk_u_43 @constCast(slice.ptr[0..(slice.len + 1)]);
 
 })).deinit();
 }

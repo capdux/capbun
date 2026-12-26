@@ -618,7 +618,7 @@ pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const 
         _ = &pi;
         while ((pi < trimmed.len)) : (pi = (pi + 1)) {
             const ch = trimmed[@as(usize, @intCast(pi))];
-            if (((ch < 32) and (!isHttpWhitespace(ch)))) {
+            if ((((ch < 32) and (!isHttpWhitespace(ch))) or (ch >= 127))) {
                 if (pre.append(allocator, 37)) |_| {} else |__ce_1| { _ = &__ce_1; return null; }
                 if (pre.append(allocator, hex_lower[@as(usize, @intCast(cp_shr(ch, 4)))])) |_| {} else |__ce_2| { _ = &__ce_2; return null; }
                 if (pre.append(allocator, hex_lower[@as(usize, @intCast((ch & 15)))])) |_| {} else |__ce_3| { _ = &__ce_3; return null; }
@@ -721,7 +721,10 @@ pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const 
             }
             pos = (pos + 1);
             _ = val_buf.clearRetainingCapacity();
+            var was_quoted = false;
+            _ = &was_quoted;
             if (((pos < input.len) and (input[@as(usize, @intCast(pos))] == 34))) {
+                was_quoted = true;
                 pos = (pos + 1);
                 while ((pos < input.len)) {
                     const c = input[@as(usize, @intCast(pos))];
@@ -755,7 +758,7 @@ pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const 
                 }
                 if (val_buf.appendSlice(allocator, input[val_start..val_end])) |_| {} else |__ce_11| { _ = &__ce_11; return null; }
             }
-            if (((name_slice.len == 0) or (val_buf.items.len == 0))) {
+            if (((name_slice.len == 0) or ((val_buf.items.len == 0) and (!was_quoted)))) {
                 continue;
             }
             var valid_name = true;

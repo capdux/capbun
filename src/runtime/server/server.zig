@@ -3657,10 +3657,12 @@ _ = vm.uncaughtException(globalThis, err, (http_result == .rejection));
                                 _ = raw_response.forceClose();
                             }
                         } else {
-                            if ((!raw_response.state().isHttpStatusCalled())) {
+                            if (raw_response.state().isHttpStatusCalled()) {
                                 _ = raw_response.writeStatus("500 Internal Server Error");
+                                _ = raw_response.endWithoutBody(true);
+                            } else {
+                                _ = raw_response.endStream(true);
                             }
-                            _ = raw_response.endWithoutBody(true);
                         }
                     }
                 }

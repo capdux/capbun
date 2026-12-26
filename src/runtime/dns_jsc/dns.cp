@@ -3015,9 +3015,30 @@ pub struct Resolver {
         return resolver.doLookup(name.slice(), port, lookup_options, globalThis);
     }
 
+    static fn isMalformedDNSName(name: string): bool {
+        if (name.len == 0) return false;
+        if (strings.isIPV6Address(name)) return false;
+        let s = name;
+        if (s[s.len - 1] == '.') {
+            s = s[0 .. s.len - 1];
+        }
+        if (s.len == 0 || s[0] == '.') return true;
+        let prev_dot = false;
+        for (c of s) {
+            if (c == '.') {
+                if (prev_dot) return true;
+                prev_dot = true;
+                continue;
+            }
+            prev_dot = false;
+            if (c <= ' ' || c == 0x7F || c == ':') return true;
+        }
+        return false;
+    }
+
     pub fn doLookup(_: *Resolver, name: string, port: u16, options_: GetAddrInfo.Options, globalThis: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         let options = options_;
-        if (name.len >= bun.MAX_PATH_BYTES) {
+        if (name.len >= bun.MAX_PATH_BYTES || isMalformedDNSName(name)) {
             let promise = jsc.JSPromise.Strong.init(globalThis);
             const promise_value = promise.value();
             c_ares.Error.ENOTFOUND.toDeferred("getaddrinfo", name, &promise).rejectLater(globalThis);

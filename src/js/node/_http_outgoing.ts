@@ -172,7 +172,7 @@ function write_(msg, chunk, encoding, callback, fromEnd) {
 }
 
 function OutgoingMessage(options) {
-  if (!new.target) {
+  if (!(this instanceof OutgoingMessage)) {
     return new OutgoingMessage(options);
   }
 

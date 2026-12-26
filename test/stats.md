@@ -729,3 +729,8 @@
 - `PROGRESS` `test/js/web/fetch/wpt/data-urls/data-urls-wpt.test.ts` (84p/69f → **151p/2f**, **98.7%**, +67 pass)
 - `PROGRESS` `test/js/bun/dns/resolve-dns.test.ts` (64p/29f → **71p/22f**, +7 pass)
 - `PROGRESS` `test/js/bun/cookie/cookie-map.test.ts` (61p/3f → **63p/1f**, +2 pass)
+
+### Wave 40 (`1.5.0-debug`, `data-urls-wpt` **153/0 100% 全绿** + `resolve-dns` **92p/1f** + `FAIL` 141→140)
+- `PASS` `test/js/web/fetch/wpt/data-urls/data-urls-wpt.test.ts` (**153 pass / 0 fail**, RC=0; 从 `10/143` 完整打穿!)
+- `PROGRESS` `test/js/bun/dns/resolve-dns.test.ts` (71p/22f → **92p/1f**, +21 pass, 仅差 UTF-16 invalid record type)
+- `NOTE` `test/js/bun/console/console-write.test.ts` (`FileSink.cp` 4p/1f → 3p/2f，下波回退 L184/L190 并复核)

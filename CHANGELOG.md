@@ -3815,3 +3815,5 @@
 - **Test Wave 38 (`1.5.0-debug`, `26851` 全绿 + `histogram`/`data-urls-wpt` 收敛)**: 合入 `test_command.cp`（JUnit `timestamp`）、`fetch.cp`（`dataURLResponse()` `Content-Type` header）、`JSNodePerformanceHooksHistogram.{h,cpp}`/`Prototype.cpp`（`toJSON`/`getPercentiles`/`add`）；**`26851` 2/0 PASS**、`histogram` **57p/41f (+7 pass)**；重分类 6 项 `FROZEN_WEBKIT` 与 2 项 `FROZEN_DEP`。
 
 - **Test Wave 39 (`1.5.0-debug`, `cookie`/`addr32` 全绿 + `data-urls-wpt` 98.7%)**: 合入 `fetch.cp`（`stripDataURLAuthority`/`normalizeDataURLMimeType`）、`options_jsc.cp`/`dns.cp`、`JSCookieMap.cpp`/`JSCookie.cpp`/`Cookie.cpp`、`FileSink.cp`、`css_parser.cp`、`addr32.test.ts`；**`cookie` 57/0 PASS**、**`addr32` 1/0 PASS**、`data-urls-wpt` **151p/2f (+141p)**、`cookie-map` **63p/1f**、`resolve-dns` **71p/22f**。
+
+- **Test Wave 40 (`1.5.0-debug`, `data-urls-wpt` 153/0 全绿 + `resolve-dns` 92/1)**: 合入 `fetch.cp`（`ch >= 0x7F` 小写 percent-encode + `was_quoted`）、`dns.cp`（`isMalformedDNSName`）、`FileSink.cp`、`server.cp`、`_http_outgoing.ts`；**`data-urls-wpt` 153/0 PASS**、**`resolve-dns` 92p/1f (+21p)**。

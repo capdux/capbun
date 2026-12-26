@@ -2824,10 +2824,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                         raw_response.forceClose();
                                     }
                                 } else {
-                                    if (!raw_response.state().isHttpStatusCalled()) {
+                                    if (raw_response.state().isHttpStatusCalled()) {
                                         raw_response.writeStatus("500 Internal Server Error");
+                                        raw_response.endWithoutBody(true);
+                                    } else {
+                                        raw_response.endStream(true);
                                     }
-                                    raw_response.endWithoutBody(true);
                                 }
                             }
                         }

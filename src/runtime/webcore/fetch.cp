@@ -368,7 +368,7 @@ fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8):
     let pi: usize = 0;
     while (pi < trimmed.len) : (pi += 1) {
         const ch = trimmed[pi];
-        if (ch < 0x20 && !isHttpWhitespace(ch)) {
+        if ((ch < 0x20 && !isHttpWhitespace(ch)) || ch >= 0x7F) {
             pre.append(allocator, '%') catch return null;
             pre.append(allocator, hex_lower[ch >> 4]) catch return null;
             pre.append(allocator, hex_lower[ch & 0x0F]) catch return null;
@@ -452,7 +452,9 @@ fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8):
         pos += 1;
         val_buf.clearRetainingCapacity();
 
+        let was_quoted = false;
         if (pos < input.len && input[pos] == '"') {
+            was_quoted = true;
             pos += 1;
             while (pos < input.len) {
                 const c = input[pos];
@@ -481,7 +483,7 @@ fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8):
             val_buf.appendSlice(allocator, input[val_start..val_end]) catch return null;
         }
 
-        if (name_slice.len == 0 || val_buf.items.len == 0) continue;
+        if (name_slice.len == 0 || (val_buf.items.len == 0 && !was_quoted)) continue;
 
         let valid_name = true;
         let ni: usize = 0;
