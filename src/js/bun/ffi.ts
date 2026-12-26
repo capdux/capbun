@@ -156,11 +156,8 @@ class CString extends String {
     return (this.#cachedArrayBuffer = toArrayBuffer(this.ptr, this.byteOffset, this.byteLength));
   }
 }
-Object.defineProperty(globalThis, "__GlobalBunCString", {
-  value: CString,
-  enumerable: false,
-  configurable: false,
-});
+// CString is passed into generated FFI wrappers directly rather than defined on globalThis
+// (defining it on globalThis throws when bun:ffi is materialized during Object.seal(globalThis)).
 
 const ffiWrappers = new Array(21);
 
@@ -359,15 +356,19 @@ function FFIBuilder(params, returnType, functionToCall, name) {
   }
 
   var code = `functionToCall(${args.join(", ")})`;
+  var isCString = false;
   if (hasReturnType) {
     if (FFIType[returnType as string] === FFIType.cstring) {
+      isCString = true;
       code = `return new __GlobalBunCString(${code})`;
     } else {
       code = `return ${code}`;
     }
   }
 
-  var func = new Function("functionToCall", ...paramNames, code);
+  var func = isCString
+    ? new Function("__GlobalBunCString", `return function(functionToCall${paramNames.length ? ", " + paramNames.join(", ") : ""}) { ${code} }`)(CString)
+    : new Function("functionToCall", ...paramNames, code);
   Object.defineProperty(func, "name", {
     value: name,
   });

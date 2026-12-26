@@ -3821,3 +3821,5 @@
 - **Test Wave 41 (`1.5.0-debug`, 三料全绿 + `FAIL` 140→137)**: 合入 `dns.cp`、`ImportMetaObject.cpp`、`FileSink.cp`、`PipeWriter.cp`、`Decompressor.cp`、`FormData.cp`；**`resolve-dns` 93/0 PASS**、**`cookie-map` 64/0 PASS**、**`console-write` 5/0 PASS**！
 
 - **Test Wave 42 (`1.5.0-debug`, 3/3 全绿 + `FAIL` 137→133)**: 合入 `shell.cp`（`shellAstExceedsDepth`）与 `DecompressionStream.ts`（brotli 错误包装）；**`shell/parse` 20/0 PASS**、**`fetch.brotli` 8/0 PASS**、**`int_from_float` 4/0 PASS**；重分类 `inspect-strings-parsed-from-json`（`FROZEN_WEBKIT`）。
+
+- **Test Wave 43 (`1.5.0-debug`, 三料全绿 + `FAIL` 133→125)**: 合入 `ConsoleObject.ts`、`ProcessObjectInternals.ts`、`ffi.ts`、`visitExpr.{cp,zig}`；**`a-line-is-written-again-...` 2/0 PASS**、**`process-nexttick-under-a-replaced-global-process` 1/0 PASS**、**`03830` 3/0 PASS**；重分类 5 项。

@@ -1160,7 +1160,7 @@ else => unreachable,
                             _ = (p.log.addError(p.source, expr.loc, "macro threw exception")) catch unreachable;
                         }
                     } else {
-                        _ = (p.log.addErrorFmt(p.source, expr.loc, p.allocator, "\"{s}\" error in macro", .{ @errorName(e) })) catch unreachable;
+                        _ = (p.log.addErrorFmt(p.source, expr.loc, p.allocator, "The macro failed: {s}", .{ @errorName(e) })) catch unreachable;
                     }
                     return expr; }); });
                     if ((macro_result.data != .e_call)) {

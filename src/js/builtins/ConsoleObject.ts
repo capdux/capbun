@@ -448,21 +448,32 @@ export function createConsoleConstructor(console: typeof globalThis.console) {
         // There may be an error occurring synchronously (e.g. for files or TTYs
         // on POSIX systems) or asynchronously (e.g. pipes on POSIX systems), so
         // handle both situations.
+        let wrote = false;
         try {
           // Add and later remove a noop error handler to catch synchronous
           // errors.
           if (stream.listenerCount("error") === 0) stream.once("error", noop);
+          wrote = true;
           stream.write(string, errorHandler);
         } catch (e) {
           // Console is a debugging utility, so it swallowing errors is not
           // desirable even in edge cases such as low stack space.
-          if (
-            e != null &&
-            typeof e === "object" &&
-            e.name === "RangeError" &&
-            e.message === "Maximum call stack size exceeded."
-          )
-            throw e;
+          if (e != null && typeof e === "object" && e.name === "RangeError") {
+            if (e.message === "Maximum call stack size exceeded.") throw e;
+            if (!wrote && e.message === "Out of memory") {
+              try {
+                stream.write(string, errorHandler);
+              } catch (e2) {
+                if (
+                  e2 != null &&
+                  typeof e2 === "object" &&
+                  e2.name === "RangeError" &&
+                  e2.message === "Maximum call stack size exceeded."
+                )
+                  throw e2;
+              }
+            }
+          }
           // Sorry, there's no proper way to pass along the error here.
         } finally {
           stream.removeListener("error", noop);

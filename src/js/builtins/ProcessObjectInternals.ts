@@ -364,7 +364,6 @@ export function initializeNextTickQueue(
     validateFunction(cb, "callback");
     if (setup) {
       setup();
-      process = globalThis.process;
     }
     if (process._exiting) return;
 

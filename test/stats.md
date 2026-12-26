@@ -746,3 +746,11 @@
 - `PASS` `test/js/web/fetch/fetch.brotli.test.ts` (**8 pass / 0 fail**, RC=0)
 - `PASS` `test/internal/int_from_float.test.ts` (**4 pass / 0 fail**, RC=0)
 - `FROZEN_WEBKIT`: `test/js/bun/util/inspect-strings-parsed-from-json.test.ts` (预编译 WebKit `5488984d` `JSON.parse` 16 字符 UTF-16 未窄化)
+
+### Wave 43 (`1.5.0-debug`, 3 料 100% 全绿 + `FAIL` **133→125**，正式低于 `FROZEN_DEP`！)
+- `PASS` `test/js/node/console/a-line-is-written-again-where-memory-ran-out-ahead-of-the-write.test.ts` (**2 pass / 0 fail**, RC=0)
+- `PASS` `test/js/node/process/process-nexttick-under-a-replaced-global-process.test.ts` (**1 pass / 0 fail**, RC=0)
+- `PASS` `test/regression/issue/03830.test.ts` (**3 pass / 0 fail**, RC=0)
+- `FROZEN_WEBKIT` (3): `vm-context-variables`, `holes-before-spreads`, `regexp-legacy-static-properties`
+- `FROZEN_ENV` (1): `fs.watch.close-exit` (host `fs.inotify.max_user_instances=128`)
+- `FROZEN_UNIMPLEMENTED` (1): `process-warnings-to-a-file-under-a-replaced-append-file-sync` (`NODE_REDIRECT_WARNINGS`)
