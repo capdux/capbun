@@ -183,7 +183,9 @@ function OutgoingMessage(options) {
   this[headerStateSymbol] = NodeHTTPHeaderState.none;
   this[kAbortController] = null;
   this[kBytesWritten] = 0;
-  this.writable = true;
+  if (!("writable" in this)) {
+    this.writable = true;
+  }
   this.destroyed = false;
   this._hasBody = true;
   this._trailer = "";

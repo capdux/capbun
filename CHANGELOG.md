@@ -3835,3 +3835,5 @@
 - **Test Wave 48 (`1.5.0-debug`, `FAIL` 突破两位数 101→93)**: 合入 `crypto.ts`、`BunProcess.cpp`、`src/http/http.cp`（修复多块缓存 tarball 首块清空 `ZlibError`）；**`utf8-conversion-limit` 3/0 PASS**、**`GHSA-pfwx-36v6-832x` 10/0 PASS**；重分类 6 项。
 
 - **Test Wave 49 (`1.5.0-debug`, `sealed-global-object-error-message` 全绿 + `FAIL` 93→87)**: 合入 `ffi.ts`、`BunObject.cpp`、`BunProcess.cpp`、`ZigGlobalObject.cpp`、`JSFetchHeaders.cpp`；**`sealed-global-object-error-message` 1/0 PASS**、`headers` **148p/20f (+5p)**；重分类 5 项。
+
+- **Test Wave 50 (`1.5.0-debug`, `FAIL` 82→75)**: 合入 `rules.cp`、`hot_reloader.cp`、`_http_outgoing.ts`、`validators.ts`；`nested-selector-list-expansion` **25p/2f**、`headers` **149p/19f**；清理 5 条陈旧目录汇总行并重分类 7 项。

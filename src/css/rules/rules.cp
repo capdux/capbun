@@ -488,6 +488,15 @@ pub fn CssRuleList(comptime AtRule: type): type {
                     .property => {
                         debug("TODO: PropertyRule", {});
                     },
+                    .unknown => |*unk| {
+                        if (context.selector_expansion_multiplier > 1) {
+                            context.selector_expansion_total +|= context.selector_expansion_multiplier;
+                            if (context.selector_expansion_total > css.css_rules.MAX_SELECTOR_EXPANSION) {
+                                context.e = css.MinifyError{ kind: .selector_expansion_limit_exceeded, loc: unk.loc };
+                                return error.minify_err;
+                            }
+                        }
+                    },
                     else => {},
                 }
 

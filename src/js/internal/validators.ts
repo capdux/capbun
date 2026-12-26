@@ -23,14 +23,61 @@ function checkIsHttpToken(val) {
   (not necessarily a valid URI reference) followed by zero or more
   link-params separated by semicolons.
 */
-const linkValueRegExp = /^(?:<[^>]*>)(?:\s*;\s*[^;"=\s]+(?:=(")?[^;"\s]*\1)?)*$/;
 const linkCRorLFRegExp = /[\r\n]/;
+function isLinkWhitespace(ch) {
+  return ch === 32 || ch === 9 || ch === 11 || ch === 12 || ch === 160;
+}
+function isValidLinkHeaderValue(value) {
+  if (typeof value !== "string" || value.length < 2 || value.charCodeAt(0) !== 60) {
+    return false;
+  }
+  if (RegExpPrototypeExec.$call(linkCRorLFRegExp, value) !== null) {
+    return false;
+  }
+  let i = value.indexOf(">", 1);
+  if (i === -1) {
+    return false;
+  }
+  i++;
+  const len = value.length;
+  while (i < len) {
+    while (i < len && isLinkWhitespace(value.charCodeAt(i))) i++;
+    if (i >= len || value.charCodeAt(i) !== 59) return false; // ';'
+    i++;
+    while (i < len && isLinkWhitespace(value.charCodeAt(i))) i++;
+    const keyStart = i;
+    while (i < len) {
+      const ch = value.charCodeAt(i);
+      if (ch === 59 || ch === 34 || ch === 61 || isLinkWhitespace(ch)) break; // ; " = ws
+      i++;
+    }
+    if (i === keyStart) return false;
+    if (i < len && value.charCodeAt(i) === 61) {
+      // '='
+      i++;
+      if (i < len && value.charCodeAt(i) === 34) {
+        // '"'
+        i++;
+        while (i < len) {
+          const ch = value.charCodeAt(i);
+          if (ch === 59 || ch === 34 || isLinkWhitespace(ch)) break;
+          i++;
+        }
+        if (i >= len || value.charCodeAt(i) !== 34) return false;
+        i++;
+      } else {
+        while (i < len) {
+          const ch = value.charCodeAt(i);
+          if (ch === 59 || ch === 34 || isLinkWhitespace(ch)) break;
+          i++;
+        }
+      }
+    }
+  }
+  return true;
+}
 function validateLinkHeaderFormat(value, name) {
-  if (
-    typeof value === "undefined" ||
-    !RegExpPrototypeExec.$call(linkValueRegExp, value) ||
-    RegExpPrototypeExec.$call(linkCRorLFRegExp, value) !== null
-  ) {
+  if (!isValidLinkHeaderValue(value)) {
     throw $ERR_INVALID_ARG_VALUE(
       name,
       value,

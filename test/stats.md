@@ -798,3 +798,11 @@
 - `PROGRESS` `test/js/web/fetch/headers.test.ts` (143p/25f → **148p/20f**, +5 pass)
 - `FROZEN_WEBKIT` (4): `uint8array-base64`, `regexp-unicode-surrogate-mask`, `loads-read-twice`, `language-semantics`
 - `FROZEN_UNIMPLEMENTED` (1): `postgres-copy` (`copyStream` 未实现)
+
+### Wave 50 (`1.5.0-debug`, `FAIL` **82→75** (-85.4% vs 峰值 515)，激活集通过率 **95.9%**)
+- `PROGRESS` `test/js/bun/css/nested-selector-list-expansion.test.ts` (24p/3f → **25p/2f**, **92.6%**)
+- `PROGRESS` `test/js/web/fetch/headers.test.ts` (148p/20f → **149p/19f**, **88.7%**)
+- `FROZEN_WEBKIT` (1): `helper-thread-pool`
+- `FROZEN_UNIMPLEMENTED` (2): `valkey`, `jest-extended` (`ExpectStatic.toSatisfy`)
+- `FROZEN_DEP` (3): `zstd-golden-workers`, `zlib-golden-rare`, `42989` (`sweepSocketTimers`)
+- `FROZEN_ENV` (1): `run-autoinstall-abs-path` (`TMPDIR` 位于仓内含 `node_modules`)
